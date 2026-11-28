@@ -1,6 +1,6 @@
 # Media Engine
 
-> **Status: Time, `media` (decode, probe, waveforms, proxies, encode, GIF), the CPU compositor (`engine`, `fx`) and audio are implemented; the frame graph that joins them, the GPU path and the preview surface are design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates; `crates/media` implements everything under [Decode](#decode) and [Export](#export) on a vendored LGPL FFmpeg ([Media Crate](./media-crate.md), run on macOS arm64 only); `crates/engine` and `crates/fx` the pixel pipeline; `crates/audio` the audio engine. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
+> **Status: Time, `media` (decode, probe, waveforms, proxies, encode, GIF), the CPU compositor (`engine`, `fx`), audio and the frame graph that joins them (`render`: preview frames and export) are implemented; the GPU path and the preview surface are design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates; `crates/media` implements everything under [Decode](#decode) and [Export](#export) on a vendored LGPL FFmpeg ([Media Crate](./media-crate.md), run on macOS arm64 only); `crates/engine` and `crates/fx` the pixel pipeline; `crates/audio` the audio engine; `crates/render` the [frame graph](#frame-graph) and the export path ([Render Crate](./render-crate.md)). Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
 
 ## Time
 
@@ -10,7 +10,7 @@ Source time for a clip at timeline time `t`: `source = trim_in + (t - start) × 
 
 ## Frame graph
 
-`engine` builds, for a time `t`, a small tree of render nodes from the project: background, then tracks from the main track upward, each node carrying transform, opacity, blend mode, mask, effects, keyframe values sampled at `t`. OpenCut classic does the same (a scene builder turning the scene into render nodes, then resolving each with the arithmetic above; *read*). **Preview and export call the same function.** A preview is a graph evaluated at reduced resolution and possibly with proxy sources; an export is the same graph at full resolution. Golden-image tests compare frames programmatically ([Development Guide](./development-guide.md#testing)).
+**Implemented** in `crates/render` ([Render Crate](./render-crate.md)): `Renderer::render_frame(&Project, Ticks) -> Frame` builds, for a time `t`, the background and then each track from the main track upward. Each active clip becomes a picture (a decoded source, text, a sticker or a nested timeline, taken at the source time of its speed map), goes through chroma key, filter, adjustments, LUT, effects and mask, is placed by its keyframed transform and composited with its blend mode and opacity; transitions blend neighbours and animation presets nudge the transform. OpenCut classic does the same (a scene builder turning the scene into render nodes, then resolving each with the arithmetic above; *read*). **Preview and export call the same function:** `export` calls `render_frame` for every frame at full scale, and a test decodes a lossless export and compares every frame with the preview. A preview is the same graph at `RenderOptions::preview_scale` and possibly with proxy sources. Golden-image tests compare frames programmatically ([Development Guide](./development-guide.md#testing)).
 
 ## Decode
 

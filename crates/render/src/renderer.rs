@@ -1,0 +1,606 @@
+//! The frame graph: one function from a project and a time to a picture.
+//!
+//! # Order of operations for the frame at time `t`
+//!
+//! 1. The canvas starts as the project background (solid, a blurred copy of the main clip, or an
+//!    image).
+//! 2. Tracks are drawn bottom-up: the main track, then the overlay tracks from the lowest to the
+//!    topmost (`Timeline::overlay` is stored top to bottom). On a track at most one clip is
+//!    active: `start <= t < start + duration`.
+//! 3. An active clip becomes a picture, in this order:
+//!    1. **source**: a video frame, a still or animated image, rendered text, or a compound
+//!       clip's nested timeline, at the source time given by the clip's speed map (exact ticks;
+//!       reverse shows the frame *before* the consumed end; freeze clips hold one source time);
+//!    2. **chroma key**;
+//!    3. **filter** (at its intensity);
+//!    4. **adjustments, HSL, curves and LUT** (one fx `Look`);
+//!    5. **effects**, in list order, each with its keyframed parameters;
+//!    6. **mask** (multiplies the picture's alpha, in clip-normalized coordinates);
+//!    7. **transform** (crop, flip, anchor, scale, rotation, position) onto the canvas, after the
+//!       in, out and loop animation presets nudge the keyframed values;
+//!    8. **composite** onto the canvas with the clip's blend mode and keyframed opacity.
+//! 4. A clip inside a transition window blends the canvas *without* the clip into the canvas
+//!    *with* it. At a cut with a touching neighbour on the same track, the neighbour stands in
+//!    for the missing side: the previous clip continues past its end (holding its last picture
+//!    when its source runs out) during the in-transition, and the next clip is shown from its
+//!    first picture during the out-transition.
+//! 5. An *effect clip* (an adjustment layer) applies steps 3-5 to everything drawn so far and
+//!    mixes the result back by opacity and mask.
+//!
+//! Export calls exactly this function for every frame, so preview and export cannot disagree.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use reframe_core::Background as CoreBackground;
+use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
+use reframe_core::time::Ticks;
+use reframe_engine::{
+    Background, BlurKind, FitMode, Mask, ResizeFilter, composite, transform_frame, transition,
+};
+use reframe_frame::Frame;
+use reframe_fx::effects::{self, Context};
+use reframe_fx::filters;
+
+use crate::anim::{self, Delta, Slot};
+use crate::convert;
+use crate::error::{RenderError, Result};
+use crate::options::RenderOptions;
+use crate::source::{self, State, lock};
+use crate::text;
+
+/// How far before the consumed end of a reversed clip the picture is looked up: 1 ms.
+pub const REVERSE_STEP: Ticks = Ticks(reframe_core::time::TICKS_PER_SECOND / 1000);
+
+/// A rendered picture and the frame slot it belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderedFrame {
+    /// Frame number at the project frame rate.
+    pub index: i64,
+    /// The exact start time of that frame.
+    pub time: Ticks,
+    pub frame: Frame,
+}
+
+/// What the caches hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheStats {
+    pub pictures: usize,
+    pub bytes: usize,
+    pub hits: u64,
+    pub misses: u64,
+    /// Open video decoders.
+    pub decoders: usize,
+}
+
+/// Turns a project into pictures. Holds the decoder and picture caches, so keep one per open
+/// project and reuse it across frames.
+pub struct Renderer {
+    pub(crate) root: PathBuf,
+    pub(crate) options: RenderOptions,
+    pub(crate) state: Mutex<State>,
+}
+
+pub(crate) struct Ctx<'a> {
+    pub project: &'a Project,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// A clip's picture before the effect chain, and whether it is placed at its pixel size.
+struct Source {
+    frame: Arc<Frame>,
+    native: bool,
+}
+
+fn active(track: &Track, t: Ticks) -> Option<usize> {
+    let after = track.clips.partition_point(|c| c.start <= t);
+    let idx = after.checked_sub(1)?;
+    let clip = &track.clips[idx];
+    let end = clip.start.checked_add(clip.duration).ok()?;
+    (t < end).then_some(idx)
+}
+
+fn apply_alpha(frame: &Frame, mask: &Mask) -> Result<Frame> {
+    let mut data = frame.data().to_vec();
+    for (px, &m) in data.chunks_exact_mut(4).zip(mask.data()) {
+        px[3] = ((u32::from(px[3]) * u32::from(m) + 127) / 255) as u8;
+    }
+    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+}
+
+/// `a + (b - a) * opacity * mask` per channel: replaces `a` with `b` by weight.
+fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result<Frame> {
+    let mut out = a.clone();
+    let masks = mask.map(Mask::data);
+    for (i, (o, s)) in out
+        .data_mut()
+        .chunks_exact_mut(4)
+        .zip(b.data().chunks_exact(4))
+        .enumerate()
+    {
+        let weight = opacity * masks.map_or(1.0, |m| f32::from(m[i]) / 255.0);
+        if weight >= 1.0 {
+            o.copy_from_slice(s);
+        } else if weight > 0.0 {
+            for (d, &v) in o.iter_mut().zip(s) {
+                *d = (f32::from(*d) + (f32::from(v) - f32::from(*d)) * weight).round() as u8;
+            }
+        }
+    }
+    Ok(out)
+}
+
+impl Renderer {
+    /// A renderer for the project folder at `project_root` (the folder holding `media/`).
+    pub fn new(project_root: impl Into<PathBuf>, options: RenderOptions) -> Result<Renderer> {
+        options.validate()?;
+        Ok(Renderer {
+            root: project_root.into(),
+            options,
+            state: Mutex::new(State::new()),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn options(&self) -> RenderOptions {
+        self.options
+    }
+
+    /// The size of the frames this renderer produces for `project`.
+    pub fn canvas_size(&self, project: &Project) -> (u32, u32) {
+        self.options
+            .scaled_size(project.canvas.width, project.canvas.height)
+    }
+
+    pub fn cache_stats(&self) -> CacheStats {
+        let mut state = lock(&self.state);
+        let decoders = state.videos.len();
+        let cache = state.frame_cache();
+        CacheStats {
+            pictures: cache.len(),
+            bytes: cache.bytes(),
+            hits: cache.hits(),
+            misses: cache.misses(),
+            decoders,
+        }
+    }
+
+    /// Drops every cached picture, decoder, image, LUT and text bitmap.
+    pub fn clear_caches(&self) {
+        *lock(&self.state) = State::new();
+    }
+
+    /// The picture of `project` at timeline time `t`.
+    pub fn render_frame(&self, project: &Project, t: Ticks) -> Result<Frame> {
+        if t < Ticks::ZERO {
+            return Err(RenderError::NegativeTime(t.0));
+        }
+        let (w, h) = self.canvas_size(project);
+        let ctx = Ctx { project, w, h };
+        let canvas = self.background(&ctx, t)?;
+        self.render_timeline(&ctx, &project.timeline, t, canvas, 0)
+    }
+
+    /// The frame to show while the audio clock reads `clock`: the frame whose slot contains it,
+    /// so playback shows exactly the pictures export writes.
+    pub fn frame_for_clock(&self, project: &Project, clock: Ticks) -> Result<RenderedFrame> {
+        let rate = project.canvas.frame_rate;
+        let index = rate.frame_index(Ticks(clock.0.max(0)));
+        let time = rate.frame_start(index)?;
+        Ok(RenderedFrame {
+            index,
+            time,
+            frame: self.render_frame(project, time)?,
+        })
+    }
+
+    fn background(&self, ctx: &Ctx<'_>, t: Ticks) -> Result<Frame> {
+        let (w, h) = (ctx.w, ctx.h);
+        match &ctx.project.canvas.background {
+            CoreBackground::Solid(c) => Ok(Background::Solid([c.r, c.g, c.b, c.a]).render(w, h)?),
+            CoreBackground::BlurMain { radius } => {
+                let main = &ctx.project.timeline.main;
+                let picture = match active(main, t) {
+                    Some(idx) => {
+                        let clip = &main.clips[idx];
+                        let rel = Ticks(t.0 - clip.start.0);
+                        match &clip.kind {
+                            ClipKind::Media { .. } | ClipKind::Freeze { .. } => {
+                                self.source(ctx, clip, rel, 0)?.map(|s| s.frame)
+                            }
+                            _ => None,
+                        }
+                    }
+                    None => None,
+                };
+                match picture {
+                    Some(frame) => Ok(Background::Blurred {
+                        source: &frame,
+                        sigma: (radius / 100.0 * f64::from(w)) as f32,
+                        kind: BlurKind::Gaussian,
+                    }
+                    .render(w, h)?),
+                    None => Ok(Background::Solid([0, 0, 0, 255]).render(w, h)?),
+                }
+            }
+            CoreBackground::Image { asset } => {
+                let a = source::resolve(&self.root, &self.state, ctx.project, 0, *asset)?;
+                if a.kind != AssetKind::Image {
+                    return Err(RenderError::WrongAsset {
+                        clip: 0,
+                        asset: asset.0,
+                        expected: "an image",
+                    });
+                }
+                let image = source::image_frame(&self.state, &a, Ticks::ZERO)?;
+                Ok(Background::Image {
+                    image: &image,
+                    fit: FitMode::Fill,
+                }
+                .render(w, h)?)
+            }
+        }
+    }
+
+    pub(crate) fn render_timeline(
+        &self,
+        ctx: &Ctx<'_>,
+        timeline: &Timeline,
+        t: Ticks,
+        mut canvas: Frame,
+        depth: usize,
+    ) -> Result<Frame> {
+        if depth > MAX_NESTING {
+            return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
+        }
+        let tracks = std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev());
+        for track in tracks {
+            if let Some(idx) = active(track, t) {
+                canvas = self.apply_clip(ctx, track, idx, t, canvas, depth)?;
+            }
+        }
+        Ok(canvas)
+    }
+
+    fn apply_clip(
+        &self,
+        ctx: &Ctx<'_>,
+        track: &Track,
+        idx: usize,
+        t: Ticks,
+        canvas: Frame,
+        depth: usize,
+    ) -> Result<Frame> {
+        let clip = &track.clips[idx];
+        let rel = Ticks(t.0 - clip.start.0);
+        if let Some(tr) = &clip.transition_in
+            && rel < tr.duration
+        {
+            let kind = convert::transition_kind(clip.id.0, &tr.kind)?;
+            let mut to = canvas.clone();
+            self.draw_clip(ctx, clip, rel, rel, &mut to, depth, false)?;
+            let mut from = canvas;
+            if let Some(prev) = idx.checked_sub(1).map(|i| &track.clips[i])
+                && prev.end()? == clip.start
+            {
+                let src = Ticks(t.0 - prev.start.0);
+                let vis = Ticks(src.0.min(prev.duration.0 - 1));
+                self.draw_clip(ctx, prev, vis, src, &mut from, depth, true)?;
+            }
+            let p = convert::eased_progress(tr.ease, rel.0 as f64 / tr.duration.0 as f64);
+            return Ok(transition(&from, &to, kind, p, convert::linear_ease())?);
+        }
+        if let Some(tr) = &clip.transition_out {
+            let start = clip.duration.0 - tr.duration.0;
+            if rel.0 >= start {
+                let kind = convert::transition_kind(clip.id.0, &tr.kind)?;
+                let mut from = canvas.clone();
+                self.draw_clip(ctx, clip, rel, rel, &mut from, depth, false)?;
+                let mut to = canvas;
+                if let Some(next) = track.clips.get(idx + 1)
+                    && next.start == clip.end()?
+                {
+                    let src = Ticks(t.0 - next.start.0);
+                    self.draw_clip(ctx, next, Ticks::ZERO, src, &mut to, depth, true)?;
+                }
+                let fraction = (rel.0 - start) as f64 / tr.duration.0 as f64;
+                let p = convert::eased_progress(tr.ease, fraction);
+                return Ok(transition(&from, &to, kind, p, convert::linear_ease())?);
+            }
+        }
+        let mut canvas = canvas;
+        self.draw_clip(ctx, clip, rel, rel, &mut canvas, depth, false)?;
+        Ok(canvas)
+    }
+
+    /// Draws one clip onto `canvas`. `rel_vis` is the clip-relative time for keyframes and
+    /// animations, `rel_src` the one for the source (they differ only for the neighbour that
+    /// stands in during a transition, which skips in/out animations).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_clip(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        rel_vis: Ticks,
+        rel_src: Ticks,
+        canvas: &mut Frame,
+        depth: usize,
+        neighbour: bool,
+    ) -> Result<()> {
+        let mut res = convert::resolve(clip, rel_vis);
+        let delta = self.animation_delta(clip, rel_vis, neighbour)?;
+        res.opacity = (res.opacity * delta.opacity).clamp(0.0, 1.0);
+        res.transform.position_x += delta.dx * f64::from(ctx.project.canvas.width);
+        res.transform.position_y += delta.dy * f64::from(ctx.project.canvas.height);
+        res.transform.scale_x *= delta.scale;
+        res.transform.scale_y *= delta.scale;
+        res.transform.rotation += delta.rotation;
+        if let ClipKind::Effect = clip.kind {
+            let processed = self.grade(ctx, clip, &res, rel_vis, Arc::new(canvas.clone()))?;
+            let mask = match &res.mask {
+                Some(m) => Some(convert::mask_spec(m, ctx.w, ctx.h).render(ctx.w, ctx.h)?),
+                None => None,
+            };
+            *canvas = mix_frames(canvas, &processed, res.opacity as f32, mask.as_ref())?;
+            return Ok(());
+        }
+        let Some(source) = self.source(ctx, clip, rel_src, depth)? else {
+            return Ok(());
+        };
+        let mut frame = source.frame;
+        if let Some(key) = &clip.chroma_key {
+            frame = Arc::new(reframe_engine::chroma_key(
+                &frame,
+                &convert::chroma_key(key),
+            )?);
+        }
+        frame = self.grade(ctx, clip, &res, rel_vis, frame)?;
+        let (fw, fh) = (frame.width(), frame.height());
+        if let Some(m) = &res.mask {
+            let mask = convert::mask_spec(m, fw, fh).render(fw, fh)?;
+            frame = Arc::new(apply_alpha(&frame, &mask)?);
+        }
+        let extra = if source.native {
+            let (cw, ch) = match &clip.kind {
+                ClipKind::Text(_) => (ctx.w, ctx.h),
+                _ => (ctx.project.canvas.width, ctx.project.canvas.height),
+            };
+            (f64::from(fw) / f64::from(cw)).max(f64::from(fh) / f64::from(ch))
+        } else {
+            1.0
+        };
+        let scale = f64::from(ctx.w) / f64::from(ctx.project.canvas.width);
+        let transform = convert::engine_transform(&res.transform, scale, extra, FitMode::Fit);
+        let layer = transform_frame(&frame, &transform, ctx.w, ctx.h)?;
+        composite(
+            canvas,
+            &layer,
+            convert::blend_mode(clip.blend),
+            res.opacity as f32,
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn animation_delta(&self, clip: &Clip, rel: Ticks, neighbour: bool) -> Result<Delta> {
+        let mut delta = Delta::NEUTRAL;
+        let id = clip.id.0;
+        if !neighbour {
+            if let Some(a) = &clip.animation_in {
+                delta = delta.then(anim::delta(a, Slot::In, id, rel, clip.duration)?);
+            }
+            if let Some(a) = &clip.animation_out {
+                delta = delta.then(anim::delta(a, Slot::Out, id, rel, clip.duration)?);
+            }
+        }
+        if let Some(a) = &clip.animation_loop {
+            delta = delta.then(anim::delta(a, Slot::Loop, id, rel, clip.duration)?);
+        }
+        Ok(delta)
+    }
+
+    /// Filter, adjustments (with HSL, curves and LUT) and effects, in that order.
+    fn grade(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        res: &convert::Resolved,
+        rel: Ticks,
+        mut frame: Arc<Frame>,
+    ) -> Result<Arc<Frame>> {
+        if let Some(f) = &clip.filter {
+            let def = filters::get(&f.id).ok_or_else(|| RenderError::UnknownFilter {
+                clip: clip.id.0,
+                id: f.id.clone(),
+            })?;
+            if f.intensity > 0.0 {
+                frame = Arc::new(def.apply_with_strength(&frame, f.intensity as f32)?);
+            }
+        }
+        let lut = match clip.lut {
+            Some(id) => {
+                let asset = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, id)?;
+                if asset.kind != AssetKind::Lut {
+                    return Err(RenderError::WrongAsset {
+                        clip: clip.id.0,
+                        asset: id.0,
+                        expected: "a LUT",
+                    });
+                }
+                Some(source::lut(&self.state, &asset)?)
+            }
+            None => None,
+        };
+        let look = convert::look(&res.adjustments, lut, clip.id.0);
+        if !look.is_neutral() {
+            frame = Arc::new(look.apply(&frame)?);
+        }
+        for effect in clip.effects.iter().filter(|e| e.enabled) {
+            let def = effects::get(&effect.id).ok_or_else(|| RenderError::UnknownEffect {
+                clip: clip.id.0,
+                id: effect.id.clone(),
+            })?;
+            let params = convert::effect_params(def, &effect.params, |name| {
+                clip.value_at(
+                    &reframe_core::property::PropertyPath::Effect {
+                        uid: effect.uid,
+                        param: name.to_owned(),
+                    },
+                    rel,
+                )
+            });
+            frame = Arc::new(def.apply(&frame, &params, &Context::at(rel.as_secs_f64()))?);
+        }
+        Ok(frame)
+    }
+
+    /// The source time to ask a media file for: the speed map's time; when reversed,
+    /// [`REVERSE_STEP`] before the consumed end (the picture *before* the boundary; a whole
+    /// millisecond because containers such as Matroska store timestamps in milliseconds, so
+    /// a single tick would round back onto the boundary); and the clip's last source time when
+    /// the map cannot reach `rel` (a speed curve past its end).
+    pub(crate) fn query_time(&self, clip: &Clip, rel: Ticks) -> Result<Ticks> {
+        let map = clip.time_map()?;
+        let t = match map.source_time(rel) {
+            Ok(t) => t,
+            Err(_) => map.source_time(clip.duration)?,
+        };
+        Ok(if clip.speed.reverse {
+            Ticks((t.0 - REVERSE_STEP.0).max(0))
+        } else {
+            t
+        })
+    }
+
+    fn decode(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        asset: reframe_core::project::Id,
+        t: Ticks,
+    ) -> Result<Option<Arc<Frame>>> {
+        let a = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, asset)?;
+        match a.kind {
+            AssetKind::Video => Ok(Some(source::video_frame(
+                &self.root,
+                &self.state,
+                self.options.hardware,
+                self.options.use_proxies,
+                &a,
+                t,
+            )?)),
+            AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
+            AssetKind::Audio => Ok(None),
+            AssetKind::Lut => Err(RenderError::WrongAsset {
+                clip: clip.id.0,
+                asset: asset.0,
+                expected: "a picture or video",
+            }),
+        }
+    }
+
+    /// The raw picture of a clip at `rel_src`, `None` when the clip has nothing to draw.
+    fn source(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        rel_src: Ticks,
+        depth: usize,
+    ) -> Result<Option<Source>> {
+        let placed =
+            |frame: Option<Arc<Frame>>, native: bool| frame.map(|frame| Source { frame, native });
+        match &clip.kind {
+            ClipKind::Media { asset } => {
+                let t = self.query_time(clip, rel_src)?;
+                Ok(placed(self.decode(ctx, clip, *asset, t)?, false))
+            }
+            ClipKind::Freeze { asset, source_time } => {
+                Ok(placed(self.decode(ctx, clip, *asset, *source_time)?, false))
+            }
+            ClipKind::Sticker { asset } => {
+                let t = self.query_time(clip, rel_src)?;
+                Ok(placed(self.decode(ctx, clip, *asset, t)?, true))
+            }
+            ClipKind::Text(content) => {
+                let scale = f64::from(ctx.w) / f64::from(ctx.project.canvas.width);
+                Ok(placed(
+                    self.text_picture(clip, content, scale, ctx.w, rel_src)?,
+                    true,
+                ))
+            }
+            ClipKind::Compound { timeline } => {
+                let t = self.query_time(clip, rel_src)?;
+                let transparent = Frame::new(ctx.w, ctx.h)?;
+                let inner = self.render_timeline(ctx, timeline, t, transparent, depth + 1)?;
+                Ok(Some(Source {
+                    frame: Arc::new(inner),
+                    native: false,
+                }))
+            }
+            ClipKind::Effect => Ok(None),
+        }
+    }
+
+    fn text_picture(
+        &self,
+        clip: &Clip,
+        content: &reframe_core::text::TextContent,
+        scale: f64,
+        canvas_w: u32,
+        rel: Ticks,
+    ) -> Result<Option<Arc<Frame>>> {
+        if content.text.trim().is_empty() {
+            return Ok(None);
+        }
+        let style = text::style(content, scale, canvas_w);
+        let animation = text::animation(clip.id.0, content, clip.duration, rel)?;
+        let key = format!("{style:?}|{}|{animation:?}", content.text);
+        if let Some(hit) = lock(&self.state).text.get(&key) {
+            return Ok(Some(Arc::clone(hit)));
+        }
+        let frame = match animation {
+            Some((anim, progress)) => {
+                reframe_fx::text::render_text_animated(&style, &content.text, &anim, progress)?
+            }
+            None => reframe_fx::text::render_text(&style, &content.text)?,
+        };
+        let frame = Arc::new(frame);
+        lock(&self.state).remember_text(key, Arc::clone(&frame));
+        Ok(Some(frame))
+    }
+
+    /// Resizes a picture with the high quality filter used for thumbnails.
+    pub(crate) fn shrink(frame: &Frame, height: u32) -> Result<Frame> {
+        let (w, h) = (frame.width(), frame.height());
+        if h <= height {
+            return Ok(frame.clone());
+        }
+        let nw = ((u64::from(w) * u64::from(height) + u64::from(h) / 2) / u64::from(h)).max(1);
+        Ok(reframe_engine::resize(
+            frame,
+            nw as u32,
+            height,
+            ResizeFilter::Area,
+        )?)
+    }
+}
+
+impl Renderer {
+    /// A clip's own picture (no effects, transform or neighbours) at clip-relative `rel`: what
+    /// a timeline thumbnail shows. `None` for clips without a picture (audio, effect layers).
+    pub(crate) fn clip_picture(
+        &self,
+        project: &Project,
+        clip: &Clip,
+        rel: Ticks,
+    ) -> Result<Option<Arc<Frame>>> {
+        let (w, h) = self.canvas_size(project);
+        let ctx = Ctx { project, w, h };
+        Ok(self.source(&ctx, clip, rel, 0)?.map(|s| s.frame))
+    }
+}

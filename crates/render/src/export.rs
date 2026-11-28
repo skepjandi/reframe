@@ -1,0 +1,715 @@
+//! Export: the same frame graph as preview, written to a file.
+//!
+//! Frame `i` of a video export is `Renderer::render_frame(project, range.start + frame_start(i))`
+//! at full scale from the original media: nothing in this module draws a pixel. Audio is mixed by
+//! [`AudioPlan`] in one-second chunks (or all at once when a master loudness target is set) and
+//! interleaved with the video. Output goes to `<file>.part` and is renamed when complete;
+//! cancelling or failing removes the part file and leaves any existing destination alone.
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use reframe_audio::loudness::normalize_to;
+use reframe_core::project::Project;
+use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
+use reframe_engine::{ResizeFilter, resize};
+use reframe_frame::{Audio, Frame};
+pub use reframe_media::ExportSummary;
+use reframe_media::{
+    AudioCodec, AudioExport, AudioFileSettings, AudioFormat, CancelToken, Container, Encoder,
+    ExportSettings, GifEncoder, GifRepeat, GifSettings, HwPolicy, RateControl, VideoCodec,
+};
+
+use crate::audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP};
+use crate::error::{RenderError, Result};
+use crate::options::RenderOptions;
+use crate::renderer::Renderer;
+
+/// Longest GIF side when no resolution is given.
+pub const GIF_MAX_SIDE: u32 = 480;
+/// GIF frame rate cap when none is given.
+pub const GIF_MAX_FPS: u32 = 15;
+
+/// A ready-made set of export settings, named as on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preset {
+    /// H.264 in MP4 with AAC.
+    Mp4H264,
+    /// HEVC in MP4 with AAC (hardware encoders only).
+    Mp4Hevc,
+    /// VP9 in WebM with Opus.
+    WebmVp9,
+    /// AV1 in WebM with Opus.
+    WebmAv1,
+    /// Lossless FFV1 in Matroska with FLAC.
+    MkvFfv1,
+    Mp3,
+    Wav,
+    Flac,
+    M4a,
+    Ogg,
+    Gif,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 11] = [
+        Preset::Mp4H264,
+        Preset::Mp4Hevc,
+        Preset::WebmVp9,
+        Preset::WebmAv1,
+        Preset::MkvFfv1,
+        Preset::Mp3,
+        Preset::Wav,
+        Preset::Flac,
+        Preset::M4a,
+        Preset::Ogg,
+        Preset::Gif,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Mp4H264 => "mp4-h264",
+            Preset::Mp4Hevc => "mp4-hevc",
+            Preset::WebmVp9 => "webm-vp9",
+            Preset::WebmAv1 => "webm-av1",
+            Preset::MkvFfv1 => "mkv-ffv1",
+            Preset::Mp3 => "mp3",
+            Preset::Wav => "wav",
+            Preset::Flac => "flac",
+            Preset::M4a => "m4a",
+            Preset::Ogg => "ogg",
+            Preset::Gif => "gif",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// The conventional file extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Preset::Mp4H264 | Preset::Mp4Hevc => "mp4",
+            Preset::WebmVp9 | Preset::WebmAv1 => "webm",
+            Preset::MkvFfv1 => "mkv",
+            Preset::Mp3 => "mp3",
+            Preset::Wav => "wav",
+            Preset::Flac => "flac",
+            Preset::M4a => "m4a",
+            Preset::Ogg => "ogg",
+            Preset::Gif => "gif",
+        }
+    }
+
+    /// The preset whose extension matches `path` (`mp4` selects H.264).
+    pub fn from_extension(path: &Path) -> Option<Preset> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "mp4" => Some(Preset::Mp4H264),
+            "webm" => Some(Preset::WebmVp9),
+            "mkv" => Some(Preset::MkvFfv1),
+            other => Preset::ALL.into_iter().find(|p| p.extension() == other),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoExport {
+    pub codec: VideoCodec,
+    pub container: Container,
+    pub rate_control: RateControl,
+    /// The audio codec; the stream is written only when the project has sound.
+    pub audio: Option<AudioCodec>,
+    pub audio_bitrate: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioOnly {
+    pub format: AudioFormat,
+    pub bitrate: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GifExport {
+    pub dither: bool,
+    pub repeat: GifRepeat,
+    /// Defaults to the project's rate, at most [`GIF_MAX_FPS`].
+    pub frame_rate: Option<FrameRate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExportKind {
+    Video(VideoExport),
+    Audio(AudioOnly),
+    Gif(GifExport),
+}
+
+#[derive(Debug, Clone)]
+pub struct ExportRequest {
+    pub output: PathBuf,
+    pub kind: ExportKind,
+    /// Output size; `None` is the canvas size (GIFs: the canvas fitted to [`GIF_MAX_SIDE`]).
+    /// A different size resizes the full-scale frame with a Lanczos filter.
+    pub resolution: Option<(u32, u32)>,
+    /// Output frame rate; `None` is the project's.
+    pub frame_rate: Option<FrameRate>,
+    /// The timeline range to export; `None` is the whole timeline. The end is clamped to the
+    /// end of the timeline.
+    pub range: Option<Range<Ticks>>,
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// Normalize the final mix to this integrated loudness (LUFS) with a -1 dBTP ceiling.
+    pub loudness_target: Option<f64>,
+    pub hardware: HwPolicy,
+    pub title: Option<String>,
+}
+
+impl ExportRequest {
+    pub fn new(output: impl Into<PathBuf>, kind: ExportKind) -> ExportRequest {
+        ExportRequest {
+            output: output.into(),
+            kind,
+            resolution: None,
+            frame_rate: None,
+            range: None,
+            sample_rate: 48_000,
+            channels: 2,
+            loudness_target: None,
+            hardware: HwPolicy::Auto,
+            title: None,
+        }
+    }
+
+    pub fn from_preset(preset: Preset, output: impl Into<PathBuf>) -> ExportRequest {
+        let video = |codec, container, rate_control, audio| {
+            ExportKind::Video(VideoExport {
+                codec,
+                container,
+                rate_control,
+                audio: Some(audio),
+                audio_bitrate: 192_000,
+            })
+        };
+        let audio = |format| {
+            ExportKind::Audio(AudioOnly {
+                format,
+                bitrate: 192_000,
+            })
+        };
+        let kind = match preset {
+            Preset::Mp4H264 => video(
+                VideoCodec::H264,
+                Container::Mp4,
+                RateControl::Crf(23),
+                AudioCodec::Aac,
+            ),
+            Preset::Mp4Hevc => video(
+                VideoCodec::Hevc,
+                Container::Mp4,
+                RateControl::Crf(26),
+                AudioCodec::Aac,
+            ),
+            Preset::WebmVp9 => video(
+                VideoCodec::Vp9,
+                Container::Webm,
+                RateControl::Crf(32),
+                AudioCodec::Opus,
+            ),
+            Preset::WebmAv1 => video(
+                VideoCodec::Av1,
+                Container::Webm,
+                RateControl::Crf(34),
+                AudioCodec::Opus,
+            ),
+            Preset::MkvFfv1 => video(
+                VideoCodec::Ffv1,
+                Container::Mkv,
+                RateControl::Crf(0),
+                AudioCodec::Flac,
+            ),
+            Preset::Mp3 => audio(AudioFormat::Mp3),
+            Preset::Wav => audio(AudioFormat::Wav),
+            Preset::Flac => audio(AudioFormat::Flac),
+            Preset::M4a => audio(AudioFormat::M4a),
+            Preset::Ogg => audio(AudioFormat::Ogg),
+            Preset::Gif => ExportKind::Gif(GifExport {
+                dither: true,
+                repeat: GifRepeat::Forever,
+                frame_rate: None,
+            }),
+        };
+        ExportRequest::new(output, kind)
+    }
+}
+
+/// How far an export has come: frames for video and GIF, seconds of audio for audio files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportProgress {
+    pub done: u64,
+    pub total: u64,
+}
+
+impl ExportProgress {
+    /// 0.0 to 1.0.
+    pub fn fraction(self) -> f64 {
+        if self.total == 0 {
+            1.0
+        } else {
+            (self.done as f64 / self.total as f64).clamp(0.0, 1.0)
+        }
+    }
+}
+
+/// How many frames of `rate` cover `duration` (the last may be partial).
+fn frame_count(rate: FrameRate, duration: Ticks) -> u64 {
+    let per = rate.ticks_per_frame().0.max(1);
+    ((duration.0 + per - 1) / per).max(0) as u64
+}
+
+fn resolve_range(project: &Project, request: &ExportRequest) -> Result<(Ticks, Ticks)> {
+    let duration = project.timeline.duration();
+    let range = match &request.range {
+        Some(r) => r.start..Ticks(r.end.0.min(duration.0)),
+        None => Ticks::ZERO..duration,
+    };
+    if range.start < Ticks::ZERO {
+        return Err(RenderError::InvalidRequest(
+            "the range starts before the timeline".to_owned(),
+        ));
+    }
+    if range.end <= range.start {
+        return Err(RenderError::InvalidRequest(
+            "the range is empty (is the timeline empty?)".to_owned(),
+        ));
+    }
+    Ok((range.start, Ticks(range.end.0 - range.start.0)))
+}
+
+fn check_request(request: &ExportRequest) -> Result<()> {
+    if let Some((w, h)) = request.resolution
+        && (w == 0 || h == 0)
+    {
+        return Err(RenderError::InvalidRequest(
+            "resolution must be at least 1x1".to_owned(),
+        ));
+    }
+    if let Some(target) = request.loudness_target
+        && !(target.is_finite() && (-70.0..=0.0).contains(&target))
+    {
+        return Err(RenderError::InvalidRequest(format!(
+            "loudness target {target} is outside -70 to 0 LUFS"
+        )));
+    }
+    Ok(())
+}
+
+fn cancelled(cancel: &CancelToken) -> Result<()> {
+    if cancel.is_cancelled() {
+        Err(RenderError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+fn sized(frame: Frame, size: (u32, u32)) -> Result<Frame> {
+    if (frame.width(), frame.height()) == size {
+        Ok(frame)
+    } else {
+        Ok(resize(&frame, size.0, size.1, ResizeFilter::Lanczos3)?)
+    }
+}
+
+/// Pushes the audio between `from` and `to` (clip-relative ticks) in one-second pieces.
+struct AudioFeed {
+    plan: AudioPlan,
+    start: Ticks,
+    total: Ticks,
+    pos: Ticks,
+    whole: Option<Audio>,
+}
+
+impl AudioFeed {
+    fn new(plan: AudioPlan, start: Ticks, total: Ticks, target: Option<f64>) -> Result<AudioFeed> {
+        let whole = match target {
+            Some(lufs) => {
+                let mixed = plan.mix(start..Ticks(start.0 + total.0))?;
+                match normalize_to(&mixed, lufs, Some(NORMALIZE_CEILING_DBTP)) {
+                    Ok(n) => Some(n.audio),
+                    Err(reframe_audio::AudioError::Silent) => Some(mixed),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            None => None,
+        };
+        Ok(AudioFeed {
+            plan,
+            start,
+            total,
+            pos: Ticks::ZERO,
+            whole,
+        })
+    }
+
+    fn chunk(&self, from: Ticks, to: Ticks) -> Result<Audio> {
+        match &self.whole {
+            Some(all) => {
+                let rate = all.sample_rate();
+                let ch = usize::from(all.channels());
+                let a = from.to_samples_floor(rate)? as usize;
+                let b = (to.to_samples_floor(rate)? as usize).min(all.frames());
+                Ok(Audio::from_interleaved(
+                    rate,
+                    all.channels(),
+                    all.samples()[a * ch..b * ch].to_vec(),
+                )?)
+            }
+            None => self
+                .plan
+                .mix(Ticks(self.start.0 + from.0)..Ticks(self.start.0 + to.0)),
+        }
+    }
+
+    fn feed_to(&mut self, until: Ticks, push: &mut dyn FnMut(&Audio) -> Result<()>) -> Result<()> {
+        let until = Ticks(until.0.min(self.total.0));
+        while self.pos < until {
+            let end = Ticks((self.pos.0 + TICKS_PER_SECOND).min(until.0));
+            let piece = self.chunk(self.pos, end)?;
+            push(&piece)?;
+            self.pos = end;
+        }
+        Ok(())
+    }
+}
+
+/// Exports `project` (whose folder is `root`) as described by `request`.
+///
+/// `progress` is called after every frame (or second of audio). Setting `cancel` stops the export
+/// at the next frame boundary with [`RenderError::Cancelled`]; no output file is left behind.
+pub fn export(
+    root: &Path,
+    project: &Project,
+    request: &ExportRequest,
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
+    check_request(request)?;
+    let (start, total) = resolve_range(project, request)?;
+    cancelled(cancel)?;
+    let renderer = Renderer::new(
+        root,
+        RenderOptions {
+            hardware: request.hardware,
+            ..RenderOptions::default()
+        },
+    )?;
+    let mix = MixOptions {
+        sample_rate: request.sample_rate,
+        channels: request.channels,
+    };
+    match request.kind {
+        ExportKind::Video(video) => export_video(
+            &renderer,
+            project,
+            request,
+            video,
+            mix,
+            (start, total),
+            progress,
+            cancel,
+        ),
+        ExportKind::Audio(audio) => export_audio_file(
+            &renderer,
+            project,
+            request,
+            audio,
+            mix,
+            (start, total),
+            progress,
+            cancel,
+        ),
+        ExportKind::Gif(gif) => export_gif(
+            &renderer,
+            project,
+            request,
+            gif,
+            (start, total),
+            progress,
+            cancel,
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_video(
+    renderer: &Renderer,
+    project: &Project,
+    request: &ExportRequest,
+    video: VideoExport,
+    mix: MixOptions,
+    (start, total): (Ticks, Ticks),
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
+    let rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
+    let size = request
+        .resolution
+        .unwrap_or((project.canvas.width, project.canvas.height));
+    let plan = renderer.audio_plan(project, mix)?;
+    let with_audio = video.audio.is_some() && plan.source_count() > 0;
+    let mut settings = ExportSettings::new(size.0, size.1, rate, video.codec, video.container);
+    settings.rate_control = video.rate_control;
+    settings.hardware = request.hardware;
+    settings.title = Some(
+        request
+            .title
+            .clone()
+            .unwrap_or_else(|| project.name.clone()),
+    );
+    if let (Some(codec), true) = (video.audio, with_audio) {
+        let mut a = AudioExport::new(codec, mix.sample_rate, mix.channels);
+        a.bitrate = video.audio_bitrate;
+        settings.audio = Some(a);
+    }
+    let mut encoder = Encoder::create(&request.output, &settings)?.with_cancel(cancel.clone());
+    let mut feed = if with_audio {
+        Some(AudioFeed::new(plan, start, total, request.loudness_target)?)
+    } else {
+        None
+    };
+    let frames = frame_count(rate, total);
+    let result = (|| -> Result<()> {
+        for i in 0..frames {
+            cancelled(cancel)?;
+            let t = Ticks(start.0 + rate.frame_start(i as i64)?.0);
+            let frame = sized(renderer.render_frame(project, t)?, size)?;
+            if let Some(feed) = &mut feed {
+                let frame_end = rate.frame_start(i as i64 + 1)?;
+                feed.feed_to(frame_end, &mut |a| Ok(encoder.push_audio(a)?))?;
+            }
+            encoder.push_video(&frame, i as i64)?;
+            progress(ExportProgress {
+                done: i + 1,
+                total: frames,
+            });
+        }
+        if let Some(feed) = &mut feed {
+            feed.feed_to(total, &mut |a| Ok(encoder.push_audio(a)?))?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(encoder.finish()?),
+        Err(e) => {
+            encoder.cancel();
+            Err(e)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_audio_file(
+    renderer: &Renderer,
+    project: &Project,
+    request: &ExportRequest,
+    audio: AudioOnly,
+    mix: MixOptions,
+    (start, total): (Ticks, Ticks),
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
+    let plan = renderer.audio_plan(project, mix)?;
+    let mut settings = AudioFileSettings::new(audio.format, mix.sample_rate, mix.channels);
+    settings.bitrate = audio.bitrate;
+    settings.title = Some(
+        request
+            .title
+            .clone()
+            .unwrap_or_else(|| project.name.clone()),
+    );
+    let mut encoder =
+        Encoder::create_audio(&request.output, &settings)?.with_cancel(cancel.clone());
+    let mut feed = AudioFeed::new(plan, start, total, request.loudness_target)?;
+    let seconds = (total.0 + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+    let result = (|| -> Result<()> {
+        let mut done = 0;
+        while feed.pos < total {
+            cancelled(cancel)?;
+            let until = Ticks((feed.pos.0 + TICKS_PER_SECOND).min(total.0));
+            feed.feed_to(until, &mut |a| Ok(encoder.push_audio(a)?))?;
+            done += 1;
+            progress(ExportProgress {
+                done,
+                total: seconds as u64,
+            });
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(encoder.finish()?),
+        Err(e) => {
+            encoder.cancel();
+            Err(e)
+        }
+    }
+}
+
+fn export_gif(
+    renderer: &Renderer,
+    project: &Project,
+    request: &ExportRequest,
+    gif: GifExport,
+    (start, total): (Ticks, Ticks),
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
+    let project_rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
+    let rate = match gif.frame_rate {
+        Some(r) => r,
+        None if project_rate.as_f64() > f64::from(GIF_MAX_FPS) => FrameRate::new(GIF_MAX_FPS, 1)?,
+        None => project_rate,
+    };
+    let (cw, ch) = (project.canvas.width, project.canvas.height);
+    let size = request.resolution.unwrap_or_else(|| {
+        let longest = cw.max(ch);
+        if longest <= GIF_MAX_SIDE {
+            (cw, ch)
+        } else {
+            let k = f64::from(GIF_MAX_SIDE) / f64::from(longest);
+            (
+                ((f64::from(cw) * k).round() as u32).max(1),
+                ((f64::from(ch) * k).round() as u32).max(1),
+            )
+        }
+    });
+    let mut settings = GifSettings::new(size.0, size.1, rate);
+    settings.dither = gif.dither;
+    settings.repeat = gif.repeat;
+    let mut encoder = GifEncoder::create(&request.output, settings)?.with_cancel(cancel.clone());
+    let frames = frame_count(rate, total);
+    let result = (|| -> Result<()> {
+        for i in 0..frames {
+            cancelled(cancel)?;
+            let t = Ticks(start.0 + rate.frame_start(i as i64)?.0);
+            let frame = sized(renderer.render_frame(project, t)?, size)?;
+            encoder.push_frame(&frame, i as i64)?;
+            progress(ExportProgress {
+                done: i + 1,
+                total: frames,
+            });
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(encoder.finish()?),
+        Err(e) => {
+            drop(encoder);
+            Err(e)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_names_round_trip_and_are_unique() {
+        let mut names: Vec<_> = Preset::ALL.iter().map(|p| p.name()).collect();
+        for p in Preset::ALL {
+            assert_eq!(Preset::parse(p.name()), Some(p));
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Preset::ALL.len());
+        assert_eq!(Preset::parse("nope"), None);
+        assert_eq!(Preset::parse(""), None);
+    }
+
+    #[test]
+    fn extensions_select_presets() {
+        let at = |s: &str| Preset::from_extension(Path::new(s));
+        assert_eq!(at("a.mp4"), Some(Preset::Mp4H264));
+        assert_eq!(at("a.MP4"), Some(Preset::Mp4H264));
+        assert_eq!(at("a.webm"), Some(Preset::WebmVp9));
+        assert_eq!(at("a.mkv"), Some(Preset::MkvFfv1));
+        assert_eq!(at("a.gif"), Some(Preset::Gif));
+        assert_eq!(at("a.wav"), Some(Preset::Wav));
+        assert_eq!(at("a.mp3"), Some(Preset::Mp3));
+        assert_eq!(at("a.flac"), Some(Preset::Flac));
+        assert_eq!(at("a.m4a"), Some(Preset::M4a));
+        assert_eq!(at("a.ogg"), Some(Preset::Ogg));
+        assert_eq!(at("a.xyz"), None);
+        assert_eq!(at("noext"), None);
+        for p in Preset::ALL {
+            let name = format!("x.{}", p.extension());
+            assert!(at(&name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn presets_build_matching_requests() {
+        for p in Preset::ALL {
+            let r = ExportRequest::from_preset(p, "out");
+            let ok = match (p, r.kind) {
+                (Preset::Mp4H264, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::H264 && v.container == Container::Mp4
+                }
+                (Preset::Mp4Hevc, ExportKind::Video(v)) => v.codec == VideoCodec::Hevc,
+                (Preset::WebmVp9, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::Vp9 && v.container == Container::Webm
+                }
+                (Preset::WebmAv1, ExportKind::Video(v)) => v.codec == VideoCodec::Av1,
+                (Preset::MkvFfv1, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::Ffv1 && v.container == Container::Mkv
+                }
+                (Preset::Mp3, ExportKind::Audio(a)) => a.format == AudioFormat::Mp3,
+                (Preset::Wav, ExportKind::Audio(a)) => a.format == AudioFormat::Wav,
+                (Preset::Flac, ExportKind::Audio(a)) => a.format == AudioFormat::Flac,
+                (Preset::M4a, ExportKind::Audio(a)) => a.format == AudioFormat::M4a,
+                (Preset::Ogg, ExportKind::Audio(a)) => a.format == AudioFormat::Ogg,
+                (Preset::Gif, ExportKind::Gif(_)) => true,
+                _ => false,
+            };
+            assert!(ok, "{p:?}");
+            assert_eq!(r.sample_rate, 48_000);
+            assert_eq!(r.channels, 2);
+            assert!(r.range.is_none() && r.resolution.is_none());
+        }
+    }
+
+    #[test]
+    fn frame_counts_round_up() {
+        let r = FrameRate::FPS_30;
+        let tpf = r.ticks_per_frame().0;
+        assert_eq!(frame_count(r, Ticks(0)), 0);
+        assert_eq!(frame_count(r, Ticks(1)), 1);
+        assert_eq!(frame_count(r, Ticks(tpf)), 1);
+        assert_eq!(frame_count(r, Ticks(tpf + 1)), 2);
+        assert_eq!(frame_count(r, Ticks(30 * tpf)), 30);
+    }
+
+    #[test]
+    fn progress_fraction() {
+        assert_eq!(ExportProgress { done: 1, total: 4 }.fraction(), 0.25);
+        assert_eq!(ExportProgress { done: 0, total: 0 }.fraction(), 1.0);
+        assert_eq!(ExportProgress { done: 9, total: 4 }.fraction(), 1.0);
+    }
+
+    #[test]
+    fn request_checks() {
+        let mut r = ExportRequest::from_preset(Preset::Wav, "x");
+        assert!(check_request(&r).is_ok());
+        r.resolution = Some((0, 4));
+        assert!(matches!(
+            check_request(&r),
+            Err(RenderError::InvalidRequest(_))
+        ));
+        r.resolution = None;
+        for bad in [f64::NAN, 1.0, -71.0, f64::INFINITY] {
+            r.loudness_target = Some(bad);
+            assert!(check_request(&r).is_err(), "{bad}");
+        }
+        r.loudness_target = Some(-14.0);
+        assert!(check_request(&r).is_ok());
+    }
+}

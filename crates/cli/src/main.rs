@@ -12,6 +12,9 @@ use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
 use reframe_core::store::{ProjectStore, StoreError};
 use reframe_core::{Canvas, FrameRate, Operation, Project};
 
+#[cfg(feature = "render")]
+mod render_cmd;
+
 #[derive(Parser)]
 #[command(
     name = "reframe",
@@ -50,6 +53,52 @@ enum Command {
     Captions {
         #[command(subcommand)]
         command: CaptionsCommand,
+    },
+    /// Render one frame of the project to a PNG (read-only; the same frame graph as the editor).
+    #[cfg(feature = "render")]
+    Render {
+        folder: PathBuf,
+        /// Where on the timeline: seconds (`1.5`, `1.5s`) or a frame number (`42f`).
+        #[arg(long, value_parser = render_cmd::parse_time)]
+        time: render_cmd::TimeArg,
+        /// The PNG to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// Canvas scale, 0.05 to 1 (default 1, full size).
+        #[arg(long, default_value = "1", value_parser = render_cmd::parse_scale)]
+        scale: f64,
+    },
+    /// Export the project to a video, audio or GIF file (read-only on the project).
+    #[cfg(feature = "render")]
+    Export {
+        folder: PathBuf,
+        /// The file to write; its extension picks the preset unless `--preset` is given.
+        #[arg(long)]
+        out: PathBuf,
+        /// mp4-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg or gif.
+        #[arg(long, value_parser = render_cmd::parse_preset)]
+        preset: Option<reframe_render::Preset>,
+        /// Output size as WIDTHxHEIGHT (default: the canvas).
+        #[arg(long, value_parser = parse_size)]
+        size: Option<(u32, u32)>,
+        /// Output frame rate as an integer or NUM/DEN (default: the project's).
+        #[arg(long, value_parser = parse_fps)]
+        fps: Option<FrameRate>,
+        /// Start of the exported range (seconds or `42f`; default 0).
+        #[arg(long, value_parser = render_cmd::parse_time)]
+        start: Option<render_cmd::TimeArg>,
+        /// End of the exported range (default: the end of the timeline).
+        #[arg(long, value_parser = render_cmd::parse_time)]
+        end: Option<render_cmd::TimeArg>,
+        /// Normalize the master mix to this loudness in LUFS (-70 to 0).
+        #[arg(long, allow_hyphen_values = true)]
+        loudness: Option<f64>,
+        /// Software decode and encode only (reproducible across machines).
+        #[arg(long)]
+        software: bool,
+        /// Print progress to stderr.
+        #[arg(long)]
+        progress: bool,
     },
     /// Replay or discard the autosave journal of a crashed session.
     Recover {
@@ -141,6 +190,39 @@ fn run(command: Command) -> Result<(), String> {
                 format,
             } => captions_export(&folder, &file, format.format),
         },
+        #[cfg(feature = "render")]
+        Command::Render {
+            folder,
+            time,
+            out,
+            scale,
+        } => render_cmd::render(&folder, time, &out, scale),
+        #[cfg(feature = "render")]
+        Command::Export {
+            folder,
+            out,
+            preset,
+            size,
+            fps,
+            start,
+            end,
+            loudness,
+            software,
+            progress,
+        } => render_cmd::run_export(
+            &folder,
+            &out,
+            &render_cmd::ExportArgs {
+                preset,
+                size,
+                fps,
+                start,
+                end,
+                loudness,
+                software,
+                progress,
+            },
+        ),
         Command::Recover { folder, discard } => recover(&folder, discard),
     }
 }

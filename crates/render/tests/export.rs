@@ -1,0 +1,683 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::chunks_exact_to_as_chunks
+)]
+//! Export: preview == export, atomic output, cancellation, every format.
+
+mod common;
+
+use std::cell::RefCell;
+use std::path::Path;
+
+use common::*;
+use reframe_core::Rgba;
+use reframe_core::canvas::Background as CanvasBackground;
+use reframe_core::clip::ClipKind;
+use reframe_core::time::Ticks;
+use reframe_frame::{Audio, Frame};
+use reframe_media::{
+    AudioDecoder, CancelToken, DecodeOptions, HwPolicy, ImageSource, VideoDecoder, probe,
+};
+use reframe_render::{
+    ExportKind, ExportProgress, ExportRequest, Preset, RenderError, RenderOptions, Renderer, export,
+};
+
+fn request(preset: Preset, out: &Path) -> ExportRequest {
+    let mut r = ExportRequest::from_preset(preset, out);
+    r.hardware = HwPolicy::Off;
+    r
+}
+
+fn run(fx: &Fixture, r: &ExportRequest) -> Result<reframe_media::ExportSummary, RenderError> {
+    export(fx.root(), &fx.project, r, &mut |_| {}, &CancelToken::new())
+}
+
+fn open(path: &Path) -> VideoDecoder {
+    VideoDecoder::open(
+        path,
+        DecodeOptions {
+            max_dimension: None,
+            hardware: HwPolicy::Off,
+        },
+    )
+    .unwrap()
+}
+
+/// A project with a video, a rotated half-transparent overlay and a grade, 8 frames long.
+fn rich() -> Fixture {
+    let mut fx = Fixture::new();
+    let v = fx.video("a.mkv", 8);
+    let c = fx.main_clip(v, 0, 8, 0);
+    fx.clip_mut(c).adjustments.contrast = 20.0;
+    let img = fx.image("o.png", &marked_frame(32, 24, 6));
+    let t = fx.overlay_track();
+    let o = fx.clip(t, ClipKind::Media { asset: img }, 2, 5, 0);
+    fx.clip_mut(o).transform.rotation = 15.0;
+    fx.clip_mut(o).opacity = 0.7;
+    fx.check();
+    fx
+}
+
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn lossless_export_frames_equal_the_preview() {
+    let fx = rich();
+    let out = fx.root().join("out.mkv");
+    let summary = run(&fx, &request(Preset::MkvFfv1, &out)).unwrap();
+    assert_eq!(summary.video_frames, 8);
+    let r = fx.renderer();
+    let mut dec = open(&out);
+    for n in 0..8 {
+        let want = r.render_frame(&fx.project, at(n)).unwrap();
+        let got = dec.frame_at(at(n)).unwrap();
+        assert_eq!(
+            max_diff(&want, &got),
+            0,
+            "frame {n} differs from the preview"
+        );
+    }
+}
+
+#[test]
+fn lossy_export_is_close_to_the_preview() {
+    let fx = rich();
+    let out = fx.root().join("out.mp4");
+    run(&fx, &request(Preset::Mp4H264, &out)).unwrap();
+    let r = fx.renderer();
+    let mut dec = open(&out);
+    for n in 0..8 {
+        let want = r.render_frame(&fx.project, at(n)).unwrap();
+        let got = dec.frame_at(at(n)).unwrap();
+        assert!(
+            psnr(&want, &got) > 28.0,
+            "frame {n}: {:.1} dB",
+            psnr(&want, &got)
+        );
+    }
+}
+
+#[test]
+fn export_progress_reports_every_frame() {
+    let fx = rich();
+    let out = fx.root().join("out.mkv");
+    let seen = RefCell::new(Vec::new());
+    export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::MkvFfv1, &out),
+        &mut |p| seen.borrow_mut().push(p),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    let seen = seen.into_inner();
+    assert_eq!(seen.len(), 8);
+    assert!(seen.windows(2).all(|w| w[0].done + 1 == w[1].done));
+    assert_eq!(seen[7], ExportProgress { done: 8, total: 8 });
+    assert_eq!(seen[7].fraction(), 1.0);
+    assert!(seen[0].fraction() < 0.2);
+}
+
+#[test]
+fn a_range_exports_only_that_part() {
+    let fx = rich();
+    let out = fx.root().join("part.mkv");
+    let mut req = request(Preset::MkvFfv1, &out);
+    req.range = Some(at(2)..at(5));
+    let s = run(&fx, &req).unwrap();
+    assert_eq!(s.video_frames, 3);
+    let r = fx.renderer();
+    let mut dec = open(&out);
+    for k in 0..3 {
+        let want = r.render_frame(&fx.project, at(2 + k)).unwrap();
+        assert_eq!(
+            max_diff(&want, &dec.frame_at(at(k)).unwrap()),
+            0,
+            "frame {k}"
+        );
+    }
+}
+
+#[test]
+fn another_frame_rate_samples_the_timeline_at_that_rate() {
+    let fx = rich();
+    let out = fx.root().join("slow.mkv");
+    let mut req = request(Preset::MkvFfv1, &out);
+    req.frame_rate = Some(reframe_core::time::FrameRate::new(5, 1).unwrap());
+    let s = run(&fx, &req).unwrap();
+    assert_eq!(s.video_frames, 4);
+    let r = fx.renderer();
+    let mut dec = open(&out);
+    let half_second = Ticks(2 * tpf());
+    for i in 0..4 {
+        let want = r
+            .render_frame(&fx.project, Ticks(i * half_second.0))
+            .unwrap();
+        let got = dec.frame_at(Ticks(i * half_second.0)).unwrap();
+        assert_eq!(max_diff(&want, &got), 0, "frame {i}");
+    }
+}
+
+#[test]
+fn another_resolution_resizes_the_full_scale_frame() {
+    let fx = rich();
+    let out = fx.root().join("small.mkv");
+    let mut req = request(Preset::MkvFfv1, &out);
+    req.resolution = Some((32, 24));
+    run(&fx, &req).unwrap();
+    let r = fx.renderer();
+    let mut dec = open(&out);
+    let got = dec.frame_at(at(3)).unwrap();
+    assert_eq!((got.width(), got.height()), (32, 24));
+    let want = reframe_engine::resize(
+        &r.render_frame(&fx.project, at(3)).unwrap(),
+        32,
+        24,
+        reframe_engine::ResizeFilter::Lanczos3,
+    )
+    .unwrap();
+    assert_eq!(max_diff(&want, &got), 0);
+}
+
+#[test]
+fn exporting_twice_gives_the_same_pictures() {
+    let fx = rich();
+    let (a, b) = (fx.root().join("a.mkv"), fx.root().join("b.mkv"));
+    run(&fx, &request(Preset::MkvFfv1, &a)).unwrap();
+    run(&fx, &request(Preset::MkvFfv1, &b)).unwrap();
+    let (mut da, mut db) = (open(&a), open(&b));
+    for n in 0..8 {
+        assert_eq!(
+            da.frame_at(at(n)).unwrap(),
+            db.frame_at(at(n)).unwrap(),
+            "frame {n}"
+        );
+    }
+}
+
+#[test]
+fn export_ignores_preview_options() {
+    let mut fx = rich();
+    let out = fx.root().join("out.mkv");
+    run(&fx, &request(Preset::MkvFfv1, &out)).unwrap();
+    let half = Renderer::new(
+        fx.root(),
+        RenderOptions {
+            preview_scale: 0.5,
+            ..RenderOptions::exact()
+        },
+    )
+    .unwrap();
+    assert_eq!(half.canvas_size(&fx.project), (32, 24));
+    let got = open(&out).frame_at(at(1)).unwrap();
+    assert_eq!((got.width(), got.height()), (W, H));
+    fx.project.name = "x".to_owned();
+}
+
+#[test]
+fn cancel_before_starting_writes_nothing() {
+    let fx = rich();
+    let out = fx.root().join("never.mkv");
+    let token = CancelToken::new();
+    token.cancel();
+    let e = export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::MkvFfv1, &out),
+        &mut |_| {},
+        &token,
+    )
+    .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled));
+    assert!(!out.exists() && !out.with_extension("mkv.part").exists());
+}
+
+#[test]
+fn cancel_midway_removes_the_part_and_keeps_an_existing_file() {
+    let fx = rich();
+    let out = fx.root().join("keep.mkv");
+    std::fs::write(&out, b"previous export").unwrap();
+    let token = CancelToken::new();
+    let t2 = token.clone();
+    let e = export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::MkvFfv1, &out),
+        &mut |p| {
+            if p.done == 3 {
+                t2.cancel();
+            }
+        },
+        &token,
+    )
+    .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled), "{e:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), b"previous export");
+    assert_eq!(
+        files_in(fx.root())
+            .iter()
+            .filter(|f| f.contains(".part"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn a_failure_midway_leaves_no_output() {
+    let mut fx = Fixture::new();
+    let a = fx.image("a.png", &index_frame(W, H, 1));
+    fx.main_clip(a, 0, 4, 0);
+    let ghost = fx.asset(reframe_core::project::AssetKind::Image, "ghost.png");
+    fx.main_clip(ghost, 4, 4, 0);
+    let out = fx.root().join("fail.mkv");
+    let e = run(&fx, &request(Preset::MkvFfv1, &out)).unwrap_err();
+    assert!(
+        matches!(e, RenderError::MissingMedia { asset, .. } if asset == ghost.0),
+        "{e:?}"
+    );
+    assert!(!out.exists());
+    assert_eq!(
+        files_in(fx.root())
+            .iter()
+            .filter(|f| f.contains(".part"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn an_empty_timeline_cannot_be_exported() {
+    let fx = Fixture::new();
+    let out = fx.root().join("e.mkv");
+    let e = run(&fx, &request(Preset::MkvFfv1, &out)).unwrap_err();
+    assert!(matches!(e, RenderError::InvalidRequest(_)), "{e:?}");
+    assert!(!out.exists());
+}
+
+#[test]
+fn bad_requests_are_typed() {
+    let fx = rich();
+    let out = fx.root().join("x.mkv");
+    let mut r = request(Preset::MkvFfv1, &out);
+    r.range = Some(at(5)..at(5));
+    assert!(matches!(run(&fx, &r), Err(RenderError::InvalidRequest(_))));
+    r.range = Some(Ticks(-1)..at(5));
+    assert!(matches!(run(&fx, &r), Err(RenderError::InvalidRequest(_))));
+    r.range = None;
+    r.resolution = Some((0, 10));
+    assert!(matches!(run(&fx, &r), Err(RenderError::InvalidRequest(_))));
+    r.resolution = None;
+    r.loudness_target = Some(5.0);
+    assert!(matches!(run(&fx, &r), Err(RenderError::InvalidRequest(_))));
+    assert!(!out.exists());
+}
+
+#[test]
+fn encoder_setting_errors_surface_and_clean_up() {
+    let fx = rich();
+    let out = fx.root().join("odd.mp4");
+    let mut r = request(Preset::Mp4H264, &out);
+    r.resolution = Some((33, 25));
+    let e = run(&fx, &r).unwrap_err();
+    assert!(matches!(e, RenderError::Export(_)), "{e:?}");
+    assert!(!out.exists());
+    assert_eq!(
+        files_in(fx.root())
+            .iter()
+            .filter(|f| f.contains(".part"))
+            .count(),
+        0
+    );
+
+    let missing_dir = fx.root().join("no/such/dir/x.mkv");
+    assert!(run(&fx, &request(Preset::MkvFfv1, &missing_dir)).is_err());
+}
+
+fn with_sound() -> Fixture {
+    let mut fx = Fixture::new();
+    let v = fx.video("a.mkv", 10);
+    fx.main_clip(v, 0, 10, 0);
+    let tone = fx.audio_file("tone.wav", &sine(48_000, 2, 48_000, 440.0, 0.5));
+    let t = fx.audio_track();
+    fx.clip(t, ClipKind::Media { asset: tone }, 0, 10, 0);
+    fx.check();
+    fx
+}
+
+#[test]
+fn video_export_carries_the_mixed_audio() {
+    let fx = with_sound();
+    let out = fx.root().join("av.mkv");
+    let s = run(&fx, &request(Preset::MkvFfv1, &out)).unwrap();
+    assert_eq!(s.video_frames, 10);
+    let p = probe(&out).unwrap();
+    let a = p.audio.expect("an audio stream");
+    assert_eq!((a.sample_rate, a.channels), (48_000, 2));
+    let secs = p.duration.as_secs_f64();
+    assert!((secs - 1.0).abs() < 0.12, "duration {secs}");
+    let decoded = AudioDecoder::open(&out)
+        .unwrap()
+        .decode(Ticks(0)..at(10), 48_000, 2)
+        .unwrap();
+    let want = fx
+        .renderer()
+        .audio_mix(&fx.project, Ticks(0)..at(10))
+        .unwrap();
+    assert_eq!(decoded.frames(), want.frames());
+    let err = decoded
+        .samples()
+        .iter()
+        .zip(want.samples())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(err < 1e-3, "FLAC round trip of the mix, max error {err}");
+}
+
+#[test]
+fn a_silent_project_has_no_audio_stream() {
+    let fx = rich();
+    let out = fx.root().join("v.mkv");
+    run(&fx, &request(Preset::MkvFfv1, &out)).unwrap();
+    assert!(probe(&out).unwrap().audio.is_none());
+}
+
+#[test]
+fn audio_only_exports_match_the_mix() {
+    let fx = with_sound();
+    for (preset, tolerance) in [(Preset::Wav, 1e-3_f32), (Preset::Flac, 1e-3)] {
+        let out = fx.root().join(format!("a.{}", preset.extension()));
+        let s = run(&fx, &request(preset, &out)).unwrap();
+        assert!(s.audio_samples > 0);
+        let p = probe(&out).unwrap();
+        assert!(p.video.is_none());
+        assert!(
+            (p.duration.as_secs_f64() - 1.0).abs() < 0.02,
+            "{preset:?} {:?}",
+            p.duration
+        );
+        let got = AudioDecoder::open(&out)
+            .unwrap()
+            .decode(Ticks(0)..at(10), 48_000, 2)
+            .unwrap();
+        let want = fx
+            .renderer()
+            .audio_mix(&fx.project, Ticks(0)..at(10))
+            .unwrap();
+        let err = got
+            .samples()
+            .iter()
+            .zip(want.samples())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(err < tolerance, "{preset:?}: {err}");
+    }
+    for preset in [Preset::Mp3, Preset::M4a, Preset::Ogg] {
+        let out = fx.root().join(format!("a.{}", preset.extension()));
+        run(&fx, &request(preset, &out)).unwrap();
+        let d = probe(&out).unwrap().duration.as_secs_f64();
+        assert!((d - 1.0).abs() < 0.15, "{preset:?}: {d}");
+    }
+}
+
+#[test]
+fn audio_export_progress_counts_seconds() {
+    let mut fx = Fixture::new();
+    let tone = fx.audio_file("t.wav", &sine(48_000, 2, 48_000 * 3 / 2, 330.0, 0.4));
+    let t = fx.audio_track();
+    fx.clip(t, ClipKind::Media { asset: tone }, 0, 15, 0);
+    let out = fx.root().join("a.wav");
+    let seen = RefCell::new(Vec::new());
+    export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::Wav, &out),
+        &mut |p| seen.borrow_mut().push(p),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        seen.into_inner(),
+        vec![
+            ExportProgress { done: 1, total: 2 },
+            ExportProgress { done: 2, total: 2 }
+        ]
+    );
+}
+
+#[test]
+fn audio_export_can_be_cancelled() {
+    let fx = with_sound();
+    let out = fx.root().join("c.wav");
+    let token = CancelToken::new();
+    token.cancel();
+    let e = export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::Wav, &out),
+        &mut |_| {},
+        &token,
+    )
+    .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled));
+    assert!(!out.exists());
+}
+
+#[test]
+fn a_loudness_target_normalizes_the_master() {
+    let mut fx = Fixture::new();
+    let quiet = fx.audio_file("q.wav", &sine(48_000, 2, 48_000 * 3, 997.0, 0.05));
+    let t = fx.audio_track();
+    fx.clip(t, ClipKind::Media { asset: quiet }, 0, 30, 0);
+    let out = fx.root().join("n.wav");
+    let mut req = request(Preset::Wav, &out);
+    req.loudness_target = Some(-16.0);
+    run(&fx, &req).unwrap();
+    let got = AudioDecoder::open(&out)
+        .unwrap()
+        .decode(Ticks(0)..at(30), 48_000, 2)
+        .unwrap();
+    let lufs = reframe_audio::loudness::measure(&got)
+        .unwrap()
+        .integrated_lufs
+        .unwrap();
+    assert!((lufs + 16.0).abs() < 0.3, "{lufs}");
+    let plain_out = fx.root().join("p.wav");
+    run(&fx, &request(Preset::Wav, &plain_out)).unwrap();
+    let plain = AudioDecoder::open(&plain_out)
+        .unwrap()
+        .decode(Ticks(0)..at(30), 48_000, 2)
+        .unwrap();
+    assert!(
+        peak(&plain) < 0.06 && (peak(&got) - 0.1585).abs() < 0.01,
+        "{} {}",
+        peak(&plain),
+        peak(&got)
+    );
+}
+
+#[test]
+fn gif_export_samples_frames_and_fits_the_size() {
+    let fx = rich();
+    let out = fx.root().join("a.gif");
+    let s = run(&fx, &request(Preset::Gif, &out)).unwrap();
+    assert_eq!(s.video_frames, 8, "10 fps project keeps its rate");
+    let img = ImageSource::open(&out).unwrap();
+    assert_eq!(img.frame_count(), 8);
+    assert!(img.is_animated());
+    assert_eq!((img.width(), img.height()), (W, H));
+    let want = fx.renderer().render_frame(&fx.project, at(0)).unwrap();
+    assert!(psnr(&img.frames()[0].frame, &want) > 20.0);
+}
+
+#[test]
+fn big_canvases_fit_gif_limits_and_fast_projects_cap_the_rate() {
+    let mut fx = Fixture::sized(960, 540);
+    fx.project.canvas.frame_rate = reframe_core::time::FrameRate::new(60, 1).unwrap();
+    let img = fx.image(
+        "i.png",
+        &Frame::filled(960, 540, [10, 200, 90, 255]).unwrap(),
+    );
+    let c = fx.project.alloc_id();
+    fx.project
+        .timeline
+        .main
+        .clips
+        .push(reframe_core::Clip::media(
+            c,
+            img,
+            Ticks(0),
+            Ticks(705_600_000 / 5),
+            Ticks(0),
+        ));
+    let out = fx.root().join("big.gif");
+    let s = run(&fx, &request(Preset::Gif, &out)).unwrap();
+    assert_eq!(s.video_frames, 3, "0.2 s at 15 fps");
+    let g = ImageSource::open(&out).unwrap();
+    assert_eq!((g.width(), g.height()), (480, 270));
+    let mut r = request(Preset::Gif, fx.root().join("sized.gif").as_path());
+    r.resolution = Some((100, 60));
+    run(&fx, &r).unwrap();
+    let g = ImageSource::open(fx.root().join("sized.gif")).unwrap();
+    assert_eq!((g.width(), g.height()), (100, 60));
+    if let ExportKind::Gif(mut gif) = r.kind {
+        gif.frame_rate = Some(reframe_core::time::FrameRate::new(10, 1).unwrap());
+        gif.dither = false;
+        r.kind = ExportKind::Gif(gif);
+    }
+    r.output = fx.root().join("rate.gif");
+    assert_eq!(run(&fx, &r).unwrap().video_frames, 2);
+}
+
+#[test]
+fn gif_export_cancels_cleanly() {
+    let fx = rich();
+    let out = fx.root().join("c.gif");
+    let token = CancelToken::new();
+    let t2 = token.clone();
+    let e = export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::Gif, &out),
+        &mut |p| {
+            if p.done == 2 {
+                t2.cancel();
+            }
+        },
+        &token,
+    )
+    .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled));
+    assert!(!out.exists());
+    assert_eq!(
+        files_in(fx.root())
+            .iter()
+            .filter(|f| f.contains(".part"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn other_codecs_and_containers_export() {
+    let fx = rich();
+    for preset in [Preset::WebmVp9, Preset::WebmAv1] {
+        let out = fx.root().join(format!("v.{}", preset.extension()));
+        let s = run(&fx, &request(preset, &out)).unwrap();
+        assert_eq!(s.video_frames, 8, "{preset:?}");
+        let mut dec = open(&out);
+        let got = dec.frame_at(at(4)).unwrap();
+        let want = fx.renderer().render_frame(&fx.project, at(4)).unwrap();
+        assert!(psnr(&got, &want) > 24.0, "{preset:?}");
+    }
+}
+
+#[test]
+fn the_background_and_title_make_it_into_the_file() {
+    let mut fx = Fixture::new();
+    fx.project.canvas.background = CanvasBackground::Solid(Rgba::new(40, 80, 120, 255));
+    let img = fx.image("i.png", &Frame::filled(8, 8, [255, 255, 255, 255]).unwrap());
+    let t = fx.overlay_track();
+    fx.clip(t, ClipKind::Sticker { asset: img }, 0, 3, 0);
+    let out = fx.root().join("t.mkv");
+    let mut r = request(Preset::MkvFfv1, &out);
+    r.title = Some("My cut".to_owned());
+    run(&fx, &r).unwrap();
+    let f = open(&out).frame_at(at(1)).unwrap();
+    assert_px(&f, 2, 2, [40, 80, 120, 255], 0, "background");
+    assert_px(&f, 32, 24, [255, 255, 255, 255], 0, "sticker");
+}
+
+#[test]
+fn audio_only_export_cancels_midway_and_cleans_up() {
+    let mut fx = Fixture::new();
+    let tone = fx.audio_file("t.wav", &sine(48_000, 2, 48_000 * 3, 330.0, 0.4));
+    let t = fx.audio_track();
+    fx.clip(t, ClipKind::Media { asset: tone }, 0, 30, 0);
+    let out = fx.root().join("c.wav");
+    let token = CancelToken::new();
+    let t2 = token.clone();
+    let e = export(
+        fx.root(),
+        &fx.project,
+        &request(Preset::Wav, &out),
+        &mut |p| {
+            if p.done == 1 {
+                t2.cancel();
+            }
+        },
+        &token,
+    )
+    .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled), "{e:?}");
+    assert!(!out.exists());
+    assert_eq!(
+        files_in(fx.root())
+            .iter()
+            .filter(|f| f.contains(".part"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn normalizing_silence_leaves_it_silent() {
+    let mut fx = Fixture::new();
+    let quiet = fx.audio_file("s.wav", &Audio::silence(48_000, 2, 48_000).unwrap());
+    let t = fx.audio_track();
+    fx.clip(t, ClipKind::Media { asset: quiet }, 0, 10, 0);
+    let out = fx.root().join("s.wav.out.wav");
+    let mut req = request(Preset::Wav, &out);
+    req.loudness_target = Some(-16.0);
+    run(&fx, &req).unwrap();
+    let got = AudioDecoder::open(&out)
+        .unwrap()
+        .decode(Ticks(0)..at(10), 48_000, 2)
+        .unwrap();
+    assert_eq!(peak(&got), 0.0);
+}
+
+#[test]
+fn a_range_past_the_end_is_clamped_to_the_timeline() {
+    let fx = rich();
+    let out = fx.root().join("clamped.mkv");
+    let mut req = request(Preset::MkvFfv1, &out);
+    req.range = Some(at(6)..at(10_000));
+    assert_eq!(run(&fx, &req).unwrap().video_frames, 2);
+    req.range = Some(at(8)..at(10_000));
+    assert!(matches!(
+        run(&fx, &req),
+        Err(RenderError::InvalidRequest(_))
+    ));
+}
