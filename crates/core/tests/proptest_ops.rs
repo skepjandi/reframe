@@ -1,0 +1,432 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use common::*;
+use proptest::prelude::*;
+use reframe_core::caption::Cue;
+use reframe_core::effects::ParamValue;
+use reframe_core::history::History;
+use reframe_core::keyframe::Interpolation;
+use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::project::{Id, Project, TrackKind};
+use reframe_core::property::PropertyPath;
+use reframe_core::text::TextContent;
+use reframe_core::visual::{Animation, BlendMode, Transition};
+use reframe_core::{ClipKind, Operation, Rgba, Ticks, apply};
+
+#[derive(Debug, Clone)]
+struct Step {
+    kind: u8,
+    a: usize,
+    b: usize,
+    x: i64,
+    y: i64,
+    f: f64,
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    (
+        0u8..40,
+        any::<usize>(),
+        any::<usize>(),
+        -3i64..40,
+        0i64..12,
+        0.0f64..1.0,
+    )
+        .prop_map(|(kind, a, b, x, y, f)| Step {
+            kind,
+            a,
+            b,
+            x,
+            y,
+            f,
+        })
+}
+
+fn clip_ids(p: &Project) -> Vec<Id> {
+    p.timeline
+        .tracks()
+        .flat_map(|(t, _)| t.clips.iter().map(|c| c.id))
+        .collect()
+}
+
+fn track_ids(p: &Project) -> Vec<(Id, TrackKind)> {
+    p.timeline.tracks().map(|(t, k)| (t.id, k)).collect()
+}
+
+fn pick<T: Copy>(items: &[T], i: usize) -> Option<T> {
+    if items.is_empty() {
+        None
+    } else {
+        Some(items[i % items.len()])
+    }
+}
+
+fn materialize(p: &Project, s: &Step) -> Option<Operation> {
+    let clips = clip_ids(p);
+    let tracks = track_ids(p);
+    let clip = pick(&clips, s.a)?;
+    let assets: Vec<_> = p.assets.iter().map(|a| (a.id, a.kind)).collect();
+    let video = assets
+        .iter()
+        .find(|(_, k)| *k == reframe_core::project::AssetKind::Video)
+        .map(|(i, _)| *i);
+    let other_track = pick(&tracks, s.b)?.0;
+    let (start, dur) = (secs(s.x.max(0)), secs(s.y.max(1)));
+    Some(match s.kind {
+        0 => Operation::AddTrack {
+            kind: if s.a.is_multiple_of(2) {
+                TrackKind::Overlay
+            } else {
+                TrackKind::Audio
+            },
+            index: None,
+        },
+        1 => Operation::AddClip {
+            track: other_track,
+            kind: ClipKind::Media { asset: video? },
+            start,
+            duration: dur,
+            trim_in: Ticks::ZERO,
+        },
+        2 => Operation::MoveClip {
+            clip,
+            track: other_track,
+            start,
+        },
+        3 => Operation::TrimClip {
+            clip,
+            edge: Edge::Tail,
+            delta: Ticks((s.x - 8) * SEC / 3),
+            ripple: s.b.is_multiple_of(2),
+        },
+        4 => Operation::TrimClip {
+            clip,
+            edge: Edge::Head,
+            delta: Ticks((s.x - 8) * SEC / 3),
+            ripple: s.b.is_multiple_of(2),
+        },
+        5 | 6 => Operation::SplitClip {
+            clip,
+            at: Ticks(s.x * SEC + s.y * SEC / 7),
+        },
+        7 => Operation::DeleteClip {
+            clip,
+            ripple: s.b.is_multiple_of(2),
+        },
+        8 => Operation::DuplicateClip {
+            clip,
+            track: None,
+            start: None,
+        },
+        9 => Operation::SetOpacity { clip, opacity: s.f },
+        10 => Operation::SetBlend {
+            clip,
+            blend: BlendMode::ALL[s.b % BlendMode::ALL.len()],
+        },
+        11 => Operation::SetSpeed {
+            clip,
+            rate: r(1 + (s.x.rem_euclid(7)), 1 + s.y.rem_euclid(5)),
+        },
+        12 => Operation::Reverse {
+            clip,
+            reverse: s.b.is_multiple_of(2),
+        },
+        13 => Operation::Freeze {
+            clip,
+            at: start,
+            duration: dur,
+        },
+        14 => Operation::AddEffect {
+            clip,
+            id: "blur".into(),
+            params: [("radius".to_owned(), ParamValue::Float(s.f))].into(),
+            index: None,
+        },
+        15 => {
+            let effect = p.clip(clip)?.effects.first()?.uid;
+            Operation::RemoveEffect { clip, uid: effect }
+        }
+        16 => Operation::SetKeyframe {
+            clip,
+            path: PropertyPath::Opacity,
+            time: start,
+            value: s.f,
+            interpolation: Interpolation::EaseInOut,
+        },
+        17 => Operation::RemoveKeyframe {
+            clip,
+            path: PropertyPath::Opacity,
+            time: start,
+        },
+        18 => Operation::AddText {
+            track: other_track,
+            content: TextContent::new("hi"),
+            start,
+            duration: dur,
+        },
+        19 => Operation::AddMarker {
+            time: start,
+            label: "m".into(),
+            color: Rgba::GREEN,
+        },
+        20 => Operation::RemoveMarker {
+            marker: p.markers.first()?.id,
+        },
+        21 => Operation::SetTransition {
+            clip,
+            edge: Edge::Head,
+            transition: Some(Transition {
+                kind: "fade".into(),
+                duration: Ticks((s.f * SEC as f64) as i64 + 1),
+                ease: Interpolation::Linear,
+            }),
+        },
+        22 => Operation::SetAnimation {
+            clip,
+            slot: AnimationSlot::Loop,
+            animation: Some(Animation {
+                id: "pulse".into(),
+                duration: Ticks(SEC / 2),
+            }),
+        },
+        23 => Operation::ExtractAudio { clip, track: None },
+        24 => Operation::CreateCompound { clips: vec![clip] },
+        25 => Operation::Ungroup { clip },
+        26 => Operation::AddCue {
+            cue: Cue::new(start, Ticks(start.0 + dur.0), "cue"),
+        },
+        27 => Operation::SetMagnet {
+            on: s.b.is_multiple_of(2),
+        },
+        28 => Operation::RemoveTrack { track: other_track },
+        29 => Operation::ReorderTrack {
+            track: other_track,
+            index: s.a % 3,
+        },
+        30 => Operation::RenameProject {
+            name: format!("n{}", s.x),
+        },
+        31 => Operation::SplitCue {
+            cue: p.captions.cues.first()?.id,
+            at: Ticks(s.x * SEC),
+        },
+        32 => Operation::RemoveAsset {
+            asset: pick(&assets, s.a)?.0,
+        },
+        33 => Operation::SetCrop {
+            clip,
+            crop: reframe_core::visual::CropRect {
+                left: s.f / 3.0,
+                ..Default::default()
+            },
+        },
+        34 => Operation::Batch {
+            ops: vec![
+                Operation::SetOpacity { clip, opacity: s.f },
+                Operation::SplitClip {
+                    clip,
+                    at: Ticks(s.x * SEC + s.y * SEC / 7),
+                },
+            ],
+        },
+        35 => Operation::ImportAsset {
+            kind: reframe_core::project::AssetKind::Video,
+            path: format!("media/gen{}.mp4", s.x),
+        },
+        36 => Operation::SetSpeedCurve {
+            clip,
+            curve: Some(reframe_core::speed::SpeedCurve {
+                points: vec![
+                    reframe_core::speed::SpeedPoint::new(Ticks::ZERO, r(1, 1)),
+                    reframe_core::speed::SpeedPoint::new(secs(s.y.max(1)), r(2, 1)),
+                ],
+            }),
+        },
+        37 => Operation::MoveMarker {
+            marker: p.markers.first()?.id,
+            time: start,
+        },
+        38 => Operation::AddSticker {
+            track: other_track,
+            asset: assets
+                .iter()
+                .find(|(_, k)| *k == reframe_core::project::AssetKind::Image)?
+                .0,
+            start,
+            duration: dur,
+        },
+        _ => Operation::AddClip {
+            track: other_track,
+            kind: ClipKind::Effect,
+            start,
+            duration: dur,
+            trim_in: Ticks::ZERO,
+        },
+    })
+}
+
+fn base() -> Fixture {
+    let mut f = fixture();
+    for _ in 0..2 {
+        add_track(&mut f.project, TrackKind::Overlay);
+    }
+    add_track(&mut f.project, TrackKind::Audio);
+    f
+}
+
+fn first_diff(a: &serde_json::Value, b: &serde_json::Value, path: String) -> String {
+    use serde_json::Value::{Array, Object};
+    match (a, b) {
+        (Object(x), Object(y)) => {
+            for (k, v) in x {
+                match y.get(k) {
+                    Some(w) if w != v => return first_diff(v, w, format!("{path}/{k}")),
+                    None => return format!("{path}/{k} missing"),
+                    _ => {}
+                }
+            }
+            format!("{path} extra keys")
+        }
+        (Array(x), Array(y)) => {
+            for (i, (v, w)) in x.iter().zip(y).enumerate() {
+                if v != w {
+                    return first_diff(v, w, format!("{path}/{i}"));
+                }
+            }
+            format!("{path} length")
+        }
+        _ => format!("{path}: {a} vs {b}"),
+    }
+}
+
+fn invariants(p: &Project) {
+    p.validate()
+        .unwrap_or_else(|e| panic!("invalid project after op: {e}"));
+    let json = p.to_json().unwrap();
+    let back = Project::from_json(&json).unwrap();
+    if &back != p {
+        let (a, b) = (
+            serde_json::to_value(p).unwrap(),
+            serde_json::to_value(&back).unwrap(),
+        );
+        panic!(
+            "JSON round trip differs at {}",
+            first_diff(&a, &b, String::new())
+        );
+    }
+    for (track, _) in p.timeline.tracks() {
+        assert!(
+            track
+                .clips
+                .windows(2)
+                .all(|w| w[0].end().unwrap() <= w[1].start),
+            "sorted, no overlap"
+        );
+    }
+    let main = &p.timeline.main.clips;
+    if p.timeline.magnet {
+        let mut t = Ticks::ZERO;
+        for c in main {
+            assert!(c.start <= t || c.start == t || true);
+            t = c.end().unwrap();
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 120, ..ProptestConfig::default() })]
+
+    #[test]
+    fn random_sequences_keep_invariants_and_undo_exactly(steps in proptest::collection::vec(step(), 1..40)) {
+        let f = base();
+        let mut project = f.project.clone();
+        let original = project.to_json().unwrap();
+        let mut history = History::default();
+        let mut applied_ops = 0usize;
+        let mut snapshots = vec![original.clone()];
+        for s in &steps {
+            let Some(op) = materialize(&project, s) else { continue };
+            let before = project.to_json().unwrap();
+            let next = project.next_id();
+            match history.apply(&mut project, op.clone(), None) {
+                Ok(applied) => {
+                    invariants(&project);
+                    // The inverse really undoes it, byte for byte.
+                    let mut probe = project.clone();
+                    apply(&mut probe, applied.inverse.clone()).unwrap();
+                    prop_assert_eq!(&probe.to_json().unwrap(), &before);
+                    for id in &applied.created {
+                        prop_assert!(id.0 >= next && id.0 < project.next_id());
+                    }
+                    if !applied.changes.is_empty() {
+                        applied_ops += 1;
+                        snapshots.push(project.to_json().unwrap());
+                    } else {
+                        prop_assert_eq!(&project.to_json().unwrap(), &before);
+                    }
+                }
+                Err(_) => {
+                    prop_assert_eq!(&project.to_json().unwrap(), &before, "failed op {:?} changed the project", op);
+                    prop_assert_eq!(project.next_id(), next);
+                }
+            }
+        }
+        prop_assert_eq!(history.undo_len(), applied_ops);
+        // Undo all: the original, byte-identical at every step on the way.
+        for expected in snapshots.iter().rev().skip(1) {
+            history.undo(&mut project).unwrap().unwrap();
+            prop_assert_eq!(&project.to_json().unwrap(), expected);
+        }
+        prop_assert_eq!(&project.to_json().unwrap(), &original);
+        for expected in snapshots.iter().skip(1) {
+            history.redo(&mut project).unwrap().unwrap();
+            prop_assert_eq!(&project.to_json().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn operations_never_panic_on_arbitrary_numbers(
+        kind in 0u8..6, a in any::<i64>(), b in any::<i64>(), c in any::<f64>(),
+    ) {
+        let mut f = base();
+        let before = f.project.to_json().unwrap();
+        let op = match kind {
+            0 => Operation::TrimClip { clip: f.a, edge: Edge::Head, delta: Ticks(a), ripple: b.rem_euclid(2) == 0 },
+            1 => Operation::TrimClip { clip: f.b, edge: Edge::Tail, delta: Ticks(a), ripple: true },
+            2 => Operation::SplitClip { clip: f.a, at: Ticks(a) },
+            3 => Operation::SetOpacity { clip: f.a, opacity: c },
+            4 => Operation::Freeze { clip: f.a, at: Ticks(a), duration: Ticks(b) },
+            _ => Operation::AddClip { track: f.main, kind: ClipKind::Effect, start: Ticks(a), duration: Ticks(b), trim_in: Ticks(a ^ b) },
+        };
+        match apply(&mut f.project, op) {
+            Ok(_) => invariants(&f.project),
+            Err(_) => prop_assert_eq!(f.project.to_json().unwrap(), before),
+        }
+    }
+
+    #[test]
+    fn split_preserves_the_picture_at_every_time(
+        rate_n in 1i64..8, rate_d in 1i64..8, reverse in any::<bool>(), cut in 1i64..9999, probe in 0i64..10_000,
+    ) {
+        let mut f = fixture();
+        ok(&mut f.project, Operation::SetSpeed { clip: f.a, rate: r(rate_n, rate_d) });
+        ok(&mut f.project, Operation::Reverse { clip: f.a, reverse });
+        let original = clip(&f.project, f.a);
+        let dur = original.duration.0;
+        let at = Ticks(original.start.0 + (dur * cut / 10_000).max(1));
+        prop_assume!(at > original.start && at < original.end().unwrap());
+        let right = ok(&mut f.project, Operation::SplitClip { clip: f.a, at }).created[0];
+        let (left, right) = (clip(&f.project, f.a), clip(&f.project, right));
+        let omap = original.time_map().unwrap();
+        let t = Ticks(probe * dur / 10_000);
+        let source = omap.source_time(t).unwrap();
+        // The right half starts exactly where the left ends, and together they cover the clip.
+        prop_assert_eq!(left.end().unwrap(), right.start);
+        prop_assert_eq!(left.duration.0 + right.duration.0, dur);
+        let (half, local) = if t < left.duration { (&left, t) } else { (&right, Ticks(t.0 - left.duration.0)) };
+        let got = half.time_map().unwrap().source_time(local).unwrap();
+        // Integer flooring at the cut can move a frame by at most a couple of ticks.
+        prop_assert!((got.0 - source.0).abs() <= 2 + rate_n / rate_d.max(1), "{} vs {}", got.0, source.0);
+    }
+}

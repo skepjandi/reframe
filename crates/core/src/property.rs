@@ -1,0 +1,257 @@
+//! Addresses of animatable properties on a clip, written as dotted strings in project files
+//! (`opacity`, `transform.position_x`, `audio.volume`, `adjust.brightness`,
+//! `effect.<uid>.<param>`, `mask.feather`).
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::effects::valid_param_name;
+use crate::project::Id;
+use crate::visual::AdjustmentParam;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MaskParam {
+    CenterX,
+    CenterY,
+    Width,
+    Height,
+    Rotation,
+    Feather,
+    Expansion,
+}
+
+impl MaskParam {
+    pub const ALL: [MaskParam; 7] = [
+        MaskParam::CenterX,
+        MaskParam::CenterY,
+        MaskParam::Width,
+        MaskParam::Height,
+        MaskParam::Rotation,
+        MaskParam::Feather,
+        MaskParam::Expansion,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MaskParam::CenterX => "center_x",
+            MaskParam::CenterY => "center_y",
+            MaskParam::Width => "width",
+            MaskParam::Height => "height",
+            MaskParam::Rotation => "rotation",
+            MaskParam::Feather => "feather",
+            MaskParam::Expansion => "expansion",
+        }
+    }
+
+    pub fn range(self) -> (f64, f64) {
+        match self {
+            MaskParam::CenterX | MaskParam::CenterY => (0.0, 1.0),
+            MaskParam::Width | MaskParam::Height => (0.001, 10.0),
+            MaskParam::Rotation => (-3600.0, 3600.0),
+            MaskParam::Feather => (0.0, 100.0),
+            MaskParam::Expansion => (-100.0, 100.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PropertyPath {
+    Opacity,
+    PositionX,
+    PositionY,
+    ScaleX,
+    ScaleY,
+    Rotation,
+    /// Audio gain in dB.
+    Volume,
+    Pan,
+    Adjustment(AdjustmentParam),
+    Effect {
+        uid: Id,
+        param: String,
+    },
+    Mask(MaskParam),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not a property path")]
+pub struct PathError(pub String);
+
+/// Keyframed values for effect parameters may be any finite number in this range.
+pub const EFFECT_PARAM_RANGE: (f64, f64) = (-1.0e9, 1.0e9);
+
+impl PropertyPath {
+    /// The legal `[min, max]` of the property (effect parameters get the wide range; a registry
+    /// narrows it).
+    pub fn range(&self) -> (f64, f64) {
+        match self {
+            PropertyPath::Opacity => (0.0, 1.0),
+            PropertyPath::PositionX | PropertyPath::PositionY => (-100_000.0, 100_000.0),
+            PropertyPath::ScaleX | PropertyPath::ScaleY => (0.01, 100.0),
+            PropertyPath::Rotation => (-3600.0, 3600.0),
+            PropertyPath::Volume => (crate::audio::MIN_GAIN_DB, crate::audio::MAX_GAIN_DB),
+            PropertyPath::Pan => (-1.0, 1.0),
+            PropertyPath::Adjustment(param) => param.range(),
+            PropertyPath::Effect { .. } => EFFECT_PARAM_RANGE,
+            PropertyPath::Mask(param) => param.range(),
+        }
+    }
+}
+
+impl fmt::Display for PropertyPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PropertyPath::Opacity => f.write_str("opacity"),
+            PropertyPath::PositionX => f.write_str("transform.position_x"),
+            PropertyPath::PositionY => f.write_str("transform.position_y"),
+            PropertyPath::ScaleX => f.write_str("transform.scale_x"),
+            PropertyPath::ScaleY => f.write_str("transform.scale_y"),
+            PropertyPath::Rotation => f.write_str("transform.rotation"),
+            PropertyPath::Volume => f.write_str("audio.volume"),
+            PropertyPath::Pan => f.write_str("audio.pan"),
+            PropertyPath::Adjustment(param) => write!(f, "adjust.{}", param.name()),
+            PropertyPath::Effect { uid, param } => write!(f, "effect.{}.{param}", uid.0),
+            PropertyPath::Mask(param) => write!(f, "mask.{}", param.name()),
+        }
+    }
+}
+
+impl FromStr for PropertyPath {
+    type Err = PathError;
+
+    fn from_str(text: &str) -> Result<Self, PathError> {
+        let bad = || PathError(text.to_owned());
+        Ok(match text {
+            "opacity" => PropertyPath::Opacity,
+            "transform.position_x" => PropertyPath::PositionX,
+            "transform.position_y" => PropertyPath::PositionY,
+            "transform.scale_x" => PropertyPath::ScaleX,
+            "transform.scale_y" => PropertyPath::ScaleY,
+            "transform.rotation" => PropertyPath::Rotation,
+            "audio.volume" => PropertyPath::Volume,
+            "audio.pan" => PropertyPath::Pan,
+            _ => {
+                if let Some(name) = text.strip_prefix("adjust.") {
+                    PropertyPath::Adjustment(AdjustmentParam::from_name(name).ok_or_else(bad)?)
+                } else if let Some(name) = text.strip_prefix("mask.") {
+                    let param = MaskParam::ALL
+                        .into_iter()
+                        .find(|p| p.name() == name)
+                        .ok_or_else(bad)?;
+                    PropertyPath::Mask(param)
+                } else if let Some(rest) = text.strip_prefix("effect.") {
+                    let (uid, param) = rest.split_once('.').ok_or_else(bad)?;
+                    let canonical = uid.parse::<u64>().ok().filter(|n| n.to_string() == uid);
+                    if !valid_param_name(param) {
+                        return Err(bad());
+                    }
+                    PropertyPath::Effect {
+                        uid: Id(canonical.ok_or_else(bad)?),
+                        param: param.to_owned(),
+                    }
+                } else {
+                    return Err(bad());
+                }
+            }
+        })
+    }
+}
+
+impl Serialize for PropertyPath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for PropertyPath {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all_paths() -> Vec<PropertyPath> {
+        let mut paths = vec![
+            PropertyPath::Opacity,
+            PropertyPath::PositionX,
+            PropertyPath::PositionY,
+            PropertyPath::ScaleX,
+            PropertyPath::ScaleY,
+            PropertyPath::Rotation,
+            PropertyPath::Volume,
+            PropertyPath::Pan,
+            PropertyPath::Effect {
+                uid: Id(12),
+                param: "radius".into(),
+            },
+        ];
+        paths.extend(
+            AdjustmentParam::ALL
+                .into_iter()
+                .map(PropertyPath::Adjustment),
+        );
+        paths.extend(MaskParam::ALL.into_iter().map(PropertyPath::Mask));
+        paths
+    }
+
+    #[test]
+    fn every_path_round_trips_through_text_and_json() {
+        for path in all_paths() {
+            let text = path.to_string();
+            assert_eq!(text.parse::<PropertyPath>().unwrap(), path, "{text}");
+            let json = serde_json::to_string(&path).unwrap();
+            assert_eq!(serde_json::from_str::<PropertyPath>(&json).unwrap(), path);
+            let (min, max) = path.range();
+            assert!(min < max);
+        }
+    }
+
+    #[test]
+    fn garbage_paths_are_rejected() {
+        for bad in [
+            "",
+            "opacity ",
+            "Opacity",
+            "transform",
+            "transform.x",
+            "adjust.",
+            "adjust.bogus",
+            "mask.bogus",
+            "effect.",
+            "effect.1",
+            "effect.1.",
+            "effect.x.radius",
+            "effect.01.radius",
+            "effect.1.Bad",
+            "effect.-1.a",
+            "effect.99999999999999999999.a",
+        ] {
+            assert!(bad.parse::<PropertyPath>().is_err(), "{bad:?}");
+        }
+        assert!(serde_json::from_str::<PropertyPath>("5").is_err());
+    }
+
+    #[test]
+    fn works_as_a_json_map_key() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert(PropertyPath::Opacity, 1);
+        map.insert(
+            PropertyPath::Effect {
+                uid: Id(3),
+                param: "x".into(),
+            },
+            2,
+        );
+        let json = serde_json::to_string(&map).unwrap();
+        assert_eq!(
+            serde_json::from_str::<std::collections::BTreeMap<PropertyPath, i32>>(&json).unwrap(),
+            map
+        );
+    }
+}

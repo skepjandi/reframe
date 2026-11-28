@@ -1,13 +1,16 @@
 //! `reframe`: headless project tools. A project is a folder holding `project.json` and `media/`.
+//!
+//! Every command goes through the same operation layer the editor uses: nothing here writes a
+//! project file by hand.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
-use reframe_core::{Canvas, FrameRate, Project};
-
-const PROJECT_FILE: &str = "project.json";
+use clap::{Args, Parser, Subcommand};
+use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
+use reframe_core::store::{ProjectStore, StoreError};
+use reframe_core::{Canvas, FrameRate, Operation, Project};
 
 #[derive(Parser)]
 #[command(
@@ -36,10 +39,79 @@ enum Command {
     },
     /// Validate a project folder and print a summary.
     Info { folder: PathBuf },
+    /// Copy a media file into the project's media folder and register it as an asset.
+    Import { folder: PathBuf, file: PathBuf },
+    /// Apply operations from a JSON file (an array of operations) as one undo step, then save.
+    Ops {
+        #[command(subcommand)]
+        command: OpsCommand,
+    },
+    /// Import and export caption files (SRT, WebVTT, LRC, ASS).
+    Captions {
+        #[command(subcommand)]
+        command: CaptionsCommand,
+    },
+    /// Replay or discard the autosave journal of a crashed session.
+    Recover {
+        folder: PathBuf,
+        /// Throw the journal away instead of replaying it.
+        #[arg(long)]
+        discard: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum OpsCommand {
+    /// Apply an operations file. The project is only written if every operation succeeds.
+    Apply {
+        folder: PathBuf,
+        ops: PathBuf,
+        /// Check the operations and report their effect without saving.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Args)]
+struct FormatArg {
+    /// srt, vtt, lrc or ass; inferred from the file extension when omitted.
+    #[arg(long, value_parser = parse_format)]
+    format: Option<CaptionFormat>,
+}
+
+#[derive(Subcommand)]
+enum CaptionsCommand {
+    /// Parse a caption file and add its cues to the project.
+    Import {
+        folder: PathBuf,
+        file: PathBuf,
+        #[command(flatten)]
+        format: FormatArg,
+        /// Replace the project's existing captions instead of adding to them.
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Write the project's captions to a file.
+    Export {
+        folder: PathBuf,
+        file: PathBuf,
+        #[command(flatten)]
+        format: FormatArg,
+    },
 }
 
 fn main() -> ExitCode {
-    let result = match Cli::parse().command {
+    match run(Cli::parse().command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("reframe: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(command: Command) -> Result<(), String> {
+    match command {
         Command::New {
             folder,
             name,
@@ -47,13 +119,29 @@ fn main() -> ExitCode {
             fps,
         } => new_project(&folder, &name, size, fps),
         Command::Info { folder } => info(&folder),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("reframe: {message}");
-            ExitCode::from(2)
-        }
+        Command::Import { folder, file } => import(&folder, &file),
+        Command::Ops {
+            command:
+                OpsCommand::Apply {
+                    folder,
+                    ops,
+                    dry_run,
+                },
+        } => ops_apply(&folder, &ops, dry_run),
+        Command::Captions { command } => match command {
+            CaptionsCommand::Import {
+                folder,
+                file,
+                format,
+                replace,
+            } => captions_import(&folder, &file, format.format, replace),
+            CaptionsCommand::Export {
+                folder,
+                file,
+                format,
+            } => captions_export(&folder, &file, format.format),
+        },
+        Command::Recover { folder, discard } => recover(&folder, discard),
     }
 }
 
@@ -80,44 +168,44 @@ fn parse_fps(text: &str) -> Result<FrameRate, String> {
     FrameRate::new(num, den).map_err(|e| e.to_string())
 }
 
+fn parse_format(text: &str) -> Result<CaptionFormat, String> {
+    CaptionFormat::from_name(text).ok_or_else(|| format!("unknown caption format {text:?}"))
+}
+
+fn store_error(folder: &Path, error: StoreError) -> String {
+    format!("{}: {error}", folder.display())
+}
+
+fn open(folder: &Path) -> Result<ProjectStore, String> {
+    ProjectStore::open(folder)
+        .map(|(store, _)| store)
+        .map_err(|e| store_error(folder, e))
+}
+
 fn new_project(
     folder: &Path,
     name: &str,
     (width, height): (u32, u32),
     frame_rate: FrameRate,
 ) -> Result<(), String> {
-    let project = Project::new(
-        name,
-        Canvas {
-            width,
-            height,
-            frame_rate,
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    let file = folder.join(PROJECT_FILE);
-    if file.exists() {
-        return Err(format!("{} already exists", file.display()));
-    }
-    fs::create_dir_all(folder.join("media")).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let json = project.to_json().map_err(|e| e.to_string())?;
-    let partial = folder.join(format!("{PROJECT_FILE}.part"));
-    fs::write(&partial, json).map_err(|e| format!("{}: {e}", partial.display()))?;
-    fs::rename(&partial, &file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let project =
+        Project::new(name, Canvas::new(width, height, frame_rate)).map_err(|e| e.to_string())?;
+    ProjectStore::create(folder, project).map_err(|e| store_error(folder, e))?;
     println!("created {}", folder.display());
     Ok(())
 }
 
 fn info(folder: &Path) -> Result<(), String> {
-    let file = folder.join(PROJECT_FILE);
-    let json = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let project = Project::from_json(&json).map_err(|e| format!("{}: {e}", file.display()))?;
-    let rate = project.canvas.frame_rate;
+    let (store, report) = ProjectStore::open(folder).map_err(|e| store_error(folder, e))?;
+    let project = store.project();
+    let canvas = &project.canvas;
+    let rate = canvas.frame_rate;
     println!("name:     {}", project.name);
+    println!("format:   v{}", project.format_version);
     println!(
         "canvas:   {}x{} @ {}/{} fps",
-        project.canvas.width,
-        project.canvas.height,
+        canvas.width,
+        canvas.height,
         rate.num(),
         rate.den()
     );
@@ -129,5 +217,260 @@ fn info(folder: &Path) -> Result<(), String> {
     );
     println!("clips:    {}", project.clip_count());
     println!("assets:   {}", project.assets.len());
+    println!("markers:  {}", project.markers.len());
+    println!("captions: {}", project.captions.cues.len());
+    println!(
+        "magnet:   {}",
+        if project.timeline.magnet { "on" } else { "off" }
+    );
+    if let Some(version) = report.migrated_from {
+        println!("migrated: from format v{version} (saved on the next write)");
+    }
+    for missing in &report.missing_media {
+        println!("missing:  {} (asset {})", missing.path, missing.asset.0);
+    }
+    if report.recoverable_ops > 0 {
+        println!(
+            "recover:  {} unsaved operation(s) from a crashed session; run `reframe recover`",
+            report.recoverable_ops
+        );
+    }
     Ok(())
+}
+
+fn import(folder: &Path, file: &Path) -> Result<(), String> {
+    let mut store = open(folder)?;
+    let applied = store
+        .import_media(file)
+        .map_err(|e| store_error(folder, e))?;
+    store.save().map_err(|e| store_error(folder, e))?;
+    println!(
+        "imported {} as asset {}",
+        file.display(),
+        ids(&applied.created)
+    );
+    Ok(())
+}
+
+fn ids(created: &[reframe_core::project::Id]) -> String {
+    created
+        .iter()
+        .map(|id| id.0.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// An operations file holds one operation, an array of them, or `{"ops": [...]}`.
+fn parse_ops(text: &str) -> Result<Vec<Operation>, String> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| format!("operations file is not valid JSON: {e}"))?;
+    let list = match value {
+        serde_json::Value::Array(items) => items,
+        serde_json::Value::Object(mut map)
+            if map.contains_key("ops") && !map.contains_key("op") =>
+        {
+            match map.remove("ops") {
+                Some(serde_json::Value::Array(items)) => items,
+                _ => return Err("`ops` must be an array of operations".into()),
+            }
+        }
+        other => vec![other],
+    };
+    list.into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            serde_json::from_value::<Operation>(item)
+                .map_err(|e| format!("operation {}: {e}", index + 1))
+        })
+        .collect()
+}
+
+fn ops_apply(folder: &Path, ops_file: &Path, dry_run: bool) -> Result<(), String> {
+    let bytes = fs::read(ops_file).map_err(|e| format!("{}: {e}", ops_file.display()))?;
+    if bytes.len() > reframe_core::project::MAX_PROJECT_JSON_BYTES {
+        return Err(format!("{}: file is too large", ops_file.display()));
+    }
+    let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", ops_file.display()))?;
+    let ops = parse_ops(&text)?;
+    let count = ops.len();
+    let mut store = open(folder)?;
+    let batch = Operation::Batch { ops };
+    let applied = if dry_run {
+        // A scratch copy: nothing reaches the project or its autosave journal.
+        let mut scratch = store.project().clone();
+        reframe_core::apply(&mut scratch, batch)
+            .map_err(|e| format!("{}: {e}", folder.display()))?
+    } else {
+        store
+            .apply(batch, None)
+            .map_err(|e| store_error(folder, e))?
+    };
+    let kinds = applied
+        .changes
+        .kinds
+        .iter()
+        .filter_map(|k| serde_json::to_value(k).ok())
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if dry_run {
+        println!("ok: {count} operation(s) would apply (not saved)");
+    } else {
+        store.save().map_err(|e| store_error(folder, e))?;
+        println!("applied {count} operation(s) and saved");
+    }
+    if !applied.created.is_empty() {
+        println!("created:  {}", ids(&applied.created));
+    }
+    println!(
+        "changed:  {}",
+        if kinds.is_empty() { "nothing" } else { &kinds }
+    );
+    Ok(())
+}
+
+fn format_for(file: &Path, explicit: Option<CaptionFormat>) -> Result<CaptionFormat, String> {
+    explicit
+        .or_else(|| {
+            file.extension()
+                .and_then(|e| e.to_str())
+                .and_then(CaptionFormat::from_name)
+        })
+        .ok_or_else(|| {
+            format!(
+                "{}: cannot tell the caption format; pass --format srt|vtt|lrc|ass",
+                file.display()
+            )
+        })
+}
+
+fn captions_import(
+    folder: &Path,
+    file: &Path,
+    explicit: Option<CaptionFormat>,
+    replace: bool,
+) -> Result<(), String> {
+    let format = format_for(file, explicit)?;
+    let metadata = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    if metadata.len() > MAX_CAPTION_BYTES as u64 {
+        return Err(format!("{}: file is too large", file.display()));
+    }
+    let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+    let captions =
+        caption_io::parse(format, &text).map_err(|e| format!("{}: {e}", file.display()))?;
+    let count = captions.cues.len();
+    let mut store = open(folder)?;
+    store
+        .apply(
+            Operation::ImportCaptions {
+                cues: captions.cues,
+                replace,
+            },
+            None,
+        )
+        .map_err(|e| store_error(folder, e))?;
+    store.save().map_err(|e| store_error(folder, e))?;
+    println!("imported {count} cue(s)");
+    Ok(())
+}
+
+fn captions_export(
+    folder: &Path,
+    file: &Path,
+    explicit: Option<CaptionFormat>,
+) -> Result<(), String> {
+    let format = format_for(file, explicit)?;
+    let store = open(folder)?;
+    let text = caption_io::write(format, &store.project().captions);
+    let part = file.with_extension(format!("{}.part", format.extension()));
+    fs::write(&part, text).map_err(|e| format!("{}: {e}", part.display()))?;
+    fs::rename(&part, file).map_err(|e| format!("{}: {e}", file.display()))?;
+    println!(
+        "exported {} cue(s) to {}",
+        store.project().captions.cues.len(),
+        file.display()
+    );
+    Ok(())
+}
+
+fn recover(folder: &Path, discard: bool) -> Result<(), String> {
+    let mut store = open(folder)?;
+    if discard {
+        store
+            .discard_recovery()
+            .map_err(|e| store_error(folder, e))?;
+        println!("discarded the autosave journal");
+        return Ok(());
+    }
+    let report = store.recover().map_err(|e| store_error(folder, e))?;
+    store.save().map_err(|e| store_error(folder, e))?;
+    println!(
+        "recovered {} operation(s){}{}",
+        report.applied,
+        if report.journal_damaged {
+            "; the journal's last record was damaged and skipped"
+        } else {
+            ""
+        },
+        if report.stopped_early {
+            "; replay stopped at an operation that no longer applies"
+        } else {
+            ""
+        },
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ops_accepts_object_array_and_wrapper() {
+        let one = r#"{"op":"rename_project","name":"A"}"#;
+        assert_eq!(parse_ops(one).unwrap().len(), 1);
+        assert_eq!(parse_ops(&format!("[{one},{one}]")).unwrap().len(), 2);
+        assert_eq!(
+            parse_ops(&format!(r#"{{"ops":[{one}]}}"#)).unwrap().len(),
+            1
+        );
+        assert!(parse_ops("[]").unwrap().is_empty());
+    }
+
+    #[test]
+    fn parse_ops_reports_the_failing_operation() {
+        let err = parse_ops(r#"[{"op":"rename_project","name":"A"},{"op":"nope"}]"#).unwrap_err();
+        assert!(err.starts_with("operation 2:"), "{err}");
+        assert!(parse_ops("{").unwrap_err().contains("not valid JSON"));
+        assert!(parse_ops(r#"{"ops":3}"#).unwrap_err().contains("array"));
+        assert!(parse_ops("3").unwrap_err().starts_with("operation 1:"));
+    }
+
+    #[test]
+    fn size_fps_and_format_parsing() {
+        assert_eq!(parse_size("1080x1920").unwrap(), (1080, 1920));
+        assert!(parse_size("1080").is_err());
+        assert!(parse_size("ax2").is_err());
+        assert_eq!(parse_fps("30").unwrap(), FrameRate::FPS_30);
+        assert!(parse_fps("30000/1001").is_ok());
+        assert!(parse_fps("x").is_err());
+        assert!(parse_fps("11").is_err());
+        assert_eq!(parse_format("SRT").unwrap(), CaptionFormat::Srt);
+        assert!(parse_format("doc").is_err());
+    }
+
+    #[test]
+    fn caption_format_is_inferred_from_the_extension() {
+        assert_eq!(
+            format_for(Path::new("a.vtt"), None).unwrap(),
+            CaptionFormat::Vtt
+        );
+        assert_eq!(
+            format_for(Path::new("a.txt"), Some(CaptionFormat::Lrc)).unwrap(),
+            CaptionFormat::Lrc
+        );
+        assert!(format_for(Path::new("a.txt"), None).is_err());
+        assert!(format_for(Path::new("noext"), None).is_err());
+    }
 }

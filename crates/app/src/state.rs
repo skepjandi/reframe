@@ -35,14 +35,7 @@ impl EditorState {
         height: u32,
         fps: FrameRate,
     ) -> Result<(), ProjectError> {
-        self.project = Project::new(
-            name,
-            Canvas {
-                width,
-                height,
-                frame_rate: fps,
-            },
-        )?;
+        self.project = Project::new(name, Canvas::new(width, height, fps))?;
         Ok(())
     }
 

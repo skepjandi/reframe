@@ -1,0 +1,826 @@
+//! Applying operations. An operation runs on a scratch copy of the project, the whole result is
+//! validated, and only then does it replace the real project: a failed operation leaves the
+//! project untouched, byte for byte.
+
+use crate::apply_helpers::*;
+use crate::caption::Cue;
+use crate::clip::{Clip, ClipKind};
+use crate::clipedit::{
+    close_gaps, fit_to_duration, place, shift_from, single_key, sort_track, split, trim_head,
+    trim_tail,
+};
+use crate::diff::{diff, restore};
+use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
+use crate::keyframe::Keyframe;
+use crate::op::{AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation};
+use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
+use crate::speed::{Speed, TimeMap};
+use crate::time::Ticks;
+
+/// Apply `op`, validating effect ids and parameters by syntax only.
+pub fn apply(project: &mut Project, op: Operation) -> Result<Applied, OpError> {
+    apply_with(project, op, &SyntaxOnly)
+}
+
+/// Apply `op`, additionally validating effects against `registry`.
+pub fn apply_with(
+    project: &mut Project,
+    op: Operation,
+    registry: &dyn EffectRegistry,
+) -> Result<Applied, OpError> {
+    let mut work = project.clone();
+    let first_id = work.next_id();
+    let mut run = Run::default();
+    run.execute(&mut work, &op, 0)?;
+    work.validate_with(registry)?;
+    let (patch, changes) = diff(project, &work);
+    let created = (first_id..work.next_id()).map(Id).collect();
+    *project = work;
+    Ok(Applied {
+        inverse: Operation::Restore {
+            patch: Box::new(patch),
+        },
+        changes,
+        created,
+    })
+}
+
+#[derive(Default)]
+struct Run {
+    main_touched: bool,
+}
+
+impl Run {
+    fn execute(&mut self, p: &mut Project, op: &Operation, depth: usize) -> Result<(), OpError> {
+        if let Operation::Batch { ops } = op {
+            if depth >= MAX_BATCH_DEPTH || ops.len() > MAX_BATCH {
+                return Err(OpError::BatchTooLarge);
+            }
+            for inner in ops {
+                self.execute(p, inner, depth + 1)?;
+            }
+            return Ok(());
+        }
+        self.leaf(p, op)?;
+        if self.main_touched && p.timeline.magnet {
+            close_gaps(&mut p.timeline.main)?;
+        }
+        self.main_touched = false;
+        Ok(())
+    }
+
+    fn placed(&mut self, p: &mut Project, track: Id, clip: Clip) -> Result<(), OpError> {
+        self.main_touched |= place(&mut p.timeline, track, clip)?;
+        Ok(())
+    }
+
+    fn leaf(&mut self, p: &mut Project, op: &Operation) -> Result<(), OpError> {
+        use Operation as O;
+        match op {
+            O::Batch { .. } => Err(OpError::BatchTooLarge),
+            O::Restore { patch } => restore(p, patch),
+
+            O::ImportAsset { kind, path } => {
+                if p.assets.iter().any(|a| &a.path == path) {
+                    return Err(OpError::DuplicateAsset(path.clone()));
+                }
+                let id = p.alloc_id();
+                p.assets.push(Asset {
+                    id,
+                    kind: *kind,
+                    path: path.clone(),
+                });
+                Ok(())
+            }
+            O::RemoveAsset { asset } => {
+                let before = p.assets.len();
+                p.assets.retain(|a| a.id != *asset);
+                if p.assets.len() == before {
+                    return Err(OpError::MissingAsset(*asset));
+                }
+                Ok(())
+            }
+
+            O::AddTrack { kind, index } => self.add_track(p, *kind, *index),
+            O::RemoveTrack { track } => {
+                if *track == p.timeline.main.id {
+                    return Err(OpError::MainTrack);
+                }
+                let tl = &mut p.timeline;
+                let before = tl.overlay.len() + tl.audio.len();
+                tl.overlay.retain(|t| t.id != *track);
+                tl.audio.retain(|t| t.id != *track);
+                if tl.overlay.len() + tl.audio.len() == before {
+                    return Err(OpError::MissingTrack(*track));
+                }
+                Ok(())
+            }
+            O::ReorderTrack { track, index } => reorder_track(&mut p.timeline, *track, *index),
+            O::SetMagnet { on } => {
+                p.timeline.magnet = *on;
+                self.main_touched = true;
+                Ok(())
+            }
+
+            O::AddClip {
+                track,
+                kind,
+                start,
+                duration,
+                trim_in,
+            } => {
+                let id = p.alloc_id();
+                let clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
+                self.placed(p, *track, clip)
+            }
+            O::MoveClip { clip, track, start } => {
+                let (mut moved, source_kind) = take_clip(&mut p.timeline, *clip)?;
+                self.main_touched |= source_kind == TrackKind::Main;
+                moved.start = *start;
+                self.placed(p, *track, moved)
+            }
+            O::TrimClip {
+                clip,
+                edge,
+                delta,
+                ripple,
+            } => self.trim(p, *clip, *edge, *delta, *ripple),
+            O::SplitClip { clip, at } => self.split(p, *clip, *at),
+            O::DeleteClip { clip, ripple } => {
+                let loc = locate(&p.timeline, *clip)?;
+                let (removed, kind) = take_clip(&mut p.timeline, *clip)?;
+                if kind == TrackKind::Main {
+                    self.main_touched = true;
+                } else if *ripple {
+                    let end = removed.end()?;
+                    let neg = Ticks(-removed.duration.0);
+                    if let Some((track, _)) = p.timeline.track_mut(loc.track) {
+                        shift_from(track, end, neg, None)?;
+                    }
+                }
+                Ok(())
+            }
+            O::DuplicateClip { clip, track, start } => {
+                let loc = locate(&p.timeline, *clip)?;
+                let mut copy = get_clip(&p.timeline, *clip)?.clone();
+                let alloc = &mut || p.alloc_id();
+                copy.refresh_ids(alloc);
+                copy.start = match start {
+                    Some(start) => *start,
+                    None => copy.end()?,
+                };
+                self.placed(p, track.unwrap_or(loc.track), copy)
+            }
+
+            O::SetTransform { clip, transform } => {
+                with_clip(p, *clip, |c| c.transform = *transform)
+            }
+            O::SetOpacity { clip, opacity } => with_clip(p, *clip, |c| c.opacity = *opacity),
+            O::SetBlend { clip, blend } => with_clip(p, *clip, |c| c.blend = *blend),
+            O::SetCrop { clip, crop } => with_clip(p, *clip, |c| c.transform.crop = *crop),
+            O::SetMask { clip, mask } => with_clip(p, *clip, |c| {
+                if mask.is_none() {
+                    c.keyframes
+                        .retain(|path, _| !matches!(path, crate::property::PropertyPath::Mask(_)));
+                }
+                c.mask = mask.clone();
+            }),
+            O::SetChromaKey { clip, chroma_key } => {
+                with_clip(p, *clip, |c| c.chroma_key = *chroma_key)
+            }
+            O::SetAdjustment { clip, adjustments } => {
+                with_clip(p, *clip, |c| c.adjustments = adjustments.clone())
+            }
+            O::SetFilter { clip, filter } => with_clip(p, *clip, |c| c.filter = filter.clone()),
+            O::SetLut { clip, lut } => with_clip(p, *clip, |c| c.lut = *lut),
+            O::SetTransition {
+                clip,
+                edge,
+                transition,
+            } => with_clip(p, *clip, |c| match edge {
+                Edge::Head => c.transition_in = transition.clone(),
+                Edge::Tail => c.transition_out = transition.clone(),
+            }),
+            O::SetAnimation {
+                clip,
+                slot,
+                animation,
+            } => with_clip(p, *clip, |c| match slot {
+                AnimationSlot::In => c.animation_in = animation.clone(),
+                AnimationSlot::Out => c.animation_out = animation.clone(),
+                AnimationSlot::Loop => c.animation_loop = animation.clone(),
+            }),
+
+            O::SetSpeed { clip, rate } => {
+                let speed = Speed::constant(*rate);
+                self.retime(p, *clip, speed)
+            }
+            O::SetSpeedCurve { clip, curve } => {
+                let reverse = get_clip(&p.timeline, *clip)?.speed.reverse;
+                let speed = Speed {
+                    curve: curve.clone(),
+                    reverse,
+                    ..Speed::default()
+                };
+                self.retime(p, *clip, speed)
+            }
+            O::Reverse { clip, reverse } => with_clip(p, *clip, |c| c.speed.reverse = *reverse),
+            O::Freeze { clip, at, duration } => self.freeze(p, *clip, *at, *duration),
+
+            O::AddEffect {
+                clip,
+                id,
+                params,
+                index,
+            } => {
+                let uid = p.alloc_id();
+                let effect = EffectInstance {
+                    uid,
+                    id: id.clone(),
+                    params: params.clone(),
+                    enabled: true,
+                };
+                let at = *index;
+                with_clip_result(p, *clip, |c| {
+                    let position = at.unwrap_or(c.effects.len());
+                    if position > c.effects.len() {
+                        return Err(OpError::Invalid("effect index"));
+                    }
+                    c.effects.insert(position, effect);
+                    Ok(())
+                })
+            }
+            O::RemoveEffect { clip, uid } => with_clip_result(p, *clip, |c| {
+                let position = effect_index(c, *uid)?;
+                c.effects.remove(position);
+                c.keyframes.retain(|path, _| !path_uses_effect(path, *uid));
+                Ok(())
+            }),
+            O::UpdateEffect {
+                clip,
+                uid,
+                params,
+                enabled,
+            } => with_clip_result(p, *clip, |c| {
+                let position = effect_index(c, *uid)?;
+                if let Some(params) = params {
+                    c.effects[position].params = params.clone();
+                    let effect = &c.effects[position];
+                    let keep: Vec<_> = c
+                        .keyframes
+                        .keys()
+                        .filter(|path| match path {
+                            crate::property::PropertyPath::Effect { uid: u, param } => {
+                                *u != *uid || effect.params.contains_key(param)
+                            }
+                            _ => true,
+                        })
+                        .cloned()
+                        .collect();
+                    c.keyframes.retain(|path, _| keep.contains(path));
+                }
+                if let Some(enabled) = enabled {
+                    c.effects[position].enabled = *enabled;
+                }
+                Ok(())
+            }),
+            O::ReorderEffect { clip, uid, index } => with_clip_result(p, *clip, |c| {
+                let position = effect_index(c, *uid)?;
+                if *index >= c.effects.len() {
+                    return Err(OpError::Invalid("effect index"));
+                }
+                let effect = c.effects.remove(position);
+                c.effects.insert(*index, effect);
+                Ok(())
+            }),
+
+            O::SetKeyframe {
+                clip,
+                path,
+                time,
+                value,
+                interpolation,
+            } => with_clip_result(p, *clip, |c| {
+                let key = Keyframe {
+                    time: *time,
+                    value: *value,
+                    interpolation: *interpolation,
+                };
+                match c.keyframes.get_mut(path) {
+                    Some(track) => track.insert(key)?,
+                    None => {
+                        c.keyframes
+                            .insert(path.clone(), single_key(*time, *value, *interpolation)?);
+                    }
+                }
+                Ok(())
+            }),
+            O::RemoveKeyframe { clip, path, time } => with_clip_result(p, *clip, |c| {
+                let track = c
+                    .keyframes
+                    .get_mut(path)
+                    .ok_or(OpError::Invalid("keyframe"))?;
+                track.remove(*time).ok_or(OpError::Invalid("keyframe"))?;
+                if track.is_empty() {
+                    c.keyframes.remove(path);
+                }
+                Ok(())
+            }),
+
+            O::AddText {
+                track,
+                content,
+                start,
+                duration,
+            } => {
+                let id = p.alloc_id();
+                let kind = ClipKind::Text(Box::new(content.clone()));
+                let clip = Clip::new(id, kind, *start, *duration, Ticks::ZERO);
+                self.placed(p, *track, clip)
+            }
+            O::UpdateText { clip, content } => with_clip_result(p, *clip, |c| match &mut c.kind {
+                ClipKind::Text(text) => {
+                    **text = content.clone();
+                    Ok(())
+                }
+                _ => Err(OpError::Invalid("clip kind")),
+            }),
+            O::AddSticker {
+                track,
+                asset,
+                start,
+                duration,
+            } => {
+                let id = p.alloc_id();
+                let kind = ClipKind::Sticker { asset: *asset };
+                let clip = Clip::new(id, kind, *start, *duration, Ticks::ZERO);
+                self.placed(p, *track, clip)
+            }
+
+            O::AddMarker { time, label, color } => {
+                let id = p.alloc_id();
+                p.markers.push(Marker {
+                    id,
+                    time: *time,
+                    label: label.clone(),
+                    color: *color,
+                });
+                p.markers.sort_by_key(|m| (m.time, m.id));
+                Ok(())
+            }
+            O::MoveMarker { marker, time } => {
+                let found = p
+                    .markers
+                    .iter_mut()
+                    .find(|m| m.id == *marker)
+                    .ok_or(OpError::MissingMarker(*marker))?;
+                found.time = *time;
+                p.markers.sort_by_key(|m| (m.time, m.id));
+                Ok(())
+            }
+            O::RemoveMarker { marker } => {
+                let before = p.markers.len();
+                p.markers.retain(|m| m.id != *marker);
+                if p.markers.len() == before {
+                    return Err(OpError::MissingMarker(*marker));
+                }
+                Ok(())
+            }
+
+            O::SetCanvas { canvas } => {
+                p.canvas = canvas.clone();
+                Ok(())
+            }
+            O::SetBackground { background } => {
+                p.canvas.background = *background;
+                Ok(())
+            }
+            O::RenameProject { name } => {
+                p.name.clone_from(name);
+                Ok(())
+            }
+
+            O::SetAudioProps { clip, audio } => with_clip(p, *clip, |c| c.audio = audio.clone()),
+            O::ExtractAudio { clip, track } => self.extract_audio(p, *clip, *track),
+
+            O::CreateCompound { clips } => self.create_compound(p, clips),
+            O::Ungroup { clip } => self.ungroup(p, *clip),
+
+            O::ImportCaptions { cues, replace } => {
+                let mut fresh = Vec::with_capacity(cues.len());
+                for cue in cues {
+                    let mut cue = cue.clone();
+                    cue.id = p.alloc_id();
+                    fresh.push(cue);
+                }
+                if *replace {
+                    p.captions.cues = fresh;
+                } else {
+                    p.captions.cues.extend(fresh);
+                }
+                p.captions.sort();
+                Ok(())
+            }
+            O::AddCue { cue } => {
+                let mut cue = cue.clone();
+                cue.id = p.alloc_id();
+                p.captions.cues.push(cue);
+                p.captions.sort();
+                Ok(())
+            }
+            O::UpdateCue { cue } => {
+                let slot = cue_mut(p, cue.id)?;
+                *slot = cue.clone();
+                p.captions.sort();
+                Ok(())
+            }
+            O::RemoveCue { cue } => {
+                let before = p.captions.cues.len();
+                p.captions.cues.retain(|c| c.id != *cue);
+                if p.captions.cues.len() == before {
+                    return Err(OpError::MissingCue(*cue));
+                }
+                Ok(())
+            }
+            O::SplitCue { cue, at } => {
+                let original = cue_mut(p, *cue)?.clone();
+                let (first, mut second) = split_cue(&original, *at)?;
+                second.id = p.alloc_id();
+                *cue_mut(p, *cue)? = first;
+                p.captions.cues.push(second);
+                p.captions.sort();
+                Ok(())
+            }
+            O::MergeCues { first, second } => {
+                if first == second {
+                    return Err(OpError::Invalid("cue merge"));
+                }
+                let other = cue_mut(p, *second)?.clone();
+                let merged = merge_cues(cue_mut(p, *first)?, &other);
+                *cue_mut(p, *first)? = merged;
+                p.captions.cues.retain(|c| c.id != *second);
+                p.captions.sort();
+                Ok(())
+            }
+            O::StyleCues { cues, style } => {
+                for id in cues {
+                    cue_mut(p, *id)?.style = style.clone();
+                }
+                Ok(())
+            }
+
+            O::ApplyTemplate { template, fills } => {
+                crate::template::instantiate(p, template, fills)?;
+                self.main_touched = false;
+                Ok(())
+            }
+        }
+    }
+
+    fn add_track(
+        &mut self,
+        p: &mut Project,
+        kind: TrackKind,
+        index: Option<usize>,
+    ) -> Result<(), OpError> {
+        let id = p.alloc_id();
+        let track = Track {
+            id,
+            clips: Vec::new(),
+        };
+        let overlay = kind == TrackKind::Overlay;
+        let list = match kind {
+            TrackKind::Main => return Err(OpError::MainTrack),
+            TrackKind::Overlay => &mut p.timeline.overlay,
+            TrackKind::Audio => &mut p.timeline.audio,
+        };
+        let position = match index {
+            Some(i) if i > list.len() => return Err(OpError::Invalid("track index")),
+            Some(i) => i,
+            None if overlay => 0,
+            None => list.len(),
+        };
+        list.insert(position, track);
+        Ok(())
+    }
+
+    fn trim(
+        &mut self,
+        p: &mut Project,
+        id: Id,
+        edge: Edge,
+        delta: Ticks,
+        ripple: bool,
+    ) -> Result<(), OpError> {
+        let loc = locate(&p.timeline, id)?;
+        let magnet = loc.kind == TrackKind::Main && p.timeline.magnet;
+        let rippling = ripple || magnet;
+        let old_end = get_clip(&p.timeline, id)?.end()?;
+        let old_start = get_clip(&p.timeline, id)?.start;
+        let clip = clip_mut(p, id)?;
+        match edge {
+            Edge::Head => {
+                trim_head(clip, delta)?;
+                if rippling {
+                    clip.start = old_start;
+                }
+            }
+            Edge::Tail => trim_tail(clip, delta)?,
+        }
+        if rippling {
+            let shift = match edge {
+                Edge::Head => Ticks(-delta.0),
+                Edge::Tail => delta,
+            };
+            let (track, _) = p
+                .timeline
+                .track_mut(loc.track)
+                .ok_or(OpError::MissingTrack(loc.track))?;
+            shift_from(track, old_end, shift, Some(id))?;
+        }
+        let (track, kind) = p
+            .timeline
+            .track_mut(loc.track)
+            .ok_or(OpError::MissingTrack(loc.track))?;
+        sort_track(track);
+        self.main_touched |= kind == TrackKind::Main;
+        Ok(())
+    }
+
+    fn split(&mut self, p: &mut Project, id: Id, at: Ticks) -> Result<(), OpError> {
+        let loc = locate(&p.timeline, id)?;
+        let (left, mut right) = split(get_clip(&p.timeline, id)?, at)?;
+        right.refresh_ids(&mut || p.alloc_id());
+        *clip_mut(p, id)? = left;
+        let (track, kind) = p
+            .timeline
+            .track_mut(loc.track)
+            .ok_or(OpError::MissingTrack(loc.track))?;
+        track.clips.push(right);
+        sort_track(track);
+        self.main_touched |= kind == TrackKind::Main;
+        Ok(())
+    }
+
+    /// Change a clip's speed while keeping the source range it plays.
+    fn retime(&mut self, p: &mut Project, id: Id, speed: Speed) -> Result<(), OpError> {
+        let loc = locate(&p.timeline, id)?;
+        {
+            let clip = clip_mut(p, id)?;
+            let span = clip.time_map()?.source_span();
+            clip.speed = speed;
+            let probe = TimeMap::new(&clip.speed, clip.trim_in, Ticks(1))?;
+            clip.duration = probe.timeline_duration(span)?.max(Ticks(1));
+            fit_to_duration(clip);
+        }
+        self.main_touched |= loc.kind == TrackKind::Main;
+        Ok(())
+    }
+
+    fn freeze(&mut self, p: &mut Project, id: Id, at: Ticks, hold: Ticks) -> Result<(), OpError> {
+        let loc = locate(&p.timeline, id)?;
+        let clip = get_clip(&p.timeline, id)?.clone();
+        let asset = match &clip.kind {
+            ClipKind::Media { asset } => *asset,
+            _ => return Err(OpError::Invalid("freeze source")),
+        };
+        let is_visual = p
+            .asset(asset)
+            .is_some_and(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image));
+        if !is_visual {
+            return Err(OpError::Invalid("freeze source"));
+        }
+        let offset = at.checked_sub(clip.start)?;
+        if offset < Ticks::ZERO || offset >= clip.duration {
+            return Err(OpError::Invalid("freeze point"));
+        }
+        if hold <= Ticks::ZERO {
+            return Err(OpError::Invalid("duration"));
+        }
+        let source_time = clip.time_map()?.source_time(offset)?;
+        let freeze_id = p.alloc_id();
+        let freeze = Clip::new(
+            freeze_id,
+            ClipKind::Freeze { asset, source_time },
+            at,
+            hold,
+            Ticks::ZERO,
+        );
+        let old_end = clip.end()?;
+        let mut right = if offset > Ticks::ZERO {
+            let (left, mut right) = split(&clip, at)?;
+            right.refresh_ids(&mut || p.alloc_id());
+            *clip_mut(p, id)? = left;
+            right
+        } else {
+            take_clip(&mut p.timeline, id)?.0
+        };
+        right.start = at.checked_add(hold)?;
+        let (track, kind) = p
+            .timeline
+            .track_mut(loc.track)
+            .ok_or(OpError::MissingTrack(loc.track))?;
+        shift_from(track, old_end, hold, None)?;
+        track.clips.push(right);
+        track.clips.push(freeze);
+        sort_track(track);
+        self.main_touched |= kind == TrackKind::Main;
+        Ok(())
+    }
+
+    fn extract_audio(&mut self, p: &mut Project, id: Id, track: Option<Id>) -> Result<(), OpError> {
+        let source = get_clip(&p.timeline, id)?.clone();
+        let ClipKind::Media { asset } = source.kind else {
+            return Err(OpError::Invalid("clip kind"));
+        };
+        if p.asset(asset).map(|a| a.kind) != Some(AssetKind::Video) {
+            return Err(OpError::Invalid("clip kind"));
+        }
+        let target = match track {
+            Some(target) => {
+                if p.timeline.audio.iter().all(|t| t.id != target) {
+                    return Err(OpError::MissingTrack(target));
+                }
+                target
+            }
+            None => {
+                let free = p.timeline.audio.iter().find(|t| {
+                    t.clips.iter().all(|c| {
+                        let end = c.end().unwrap_or(c.start);
+                        let source_end = source.end().unwrap_or(source.start);
+                        c.start >= source_end || end <= source.start
+                    })
+                });
+                match free {
+                    Some(t) => t.id,
+                    None => {
+                        let new_id = p.alloc_id();
+                        p.timeline.audio.push(Track {
+                            id: new_id,
+                            clips: Vec::new(),
+                        });
+                        new_id
+                    }
+                }
+            }
+        };
+        let audio_id = p.alloc_id();
+        let mut audio = Clip::new(
+            audio_id,
+            ClipKind::Media { asset },
+            source.start,
+            source.duration,
+            source.trim_in,
+        );
+        audio.speed = source.speed.clone();
+        audio.audio = source.audio.clone();
+        audio.audio.extracted_from = Some(id);
+        self.placed(p, target, audio)?;
+        with_clip(p, id, |c| c.audio.mute = true)
+    }
+
+    fn create_compound(&mut self, p: &mut Project, ids: &[Id]) -> Result<(), OpError> {
+        let first = *ids.first().ok_or(OpError::Invalid("clips"))?;
+        let loc = locate(&p.timeline, first)?;
+        if loc.kind == TrackKind::Audio {
+            return Err(OpError::Invalid("track kind"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut start = Ticks(i64::MAX);
+        let mut end = Ticks::ZERO;
+        for id in ids {
+            if !seen.insert(*id) {
+                return Err(OpError::Invalid("clips"));
+            }
+            let found = locate(&p.timeline, *id)?;
+            if found.track != loc.track {
+                return Err(OpError::Invalid("clips"));
+            }
+            let clip = get_clip(&p.timeline, *id)?;
+            start = start.min(clip.start);
+            end = end.max(clip.end()?);
+        }
+        let track_clips = p
+            .timeline
+            .track(loc.track)
+            .ok_or(OpError::MissingTrack(loc.track))?
+            .0
+            .clips
+            .clone();
+        for other in &track_clips {
+            if !seen.contains(&other.id) && other.start < end && start < other.end()? {
+                return Err(OpError::Overlap {
+                    track: loc.track,
+                    clip: first,
+                    other: other.id,
+                });
+            }
+        }
+        let mut moved = Vec::new();
+        for id in ids {
+            let (mut clip, _) = take_clip(&mut p.timeline, *id)?;
+            clip.start = clip.start.checked_sub(start)?;
+            moved.push(clip);
+        }
+        moved.sort_by_key(|c| (c.start, c.id));
+        let nested_track = p.alloc_id();
+        let nested_main = p.alloc_id();
+        let mut nested = Timeline::new(nested_main);
+        nested.magnet = false;
+        if loc.kind == TrackKind::Main {
+            nested.main.clips = moved;
+        } else {
+            nested.overlay.push(Track {
+                id: nested_track,
+                clips: moved,
+            });
+        }
+        let compound_id = p.alloc_id();
+        let compound = Clip::new(
+            compound_id,
+            ClipKind::Compound {
+                timeline: Box::new(nested),
+            },
+            start,
+            end.checked_sub(start)?,
+            Ticks::ZERO,
+        );
+        self.placed(p, loc.track, compound)
+    }
+
+    fn ungroup(&mut self, p: &mut Project, id: Id) -> Result<(), OpError> {
+        let loc = locate(&p.timeline, id)?;
+        let (compound, _) = take_clip(&mut p.timeline, id)?;
+        let ClipKind::Compound { timeline } = compound.kind else {
+            return Err(OpError::Invalid("clip kind"));
+        };
+        if !compound.speed.is_default() || compound.trim_in != Ticks::ZERO {
+            return Err(OpError::Invalid("compound speed"));
+        }
+        let mut nested = *timeline;
+        let offset = compound.start;
+        let shift = |track: &mut Track| -> Result<(), OpError> {
+            for clip in &mut track.clips {
+                clip.start = clip.start.checked_add(offset)?;
+            }
+            Ok(())
+        };
+        shift(&mut nested.main)?;
+        for track in nested.overlay.iter_mut().chain(nested.audio.iter_mut()) {
+            shift(track)?;
+        }
+        self.main_touched |= loc.kind == TrackKind::Main;
+        let reuse_track = loc.kind == TrackKind::Overlay && nested.main.clips.is_empty();
+        for clip in nested.main.clips {
+            self.placed(p, loc.track, clip)?;
+        }
+        for (position, track) in nested.overlay.into_iter().enumerate() {
+            if reuse_track && position == 0 {
+                for clip in track.clips {
+                    self.placed(p, loc.track, clip)?;
+                }
+            } else {
+                let at = position.min(p.timeline.overlay.len());
+                p.timeline.overlay.insert(at, track);
+            }
+        }
+        p.timeline.audio.extend(nested.audio);
+        Ok(())
+    }
+}
+
+fn effect_index(clip: &Clip, uid: Id) -> Result<usize, OpError> {
+    clip.effects
+        .iter()
+        .position(|e| e.uid == uid)
+        .ok_or(OpError::MissingEffect { clip: clip.id, uid })
+}
+
+fn path_uses_effect(path: &crate::property::PropertyPath, uid: Id) -> bool {
+    matches!(path, crate::property::PropertyPath::Effect { uid: u, .. } if *u == uid)
+}
+
+fn cue_mut(p: &mut Project, id: Id) -> Result<&mut Cue, OpError> {
+    p.captions
+        .cues
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or(OpError::MissingCue(id))
+}
+
+fn reorder_track(timeline: &mut Timeline, track: Id, index: usize) -> Result<(), OpError> {
+    if track == timeline.main.id {
+        return Err(OpError::MainTrack);
+    }
+    for list in [&mut timeline.overlay, &mut timeline.audio] {
+        if let Some(position) = list.iter().position(|t| t.id == track) {
+            if index >= list.len() {
+                return Err(OpError::Invalid("track index"));
+            }
+            let moved = list.remove(position);
+            list.insert(index, moved);
+            return Ok(());
+        }
+    }
+    Err(OpError::MissingTrack(track))
+}

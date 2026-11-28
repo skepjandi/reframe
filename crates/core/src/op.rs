@@ -1,0 +1,533 @@
+//! The operation vocabulary: every change to a project is one [`Operation`], applied by
+//! [`crate::apply::apply`], which returns its inverse and a [`ChangeSet`].
+//!
+//! Operations are plain serializable data so the GUI, the CLI, scripts, journals and templates all
+//! speak the same language. Ids are allocated sequentially from [`crate::Project::next_id`]; the
+//! ids an operation created are reported in [`Applied::created`]. Inside a `Batch` the n-th
+//! allocation receives `next_id + n`, so a batch can refer to what its earlier steps created.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::canvas::{Background, Canvas};
+use crate::caption::Captions;
+use crate::caption::{CaptionStyle, Cue};
+use crate::clip::ClipKind;
+use crate::color::Rgba;
+use crate::effects::ParamValue;
+use crate::keyframe::{Interpolation, KeyframeError};
+use crate::project::{Asset, AssetKind, Id, Marker, ProjectError, Track, TrackKind};
+use crate::property::PropertyPath;
+use crate::rational::Rational;
+use crate::speed::{SpeedCurve, SpeedError};
+use crate::template::{SlotFill, Template, TemplateError};
+use crate::text::TextContent;
+use crate::time::{Ticks, TimeError};
+use crate::visual::{
+    Adjustments, Animation, BlendMode, ChromaKey, CropRect, Filter, Mask, Transform, Transition,
+};
+
+/// The most operations one `Batch` may hold, and how deep batches may nest.
+pub const MAX_BATCH: usize = 10_000;
+pub const MAX_BATCH_DEPTH: usize = 4;
+
+/// Which end of a clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    /// The start of the clip (transition-in).
+    Head,
+    /// The end of the clip (transition-out).
+    Tail,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnimationSlot {
+    In,
+    Out,
+    Loop,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum OpError {
+    #[error("clip {0:?} does not exist")]
+    MissingClip(Id),
+    #[error("track {0:?} does not exist")]
+    MissingTrack(Id),
+    #[error("asset {0:?} does not exist")]
+    MissingAsset(Id),
+    #[error("marker {0:?} does not exist")]
+    MissingMarker(Id),
+    #[error("caption cue {0:?} does not exist")]
+    MissingCue(Id),
+    #[error("clip {clip:?} has no effect {uid:?}")]
+    MissingEffect { clip: Id, uid: Id },
+    #[error("the main track cannot be added, removed or reordered")]
+    MainTrack,
+    #[error("clip {clip:?} would overlap {other:?} on track {track:?}")]
+    Overlap { track: Id, clip: Id, other: Id },
+    #[error("invalid {0}")]
+    Invalid(&'static str),
+    #[error("an asset with path {0:?} already exists")]
+    DuplicateAsset(String),
+    #[error(
+        "an operation batch holds at most {MAX_BATCH} operations and nests {MAX_BATCH_DEPTH} deep"
+    )]
+    BatchTooLarge,
+    #[error("the patch does not match the project it is applied to")]
+    BadPatch,
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    Time(#[from] TimeError),
+    #[error(transparent)]
+    Speed(#[from] SpeedError),
+    #[error(transparent)]
+    Keyframe(#[from] KeyframeError),
+    #[error(transparent)]
+    Template(#[from] TemplateError),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    // ---- assets ----
+    /// Register a media file already inside the project's `media/` folder.
+    ImportAsset {
+        kind: AssetKind,
+        path: String,
+    },
+    /// Fails while any clip, LUT slot or background still uses the asset.
+    RemoveAsset {
+        asset: Id,
+    },
+
+    // ---- tracks ----
+    /// Add an overlay or audio track. `index` is its position within that group (overlays are
+    /// listed top to bottom); `None` puts overlays on top and audio last.
+    AddTrack {
+        kind: TrackKind,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    RemoveTrack {
+        track: Id,
+    },
+    ReorderTrack {
+        track: Id,
+        index: usize,
+    },
+    /// Main-track magnet: while on, the main track stays gapless and inserts ripple.
+    SetMagnet {
+        on: bool,
+    },
+
+    // ---- clip structure ----
+    AddClip {
+        track: Id,
+        kind: ClipKind,
+        start: Ticks,
+        duration: Ticks,
+        #[serde(default)]
+        trim_in: Ticks,
+    },
+    MoveClip {
+        clip: Id,
+        track: Id,
+        start: Ticks,
+    },
+    /// Move one edge by `delta` ticks (positive moves it later). `ripple` shifts the clips after
+    /// it; on a magnetic main track that always happens.
+    TrimClip {
+        clip: Id,
+        edge: Edge,
+        delta: Ticks,
+        #[serde(default)]
+        ripple: bool,
+    },
+    /// Cut at an absolute timeline time strictly inside the clip.
+    SplitClip {
+        clip: Id,
+        at: Ticks,
+    },
+    DeleteClip {
+        clip: Id,
+        #[serde(default)]
+        ripple: bool,
+    },
+    DuplicateClip {
+        clip: Id,
+        #[serde(default)]
+        track: Option<Id>,
+        #[serde(default)]
+        start: Option<Ticks>,
+    },
+
+    // ---- look ----
+    SetTransform {
+        clip: Id,
+        transform: Transform,
+    },
+    SetOpacity {
+        clip: Id,
+        opacity: f64,
+    },
+    SetBlend {
+        clip: Id,
+        blend: BlendMode,
+    },
+    SetCrop {
+        clip: Id,
+        crop: CropRect,
+    },
+    SetMask {
+        clip: Id,
+        #[serde(default)]
+        mask: Option<Mask>,
+    },
+    SetChromaKey {
+        clip: Id,
+        #[serde(default)]
+        chroma_key: Option<ChromaKey>,
+    },
+    SetAdjustment {
+        clip: Id,
+        adjustments: Adjustments,
+    },
+    SetFilter {
+        clip: Id,
+        #[serde(default)]
+        filter: Option<Filter>,
+    },
+    SetLut {
+        clip: Id,
+        #[serde(default)]
+        lut: Option<Id>,
+    },
+    SetTransition {
+        clip: Id,
+        edge: Edge,
+        #[serde(default)]
+        transition: Option<Transition>,
+    },
+    SetAnimation {
+        clip: Id,
+        slot: AnimationSlot,
+        #[serde(default)]
+        animation: Option<Animation>,
+    },
+
+    // ---- speed ----
+    /// A constant rate; the clip keeps its source range, so its timeline length follows.
+    SetSpeed {
+        clip: Id,
+        rate: Rational,
+    },
+    SetSpeedCurve {
+        clip: Id,
+        #[serde(default)]
+        curve: Option<SpeedCurve>,
+    },
+    Reverse {
+        clip: Id,
+        reverse: bool,
+    },
+    /// Hold the frame at timeline time `at` for `duration`, splitting the clip around it.
+    Freeze {
+        clip: Id,
+        at: Ticks,
+        duration: Ticks,
+    },
+
+    // ---- effects ----
+    AddEffect {
+        clip: Id,
+        id: String,
+        #[serde(default)]
+        params: BTreeMap<String, ParamValue>,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    RemoveEffect {
+        clip: Id,
+        uid: Id,
+    },
+    UpdateEffect {
+        clip: Id,
+        uid: Id,
+        #[serde(default)]
+        params: Option<BTreeMap<String, ParamValue>>,
+        #[serde(default)]
+        enabled: Option<bool>,
+    },
+    ReorderEffect {
+        clip: Id,
+        uid: Id,
+        index: usize,
+    },
+
+    // ---- keyframes ----
+    /// Set (or replace) a key; `time` is relative to the clip's start.
+    SetKeyframe {
+        clip: Id,
+        path: PropertyPath,
+        time: Ticks,
+        value: f64,
+        #[serde(default = "linear")]
+        interpolation: Interpolation,
+    },
+    RemoveKeyframe {
+        clip: Id,
+        path: PropertyPath,
+        time: Ticks,
+    },
+
+    // ---- text and stickers ----
+    AddText {
+        track: Id,
+        content: TextContent,
+        start: Ticks,
+        duration: Ticks,
+    },
+    UpdateText {
+        clip: Id,
+        content: TextContent,
+    },
+    AddSticker {
+        track: Id,
+        asset: Id,
+        start: Ticks,
+        duration: Ticks,
+    },
+
+    // ---- markers ----
+    AddMarker {
+        time: Ticks,
+        label: String,
+        #[serde(default = "marker_color")]
+        color: Rgba,
+    },
+    MoveMarker {
+        marker: Id,
+        time: Ticks,
+    },
+    RemoveMarker {
+        marker: Id,
+    },
+
+    // ---- project ----
+    SetCanvas {
+        canvas: Canvas,
+    },
+    SetBackground {
+        background: Background,
+    },
+    RenameProject {
+        name: String,
+    },
+
+    // ---- audio ----
+    SetAudioProps {
+        clip: Id,
+        audio: crate::audio::AudioProps,
+    },
+    /// Copy a video clip's sound to an audio-track clip and mute the original.
+    ExtractAudio {
+        clip: Id,
+        #[serde(default)]
+        track: Option<Id>,
+    },
+
+    // ---- compounds ----
+    /// Group clips of one track into a compound clip holding them as a nested timeline.
+    CreateCompound {
+        clips: Vec<Id>,
+    },
+    /// Dissolve a compound back into its clips (the compound's own styling is dropped).
+    Ungroup {
+        clip: Id,
+    },
+
+    // ---- captions ----
+    ImportCaptions {
+        cues: Vec<Cue>,
+        #[serde(default)]
+        replace: bool,
+    },
+    AddCue {
+        cue: Cue,
+    },
+    /// Replace the cue with the same id.
+    UpdateCue {
+        cue: Cue,
+    },
+    RemoveCue {
+        cue: Id,
+    },
+    SplitCue {
+        cue: Id,
+        at: Ticks,
+    },
+    MergeCues {
+        first: Id,
+        second: Id,
+    },
+    StyleCues {
+        cues: Vec<Id>,
+        #[serde(default)]
+        style: Option<CaptionStyle>,
+    },
+
+    // ---- composition ----
+    ApplyTemplate {
+        template: Box<Template>,
+        #[serde(default)]
+        fills: BTreeMap<String, SlotFill>,
+    },
+    /// All of `ops` or none; one undo step.
+    Batch {
+        ops: Vec<Operation>,
+    },
+    /// The inverse of any other operation: put back the recorded parts of the project.
+    Restore {
+        patch: Box<Patch>,
+    },
+}
+
+fn marker_color() -> Rgba {
+    Rgba::GREEN
+}
+
+fn linear() -> Interpolation {
+    Interpolation::Linear
+}
+
+impl Operation {
+    /// The snake_case operation name (the `op` tag).
+    pub fn name(&self) -> String {
+        match serde_json::to_value(self) {
+            Ok(serde_json::Value::Object(map)) => map
+                .get("op")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown")
+                .to_owned(),
+            _ => "unknown".to_owned(),
+        }
+    }
+}
+
+/// What a kind of change touched; the engine uses this to decide what to re-render or re-decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Assets,
+    TrackStructure,
+    Clips,
+    Canvas,
+    Markers,
+    Captions,
+    Meta,
+    Magnet,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSet {
+    /// Tracks added, removed, reordered or whose clips changed.
+    pub tracks: Vec<Id>,
+    /// Clips added, removed or changed in any way (including moves).
+    pub clips: Vec<Id>,
+    /// The timeline span `[start, end)` whose picture or sound may differ; `None` if no timeline
+    /// content changed.
+    pub time_range: Option<(Ticks, Ticks)>,
+    pub kinds: Vec<ChangeKind>,
+}
+
+impl ChangeSet {
+    pub fn is_empty(&self) -> bool {
+        self.kinds.is_empty()
+    }
+
+    /// Fold `later` into `self` (used when history coalesces a gesture).
+    pub fn merge(&mut self, later: &ChangeSet) {
+        for id in &later.tracks {
+            if !self.tracks.contains(id) {
+                self.tracks.push(*id);
+            }
+        }
+        for id in &later.clips {
+            if !self.clips.contains(id) {
+                self.clips.push(*id);
+            }
+        }
+        self.time_range = match (self.time_range, later.time_range) {
+            (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+            (a, b) => a.or(b),
+        };
+        for kind in &later.kinds {
+            if !self.kinds.contains(kind) {
+                self.kinds.push(*kind);
+            }
+        }
+        self.kinds.sort();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    /// Applying this returns the project to its state before the operation.
+    pub inverse: Operation,
+    pub changes: ChangeSet,
+    /// Ids allocated by the operation, in allocation order.
+    pub created: Vec<Id>,
+}
+
+/// The order of overlay and audio tracks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Layout {
+    pub overlay: Vec<Id>,
+    pub audio: Vec<Id>,
+}
+
+/// A track as it was: `None` means the track did not exist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackPatch {
+    pub id: Id,
+    pub track: Option<Track>,
+}
+
+/// The previous value of every part of a project an operation changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Patch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<Canvas>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assets: Option<Vec<Asset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markers: Option<Vec<Marker>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<Captions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magnet: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<TrackPatch>,
+    pub next_id: u64,
+}
+
+impl Patch {
+    /// A rough size, for history memory bounds: clips held plus one.
+    pub fn weight(&self) -> usize {
+        1 + self
+            .tracks
+            .iter()
+            .filter_map(|t| t.track.as_ref())
+            .map(|t| t.clips.len())
+            .sum::<usize>()
+    }
+}

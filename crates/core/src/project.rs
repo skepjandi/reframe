@@ -5,21 +5,32 @@
 //! stickers, text, effects), and any number of **audio** tracks. Every position and length is
 //! integer [`Ticks`].
 //!
-//! A project file is untrusted input. [`Project::from_json`] bounds its size and validates every
-//! rule below before returning, so the rest of the program never holds an invalid project.
+//! A project file is untrusted input. [`Project::from_json`] bounds its size, upgrades older
+//! format versions, and validates every rule below before returning, so the rest of the program
+//! never holds an invalid project.
+
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::canvas::Canvas;
+use crate::caption::Captions;
+use crate::clip::{Clip, ClipKind};
+use crate::color::Rgba;
+use crate::effects::{EffectRegistry, SyntaxOnly};
+use crate::keyframe::KeyframeError;
+use crate::speed::SpeedError;
 use crate::time::{FrameRate, Ticks, TimeError};
+use crate::visual::{FieldResult, check};
 
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
-const MAX_DIMENSION: u32 = 8192;
-const MIN_DIMENSION: u32 = 16;
-const MAX_TRACKS: usize = 64;
-const MAX_NAME_CHARS: usize = 200;
+pub const MAX_TRACKS: usize = 64;
+pub const MAX_NAME_CHARS: usize = 200;
+pub const MAX_NESTING: usize = 4;
+pub const MAX_MARKERS: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectError {
@@ -33,9 +44,7 @@ pub enum ProjectError {
     UnsupportedVersion { found: u32 },
     #[error("project name must be 1 to {MAX_NAME_CHARS} characters")]
     BadName,
-    #[error(
-        "canvas {width}x{height} is not allowed: sides are even and {MIN_DIMENSION} to {MAX_DIMENSION}"
-    )]
+    #[error("canvas {width}x{height} is not allowed: sides are even and 16 to 8192")]
     BadCanvas { width: u32, height: u32 },
     #[error("more than {MAX_TRACKS} tracks")]
     TooManyTracks,
@@ -51,12 +60,37 @@ pub enum ProjectError {
     NegativeTime(u64),
     #[error("clips {first} and {second} overlap on track {track}")]
     Overlap { track: u64, first: u64, second: u64 },
-    #[error("clip {0} is on a track of the wrong kind for its asset")]
+    #[error("clip {0} is on a track of the wrong kind for its content")]
     WrongTrackKind(u64),
     #[error("asset path {0:?} must be a relative path under media/ without `..`")]
     BadAssetPath(String),
+    #[error("{owner}: invalid {field}")]
+    InvalidField { owner: u64, field: &'static str },
+    #[error("clip {clip}: speed: {source}")]
+    Speed { clip: u64, source: SpeedError },
+    #[error("clip {clip}: keyframes for {path}: {source}")]
+    Keyframes {
+        clip: u64,
+        path: String,
+        source: KeyframeError,
+    },
+    #[error("clip {clip}: keyframe path {path} does not apply to this clip")]
+    BadKeyframePath { clip: u64, path: String },
+    #[error("clip {0} has too many effects")]
+    TooManyEffects(u64),
+    #[error("compound clips nest more than {MAX_NESTING} deep")]
+    NestingTooDeep,
+    #[error("asset {asset} is the wrong kind for {owner}")]
+    WrongAssetKind { owner: u64, asset: u64 },
     #[error(transparent)]
     Time(#[from] TimeError),
+}
+
+pub(crate) fn field(owner: Id, result: FieldResult) -> Result<(), ProjectError> {
+    result.map_err(|field| ProjectError::InvalidField {
+        owner: owner.0,
+        field,
+    })
 }
 
 /// A project-unique identifier. Allocated by [`Project::alloc_id`], never reused.
@@ -64,22 +98,18 @@ pub enum ProjectError {
 #[serde(transparent)]
 pub struct Id(pub u64);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Canvas {
-    pub width: u32,
-    pub height: u32,
-    pub frame_rate: FrameRate,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
     Video,
     Audio,
     Image,
+    /// A `.cube` or Hald LUT used by color-grade clips.
+    Lut,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Asset {
     pub id: Id,
     pub kind: AssetKind,
@@ -87,59 +117,177 @@ pub struct Asset {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Clip {
-    pub id: Id,
-    pub asset: Id,
-    /// Where the clip begins on the timeline.
-    pub start: Ticks,
-    /// How long it occupies the timeline.
-    pub duration: Ticks,
-    /// Where in the source media it begins playing.
-    pub trim_in: Ticks,
-}
-
-impl Clip {
-    pub fn end(&self) -> Result<Ticks, TimeError> {
-        self.start.checked_add(self.duration)
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackKind {
+    Main,
+    Overlay,
+    Audio,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Track {
     pub id: Id,
     /// Sorted by `start`; clips on one track never overlap.
     pub clips: Vec<Clip>,
 }
 
+/// Where a clip lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipLoc {
+    pub track: Id,
+    pub kind: TrackKind,
+    pub index: usize,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Timeline {
     pub overlay: Vec<Track>,
     pub main: Track,
     pub audio: Vec<Track>,
+    /// Main-track magnet: operations that touch the main track close its gaps afterwards.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub magnet: bool,
+}
+
+impl Timeline {
+    pub fn new(main_id: Id) -> Timeline {
+        Timeline {
+            overlay: Vec::new(),
+            main: Track {
+                id: main_id,
+                clips: Vec::new(),
+            },
+            audio: Vec::new(),
+            magnet: true,
+        }
+    }
+
+    /// Every track, main first, then overlays top to bottom, then audio.
+    pub fn tracks(&self) -> impl Iterator<Item = (&Track, TrackKind)> {
+        std::iter::once((&self.main, TrackKind::Main))
+            .chain(self.overlay.iter().map(|t| (t, TrackKind::Overlay)))
+            .chain(self.audio.iter().map(|t| (t, TrackKind::Audio)))
+    }
+
+    pub fn track(&self, id: Id) -> Option<(&Track, TrackKind)> {
+        self.tracks().find(|(track, _)| track.id == id)
+    }
+
+    pub fn track_mut(&mut self, id: Id) -> Option<(&mut Track, TrackKind)> {
+        if self.main.id == id {
+            return Some((&mut self.main, TrackKind::Main));
+        }
+        if let Some(t) = self.overlay.iter_mut().find(|t| t.id == id) {
+            return Some((t, TrackKind::Overlay));
+        }
+        self.audio
+            .iter_mut()
+            .find(|t| t.id == id)
+            .map(|t| (t, TrackKind::Audio))
+    }
+
+    pub fn find_clip(&self, id: Id) -> Option<ClipLoc> {
+        self.tracks().find_map(|(track, kind)| {
+            track
+                .clips
+                .iter()
+                .position(|c| c.id == id)
+                .map(|index| ClipLoc {
+                    track: track.id,
+                    kind,
+                    index,
+                })
+        })
+    }
+
+    pub fn clip(&self, id: Id) -> Option<&Clip> {
+        let loc = self.find_clip(id)?;
+        self.track(loc.track)?.0.clips.get(loc.index)
+    }
+
+    pub fn clip_count(&self) -> usize {
+        self.tracks().map(|(track, _)| track.clips.len()).sum()
+    }
+
+    /// The end of the last clip on any track; zero for an empty timeline.
+    pub fn duration(&self) -> Ticks {
+        self.tracks()
+            .flat_map(|(track, _)| track.clips.iter())
+            .filter_map(|clip| clip.end().ok())
+            .max()
+            .unwrap_or(Ticks::ZERO)
+    }
+
+    pub fn collect_ids(&self, out: &mut Vec<Id>) {
+        for (track, _) in self.tracks() {
+            out.push(track.id);
+            for clip in &track.clips {
+                clip.collect_ids(out);
+            }
+        }
+    }
+
+    pub fn refresh_ids(&mut self, alloc: &mut dyn FnMut() -> Id) {
+        self.main.id = alloc();
+        for clip in &mut self.main.clips {
+            clip.refresh_ids(alloc);
+        }
+        for track in self.overlay.iter_mut().chain(self.audio.iter_mut()) {
+            track.id = alloc();
+            for clip in &mut track.clips {
+                clip.refresh_ids(alloc);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Marker {
+    pub id: Id,
+    pub time: Ticks,
+    pub label: String,
+    pub color: Rgba,
+}
+
+impl Marker {
+    pub fn validate(&self) -> FieldResult {
+        check(self.time >= Ticks::ZERO, "marker.time")?;
+        check(self.label.chars().count() <= MAX_NAME_CHARS, "marker.label")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub format_version: u32,
     pub name: String,
     pub canvas: Canvas,
     pub assets: Vec<Asset>,
     pub timeline: Timeline,
-    next_id: u64,
+    /// Sorted by `(time, id)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
+    #[serde(default, skip_serializing_if = "Captions::is_empty")]
+    pub captions: Captions,
+    pub(crate) next_id: u64,
 }
 
 impl Project {
     /// An empty 1080x1920 (vertical) project at 30 fps named "Untitled"; valid by construction.
     pub fn untitled() -> Project {
-        Project::empty(
-            "Untitled",
-            Canvas {
-                width: 1080,
-                height: 1920,
-                frame_rate: FrameRate::FPS_30,
-            },
-        )
+        Project::empty("Untitled", Canvas::new(1080, 1920, FrameRate::FPS_30))
     }
 
     pub fn new(name: &str, canvas: Canvas) -> Result<Project, ProjectError> {
@@ -154,14 +302,9 @@ impl Project {
             name: name.to_owned(),
             canvas,
             assets: Vec::new(),
-            timeline: Timeline {
-                overlay: Vec::new(),
-                main: Track {
-                    id: Id(1),
-                    clips: Vec::new(),
-                },
-                audio: Vec::new(),
-            },
+            timeline: Timeline::new(Id(1)),
+            markers: Vec::new(),
+            captions: Captions::default(),
             next_id: 2,
         }
     }
@@ -172,12 +315,23 @@ impl Project {
         id
     }
 
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    pub fn asset(&self, id: Id) -> Option<&Asset> {
+        self.assets.iter().find(|asset| asset.id == id)
+    }
+
     pub fn from_json(json: &str) -> Result<Project, ProjectError> {
         if json.len() > MAX_PROJECT_JSON_BYTES {
             return Err(ProjectError::TooLarge(json.len()));
         }
-        let project: Project =
+        let mut value: serde_json::Value =
             serde_json::from_str(json).map_err(|e| ProjectError::Malformed(e.to_string()))?;
+        crate::migrate::upgrade(&mut value)?;
+        let project: Project =
+            serde_json::from_value(value).map_err(|e| ProjectError::Malformed(e.to_string()))?;
         project.validate()?;
         Ok(project)
     }
@@ -186,26 +340,29 @@ impl Project {
         serde_json::to_string_pretty(self).map_err(|e| ProjectError::Malformed(e.to_string()))
     }
 
-    /// The end of the last clip on any track; zero for an empty timeline.
     pub fn duration(&self) -> Ticks {
-        self.tracks()
-            .flat_map(|track| track.clips.iter())
-            .filter_map(|clip| clip.end().ok())
-            .max()
-            .unwrap_or(Ticks::ZERO)
+        self.timeline.duration()
     }
 
     pub fn clip_count(&self) -> usize {
-        self.tracks().map(|track| track.clips.len()).sum()
+        self.timeline.clip_count()
     }
 
-    fn tracks(&self) -> impl Iterator<Item = &Track> {
-        std::iter::once(&self.timeline.main)
-            .chain(self.timeline.overlay.iter())
-            .chain(self.timeline.audio.iter())
+    pub fn clip(&self, id: Id) -> Option<&Clip> {
+        self.timeline.clip(id)
+    }
+
+    /// Marker positions, for snapping.
+    pub fn marker_times(&self) -> Vec<Ticks> {
+        self.markers.iter().map(|m| m.time).collect()
     }
 
     pub fn validate(&self) -> Result<(), ProjectError> {
+        self.validate_with(&SyntaxOnly)
+    }
+
+    /// Validate, additionally checking effect ids and parameters against `registry`.
+    pub fn validate_with(&self, registry: &dyn EffectRegistry) -> Result<(), ProjectError> {
         if self.format_version > FORMAT_VERSION {
             return Err(ProjectError::UnsupportedVersion {
                 found: self.format_version,
@@ -215,41 +372,60 @@ impl Project {
         if name_chars == 0 || name_chars > MAX_NAME_CHARS {
             return Err(ProjectError::BadName);
         }
-        let Canvas { width, height, .. } = self.canvas;
-        let side_ok =
-            |side: u32| (MIN_DIMENSION..=MAX_DIMENSION).contains(&side) && side.is_multiple_of(2);
-        if !side_ok(width) || !side_ok(height) {
-            return Err(ProjectError::BadCanvas { width, height });
+        self.canvas.validate_size()?;
+        if let crate::canvas::Background::Image { asset } = self.canvas.background {
+            self.check_asset_kind(Id(0), asset, &[AssetKind::Image])?;
         }
-        if self.timeline.overlay.len() + self.timeline.audio.len() + 1 > MAX_TRACKS {
-            return Err(ProjectError::TooManyTracks);
+        if !self.canvas.background.validate_value() {
+            return Err(ProjectError::InvalidField {
+                owner: 0,
+                field: "background",
+            });
         }
-        self.validate_ids()?;
         for asset in &self.assets {
             validate_asset_path(&asset.path)?;
         }
-        self.validate_track(&self.timeline.main, &[AssetKind::Video, AssetKind::Image])?;
-        for track in &self.timeline.overlay {
-            self.validate_track(track, &[AssetKind::Video, AssetKind::Image])?;
+        self.validate_ids()?;
+        let ctx = Ctx {
+            assets: &self.assets,
+            registry,
+        };
+        validate_timeline(&ctx, &self.timeline, 0)?;
+        check_markers(&self.markers)?;
+        field(Id(0), self.captions.validate())
+    }
+
+    fn check_asset_kind(
+        &self,
+        owner: Id,
+        asset: Id,
+        allowed: &[AssetKind],
+    ) -> Result<(), ProjectError> {
+        let found = self.asset(asset).ok_or(ProjectError::MissingAsset {
+            clip: owner.0,
+            asset: asset.0,
+        })?;
+        if allowed.contains(&found.kind) {
+            Ok(())
+        } else {
+            Err(ProjectError::WrongAssetKind {
+                owner: owner.0,
+                asset: asset.0,
+            })
         }
-        for track in &self.timeline.audio {
-            self.validate_track(track, &[AssetKind::Audio])?;
-        }
-        Ok(())
+    }
+
+    pub(crate) fn all_ids(&self) -> Vec<Id> {
+        let mut ids: Vec<Id> = self.assets.iter().map(|a| a.id).collect();
+        self.timeline.collect_ids(&mut ids);
+        ids.extend(self.markers.iter().map(|m| m.id));
+        ids.extend(self.captions.cues.iter().map(|c| c.id));
+        ids
     }
 
     fn validate_ids(&self) -> Result<(), ProjectError> {
-        let mut seen = std::collections::HashSet::new();
-        let ids = self
-            .assets
-            .iter()
-            .map(|asset| asset.id)
-            .chain(self.tracks().map(|track| track.id))
-            .chain(
-                self.tracks()
-                    .flat_map(|track| track.clips.iter().map(|clip| clip.id)),
-            );
-        for id in ids {
+        let mut seen = HashSet::new();
+        for id in self.all_ids() {
             if id.0 >= self.next_id {
                 return Err(ProjectError::IdBeyondCounter(id.0));
             }
@@ -259,49 +435,259 @@ impl Project {
         }
         Ok(())
     }
+}
 
-    fn validate_track(&self, track: &Track, allowed: &[AssetKind]) -> Result<(), ProjectError> {
-        let mut previous: Option<(&Clip, Ticks)> = None;
-        for clip in &track.clips {
-            let asset = self
-                .assets
-                .iter()
-                .find(|asset| asset.id == clip.asset)
-                .ok_or(ProjectError::MissingAsset {
-                    clip: clip.id.0,
-                    asset: clip.asset.0,
-                })?;
-            if !allowed.contains(&asset.kind) {
-                return Err(ProjectError::WrongTrackKind(clip.id.0));
-            }
-            if clip.duration <= Ticks::ZERO {
-                return Err(ProjectError::EmptyClip(clip.id.0));
-            }
-            if clip.start < Ticks::ZERO || clip.trim_in < Ticks::ZERO {
-                return Err(ProjectError::NegativeTime(clip.id.0));
-            }
-            let end = clip.end()?;
-            if let Some((before, before_end)) = previous
-                && clip.start < before_end
-            {
-                return Err(ProjectError::Overlap {
-                    track: track.id.0,
-                    first: before.id.0,
-                    second: clip.id.0,
-                });
-            }
-            previous = Some((clip, end));
-        }
-        Ok(())
+fn check_markers(markers: &[Marker]) -> Result<(), ProjectError> {
+    if markers.len() > MAX_MARKERS {
+        return Err(ProjectError::InvalidField {
+            owner: 0,
+            field: "markers",
+        });
+    }
+    for marker in markers {
+        field(marker.id, marker.validate())?;
+    }
+    if markers
+        .windows(2)
+        .any(|w| (w[0].time, w[0].id) > (w[1].time, w[1].id))
+    {
+        return Err(ProjectError::InvalidField {
+            owner: 0,
+            field: "markers.order",
+        });
+    }
+    Ok(())
+}
+
+pub(crate) struct Ctx<'a> {
+    pub assets: &'a [Asset],
+    pub registry: &'a dyn EffectRegistry,
+}
+
+impl Ctx<'_> {
+    fn asset(&self, id: Id) -> Option<&Asset> {
+        self.assets.iter().find(|a| a.id == id)
+    }
+
+    fn asset_of(&self, clip: Id, asset: Id) -> Result<&Asset, ProjectError> {
+        self.asset(asset).ok_or(ProjectError::MissingAsset {
+            clip: clip.0,
+            asset: asset.0,
+        })
     }
 }
 
-fn validate_asset_path(path: &str) -> Result<(), ProjectError> {
+fn validate_timeline(ctx: &Ctx<'_>, timeline: &Timeline, depth: usize) -> Result<(), ProjectError> {
+    if depth > MAX_NESTING {
+        return Err(ProjectError::NestingTooDeep);
+    }
+    if timeline.overlay.len() + timeline.audio.len() + 1 > MAX_TRACKS {
+        return Err(ProjectError::TooManyTracks);
+    }
+    for (track, kind) in timeline.tracks() {
+        validate_track(ctx, track, kind, depth)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_track(
+    ctx: &Ctx<'_>,
+    track: &Track,
+    kind: TrackKind,
+    depth: usize,
+) -> Result<(), ProjectError> {
+    let mut previous: Option<(&Clip, Ticks)> = None;
+    for clip in &track.clips {
+        validate_clip(ctx, clip, kind, depth)?;
+        let end = clip.end()?;
+        if let Some((before, before_end)) = previous
+            && clip.start < before_end
+        {
+            return Err(ProjectError::Overlap {
+                track: track.id.0,
+                first: before.id.0,
+                second: clip.id.0,
+            });
+        }
+        previous = Some((clip, end));
+    }
+    Ok(())
+}
+
+fn allowed_on_track(ctx: &Ctx<'_>, clip: &Clip, kind: TrackKind) -> Result<bool, ProjectError> {
+    let visual = |asset: Id| -> Result<bool, ProjectError> {
+        Ok(matches!(
+            ctx.asset_of(clip.id, asset)?.kind,
+            AssetKind::Video | AssetKind::Image
+        ))
+    };
+    Ok(match (&clip.kind, kind) {
+        (ClipKind::Media { asset }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,
+        (ClipKind::Media { asset }, TrackKind::Audio) => {
+            match ctx.asset_of(clip.id, *asset)?.kind {
+                AssetKind::Audio => true,
+                AssetKind::Video => clip.audio.extracted_from.is_some(),
+                AssetKind::Image | AssetKind::Lut => false,
+            }
+        }
+        (ClipKind::Freeze { asset, .. }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,
+        (ClipKind::Compound { .. }, TrackKind::Main | TrackKind::Overlay) => true,
+        (ClipKind::Sticker { asset }, TrackKind::Overlay) => visual(*asset)?,
+        (ClipKind::Text(_) | ClipKind::Effect, TrackKind::Overlay) => true,
+        _ => false,
+    })
+}
+
+fn validate_clip(
+    ctx: &Ctx<'_>,
+    clip: &Clip,
+    kind: TrackKind,
+    depth: usize,
+) -> Result<(), ProjectError> {
+    let id = clip.id;
+    if clip.duration <= Ticks::ZERO {
+        return Err(ProjectError::EmptyClip(id.0));
+    }
+    if clip.start < Ticks::ZERO || clip.trim_in < Ticks::ZERO {
+        return Err(ProjectError::NegativeTime(id.0));
+    }
+    clip.end()?;
+    if !allowed_on_track(ctx, clip, kind)? {
+        return Err(ProjectError::WrongTrackKind(id.0));
+    }
+    match &clip.kind {
+        ClipKind::Text(text) => field(id, text.validate())?,
+        ClipKind::Freeze { source_time, .. } => {
+            field(id, check(*source_time >= Ticks::ZERO, "source_time"))?;
+        }
+        ClipKind::Compound { timeline } => validate_timeline(ctx, timeline, depth + 1)?,
+        ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Effect => {}
+    }
+    validate_timing_props(clip)?;
+    validate_visual_props(ctx, clip)?;
+    validate_effects(ctx, clip)?;
+    validate_keyframes(clip)
+}
+
+fn validate_timing_props(clip: &Clip) -> Result<(), ProjectError> {
+    let id = clip.id;
+    let speed_applies = matches!(
+        clip.kind,
+        ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Compound { .. }
+    );
+    if !speed_applies && !clip.speed.is_default() {
+        return Err(ProjectError::InvalidField {
+            owner: id.0,
+            field: "speed",
+        });
+    }
+    clip.time_map()
+        .map_err(|source| ProjectError::Speed { clip: id.0, source })?;
+    let d = clip.duration;
+    let sum = |a: Option<Ticks>, b: Option<Ticks>| {
+        a.unwrap_or(Ticks::ZERO)
+            .0
+            .saturating_add(b.unwrap_or(Ticks::ZERO).0)
+    };
+    let (ti, to) = (
+        clip.transition_in.as_ref().map(|t| t.duration),
+        clip.transition_out.as_ref().map(|t| t.duration),
+    );
+    field(id, check(sum(ti, to) <= d.0, "transition"))?;
+    let (ai, ao) = (
+        clip.animation_in.as_ref().map(|a| a.duration),
+        clip.animation_out.as_ref().map(|a| a.duration),
+    );
+    field(id, check(sum(ai, ao) <= d.0, "animation"))?;
+    if let Some(l) = &clip.animation_loop {
+        field(id, check(l.duration <= d, "animation"))?;
+    }
+    field(id, clip.audio.validate(d))
+}
+
+fn validate_visual_props(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError> {
+    let id = clip.id;
+    field(id, clip.transform.validate())?;
+    field(
+        id,
+        check(crate::visual::in_range(clip.opacity, 0.0, 1.0), "opacity"),
+    )?;
+    if let Some(mask) = &clip.mask {
+        field(id, mask.validate())?;
+    }
+    if let Some(key) = &clip.chroma_key {
+        field(id, key.validate())?;
+    }
+    field(id, clip.adjustments.validate())?;
+    if let Some(filter) = &clip.filter {
+        field(id, filter.validate())?;
+    }
+    for transition in [&clip.transition_in, &clip.transition_out]
+        .into_iter()
+        .flatten()
+    {
+        field(id, transition.validate())?;
+    }
+    for animation in [
+        &clip.animation_in,
+        &clip.animation_out,
+        &clip.animation_loop,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        field(id, animation.validate())?;
+    }
+    if let Some(lut) = clip.lut {
+        let asset = ctx.asset_of(id, lut)?;
+        if asset.kind != AssetKind::Lut {
+            return Err(ProjectError::WrongAssetKind {
+                owner: id.0,
+                asset: lut.0,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_effects(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError> {
+    if clip.effects.len() > crate::effects::MAX_EFFECTS_PER_CLIP {
+        return Err(ProjectError::TooManyEffects(clip.id.0));
+    }
+    for effect in &clip.effects {
+        field(clip.id, effect.validate())?;
+        field(clip.id, effect.check_against(ctx.registry))?;
+    }
+    Ok(())
+}
+
+fn validate_keyframes(clip: &Clip) -> Result<(), ProjectError> {
+    for (path, track) in &clip.keyframes {
+        if !clip.has_property(path) || track.is_empty() {
+            return Err(ProjectError::BadKeyframePath {
+                clip: clip.id.0,
+                path: path.to_string(),
+            });
+        }
+        let (min, max) = path.range();
+        track
+            .validate(min, max)
+            .map_err(|source| ProjectError::Keyframes {
+                clip: clip.id.0,
+                path: path.to_string(),
+                source,
+            })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_asset_path(path: &str) -> Result<(), ProjectError> {
     let bad = || ProjectError::BadAssetPath(path.to_owned());
     let rest = path.strip_prefix("media/").ok_or_else(bad)?;
     let acceptable = !rest.is_empty()
         && !path.contains('\\')
         && !path.contains('\0')
+        && path.chars().all(|c| !c.is_control())
         && rest
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..");
@@ -311,18 +697,15 @@ fn validate_asset_path(path: &str) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::visual::Transition;
 
     fn canvas() -> Canvas {
-        Canvas {
-            width: 1080,
-            height: 1920,
-            frame_rate: FrameRate::FPS_30,
-        }
+        Canvas::new(1080, 1920, FrameRate::FPS_30)
     }
 
-    fn project_with_two_clips() -> Project {
+    pub(crate) fn project_with_two_clips() -> Project {
         let mut project = Project::new("Trip", canvas()).unwrap();
-        let asset = Id(project.alloc_id().0);
+        let asset = project.alloc_id();
         project.assets.push(Asset {
             id: asset,
             kind: AssetKind::Video,
@@ -331,22 +714,17 @@ mod tests {
         let (a, b) = (project.alloc_id(), project.alloc_id());
         let second = Ticks::from_secs(1).unwrap();
         project.timeline.main.clips = vec![
-            Clip {
-                id: a,
-                asset,
-                start: Ticks::ZERO,
-                duration: second,
-                trim_in: Ticks::ZERO,
-            },
-            Clip {
-                id: b,
-                asset,
-                start: second,
-                duration: second,
-                trim_in: second,
-            },
+            Clip::media(a, asset, Ticks::ZERO, second, Ticks::ZERO),
+            Clip::media(b, asset, second, second, second),
         ];
         project
+    }
+
+    fn rejects(f: impl Fn(&mut Project)) -> ProjectError {
+        let mut project = project_with_two_clips();
+        project.next_id = 10_000;
+        f(&mut project);
+        project.validate().unwrap_err()
     }
 
     #[test]
@@ -357,6 +735,7 @@ mod tests {
         let untitled = Project::untitled();
         assert_eq!(untitled.validate(), Ok(()));
         assert_eq!(untitled, project);
+        assert_eq!(untitled.next_id(), 2);
     }
 
     #[test]
@@ -383,50 +762,46 @@ mod tests {
 
     #[test]
     fn clips_must_name_existing_assets_of_the_right_kind() {
-        let mut project = project_with_two_clips();
-        project.timeline.main.clips[0].asset = Id(999);
         assert!(matches!(
-            project.validate(),
-            Err(ProjectError::MissingAsset { asset: 999, .. })
+            rejects(|p| p.timeline.main.clips[0].kind = ClipKind::Media { asset: Id(999) }),
+            ProjectError::MissingAsset { asset: 999, .. }
         ));
-
-        let mut project = project_with_two_clips();
-        project.assets[0].kind = AssetKind::Audio;
         assert!(matches!(
-            project.validate(),
-            Err(ProjectError::WrongTrackKind(_))
+            rejects(|p| p.assets[0].kind = AssetKind::Audio),
+            ProjectError::WrongTrackKind(_)
+        ));
+        assert!(matches!(
+            rejects(|p| p.assets[0].kind = AssetKind::Lut),
+            ProjectError::WrongTrackKind(_)
         ));
     }
 
     #[test]
     fn empty_and_negative_clips_are_refused() {
-        let mut project = project_with_two_clips();
-        project.timeline.main.clips[0].duration = Ticks::ZERO;
         assert!(matches!(
-            project.validate(),
-            Err(ProjectError::EmptyClip(_))
+            rejects(|p| p.timeline.main.clips[0].duration = Ticks::ZERO),
+            ProjectError::EmptyClip(_)
         ));
-
-        let mut project = project_with_two_clips();
-        project.timeline.main.clips[0].trim_in = Ticks(-1);
         assert!(matches!(
-            project.validate(),
-            Err(ProjectError::NegativeTime(_))
+            rejects(|p| p.timeline.main.clips[0].trim_in = Ticks(-1)),
+            ProjectError::NegativeTime(_)
+        ));
+        assert!(matches!(
+            rejects(|p| p.timeline.main.clips[1].start = Ticks(i64::MAX)),
+            ProjectError::Time(_)
         ));
     }
 
     #[test]
     fn ids_are_unique_and_below_the_counter() {
-        let mut project = project_with_two_clips();
-        let taken = project.timeline.main.clips[0].id;
-        project.timeline.main.clips[1].id = taken;
-        assert_eq!(project.validate(), Err(ProjectError::DuplicateId(taken.0)));
-
-        let mut project = project_with_two_clips();
-        project.timeline.main.clips[0].id = Id(10_000);
+        let taken = project_with_two_clips().timeline.main.clips[0].id;
         assert_eq!(
-            project.validate(),
-            Err(ProjectError::IdBeyondCounter(10_000))
+            rejects(|p| p.timeline.main.clips[1].id = taken),
+            ProjectError::DuplicateId(taken.0)
+        );
+        assert_eq!(
+            rejects(|p| p.timeline.main.clips[0].id = Id(10_000)),
+            ProjectError::IdBeyondCounter(10_000)
         );
     }
 
@@ -441,13 +816,15 @@ mod tests {
             "media/a\\b.mp4",
             "elsewhere/a.mp4",
             "C:/a.mp4",
+            "media/a\nb.mp4",
+            "media/a\0b.mp4",
+            "media/./a.mp4",
         ] {
-            let mut project = project_with_two_clips();
-            project.assets[0].path = path.into();
+            let bad = path.to_owned();
             assert_eq!(
-                project.validate(),
-                Err(ProjectError::BadAssetPath(path.into())),
-                "{path}"
+                rejects(|p| p.assets[0].path = bad.clone()),
+                ProjectError::BadAssetPath(path.into()),
+                "{path:?}"
             );
         }
         let mut project = project_with_two_clips();
@@ -458,11 +835,7 @@ mod tests {
     #[test]
     fn canvas_and_name_limits_hold() {
         for (w, h) in [(1081, 1920), (8, 1920), (1920, 9000), (0, 0)] {
-            let bad = Canvas {
-                width: w,
-                height: h,
-                frame_rate: FrameRate::FPS_30,
-            };
+            let bad = Canvas::new(w, h, FrameRate::FPS_30);
             assert_eq!(
                 Project::new("x", bad),
                 Err(ProjectError::BadCanvas {
@@ -476,6 +849,32 @@ mod tests {
             Project::new(&"n".repeat(201), canvas()),
             Err(ProjectError::BadName)
         );
+        assert!(matches!(
+            rejects(|p| p.canvas.background = crate::canvas::Background::BlurMain { radius: 900.0 }),
+            ProjectError::InvalidField {
+                field: "background",
+                ..
+            }
+        ));
+        assert!(matches!(
+            rejects(|p| p.canvas.background = crate::canvas::Background::Image { asset: Id(1) }),
+            ProjectError::MissingAsset { .. }
+        ));
+        assert!(matches!(
+            rejects(|p| p.canvas.background = crate::canvas::Background::Image {
+                asset: p.assets[0].id
+            }),
+            ProjectError::WrongAssetKind { .. }
+        ));
+        let mut ok = project_with_two_clips();
+        let image = ok.alloc_id();
+        ok.assets.push(Asset {
+            id: image,
+            kind: AssetKind::Image,
+            path: "media/bg.png".into(),
+        });
+        ok.canvas.background = crate::canvas::Background::Image { asset: image };
+        assert!(ok.validate().is_ok());
     }
 
     #[test]
@@ -484,12 +883,21 @@ mod tests {
             Project::from_json("{"),
             Err(ProjectError::Malformed(_))
         ));
+        assert!(matches!(
+            Project::from_json("[]"),
+            Err(ProjectError::Malformed(_))
+        ));
+        assert!(matches!(
+            Project::from_json("null"),
+            Err(ProjectError::Malformed(_))
+        ));
         assert_eq!(
             Project::from_json(&" ".repeat(MAX_PROJECT_JSON_BYTES + 1)),
             Err(ProjectError::TooLarge(MAX_PROJECT_JSON_BYTES + 1))
         );
-        let mut value: serde_json::Value =
+        let base: serde_json::Value =
             serde_json::from_str(&project_with_two_clips().to_json().unwrap()).unwrap();
+        let mut value = base.clone();
         value["format_version"] = serde_json::json!(FORMAT_VERSION + 1);
         assert_eq!(
             Project::from_json(&value.to_string()),
@@ -497,12 +905,546 @@ mod tests {
                 found: FORMAT_VERSION + 1
             })
         );
-        let mut value: serde_json::Value =
-            serde_json::from_str(&project_with_two_clips().to_json().unwrap()).unwrap();
+        let mut value = base.clone();
         value["canvas"]["frame_rate"] = serde_json::json!({"num": 11, "den": 1});
         assert!(matches!(
             Project::from_json(&value.to_string()),
             Err(ProjectError::Malformed(_))
         ));
+        let mut value = base;
+        value["surprise"] = serde_json::json!(1);
+        assert!(matches!(
+            Project::from_json(&value.to_string()),
+            Err(ProjectError::Malformed(_))
+        ));
+        let deep = format!("{}1{}", "[".repeat(500), "]".repeat(500));
+        assert!(matches!(
+            Project::from_json(&deep),
+            Err(ProjectError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn clip_kinds_belong_on_the_right_tracks() {
+        let mut project = project_with_two_clips();
+        let text = project.alloc_id();
+        let clip = Clip::new(
+            text,
+            ClipKind::Text(Box::new(crate::text::TextContent::new("hi"))),
+            Ticks::ZERO,
+            Ticks(100),
+            Ticks::ZERO,
+        );
+        let mut on_main = project.clone();
+        on_main.timeline.main.clips = vec![clip.clone()];
+        assert_eq!(
+            on_main.validate(),
+            Err(ProjectError::WrongTrackKind(text.0))
+        );
+        let track = project.alloc_id();
+        project.timeline.overlay.push(Track {
+            id: track,
+            clips: vec![clip.clone()],
+        });
+        assert_eq!(project.validate(), Ok(()));
+        let mut on_audio = project.clone();
+        on_audio.timeline.overlay.clear();
+        on_audio.timeline.audio.push(Track {
+            id: track,
+            clips: vec![clip],
+        });
+        assert_eq!(
+            on_audio.validate(),
+            Err(ProjectError::WrongTrackKind(text.0))
+        );
+    }
+
+    #[test]
+    fn extracted_video_audio_may_sit_on_audio_tracks() {
+        let mut project = project_with_two_clips();
+        let (track, clip) = (project.alloc_id(), project.alloc_id());
+        let asset = project.assets[0].id;
+        let mut audio = Clip::media(clip, asset, Ticks::ZERO, Ticks(100), Ticks::ZERO);
+        project.timeline.audio.push(Track {
+            id: track,
+            clips: vec![audio.clone()],
+        });
+        assert_eq!(
+            project.validate(),
+            Err(ProjectError::WrongTrackKind(clip.0))
+        );
+        audio.audio.extracted_from = Some(project.timeline.main.clips[0].id);
+        project.timeline.audio[0].clips = vec![audio];
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn property_validation_surfaces_field_names() {
+        let field_of = |f: &dyn Fn(&mut Clip)| match rejects(|p| f(&mut p.timeline.main.clips[0])) {
+            ProjectError::InvalidField { field, .. } => field,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(field_of(&|c| c.opacity = 2.0), "opacity");
+        assert_eq!(field_of(&|c| c.opacity = f64::NAN), "opacity");
+        assert_eq!(field_of(&|c| c.transform.scale_x = 0.0), "scale_x");
+        assert_eq!(field_of(&|c| c.adjustments.contrast = 500.0), "contrast");
+        assert_eq!(
+            field_of(&|c| c.mask = Some(crate::visual::Mask {
+                feather: 500.0,
+                ..crate::visual::Mask::new(crate::visual::MaskShape::Circle)
+            })),
+            "mask.feather"
+        );
+        assert_eq!(
+            field_of(&|c| c.chroma_key = Some(crate::visual::ChromaKey {
+                color: Rgba::GREEN,
+                intensity: 500.0,
+                shadow: 0.0
+            })),
+            "chroma_key.intensity"
+        );
+        assert_eq!(
+            field_of(&|c| c.filter = Some(crate::visual::Filter {
+                id: "bad id".into(),
+                intensity: 1.0
+            })),
+            "filter.id"
+        );
+        assert_eq!(field_of(&|c| c.audio.pan = 9.0), "audio.pan");
+        let tr = |d| {
+            Some(Transition {
+                kind: "fade".into(),
+                duration: Ticks(d),
+                ease: crate::keyframe::Interpolation::Linear,
+            })
+        };
+        assert_eq!(
+            field_of(&|c| {
+                c.transition_in = tr(c.duration.0);
+                c.transition_out = tr(1);
+            }),
+            "transition"
+        );
+        assert_eq!(
+            field_of(&|c| c.transition_in = tr(0)),
+            "transition.duration"
+        );
+        let an = |d| {
+            Some(crate::visual::Animation {
+                id: "pop".into(),
+                duration: Ticks(d),
+            })
+        };
+        assert_eq!(
+            field_of(&|c| {
+                c.animation_in = an(c.duration.0);
+                c.animation_out = an(1);
+            }),
+            "animation"
+        );
+        assert_eq!(
+            field_of(&|c| c.animation_loop = an(c.duration.0 + 1)),
+            "animation"
+        );
+        assert_eq!(
+            field_of(&|c| c.animation_loop = an(0)),
+            "animation.duration"
+        );
+    }
+
+    #[test]
+    fn speed_lut_effects_and_keyframes_are_validated() {
+        assert!(matches!(
+            rejects(|p| p.timeline.main.clips[0].speed.rate = crate::rational::Rational::ZERO),
+            ProjectError::Speed { .. }
+        ));
+        assert!(matches!(
+            rejects(|p| p.timeline.main.clips[0].lut = Some(Id(777))),
+            ProjectError::MissingAsset { .. }
+        ));
+        assert!(matches!(
+            rejects(|p| p.timeline.main.clips[0].lut = Some(p.assets[0].id)),
+            ProjectError::WrongAssetKind { .. }
+        ));
+        let mut ok = project_with_two_clips();
+        let lut = ok.alloc_id();
+        ok.assets.push(Asset {
+            id: lut,
+            kind: AssetKind::Lut,
+            path: "media/warm.cube".into(),
+        });
+        ok.timeline.main.clips[0].lut = Some(lut);
+        assert_eq!(ok.validate(), Ok(()));
+
+        let effect = |uid, id: &str| crate::effects::EffectInstance {
+            uid: Id(uid),
+            id: id.into(),
+            params: Default::default(),
+            enabled: true,
+        };
+        assert!(matches!(
+            rejects(|p| p.timeline.main.clips[0].effects = vec![effect(9000, "bad id")]),
+            ProjectError::InvalidField {
+                field: "effect.id",
+                ..
+            }
+        ));
+        assert_eq!(
+            rejects(|p| p.timeline.main.clips[0].effects =
+                (0..33).map(|i| effect(i + 100, "e")).collect()),
+            ProjectError::TooManyEffects(project_with_two_clips().timeline.main.clips[0].id.0)
+        );
+        let registry = crate::effects::StaticRegistry::new();
+        let mut with_effect = project_with_two_clips();
+        with_effect.next_id = 6000;
+        with_effect.timeline.main.clips[0].effects = vec![effect(5000, "blur")];
+        assert_eq!(with_effect.validate(), Ok(()));
+        assert!(matches!(
+            with_effect.validate_with(&registry),
+            Err(ProjectError::InvalidField {
+                field: "effect.unknown",
+                ..
+            })
+        ));
+
+        let track = |pairs: &[(i64, f64)]| {
+            crate::keyframe::KeyframeTrack::new(
+                pairs
+                    .iter()
+                    .map(|(t, v)| crate::keyframe::Keyframe {
+                        time: Ticks(*t),
+                        value: *v,
+                        interpolation: crate::keyframe::Interpolation::Linear,
+                    })
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let mut good = project_with_two_clips();
+        good.timeline.main.clips[0].keyframes.insert(
+            crate::property::PropertyPath::Opacity,
+            track(&[(0, 0.0), (10, 1.0)]),
+        );
+        assert_eq!(good.validate(), Ok(()));
+        let bad_value = rejects(|p| {
+            p.timeline.main.clips[0]
+                .keyframes
+                .insert(crate::property::PropertyPath::Opacity, track(&[(0, 5.0)]));
+        });
+        assert!(matches!(
+            bad_value,
+            ProjectError::Keyframes {
+                source: KeyframeError::BadValue,
+                ..
+            }
+        ));
+        let empty = rejects(|p| {
+            p.timeline.main.clips[0]
+                .keyframes
+                .insert(crate::property::PropertyPath::Opacity, track(&[]));
+        });
+        assert!(matches!(empty, ProjectError::BadKeyframePath { .. }));
+        let no_mask = rejects(|p| {
+            p.timeline.main.clips[0].keyframes.insert(
+                crate::property::PropertyPath::Mask(crate::property::MaskParam::Feather),
+                track(&[(0, 1.0)]),
+            );
+        });
+        assert!(matches!(no_mask, ProjectError::BadKeyframePath { .. }));
+        let ghost = rejects(|p| {
+            p.timeline.main.clips[0].keyframes.insert(
+                crate::property::PropertyPath::Effect {
+                    uid: Id(5),
+                    param: "x".into(),
+                },
+                track(&[(0, 1.0)]),
+            );
+        });
+        assert!(matches!(ghost, ProjectError::BadKeyframePath { .. }));
+    }
+
+    #[test]
+    fn text_and_freeze_rules() {
+        let mut project = project_with_two_clips();
+        let overlay = project.alloc_id();
+        let (freeze, text) = (project.alloc_id(), project.alloc_id());
+        let asset = project.assets[0].id;
+        let freeze_clip = Clip::new(
+            freeze,
+            ClipKind::Freeze {
+                asset,
+                source_time: Ticks(5),
+            },
+            Ticks::ZERO,
+            Ticks(10),
+            Ticks::ZERO,
+        );
+        let mut text_clip = Clip::new(
+            text,
+            ClipKind::Text(Box::new(crate::text::TextContent::new("x"))),
+            Ticks(10),
+            Ticks(10),
+            Ticks::ZERO,
+        );
+        project.timeline.overlay.push(Track {
+            id: overlay,
+            clips: vec![freeze_clip, text_clip.clone()],
+        });
+        assert_eq!(project.validate(), Ok(()));
+        let mut negative = project.clone();
+        negative.timeline.overlay[0].clips[0].kind = ClipKind::Freeze {
+            asset,
+            source_time: Ticks(-1),
+        };
+        assert!(matches!(
+            negative.validate(),
+            Err(ProjectError::InvalidField {
+                field: "source_time",
+                ..
+            })
+        ));
+        text_clip.speed.rate = crate::rational::Rational::from_int(2);
+        project.timeline.overlay[0].clips[1] = text_clip;
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField { field: "speed", .. })
+        ));
+    }
+
+    #[test]
+    fn compound_clips_nest_and_are_depth_limited() {
+        let mut project = project_with_two_clips();
+        let asset = project.assets[0].id;
+        let mut inner = Timeline::new(project.alloc_id());
+        inner.main.clips = vec![Clip::media(
+            project.alloc_id(),
+            asset,
+            Ticks::ZERO,
+            Ticks(50),
+            Ticks::ZERO,
+        )];
+        let id = project.alloc_id();
+        let compound = Clip::new(
+            id,
+            ClipKind::Compound {
+                timeline: Box::new(inner.clone()),
+            },
+            Ticks::from_secs(5).unwrap(),
+            Ticks(50),
+            Ticks::ZERO,
+        );
+        project.timeline.main.clips.push(compound);
+        assert_eq!(project.validate(), Ok(()));
+        let mut dup = project.clone();
+        if let ClipKind::Compound { timeline } = &mut dup.timeline.main.clips[2].kind {
+            timeline.main.clips[0].id = id;
+        }
+        assert_eq!(dup.validate(), Err(ProjectError::DuplicateId(id.0)));
+        let mut deep = Timeline::new(project.alloc_id());
+        for _ in 0..=MAX_NESTING {
+            let mut wrapper = Timeline::new(project.alloc_id());
+            wrapper.main.clips = vec![Clip::new(
+                project.alloc_id(),
+                ClipKind::Compound {
+                    timeline: Box::new(deep),
+                },
+                Ticks::ZERO,
+                Ticks(5),
+                Ticks::ZERO,
+            )];
+            deep = wrapper;
+        }
+        project.timeline.main.clips[2].kind = ClipKind::Compound {
+            timeline: Box::new(deep),
+        };
+        assert_eq!(project.validate(), Err(ProjectError::NestingTooDeep));
+    }
+
+    #[test]
+    fn too_many_tracks_and_marker_rules() {
+        assert_eq!(
+            rejects(|p| {
+                for _ in 0..MAX_TRACKS {
+                    let id = p.alloc_id();
+                    p.timeline.overlay.push(Track { id, clips: vec![] });
+                }
+            }),
+            ProjectError::TooManyTracks
+        );
+        let mut project = project_with_two_clips();
+        let (a, b) = (project.alloc_id(), project.alloc_id());
+        project.markers = vec![
+            Marker {
+                id: a,
+                time: Ticks(5),
+                label: "a".into(),
+                color: Rgba::WHITE,
+            },
+            Marker {
+                id: b,
+                time: Ticks(9),
+                label: "b".into(),
+                color: Rgba::WHITE,
+            },
+        ];
+        assert_eq!(project.validate(), Ok(()));
+        project.markers.reverse();
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField {
+                field: "markers.order",
+                ..
+            })
+        ));
+        project.markers.reverse();
+        project.markers[0].time = Ticks(-1);
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField {
+                field: "marker.time",
+                ..
+            })
+        ));
+        project.markers[0].time = Ticks(1);
+        project.markers[0].label = "x".repeat(201);
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField {
+                field: "marker.label",
+                ..
+            })
+        ));
+        project.markers = (0..=MAX_MARKERS as u64)
+            .map(|i| Marker {
+                id: Id(100 + i),
+                time: Ticks(0),
+                label: String::new(),
+                color: Rgba::WHITE,
+            })
+            .collect();
+        project.next_id = 100_000;
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField {
+                field: "markers",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn captions_are_validated_and_counted_in_ids() {
+        let mut project = project_with_two_clips();
+        let id = project.alloc_id();
+        let mut cue = crate::caption::Cue::new(Ticks(0), Ticks(10), "hello");
+        cue.id = id;
+        project.captions.cues.push(cue.clone());
+        assert_eq!(project.validate(), Ok(()));
+        project.captions.cues.push(cue);
+        assert_eq!(project.validate(), Err(ProjectError::DuplicateId(id.0)));
+        project.captions.cues.pop();
+        project.captions.cues[0].end = Ticks(0);
+        assert!(matches!(
+            project.validate(),
+            Err(ProjectError::InvalidField {
+                field: "cue.time",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn timeline_helpers() {
+        let project = project_with_two_clips();
+        let tl = &project.timeline;
+        let first = tl.main.clips[0].id;
+        let loc = tl.find_clip(first).unwrap();
+        assert_eq!((loc.kind, loc.index), (TrackKind::Main, 0));
+        assert!(tl.find_clip(Id(9999)).is_none());
+        assert_eq!(tl.clip(first).map(|c| c.id), Some(first));
+        assert!(tl.track(Id(9999)).is_none());
+        assert_eq!(tl.track(tl.main.id).map(|t| t.1), Some(TrackKind::Main));
+        let mut project = project;
+        let (overlay, audio) = (project.alloc_id(), project.alloc_id());
+        project.timeline.overlay.push(Track {
+            id: overlay,
+            clips: vec![],
+        });
+        project.timeline.audio.push(Track {
+            id: audio,
+            clips: vec![],
+        });
+        let main_id = project.timeline.main.id;
+        assert_eq!(
+            project.timeline.track_mut(main_id).map(|t| t.1),
+            Some(TrackKind::Main)
+        );
+        assert_eq!(
+            project.timeline.track_mut(overlay).map(|t| t.1),
+            Some(TrackKind::Overlay)
+        );
+        assert_eq!(
+            project.timeline.track_mut(audio).map(|t| t.1),
+            Some(TrackKind::Audio)
+        );
+        assert!(project.timeline.track_mut(Id(9999)).is_none());
+        let kinds: Vec<_> = project.timeline.tracks().map(|(_, k)| k).collect();
+        assert_eq!(
+            kinds,
+            [TrackKind::Main, TrackKind::Overlay, TrackKind::Audio]
+        );
+        assert_eq!(project.marker_times(), Vec::<Ticks>::new());
+        assert!(project.clip(first).is_some());
+    }
+
+    #[test]
+    fn refresh_ids_renames_everything_and_keyframe_paths() {
+        let mut clip = Clip::media(Id(5), Id(1), Ticks::ZERO, Ticks(10), Ticks::ZERO);
+        clip.effects = vec![crate::effects::EffectInstance {
+            uid: Id(6),
+            id: "blur".into(),
+            params: [("radius".to_owned(), crate::effects::ParamValue::Float(1.0))].into(),
+            enabled: true,
+        }];
+        clip.keyframes.insert(
+            crate::property::PropertyPath::Effect {
+                uid: Id(6),
+                param: "radius".into(),
+            },
+            crate::keyframe::KeyframeTrack::default(),
+        );
+        clip.keyframes.insert(
+            crate::property::PropertyPath::Opacity,
+            crate::keyframe::KeyframeTrack::default(),
+        );
+        let mut next = 100;
+        clip.refresh_ids(&mut || {
+            next += 1;
+            Id(next)
+        });
+        assert_eq!(clip.id, Id(101));
+        assert_eq!(clip.effects[0].uid, Id(102));
+        assert!(
+            clip.keyframes
+                .contains_key(&crate::property::PropertyPath::Effect {
+                    uid: Id(102),
+                    param: "radius".into()
+                })
+        );
+        assert!(
+            clip.keyframes
+                .contains_key(&crate::property::PropertyPath::Opacity)
+        );
+        let mut ids = Vec::new();
+        clip.collect_ids(&mut ids);
+        assert_eq!(ids, vec![Id(101), Id(102)]);
+        assert_eq!(clip.asset(), Some(Id(1)));
+        assert_eq!(
+            clip.base_value(&crate::property::PropertyPath::Effect {
+                uid: Id(102),
+                param: "radius".into()
+            }),
+            Some(1.0)
+        );
     }
 }

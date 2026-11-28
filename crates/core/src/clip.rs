@@ -1,0 +1,246 @@
+//! A clip: something placed on a track for a span of timeline time, plus everything that styles it.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::audio::AudioProps;
+use crate::effects::EffectInstance;
+use crate::keyframe::KeyframeTrack;
+use crate::project::{Id, Timeline};
+use crate::property::PropertyPath;
+use crate::speed::{Speed, SpeedError, TimeMap};
+use crate::text::TextContent;
+use crate::time::{Ticks, TimeError};
+use crate::visual::{
+    Adjustments, Animation, BlendMode, ChromaKey, Filter, Mask, Transform, Transition, is_default,
+};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ClipKind {
+    /// A video, image or audio asset.
+    Media {
+        asset: Id,
+    },
+    Text(Box<TextContent>),
+    /// An image or animated (video) asset placed as a sticker.
+    Sticker {
+        asset: Id,
+    },
+    /// An adjustment layer: its effects, filter and adjustments apply to everything below it.
+    Effect,
+    /// A nested timeline, flattened on demand.
+    Compound {
+        timeline: Box<Timeline>,
+    },
+    /// A still of `source_time` in a video or image asset held for the clip's duration.
+    Freeze {
+        asset: Id,
+        source_time: Ticks,
+    },
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clip {
+    pub id: Id,
+    pub kind: ClipKind,
+    /// Where the clip begins on the timeline.
+    pub start: Ticks,
+    /// How long it occupies the timeline.
+    pub duration: Ticks,
+    /// Where in the source (media) or nested timeline (compound) it begins playing.
+    pub trim_in: Ticks,
+    #[serde(default, skip_serializing_if = "Speed::is_default")]
+    pub speed: Speed,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub transform: Transform,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blend: BlendMode,
+    /// Animated properties; key times are relative to the clip's start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keyframes: BTreeMap<PropertyPath, KeyframeTrack<f64>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectInstance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Mask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chroma_key: Option<ChromaKey>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub adjustments: Adjustments,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<Filter>,
+    /// A LUT asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_in: Option<Transition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_out: Option<Transition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_in: Option<Animation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_out: Option<Animation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_loop: Option<Animation>,
+    #[serde(default, skip_serializing_if = "AudioProps::is_default")]
+    pub audio: AudioProps,
+}
+
+impl Clip {
+    pub fn new(id: Id, kind: ClipKind, start: Ticks, duration: Ticks, trim_in: Ticks) -> Clip {
+        Clip {
+            id,
+            kind,
+            start,
+            duration,
+            trim_in,
+            speed: Speed::default(),
+            transform: Transform::default(),
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            keyframes: BTreeMap::new(),
+            effects: Vec::new(),
+            mask: None,
+            chroma_key: None,
+            adjustments: Adjustments::default(),
+            filter: None,
+            lut: None,
+            transition_in: None,
+            transition_out: None,
+            animation_in: None,
+            animation_out: None,
+            animation_loop: None,
+            audio: AudioProps::default(),
+        }
+    }
+
+    pub fn media(id: Id, asset: Id, start: Ticks, duration: Ticks, trim_in: Ticks) -> Clip {
+        Clip::new(id, ClipKind::Media { asset }, start, duration, trim_in)
+    }
+
+    pub fn end(&self) -> Result<Ticks, TimeError> {
+        self.start.checked_add(self.duration)
+    }
+
+    /// The asset a media, sticker or freeze clip draws from.
+    pub fn asset(&self) -> Option<Id> {
+        match &self.kind {
+            ClipKind::Media { asset }
+            | ClipKind::Sticker { asset }
+            | ClipKind::Freeze { asset, .. } => Some(*asset),
+            ClipKind::Text(_) | ClipKind::Effect | ClipKind::Compound { .. } => None,
+        }
+    }
+
+    pub fn time_map(&self) -> Result<TimeMap, SpeedError> {
+        TimeMap::new(&self.speed, self.trim_in, self.duration)
+    }
+
+    pub fn effect(&self, uid: Id) -> Option<&EffectInstance> {
+        self.effects.iter().find(|e| e.uid == uid)
+    }
+
+    /// Whether `path` names something this clip currently has.
+    pub fn has_property(&self, path: &PropertyPath) -> bool {
+        match path {
+            PropertyPath::Effect { uid, param } => self
+                .effect(*uid)
+                .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
+            PropertyPath::Mask(_) => self.mask.is_some(),
+            _ => true,
+        }
+    }
+
+    /// The un-animated value of a property.
+    pub fn base_value(&self, path: &PropertyPath) -> Option<f64> {
+        use crate::property::MaskParam as M;
+        Some(match path {
+            PropertyPath::Opacity => self.opacity,
+            PropertyPath::PositionX => self.transform.position_x,
+            PropertyPath::PositionY => self.transform.position_y,
+            PropertyPath::ScaleX => self.transform.scale_x,
+            PropertyPath::ScaleY => self.transform.scale_y,
+            PropertyPath::Rotation => self.transform.rotation,
+            PropertyPath::Volume => self.audio.gain_db,
+            PropertyPath::Pan => self.audio.pan,
+            PropertyPath::Adjustment(param) => self.adjustments.get(*param),
+            PropertyPath::Effect { uid, param } => {
+                self.effect(*uid)?.params.get(param)?.as_f64()?
+            }
+            PropertyPath::Mask(param) => {
+                let mask = self.mask.as_ref()?;
+                match param {
+                    M::CenterX => mask.center_x,
+                    M::CenterY => mask.center_y,
+                    M::Width => mask.width,
+                    M::Height => mask.height,
+                    M::Rotation => mask.rotation,
+                    M::Feather => mask.feather,
+                    M::Expansion => mask.expansion,
+                }
+            }
+        })
+    }
+
+    /// The value at clip-relative time `relative`: the keyframe track if there is one, else the
+    /// base value.
+    pub fn value_at(&self, path: &PropertyPath, relative: Ticks) -> Option<f64> {
+        match self
+            .keyframes
+            .get(path)
+            .and_then(|track| track.sample(relative))
+        {
+            Some(value) => Some(value),
+            None => self.base_value(path),
+        }
+    }
+
+    /// Append every id owned by this clip (its own, effect uids, nested timeline ids).
+    pub fn collect_ids(&self, out: &mut Vec<Id>) {
+        out.push(self.id);
+        out.extend(self.effects.iter().map(|e| e.uid));
+        if let ClipKind::Compound { timeline } = &self.kind {
+            timeline.collect_ids(out);
+        }
+    }
+
+    /// Give this clip, its effect instances and any nested timeline fresh ids (keyframe paths that
+    /// name effects follow their effect). Used when copying clips.
+    pub fn refresh_ids(&mut self, alloc: &mut dyn FnMut() -> Id) {
+        self.id = alloc();
+        let mut renames = BTreeMap::new();
+        for effect in &mut self.effects {
+            let fresh = alloc();
+            renames.insert(effect.uid, fresh);
+            effect.uid = fresh;
+        }
+        if !renames.is_empty() {
+            let old = std::mem::take(&mut self.keyframes);
+            self.keyframes = old
+                .into_iter()
+                .map(|(path, track)| match path {
+                    PropertyPath::Effect { uid, param } => {
+                        let uid = renames.get(&uid).copied().unwrap_or(uid);
+                        (PropertyPath::Effect { uid, param }, track)
+                    }
+                    other => (other, track),
+                })
+                .collect();
+        }
+        if let ClipKind::Compound { timeline } = &mut self.kind {
+            timeline.refresh_ids(alloc);
+        }
+    }
+}
