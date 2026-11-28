@@ -28,6 +28,16 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# Unlicense (public-domain dedication) for whisper-rs and its -sys crate, which vendors
+# whisper.cpp/ggml (MIT). Decision-log text: docs/wiki/neural-crate.md, "Decision-log entry".
+[[licenses.exceptions]]
+name = "whisper-rs"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "whisper-rs-sys"
+allow = ["Unlicense"]
+
 # Our own crates are proprietary until the repository is open sourced (LICENSE); `publish = false`
 # marks them private, so only third-party dependencies are checked against the allowlist.
 [licenses.private]

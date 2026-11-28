@@ -1,0 +1,59 @@
+# Reframe model manifest. Plain data: every entry was licence-checked in docs/wiki/model-research.md.
+# The app never downloads anything: the user (or scripts/fetch-models.sh at dev time) places the
+# file, and `ModelStore::install_from_file` verifies size and SHA-256 before it enters the store.
+
+[[model]]
+id = "whisper-tiny-q5_1"
+feature = "transcribe"
+file = "ggml-tiny-q5_1.bin"
+size = 32152673
+sha256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+license = "MIT"
+license_url = "https://raw.githubusercontent.com/openai/whisper/main/LICENSE"
+source_url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"
+attribution = "Whisper tiny (c) 2022 OpenAI, MIT License; ggml conversion and q5_1 quantisation by ggerganov/whisper.cpp (MIT)."
+runtime = "whisper.cpp"
+
+[[model]]
+id = "whisper-base-q5_1"
+feature = "transcribe"
+file = "ggml-base-q5_1.bin"
+size = 59707625
+sha256 = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+license = "MIT"
+license_url = "https://raw.githubusercontent.com/openai/whisper/main/LICENSE"
+source_url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"
+attribution = "Whisper base (c) 2022 OpenAI, MIT License; ggml conversion and q5_1 quantisation by ggerganov/whisper.cpp (MIT)."
+runtime = "whisper.cpp"
+
+[[model]]
+id = "silero-vad-ggml"
+feature = "voice-activity"
+file = "ggml-silero-v6.2.0.bin"
+size = 885098
+sha256 = "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+license = "MIT"
+license_url = "https://raw.githubusercontent.com/snakers4/silero-vad/master/LICENSE"
+source_url = "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"
+attribution = "Silero VAD (c) 2020-present Silero Team, MIT License; ggml conversion by ggml-org (MIT)."
+runtime = "whisper.cpp"
+
+[[model]]
+id = "u2netp"
+feature = "matte"
+file = "u2netp.onnx"
+size = 4574861
+sha256 = "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/xuebinqin/U-2-Net/master/LICENSE"
+source_url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
+attribution = "U2-Net-P (c) Xuebin Qin et al., Apache License 2.0; ONNX export hosted by danielgatis/rembg (MIT)."
+runtime = "tract-onnx"
+
+# Components compiled into the binary that carry their own notice (shown on the About screen).
+[[notice]]
+name = "RNNoise weights (via nnnoiseless)"
+feature = "denoise"
+license = "BSD-3-Clause"
+license_url = "https://github.com/jneem/nnnoiseless/blob/master/LICENSE"
+attribution = "RNNoise (c) Xiph.Org Foundation and Mozilla; Rust port nnnoiseless (c) the nnnoiseless authors, BSD 3-Clause. Upstream does not document the licence or training-data provenance of the weights (xiph/rnnoise #284), so the denoiser is off by default."

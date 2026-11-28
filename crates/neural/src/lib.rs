@@ -1,0 +1,17 @@
+//! On-device neural inference for Reframe: model store, voice activity, transcription, matting
+//! and optional denoise. Fully offline; see `docs/wiki/neural-crate.md`.
+
+pub mod error;
+pub mod models;
+
+pub use error::{NeuralError, Result};
+pub mod denoise;
+pub mod matte;
+pub mod resample;
+pub mod transcribe;
+pub mod vad;
+#[cfg(feature = "whisper")]
+pub mod whisper;
+
+#[cfg(test)]
+mod testutil;

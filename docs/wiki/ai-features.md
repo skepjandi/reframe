@@ -1,6 +1,6 @@
 # AI Features
 
-> **Status: Partially Implemented.** The offline classical, model-free subset is implemented in [`reframe-ai`](./ai-crate.md); neural inference and model-backed features remain design work. Crate facts were read on crates.io on 2026-11-28. **Every model licence below is `[INFERENCE]` from memory; each one is read from its own repository or model card at adoption, and the result recorded in the PR.**
+> **Status: Partially Implemented.** The offline classical, model-free subset is implemented in [`reframe-ai`](./ai-crate.md); on-device neural inference for Whisper speech-to-text, Silero voice activity, U²-Net-P matting and opt-in RNNoise denoise plus the model store are implemented in [`reframe-neural`](./neural-crate.md); the other model-backed features remain design work. Crate facts were read on crates.io on 2026-11-28. **Every model licence below is `[INFERENCE]` from memory; each one is read from its own repository or model card at adoption, and the result recorded in the PR.**
 
 ## Rules
 
@@ -20,7 +20,7 @@
 | `candle` (Hugging Face) | 0.11.1, MIT or Apache-2.0; updated 2026-10-31 | Alternative for transformer models |
 | `whisper-rs` (whisper.cpp bindings) | 0.16.0, **Unlicense**; updated 2026-03-12; hosted on Codeberg | Speech to text; whisper.cpp is a separate C++ dependency |
 
-`ort` being a release candidate needs a [decision-log](./roadmap.md#decision-log) exception with an exit plan (`tract`) when `ai` lands. The `cargo-deny` allowlist does not include the Unlicense; adding it is the same kind of entry.
+**Decided in [`reframe-neural`](./neural-crate.md#runtime-decision-by-evidence):** `tract-onnx` for small ONNX models (it runs U²-Net-P but cannot load Silero's ONNX), `whisper-rs` for Whisper and Silero VAD (crate-scoped `cargo-deny` exceptions for the Unlicense, decision-log text drafted in that page), and `ort` **not** adopted until a model needs it; adopting it still needs a [decision-log](./roadmap.md#decision-log) exception with an exit plan (`tract`).
 
 ## Features
 
@@ -53,4 +53,4 @@ AI stickers, script-to-video, avatars, AI video and images are generative cloud 
 
 ## Model manager
 
-A panel listing each model: what uses it, size, licence, source, installed or not, and a delete button. Downloads show progress and are cancelable; a failed checksum deletes the file and says so. The manifest is a plain file in the repository (`models.toml` or JSON) with name, URL, SHA-256, size, licence and the feature it serves, reviewed in PRs.
+A panel listing each model: what uses it, size, licence, source, installed or not, and a delete button. Downloads show progress and are cancelable; a failed checksum deletes the file and says so. The manifest is a plain file in the repository (`crates/neural/models.toml`, implemented by `ModelStore` in [`reframe-neural`](./neural-crate.md#model-store); the store verifies size and SHA-256 and never touches the network, so the downloader belongs in the app shell) with name, URL, SHA-256, size, licence and the feature it serves, reviewed in PRs.

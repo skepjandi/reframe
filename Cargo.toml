@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask", "crates/ai", "crates/render"]
-default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask", "crates/ai", "crates/render", "crates/neural"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai", "crates/neural"]
 
 [workspace.package]
 version = "0.0.1"
@@ -23,6 +23,11 @@ proptest = "1.12"
 cosmic-text = "0.19"
 rubato = { version = "5.1", default-features = false }
 cpal = "0.18"
+toml = "1"
+sha2 = "0.11"
+tract-onnx = "0.23"
+nnnoiseless = { version = "0.5", default-features = false }
+whisper-rs = "0.16"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
