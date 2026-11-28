@@ -20,9 +20,7 @@ clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 rayon = "1.12"
 proptest = "1.12"
-rayon = "1"
 cosmic-text = "0.19"
-proptest = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
