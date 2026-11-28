@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app"]
-default-members = ["crates/core", "crates/frame", "crates/cli"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine"]
 
 [workspace.package]
 version = "0.0.1"
@@ -18,6 +18,8 @@ serde_json = "1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 tempfile = "3"
+rayon = "1.12"
+proptest = "1.12"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
