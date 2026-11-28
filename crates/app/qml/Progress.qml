@@ -1,0 +1,80 @@
+import QtQuick
+
+// A linear progress bar with optional label, percent and cancel. Properties: value (0..1),
+// indeterminate, label, cancellable. Signal: canceled(). The indeterminate sweep is off under
+// reduced motion (a static partial bar shows instead).
+Item {
+    id: root
+    property real value: 0
+    property bool indeterminate: false
+    property string label: ""
+    property bool cancellable: false
+    signal canceled
+
+    implicitHeight: Theme.controlHeight
+    implicitWidth: 280
+    Accessible.role: Accessible.ProgressBar
+    Accessible.name: label !== "" ? label : "Progress"
+    Accessible.description: indeterminate ? "Working" : Math.round(value * 100) + " percent"
+
+    TextMetrics { id: captionMetrics; text: root.label; font: caption.font }
+    Txt {
+        id: caption
+        visible: root.label !== ""
+        text: root.label
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        width: visible ? Math.min(captionMetrics.width, root.width * 0.4) : 0
+    }
+    Rectangle {
+        id: rail
+        anchors.left: caption.right
+        anchors.leftMargin: caption.visible ? Theme.gap : 0
+        anchors.right: percent.left
+        anchors.rightMargin: Theme.gap
+        anchors.verticalCenter: parent.verticalCenter
+        height: 6
+        radius: 3
+        color: Theme.field
+        border.width: Theme.borderWidth
+        border.color: Theme.border
+        clip: true
+        Rectangle {
+            id: bar
+            height: parent.height
+            radius: 3
+            color: Theme.accent
+            width: root.indeterminate ? parent.width * 0.3 : parent.width * Format.clamp(root.value, 0, 1)
+            x: 0
+            SequentialAnimation on x {
+                running: root.indeterminate && !Theme.reducedMotion && root.visible
+                loops: Animation.Infinite
+                NumberAnimation { from: -bar.width; to: rail.width; duration: 1100; easing.type: Easing.InOutQuad }
+            }
+            Behavior on width {
+                enabled: !root.indeterminate
+                NumberAnimation { duration: Theme.durationFast }
+            }
+        }
+    }
+    Txt {
+        id: percent
+        mono: true
+        text: root.indeterminate ? "" : Math.round(Format.clamp(root.value, 0, 1) * 100) + "%"
+        horizontalAlignment: Text.AlignRight
+        width: root.indeterminate ? 0 : 44
+        anchors.right: cancel.left
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    IconBtn {
+        id: cancel
+        visible: root.cancellable
+        icon: "x"
+        name: "Cancel"
+        size: Theme.controlHeight - 4
+        width: visible ? size : 0
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        onActivated: root.canceled()
+    }
+}

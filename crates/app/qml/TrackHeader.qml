@@ -1,0 +1,118 @@
+import QtQuick
+
+// The header at the left of a track: kind icon, name and the lane switches. Wide (desktop, tablet):
+// name plus lock / mute-or-hide / solo buttons. Narrow (phone): one button that toggles the kind's
+// main switch (hide for picture tracks, mute for audio); every switch is also in the context menu.
+// Properties: kind, title, locked, muted, hidden, solo, compact. Signal: switched(string prop, bool value)
+// with prop one of "locked" | "muted" | "hidden" | "solo".
+Rectangle {
+    id: root
+    property string kind: "video"
+    property string title: ""
+    property bool locked: false
+    property bool muted: false
+    property bool hidden: false
+    property bool solo: false
+    property bool compact: width < 100
+    readonly property bool isAudio: kind === "audio"
+    readonly property string kindIcon: isAudio ? "audio-lines" : (kind === "text" ? "type" : (kind === "overlay" ? "layers" : "video"))
+    signal switched(string prop, bool value)
+
+    color: Theme.panel
+    Accessible.role: Accessible.Pane
+    Accessible.name: title + " track"
+
+    Rectangle {
+        anchors.right: parent.right
+        width: Theme.borderWidth
+        height: parent.height
+        color: Theme.border
+    }
+    Rectangle {  // the track's colour key: color is never the only cue, the icon names the kind too
+        width: 3
+        height: parent.height - Theme.space2
+        anchors.verticalCenter: parent.verticalCenter
+        radius: 1
+        color: root.isAudio ? Theme.clipAudio : (root.kind === "video" ? Theme.clipVideo : Theme.clipOverlay)
+    }
+
+    // wide layout
+    Row {
+        visible: !root.compact
+        anchors.fill: parent
+        anchors.leftMargin: Theme.space2 + 3
+        spacing: Theme.space1
+        Icon {
+            name: root.kindIcon
+            size: Theme.iconSizeSmall
+            color: Theme.muted
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Txt {
+            width: Math.max(0, parent.width - 3 * switchSize - 4 * parent.spacing - Theme.iconSizeSmall)
+            text: root.title
+            small: true
+            anchors.verticalCenter: parent.verticalCenter
+            Accessible.ignored: true
+        }
+        IconBtn {
+            icon: root.locked ? "lock" : "lock-open"
+            name: root.locked ? "Unlock " + root.title : "Lock " + root.title
+            size: root.switchSize
+            checkable: true
+            checked: root.locked
+            anchors.verticalCenter: parent.verticalCenter
+            onToggled: v => root.switched("locked", v)
+        }
+        IconBtn {
+            icon: root.isAudio ? (root.muted ? "volume-x" : "volume-2") : (root.hidden ? "eye-off" : "eye")
+            name: root.isAudio ? (root.muted ? "Unmute " + root.title : "Mute " + root.title)
+                               : (root.hidden ? "Show " + root.title : "Hide " + root.title)
+            size: root.switchSize
+            checkable: true
+            checked: root.isAudio ? root.muted : root.hidden
+            anchors.verticalCenter: parent.verticalCenter
+            onToggled: v => root.switched(root.isAudio ? "muted" : "hidden", v)
+        }
+        IconBtn {
+            visible: root.isAudio
+            icon: "headphones"
+            name: root.solo ? "Unsolo " + root.title : "Solo " + root.title
+            size: root.switchSize
+            checkable: true
+            checked: root.solo
+            anchors.verticalCenter: parent.verticalCenter
+            onToggled: v => root.switched("solo", v)
+        }
+    }
+    readonly property real switchSize: Theme.touch ? Theme.hitMinTouch : 28
+
+    // compact layout
+    IconBtn {
+        visible: root.compact
+        anchors.centerIn: parent
+        icon: root.isAudio ? (root.muted ? "volume-x" : root.kindIcon) : (root.hidden ? "eye-off" : root.kindIcon)
+        name: root.isAudio ? (root.muted ? "Unmute " + root.title : "Mute " + root.title)
+                           : (root.hidden ? "Show " + root.title : "Hide " + root.title)
+        size: Theme.hitMinTouch
+        checkable: true
+        checked: root.isAudio ? root.muted : root.hidden
+        onToggled: v => root.switched(root.isAudio ? "muted" : "hidden", v)
+    }
+
+    ContextMenu {
+        target: root
+        name: root.title + " track menu"
+        model: [
+            { label: root.locked ? "Unlock track" : "Lock track", icon: root.locked ? "lock-open" : "lock" },
+            { label: root.isAudio ? (root.muted ? "Unmute track" : "Mute track") : (root.hidden ? "Show track" : "Hide track"),
+              icon: root.isAudio ? "volume-x" : "eye-off" },
+            { label: root.solo ? "Unsolo track" : "Solo track", icon: "headphones", enabled: root.isAudio }
+        ]
+        onTriggered: (i, entry) => {
+            if (i === 0) root.switched("locked", !root.locked)
+            else if (i === 1) root.switched(root.isAudio ? "muted" : "hidden", !(root.isAudio ? root.muted : root.hidden))
+            else root.switched("solo", !root.solo)
+        }
+    }
+}

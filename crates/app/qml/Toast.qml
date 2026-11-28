@@ -1,0 +1,51 @@
+import QtQuick
+
+// One toast: icon by kind ("info" | "success" | "error"), message and an optional action.
+// Properties: text, kind, actionText. Signals: action(), dismissed(). Shown by ToastHost.
+Rectangle {
+    id: root
+    property string text: ""
+    property string kind: "info"
+    property string actionText: ""
+    signal action
+    signal dismissed
+
+    implicitWidth: Math.min(480, row.implicitWidth + 2 * Theme.space3)
+    implicitHeight: Theme.controlHeight + Theme.space2
+    radius: Theme.radius
+    color: Theme.raised
+    border.width: Theme.borderWidth
+    border.color: kind === "error" ? Theme.danger : (kind === "success" ? Theme.success : Theme.outline)
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: (kind === "error" ? "Error: " : kind === "success" ? "Done: " : "") + text
+
+    Row {
+        id: row
+        anchors.centerIn: parent
+        spacing: Theme.gap
+        Icon {
+            name: root.kind === "error" ? "circle-exclamation-point" : (root.kind === "success" ? "circle-check" : "info")
+            color: root.kind === "error" ? Theme.danger : (root.kind === "success" ? Theme.success : Theme.text)
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Txt {
+            text: root.text
+            width: Math.min(implicitWidth, 320)
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Btn {
+            visible: root.actionText !== ""
+            text: root.actionText
+            variant: "ghost"
+            anchors.verticalCenter: parent.verticalCenter
+            onActivated: root.action()
+        }
+        IconBtn {
+            icon: "x"
+            name: "Dismiss"
+            size: Theme.controlHeight - 4
+            anchors.verticalCenter: parent.verticalCenter
+            onActivated: root.dismissed()
+        }
+    }
+}

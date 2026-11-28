@@ -4,10 +4,49 @@
 pub mod app_args;
 pub mod editor;
 pub mod state;
+pub mod ui_driver;
 
-use cxx_qt_lib::{QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use cxx_qt_lib::{QFont, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 
-const MAIN_QML: &str = "qrc:/qt/qml/org/reframe/app/qml/main.qml";
+const QML_ROOT: &str = "qrc:/qt/qml/org/reframe/app/qml/";
+/// The family `Theme.fontFamily` names (registered from the bundled files by `Theme.qml`).
+const UI_FONT_FAMILY: &str = "Instrument Sans";
+
+/// Which window the process opens, chosen from the command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The editor (`--selftest` makes it quit once loaded).
+    Editor,
+    /// `--gallery`: every UI component in every state and layout class.
+    Gallery,
+    /// `--selftest-ui`: the scripted UI session; exits with its failure count.
+    SelfTestUi,
+}
+
+impl Mode {
+    /// The mode for the given arguments (program name excluded). `--selftest-ui` wins over
+    /// `--gallery`, which wins over the plain editor.
+    pub fn from_args<S: AsRef<str>>(args: &[S]) -> Mode {
+        let has = |flag: &str| args.iter().any(|a| a.as_ref() == flag);
+        if has("--selftest-ui") {
+            Mode::SelfTestUi
+        } else if has("--gallery") {
+            Mode::Gallery
+        } else {
+            Mode::Editor
+        }
+    }
+
+    /// The `qrc:` URL of the window this mode opens.
+    pub fn qml_url(self) -> String {
+        let file = match self {
+            Mode::Editor => "main.qml",
+            Mode::Gallery => "GalleryWindow.qml",
+            Mode::SelfTestUi => "UiSelfTest.qml",
+        };
+        format!("{QML_ROOT}{file}")
+    }
+}
 
 /// Opens the editor window and runs the event loop with the process arguments. Returns the exit code.
 pub fn run() -> i32 {
@@ -26,9 +65,23 @@ where
     cxx_qt::init_crate!(cxx_qt_lib);
     cxx_qt::init_crate!(reframe_app);
     cxx_qt::init_qml_module!("org.reframe.app");
+    let args: Vec<Vec<u8>> = args.into_iter().map(|a| a.as_ref().to_vec()).collect();
+    let text_args: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    let mode = Mode::from_args(&text_args);
     let mut app = app_args::gui_application_with_args(args);
     // The native styles cannot be restyled; the basic style takes our theme.
     QQuickStyle::set_style(&QString::from("Basic"));
+    // The shipped sans is the application font, so nothing falls back to the platform's default
+    // ("Sans Serif" does not exist on every platform and Qt warns when it has to resolve it).
+    if let Some(app) = app.as_mut() {
+        let mut font = QFont::default();
+        font.set_family(&QString::from(UI_FONT_FAMILY));
+        app.set_application_font(&font);
+    }
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         engine
@@ -38,10 +91,43 @@ where
                 std::process::exit(3);
             })
             .release();
-        engine.as_mut().load(&QUrl::from(MAIN_QML));
+        engine.as_mut().load(&QUrl::from(mode.qml_url().as_str()));
     }
     match app.as_mut() {
         Some(app) => app.exec(),
         None => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_application_font_is_the_theme_font() {
+        let theme = include_str!("../qml/Theme.qml");
+        assert!(
+            theme.contains(&format!("fontFamily: \"{UI_FONT_FAMILY}\"")),
+            "Theme.fontFamily and UI_FONT_FAMILY disagree"
+        );
+    }
+
+    #[test]
+    fn no_flags_opens_the_editor() {
+        assert_eq!(Mode::from_args::<&str>(&[]), Mode::Editor);
+        assert_eq!(Mode::from_args(&["--selftest"]), Mode::Editor);
+        assert_eq!(Mode::Editor.qml_url(), format!("{QML_ROOT}main.qml"));
+    }
+
+    #[test]
+    fn gallery_and_ui_selftest_are_selected_by_flag() {
+        assert_eq!(Mode::from_args(&["--gallery"]), Mode::Gallery);
+        assert_eq!(Mode::from_args(&["--selftest-ui"]), Mode::SelfTestUi);
+        assert_eq!(
+            Mode::from_args(&["--gallery".to_owned(), "--selftest-ui".to_owned()]),
+            Mode::SelfTestUi
+        );
+        assert!(Mode::Gallery.qml_url().ends_with("/qml/GalleryWindow.qml"));
+        assert!(Mode::SelfTestUi.qml_url().ends_with("/qml/UiSelfTest.qml"));
     }
 }
