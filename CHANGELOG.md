@@ -8,6 +8,21 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### feat: media, engine, fx, audio, ai, core v2
+
+**Area:** `feat(core)`, `feat(media)`, `feat(engine)`, `feat(fx)`, `feat(audio)`, `feat(ai)`, `docs(wiki)`
+
+- **`reframe-frame`.** Shared RGBA8 `Frame` and interleaved f32 `Audio` buffers.
+- **`reframe-core` v2.** Format version 2 with a v1 migration; per-clip transform, blend, speed curves with an exact `TimeMap`, keyframes, effects, masks, chroma key, adjustments, filters, transitions, text, stickers, compound clips; about 60 validated operations with inverses and change sets; history; atomic store with journal and recovery; SRT, WebVTT, LRC and ASS captions; templates. 97% line coverage.
+- **`reframe-media` and `reframe-xtask`.** `cargo xtask ffmpeg` builds a pinned LGPL-only FFmpeg; safe probe, seek-accurate decode, audio decode, proxies, encode (H.264, HEVC, AV1, VP9), audio-only export and GIF. 96% line coverage on `media`.
+- **`reframe-engine`.** CPU reference compositor: transforms, 17 blend modes, masks, chroma key, 34 transitions, layer rendering. 99.5% line coverage.
+- **`reframe-fx`.** Adjustments, HSL, curves, `.cube` LUTs, 35 filters, 39 effects, text rendering with animation, bundled OFL fonts. 98.9% line coverage.
+- **`reframe-audio`.** Mixer, resampling, EBU R128 loudness, WSOLA stretch, voice presets, DSP, `Player` and `Recorder` with a deterministic null backend. 98% line coverage.
+- **`reframe-ai`.** Model-free smart features: scene, beat and voice detection, stabilization, tracking, auto reframe, optical flow and frame interpolation, deflicker, colour match, upscaling, audio cleanup, AutoCut planners. 99.2% line coverage.
+- **Wiki.** Pages for each crate and a verified model-licence research page.
+
+**Not verified:** anything on Windows, Linux, Android or iOS; GitHub CI (blocked by account billing); every phone-speed claim.
+
 ## 2026-11-28
 
 ### chore(repo): project setup
