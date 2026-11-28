@@ -1,0 +1,37 @@
+[package]
+name = "reframe-neural"
+description = "On-device neural inference: model store, Silero VAD, Whisper transcription, U2-Net-P matting, optional RNNoise denoise"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_neural"
+
+[features]
+default = ["whisper"]
+# whisper.cpp through whisper-rs (Unlicense; vendored C++ built with cmake). Off for targets
+# where that toolchain is unavailable; the Transcriber trait and all pure-Rust glue remain.
+whisper = ["dep:whisper-rs"]
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+thiserror.workspace = true
+serde.workspace = true
+toml.workspace = true
+sha2.workspace = true
+tract-onnx.workspace = true
+nnnoiseless.workspace = true
+whisper-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
