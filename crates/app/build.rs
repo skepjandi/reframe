@@ -13,5 +13,5 @@ fn main() {
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }
-    builder.files(["src/editor.rs"]).build();
+    builder.files(["src/editor.rs", "src/app_args.rs"]).build();
 }
