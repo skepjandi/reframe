@@ -1,0 +1,29 @@
+# Contributing to Reframe
+
+Read [AGENTS.md](AGENTS.md) first. It applies to humans and AI agents alike.
+
+1. Read the relevant [wiki](docs/wiki/index.md) page before changing code. Features have a row in the [CapCut parity](docs/wiki/capcut-parity.md) matrix.
+2. Branch from `origin/main` (ideally in a git worktree under `.worktrees/`). Never commit to `main`.
+3. Use conventional-commit prefixes (`feat(core):`, `fix(engine):`, `docs(wiki):`).
+4. All checks must pass before opening a PR:
+
+```bash
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo deny check
+# the Qt editor (needs Qt 6; see the development guide)
+QMAKE="$(brew --prefix qt)/bin/qmake" cargo clippy -p reframe-app --all-targets -- -D warnings
+QMAKE="$(brew --prefix qt)/bin/qmake" cargo test -p reframe-app
+```
+
+5. Add a `CHANGELOG.md` entry; update the wiki (and the parity row) if behavior or architecture changes.
+6. Adding a dependency? Only popular, well-maintained, license-compatible packages; put the evidence in the PR ([policy](AGENTS.md#dependencies)). Adding a Qt module? It must be LGPLv3 and on the allowlist ([licensing](docs/wiki/qt-shell.md#licensing)).
+7. Adding an asset (font, effect, sound, LUT, model)? It must be redistributable and recorded with source and licence. Never copy anything from CapCut or another proprietary editor.
+8. Never commit secrets, and use only media you may redistribute in fixtures.
+
+Prerequisites and platform notes are in the [development guide](docs/wiki/development-guide.md).
+
+## License
+
+Reframe is proprietary until it is open sourced ([LICENSE](LICENSE)). By contributing you agree that the project owner may license your contribution under any licence, including the open-source licence chosen at release, and that you have the right to contribute it. A formal contributor agreement is an open question in the [roadmap](docs/wiki/roadmap.md#open-questions); get one in place before outside contributors are accepted.

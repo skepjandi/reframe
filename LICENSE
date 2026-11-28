@@ -1,0 +1,28 @@
+Reframe — Proprietary Notice
+
+Copyright (c) 2026 the Reframe project owner. All rights reserved.
+
+This repository is PRIVATE and PROPRIETARY for now. It is planned to be open
+sourced later; until the owner publishes it under an open-source licence by
+adding that licence text to this file, no licence is granted:
+
+  - You may not copy, modify, distribute, sublicense or use this software or
+    its documentation except as the owner has authorised in writing.
+  - Access to this repository does not grant any licence to its contents.
+
+The open-source licence for the release has NOT been chosen (see
+docs/wiki/roadmap.md, open questions). Nothing in this repository, including
+earlier README text, promises a particular licence.
+
+Third-party software keeps its own licences:
+
+  - Qt is used under the GNU Lesser General Public License v3 (LGPLv3) and is
+    linked dynamically on desktop and Android. The LGPLv3 applies to Qt, not to
+    Reframe's own code.
+  - Rust crates are used under their permissive or MPL-2.0 licences, enforced
+    by `cargo deny` (see deny.toml).
+  - Fonts, icons, effects, sounds, LUTs and models bundled with the app carry
+    their own licences, recorded with their source.
+
+CapCut and TikTok are trademarks of their owners. Reframe is not affiliated
+with ByteDance or CapCut.
