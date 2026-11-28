@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine"]
-default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx"]
 
 [workspace.package]
 version = "0.0.1"
@@ -20,6 +20,9 @@ clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 rayon = "1.12"
 proptest = "1.12"
+rayon = "1"
+cosmic-text = "0.19"
+proptest = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
