@@ -2120,6 +2120,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "reframe-mobile"
+version = "0.0.1"
+dependencies = [
+ "reframe-app",
+]
+
+[[package]]
 name = "reframe-neural"
 version = "0.0.1"
 dependencies = [

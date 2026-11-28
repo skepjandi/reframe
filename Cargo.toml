@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask", "crates/ai", "crates/render", "crates/neural"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask", "crates/ai", "crates/render", "crates/neural", "crates/mobile"]
 default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai", "crates/neural"]
 
 [workspace.package]

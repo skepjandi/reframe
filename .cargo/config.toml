@@ -5,3 +5,14 @@ xtask = "run --package reframe-xtask --bin xtask --"
 # or Homebrew one. Override FFMPEG_PKG_CONFIG_PATH for another target.
 [env]
 FFMPEG_PKG_CONFIG_PATH = { value = "vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig", relative = true }
+
+# Cross-compilation linkers for the mobile targets. The names resolve through PATH: scripts/android-env.sh
+# puts the NDK's toolchain directory on PATH (API level 28 is Qt 6.9's minimum for Android).
+# iOS needs no entry (Xcode's clang is the default linker for Apple targets).
+[target.aarch64-linux-android]
+linker = "aarch64-linux-android28-clang"
+ar = "llvm-ar"
+
+[target.x86_64-linux-android]
+linker = "x86_64-linux-android28-clang"
+ar = "llvm-ar"

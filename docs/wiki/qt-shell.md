@@ -1,6 +1,6 @@
 # Qt Shell
 
-> **Status: Skeleton implemented on macOS.** `crates/app` builds a Qt Quick window with `cxx-qt` 0.10.0 and Qt 6.12.0 (Homebrew) on macOS arm64, and an offscreen test loads it with no QML warnings. Windows, Linux, Android and iOS are **not built** here. Facts marked *read* come from pages fetched on 2026-11-28; API claims from memory are `[INFERENCE]`. The reasoning behind the stack is shared with the sibling project OpenDesigner, whose desktop shell uses the same pattern.
+> **Status: Skeleton implemented on macOS.** `crates/app` builds a Qt Quick window with `cxx-qt` 0.10.0 and Qt 6.12.0 (Homebrew) on macOS arm64, and an offscreen test loads it with no QML warnings. Windows and Linux are **not built** here; Android (emulator) and iOS (simulator) build and pass `--selftest` ([Mobile Build](./mobile-build.md)). Facts marked *read* come from pages fetched on 2026-11-28; API claims from memory are `[INFERENCE]`. The reasoning behind the stack is shared with the sibling project OpenDesigner, whose desktop shell uses the same pattern.
 
 ## Why Qt
 
@@ -12,7 +12,7 @@ Costs, stated plainly:
 
 - **Two languages, one build.** Rust core and glue, QML for presentation. `cxx-qt` generates the C++ the `QObject` needs; Cargo drives the build in Cargo-only mode (no CMake yet).
 - **`cxx-qt` is pre-1.0** (0.10.0, 2026-08-24; MIT or Apache-2.0; MSRV 1.85; KDAB), pinned exactly. Its README says CI runs on Linux, Windows, macOS and WebAssembly and that other Qt platforms "should work" but are not tested regularly (*read*).
-- **Mobile builds are uncharted** ([below](#mobile)).
+- **Mobile builds work for development** ([below](#mobile)); distribution (signing, stores) is open.
 - **Heavier distribution and LGPL obligations** ([Licensing](#licensing)).
 
 ## Layers
@@ -65,7 +65,7 @@ How engine frames reach Qt Quick is a Phase 0 spike with three candidates, detai
 
 ## Qt version and modules
 
-Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). CI for the sibling project uses Qt 6.8.3 on Windows and the distribution's Qt 6.4 on Ubuntu 24.04. The Qt minor used for releases is **not chosen**: a 2025 report in `cxx-qt` issue #1250 had Qt 6.9.3 working on iOS and 6.10.1 showing UI errors, so the minor is pinned per platform after the mobile spikes.
+Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). CI for the sibling project uses Qt 6.8.3 on Windows and the distribution's Qt 6.4 on Ubuntu 24.04. The Qt minor used for releases is **not chosen**: a 2025 report in `cxx-qt` issue #1250 had Qt 6.9.3 working on iOS and 6.10.1 showing UI errors, so the minor is pinned per platform after the mobile spikes. The mobile spikes ([Mobile Build](./mobile-build.md)) used **6.9.3 on all three kits** (macOS, Android, iOS), which built and passed `--selftest` on Android and iOS; 6.10 and later were not tried on mobile.
 
 **Linked modules** are listed in one constant, `QT_MODULES` in `crates/app/build.rs`, currently `Quick` (plus what `cxx-qt-lib`'s `qt_full` feature brings: Core, Gui, Qml). **QML imports at runtime:** `QtQuick`, `QtQuick.Controls` (the Basic style, which takes our theme), `QtQuick.Layouts`. None is on the GPL-only list below.
 
@@ -94,12 +94,15 @@ So: **Android and desktop (direct downloads, Flatpak, and Google Play once its r
 
 ## Mobile
 
-| Platform | State | Known issues |
-|----------|-------|--------------|
-| Android | Not built. Rust targets `aarch64-linux-android` and others are installed on the development machine; Qt for Android and the NDK are not set up | `cxx-qt` Android builds are untested upstream; Qt's Android deployment (Gradle) wraps the Rust staticlib/cdylib `[INFERENCE]` |
-| iOS | Not built. `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets are installed | Issue #1250: needed patches for framework include paths and `.prl` handling, fat static libraries needing `lipo` thinning (gone with Qt 6.9.3 and iOS SDK 26.2 per the reporter), wrong SDK `libz`/`libSystem` picked up from `LIBRARY_PATH`; one report of Qt 6.10.1 UI errors. Build was by hand through Qt Creator and CMake, not Cargo-only |
+Both mobile builds work for development, verified by scripts on 2026-11-28 with **Qt 6.9.3** (kits from `aqtinstall`): Android **arm64-v8a on the `Medium_Phone` emulator** and iOS **on the iOS 18.6 simulator (x86_64 under Rosetta)**. Full commands, workarounds, timings and the PASS/FAIL table are in [Mobile Build](./mobile-build.md); the summary:
 
-Because Cargo-only mode is unlikely to be enough on mobile, the build may move to CMake with `cxx_qt_import_crate`, which the `cxx-qt` book documents `[INFERENCE]`. That is a build-system decision logged by the PR that makes it.
+| Platform | State | What it needed |
+|----------|-------|----------------|
+| Android | Debug APK (55 MB) builds with Cargo (`cxx-qt` against Qt for Android's qmake) plus `androiddeployqt`/Gradle, installs on the emulator, and `--selftest` loads `main.qml` and exits cleanly (`scripts/android-build.sh`, `scripts/android-run-selftest.sh`) | `crates/mobile` (a `cdylib` exporting `main`); unsuffixed `libQt6*.so` symlinks because Qt for Android names libraries `libQt6Core_arm64-v8a.so`; `reframe_app::run_with_args`, because Rust's `std::env::args()` is empty in a `dlopen`ed library |
+| iOS | Debug `.app` (106 MB, Qt linked statically) builds with Cargo (staticlib) plus CMake/Xcode, installs on the simulator and `--selftest` passes (`scripts/ios-build.sh`, `scripts/ios-run-selftest.sh`) | Qt's iOS kit has no arm64 simulator slice (arm64 is device only, x86_64 is simulator only), so the simulator app is x86_64 and needs an iOS 18 runtime; `-include arm_acle.h` for Qt 6.9's `__yield()` under Xcode 26 clang; CMake is needed to link Qt's static plug-ins |
+| iOS device, App Store | Not built. Needs the owner's signing identity; the App Store stays blocked by the licensing decision above | |
+
+The shell itself needed no change for mobile besides `run_with_args`. **Recommendation:** keep Cargo-only (Cargo drives the Rust and `cxx-qt` build; no `cxx_qt_import_crate`) on desktop and Android, and use a small CMake project only for the iOS link step, because Qt's CMake helpers are what pull in the static platform and QML plug-ins. See [Mobile Build](./mobile-build.md#cargo-only-or-cmake).
 
 ## Icons, theme and text
 

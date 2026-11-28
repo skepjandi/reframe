@@ -1,0 +1,32 @@
+[package]
+name = "reframe-mobile"
+description = "Android and iOS entry points: the Qt shell as a loadable library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Qt's Android loader dlopen()s a shared library and calls its exported `main`; the iOS app links the
+# static library into an Xcode-built executable. Neither target is built by the desktop workspace.
+[lib]
+name = "reframe_mobile"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+reframe-app = { path = "../app" }
+
+# The exported `main` is an FFI entry point and needs `#[unsafe(no_mangle)]`.
+[lints.rust]
+unsafe_code = "allow"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
