@@ -2,7 +2,7 @@
 
 > Project knowledge base for contributors and AI agents. All pages are automatically synced to the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) on every merge to `main`.
 
-**Project status: foundation.** The Cargo workspace, integer-time core (`reframe-core`), headless CLI and a Qt shell skeleton exist and are tested. Everything else is design. Pages describe the *intended* design and carry a `Status` banner until the code lands; claims not yet checked are labelled `[INFERENCE]`.
+**Project status: foundation plus classical AI.** The Cargo workspace, integer-time core (`reframe-core`), headless CLI, Qt shell skeleton, and the model-free classical `reframe-ai` slice exist and are tested. Other features remain design. Pages describe the *intended* design and carry a `Status` banner until the code lands; claims not yet checked are labelled `[INFERENCE]`.
 
 Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'s feature set on **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
 
@@ -17,6 +17,7 @@ Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
 | [Project Format](./project-format.md) | The project folder, the timeline model, operations, history and autosave |
 | [AI Features](./ai-features.md) | On-device captions, cutout, denoise, stabilization, tracking and the rest: models, licences, platform limits |
+| [Classical AI Crate](./ai-crate.md) | Implemented model-free scene, beat, VAD, tracking, stabilization, flow/interpolation, auto-reframe, audio cleanup, colour, deflicker, upscaling and planners |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |

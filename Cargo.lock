@@ -1570,6 +1570,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "reframe-ai"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "rayon",
+ "reframe-core",
+ "reframe-frame",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "reframe-app"
 version = "0.0.1"
 dependencies = [

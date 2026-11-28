@@ -1,0 +1,25 @@
+[package]
+name = "reframe-ai"
+description = "Classical (model-free) smart features: scene, beat and voice detection, stabilization, tracking, reframing, flow, audio cleanup and edit planners"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_ai"
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+thiserror.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
