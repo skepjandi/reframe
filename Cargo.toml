@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx"]
-default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio"]
 
 [workspace.package]
 version = "0.0.1"
@@ -21,6 +21,8 @@ tempfile = "3"
 rayon = "1.12"
 proptest = "1.12"
 cosmic-text = "0.19"
+rubato = { version = "5.1", default-features = false }
+cpal = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
