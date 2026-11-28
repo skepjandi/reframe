@@ -1,6 +1,6 @@
 # Media Engine
 
-> **Status: Time is implemented; everything else is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates (tested). `engine` (CPU compositor) is implemented; `media` and `audio` do not exist yet; their design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
+> **Status: Time, the CPU compositor (`engine`, `fx`) and audio are implemented; `media` is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates, `crates/engine` and `crates/fx` the pixel pipeline, `crates/audio` the audio engine (all tested). `media` does not exist yet; its design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
 
 ## Time
 
@@ -57,13 +57,16 @@ One shaping engine for preview and export: `cosmic-text` (0.19.0, MIT/Apache-2.0
 
 ## Audio
 
-- **Decode:** through `media` (FFmpeg), to 32-bit float planar at the project's sample rate (48 kHz default).
-- **Output:** `cpal` (0.18.2, Apache-2.0, RustAudio; 12M recent downloads; *read*) on the audio thread, which is the **master clock** during playback; video frames are chosen to match the audio position, dropping or repeating a frame rather than stretching audio.
-- **Mix:** per-clip gain, fades, keyframed volume, mute, pan; sum, soft-limit, optional loudness normalization (EBU R128).
-- **Resample:** `rubato` (5.1.0, MIT/Apache-2.0; 6.6M recent downloads; *read*).
-- **Time-stretch with pitch kept** (speed changes): a Phase 3 spike among `signalsmith-stretch` (0.1.3, MIT, Colin Marc; last release 2025-09, so it is at the edge of the 12-month rule), FFmpeg's `atempo`, and a WSOLA/phase-vocoder written in-house.
-- **Waveforms:** peaks computed once per asset at several zoom levels, cached beside the project, drawn by the timeline.
-- **Real-time rule:** the audio callback never allocates, locks, or does I/O.
+> **Status: Implemented** in `crates/audio` (`reframe-audio`); the page [audio-crate.md](./audio-crate.md) has the API, the dependency evidence and the verification record. The decoder side (FFmpeg to `Audio`) stays in `media`.
+
+- **Decode:** through `media` (FFmpeg), to interleaved `f32` (`reframe_frame::Audio`) at the project's sample rate (48 kHz default).
+- **Output:** `cpal` (0.18.2, Apache-2.0, RustAudio; 12M recent downloads) behind the `device` cargo feature. The device is the **master clock**: `Player` derives the timeline position from the frames the device consumed, and `video_frame_for_audio_clock` picks the video frame, dropping or repeating a frame rather than stretching audio. A deterministic `NullBackend` stands in for hardware in every test.
+- **Mix:** `Mixer` sums sources with per-clip gain, pan, mute, fades (linear, equal-power, exponential), keyframed volume, varispeed, sample-exact placement and a soft limiter; mono, stereo and 5.1 with up/down-mix. Offline render for export and a real-time block API for playback.
+- **Loudness:** in-house ITU-R BS.1770-4 / EBU R128 (K-weighting, gated integrated, momentary, short-term, LRA, true peak) and `normalize_to`.
+- **Resample:** `rubato` (5.1.0, MIT/Apache-2.0; 6.6M recent downloads), offline and streaming.
+- **Time-stretch with pitch kept** (speed changes): decided in favour of an in-house WSOLA (0.25x to 4x) plus pitch shift and voice-changer presets; no `signalsmith-stretch` dependency.
+- **Waveforms:** a multi-resolution min/max pyramid (`PeakPyramid`) with a checksummed cache format, drawn by the timeline.
+- **Real-time rule:** the audio callback never allocates, locks, or does I/O: it copies out of a wait-free ring and counts frames. See [audio-crate.md](./audio-crate.md#real-time-safety) for what is and is not proven.
 
 ## Export
 

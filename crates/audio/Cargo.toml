@@ -1,0 +1,31 @@
+[package]
+name = "reframe-audio"
+description = "Offline audio engine: mixer, resampler, loudness, DSP, time-stretch, playback and capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_audio"
+
+[features]
+# The real audio-device backend (cpal). Off by default so the crate builds without ALSA headers
+# on Linux CI; every piece of playback logic is tested against `NullBackend` without it.
+device = ["dep:cpal"]
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+rubato.workspace = true
+thiserror.workspace = true
+cpal = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
