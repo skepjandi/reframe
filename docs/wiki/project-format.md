@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Model implemented; operations and history are design.** `crates/core/src/project.rs` implements the model below with validation and a JSON round trip (tests: byte-identical round trip, overlap, missing and wrong-kind assets, empty and negative clips, duplicate ids, path escapes, canvas and name limits, hostile files). Operations, history and autosave are Phase 1.
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v2 model, the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,28 +8,88 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below
-├── media/              # imported or copied sources; the only place assets may live
-├── cache/              # thumbnails, waveforms, proxies (disposable, rebuilt on demand)
-└── autosave/           # journal for crash recovery (Phase 1)
+├── project.json        # the model below (format_version 2)
+├── media/              # imported sources; the only place assets may live
+├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
+├── autosave/
+│   └── journal.log     # append-only operation log with checksums (see Autosave)
+└── .reframe.lock       # advisory lock so two processes cannot edit one project
 ```
 
-`reframe new <folder>` creates the first two entries; `reframe info <folder>` validates and summarizes. Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool, and opens without the app. Sources are **never modified**: every edit is data in `project.json`.
+Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *copies* into `media/`.
 
-## Model
+CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `recover` (see [CLI](#cli)).
+
+## Time
+
+All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
+
+## Model (format version 2)
 
 ```
-Project { format_version, name, canvas, assets[], timeline, next_id }
-  Canvas   { width, height, frame_rate: {num, den} }
-  Asset    { id, kind: video|audio|image, path: "media/…" }
-  Timeline { overlay: Track[], main: Track, audio: Track[] }
-  Track    { id, clips: Clip[] }            // sorted by start, never overlapping within a track
-  Clip     { id, asset, start, duration, trim_in }   // all Ticks
+Project   { format_version: 2, name, canvas, assets[], timeline, markers[], captions, next_id }
+Canvas    { width, height, frame_rate: {num, den}, background }
+            background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
+            sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
+Asset     { id, kind: video|audio|image|lut, path: "media/…" }
+Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
+Track     { id, clips: Clip[] }          // sorted by start, never overlapping within a track
+Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
+Captions  { cues: Cue[] }                // sorted by (start, id)
 ```
 
-The timeline has **exactly one main track** (it is a field, not a list entry), any number of overlay tracks (picture-in-picture, text, stickers, effects) and audio tracks, like CapCut's spine-and-overlays editing and OpenCut classic's `SceneTracks` (*read* in a 2026-10 analysis). Main and overlay tracks hold video and image clips; audio tracks hold audio clips.
+### Clip
 
-### Validation rules (`Project::validate`)
+```
+Clip {
+  id, kind, start, duration, trim_in,                    // Ticks
+  speed        { rate: Rational, reverse, curve: SpeedCurve?, curve_offset }
+  transform    { position_x, position_y, scale_x, scale_y, rotation, anchor_x, anchor_y,
+                 flip_h, flip_v, crop: {left, top, right, bottom} }
+  opacity      0..1
+  blend        normal | multiply | screen | overlay | darken | lighten | color_dodge | color_burn |
+               hard_light | soft_light | difference | exclusion | add | hue | saturation | color | luminosity
+  keyframes    { <property path>: KeyframeTrack }       // key times relative to the clip's start
+  effects      EffectInstance[]  { uid, id, params: {name: float|int|bool|color|text}, enabled }
+  mask         { shape, center_x, center_y, width, height, rotation, feather, invert, expansion }?
+                 shape: linear | mirror | circle | rectangle{corner_radius} | heart | star{points, inner_ratio} | path{points[]}
+  chroma_key   { color, intensity 0..100, shadow 0..100 }?
+  adjustments  { brightness, contrast, saturation, exposure, temperature, tint, highlights, shadows,
+                 sharpen, vignette, grain, hue, hsl[] (<= 8 qualifiers), curves {master, red, green, blue} }
+  filter       { id, intensity 0..1 }?
+  lut          asset id (kind lut)?
+  transition_in / transition_out   { kind, duration, ease }?
+  animation_in / animation_out / animation_loop   { id, duration }?
+  audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, enhance_voice,
+                 vocal_isolation, loudness_normalize, voice_effect?, extracted_from? }
+}
+```
+
+Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
+
+**Clip kinds** (`kind.type`): `media {asset}` (video, image or audio asset), `text {…TextContent}`, `sticker {asset}`, `effect` (adjustment layer: its effects, filter and adjustments apply to everything below), `compound {timeline}` (a nested timeline, nesting depth at most 4), `freeze {asset, source_time}`.
+
+**Track placement:** main and overlay tracks take video/image media, freeze and compound clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
+
+**TextContent:** `text, font_family, size, color, stroke{color,width}, shadow{color,dx,dy,blur}, background{color,padding,corner_radius}, align, letter_spacing, line_spacing, bold, italic, underline, preset?, char_animation{id,stagger}?`.
+
+**Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
+
+**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation`, `audio.volume`, `audio.pan`, `adjustment.<param>`, `effect.<uid>.<param>`, `mask.<param>`. `slice` and `shifted` re-base tracks for splits and trims.
+
+**Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
+
+### Captions
+
+`Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, bold, italic, underline, align }`. At most 100,000 cues of 2,000 characters.
+
+`caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
+
+### Templates
+
+`Template { name, project, slots[]{name, clip, kind: media|text} }`. `apply_template(project, template, fills)` builds a validated `ApplyTemplate` operation; applying it replaces the canvas, timeline, markers and captions with the template's (every id re-allocated, template assets appended, `extracted_from` links remapped); `fills` maps a slot name to `{type: asset, asset}` or `{type: text, text}`. Templates are data only.
+
+### Validation (`Project::validate`)
 
 | Rule | Error |
 |------|-------|
@@ -37,49 +97,110 @@ The timeline has **exactly one main track** (it is a field, not a list entry), a
 | Name 1 to 200 characters | `BadName` |
 | Canvas sides even, 16 to 8192 | `BadCanvas` |
 | At most 64 tracks | `TooManyTracks` |
-| Frame rate is an exact whole number of ticks (checked at deserialization) | `Malformed` |
-| Every id unique, and below `next_id` | `DuplicateId`, `IdBeyondCounter` |
-| Asset paths are `media/` + relative, forward slashes, no empty or `.`/`..` parts, no NUL | `BadAssetPath` |
-| Every clip names an existing asset of an allowed kind for its track | `MissingAsset`, `WrongTrackKind` |
-| Clip duration positive; start and `trim_in` not negative | `EmptyClip`, `NegativeTime` |
+| Every id unique and below `next_id` (assets, tracks, clips, effect uids, markers, cues, nested ids) | `DuplicateId`, `IdBeyondCounter` |
+| Asset paths are `media/` + relative, forward slashes, no empty or `.`/`..` parts, no NUL or control characters | `BadAssetPath` |
+| Every referenced asset exists and has an allowed kind (clips, stickers, freeze, LUTs, image background) | `MissingAsset`, `WrongAssetKind`, `WrongTrackKind` |
+| Clip duration positive; start and `trim_in` not negative; times do not overflow | `EmptyClip`, `NegativeTime`, `Time` |
 | Clips on a track sorted and non-overlapping (touching is fine) | `Overlap` |
+| Speed valid (rate range, curve points and range); speed only on media/sticker/compound | `Speed`, `InvalidField` |
+| Transition, animation and fade lengths fit the clip; every value finite and in range | `InvalidField` |
+| Keyframe paths exist on the clip; keys sorted, non-negative, in range | `BadKeyframePath`, `Keyframes` |
+| At most 32 effects per clip; compound nesting at most 4 deep | `TooManyEffects`, `NestingTooDeep` |
+| Markers sorted and at most 10,000; cues sorted | `InvalidField` |
 | File no larger than 16 MiB | `TooLarge` |
 
-A project file is **untrusted input**: `Project::from_json` bounds the size and validates before returning. See [Security](./security.md#project-and-media-files).
+A project file is **untrusted input**: `Project::from_json` bounds the size, upgrades older versions and validates before returning ([Security](./security.md#project-and-media-files)). `deny_unknown_fields` is on everywhere.
 
-## Planned additions
+### Migration
 
-Each lands with a format-version bump and a migration that keeps older projects loading ([AGENTS.md](../../AGENTS.md#second-order-thinking-before-every-change)):
-
-| Addition | Phase |
-|----------|-------|
-| Clip transform (position, scale, rotation, crop, flip), opacity, blend mode | 2 |
-| Text clips (content, style) and sticker clips | 2–3 |
-| Markers | 2 |
-| Keyframe tracks per property with eases | 3 |
-| Speed (constant and curve), reverse, freeze | 3 |
-| Effects, filters, adjustments, masks, transitions as data referencing built-in or pack effects | 3 |
-| Audio gain, fades, volume keyframes | 2–3 |
-| Compound clips (nested timelines) | 3 |
-| Captions as a typed list with word timing | 4 |
-| Asset metadata cache (duration, size, codec) | 2 |
+`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. A checked-in v1 fixture (`crates/core/tests/fixtures/project_v1.json`) is loaded, kept clip for clip, re-saved as v2 and checked for idempotence. Files newer than this build are refused, never guessed.
 
 ## Operations
 
-Every change is an **operation**: a typed value validated by `core` (schema, ids exist, bounds, no overlap) before it is applied. The GUI, the CLI and any later automation all go through the same list ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 4). The first set, mirroring the [parity](./capcut-parity.md) basics:
+Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), applied by `reframe_core::apply(&mut Project, Operation) -> Result<Applied, OpError>` (or `apply_with(…, &dyn EffectRegistry)`).
 
-`ImportAsset`, `AddTrack`, `RemoveTrack`, `AddClip`, `MoveClip`, `TrimClip`, `SplitClip`, `RemoveClip{ripple}`, `SetTransform`, `AddMarker`, `SetCanvas`, `AddText`, `SetClipProperty`.
+**Atomicity.** The operation runs on a scratch copy, the *whole* project is validated, and only then replaces the real one: a failed operation leaves the project byte-identical (tested over random sequences and hostile numbers). **Inverse and change set are derived from a diff** of the before and after states, so they are correct by construction: `Applied { inverse: Operation::Restore{patch}, changes: ChangeSet{tracks, clips, time_range, kinds}, created: Vec<Id> }`. `Restore` records the previous value of every part that changed, tracks at clip-list granularity, and the id counter, so undo is byte-identical. `ChangeKind` is one of `assets`, `track_structure`, `clips`, `canvas`, `markers`, `captions`, `meta`, `magnet`; `time_range` is the hull of old and new spans of everything that changed.
 
-Rules: operations are pure with respect to the project (no I/O); each returns the **inverse** operation and a change set (which tracks, clips and time range changed) so history and the engine's cache invalidation need no diffing.
+**Ids** are allocated sequentially from `Project::next_id()`; `created` lists them. Inside a `Batch` the n-th allocation receives `next_id + n`, so later steps can name earlier steps' results.
 
-## History and autosave
+**Main-track magnet** (`Timeline.magnet`, on by default): an operation that touches the main track closes its gaps afterwards (clips packed from zero), and inserting a clip ripples later clips right; an insertion point inside a clip is `Overlap`. With the magnet off the main track behaves like any other track. Other tracks never ripple unless asked (`ripple: true`), and overlaps are errors.
 
-- **History:** an undo and redo stack of `(operation, inverse)` pairs with coalescing for drags (one gesture, one undo step). Time-bounded and size-bounded.
-- **Autosave:** the operation stream is appended to `autosave/` as a journal and `project.json` is rewritten atomically (`project.json.part`, then rename) on save. After a crash the journal is replayed onto the last saved project. Recovery never overwrites the saved file without asking.
-- **Missing media:** opening a project whose `media/` files moved shows which assets are missing and lets the user relink; the editor never silently drops a clip. (A common complaint about browser editors: the OpenCut-classic analysis found projects stored in browser storage with no project file at all; *read*.)
+| Operation | Fields | Notes |
+|-----------|--------|-------|
+| `import_asset` | `kind`, `path` | registers a file already under `media/`; duplicate path is an error |
+| `remove_asset` | `asset` | fails while anything still uses it |
+| `add_track` | `kind` (overlay/audio), `index?` | overlays default to the top, audio to the end |
+| `remove_track` | `track` | not the main track |
+| `reorder_track` | `track`, `index` | within its group |
+| `set_magnet` | `on` | |
+| `add_clip` | `track`, `kind`, `start`, `duration`, `trim_in?` | any clip kind |
+| `move_clip` | `clip`, `track`, `start` | across tracks; magnet rules apply |
+| `trim_clip` | `clip`, `edge` (head/tail), `delta`, `ripple?` | keeps source alignment through the time map (rate, reverse, curve offset), re-bases keyframes, clamps fades/transitions/animations to the new length |
+| `split_clip` | `clip`, `at` | `at` strictly inside; right half gets fresh ids (effects too); edge decorations stay on their side |
+| `delete_clip` | `clip`, `ripple?` | |
+| `duplicate_clip` | `clip`, `track?`, `start?` | fresh ids; default: right after the original |
+| `set_transform` / `set_opacity` / `set_blend` / `set_crop` | `clip`, value | |
+| `set_mask` / `set_chroma_key` / `set_adjustment` / `set_filter` / `set_lut` | `clip`, value or `null` | removing a mask drops its keyframes |
+| `set_transition` | `clip`, `edge`, `transition?` | head = in, tail = out |
+| `set_animation` | `clip`, `slot` (in/out/loop), `animation?` | |
+| `set_speed` | `clip`, `rate` | keeps the source range; timeline length follows |
+| `set_speed_curve` | `clip`, `curve?` | `null` returns to constant 1x over the same source range |
+| `reverse` | `clip`, `reverse` | |
+| `freeze` | `clip`, `at`, `duration` | splits the clip and inserts a `freeze` clip of the source frame at `at`, rippling later clips |
+| `add_effect` | `clip`, `id`, `params?`, `index?` | allocates the effect `uid` |
+| `remove_effect` / `update_effect` / `reorder_effect` | `clip`, `uid`, … | keyframes of removed effects/params are dropped |
+| `set_keyframe` | `clip`, `path`, `time`, `value`, `interpolation?` | replaces a key at the same time |
+| `remove_keyframe` | `clip`, `path`, `time` | removing the last key removes the track |
+| `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
+| `add_sticker` | `track`, `asset`, `start`, `duration` | |
+| `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
+| `set_canvas` / `set_background` / `rename_project` | | |
+| `set_audio_props` | `clip`, `audio` | |
+| `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
+| `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
+| `import_captions` | `cues`, `replace?` | |
+| `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent |
+| `apply_template` | `template`, `fills?` | see Templates |
+| `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
+| `restore` | `patch` | the inverse of everything else; also valid input |
 
-## Open questions
+Compound clips' inner clips are edited by ungrouping first.
 
-- JSON only, or JSON plus a binary snapshot for very large projects (benchmark in Phase 1).
-- Stable ids across copy and paste and across templates.
-- Whether `media/` may hold links to files elsewhere (large libraries) and how those relink.
+## History
+
+`History::apply(project, op, gesture)` applies and records; `undo`/`redo` walk the stacks and return the `Step` applied (so callers can log it and read its `ChangeSet`). Entries pair an operation with the `Restore` that reverses it; undoing yields the redo patch, so redo is exact too. A **gesture id** (chosen by the caller, not a clock) merges consecutive operations into one step (`seal()` ends it), including relative ones such as trims. Operations that change nothing are not recorded; a new operation clears redo; the history is bounded by entry count (default 500) and total patch weight.
+
+## Autosave, saving and recovery (`ProjectStore`)
+
+- `ProjectStore::create / open` take the advisory lock (`std::fs::File::try_lock`), validate, and report missing media as a typed list (`OpenReport.missing_media`; clips are never dropped), a migration (`migrated_from`) and any recoverable journal (`recoverable_ops`).
+- `save()` writes `project.json.part`, fsyncs, renames over `project.json`, fsyncs the folder and starts a fresh journal: a crash leaves the old or the new file, never a mix.
+- `apply/undo/redo` append every applied operation (undo and redo as their `Restore`) to `autosave/journal.log`: one record per line, `<crc32 hex> <json>`, fsynced. The first record carries the CRC-32 of the `project.json` the log builds on, so a journal that outlived a successful save is recognised as stale and ignored.
+- After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
+- Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
+- `import_media(path)` copies a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; created with `create_new`, so races cannot overwrite), caps its size (default 64 GiB, `StoreLimits`), infers the asset kind from the extension and applies `import_asset`. The source is never modified and undo never deletes user media.
+
+## CLI
+
+| Command | Does |
+|---------|------|
+| `reframe new <folder> [--name --size WxH --fps N[/D]]` | create a project |
+| `reframe info <folder>` | validate and summarize (format, canvas, duration, tracks, clips, assets, markers, captions, magnet, migration, missing media, recoverable edits) |
+| `reframe import <folder> <file>` | copy media in and register it |
+| `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
+| `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
+| `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
+| `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
+
+Errors exit with code 2 and a message on stderr.
+
+## Snapping
+
+`snap::snap(timeline, t, tolerance, extra_targets, exclude)` returns the nearest clip edge (or extra target such as a marker or the playhead) within `tolerance` (ties go earlier; negative tolerance snaps nothing); `edge_targets` lists the edges; `snap_span` snaps either end of a dragged clip.
+
+## Not built yet
+
+- Source-length checks: core does not probe media, so `trim_in + span` beyond the real file length is not rejected here (the engine clamps at decode time).
+- Asset metadata cache (duration, size, codec) and relink UI.
+- Editing the inner clips of a compound without ungrouping.
+- Auto-captions from speech (the AI crate will emit `import_captions`).
+- A binary snapshot for very large projects (JSON only; benchmark later).

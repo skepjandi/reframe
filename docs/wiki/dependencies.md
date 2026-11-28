@@ -7,10 +7,11 @@
 | Package | Version | License | Recent downloads | Updated | Role |
 |---------|---------|---------|-----------------:|---------|------|
 | `serde` | 1.0.229 | MIT/Apache-2.0 | 470M | 2026-07 | Project (de)serialization |
-| `serde_json` | 1.0.154 | MIT/Apache-2.0 | 473M | 2026-10 | `project.json` |
+| `serde_json` | 1.0.154 | MIT/Apache-2.0 | 473M | 2026-10 | `project.json`, operations and the journal; `float_roundtrip` feature on so saved floats reload bit-identical |
 | `thiserror` | 2.0.21 | MIT/Apache-2.0 | 581M | 2026-09 | Typed errors |
 | `clap` | 4.6.10 | MIT/Apache-2.0 | 307M | 2026-11 | CLI |
 | `tempfile` (dev) | 3.27.0 | MIT/Apache-2.0 | 278M | 2026-03 | Tests |
+| `proptest` (dev) | 1.12.0 | MIT/Apache-2.0 | 86M | 2026-10 | Property tests (random operation sequences, hostile input) |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build` | **=0.10.0** | MIT/Apache-2.0 | 153k | 2026-08-24 | Rust–Qt bridge (KDAB). Pre-1.0, pinned exactly; exception and exit plan in the [decision log](./roadmap.md#decision-log) |
 

@@ -1,10 +1,39 @@
-//! Reframe core: integer time, the project model and its validation. No UI toolkit, no I/O
-//! beyond what the caller hands in; the Qt app, the CLI and any future front end are all clients.
+//! Reframe core: integer time, the project model, operations, history and persistence. No UI
+//! toolkit; the Qt app, the CLI and any future front end are all clients of this crate.
 
+pub mod apply;
+pub(crate) mod apply_helpers;
+pub mod audio;
+pub mod canvas;
+pub mod caption;
+pub mod caption_io;
+pub mod clip;
+pub(crate) mod clipedit;
+pub mod color;
+pub(crate) mod diff;
+pub mod effects;
+pub mod history;
+pub mod journal;
+pub mod keyframe;
+pub mod migrate;
+pub mod op;
 pub mod project;
+pub mod property;
+pub mod rational;
+pub mod snap;
+pub mod speed;
+pub mod store;
+pub mod template;
+pub mod text;
 pub mod time;
+pub mod visual;
 
+pub use apply::{apply, apply_with};
+pub use canvas::{AspectPreset, Background, Canvas};
+pub use clip::{Clip, ClipKind};
+pub use color::Rgba;
+pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
-    Asset, AssetKind, Canvas, Clip, FORMAT_VERSION, Id, Project, ProjectError, Timeline, Track,
+    Asset, AssetKind, FORMAT_VERSION, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
 };
 pub use time::{FrameRate, TICKS_PER_SECOND, Ticks, TimeError};

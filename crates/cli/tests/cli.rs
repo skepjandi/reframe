@@ -63,3 +63,287 @@ fn info_rejects_a_corrupt_project() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("not valid"));
 }
+
+fn project_in(tmp: &tempfile::TempDir) -> std::path::PathBuf {
+    let folder = tmp.path().join("p");
+    assert!(reframe(&["new", folder.to_str().unwrap()]).status.success());
+    folder
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn import_then_ops_apply_builds_a_timeline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let media = tmp.path().join("clip.mp4");
+    std::fs::write(&media, b"not really a video").unwrap();
+    let imported = reframe(&["import", f, media.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+    assert!(stdout(&imported).contains("as asset 2"));
+    assert!(folder.join("media/clip.mp4").is_file());
+
+    let ops = tmp.path().join("ops.json");
+    std::fs::write(
+        &ops,
+        r#"[
+          {"op":"add_clip","track":1,"kind":{"type":"media","asset":2},"start":0,"duration":2822400000},
+          {"op":"add_clip","track":1,"kind":{"type":"media","asset":2},"start":2822400000,"duration":2822400000},
+          {"op":"split_clip","clip":3,"at":1411200000},
+          {"op":"add_marker","time":705600000,"label":"beat"}
+        ]"#,
+    )
+    .unwrap();
+    let dry = reframe(&["ops", "apply", f, ops.to_str().unwrap(), "--dry-run"]);
+    assert!(dry.status.success(), "{}", stderr(&dry));
+    assert!(stdout(&dry).contains("not saved"));
+    assert!(stdout(&reframe(&["info", f])).contains("clips:    0"));
+
+    let applied = reframe(&["ops", "apply", f, ops.to_str().unwrap()]);
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    let text = stdout(&applied);
+    assert!(text.contains("applied 4 operation(s) and saved"), "{text}");
+    assert!(text.contains("created:  3, 4, 5, 6"), "{text}");
+    assert!(text.contains("clips, markers"), "{text}");
+
+    let info = stdout(&reframe(&["info", f]));
+    assert!(info.contains("clips:    3"), "{info}");
+    assert!(info.contains("markers:  1"), "{info}");
+    assert!(info.contains("duration: 8.000 s"), "{info}");
+    assert!(info.contains("format:   v2"), "{info}");
+    assert!(!folder.join("project.json.part").exists());
+}
+
+#[test]
+fn ops_apply_is_all_or_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let before = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    let ops = tmp.path().join("ops.json");
+    std::fs::write(
+        &ops,
+        r#"[{"op":"rename_project","name":"Changed"},{"op":"remove_marker","marker":99}]"#,
+    )
+    .unwrap();
+    let out = reframe(&["ops", "apply", f, ops.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("marker"), "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("project.json")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn ops_apply_rejects_bad_input() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let ops = tmp.path().join("ops.json");
+    for (content, needle) in [
+        ("{ nope", "not valid JSON"),
+        (r#"[{"op":"no_such_op"}]"#, "operation 1"),
+        (
+            r#"[{"op":"rename_project","name":"x","bogus":1}]"#,
+            "operation 1",
+        ),
+        (r#"{"ops":5}"#, "array"),
+    ] {
+        std::fs::write(&ops, content).unwrap();
+        let out = reframe(&["ops", "apply", f, ops.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(2), "{content}");
+        assert!(stderr(&out).contains(needle), "{content}: {}", stderr(&out));
+    }
+    let missing = reframe(&[
+        "ops",
+        "apply",
+        f,
+        tmp.path().join("none.json").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(2));
+    std::fs::write(&ops, [0xff, 0xfe]).unwrap();
+    assert_eq!(
+        reframe(&["ops", "apply", f, ops.to_str().unwrap()])
+            .status
+            .code(),
+        Some(2)
+    );
+    let not_a_project = reframe(&[
+        "ops",
+        "apply",
+        tmp.path().to_str().unwrap(),
+        ops.to_str().unwrap(),
+    ]);
+    assert_eq!(not_a_project.status.code(), Some(2));
+}
+
+#[test]
+fn captions_import_and_export_round_trip_every_format() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let srt = tmp.path().join("in.srt");
+    std::fs::write(
+        &srt,
+        "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+    )
+    .unwrap();
+    let imported = reframe(&["captions", "import", f, srt.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+    assert!(stdout(&imported).contains("imported 2 cue(s)"));
+    assert!(stdout(&reframe(&["info", f])).contains("captions: 2"));
+
+    for name in ["out.srt", "out.vtt", "out.lrc", "out.ass"] {
+        let out = tmp.path().join(name);
+        let exported = reframe(&["captions", "export", f, out.to_str().unwrap()]);
+        assert!(exported.status.success(), "{name}: {}", stderr(&exported));
+        assert!(out.is_file());
+        assert!(!tmp.path().join(format!("{name}.part")).exists());
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("Hello") && text.contains("World"), "{name}");
+    }
+    // Re-import the WebVTT export, replacing: still two cues with the same times.
+    let vtt = tmp.path().join("out.vtt");
+    let again = reframe(&["captions", "import", f, vtt.to_str().unwrap(), "--replace"]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert!(stdout(&reframe(&["info", f])).contains("captions: 2"));
+    // Without --replace the cues are added.
+    reframe(&["captions", "import", f, vtt.to_str().unwrap()]);
+    assert!(stdout(&reframe(&["info", f])).contains("captions: 4"));
+    // An explicit --format overrides the extension.
+    let odd = tmp.path().join("captions.txt");
+    let exported = reframe(&[
+        "captions",
+        "export",
+        f,
+        odd.to_str().unwrap(),
+        "--format",
+        "srt",
+    ]);
+    assert!(exported.status.success());
+    assert!(std::fs::read_to_string(&odd).unwrap().starts_with("1\n"));
+}
+
+#[test]
+fn captions_errors_are_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let bad = tmp.path().join("bad.srt");
+    std::fs::write(&bad, "this is not a subtitle file").unwrap();
+    let out = reframe(&["captions", "import", f, bad.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("line 1"), "{}", stderr(&out));
+    let unknown = tmp.path().join("x.txt");
+    std::fs::write(&unknown, "x").unwrap();
+    let out = reframe(&["captions", "import", f, unknown.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("--format"));
+    let out = reframe(&["captions", "export", f, unknown.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    let out = reframe(&[
+        "captions",
+        "import",
+        f,
+        tmp.path().join("none.srt").to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    std::fs::write(&bad, [0xff, 0xfe]).unwrap();
+    assert_eq!(
+        reframe(&["captions", "import", f, bad.to_str().unwrap()])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        reframe(&[
+            "captions",
+            "import",
+            f,
+            bad.to_str().unwrap(),
+            "--format",
+            "nope"
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn import_rejects_unknown_media() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let text = tmp.path().join("notes.txt");
+    std::fs::write(&text, "x").unwrap();
+    let out = reframe(&["import", f, text.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("cannot tell what kind"));
+}
+
+#[test]
+fn info_reports_missing_media_migrations_and_recoverable_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("old");
+    std::fs::create_dir_all(folder.join("media")).unwrap();
+    let v1 = include_str!("../../core/tests/fixtures/project_v1.json");
+    std::fs::write(folder.join("project.json"), v1).unwrap();
+    let f = folder.to_str().unwrap();
+    let text = stdout(&reframe(&["info", f]));
+    assert!(text.contains("migrated: from format v1"), "{text}");
+    assert!(text.contains("missing:  media/"), "{text}");
+
+    // A crashed session: ops applied through the store but never saved.
+    let ops = tmp.path().join("ops.json");
+    std::fs::write(&ops, r#"{"op":"rename_project","name":"Recovered"}"#).unwrap();
+    let project = project_in(&tmp);
+    let p = project.to_str().unwrap();
+    {
+        let (mut store, _) = reframe_core::store::ProjectStore::open(&project).unwrap();
+        store
+            .apply(
+                reframe_core::Operation::RenameProject {
+                    name: "Recovered".into(),
+                },
+                None,
+            )
+            .unwrap();
+    }
+    let info = stdout(&reframe(&["info", p]));
+    assert!(info.contains("recover:  1 unsaved operation(s)"), "{info}");
+    let blocked = reframe(&["ops", "apply", p, ops.to_str().unwrap()]);
+    assert_eq!(blocked.status.code(), Some(2));
+    assert!(stderr(&blocked).contains("recover or discard"));
+    let recovered = reframe(&["recover", p]);
+    assert!(recovered.status.success(), "{}", stderr(&recovered));
+    assert!(stdout(&recovered).contains("recovered 1 operation(s)"));
+    assert!(stdout(&reframe(&["info", p])).contains("name:     Recovered"));
+
+    {
+        let (mut store, _) = reframe_core::store::ProjectStore::open(&project).unwrap();
+        store
+            .apply(
+                reframe_core::Operation::RenameProject {
+                    name: "Gone".into(),
+                },
+                None,
+            )
+            .unwrap();
+    }
+    let discarded = reframe(&["recover", p, "--discard"]);
+    assert!(discarded.status.success());
+    let info = stdout(&reframe(&["info", p]));
+    assert!(
+        info.contains("name:     Recovered") && !info.contains("recover:"),
+        "{info}"
+    );
+}

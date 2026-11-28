@@ -1,0 +1,577 @@
+//! The project folder on disk: `project.json`, `media/`, `autosave/journal.log`.
+//!
+//! [`ProjectStore`] is the editing session: it holds the [`Project`], its undo [`History`] and the
+//! autosave [`Journal`], applies operations through them, saves atomically and refuses anything
+//! that would reach outside the folder.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+
+use crate::apply::apply;
+use crate::history::{GestureId, History, HistoryLimits, Step};
+use crate::journal::{self, Journal, crc32};
+use crate::op::{Applied, OpError, Operation};
+use crate::project::{
+    AssetKind, FORMAT_VERSION, Id, MAX_PROJECT_JSON_BYTES, Project, ProjectError,
+};
+
+pub const PROJECT_FILE: &str = "project.json";
+pub const MEDIA_DIR: &str = "media";
+pub const AUTOSAVE_DIR: &str = "autosave";
+pub const JOURNAL_FILE: &str = "journal.log";
+pub const LOCK_FILE: &str = ".reframe.lock";
+
+/// Default cap on one imported file.
+pub const DEFAULT_MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("{context}: {source}")]
+    Io { context: String, source: io::Error },
+    #[error("{0} is not a Reframe project folder (no {PROJECT_FILE})")]
+    NotAProject(PathBuf),
+    #[error("a project already exists in {0}")]
+    AlreadyExists(PathBuf),
+    #[error("the project is open in another process")]
+    Locked,
+    #[error("path {0:?} leaves the project folder")]
+    PathEscape(String),
+    #[error("{0} is not a regular file")]
+    NotAFile(PathBuf),
+    #[error("{path} is {size} bytes; the import limit is {limit}")]
+    TooLarge {
+        path: PathBuf,
+        size: u64,
+        limit: u64,
+    },
+    #[error("cannot tell what kind of media {0:?} is")]
+    UnknownMediaType(String),
+    #[error("unsaved edits from a crashed session are waiting; recover or discard them first")]
+    RecoveryPending,
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    Op(#[from] OpError),
+}
+
+fn io_error(context: impl Into<String>) -> impl FnOnce(io::Error) -> StoreError {
+    let context = context.into();
+    move |source| StoreError::Io { context, source }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingMedia {
+    pub asset: Id,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OpenReport {
+    /// Assets whose files are not in `media/`. The clips using them are kept.
+    pub missing_media: Vec<MissingMedia>,
+    /// The format version the file had, if it was older and was upgraded in memory.
+    pub migrated_from: Option<u32>,
+    /// Journal operations waiting to be replayed by [`ProjectStore::recover`].
+    pub recoverable_ops: usize,
+    /// The journal ended in a damaged record.
+    pub journal_damaged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RecoveryReport {
+    pub applied: usize,
+    pub journal_damaged: bool,
+    /// The journal held an operation that no longer applied; replay stopped there.
+    pub stopped_early: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StoreLimits {
+    pub max_import_bytes: u64,
+    pub history: HistoryLimits,
+}
+
+impl Default for StoreLimits {
+    fn default() -> Self {
+        StoreLimits {
+            max_import_bytes: DEFAULT_MAX_IMPORT_BYTES,
+            history: HistoryLimits::default(),
+        }
+    }
+}
+
+pub struct ProjectStore {
+    folder: PathBuf,
+    root: PathBuf,
+    project: Project,
+    history: History,
+    journal: Option<Journal>,
+    base_crc: u32,
+    pending: Option<Vec<Operation>>,
+    dirty: bool,
+    limits: StoreLimits,
+    // Held for its advisory lock; released when the store drops.
+    _lock: File,
+}
+
+fn media_kind(name: &str) -> Option<AssetKind> {
+    let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mts" | "m2ts" | "3gp" => AssetKind::Video,
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aiff" | "aif" => {
+            AssetKind::Audio
+        }
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "heic" | "heif" => {
+            AssetKind::Image
+        }
+        "cube" => AssetKind::Lut,
+        _ => return None,
+    })
+}
+
+fn sanitize(stem: &str) -> String {
+    let cleaned: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_start_matches('.');
+    let limited: String = trimmed.chars().take(100).collect();
+    if limited.is_empty() {
+        "media".to_owned()
+    } else {
+        limited
+    }
+}
+
+fn sync_dir(dir: &Path) {
+    // Directory fsync is only meaningful (and only possible) on Unix; elsewhere the rename is
+    // already durable enough and failure here must not fail the save.
+    #[cfg(unix)]
+    if let Ok(handle) = File::open(dir) {
+        let _ = handle.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+fn read_limited(path: &Path, limit: usize) -> Result<Vec<u8>, StoreError> {
+    let file = File::open(path).map_err(io_error(path.display().to_string()))?;
+    let size = file
+        .metadata()
+        .map_err(io_error(path.display().to_string()))?
+        .len();
+    if size > limit as u64 {
+        return Err(StoreError::Project(ProjectError::TooLarge(size as usize)));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error(path.display().to_string()))?;
+    Ok(bytes)
+}
+
+fn acquire_lock(folder: &Path) -> Result<File, StoreError> {
+    let path = folder.join(LOCK_FILE);
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(io_error(path.display().to_string()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(StoreError::Locked),
+        Err(fs::TryLockError::Error(source)) => Err(StoreError::Io {
+            context: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
+impl ProjectStore {
+    /// Create a new project folder holding `project`.
+    pub fn create(folder: &Path, project: Project) -> Result<ProjectStore, StoreError> {
+        project.validate()?;
+        if folder.join(PROJECT_FILE).exists() {
+            return Err(StoreError::AlreadyExists(folder.to_path_buf()));
+        }
+        fs::create_dir_all(folder.join(MEDIA_DIR))
+            .map_err(io_error(folder.display().to_string()))?;
+        fs::create_dir_all(folder.join(AUTOSAVE_DIR))
+            .map_err(io_error(folder.display().to_string()))?;
+        let root = fs::canonicalize(folder).map_err(io_error(folder.display().to_string()))?;
+        let lock = acquire_lock(&root)?;
+        let mut store = ProjectStore {
+            folder: folder.to_path_buf(),
+            root,
+            project,
+            history: History::new(HistoryLimits::default()),
+            journal: None,
+            base_crc: 0,
+            pending: None,
+            dirty: true,
+            limits: StoreLimits::default(),
+            _lock: lock,
+        };
+        store.save()?;
+        Ok(store)
+    }
+
+    /// Open and validate a project folder. Missing media files are reported, never dropped, and
+    /// leftover autosave data is reported for [`ProjectStore::recover`].
+    pub fn open(folder: &Path) -> Result<(ProjectStore, OpenReport), StoreError> {
+        let file = folder.join(PROJECT_FILE);
+        if !file.is_file() {
+            return Err(StoreError::NotAProject(folder.to_path_buf()));
+        }
+        let root = fs::canonicalize(folder).map_err(io_error(folder.display().to_string()))?;
+        let lock = acquire_lock(&root)?;
+        let bytes = read_limited(&file, MAX_PROJECT_JSON_BYTES)?;
+        let text =
+            std::str::from_utf8(&bytes).map_err(|e| ProjectError::Malformed(e.to_string()))?;
+        let project = Project::from_json(text)?;
+        let migrated_from = serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .and_then(|v| v.get("format_version").and_then(serde_json::Value::as_u64))
+            .filter(|v| *v < u64::from(FORMAT_VERSION))
+            .map(|v| v as u32);
+        let mut report = OpenReport {
+            migrated_from,
+            ..OpenReport::default()
+        };
+        let base_crc = crc32(&bytes);
+        let mut store = ProjectStore {
+            folder: folder.to_path_buf(),
+            root,
+            project,
+            history: History::new(HistoryLimits::default()),
+            journal: None,
+            base_crc,
+            pending: None,
+            dirty: false,
+            limits: StoreLimits::default(),
+            _lock: lock,
+        };
+        for asset in &store.project.assets {
+            match store.resolve_media(&asset.path)? {
+                Some(_) => {}
+                None => report.missing_media.push(MissingMedia {
+                    asset: asset.id,
+                    path: asset.path.clone(),
+                }),
+            }
+        }
+        let journal_path = store.journal_path();
+        if journal_path.exists() {
+            let contents = journal::read(&journal_path).map_err(io_error("autosave journal"))?;
+            report.journal_damaged = contents.damaged;
+            if contents.base_crc == Some(base_crc) && !contents.ops.is_empty() {
+                report.recoverable_ops = contents.ops.len();
+                store.pending = Some(contents.ops);
+            }
+        }
+        Ok((store, report))
+    }
+
+    pub fn set_limits(&mut self, limits: StoreLimits) {
+        self.limits = limits;
+        self.history = History::new(limits.history);
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Edits since the last save.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    fn journal_path(&self) -> PathBuf {
+        self.root.join(AUTOSAVE_DIR).join(JOURNAL_FILE)
+    }
+
+    /// Resolve an asset path under `media/` to a real file inside the project, or `None` if the
+    /// file is absent. Syntax errors and any route outside the folder (including through
+    /// symlinks) are [`StoreError::PathEscape`].
+    pub fn resolve_media(&self, relative: &str) -> Result<Option<PathBuf>, StoreError> {
+        let escape = || StoreError::PathEscape(relative.to_owned());
+        crate::project::validate_asset_path(relative).map_err(|_| escape())?;
+        let media_root = self.root.join(MEDIA_DIR);
+        let media_canon = match fs::canonicalize(&media_root) {
+            Ok(path) => path,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io_error(media_root.display().to_string())(e)),
+        };
+        if !media_canon.starts_with(&self.root) {
+            return Err(escape());
+        }
+        let mut target = self.root.clone();
+        for component in Path::new(relative).components() {
+            match component {
+                Component::Normal(part) => target.push(part),
+                _ => return Err(escape()),
+            }
+        }
+        match fs::canonicalize(&target) {
+            Ok(real) if real.starts_with(&media_canon) => Ok(Some(real)),
+            Ok(_) => Err(escape()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                // A dangling symlink is not "missing": it points somewhere we did not choose.
+                if fs::symlink_metadata(&target).is_ok() {
+                    Err(escape())
+                } else {
+                    Ok(None)
+                }
+            }
+            Err(e) => Err(io_error(target.display().to_string())(e)),
+        }
+    }
+
+    /// Apply an operation, record it for undo and in the autosave journal. `gesture` merges
+    /// consecutive operations of one drag or scrub into a single undo step.
+    pub fn apply(
+        &mut self,
+        op: Operation,
+        gesture: Option<GestureId>,
+    ) -> Result<Applied, StoreError> {
+        if self.pending.is_some() {
+            return Err(StoreError::RecoveryPending);
+        }
+        let applied = self.history.apply(&mut self.project, op.clone(), gesture)?;
+        if !applied.changes.is_empty() {
+            self.dirty = true;
+            self.log(&op)?;
+        }
+        Ok(applied)
+    }
+
+    pub fn undo(&mut self) -> Result<Option<Step>, StoreError> {
+        let step = self.history.undo(&mut self.project)?;
+        self.after_step(step)
+    }
+
+    pub fn redo(&mut self) -> Result<Option<Step>, StoreError> {
+        let step = self.history.redo(&mut self.project)?;
+        self.after_step(step)
+    }
+
+    fn after_step(&mut self, step: Option<Step>) -> Result<Option<Step>, StoreError> {
+        if let Some(step) = &step {
+            self.dirty = true;
+            self.log(&step.op)?;
+        }
+        Ok(step)
+    }
+
+    fn log(&mut self, op: &Operation) -> Result<(), StoreError> {
+        let path = self.journal_path();
+        let context = || "autosave journal".to_owned();
+        if self.journal.is_none() {
+            fs::create_dir_all(self.root.join(AUTOSAVE_DIR)).map_err(io_error(context()))?;
+            let journal = Journal::create(&path, self.base_crc).map_err(io_error(context()))?;
+            self.journal = Some(journal);
+        }
+        match self.journal.as_mut() {
+            Some(journal) => journal.append(op).map_err(io_error(context())),
+            None => Ok(()),
+        }
+    }
+
+    /// Replay the operations of a crashed session on top of the saved project. Applied
+    /// operations are not added to undo history. Replay stops at the first operation that fails.
+    pub fn recover(&mut self) -> Result<RecoveryReport, StoreError> {
+        let mut report = RecoveryReport::default();
+        let Some(ops) = self.pending.take() else {
+            return Ok(report);
+        };
+        let contents = journal::read(&self.journal_path()).map_err(io_error("autosave journal"))?;
+        report.journal_damaged = contents.damaged;
+        let mut working = self.project.clone();
+        for op in &ops {
+            if apply(&mut working, op.clone()).is_err() {
+                report.stopped_early = true;
+                break;
+            }
+            report.applied += 1;
+        }
+        self.project = working;
+        self.dirty = report.applied > 0;
+        // Keep the journal: it still describes the saved file plus these operations, so further
+        // edits append to it and a second crash recovers everything.
+        if report.applied > 0 {
+            let journal =
+                Journal::append_to(&self.journal_path()).map_err(io_error("autosave journal"))?;
+            self.journal = Some(journal);
+        }
+        Ok(report)
+    }
+
+    /// Throw away a crashed session's journal.
+    pub fn discard_recovery(&mut self) -> Result<(), StoreError> {
+        self.pending = None;
+        self.journal = None;
+        match fs::remove_file(self.journal_path()) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(io_error("autosave journal")(e)),
+        }
+    }
+
+    /// Write `project.json` atomically (`.part`, fsync, rename, fsync of the folder) and start a
+    /// fresh journal. A crash at any point leaves either the old or the new file, never a mix.
+    pub fn save(&mut self) -> Result<(), StoreError> {
+        if self.pending.is_some() {
+            return Err(StoreError::RecoveryPending);
+        }
+        let json = self.project.to_json()?;
+        let target = self.root.join(PROJECT_FILE);
+        let part = self.root.join(format!("{PROJECT_FILE}.part"));
+        let context = |p: &Path| p.display().to_string();
+        {
+            use std::io::Write;
+            let mut file = File::create(&part).map_err(io_error(context(&part)))?;
+            file.write_all(json.as_bytes())
+                .map_err(io_error(context(&part)))?;
+            file.sync_all().map_err(io_error(context(&part)))?;
+        }
+        fs::rename(&part, &target).map_err(io_error(context(&target)))?;
+        sync_dir(&self.root);
+        self.base_crc = crc32(json.as_bytes());
+        fs::create_dir_all(self.root.join(AUTOSAVE_DIR)).map_err(io_error("autosave"))?;
+        self.journal = Some(
+            Journal::create(&self.journal_path(), self.base_crc)
+                .map_err(io_error("autosave journal"))?,
+        );
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Copy a media file into `media/` under a collision-safe name and register it as an asset
+    /// (one undoable operation). The source is never modified.
+    pub fn import_media(&mut self, source: &Path) -> Result<Applied, StoreError> {
+        let meta = fs::metadata(source).map_err(io_error(source.display().to_string()))?;
+        if !meta.is_file() {
+            return Err(StoreError::NotAFile(source.to_path_buf()));
+        }
+        if meta.len() > self.limits.max_import_bytes {
+            return Err(StoreError::TooLarge {
+                path: source.to_path_buf(),
+                size: meta.len(),
+                limit: self.limits.max_import_bytes,
+            });
+        }
+        let file_name = source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| StoreError::UnknownMediaType(source.display().to_string()))?;
+        let kind = media_kind(file_name)
+            .ok_or_else(|| StoreError::UnknownMediaType(file_name.to_owned()))?;
+        let media_dir = self.root.join(MEDIA_DIR);
+        fs::create_dir_all(&media_dir).map_err(io_error(media_dir.display().to_string()))?;
+        let media_canon =
+            fs::canonicalize(&media_dir).map_err(io_error(media_dir.display().to_string()))?;
+        if !media_canon.starts_with(&self.root) {
+            return Err(StoreError::PathEscape(MEDIA_DIR.to_owned()));
+        }
+        let stem = sanitize(
+            Path::new(file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("media"),
+        );
+        let extension = Path::new(file_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let (destination, name) = self.copy_into_media(source, &media_canon, &stem, &extension)?;
+        let relative = format!("{MEDIA_DIR}/{name}");
+        match self.apply(
+            Operation::ImportAsset {
+                kind,
+                path: relative,
+            },
+            None,
+        ) {
+            Ok(applied) => Ok(applied),
+            Err(error) => {
+                let _ = fs::remove_file(&destination);
+                Err(error)
+            }
+        }
+    }
+
+    fn copy_into_media(
+        &self,
+        source: &Path,
+        media: &Path,
+        stem: &str,
+        extension: &str,
+    ) -> Result<(PathBuf, String), StoreError> {
+        let mut attempt = 0u32;
+        loop {
+            let name = match (attempt, extension.is_empty()) {
+                (0, true) => stem.to_owned(),
+                (0, false) => format!("{stem}.{extension}"),
+                (n, true) => format!("{stem}-{n}"),
+                (n, false) => format!("{stem}-{n}.{extension}"),
+            };
+            let destination = media.join(&name);
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+            {
+                Ok(mut out) => {
+                    let result = self.stream(source, &mut out);
+                    return match result {
+                        Ok(()) => Ok((destination, name)),
+                        Err(error) => {
+                            drop(out);
+                            let _ = fs::remove_file(&destination);
+                            Err(error)
+                        }
+                    };
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    attempt = attempt.checked_add(1).ok_or_else(|| {
+                        io_error("too many name collisions")(io::Error::other("exhausted"))
+                    })?;
+                }
+                Err(e) => return Err(io_error(destination.display().to_string())(e)),
+            }
+        }
+    }
+
+    fn stream(&self, source: &Path, out: &mut File) -> Result<(), StoreError> {
+        let limit = self.limits.max_import_bytes;
+        let input = File::open(source).map_err(io_error(source.display().to_string()))?;
+        let mut limited = input.take(limit.saturating_add(1));
+        let copied = io::copy(&mut limited, out).map_err(io_error(source.display().to_string()))?;
+        if copied > limit {
+            return Err(StoreError::TooLarge {
+                path: source.to_path_buf(),
+                size: copied,
+                limit,
+            });
+        }
+        out.sync_all()
+            .map_err(io_error(source.display().to_string()))
+    }
+}
