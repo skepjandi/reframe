@@ -168,12 +168,7 @@ mod tests {
 
     #[test]
     fn area_downscale_by_two_averages_in_linear_light() {
-        let f = Frame::from_rgba(
-            2,
-            1,
-            vec![0, 0, 0, 255, 255, 255, 255, 255],
-        )
-        .unwrap();
+        let f = Frame::from_rgba(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255]).unwrap();
         let out = resize(&f, 1, 1, ResizeFilter::Area).unwrap();
         // average of linear 0 and 1 is 0.5 linear -> sRGB 188
         assert_eq!(out.pixel(0, 0).unwrap(), [188, 188, 188, 255]);
@@ -226,7 +221,14 @@ mod tests {
 
     #[test]
     fn upscale_dimensions_and_corner_values() {
-        let f = Frame::from_rgba(2, 2, vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]).unwrap();
+        let f = Frame::from_rgba(
+            2,
+            2,
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ],
+        )
+        .unwrap();
         let out = resize(&f, 8, 8, ResizeFilter::Area).unwrap();
         assert_eq!((out.width(), out.height()), (8, 8));
         assert_eq!(out.pixel(0, 0).unwrap(), [255, 0, 0, 255]);

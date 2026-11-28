@@ -252,12 +252,32 @@ fn coverage(g: &Geometry, x: f64, y: f64, feather: f64, expansion: f64) -> f64 {
 }
 
 enum Geometry {
-    Linear { point: [f64; 2], normal: [f64; 2] },
-    Mirror { center: [f64; 2], normal: [f64; 2], half_width: f64 },
-    Ellipse { center: [f64; 2], radius: [f64; 2] },
-    Circle { center: [f64; 2], radius: f64 },
-    RoundRect { center: [f64; 2], half: [f64; 2], corner: f64 },
-    Polygon { points: Vec<[f64; 2]>, fill: FillRule },
+    Linear {
+        point: [f64; 2],
+        normal: [f64; 2],
+    },
+    Mirror {
+        center: [f64; 2],
+        normal: [f64; 2],
+        half_width: f64,
+    },
+    Ellipse {
+        center: [f64; 2],
+        radius: [f64; 2],
+    },
+    Circle {
+        center: [f64; 2],
+        radius: f64,
+    },
+    RoundRect {
+        center: [f64; 2],
+        half: [f64; 2],
+        corner: f64,
+    },
+    Polygon {
+        points: Vec<[f64; 2]>,
+        fill: FillRule,
+    },
 }
 
 fn coord(field: &'static str, v: f32) -> Result<f64, EngineError> {
@@ -278,10 +298,7 @@ fn direction(angle_deg: f32) -> Result<[f64; 2], EngineError> {
     Ok([c, s])
 }
 
-fn flatten_path(
-    start: [f64; 2],
-    segments: &[[[f64; 2]; 3]],
-) -> Vec<[f64; 2]> {
+fn flatten_path(start: [f64; 2], segments: &[[[f64; 2]; 3]]) -> Vec<[f64; 2]> {
     let mut points = vec![start];
     let mut p0 = start;
     for [c1, c2, end] in segments {
@@ -304,7 +321,8 @@ fn heart_points(center: [f64; 2], size: f64) -> Vec<[f64; 2]> {
         .map(|i| {
             let t = i as f64 / HEART_STEPS as f64 * std::f64::consts::TAU;
             let x = 16.0 * t.sin().powi(3);
-            let y = 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
+            let y =
+                13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
             [x, -y]
         })
         .collect();
@@ -466,10 +484,10 @@ impl Geometry {
                 normal,
                 half_width,
             } => ((px - center[0]) * normal[0] + (py - center[1]) * normal[1]).abs() - half_width,
-            Geometry::Circle { center, radius } => {
-                (px - center[0]).hypot(py - center[1]) - radius
+            Geometry::Circle { center, radius } => (px - center[0]).hypot(py - center[1]) - radius,
+            Geometry::Ellipse { center, radius } => {
+                ellipse_sdf(px - center[0], py - center[1], *radius)
             }
-            Geometry::Ellipse { center, radius } => ellipse_sdf(px - center[0], py - center[1], *radius),
             Geometry::RoundRect {
                 center,
                 half,
@@ -585,7 +603,11 @@ mod tests {
                 200,
             );
             let expected = PI * radius_px * radius_px;
-            assert!(rel_err(m.area(), expected) < 0.003, "r={radius_px}: {} vs {expected}", m.area());
+            assert!(
+                rel_err(m.area(), expected) < 0.003,
+                "r={radius_px}: {} vs {expected}",
+                m.area()
+            );
         }
     }
 
@@ -617,7 +639,11 @@ mod tests {
             200,
         );
         let expected = PI * 120.0 * 40.0;
-        assert!(rel_err(m.area(), expected) < 0.01, "{} vs {expected}", m.area());
+        assert!(
+            rel_err(m.area(), expected) < 0.01,
+            "{} vs {expected}",
+            m.area()
+        );
         assert_eq!(m.get(150, 100), Some(255));
         assert_eq!(m.get(5, 5), Some(0));
     }
@@ -761,7 +787,11 @@ mod tests {
         );
         let (r_out, r_in) = (160.0f64, 64.0f64);
         let expected = f64::from(n) * r_out * r_in * (PI / f64::from(n)).sin();
-        assert!(rel_err(m.area(), expected) < 0.005, "{} vs {expected}", m.area());
+        assert!(
+            rel_err(m.area(), expected) < 0.005,
+            "{} vs {expected}",
+            m.area()
+        );
         // first point is up: just below the top tip is inside, left of centre at tip height is not
         assert_eq!(m.get(200, 60), Some(255));
         assert_eq!(m.get(100, 60), Some(0));
@@ -846,14 +876,18 @@ mod tests {
             200,
             200,
         );
-        assert_eq!(eo.get(100, 100), Some(0), "even-odd leaves the pentagon hole");
+        assert_eq!(
+            eo.get(100, 100),
+            Some(0),
+            "even-odd leaves the pentagon hole"
+        );
         assert_eq!(nz.get(100, 100), Some(255), "non-zero fills it");
         assert!(nz.area() > eo.area());
     }
 
     #[test]
     fn bezier_circle_area() {
-        let k = 0.552_284_75f32;
+        let k = 0.552_284_8f32;
         let (cx, cy, r) = (0.5f32, 0.5f32, 0.3f32);
         let seg = |c1: [f32; 2], c2: [f32; 2], end: [f32; 2]| CubicSegment {
             control1: c1,
@@ -872,7 +906,11 @@ mod tests {
         };
         let m = render(path, 300, 300);
         let expected = PI * 90.0 * 90.0;
-        assert!(rel_err(m.area(), expected) < 0.004, "{} vs {expected}", m.area());
+        assert!(
+            rel_err(m.area(), expected) < 0.004,
+            "{} vs {expected}",
+            m.area()
+        );
     }
 
     #[test]
@@ -894,11 +932,19 @@ mod tests {
         }
         .render(200, 200)
         .unwrap();
-        assert!(rel_err(soft.area(), hard.area()) < 0.01, "{} vs {}", soft.area(), hard.area());
+        assert!(
+            rel_err(soft.area(), hard.area()) < 0.01,
+            "{} vs {}",
+            soft.area(),
+            hard.area()
+        );
         // on the edge (radius 60): half alpha; inside by feather/2 full; outside by feather/2 empty
         let (inner, outer) = (soft.get(159, 100).unwrap(), soft.get(160, 100).unwrap());
         assert!(inner > outer);
-        assert!((u16::from(inner) + u16::from(outer)).abs_diff(255) <= 3, "{inner} {outer}");
+        assert!(
+            (u16::from(inner) + u16::from(outer)).abs_diff(255) <= 3,
+            "{inner} {outer}"
+        );
         assert_eq!(soft.get(100 + 49, 100), Some(255));
         assert_eq!(soft.get(100 + 71, 100), Some(0));
         // monotone falloff along a radius

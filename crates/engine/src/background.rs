@@ -33,7 +33,10 @@ pub enum Background<'a> {
         kind: BlurKind,
     },
     /// An image placed on the canvas with the given fit mode (uncovered area transparent).
-    Image { image: &'a Frame, fit: FitMode },
+    Image {
+        image: &'a Frame,
+        fit: FitMode,
+    },
 }
 
 impl Background<'_> {
@@ -90,7 +93,7 @@ fn box_sizes(sigma: f64) -> [usize; 3] {
     let n = 3.0;
     let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
     let mut wl = ideal.floor() as usize;
-    if wl % 2 == 0 {
+    if wl.is_multiple_of(2) {
         wl = wl.saturating_sub(1);
     }
     let wl = wl.max(1);
@@ -273,7 +276,11 @@ mod tests {
             .collect();
         let norm: f64 = kernel.iter().sum();
         let value = |x: i64, y: i64| -> f64 {
-            if (26..35).contains(&x) && (26..35).contains(&y) { 255.0 } else { 0.0 }
+            if (26..35).contains(&x) && (26..35).contains(&y) {
+                255.0
+            } else {
+                0.0
+            }
         };
         let mut worst = 0.0f64;
         for y in 20..41i64 {
@@ -298,7 +305,11 @@ mod tests {
         f.set_pixel(4, 0, [255, 0, 0, 255]);
         let out = blur(&f, 1.0, BlurKind::Box).unwrap();
         let p = out.pixel(3, 0).unwrap();
-        assert_eq!(&p[..3], &[255, 0, 0], "colour of transparent neighbours stays red: {p:?}");
+        assert_eq!(
+            &p[..3],
+            &[255, 0, 0],
+            "colour of transparent neighbours stays red: {p:?}"
+        );
         assert!(p[3] > 80 && p[3] < 90);
     }
 
@@ -324,7 +335,11 @@ mod tests {
             let sizes = box_sizes(sigma);
             assert!(sizes.iter().all(|s| s % 2 == 1));
             let var: f64 = sizes.iter().map(|s| ((s * s) as f64 - 1.0) / 12.0).sum();
-            assert!((var.sqrt() - sigma).abs() / sigma < 0.25, "{sigma}: {}", var.sqrt());
+            assert!(
+                (var.sqrt() - sigma).abs() / sigma < 0.25,
+                "{sigma}: {}",
+                var.sqrt()
+            );
         }
     }
 

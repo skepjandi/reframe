@@ -77,7 +77,7 @@ pub fn checkerboard(
     }
     build_frame(width, height, |y, row| {
         for (x, out) in row.chunks_exact_mut(4).enumerate() {
-            let even = (x as u32 / cell + y / cell) % 2 == 0;
+            let even = (x as u32 / cell + y / cell).is_multiple_of(2);
             out.copy_from_slice(if even { &a } else { &b });
         }
     })
@@ -94,9 +94,7 @@ pub(crate) fn splitmix64(mut z: u64) -> u64 {
 pub fn noise(width: u32, height: u32, seed: u64) -> Result<Frame, EngineError> {
     build_frame(width, height, |y, row| {
         for (x, out) in row.chunks_exact_mut(4).enumerate() {
-            let key = seed
-                ^ (u64::from(y) << 32)
-                ^ (x as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+            let key = seed ^ (u64::from(y) << 32) ^ (x as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
             out.copy_from_slice(&splitmix64(key).to_le_bytes()[..4]);
         }
     })

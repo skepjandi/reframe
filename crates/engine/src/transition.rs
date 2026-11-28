@@ -28,7 +28,12 @@ pub enum Ease {
     InOutCubic,
     InOutSine,
     /// CSS-style `cubic-bezier(x1, y1, x2, y2)`; `x1` and `x2` must be within 0..=1.
-    CubicBezier { x1: f32, y1: f32, x2: f32, y2: f32 },
+    CubicBezier {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+    },
 }
 
 impl Ease {
@@ -126,7 +131,9 @@ pub enum TransitionKind {
     CrossZoom,
     BlurDissolve,
     /// Horizontal bands switch at random moments and jitter sideways; fully determined by `seed`.
-    GlitchSlice { seed: u64 },
+    GlitchSlice {
+        seed: u64,
+    },
     BarnDoorHorizontal,
     BarnDoorVertical,
     SplitHorizontal,
@@ -443,8 +450,9 @@ pub fn transition(
     let (w, h) = (a.width(), a.height());
     let max_side = f64::from(w.max(h));
     match kind {
-        SlideLeft | SlideRight | SlideUp | SlideDown | PushLeft | PushRight | PushUp
-        | PushDown => shifted(a, b, kind, pd),
+        SlideLeft | SlideRight | SlideUp | SlideDown | PushLeft | PushRight | PushUp | PushDown => {
+            shifted(a, b, kind, pd)
+        }
         DipToBlack | DipToWhite => {
             let level = if kind == DipToBlack { 0 } else { 255 };
             let dip = solid(w, h, [level, level, level, 255])?;
@@ -456,7 +464,11 @@ pub fn transition(
         }
         ZoomIn => mix_frames(&zoomed(a, 1.0 + 0.5 * p)?, b, p),
         ZoomOut => mix_frames(a, &zoomed(b, 1.0 + 0.5 * (1.0 - p))?, p),
-        CrossZoom => mix_frames(&zoomed(a, 1.0 + 0.5 * p)?, &zoomed(b, 1.0 + 0.5 * (1.0 - p))?, p),
+        CrossZoom => mix_frames(
+            &zoomed(a, 1.0 + 0.5 * p)?,
+            &zoomed(b, 1.0 + 0.5 * (1.0 - p))?,
+            p,
+        ),
         BlurDissolve => {
             let max_sigma = (0.02 * max_side) as f32;
             let blurred_a = blur(a, max_sigma * p, BlurKind::Gaussian)?;
@@ -473,7 +485,13 @@ pub fn transition(
                 ..Transform::default()
             };
             let mut canvas = solid(w, h, [0, 0, 0, 255])?;
-            composite(&mut canvas, &transform_frame(face, &t, w, h)?, BlendMode::Normal, 1.0, None)?;
+            composite(
+                &mut canvas,
+                &transform_frame(face, &t, w, h)?,
+                BlendMode::Normal,
+                1.0,
+                None,
+            )?;
             Ok(canvas)
         }
         Luma => luma_wipe(a, b, a, p, LUMA_SOFTNESS, Ease::Linear),
@@ -528,14 +546,27 @@ mod tests {
             Ease::InQuad,
             Ease::OutCubic,
             Ease::InOutSine,
-            Ease::CubicBezier { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 },
+            Ease::CubicBezier {
+                x1: 0.42,
+                y1: 0.0,
+                x2: 0.58,
+                y2: 1.0,
+            },
         ];
         let mut kinds = TransitionKind::catalog();
         kinds.push(TransitionKind::GlitchSlice { seed: 99 });
         for kind in kinds {
             for ease in eases {
-                assert_eq!(transition(&a, &b, kind, 0.0, ease).unwrap(), a, "{kind:?} p=0");
-                assert_eq!(transition(&a, &b, kind, 1.0, ease).unwrap(), b, "{kind:?} p=1");
+                assert_eq!(
+                    transition(&a, &b, kind, 0.0, ease).unwrap(),
+                    a,
+                    "{kind:?} p=0"
+                );
+                assert_eq!(
+                    transition(&a, &b, kind, 1.0, ease).unwrap(),
+                    b,
+                    "{kind:?} p=1"
+                );
             }
         }
     }
@@ -621,14 +652,70 @@ mod tests {
             for x in 0..20u32 {
                 let at = |f: &Frame| f.pixel(x, y).unwrap();
                 // slide left: b enters from the right
-                assert_eq!(at(&slide_l), if x < 20 - ox { a.pixel(x, y).unwrap() } else { b.pixel(x - (20 - ox), y).unwrap() });
-                assert_eq!(at(&push_l), if x + ox < 20 { a.pixel(x + ox, y).unwrap() } else { b.pixel(x + ox - 20, y).unwrap() });
-                assert_eq!(at(&slide_r), if x >= ox { a.pixel(x, y).unwrap() } else { b.pixel(x + 20 - ox, y).unwrap() });
-                assert_eq!(at(&push_r), if x >= ox { a.pixel(x - ox, y).unwrap() } else { b.pixel(x + 20 - ox, y).unwrap() });
-                assert_eq!(at(&slide_u), if y < 10 - oy { a.pixel(x, y).unwrap() } else { b.pixel(x, y - (10 - oy)).unwrap() });
-                assert_eq!(at(&push_u), if y + oy < 10 { a.pixel(x, y + oy).unwrap() } else { b.pixel(x, y + oy - 10).unwrap() });
-                assert_eq!(at(&slide_d), if y >= oy { a.pixel(x, y).unwrap() } else { b.pixel(x, y + 10 - oy).unwrap() });
-                assert_eq!(at(&push_d), if y >= oy { a.pixel(x, y - oy).unwrap() } else { b.pixel(x, y + 10 - oy).unwrap() });
+                assert_eq!(
+                    at(&slide_l),
+                    if x < 20 - ox {
+                        a.pixel(x, y).unwrap()
+                    } else {
+                        b.pixel(x - (20 - ox), y).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&push_l),
+                    if x + ox < 20 {
+                        a.pixel(x + ox, y).unwrap()
+                    } else {
+                        b.pixel(x + ox - 20, y).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&slide_r),
+                    if x >= ox {
+                        a.pixel(x, y).unwrap()
+                    } else {
+                        b.pixel(x + 20 - ox, y).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&push_r),
+                    if x >= ox {
+                        a.pixel(x - ox, y).unwrap()
+                    } else {
+                        b.pixel(x + 20 - ox, y).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&slide_u),
+                    if y < 10 - oy {
+                        a.pixel(x, y).unwrap()
+                    } else {
+                        b.pixel(x, y - (10 - oy)).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&push_u),
+                    if y + oy < 10 {
+                        a.pixel(x, y + oy).unwrap()
+                    } else {
+                        b.pixel(x, y + oy - 10).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&slide_d),
+                    if y >= oy {
+                        a.pixel(x, y).unwrap()
+                    } else {
+                        b.pixel(x, y + 10 - oy).unwrap()
+                    }
+                );
+                assert_eq!(
+                    at(&push_d),
+                    if y >= oy {
+                        a.pixel(x, y - oy).unwrap()
+                    } else {
+                        b.pixel(x, y + 10 - oy).unwrap()
+                    }
+                );
             }
         }
     }
@@ -697,7 +784,10 @@ mod tests {
             .map(|p| f64::from(255 - p[0]) / 255.0)
             .sum();
         let expected = std::f64::consts::PI * (r - 0.5) * (r - 0.5);
-        assert!((count - expected).abs() / expected < 0.08, "{count} vs {expected}");
+        assert!(
+            (count - expected).abs() / expected < 0.08,
+            "{count} vs {expected}"
+        );
     }
 
     #[test]
@@ -708,7 +798,11 @@ mod tests {
         assert_eq!(quarter.pixel(30, 18).unwrap(), [0, 0, 255, 255]);
         assert_eq!(quarter.pixel(10, 20).unwrap(), [255, 0, 0, 255]);
         let half = transition(&a, &b, TransitionKind::ClockWipe, 0.5, Ease::Linear).unwrap();
-        let blue = half.data().chunks_exact(4).filter(|p| p[2] == 255 && p[0] == 0).count() as f64;
+        let blue = half
+            .data()
+            .chunks_exact(4)
+            .filter(|p| p[2] == 255 && p[0] == 0)
+            .count() as f64;
         assert!((blue / (41.0 * 41.0) - 0.5).abs() < 0.03, "{blue}");
     }
 
@@ -745,7 +839,14 @@ mod tests {
             }
         }
         // barn door opens from the middle, split closes from the edges
-        let open = transition(&a, &b, TransitionKind::BarnDoorHorizontal, 0.3, Ease::Linear).unwrap();
+        let open = transition(
+            &a,
+            &b,
+            TransitionKind::BarnDoorHorizontal,
+            0.3,
+            Ease::Linear,
+        )
+        .unwrap();
         assert_eq!(open.pixel(20, 5).unwrap(), [0, 0, 255, 255]);
         assert_eq!(open.pixel(0, 5).unwrap(), [255, 0, 0, 255]);
         let split = transition(&a, &b, TransitionKind::SplitHorizontal, 0.3, Ease::Linear).unwrap();
@@ -776,7 +877,16 @@ mod tests {
     fn glitch_is_seeded_and_deterministic() {
         let a = noise(48, 32, 1).unwrap();
         let b = noise(48, 32, 2).unwrap();
-        let g = |seed| transition(&a, &b, TransitionKind::GlitchSlice { seed }, 0.5, Ease::Linear).unwrap();
+        let g = |seed| {
+            transition(
+                &a,
+                &b,
+                TransitionKind::GlitchSlice { seed },
+                0.5,
+                Ease::Linear,
+            )
+            .unwrap()
+        };
         assert_eq!(g(7), g(7));
         assert_ne!(g(7), g(8));
         // every row comes wholly from a or b up to a horizontal rotation
@@ -784,7 +894,8 @@ mod tests {
         for y in 0..32u32 {
             let row: Vec<_> = (0..48).map(|x| out.pixel(x, y).unwrap()).collect();
             let from = |f: &Frame| -> bool {
-                (0..48).any(|s| (0..48).all(|x| f.pixel((x + s) % 48, y).unwrap() == row[x as usize]))
+                (0..48)
+                    .any(|s| (0..48).all(|x| f.pixel((x + s) % 48, y).unwrap() == row[x as usize]))
             };
             assert!(from(&a) || from(&b), "row {y}");
         }
@@ -801,15 +912,25 @@ mod tests {
         let z = transition(&a, &b, TransitionKind::CrossZoom, 0.5, Ease::Linear).unwrap();
         assert_eq!(z.pixel(20, 20).unwrap(), [128, 0, 128, 255]);
         // a checker pattern zoomed in leaves the centre pixel neighbourhood the same colour
-        let checker = crate::generate::checkerboard(40, 40, 20, [255, 255, 255, 255], [0, 0, 0, 255]).unwrap();
-        let z = transition(&checker, &checker, TransitionKind::ZoomIn, 0.5, Ease::Linear).unwrap();
+        let checker =
+            crate::generate::checkerboard(40, 40, 20, [255, 255, 255, 255], [0, 0, 0, 255])
+                .unwrap();
+        let z = transition(
+            &checker,
+            &checker,
+            TransitionKind::ZoomIn,
+            0.5,
+            Ease::Linear,
+        )
+        .unwrap();
         assert_eq!(z.pixel(2, 2).unwrap()[0], 255);
         assert_eq!(z.pixel(37, 2).unwrap()[0], 0);
     }
 
     #[test]
     fn blur_dissolve_blurs_both_ends_of_the_dissolve() {
-        let a = crate::generate::checkerboard(64, 64, 4, [255, 255, 255, 255], [0, 0, 0, 255]).unwrap();
+        let a =
+            crate::generate::checkerboard(64, 64, 4, [255, 255, 255, 255], [0, 0, 0, 255]).unwrap();
         let b = Frame::filled(64, 64, [128, 128, 128, 255]).unwrap();
         let mid = transition(&a, &b, TransitionKind::BlurDissolve, 0.5, Ease::Linear).unwrap();
         // checker contrast is washed out: no pixel is pure white or black any more
@@ -831,7 +952,8 @@ mod tests {
 
     #[test]
     fn luma_kind_uses_the_luminance_of_a() {
-        let a = crate::generate::linear_gradient(64, 1, [0, 0, 0, 255], [255, 255, 255, 255], 0.0).unwrap();
+        let a = crate::generate::linear_gradient(64, 1, [0, 0, 0, 255], [255, 255, 255, 255], 0.0)
+            .unwrap();
         let b = Frame::filled(64, 1, [255, 0, 0, 255]).unwrap();
         let mid = transition(&a, &b, TransitionKind::Luma, 0.5, Ease::Linear).unwrap();
         assert_eq!(mid.pixel(0, 0).unwrap(), [255, 0, 0, 255]);
@@ -870,7 +992,12 @@ mod tests {
             Ease::OutCubic,
             Ease::InOutCubic,
             Ease::InOutSine,
-            Ease::CubicBezier { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 },
+            Ease::CubicBezier {
+                x1: 0.25,
+                y1: 0.1,
+                x2: 0.25,
+                y2: 1.0,
+            },
         ];
         for e in eases {
             assert_eq!(e.apply(0.0), 0.0);
@@ -895,10 +1022,20 @@ mod tests {
         assert!((Ease::InOutCubic.apply(0.75) - 0.9375).abs() < 1e-6);
         assert!((Ease::InOutSine.apply(0.5) - 0.5).abs() < 1e-6);
         // a bezier equal to the diagonal is the identity
-        let lin = Ease::CubicBezier { x1: 1.0 / 3.0, y1: 1.0 / 3.0, x2: 2.0 / 3.0, y2: 2.0 / 3.0 };
+        let lin = Ease::CubicBezier {
+            x1: 1.0 / 3.0,
+            y1: 1.0 / 3.0,
+            x2: 2.0 / 3.0,
+            y2: 2.0 / 3.0,
+        };
         assert!((lin.apply(0.3) - 0.3).abs() < 1e-4);
         // overshoot control points stay clamped
-        let over = Ease::CubicBezier { x1: 0.3, y1: -2.0, x2: 0.7, y2: 3.0 };
+        let over = Ease::CubicBezier {
+            x1: 0.3,
+            y1: -2.0,
+            x2: 0.7,
+            y2: 3.0,
+        };
         for i in 0..=50 {
             let v = over.apply(i as f32 / 50.0);
             assert!((0.0..=1.0).contains(&v));
@@ -917,10 +1054,30 @@ mod tests {
             assert!(transition(&a, &b, TransitionKind::Fade, p, Ease::Linear).is_err());
         }
         for e in [
-            Ease::CubicBezier { x1: -0.1, y1: 0.0, x2: 0.5, y2: 1.0 },
-            Ease::CubicBezier { x1: 0.1, y1: f32::NAN, x2: 0.5, y2: 1.0 },
-            Ease::CubicBezier { x1: 0.1, y1: 0.0, x2: 1.5, y2: 1.0 },
-            Ease::CubicBezier { x1: 0.1, y1: 99.0, x2: 0.5, y2: 1.0 },
+            Ease::CubicBezier {
+                x1: -0.1,
+                y1: 0.0,
+                x2: 0.5,
+                y2: 1.0,
+            },
+            Ease::CubicBezier {
+                x1: 0.1,
+                y1: f32::NAN,
+                x2: 0.5,
+                y2: 1.0,
+            },
+            Ease::CubicBezier {
+                x1: 0.1,
+                y1: 0.0,
+                x2: 1.5,
+                y2: 1.0,
+            },
+            Ease::CubicBezier {
+                x1: 0.1,
+                y1: 99.0,
+                x2: 0.5,
+                y2: 1.0,
+            },
         ] {
             assert!(transition(&a, &b, TransitionKind::Fade, 0.5, e).is_err());
         }

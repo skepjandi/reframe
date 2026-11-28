@@ -15,7 +15,7 @@ use reframe_frame::Frame;
 
 fn opaque(width: u32, height: u32, seed: u64) -> Frame {
     let mut frame = noise(width, height, seed).expect("valid size");
-    for pixel in frame.data_mut().chunks_exact_mut(4) {
+    for pixel in frame.data_mut().as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
     frame

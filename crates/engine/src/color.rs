@@ -51,15 +51,29 @@ pub fn to_u8(v: f32) -> u8 {
     (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8
 }
 
+/// `i / 255.0` for every byte, precomputed: the hot loops convert millions of bytes per frame
+/// and an `f32` division is several times slower than a table load. Values are identical to
+/// dividing at run time.
+static UNIT: [f32; 256] = {
+    let mut table = [0.0f32; 256];
+    let mut i = 0;
+    while i < 256 {
+        table[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    table
+};
+
+/// A byte as a 0..=1 float (`v / 255.0`).
+#[inline]
+pub(crate) fn unit(v: u8) -> f32 {
+    UNIT[usize::from(v)]
+}
+
 /// A straight RGBA8 pixel to premultiplied `[r, g, b, a]` in 0..=1 (still sRGB-encoded).
 pub fn premultiply_pixel(p: [u8; 4]) -> [f32; 4] {
-    let a = f32::from(p[3]) / 255.0;
-    [
-        f32::from(p[0]) / 255.0 * a,
-        f32::from(p[1]) / 255.0 * a,
-        f32::from(p[2]) / 255.0 * a,
-        a,
-    ]
+    let a = unit(p[3]);
+    [unit(p[0]) * a, unit(p[1]) * a, unit(p[2]) * a, a]
 }
 
 /// Premultiplied `[r, g, b, a]` in 0..=1 back to a straight RGBA8 pixel. Zero alpha gives
@@ -69,12 +83,10 @@ pub fn unpremultiply_pixel(p: [f32; 4]) -> [u8; 4] {
     if a <= 0.0 || a.is_nan() {
         return [0, 0, 0, 0];
     }
-    [
-        to_u8(p[0] / a),
-        to_u8(p[1] / a),
-        to_u8(p[2] / a),
-        to_u8(a),
-    ]
+    if a == 1.0 {
+        return [to_u8(p[0]), to_u8(p[1]), to_u8(p[2]), 255];
+    }
+    [to_u8(p[0] / a), to_u8(p[1] / a), to_u8(p[2] / a), to_u8(a)]
 }
 
 /// Multiplies colour by alpha, storing the result back in a `Frame` (for interchange with code
