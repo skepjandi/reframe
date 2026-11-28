@@ -3,6 +3,10 @@ all-features = true
 
 [advisories]
 version = 2
+# ttf-parser is unmaintained (announced upstream, no vulnerability) and is a hard dependency of
+# fontdb, which cosmic-text 0.19 requires. Exit plan: drop the ignore when fontdb/cosmic-text move
+# to skrifa (see docs/wiki/fx-crate.md).
+ignore = ["RUSTSEC-2026-0192"]
 
 [licenses]
 version = 2

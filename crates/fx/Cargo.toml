@@ -1,0 +1,25 @@
+[package]
+name = "reframe-fx"
+description = "Colour grading, filters, effects and text rendering on Reframe RGBA frames"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_fx"
+
+[dependencies]
+reframe-frame = { path = "../frame" }
+thiserror.workspace = true
+rayon.workspace = true
+cosmic-text.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
