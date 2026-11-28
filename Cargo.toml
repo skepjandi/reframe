@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask"]
-default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask", "crates/ai"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai"]
 
 [workspace.package]
 version = "0.0.1"
@@ -39,3 +39,7 @@ todo = "deny"
 # Dependencies are optimized even in development builds; our own code stays debuggable.
 [profile.dev.package."*"]
 opt-level = 3
+
+# The classical vision/audio kernels are pure CPU loops; unoptimized they make tests take minutes.
+[profile.dev.package.reframe-ai]
+opt-level = 2

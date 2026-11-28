@@ -1,6 +1,6 @@
 # AI Features
 
-> **Status: Design.** Nothing here is built. This page decides the approach and records what must be checked before a model is adopted. **Every model licence below is `[INFERENCE]` from memory; each one is read from its own repository or model card at adoption, and the result recorded in the PR.** Crate facts were read on crates.io on 2026-11-28.
+> **Status: Partially Implemented.** The offline classical, model-free subset is implemented in [`reframe-ai`](./ai-crate.md); neural inference and model-backed features remain design work. Crate facts were read on crates.io on 2026-11-28. **Every model licence below is `[INFERENCE]` from memory; each one is read from its own repository or model card at adoption, and the result recorded in the PR.**
 
 ## Rules
 
