@@ -1,0 +1,19 @@
+[package]
+name = "reframe-frame"
+description = "Shared pixel and audio buffer types used by every Reframe media crate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_frame"
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
