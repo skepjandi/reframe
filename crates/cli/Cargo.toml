@@ -1,0 +1,24 @@
+[package]
+name = "reframe-cli"
+description = "The `reframe` command: headless project tools over the same core as the app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "reframe"
+path = "src/main.rs"
+
+[dependencies]
+reframe-core = { path = "../core" }
+clap.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
