@@ -17,6 +17,11 @@ Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
 | [Project Format](./project-format.md) | The project folder, the timeline model, operations, history and autosave |
 | [AI Features](./ai-features.md) | On-device captions, cutout, denoise, stabilization, tracking and the rest: models, licences, platform limits |
+| [Media Crate](./media-crate.md) | The vendored LGPL FFmpeg build, bindings decision, probe/decode/encode/GIF API, test evidence |
+| [Engine Crate](./engine-crate.md) | CPU reference compositor: transform, 17 blend modes, masks, chroma key, 34 transitions, benchmark |
+| [FX Crate](./fx-crate.md) | Colour grading, LUTs, 35 filters, 39 effects, text rendering and animation; generated id tables |
+| [Audio Crate](./audio-crate.md) | Mixer, resampling, loudness, time-stretch, DSP, playback clock, recorder |
+| [Model Research](./model-research.md) | Verified licences, sizes and runtimes for on-device neural models; what is legally gated |
 | [Classical AI Crate](./ai-crate.md) | Implemented model-free scene, beat, VAD, tracking, stabilization, flow/interpolation, auto-reframe, audio cleanup, colour, deflicker, upscaling and planners |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
