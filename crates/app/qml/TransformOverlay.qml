@@ -1,0 +1,176 @@
+import QtQuick
+
+// Transform and crop handles over the player. The item IS the box: the host sets x, y, width, height
+// and rotation (in the stage's coordinates) and applies the deltas this emits.
+//   mode "transform": drag the body to move; corners scale about the center (uniform), edge
+//     handles scale one axis, the knob above the top edge rotates.
+//   mode "crop": the edge handles trim that side of the picture; the corners trim two sides.
+// Signals (all incremental, one per pointer step; the arrow keys emit the same signals):
+//   translated(dx, dy)           pixels, in the stage's coordinates
+//   scaled(sx, sy)               factors to multiply the current scale by
+//   rotated(degrees)             signed degrees
+//   cropped(side, amount)        side "left" | "top" | "right" | "bottom"; px, positive = inward
+//   gestureStarted() gestureEnded()
+// Keyboard: focus the body (Tab) and use the arrows to move 1 px (Shift 10 px); the handles move
+// with their own arrows (rotate 1 degree / Shift 15; scale 1% / Shift 10%; crop 1 px / Shift 10).
+Item {
+    id: root
+    property string mode: "transform"
+    property Item reference: parent
+    property string name: "Selection"
+    readonly property bool cropping: mode === "crop"
+    property var _last: null
+    signal translated(real dx, real dy)
+    signal scaled(real sx, real sy)
+    signal rotated(real degrees)
+    signal cropped(string side, real amount)
+    signal gestureStarted
+    signal gestureEnded
+
+    Accessible.role: Accessible.Grouping
+    Accessible.name: name + (cropping ? " crop box" : " transform box")
+
+    // pointer position in this box's own (rotated) coordinates
+    function local(p) {
+        return root.mapFromItem(root.reference, p.x, p.y)
+    }
+
+    Rectangle {  // the box outline
+        anchors.fill: parent
+        color: Theme.transparent
+        border.width: Theme.borderWidth + (root.cropping ? 1 : 0)
+        border.color: Theme.accent
+    }
+
+    // body: move
+    PointerPad {
+        id: body
+        anchors.fill: parent
+        enabled: !root.cropping
+        cursor: Qt.SizeAllCursor
+        onPositioned: (x, y) => {
+            var p = mapToItem(root.reference, x, y)
+            if (root._last === null) {
+                root._last = p
+                root.gestureStarted()
+            } else {
+                root.translated(p.x - root._last.x, p.y - root._last.y)
+                root._last = p
+            }
+        }
+        onReleased: {
+            root._last = null
+            root.gestureEnded()
+        }
+    }
+    FocusScope {
+        id: bodyKeys
+        anchors.fill: parent
+        activeFocusOnTab: !root.cropping
+        enabled: !root.cropping
+        Accessible.role: Accessible.Slider
+        Accessible.name: root.name + " position"
+        Accessible.focusable: true
+        Keys.onPressed: event => {
+            var step = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
+            if (event.key === Qt.Key_Left) root.translated(-step, 0)
+            else if (event.key === Qt.Key_Right) root.translated(step, 0)
+            else if (event.key === Qt.Key_Up) root.translated(0, -step)
+            else if (event.key === Qt.Key_Down) root.translated(0, step)
+            else return
+            event.accepted = true
+        }
+        FocusRing { visible: bodyKeys.activeFocus }
+    }
+
+    // scale / crop handles: [name, side, x fraction, y fraction]
+    Repeater {
+        model: [
+            { id: "top-left", sx: -1, sy: -1 }, { id: "top", sx: 0, sy: -1 }, { id: "top-right", sx: 1, sy: -1 },
+            { id: "right", sx: 1, sy: 0 }, { id: "bottom-right", sx: 1, sy: 1 }, { id: "bottom", sx: 0, sy: 1 },
+            { id: "bottom-left", sx: -1, sy: 1 }, { id: "left", sx: -1, sy: 0 }
+        ]
+        delegate: OverlayHandle {
+            id: handle
+            required property var modelData
+            readonly property bool corner: modelData.sx !== 0 && modelData.sy !== 0
+            property var last: null
+            reference: root.reference
+            name: (root.cropping ? "Crop " : "Scale ") + modelData.id.replace("-", " ")
+            shape: corner ? "square" : "diamond"
+            cursor: corner ? ((modelData.sx * modelData.sy > 0) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
+                           : (modelData.sx !== 0 ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+            x: (modelData.sx + 1) / 2 * root.width - width / 2
+            y: (modelData.sy + 1) / 2 * root.height - height / 2
+            onPressedAt: (px, py) => { last = root.local(Qt.point(px, py)); root.gestureStarted() }
+            onMovedTo: (px, py) => {
+                var now = root.local(Qt.point(px, py))
+                root.apply(modelData, last, now)
+                last = now
+            }
+            onReleased: { last = null; root.gestureEnded() }
+            onNudged: (dx, dy, big) => {
+                var grow = (dx !== 0 ? dx * modelData.sx : dy * modelData.sy) || 1
+                var amount = big ? 10 : 1
+                root.applyKey(modelData, dx, dy, amount, grow)
+            }
+        }
+    }
+
+    OverlayHandle {
+        id: rotateHandle
+        visible: !root.cropping
+        reference: root.reference
+        name: "Rotate"
+        shape: "circle"
+        cursor: Qt.CrossCursor
+        property real lastAngle: 0
+        x: root.width / 2 - width / 2
+        y: -height - Theme.space3
+        onPressedAt: (px, py) => { lastAngle = root.angleAt(px, py); root.gestureStarted() }
+        onMovedTo: (px, py) => {
+            var a = root.angleAt(px, py)
+            root.rotated(GeometryMath.turn(lastAngle, a))
+            lastAngle = a
+        }
+        onReleased: root.gestureEnded()
+        onNudged: (dx, dy, big) => root.rotated((dx + dy) * (big ? 15 : 1))
+    }
+
+    // the angle of a stage point around the box center, in the stage's frame
+    function angleAt(px, py) {
+        var c = root.mapToItem(root.reference, width / 2, height / 2)
+        return GeometryMath.angleDeg(c.x, c.y, px, py)
+    }
+
+    // one pointer step of a handle drag, from `a` to `b` in the box's local coordinates
+    function apply(h, a, b) {
+        if (cropping) {
+            if (h.sx !== 0)
+                cropped(h.sx < 0 ? "left" : "right", (b.x - a.x) * -h.sx)
+            if (h.sy !== 0)
+                cropped(h.sy < 0 ? "top" : "bottom", (b.y - a.y) * -h.sy)
+            return
+        }
+        var cx = width / 2, cy = height / 2
+        var fx = h.sx !== 0 ? GeometryMath.ratio(a.x - cx, b.x - cx) : 1
+        var fy = h.sy !== 0 ? GeometryMath.ratio(a.y - cy, b.y - cy) : 1
+        if (h.sx !== 0 && h.sy !== 0) {
+            var f = GeometryMath.ratio(GeometryMath.dist(cx, cy, a.x, a.y), GeometryMath.dist(cx, cy, b.x, b.y))
+            fx = f
+            fy = f
+        }
+        scaled(fx, fy)
+    }
+    function applyKey(h, dx, dy, amount, grow) {
+        if (cropping) {
+            if (h.sx !== 0)
+                cropped(h.sx < 0 ? "left" : "right", amount * (grow > 0 ? -1 : 1))
+            if (h.sy !== 0)
+                cropped(h.sy < 0 ? "top" : "bottom", amount * (grow > 0 ? -1 : 1))
+            return
+        }
+        var f = 1 + (grow > 0 ? 1 : -1) * amount / 100
+        scaled(h.sx !== 0 ? f : 1, h.sy !== 0 ? f : 1)
+    }
+}

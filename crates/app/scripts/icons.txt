@@ -1,0 +1,25 @@
+# Lucide icons vendored for the editor, one name per token (lucide-icons/lucide icons/<name>.svg).
+# Add a name here, run `python3 crates/app/scripts/vendor_assets.py`, commit the result.
+play pause skip-back skip-forward step-back step-forward rewind fast-forward repeat repeat-1 shuffle
+square circle triangle diamond scissors trash undo-2 redo-2 layers layers-2
+type text-align-start text-align-center text-align-end case-sensitive baseline highlighter
+eighth-note sticker wand-sparkles wand sliders-horizontal sliders-vertical crop rotate-cw rotate-ccw
+arrow-left-right arrow-up-down mirror-rectangular mirror-round magnet flag bookmark mic mic-off camera
+video video-off download upload settings eye eye-off lock lock-open link unlink grid-3x3 gauge
+volume-2 volume-1 volume-x captions captions-off funnel sparkles blend ratio folder folder-open
+folder-plus search plus minus chevron-left chevron-right chevron-up chevron-down chevrons-left
+chevrons-right chevrons-up-down x check circle-check circle-x circle-exclamation-point
+triangle-exclamation-point info share-2 film image images clapperboard copy clipboard-paste clipboard
+menu ellipsis ellipsis-vertical maximize minimize maximize-2 minimize-2 fullscreen palette pipette
+droplet sun moon contrast move move-horizontal move-vertical scaling expand shrink audio-lines
+audio-waveform timer clock save file-video-camera star heart layout-grid layout-list panel-left
+panel-right panel-bottom panel-top keyboard command cpu hard-drive split merge group ungroup
+arrow-left arrow-right arrow-up arrow-down refresh-cw rotate-3d lasso-select mouse-pointer-2 hand
+pencil eraser brush spline circle-dot square-dashed vector-square smartphone tablet monitor tv
+languages bot brain sparkle scan-face user users zap wind mountain cloud cloud-off grip-vertical
+grip-horizontal loader-circle ban external-link paperclip package puzzle lightbulb
+circle-question-mark bell headphones speaker rabbit turtle snail frame monitor-play shield-check
+file-text square-pen square-split-horizontal square-split-vertical align-center-horizontal
+align-center-vertical align-start-horizontal align-end-horizontal align-start-vertical
+align-end-vertical rectangle-horizontal rectangle-vertical chart-spline crosshair focus target
+hourglass infinity list-music list-video list-plus list-checks square-play scan-line

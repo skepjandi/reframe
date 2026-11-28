@@ -1,0 +1,150 @@
+import QtQuick
+import QtQuick.Layouts
+
+// The player: an aspect-fit stage over black, with the transport underneath. The host puts the
+// rendered frame (an Image or a frame item) in the stage by declaring it as a child; it fills
+// `stageRect`. Space plays and pauses, Left/Right step a frame, Home/End jump.
+//
+// Properties: aspect (width / height of the project canvas), playing, position and duration (ticks),
+//   fpsNum, fpsDen, showSafeAreas, fullscreen, name. Read-only: stageRect (the fitted frame inside
+//   this item, in this item's coordinates).
+// Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
+//   fullscreenToggled(bool), safeAreasToggled(bool).
+FocusScope {
+    id: root
+    property real aspect: 16 / 9
+    property bool playing: false
+    property real position: 0
+    property real duration: 0
+    property int fpsNum: 30
+    property int fpsDen: 1
+    property bool showSafeAreas: false
+    property bool fullscreen: false
+    property string name: "Player"
+    default property alias stage: canvas.data
+    readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
+    signal playToggled(bool playing)
+    signal seekRequested(real ticks)
+    signal stepRequested(int frames)
+    signal fullscreenToggled(bool fullscreen)
+    signal safeAreasToggled(bool show)
+
+    // The largest rectangle of this aspect inside w x h.
+    function fit(w, h, ratio) {
+        if (!(ratio > 0) || !(w > 0) || !(h > 0))
+            return Qt.size(0, 0)
+        return ratio > w / h ? Qt.size(w, w / ratio) : Qt.size(h * ratio, h)
+    }
+
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Pane
+    Accessible.name: name
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Space) playToggled(!playing)
+        else if (event.key === Qt.Key_Left) stepRequested(-1)
+        else if (event.key === Qt.Key_Right) stepRequested(1)
+        else if (event.key === Qt.Key_Home) seekRequested(0)
+        else if (event.key === Qt.Key_End) seekRequested(duration)
+        else return
+        event.accepted = true
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: Theme.space2
+
+        Rectangle {
+            id: stageArea
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            color: Theme.stage
+            radius: Theme.radiusSmall
+            clip: true
+            Item {
+                id: canvas
+                readonly property size fitted: root.fit(stageArea.width, stageArea.height, root.aspect)
+                width: fitted.width
+                height: fitted.height
+                anchors.centerIn: parent
+                clip: true
+
+                Item {  // safe-area guides, on top of the frame
+                    visible: root.showSafeAreas
+                    anchors.fill: parent
+                    z: 10
+                    Accessible.ignored: true
+                    Repeater {
+                        model: [0.93, 0.9]
+                        delegate: Rectangle {
+                            required property real modelData
+                            anchors.centerIn: parent
+                            width: parent ? parent.width * modelData : 0
+                            height: parent ? parent.height * modelData : 0
+                            color: Theme.transparent
+                            border.width: Theme.borderWidth
+                            border.color: Theme.safeArea
+                        }
+                    }
+                }
+            }
+            TapHandler {
+                onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
+            }
+        }
+
+        Scrubber {
+            Layout.fillWidth: true
+            value: root.position
+            duration: root.duration
+            fpsNum: root.fpsNum
+            fpsDen: root.fpsDen
+            name: root.name + " seek"
+            onSeekRequested: ticks => root.seekRequested(ticks)
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Timecode {
+                ticks: root.position
+                fpsNum: root.fpsNum
+                fpsDen: root.fpsDen
+                Layout.rightMargin: Theme.space1
+            }
+            Txt {
+                text: "/ " + Format.timecode(root.duration, root.fpsNum, root.fpsDen)
+                mono: true
+                muted: true
+                elide: Text.ElideNone
+                Accessible.ignored: true
+            }
+            Item { Layout.fillWidth: true }
+            IconBtn { icon: "skip-back"; name: "Go to start"; onActivated: root.seekRequested(0) }
+            IconBtn { icon: "step-back"; name: "Previous frame"; onActivated: root.stepRequested(-1) }
+            Btn {
+                icon: root.playing ? "pause" : "play"
+                text: ""
+                variant: "primary"
+                name: root.playing ? "Pause" : "Play"
+                tip: name
+                implicitWidth: Theme.controlHeight + Theme.space4
+                onActivated: root.playToggled(!root.playing)
+            }
+            IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }
+            IconBtn { icon: "skip-forward"; name: "Go to end"; onActivated: root.seekRequested(root.duration) }
+            Item { Layout.fillWidth: true }
+            IconBtn {
+                icon: "frame"
+                name: "Safe areas"
+                checkable: true
+                checked: root.showSafeAreas
+                onToggled: v => { root.showSafeAreas = v; root.safeAreasToggled(v) }
+            }
+            IconBtn {
+                icon: root.fullscreen ? "minimize" : "maximize"
+                name: root.fullscreen ? "Exit full screen" : "Full screen"
+                onActivated: { root.fullscreen = !root.fullscreen; root.fullscreenToggled(root.fullscreen) }
+            }
+        }
+    }
+}

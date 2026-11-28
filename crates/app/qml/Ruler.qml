@@ -1,0 +1,82 @@
+import QtQuick
+
+// The timeline ruler: tick marks and tabular time labels for the visible range, frame-accurate at
+// high zoom. Click or drag anywhere on it (mouse or touch) to seek.
+// Properties: pixelsPerSecond, scrollX (px), playhead (ticks), fpsNum, fpsDen, markers
+// ([{id, at, label}]). Signals: seekRequested(ticks), markerActivated(id).
+Item {
+    id: root
+    property real pixelsPerSecond: 80
+    property real scrollX: 0
+    property int fpsNum: 30
+    property int fpsDen: 1
+    property var markers: []
+    property real minLabelPx: Theme.touch ? 96 : 80
+    signal seekRequested(real ticks)
+    signal markerActivated(string id)
+
+    implicitHeight: Theme.rulerHeight
+    clip: true
+    Accessible.role: Accessible.Slider
+    Accessible.name: "Ruler"
+    Accessible.description: "Click to move the playhead"
+
+    readonly property var marks: TimelineMath.rulerMarks(pixelsPerSecond,
+            TimelineMath.toTicks(scrollX, pixelsPerSecond),
+            TimelineMath.toTicks(scrollX + width, pixelsPerSecond), minLabelPx)
+    readonly property real majorSeconds: TimelineMath.majorStep(pixelsPerSecond, minLabelPx)
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.panel
+    }
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Theme.borderWidth
+        color: Theme.border
+    }
+    Repeater {
+        model: root.marks
+        delegate: Item {
+            id: mark
+            required property var modelData
+            x: TimelineMath.toX(modelData.at, root.pixelsPerSecond) - root.scrollX
+            height: root.height
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: Theme.borderWidth
+                height: mark.modelData.major ? root.height * 0.45 : root.height * 0.2
+                color: mark.modelData.major ? Theme.muted : Theme.outline
+            }
+            Txt {
+                visible: mark.modelData.major
+                x: Theme.space1
+                y: Theme.space1 / 2
+                text: TimelineMath.rulerLabel(mark.modelData.at, root.majorSeconds)
+                mono: true
+                small: true
+                muted: true
+                elide: Text.ElideNone
+                Accessible.ignored: true
+            }
+        }
+    }
+    Repeater {
+        model: root.markers
+        delegate: MarkerFlag {
+            required property var modelData
+            x: TimelineMath.toX(modelData.at, root.pixelsPerSecond) - root.scrollX - width / 2
+            y: root.height - height
+            label: modelData.label || ""
+            onActivated: root.markerActivated(modelData.id)
+        }
+    }
+    PointerPad {
+        anchors.fill: parent
+        z: -1
+        onPositioned: x => root.seekRequested(TimelineMath.quantize(
+                TimelineMath.toTicks(Math.max(0, x + root.scrollX), root.pixelsPerSecond),
+                TimelineMath.frame(root.fpsNum, root.fpsDen)))
+    }
+}

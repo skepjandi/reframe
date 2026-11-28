@@ -1,0 +1,78 @@
+import QtQuick
+
+// Base of every pointer/touch/keyboard control: hover, pressed and focus state, an accessible name,
+// a tooltip and one `activated()` signal fired by click, tap, Space or Enter.
+//
+// Properties: name (accessible name, required), tip (tooltip + accessible description), selected,
+//   dragging, hovered/pressed/focusVisible (read-only). Signal: activated().
+// States: hover and pressed are state layers, focus is the accent ring (keyboard focus only),
+//   disabled dims to Theme.disabledOpacity and drops all input, selected/dragging are drawn by the
+//   subclass from the flags.
+FocusScope {
+    id: root
+    property string name: ""
+    property string tip: ""
+    property bool selected: false
+    property bool dragging: false
+    property bool keyActivates: true
+    // a child control inside this one that handles its own taps (a taps on it is not ours)
+    property Item excluded: null
+    readonly property bool hovered: hover.hovered
+    readonly property bool pressed: tap.pressed
+    readonly property bool focusVisible: activeFocus && _keyboardFocus
+    // the state layer a subclass paints under its content
+    readonly property color stateLayer: pressed ? Theme.pressedFill : (hovered ? Theme.hover : Theme.transparent)
+    property bool _keyboardFocus: false
+    signal activated
+
+    activeFocusOnTab: enabled
+    opacity: enabled ? 1 : Theme.disabledOpacity
+    implicitHeight: Theme.controlHeight
+    Accessible.role: Accessible.Button
+    Accessible.name: name
+    Accessible.description: tip
+    Accessible.focusable: true
+    Accessible.onPressAction: root.activate()
+
+    function activate() {
+        if (enabled)
+            activated()
+    }
+    // Focus from the pointer must not draw the keyboard ring.
+    function focusFromPointer() {
+        forceActiveFocus()
+        _keyboardFocus = false
+    }
+    onActiveFocusChanged: if (activeFocus) _keyboardFocus = true
+
+    HoverHandler {
+        id: hover
+        cursorShape: Qt.PointingHandCursor
+    }
+    TapHandler {
+        id: tap
+        onPressedChanged: if (pressed) root.focusFromPointer()
+        onTapped: eventPoint => {
+            if (root.excluded !== null && root.excluded.visible) {
+                var p = root.excluded.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)
+                if (p.x >= 0 && p.y >= 0 && p.x <= root.excluded.width && p.y <= root.excluded.height)
+                    return
+            }
+            root.activate()
+        }
+    }
+    Keys.onPressed: event => {
+        root._keyboardFocus = true
+        if (root.keyActivates && (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                                  || event.key === Qt.Key_Enter)) {
+            root.activate()
+            event.accepted = true
+        }
+    }
+    FocusRing { visible: root.focusVisible }
+    Tip {
+        target: root
+        text: root.tip
+        wanted: root.hovered && root.tip !== ""
+    }
+}

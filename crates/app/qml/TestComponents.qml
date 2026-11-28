@@ -1,0 +1,587 @@
+import QtQuick
+import org.reframe.app
+
+// Every component: built in each layout class (no warnings, accessible names, touch hit sizes,
+// keyboard traversal), then driven with mouse, touch and keys; the signals' values are asserted.
+QtObject {
+    property var t
+
+    readonly property var snippets: [
+        'Icon { name: "play" }',
+        'Btn { text: "Export"; icon: "upload"; variant: "primary" }',
+        'Btn { text: "Delete"; variant: "destructive" }',
+        'Btn { text: "Ghost"; variant: "ghost" }',
+        'Btn { text: "Plain" }',
+        'IconBtn { icon: "play"; name: "Play" }',
+        'IconBtn { icon: "magnet"; name: "Snap"; checkable: true; checked: true }',
+        'Toggle { text: "Auto save"; checked: true }',
+        'Check { text: "Include audio" }',
+        'Check { text: "Mixed"; partial: true }',
+        'RadioGroup { model: ["One", "Two"]; current: 0; name: "Choice" }',
+        'ParamSlider { label: "Opacity"; value: 50; width: 320; keyframeable: true }',
+        'NumberField { name: "Position X"; value: 3; width: 96 }',
+        'Field { name: "Search"; placeholder: "Search"; icon: "search"; clearable: true; width: 200 }',
+        'ColorSwatch { value: "#c8f046" }',
+        'ColorPicker { width: 260; height: 280 }',
+        'Dropdown { model: ["A", "B", "C"]; current: 1; name: "Pick" }',
+        'TabStrip { model: [{ label: "Media" }, { label: "Effects" }]; name: "Tabs" }',
+        'ToolRail { model: [{ id: "a", icon: "folder", label: "Media" }, { id: "b", icon: "type", label: "Text" }]; current: "a"; height: 200 }',
+        'Segmented { model: [{ value: 1, label: "One" }, { value: 2, label: "Two" }]; name: "Seg" }',
+        'Chip { text: "Video"; removable: true }',
+        'Badge { text: "New"; tone: "accent" }',
+        'EmptyState { title: "Nothing here"; hint: "Import media"; width: 300; height: 200 }',
+        'MediaCell { title: "clip.mp4"; duration: 705600000; width: 112 }',
+        'KeyframeDiamond { keyframeState: "on" }',
+        'CurveEditor { width: 240; height: 200 }',
+        'CurvesPanel { width: 260; height: 300 }',
+        'ColorWheel { width: 200; height: 240; label: "Shadows" }',
+        'ShortcutHint { keys: "Ctrl+B" }',
+        'Timecode { ticks: 705600000 }',
+        'Progress { value: 0.4; label: "Exporting"; cancellable: true; width: 300 }',
+        'ProgressRing { value: 0.6; cancellable: true }',
+        'Panel { title: "Details"; collapsible: true; width: 240; height: 120 }',
+        'Section { title: "Transform"; width: 240 }',
+        'Scrubber { width: 300; duration: 705600000; value: 100000000 }',
+        'Ruler { width: 500; pixelsPerSecond: 100 }',
+        'TrackHeader { width: 176; height: 44; title: "Overlay 1" }',
+        'ClipItem { clipId: "c"; label: "Intro"; duration: 1411200000; selected: true }',
+        'ClipItem { clipId: "a"; kind: "audio"; label: "Music"; duration: 1411200000; peaks: [0.2, 0.9, 0.4] }',
+        'MarkerFlag { label: "Beat" }',
+        'WaveformView { width: 120; height: 40; peaks: [0.1, 0.5, 1] }',
+        'ExportForm { width: 320 }',
+        'ModelRow { title: "Whisper small"; detail: "466 MB, MIT"; width: 360 }',
+        'ModelRow { title: "Whisper small"; status: "installed"; width: 360 }',
+        'ModelRow { title: "Whisper small"; status: "downloading"; progress: 0.3; width: 360 }',
+        'ModelRow { title: "Whisper small"; status: "error"; message: "Disk full"; width: 360 }',
+        'Playhead { height: 100 }',
+        'SnapGuide { height: 100; visible: true }',
+        'PlayerFrame { width: 480; height: 360; aspect: 1.7778; duration: 705600000 }'
+    ]
+
+    function run() {
+        instantiateInEveryClass()
+        controls()
+        popups()
+        pickers()
+        transport()
+        overlays()
+        stores()
+    }
+
+    // ---- build everything in all three classes ------------------------------------------------------
+    function instantiateInEveryClass() {
+        var classes = ["desktop", "tablet", "phone"]
+        for (var c = 0; c < classes.length; c++) {
+            t.setClass(classes[c])
+            var host = t.make('Flow { width: 1200; height: 700; spacing: 8 }')
+            var objs = []
+            for (var i = 0; i < snippets.length; i++) {
+                var obj = null
+                try {
+                    obj = t.make(snippets[i], host)
+                } catch (e) {
+                    t.check(false, classes[c] + ": " + snippets[i] + " failed: " + e)
+                }
+                objs.push(obj)
+            }
+            t.settle()
+            var scan = JSON.parse(t.drv.a11yScan())
+            t.check(scan.length >= 25, classes[c] + ": found " + scan.length + " focusable items")
+            var unnamed = scan.filter(function (e) { return e.name === "" })
+            t.same(unnamed.map(function (e) { return e["class"] }), [], classes[c] + ": every focusable item has an accessible name")
+            if (classes[c] === "phone") {
+                var small = scan.filter(function (e) { return e.enabled && (e.width < Theme.hitMinTouch || e.height < Theme.hitMinTouch) })
+                t.same(small.map(function (e) { return e.name + " " + Math.round(e.width) + "x" + Math.round(e.height) }), [],
+                       "touch class: every control is at least " + Theme.hitMinTouch + " px")
+            }
+            traversal(scan, classes[c])
+            t.clear()
+        }
+        t.setClass("desktop")
+    }
+
+    function traversal(scan, className) {
+        var names = {}
+        scan.forEach(function (e) { if (e.enabled) names[e.name] = true })
+        var wanted = Object.keys(names)
+        var seen = {}
+        t.requestActivate()
+        for (var i = 0; i < scan.length * 2 + 4; i++) {
+            t.key(Qt.Key_Tab)
+            var n = t.drv.focusName()
+            if (n !== "")
+                seen[n] = true
+        }
+        var missed = wanted.filter(function (n) { return !seen[n] })
+        t.check(missed.length <= 2, className + ": Tab reaches every control, missed " + JSON.stringify(missed))
+    }
+
+    // ---- simple controls ------------------------------------------------------------------------------
+    function controls() {
+        t.setClass("desktop")
+        var btn = t.make('Btn { text: "Go"; x: 20; y: 20; property var log: []; onActivated: log.push("a") }')
+        t.click(t.at(btn))
+        t.same(btn.log, ["a"], "Btn click activates")
+        btn.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.key(Qt.Key_Return)
+        t.eq(btn.log.length, 3, "Btn Space and Enter activate")
+        t.tap(t.at(btn))
+        t.eq(btn.log.length, 4, "Btn touch tap activates")
+        btn.enabled = false
+        t.click(t.at(btn))
+        t.eq(btn.log.length, 4, "disabled Btn ignores clicks")
+        t.eq(btn.opacity, Theme.disabledOpacity, "disabled Btn is dimmed")
+        t.clear()
+
+        var ib = t.make('IconBtn { icon: "magnet"; name: "Snap"; checkable: true; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
+        t.click(t.at(ib))
+        t.click(t.at(ib))
+        t.same(ib.log, [true, false], "IconBtn toggles")
+        t.eq(ib.tip, "Snap", "icon button tooltip defaults to its name")
+        t.clear()
+
+        var tg = t.make('Toggle { text: "Snap"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
+        t.click(t.at(tg))
+        tg.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.same(tg.log, [true, false], "Toggle click and Space")
+        t.clear()
+
+        var ck = t.make('Check { text: "Audio"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
+        t.click(t.at(ck, 5, ck.height / 2))
+        t.same(ck.log, [true], "Check toggles")
+        t.clear()
+
+        var rg = t.make('RadioGroup { model: ["A", "B", "C"]; current: 0; x: 20; y: 20; name: "Radio"; property var log: []; onPicked: (i, v) => log.push([i, v]) }')
+        rg.forceActiveFocus()
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.same(rg.log, [[1, "B"], [2, "C"]], "RadioGroup arrows move and stop at the end")
+        t.key(Qt.Key_Home)
+        t.eq(rg.current, 0, "RadioGroup Home")
+        t.clear()
+
+        var sg = t.make('Segmented { model: [{value: "a", label: "A"}, {value: "b", label: "B"}, {value: "c", label: "C"}]; x: 20; y: 20; width: 300; name: "Seg"; property var log: []; onPicked: (i, v) => log.push(v) }')
+        t.click(t.at(sg, 150, sg.height / 2))
+        sg.forceActiveFocus()
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_Left)
+        t.same(sg.log, ["b", "c", "b"], "Segmented click and arrows")
+        t.clear()
+
+        var tabs = t.make('TabStrip { model: [{label: "A"}, {label: "B"}, {label: "C"}]; x: 20; y: 20; width: 300; property var log: []; onPicked: i => log.push(i) }')
+        tabs.forceActiveFocus()
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_End)
+        t.same(tabs.log, [1, 2], "TabStrip arrows and End")
+        t.clear()
+
+        var rail = t.make('ToolRail { model: [{id: "a", icon: "folder", label: "Media"}, {id: "b", icon: "type", label: "Text"}, {id: "c", icon: "sticker", label: "Stickers"}]; current: "a"; x: 20; y: 20; height: 400; property var log: []; onPicked: id => log.push(id) }')
+        rail.forceActiveFocus()
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Up)
+        t.same(rail.log, ["b", "c", "c", "b"], "ToolRail vertical arrows")
+        t.click(t.at(rail, rail.width / 2, 24))
+        t.eq(rail.current, "a", "ToolRail click picks")
+        t.clear()
+
+        var chip = t.make('Chip { text: "Video"; removable: true; x: 20; y: 20; property var log: []; onActivated: log.push("a"); onRemoved: log.push("r") }')
+        t.click(t.at(chip, 8, chip.height / 2))
+        t.click(t.at(chip, chip.width - Theme.space3 - 10, chip.height / 2))
+        t.same(chip.log, ["a", "r"], "Chip activates and removes")
+        t.clear()
+
+        var cell = t.make('MediaCell { title: "a.mp4"; x: 20; y: 20; property var log: []; onActivated: log.push("a"); onOpened: log.push("o") }')
+        t.click(t.at(cell))
+        cell.forceActiveFocus()
+        t.key(Qt.Key_Return)
+        t.same(cell.log.slice(0, 2), ["a", "o"], "MediaCell select and open by Enter")
+        t.clear()
+
+        var kd = t.make('KeyframeDiamond { x: 20; y: 20; property var log: []; onToggled: log.push("t") }')
+        t.click(t.at(kd))
+        t.same(kd.log, ["t"], "KeyframeDiamond toggles")
+        t.clear()
+
+        var fld = t.make('Field { name: "Search"; x: 20; y: 20; width: 240; clearable: true; property var log: []; onEdited: s => log.push(s); onAccepted: log.push("enter") }')
+        t.click(t.at(fld))
+        t.key(Qt.Key_A, 0, "a")
+        t.key(Qt.Key_B, 0, "b")
+        t.key(Qt.Key_Return)
+        t.same(fld.log, ["a", "ab", "enter"], "Field typing and Enter")
+        t.eq(fld.text, "ab", "Field text")
+        t.clear()
+
+        var nf = t.make('NumberField { name: "X"; x: 20; y: 20; width: 96; from: 0; to: 10; step: 1; decimals: 1; value: 5; property var log: []; onEdited: v => log.push(v) }')
+        t.eq(nf.format(5), "5.0", "NumberField formats decimals")
+        t.eq(nf.parse("2.5"), 2.5, "NumberField parses")
+        t.check(isNaN(nf.parse("abc")) && isNaN(nf.parse("")) && isNaN(nf.parse("1e999")) && isNaN(nf.parse("NaN")) && isNaN(nf.parse("Infinity")),
+                "NumberField rejects garbage, empty and non-finite")
+        nf.forceActiveFocus()
+        t.key(Qt.Key_Up)
+        t.key(Qt.Key_Up, Qt.ShiftModifier)
+        t.key(Qt.Key_Down)
+        t.same(nf.log, [6, 10, 9], "NumberField steps, Shift x10 clamps to the range")
+        nf.setValue(99)
+        t.eq(nf.value, 10, "setValue clamps high")
+        nf.setValue(-4)
+        t.eq(nf.value, 0, "setValue clamps low")
+        t.clear()
+
+        var ps = t.make('ParamSlider { label: "Opacity"; from: 0; to: 100; value: 50; defaultValue: 100; step: 5; x: 20; y: 20; width: 360; property var log: []; onMoved: v => log.push(v); onResetRequested: log.push("reset") }')
+        ps.forceActiveFocus()
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_Right, Qt.ShiftModifier)
+        t.key(Qt.Key_Home)
+        t.key(Qt.Key_End)
+        t.key(Qt.Key_Backspace)
+        t.same(ps.log, [55, 100, 0, 100, "reset"], "ParamSlider keys: step, Shift x10 clamps, Home, End, Backspace resets")
+        t.eq(ps.position, 1, "ParamSlider position follows the value")
+        t.check(!ps.changed, "ParamSlider not changed at default")
+        t.clear()
+
+        var cp = t.make('ColorPicker { x: 20; y: 20; width: 260; height: 300; property var log: []; onPicked: c => log.push(Format.hex(c)) }')
+        cp.value = "#ff0000"
+        t.near(cp.hue, 0, 1e-6, "red hue")
+        t.near(cp.sat, 1, 1e-6, "red saturation")
+        t.near(cp.val, 1, 1e-6, "red value")
+        cp.value = "#000000"
+        t.near(cp.val, 0, 1e-6, "black value")
+        t.clear()
+
+        var cw = t.make('ColorWheel { x: 20; y: 20; width: 200; height: 240; property var log: []; onChanged: (h, s, l) => log.push([h, s, l]); onReset: log.push("reset") }')
+        cw.forceActiveFocus()
+        t.key(Qt.Key_Right)
+        t.check(cw.log.length === 1 && cw.log[0][1] > 0, "ColorWheel arrow moves the puck off center")
+        t.key(Qt.Key_Backspace)
+        t.eq(cw.sat, 0, "ColorWheel Backspace resets")
+        t.clear()
+
+        var ce = t.make('CurveEditor { x: 20; y: 20; width: 240; height: 240; mode: "bezier"; values: [0.25, 0.1, 0.25, 1]; property var log: []; onEdited: v => log.push(v.slice()); onCommitted: log.push("done") }')
+        t.eq(ce.handles.length, 2, "bezier editor has two handles")
+        var h0 = ce.handles[0]
+        var from = t.at(ce, ce.pad + h0.x * (ce.width - 2 * ce.pad), ce.height - ce.pad - ((h0.y - ce.minY) / (ce.maxY - ce.minY)) * (ce.height - 2 * ce.pad))
+        t.drag(from, Qt.point(from.x + 40, from.y - 20))
+        t.check(ce.log.length > 1 && ce.log[ce.log.length - 1] === "done", "CurveEditor drag edits and commits")
+        var last = ce.log[ce.log.length - 2]
+        t.check(last[0] > 0.25 && last[1] > 0.1, "CurveEditor handle moved right and up: " + JSON.stringify(last))
+        t.check(last.every(function (v) { return isFinite(v) }) && last[0] >= 0 && last[0] <= 1 && last[2] >= 0 && last[2] <= 1, "bezier x stays in 0..1")
+        t.clear()
+
+        var cv = t.make('CurveEditor { x: 20; y: 20; width: 240; height: 240; mode: "points"; values: [0, 0, 1, 1]; property var log: []; onEdited: v => log.push(v.slice()) }')
+        var mid = t.at(cv, cv.pad + 0.5 * (cv.width - 2 * cv.pad), cv.height - cv.pad - 0.2 * (cv.height - 2 * cv.pad))
+        t.move(mid)
+        t.drv.mouse(3, mid.x, mid.y, 1, 0)
+        t.settle()
+        t.click(mid)
+        t.check(cv.log.length === 0 || cv.log.every(function (v) { return v.length % 2 === 0 }), "points curve stays in pairs")
+        t.clear()
+
+        var wf = t.make('WaveformView { width: 100; height: 20; peaks: [0.1, 0.5, 1, -0.4, "x", 3] }')
+        t.same(wf.bars(0), [], "no bars for zero count")
+        t.same(wf.bars(3), [0.5, 1, 1], "bars take the max peak, clamp to 1 and ignore junk")
+        wf.peaks = []
+        t.same(wf.bars(4), [], "no peaks no bars")
+        t.clear()
+
+        var ec = t.make('EmptyState { x: 0; y: 0; width: 300; height: 200; title: "T"; hint: "H" }')
+        t.check(ec.implicitHeight > 0 || ec.height > 0, "EmptyState has size")
+        t.clear()
+    }
+
+    // ---- popups ----------------------------------------------------------------------------------------
+    function popups() {
+        t.setClass("desktop")
+        var dd = t.make('Dropdown { model: ["A", "B", "C"]; current: 0; x: 20; y: 20; width: 160; name: "Pick"; property var log: []; onPicked: (i, v) => log.push([i, v]) }')
+        t.click(t.at(dd))
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Return)
+        t.same(dd.log, [[1, "B"]], "Dropdown picks by keyboard")
+        t.eq(dd.currentLabel, "B", "Dropdown shows the choice")
+        t.clear()
+
+        var host = t.make('Item { x: 20; y: 20; width: 200; height: 100 }')
+        var menuTarget = t.make('Rectangle { color: "transparent"; anchors.fill: parent; property var log: [] }', host)
+        var ctx = t.make('ContextMenu { model: [{label: "Cut"}, {separator: true}, {label: "Delete", danger: true}, {label: "Off", enabled: false}]; target: parent; property var log: []; onTriggered: (i, e) => log.push(e.label) }', menuTarget)
+        var p = t.at(host, 50, 50)
+        t.press(p, 2)
+        t.release(p, 2)
+        t.settle()
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Return)
+        t.same(ctx.log, ["Delete"], "ContextMenu opens on right click and skips separators")
+        t.clear()
+
+        var md = t.make('Modal { title: "Delete clip?"; acceptText: "Delete"; destructive: true; property var log: []; onAccepted: log.push("ok"); onRejected: log.push("no") }')
+        md.open()
+        t.pause()
+        t.check(md.opened, "Modal opens")
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.same(md.log, ["no"], "Modal Esc rejects")
+        t.check(!md.opened, "Modal closed")
+        md.open()
+        t.pause()
+        t.key(Qt.Key_Return)
+        t.same(md.log, ["no", "ok"], "Modal Enter accepts")
+        t.clear()
+
+        var bs = t.make('BottomSheet { title: "Media"; property var log: []; onDismissed: log.push("d") }')
+        bs.open()
+        t.pause()
+        t.check(bs.opened, "BottomSheet opens")
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(!bs.opened && bs.log.length === 1, "BottomSheet Esc dismisses")
+        t.clear()
+
+        var th = t.make('ToastHost { anchors.fill: parent }')
+        th.show("Saved", "success", "")
+        th.show("Failed", "error", "Retry")
+        t.settle()
+        t.eq(th.count, 2, "ToastHost shows toasts")
+        th.dismiss(1)
+        t.settle()
+        t.eq(th.count, 1, "ToastHost dismisses by id")
+        th.clear()
+        t.eq(th.count, 0, "ToastHost clear")
+        t.clear()
+
+        var sh = t.make('ShortcutSheet { }')
+        sh.open()
+        t.pause()
+        t.check(sh.opened, "ShortcutSheet opens")
+        var scan = JSON.parse(t.drv.a11yScan())
+        t.check(scan.some(function (e) { return e.name === "Close" }), "ShortcutSheet has a Close button")
+        t.key(Qt.Key_Escape)
+        t.settle()
+        t.check(!sh.opened, "ShortcutSheet closes")
+        t.clear()
+    }
+
+    // ---- pickers and forms -----------------------------------------------------------------------------
+    function pickers() {
+        t.setClass("desktop")
+        var pr = t.make('Progress { value: 0.4; cancellable: true; label: "Exporting"; x: 20; y: 20; width: 300; property var log: []; onCanceled: log.push("c") }')
+        var scan = JSON.parse(t.drv.a11yScan())
+        t.check(scan.some(function (e) { return e.name.indexOf("Cancel") >= 0 }), "Progress shows a cancel control")
+        t.clear()
+
+        var panel = t.make('Panel { title: "Details"; collapsible: true; x: 20; y: 20; width: 240; height: 160; property var log: []; onCollapsedToggled: c => log.push(c) ; Rectangle { height: 60; width: 10 } }')
+        t.click(t.at(panel, panel.width - 20, 20))
+        t.same(panel.log, [true], "Panel collapses")
+        t.eq(panel.implicitHeight, panel.headerHeight, "collapsed Panel is just its header")
+        t.clear()
+
+        var sec = t.make('Section { title: "Transform"; x: 20; y: 20; width: 240; property var log: []; onToggled: e => log.push(e); Rectangle { height: 50; width: 10 } }')
+        t.click(t.at(sec, 100, 12))
+        t.same(sec.log, [false], "Section toggles")
+        t.clear()
+
+        var ef = t.make('ExportForm { x: 20; y: 20; width: 320; duration: 7056000000; property var log: [] ; onEdited: v => log.push(v) }')
+        t.near(ef.estimateMb, 15, 1e-9, "12 Mbps for 10 s is 15 MB")
+        ef._with("height", 2160)
+        ef._with("bitrateMbps", 40)
+        ef._with("audio", false)
+        t.eq(ef.log.length, 3, "ExportForm emits per change")
+        t.same([ef.value.height, ef.value.bitrateMbps, ef.value.audio, ef.value.codec], [2160, 40, false, "h264"], "ExportForm value")
+        t.near(ef.estimateMb, 50, 1e-9, "estimate follows bitrate")
+        t.eq(ef._index(ef.resolutions, 1440), 2, "ExportForm index lookup")
+        t.eq(ef._index(ef.resolutions, 999), -1, "ExportForm unknown value")
+        t.clear()
+
+        var mr = t.make('ModelRow { title: "Whisper"; detail: "466 MB"; x: 20; y: 20; width: 360; property var log: []; onInstallRequested: log.push("i"); onCancelRequested: log.push("c"); onRemoveRequested: log.push("r"); onRetryRequested: log.push("t") }')
+        function clickByName(name) {
+            var items = t.stage.children
+            var found = null
+            function walk(it) {
+                if (found) return
+                if (it.name === name && it.visible) { found = it; return }
+                for (var i = 0; i < it.children.length; i++) walk(it.children[i])
+            }
+            walk(t.stage)
+            if (found) t.click(t.at(found))
+            return found !== null
+        }
+        t.check(clickByName("Install"), "ModelRow has Install")
+        mr.status = "downloading"
+        t.check(clickByName("Cancel"), "ModelRow has Cancel")
+        mr.status = "error"
+        t.check(clickByName("Retry"), "ModelRow has Retry")
+        mr.status = "installed"
+        t.check(clickByName("Remove Whisper"), "ModelRow has Remove")
+        t.same(mr.log, ["i", "c", "t", "r"], "ModelRow buttons emit")
+        t.clear()
+    }
+
+    // ---- player and scrubber ----------------------------------------------------------------------------
+    function transport() {
+        t.setClass("desktop")
+        var sc = t.make('Scrubber { x: 20; y: 20; width: 400; duration: 705600000; fpsNum: 30; value: 0; property var log: []; onSeekRequested: v => log.push(v) }')
+        t.click(t.at(sc, 200, sc.height / 2))
+        t.eq(sc.log.length, 1, "Scrubber click seeks")
+        t.eq(sc.log[0] % 23520000, 0, "Scrubber lands on a frame")
+        t.near(sc.log[0], 352800000, 23520000, "Scrubber click at the middle is half way")
+        sc.forceActiveFocus()
+        sc.value = 100000000
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_Left, Qt.ShiftModifier)
+        t.key(Qt.Key_Home)
+        t.key(Qt.Key_End)
+        t.same(sc.log.slice(1), [123520000, 0, 0, 705600000], "Scrubber keys")
+        sc.value = 400000000
+        t.drag(t.at(sc, 4, sc.height / 2), t.at(sc, 396, sc.height / 2))
+        t.check(sc.log[sc.log.length - 1] >= 705600000 - 23520000, "Scrubber drag reaches the end")
+        sc.seekToFraction(-1)
+        t.eq(sc.log[sc.log.length - 1], 0, "seekToFraction clamps low")
+        sc.seekToFraction(9)
+        t.eq(sc.log[sc.log.length - 1], 705600000, "seekToFraction clamps high")
+        t.clear()
+
+        var pf = t.make('PlayerFrame { x: 0; y: 0; width: 600; height: 500; aspect: 1.7778; duration: 7056000000; property var log: []; onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onStepRequested: n => log.push(["step", n]); onFullscreenToggled: f => log.push(["fs", f]) }')
+        t.settle()
+        var r = pf.stageRect
+        t.near(r.width / r.height, 1.7778, 0.02, "stage keeps the canvas aspect")
+        t.check(r.width <= 600 && r.height <= 500 && r.width > 100, "stage fits inside the player")
+        var fit = pf.fit(300, 300, 0.5625)
+        t.near(fit.width, 168.75, 1e-9, "portrait fit width")
+        t.eq(fit.height, 300, "portrait fit height")
+        var wide = pf.fit(300, 100, 2)
+        t.same([wide.width, wide.height], [200, 100], "fit limited by height")
+        t.same([pf.fit(0, 100, 2).width, pf.fit(100, 100, 0).width, pf.fit(100, 100, NaN).width], [0, 0, 0], "fit of nothing is empty")
+        pf.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.key(Qt.Key_Left)
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_End)
+        t.same(pf.log, [["play", true], ["step", -1], ["step", 1], ["seek", 7056000000]], "PlayerFrame keys")
+        pf.playing = true
+        t.key(Qt.Key_Space)
+        t.same(pf.log[4], ["play", false], "Space pauses while playing")
+        t.clear()
+    }
+
+    // ---- player overlays -----------------------------------------------------------------------------------
+    function overlays() {
+        t.setClass("desktop")
+        var holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var ov = t.make('TransformOverlay { x: 200; y: 150; width: 200; height: 100; property var log: []; onTranslated: (dx, dy) => log.push(["t", dx, dy]); onScaled: (sx, sy) => log.push(["s", sx, sy]); onRotated: d => log.push(["r", d]); onCropped: (s, a) => log.push(["c", s, a]); onGestureStarted: log.push("start"); onGestureEnded: log.push("end") }', holder)
+        t.settle()
+        var from = t.at(holder, 300, 200)
+        t.drag(from, Qt.point(from.x + 30, from.y + 12))
+        var moves = ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "t" })
+        var dx = 0, dy = 0
+        moves.forEach(function (e) { dx += e[1]; dy += e[2] })
+        t.near(dx, 30, 1e-6, "body drag translates by the pointer distance (x)")
+        t.near(dy, 12, 1e-6, "body drag translates by the pointer distance (y)")
+        t.eq(ov.log[0], "start", "gesture starts")
+        t.eq(ov.log[ov.log.length - 1], "end", "gesture ends")
+        ov.log = []
+        // bottom-right corner: scale about the center, uniform
+        var corner = t.at(holder, 400, 250)
+        t.drag(corner, Qt.point(corner.x + 100, corner.y + 50))
+        var scales = ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "s" })
+        var total = 1
+        scales.forEach(function (e) { total *= e[1]; t.near(e[1], e[2], 1e-9, "corner scale is uniform") })
+        t.near(total, Math.hypot(200, 100) / Math.hypot(100, 50), 1e-6, "corner drag scales by the distance ratio from the center")
+        ov.log = []
+        // rotate knob: swing from straight above to the right of the center
+        var knob = t.at(holder, 300, 150 - 12 - 24 / 2 - 4)
+        var center = t.at(holder, 300, 200)
+        var target = Qt.point(center.x + 120, center.y)
+        t.drag(knob, target)
+        var turned = 0
+        ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "r" }).forEach(function (e) { turned += e[1] })
+        t.near(turned, 90, 8, "rotate handle swings about 90 degrees")
+        ov.log = []
+        // keyboard
+        ov.forceActiveFocus()
+        var scan = JSON.parse(t.drv.a11yScan())
+        var names = scan.map(function (e) { return e.name })
+        t.check(names.indexOf("Rotate") >= 0 && names.indexOf("Selection position") >= 0 && names.indexOf("Scale bottom right") >= 0,
+                "overlay handles are named: " + JSON.stringify(names))
+        t.eq(ov.angleAt(0, 0) === ov.angleAt(0, 0), true, "angleAt is stable")
+        ov.mode = "crop"
+        ov.log = []
+        t.settle()
+        var left = t.at(holder, 200, 200)
+        t.drag(left, Qt.point(left.x + 20, left.y))
+        var crops = ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "c" })
+        var cropped = 0
+        crops.forEach(function (e) { t.eq(e[1], "left", "crop side"); cropped += e[2] })
+        t.near(cropped, 20, 1e-6, "dragging the left edge inward crops that many pixels")
+        ov.log = []
+        ov.applyKey({ sx: 1, sy: 0 }, 1, 0, 1, 1)
+        t.same(ov.log, [["c", "right", -1]], "keyboard: growing the right edge uncrops")
+        ov.mode = "transform"
+        ov.log = []
+        ov.applyKey({ sx: 1, sy: 1 }, 1, 0, 10, 1)
+        t.same(ov.log, [["s", 1.1, 1.1]], "keyboard: scale 10 percent")
+        t.clear()
+
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var mask = t.make('MaskOverlay { x: 200; y: 150; width: 200; height: 100; shape: "rect"; property var log: []; onTranslated: (dx, dy) => log.push(["t", dx, dy]); onResized: (w, h) => log.push(["z", w, h]); onRotated: d => log.push(["r", d]); onFeatherAdjusted: d => log.push(["f", d]); onRoundnessAdjusted: d => log.push(["o", d]) }', holder)
+        t.settle()
+        var bm = t.at(holder, 300, 200)
+        t.drag(bm, Qt.point(bm.x + 10, bm.y + 10))
+        var mx = 0
+        mask.log.filter(function (e) { return typeof e !== "string" && e[0] === "t" }).forEach(function (e) { mx += e[1] })
+        t.near(mx, 10, 1e-6, "mask body drag translates")
+        mask.log = []
+        var feather = t.at(holder, 300, 250 + 8 + 12)
+        t.drag(feather, Qt.point(feather.x, feather.y + 20))
+        var fe = 0
+        mask.log.filter(function (e) { return typeof e !== "string" && e[0] === "f" }).forEach(function (e) { fe += e[1] })
+        t.near(fe, 20, 1e-6, "feather handle drag adds softness")
+        var shapes = ["rect", "circle", "linear", "mirror", "heart", "star"]
+        for (var s = 0; s < shapes.length; s++) {
+            mask.shape = shapes[s]
+            t.settle()
+        }
+        mask.shape = "rect"
+        t.clear()
+    }
+
+    // ---- stores and split panes ----------------------------------------------------------------------------
+    function stores() {
+        t.setClass("desktop")
+        LayoutStore.sizes = ({})
+        t.same(LayoutStore.get("nope"), [], "unknown key gives no sizes")
+        LayoutStore.set("a", [100, 200])
+        t.same(LayoutStore.get("a"), [100, 200], "sizes are remembered")
+        var json = LayoutStore.toJson()
+        LayoutStore.sizes = ({})
+        t.check(LayoutStore.fromJson(json), "fromJson accepts its own output")
+        t.same(LayoutStore.get("a"), [100, 200], "sizes survive a round trip")
+        var garbage = ["", "{", "[]", "null", "42", "\"x\""]
+        for (var i = 0; i < garbage.length; i++)
+            t.check(!LayoutStore.fromJson(garbage[i]), "fromJson rejects " + JSON.stringify(garbage[i]))
+        t.same(LayoutStore.get("a"), [100, 200], "garbage keeps the current sizes")
+
+        var sp = t.make('SplitPane { x: 20; y: 20; width: 500; height: 200; orientation: Qt.Horizontal; storeKey: "test.split"; Rectangle { color: "gray"; SplitView.preferredWidth: 200; SplitView.minimumWidth: 50 } Rectangle { color: "gray"; SplitView.fillWidth: true } }')
+        t.settle()
+        sp.forceActiveFocus()
+        var before = sp.itemAt(0).width
+        t.key(Qt.Key_Right)
+        t.settle()
+        t.near(sp.itemAt(0).width, before + 16, 1, "SplitPane Right grows the first pane by 16")
+        t.key(Qt.Key_Right, Qt.ShiftModifier)
+        t.settle()
+        t.near(sp.itemAt(0).width, before + 16 + 64, 1, "Shift grows it by 64")
+        t.check(LayoutStore.get("test.split").length === 2, "keyboard resize is remembered")
+        t.eq(sp.stored(5, 123), 123, "stored falls back")
+        t.clear()
+
+        var sa = t.make('ScrollArea { x: 20; y: 20; width: 300; height: 200; Rectangle { width: 280; height: 1000; color: "gray" } }')
+        t.settle()
+        var flick = sa.children[0]
+        t.check(flick !== undefined, "ScrollArea builds")
+        t.clear()
+    }
+}

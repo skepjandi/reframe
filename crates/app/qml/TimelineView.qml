@@ -1,0 +1,730 @@
+import QtQuick
+
+// The timeline: ruler, track headers, tracks of clips, playhead, snap guide, markers, zoom, pan and
+// marquee selection. It draws from the numbers it is given and reports edits as signals with
+// integer tick values; the host applies them to the project and feeds the new `tracks` back.
+// (The self-test asserts the emitted numbers.)
+//
+// Properties
+//   tracks            [{id, kind, name, locked, muted, hidden, solo, clips: [{id, start, duration,
+//                     label, kind?, sourceOffset?, sourceDuration?, peaks?, thumb?}]}]; see TimelineMath.
+//   markers           [{id, at, label}]
+//   pixelsPerSecond   zoom; scrollX / scrollY pan in px; playhead and duration in ticks
+//   fpsNum, fpsDen    the frame grid every drag lands on
+//   snapping          snap edges to clip edges, markers, the playhead and 0 within Theme.snapThreshold px
+//   selection         selected clip ids (writable; changes made by the user also emit selectionEdited)
+//   follow            keep the playhead inside the view while it moves
+// Signals (all times are integer ticks)
+//   clipMoved(clipId, fromTrackId, toTrackId, start)       a drag ended on a different place
+//   clipTrimmed(clipId, edge, start, duration)             edge "start" | "end"
+//   clipSplit(clipId, at)                                  Ctrl/Cmd+B or S at the playhead
+//   selectionEdited(ids)   deleteRequested(ids)   clipOpened(clipId)
+//   seekRequested(ticks)    markerRequested(ticks)   trackSwitched(trackId, prop, value)
+// Pointer: click selects (Shift extends, Ctrl/Cmd toggles); drag a clip to move, drag its edges to
+//   trim, drag on empty lane for a marquee; the ruler seeks; Ctrl+wheel or pinch zooms about the
+//   pointer; wheel and touch drag pan. Touch moves/trims only the selected clip.
+// Keys: Left/Right step a frame (Shift: 10), Home/End, Alt+Left/Right nudge the selection, Up/Down
+//   pick the clip under the playhead on the track above/below, [ and ] trim to the playhead, Ctrl+B
+//   or S split, Delete remove, Ctrl+A all, M marker, + and - zoom, Esc clears the selection.
+FocusScope {
+    id: root
+    property var tracks: []
+    property var markers: []
+    property real pixelsPerSecond: 80
+    property real scrollX: 0
+    property real scrollY: 0
+    property real playhead: 0
+    property real duration: 0
+    property int fpsNum: 30
+    property int fpsDen: 1
+    property bool snapping: true
+    property bool follow: true
+    property var selection: []
+    property string name: "Timeline"
+
+    readonly property real headerWidth: Theme.trackHeaderWidth
+    readonly property real laneWidth: Math.max(0, width - headerWidth)
+    readonly property real laneHeight: Math.max(0, height - Theme.rulerHeight)
+    readonly property real trackPitch: Theme.trackHeight + Theme.trackGap
+    readonly property real frameTicks: TimelineMath.frame(fpsNum, fpsDen)
+    readonly property real contentWidth: TimelineMath.toX(Math.max(duration, TimelineMath.contentEnd(tracks)),
+                                                          pixelsPerSecond) + laneWidth / 2
+    readonly property real contentHeight: tracks.length * trackPitch + Theme.trackGap
+    readonly property real maxScrollX: Math.max(0, contentWidth - laneWidth)
+    readonly property real maxScrollY: Math.max(0, contentHeight - laneHeight)
+    readonly property bool busy: _drag !== null
+    // how many ClipItems exist right now (culling keeps this far below the clip count)
+    readonly property int renderedClips: lane.items.length
+    // the tick a drag snapped to, or -1 when it did not snap (the guide line shows at it)
+    readonly property real guideAt: _drag !== null ? _drag.guide : -1
+    property var _drag: null
+    property var _marquee: null
+
+    signal clipMoved(string clipId, string fromTrackId, string toTrackId, real start)
+    signal clipTrimmed(string clipId, string edge, real start, real duration)
+    signal clipSplit(string clipId, real at)
+    signal selectionEdited(var ids)
+    signal deleteRequested(var ids)
+    signal clipOpened(string clipId)
+    signal seekRequested(real ticks)
+    signal markerRequested(real ticks)
+    signal trackSwitched(string trackId, string prop, bool value)
+
+    activeFocusOnTab: true
+    clip: true
+    Accessible.role: Accessible.List
+    Accessible.name: name
+    Accessible.description: tracks.length + " tracks"
+
+    // ---- coordinates ------------------------------------------------------------------------
+    function tickX(ticks) {
+        return TimelineMath.toX(ticks, pixelsPerSecond)
+    }
+    // Where a clip's rectangle is in the timeline's own coordinates, or null.
+    function clipRect(clipId) {
+        var hit = TimelineMath.find(tracks, clipId)
+        if (!hit)
+            return null
+        return Qt.rect(headerWidth + tickX(hit.clip.start) - scrollX,
+                       Theme.rulerHeight + Theme.trackGap + hit.track * trackPitch - scrollY,
+                       tickX(hit.clip.duration), Theme.trackHeight)
+    }
+    function _contentPoint(x, y) {
+        return Qt.point(x + scrollX, y + scrollY)
+    }
+    // The {track, index, clip} under a point of the lane's content, or null.
+    function clipAt(cx, cy) {
+        var row = Math.floor((cy - Theme.trackGap) / trackPitch)
+        var inRow = (cy - Theme.trackGap) - row * trackPitch
+        if (row < 0 || row >= tracks.length || inRow > Theme.trackHeight)
+            return null
+        var clips = tracks[row].clips
+        for (var i = 0; i < clips.length; i++) {
+            var x0 = tickX(clips[i].start), x1 = tickX(clips[i].start + clips[i].duration)
+            if (cx >= x0 && cx <= x1)
+                return { track: row, index: i, clip: clips[i] }
+        }
+        return null
+    }
+
+    // ---- scroll and zoom ----------------------------------------------------------------------
+    function scrollTo(x, y) {
+        scrollX = Format.clamp(x, 0, maxScrollX)
+        scrollY = Format.clamp(y, 0, maxScrollY)
+    }
+    function zoomBy(factor, anchorX) {
+        var z = TimelineMath.zoomAround(pixelsPerSecond, factor, anchorX === undefined ? laneWidth / 2 : anchorX,
+                                        scrollX, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+        pixelsPerSecond = z.pps
+        scrollX = Math.min(z.scrollX, Math.max(0, TimelineMath.toX(Math.max(duration, TimelineMath.contentEnd(tracks)), z.pps)
+                                                  + laneWidth / 2 - laneWidth))
+    }
+    function zoomToFit() {
+        pixelsPerSecond = TimelineMath.fitPps(Math.max(duration, TimelineMath.contentEnd(tracks)),
+                                              laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+        scrollX = 0
+    }
+    function revealPlayhead() {
+        var x = tickX(playhead)
+        if (x < scrollX || x > scrollX + laneWidth)
+            scrollX = Format.clamp(x - laneWidth * 0.2, 0, maxScrollX)
+    }
+    onPlayheadChanged: if (follow && !busy && laneWidth > 0) revealPlayhead()
+    onMaxScrollXChanged: if (scrollX > maxScrollX) scrollX = maxScrollX
+    onMaxScrollYChanged: if (scrollY > maxScrollY) scrollY = maxScrollY
+
+    // ---- selection ------------------------------------------------------------------------------
+    function _sameIds(a, b) {
+        if (a.length !== b.length)
+            return false
+        for (var i = 0; i < a.length; i++)
+            if (a[i] !== b[i])
+                return false
+        return true
+    }
+    function select(ids) {
+        if (_sameIds(selection, ids))
+            return
+        selection = ids
+        selectionEdited(ids)
+    }
+    function selectAll() {
+        var ids = []
+        for (var t = 0; t < tracks.length; t++)
+            for (var c = 0; c < tracks[t].clips.length; c++)
+                ids.push(tracks[t].clips[c].id)
+        select(ids)
+    }
+    function _tapClip(clipId, mode) {
+        forceActiveFocus()
+        var at = selection.indexOf(clipId)
+        if (mode === "toggle")
+            select(at >= 0 ? selection.filter(function (i) { return i !== clipId }) : selection.concat([clipId]))
+        else if (mode === "extend")
+            select(at >= 0 ? selection : selection.concat([clipId]))
+        else
+            select([clipId])
+    }
+
+    // ---- edits ---------------------------------------------------------------------------------
+    function _threshold() {
+        return Theme.snapThreshold / pixelsPerSecond * TimelineMath.tps
+    }
+    function _isLocked(trackIndex) {
+        return tracks[trackIndex].locked === true
+    }
+    // The nearest track to `want` (moving toward `home`) that takes this clip kind.
+    function _acceptingTrack(kind, want, home) {
+        var step = want >= home ? -1 : 1
+        for (var t = want; t !== home + step; t += step)
+            if (t >= 0 && t < tracks.length && !_isLocked(t) && TimelineMath.compatible(kind, tracks[t].kind))
+                return t
+        return home
+    }
+
+    function _beginMove(clipId) {
+        var hit = TimelineMath.find(tracks, clipId)
+        if (!hit || _isLocked(hit.track))
+            return
+        if (selection.indexOf(clipId) < 0)
+            select([clipId])
+        var ids = selection.slice()
+        _drag = { type: "move", lead: clipId, ids: ids, home: hit.track, to: hit.track,
+                  start0: hit.clip.start, start: hit.clip.start, delta: 0, guide: -1,
+                  duration: hit.clip.duration, kind: hit.clip.kind || tracks[hit.track].kind,
+                  points: TimelineMath.snapPoints(tracks, ids, playhead, markers) }
+    }
+    function _moveBy(dx, dy) {
+        if (!_drag || _drag.type !== "move")
+            return
+        var d = _drag
+        var proposed = TimelineMath.quantize(d.start0 + TimelineMath.toTicks(dx, pixelsPerSecond), frameTicks)
+        var guide = -1
+        if (snapping) {
+            var s = TimelineMath.snapSpan(proposed, d.duration, d.points, _threshold())
+            proposed = s.start
+            guide = s.point === null ? -1 : s.point
+        }
+        proposed = Math.max(0, proposed)
+        var single = d.ids.length === 1
+        var to = d.home
+        if (single)
+            to = _acceptingTrack(d.kind, Format.clamp(d.home + Math.round(dy / trackPitch), 0, tracks.length - 1), d.home)
+        var start = d.start, delta = d.delta
+        if (single) {
+            var fitted = TimelineMath.fit(tracks[to].clips, d.ids, proposed, d.duration)
+            if (fitted !== proposed)
+                guide = -1
+            start = fitted
+            delta = start - d.start0
+        } else if (_groupFits(d.ids, proposed - d.start0)) {
+            delta = proposed - d.start0
+            start = proposed
+        } else {
+            guide = -1
+        }
+        _drag = Object.assign({}, d, { to: to, start: start, delta: delta, guide: guide })
+    }
+    function _groupFits(ids, delta) {
+        for (var i = 0; i < ids.length; i++) {
+            var hit = TimelineMath.find(tracks, ids[i])
+            if (!hit || _isLocked(hit.track))
+                return false
+            var s = hit.clip.start + delta
+            if (s < 0 || TimelineMath.fit(tracks[hit.track].clips, ids, s, hit.clip.duration) !== s)
+                return false
+        }
+        return true
+    }
+    function _endMove() {
+        var d = _drag
+        _drag = null
+        if (!d || d.type !== "move")
+            return
+        for (var i = 0; i < d.ids.length; i++) {
+            var hit = TimelineMath.find(tracks, d.ids[i])
+            if (!hit)
+                continue
+            var single = d.ids.length === 1
+            var toTrack = single ? d.to : hit.track
+            var start = single ? d.start : hit.clip.start + d.delta
+            if (start !== hit.clip.start || toTrack !== hit.track)
+                clipMoved(hit.clip.id, tracks[hit.track].id, tracks[toTrack].id, start)
+        }
+    }
+
+    function _beginTrim(clipId, edge) {
+        var hit = TimelineMath.find(tracks, clipId)
+        if (!hit || _isLocked(hit.track))
+            return
+        if (selection.indexOf(clipId) < 0)
+            select([clipId])
+        _drag = { type: "trim", edge: edge, lead: clipId, home: hit.track, guide: -1,
+                  start0: hit.clip.start, end0: hit.clip.start + hit.clip.duration,
+                  start: hit.clip.start, duration: hit.clip.duration,
+                  points: TimelineMath.snapPoints(tracks, [clipId], playhead, markers) }
+    }
+    function _trimBy(edge, dx) {
+        if (!_drag || _drag.type !== "trim" || _drag.edge !== edge)
+            return
+        var d = _drag
+        var hit = TimelineMath.find(tracks, d.lead)
+        if (!hit)
+            return
+        var base = edge === "start" ? d.start0 : d.end0
+        var proposed = TimelineMath.quantize(base + TimelineMath.toTicks(dx, pixelsPerSecond), frameTicks)
+        var guide = -1
+        if (snapping) {
+            var p = TimelineMath.nearest(proposed, d.points, _threshold())
+            if (p !== null) {
+                proposed = p
+                guide = p
+            }
+        }
+        var clip = hit.clip
+        var track = tracks[hit.track]
+        var start = d.start, duration = d.duration
+        if (edge === "start") {
+            start = TimelineMath.trimStart(clip, track, proposed, frameTicks)
+            duration = d.end0 - start
+        } else {
+            duration = TimelineMath.trimEnd(clip, track, proposed, frameTicks) - d.start0
+        }
+        if ((edge === "start" ? start : start + duration) !== proposed)
+            guide = -1
+        _drag = Object.assign({}, d, { start: start, duration: duration, guide: guide })
+    }
+    function _endTrim(edge) {
+        var d = _drag
+        _drag = null
+        if (!d || d.type !== "trim" || d.edge !== edge)
+            return
+        if (d.start !== d.start0 || d.start + d.duration !== d.end0)
+            clipTrimmed(d.lead, edge, d.start, d.duration)
+    }
+
+    // Splits the selected clips (all clips when none is selected) that span `at`. Returns the count.
+    function splitAt(at) {
+        var n = 0
+        for (var t = 0; t < tracks.length; t++) {
+            if (_isLocked(t))
+                continue
+            for (var c = 0; c < tracks[t].clips.length; c++) {
+                var clip = tracks[t].clips[c]
+                if ((selection.length === 0 || selection.indexOf(clip.id) >= 0)
+                        && TimelineMath.canSplit(clip, at, frameTicks)) {
+                    clipSplit(clip.id, at)
+                    n++
+                }
+            }
+        }
+        return n
+    }
+    function trimToPlayhead(edge) {
+        var n = 0
+        for (var i = 0; i < selection.length; i++) {
+            var hit = TimelineMath.find(tracks, selection[i])
+            if (!hit || _isLocked(hit.track) || !TimelineMath.canSplit(hit.clip, playhead, frameTicks))
+                continue
+            var end = hit.clip.start + hit.clip.duration
+            if (edge === "start")
+                clipTrimmed(hit.clip.id, "start", playhead, end - playhead)
+            else
+                clipTrimmed(hit.clip.id, "end", hit.clip.start, playhead - hit.clip.start)
+            n++
+        }
+        return n
+    }
+    function nudge(frames) {
+        for (var i = 0; i < selection.length; i++) {
+            var hit = TimelineMath.find(tracks, selection[i])
+            if (!hit || _isLocked(hit.track))
+                continue
+            var s = Math.max(0, hit.clip.start + frames * frameTicks)
+            var fitted = TimelineMath.fit(tracks[hit.track].clips, selection, s, hit.clip.duration)
+            if (fitted === s && s !== hit.clip.start)
+                clipMoved(hit.clip.id, tracks[hit.track].id, tracks[hit.track].id, s)
+        }
+    }
+    function _stepTrack(dir) {
+        var hit = selection.length > 0 ? TimelineMath.find(tracks, selection[0]) : null
+        var from = hit ? hit.track : (dir > 0 ? -1 : tracks.length)
+        for (var t = from + dir; t >= 0 && t < tracks.length; t += dir) {
+            for (var c = 0; c < tracks[t].clips.length; c++) {
+                var clip = tracks[t].clips[c]
+                if (playhead >= clip.start && playhead < clip.start + clip.duration) {
+                    select([clip.id])
+                    return
+                }
+            }
+        }
+    }
+    function _seek(ticks) {
+        seekRequested(Math.max(0, TimelineMath.quantize(ticks, frameTicks)))
+    }
+
+    Keys.onPressed: event => {
+        var cmd = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+        var big = (event.modifiers & Qt.ShiftModifier) !== 0
+        var alt = (event.modifiers & Qt.AltModifier) !== 0
+        var k = event.key
+        event.accepted = true
+        if (k === Qt.Key_Left || k === Qt.Key_Right) {
+            var dir = k === Qt.Key_Left ? -1 : 1
+            if (alt)
+                nudge(dir * (big ? 10 : 1))
+            else
+                _seek(playhead + dir * frameTicks * (big ? 10 : 1))
+        } else if (k === Qt.Key_Home) {
+            _seek(0)
+        } else if (k === Qt.Key_End) {
+            _seek(TimelineMath.contentEnd(tracks))
+        } else if (k === Qt.Key_Up) {
+            _stepTrack(-1)
+        } else if (k === Qt.Key_Down) {
+            _stepTrack(1)
+        } else if (k === Qt.Key_BracketLeft) {
+            trimToPlayhead("start")
+        } else if (k === Qt.Key_BracketRight) {
+            trimToPlayhead("end")
+        } else if ((k === Qt.Key_B && cmd) || (k === Qt.Key_S && !cmd)) {
+            splitAt(playhead)
+        } else if (k === Qt.Key_Delete || k === Qt.Key_Backspace) {
+            if (selection.length > 0)
+                deleteRequested(selection.slice())
+        } else if (k === Qt.Key_A && cmd) {
+            selectAll()
+        } else if (k === Qt.Key_M && !cmd) {
+            markerRequested(TimelineMath.quantize(playhead, frameTicks))
+        } else if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
+            zoomBy(1.25)
+        } else if (k === Qt.Key_Minus) {
+            zoomBy(0.8)
+        } else if (k === Qt.Key_Escape) {
+            select([])
+        } else {
+            event.accepted = false
+        }
+    }
+
+    // ---- view ------------------------------------------------------------------------------------
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.panel
+    }
+
+    // clips and track lanes
+    Item {
+        id: lane
+        x: root.headerWidth
+        y: Theme.rulerHeight
+        width: root.laneWidth
+        height: root.laneHeight
+        clip: true
+
+        readonly property int page: width > 0 ? Math.floor(root.scrollX / width) : 0
+        // The clips to instantiate: those within one lane-width either side of the visible page, so
+        // scrolling re-creates delegates only when a page boundary is crossed.
+        readonly property var items: {
+            var out = []
+            if (width <= 0)
+                return out
+            var lo = (page - 1) * width, hi = (page + 2) * width
+            for (var t = 0; t < root.tracks.length; t++) {
+                var vis = TimelineMath.visible(root.tracks[t], root.pixelsPerSecond, lo, hi)
+                for (var i = 0; i < vis.length; i++)
+                    out.push({ ti: t, clip: vis[i] })
+            }
+            return out
+        }
+
+        Item {
+            id: content
+            x: -root.scrollX
+            y: -root.scrollY
+            width: root.contentWidth
+            height: root.contentHeight
+
+            Repeater {
+                model: root.tracks
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    y: Theme.trackGap + index * root.trackPitch
+                    x: root.scrollX
+                    width: root.laneWidth
+                    height: Theme.trackHeight
+                    radius: Theme.radiusSmall
+                    color: Theme.field
+                    opacity: modelData.hidden || modelData.muted ? 0.6 : 1
+                    border.width: root._drag !== null && root._drag.type === "move" && root._drag.to === index
+                                  && root._drag.home !== index ? Theme.borderWidth : 0
+                    border.color: Theme.accent
+                    Accessible.ignored: true
+                }
+            }
+            Repeater {
+                model: lane.items
+                delegate: ClipItem {
+                    id: clipItem
+                    required property var modelData
+                    readonly property var src: modelData.clip
+                    readonly property var track: root.tracks[modelData.ti]
+                    readonly property var shown: root._shown(src, modelData.ti)
+                    clipId: src.id
+                    kind: src.kind || track.kind
+                    label: src.label || ""
+                    start: shown.start
+                    duration: shown.duration
+                    pixelsPerSecond: root.pixelsPerSecond
+                    fpsNum: root.fpsNum
+                    fpsDen: root.fpsDen
+                    selected: root.selection.indexOf(src.id) >= 0
+                    dragging: shown.moving
+                    trimmingStart: shown.trim === "start"
+                    trimmingEnd: shown.trim === "end"
+                    locked: track.locked === true
+                    muted: track.muted === true || track.hidden === true
+                    peaks: src.peaks || []
+                    thumb: src.thumb || ""
+                    x: root.tickX(shown.start)
+                    y: Theme.trackGap + shown.track * root.trackPitch
+                    z: shown.moving ? 2 : (selected ? 1 : 0)
+                    onTapped: mode => root._tapClip(src.id, mode)
+                    onDoubleTapped: root.clipOpened(src.id)
+                    onMoveBegan: root._beginMove(src.id)
+                    onMoveDelta: (dx, dy) => root._moveBy(dx, dy)
+                    onMoveEnded: root._endMove()
+                    onTrimBegan: edge => root._beginTrim(src.id, edge)
+                    onTrimDelta: (edge, dx) => root._trimBy(edge, dx)
+                    onTrimEnded: edge => root._endTrim(edge)
+                }
+            }
+            Rectangle {  // marquee
+                visible: root._marquee !== null
+                x: root._marquee ? root._marquee.x : 0
+                y: root._marquee ? root._marquee.y : 0
+                width: root._marquee ? root._marquee.w : 0
+                height: root._marquee ? root._marquee.h : 0
+                color: Theme.accentSoft
+                border.width: Theme.borderWidth
+                border.color: Theme.accent
+                z: 3
+            }
+        }
+
+        Txt {
+            visible: root.tracks.length === 0
+            anchors.centerIn: parent
+            text: "Add media to start the timeline"
+            muted: true
+        }
+
+        // pointer gestures on the empty lane
+        TapHandler {
+            onTapped: eventPoint => {
+                var p = root._contentPoint(eventPoint.position.x, eventPoint.position.y)
+                if (root.clipAt(p.x, p.y) === null) {
+                    root.forceActiveFocus()
+                    root.select([])
+                }
+            }
+        }
+        DragHandler {    // mouse: marquee
+            id: marquee
+            target: null
+            // never steal a drag a clip's own handler already owns
+            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            property var base: []
+            property bool ours: false
+            onActiveChanged: {
+                if (active) {
+                    var p = root._contentPoint(centroid.pressPosition.x, centroid.pressPosition.y)
+                    ours = root.clipAt(p.x, p.y) === null
+                    base = (centroid.modifiers & Qt.ShiftModifier) ? root.selection.slice() : []
+                } else {
+                    ours = false
+                    root._marquee = null
+                }
+            }
+            onCentroidChanged: {
+                if (!active || !ours)
+                    return
+                var a = root._contentPoint(centroid.pressPosition.x, centroid.pressPosition.y)
+                var b = root._contentPoint(centroid.position.x, centroid.position.y)
+                root._marquee = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+                                  w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
+                var ids = TimelineMath.inRect(root.tracks, root.pixelsPerSecond, root.trackPitch,
+                                              Theme.trackHeight, a.x, a.y - Theme.trackGap, b.x, b.y - Theme.trackGap)
+                root.select(base.concat(ids.filter(function (i) { return base.indexOf(i) < 0 })))
+            }
+        }
+        DragHandler {    // touch: pan (a selected clip handles its own drag)
+            id: pan
+            target: null
+            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
+            acceptedDevices: PointerDevice.TouchScreen
+            property real x0: 0
+            property real y0: 0
+            property bool ours: false
+            onActiveChanged: {
+                if (active) {
+                    var p = root._contentPoint(centroid.pressPosition.x, centroid.pressPosition.y)
+                    var hit = root.clipAt(p.x, p.y)
+                    ours = hit === null || root.selection.indexOf(hit.clip.id) < 0
+                    x0 = root.scrollX
+                    y0 = root.scrollY
+                }
+            }
+            onCentroidChanged: if (active && ours)
+                root.scrollTo(x0 - (centroid.position.x - centroid.pressPosition.x),
+                              y0 - (centroid.position.y - centroid.pressPosition.y))
+        }
+        PinchHandler {
+            id: pinch
+            target: null
+            property real pps0: 1
+            property real scroll0: 0
+            onActiveChanged: if (active) {
+                pps0 = root.pixelsPerSecond
+                scroll0 = root.scrollX
+            }
+            onActiveScaleChanged: if (active) {
+                var z = TimelineMath.zoomAround(pps0, activeScale, centroid.position.x, scroll0,
+                                                Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+                root.pixelsPerSecond = z.pps
+                root.scrollX = Math.min(z.scrollX, root.maxScrollX)
+            }
+        }
+    }
+
+    // track headers
+    Item {
+        x: 0
+        y: Theme.rulerHeight
+        width: root.headerWidth
+        height: root.laneHeight
+        clip: true
+        Item {
+            y: -root.scrollY
+            width: parent.width
+            height: root.contentHeight
+            Repeater {
+                model: root.tracks
+                delegate: TrackHeader {
+                    required property var modelData
+                    required property int index
+                    y: Theme.trackGap + index * root.trackPitch
+                    width: root.headerWidth
+                    height: Theme.trackHeight
+                    kind: modelData.kind
+                    title: modelData.name || ""
+                    locked: modelData.locked === true
+                    muted: modelData.muted === true
+                    hidden: modelData.hidden === true
+                    solo: modelData.solo === true
+                    onSwitched: (prop, value) => root.trackSwitched(modelData.id, prop, value)
+                }
+            }
+        }
+    }
+
+    // corner: the playhead timecode
+    Rectangle {
+        width: root.headerWidth
+        height: Theme.rulerHeight
+        color: Theme.panel
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Theme.borderWidth
+            color: Theme.border
+        }
+        Timecode {
+            visible: !Theme.phone
+            anchors.centerIn: parent
+            ticks: root.playhead
+            fpsNum: root.fpsNum
+            fpsDen: root.fpsDen
+        }
+    }
+
+    Ruler {
+        x: root.headerWidth
+        width: root.laneWidth
+        pixelsPerSecond: root.pixelsPerSecond
+        scrollX: root.scrollX
+        fpsNum: root.fpsNum
+        fpsDen: root.fpsDen
+        markers: root.markers
+        onSeekRequested: ticks => root.seekRequested(ticks)
+        onMarkerActivated: id => {
+            for (var i = 0; i < root.markers.length; i++)
+                if (root.markers[i].id === id)
+                    root.seekRequested(root.markers[i].at)
+        }
+    }
+
+    // playhead and snap guide above everything, clipped to the lane
+    Item {
+        x: root.headerWidth
+        width: root.laneWidth
+        height: root.height
+        clip: true
+        enabled: false
+        SnapGuide {
+            visible: root.guideAt >= 0
+            x: root.tickX(root.guideAt) - root.scrollX
+            y: Theme.rulerHeight
+            height: root.laneHeight
+        }
+        Playhead {
+            id: head
+            x: root.tickX(root.playhead) - root.scrollX - width / 2
+            height: root.height
+            z: 5
+        }
+    }
+
+    WheelHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            var cmd = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+            var dx = event.angleDelta.x, dy = event.angleDelta.y
+            if (event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0) {
+                dx = event.pixelDelta.x
+                dy = event.pixelDelta.y
+            }
+            if (cmd) {
+                root.zoomBy(Math.exp(dy / 240), point.position.x - root.headerWidth)
+            } else if ((event.modifiers & Qt.ShiftModifier) !== 0 || dx !== 0 || root.maxScrollY === 0) {
+                root.scrollTo(root.scrollX - (dx !== 0 ? dx : dy), root.scrollY)
+            } else {
+                root.scrollTo(root.scrollX, root.scrollY - dy)
+            }
+        }
+    }
+
+    // What a clip looks like right now: its model values, or the live drag preview.
+    function _shown(clip, trackIndex) {
+        var d = _drag
+        var out = { start: clip.start, duration: clip.duration, track: trackIndex, moving: false, trim: "" }
+        if (d === null)
+            return out
+        if (d.type === "move" && d.ids.indexOf(clip.id) >= 0) {
+            out.moving = true
+            if (d.ids.length === 1) {
+                out.start = d.start
+                out.track = d.to
+            } else {
+                out.start = clip.start + d.delta
+            }
+        } else if (d.type === "trim" && d.lead === clip.id) {
+            out.start = d.start
+            out.duration = d.duration
+            out.trim = d.edge
+        }
+        return out
+    }
+}
