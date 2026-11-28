@@ -16,6 +16,8 @@
 //!   averaging is physically correct.
 //! * Blurs and gradients interpolate premultiplied sRGB-encoded values.
 
+#![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
+
 pub mod background;
 pub mod blend;
 pub mod chroma;

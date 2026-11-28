@@ -15,7 +15,7 @@ use std::str::FromStr;
 use rayon::prelude::*;
 use reframe_frame::Frame;
 
-use crate::color::to_u8;
+use crate::color::{to_u8, unit};
 use crate::error::EngineError;
 use crate::mask::Mask;
 use crate::util::{in_range, same_size};
@@ -227,28 +227,20 @@ pub fn blend_rgb(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
 /// Composites one straight RGBA8 source pixel over a backdrop pixel. `weight` (0..=1) is
 /// opacity times mask coverage.
 pub fn composite_pixel(dst: [u8; 4], src: [u8; 4], mode: BlendMode, weight: f32) -> [u8; 4] {
-    let a_s = f32::from(src[3]) / 255.0 * weight;
+    let a_s = unit(src[3]) * weight;
     if a_s <= 0.0 {
         return dst;
     }
     if mode == BlendMode::Normal && src[3] == 255 && weight >= 1.0 {
         return src;
     }
-    let a_b = f32::from(dst[3]) / 255.0;
+    let a_b = unit(dst[3]);
     let a_r = a_s + a_b * (1.0 - a_s);
     if a_r <= 0.0 {
         return [0, 0, 0, 0];
     }
-    let cb = [
-        f32::from(dst[0]) / 255.0,
-        f32::from(dst[1]) / 255.0,
-        f32::from(dst[2]) / 255.0,
-    ];
-    let cs = [
-        f32::from(src[0]) / 255.0,
-        f32::from(src[1]) / 255.0,
-        f32::from(src[2]) / 255.0,
-    ];
+    let cb = [unit(dst[0]), unit(dst[1]), unit(dst[2])];
+    let cs = [unit(src[0]), unit(src[1]), unit(src[2])];
     let blended = if a_b > 0.0 && mode != BlendMode::Normal {
         blend_rgb(mode, cb, cs)
     } else {
@@ -278,7 +270,12 @@ pub fn composite(
     let src_data = src.data();
     composite_with(dst, mode, opacity, mask, |x, y| {
         let i = (y as usize * width as usize + x as usize) * 4;
-        [src_data[i], src_data[i + 1], src_data[i + 2], src_data[i + 3]]
+        [
+            src_data[i],
+            src_data[i + 1],
+            src_data[i + 2],
+            src_data[i + 3],
+        ]
     })
 }
 
@@ -329,7 +326,12 @@ where
                 if s[3] == 0 {
                     continue;
                 }
-                out.copy_from_slice(&composite_pixel([out[0], out[1], out[2], out[3]], s, mode, weight));
+                out.copy_from_slice(&composite_pixel(
+                    [out[0], out[1], out[2], out[3]],
+                    s,
+                    mode,
+                    weight,
+                ));
             }
         });
     Ok(())
@@ -420,7 +422,11 @@ mod tests {
                 let mut src = Frame::new(256, 1).unwrap();
                 for x in 0..256u32 {
                     dst.set_pixel(x, 0, [x as u8, x as u8, x as u8, 255]);
-                    src.set_pixel(x, 0, [src_value as u8, src_value as u8, src_value as u8, 255]);
+                    src.set_pixel(
+                        x,
+                        0,
+                        [src_value as u8, src_value as u8, src_value as u8, 255],
+                    );
                 }
                 composite(&mut dst, &src, mode, 1.0, None).unwrap();
                 for x in 0..256u32 {
@@ -457,7 +463,8 @@ mod tests {
         ];
         for cb in colours {
             for cs in colours {
-                let lum_of = |c: [f32; 3]| ref_lum([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+                let lum_of =
+                    |c: [f32; 3]| ref_lum([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
                 // Luminosity keeps the backdrop's hue/sat and the source's luminance (unless clipped)
                 let l = blend_rgb(BlendMode::Luminosity, cb, cs);
                 // Color keeps the source's hue/sat and the backdrop's luminance
@@ -468,7 +475,10 @@ mod tests {
                 assert!((lum_of(hue) - lum_of(cb)).abs() < 1e-4);
                 assert!((lum_of(saturation) - lum_of(cb)).abs() < 1e-4);
                 for out in [l, c, hue, saturation] {
-                    assert!(out.iter().all(|v| (-1e-5..=1.0 + 1e-5).contains(v)), "{out:?}");
+                    assert!(
+                        out.iter().all(|v| (-1e-5..=1.0 + 1e-5).contains(v)),
+                        "{out:?}"
+                    );
                 }
                 // luminosity of grey backdrop equals the source luminance exactly (no clipping)
                 if cb[0] == cb[1] && cb[1] == cb[2] && cb[0] == 0.5 {

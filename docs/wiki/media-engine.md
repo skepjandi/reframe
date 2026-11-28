@@ -1,6 +1,6 @@
 # Media Engine
 
-> **Status: Time is implemented; everything else is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates (tested). `media`, `engine` and `audio` do not exist yet; their design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
+> **Status: Time is implemented; everything else is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates (tested). `engine` (CPU compositor) is implemented; `media` and `audio` do not exist yet; their design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
 
 ## Time
 
@@ -49,7 +49,7 @@ The decision considers the export path too: export must not require a window, wh
 
 Passes planned: layer composite with blend modes; transform and crop; colour (adjust, HSL, curves, LUT); blur and sharpen; masks (signed distance); chroma key; transitions (two inputs); text; effects as WGSL shaders described by data. **Effects are data plus shader**, never code from a project file ([Security](./security.md)).
 
-A CPU path (software rasterizer) exists for golden tests and for machines with no usable GPU; it must produce frames within a per-pixel tolerance of the GPU path.
+A CPU path exists (`crates/engine`, see [Engine crate](./engine-crate.md): transforms, 17 blend modes, masks, chroma key, 34 transitions, backgrounds, layer composition) and is the golden reference; the GPU path itself is not started. The CPU path serves golden tests and for machines with no usable GPU; it must produce frames within a per-pixel tolerance of the GPU path.
 
 ## Text
 

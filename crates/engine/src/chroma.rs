@@ -113,8 +113,9 @@ impl Prepared {
         } else {
             ((d - k.similarity) / k.smoothness).clamp(0.0, 1.0)
         };
-        let amount = (k.spill + (1.0 - k.spill) * k.edge_intensity * (1.0 - t) * f32::from(t < 1.0))
-            .clamp(0.0, 1.0);
+        let amount = (k.spill
+            + (1.0 - k.spill) * k.edge_intensity * (1.0 - t) * f32::from(t < 1.0))
+        .clamp(0.0, 1.0);
         let rgb = match self.key_dir {
             Some(u) if amount > 0.0 => {
                 let along = (cb * u[0] + cr * u[1]).max(0.0);
@@ -312,7 +313,10 @@ mod tests {
             spill: 1.0,
             ..ChromaKey::new([128, 128, 128])
         };
-        let key = ChromaKey { similarity: 0.05, ..key };
+        let key = ChromaKey {
+            similarity: 0.05,
+            ..key
+        };
         assert_eq!(one(&key, [200, 40, 40, 255]), [200, 40, 40, 255]);
         assert_eq!(one(&key, [128, 128, 128, 255])[3], 0);
     }
@@ -335,7 +339,10 @@ mod tests {
         let [y, _, _] = rgb_to_ycbcr([0, 100, 0]);
         let out = one(&key, px);
         let expected_alpha = ((ky - y) / ky * 255.0).round() as u8;
-        assert!(out[3].abs_diff(expected_alpha) <= 1, "{out:?} vs {expected_alpha}");
+        assert!(
+            out[3].abs_diff(expected_alpha) <= 1,
+            "{out:?} vs {expected_alpha}"
+        );
         assert_eq!(&out[..3], &[0, 0, 0], "shadow is black");
         // a brighter-than-key pixel adds no shadow
         let bright = one(&key, [0, 255, 0, 255]);
@@ -372,7 +379,13 @@ mod tests {
         let far = [255u8, 0, 0, 255];
         assert_eq!(
             one(&soft, far),
-            one(&ChromaKey { edge_intensity: 1.0, ..soft }, far)
+            one(
+                &ChromaKey {
+                    edge_intensity: 1.0,
+                    ..soft
+                },
+                far
+            )
         );
     }
 
@@ -405,7 +418,14 @@ mod tests {
                 assert_eq!(out.pixel(x, y).unwrap(), expected, "({x},{y})");
             }
         }
-        let matte = key_matte(&screen, &ChromaKey { spill: 0.0, ..ChromaKey::green() }).unwrap();
+        let matte = key_matte(
+            &screen,
+            &ChromaKey {
+                spill: 0.0,
+                ..ChromaKey::green()
+            },
+        )
+        .unwrap();
         assert_eq!(matte.iter().filter(|a| **a == 255).count(), 36);
         assert_eq!(matte.iter().filter(|a| **a == 0).count(), 256 - 36);
     }
@@ -425,11 +445,23 @@ mod tests {
         let f = Frame::new(1, 1).unwrap();
         let base = ChromaKey::green();
         for bad in [
-            ChromaKey { similarity: f32::NAN, ..base },
-            ChromaKey { smoothness: -0.1, ..base },
+            ChromaKey {
+                similarity: f32::NAN,
+                ..base
+            },
+            ChromaKey {
+                smoothness: -0.1,
+                ..base
+            },
             ChromaKey { spill: 1.1, ..base },
-            ChromaKey { edge_intensity: f32::INFINITY, ..base },
-            ChromaKey { shadow: 2.0, ..base },
+            ChromaKey {
+                edge_intensity: f32::INFINITY,
+                ..base
+            },
+            ChromaKey {
+                shadow: 2.0,
+                ..base
+            },
         ] {
             assert!(chroma_key(&f, &bad).is_err());
             assert!(key_matte(&f, &bad).is_err());

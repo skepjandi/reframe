@@ -121,7 +121,12 @@ impl Transform {
                 });
             }
         }
-        in_range("rotation_deg", self.rotation_deg, -MAX_ROTATION, MAX_ROTATION)?;
+        in_range(
+            "rotation_deg",
+            self.rotation_deg,
+            -MAX_ROTATION,
+            MAX_ROTATION,
+        )?;
         let c = self.crop;
         for v in [c.left, c.top, c.right, c.bottom] {
             in_range("crop", v, 0.0, 1.0)?;
@@ -160,6 +165,10 @@ pub(crate) struct Sampler<'a> {
     inv_scale: [f64; 2],
     abs_scale: [f64; 2],
     sampling: Sampling,
+    /// `Some((dx, dy))` when canvas pixel `(x, y)` maps exactly onto source texel
+    /// `(x + dx, y + dy)` (no rotation, unit scale, whole-pixel offset): every sampler then
+    /// returns that texel unchanged, so the per-pixel maths is skipped.
+    shift: Option<(i64, i64)>,
 }
 
 impl<'a> Sampler<'a> {
@@ -201,6 +210,17 @@ impl<'a> Sampler<'a> {
             ch / 2.0 + (anchor[1] - h / 2.0) * fit_y + f64::from(t.position[1]),
         ];
         let (sin, cos) = sin_cos_deg(f64::from(t.rotation_deg));
+        let (inv_scale, abs_scale) = ([1.0 / sx, 1.0 / sy], [sx.abs(), sy.abs()]);
+        let shift_x = x0 as f64 + anchor[0] - origin[0];
+        let shift_y = y0 as f64 + anchor[1] - origin[1];
+        let shift = (sin == 0.0
+            && cos == 1.0
+            && inv_scale == [1.0, 1.0]
+            && shift_x.fract() == 0.0
+            && shift_y.fract() == 0.0
+            && shift_x.abs() < 1e9
+            && shift_y.abs() < 1e9)
+            .then_some((shift_x as i64, shift_y as i64));
         Ok(Sampler {
             src,
             x0,
@@ -211,14 +231,23 @@ impl<'a> Sampler<'a> {
             origin,
             sin,
             cos,
-            inv_scale: [1.0 / sx, 1.0 / sy],
-            abs_scale: [sx.abs(), sy.abs()],
+            inv_scale,
+            abs_scale,
             sampling: t.sampling,
+            shift,
         })
     }
 
     /// The straight RGBA8 value the transformed layer has at canvas pixel `(x, y)`.
     pub(crate) fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        if let Some((dx, dy)) = self.shift {
+            let (ix, iy) = (i64::from(x) + dx, i64::from(y) + dy);
+            return if ix >= self.x0 && ix < self.x1 && iy >= self.y0 && iy < self.y1 {
+                self.texel(ix, iy)
+            } else {
+                [0, 0, 0, 0]
+            };
+        }
         let qx = f64::from(x) + 0.5 - self.origin[0];
         let qy = f64::from(y) + 0.5 - self.origin[1];
         let rx = self.cos * qx + self.sin * qy;
@@ -238,10 +267,8 @@ impl<'a> Sampler<'a> {
 
     fn sample(&self, u: f64, v: f64) -> [u8; 4] {
         const CLEAR: [u8; 4] = [0, 0, 0, 0];
-        let inside = u >= self.x0 as f64
-            && u < self.x1 as f64
-            && v >= self.y0 as f64
-            && v < self.y1 as f64;
+        let inside =
+            u >= self.x0 as f64 && u < self.x1 as f64 && v >= self.y0 as f64 && v < self.y1 as f64;
         if self.sampling == Sampling::Nearest {
             return if inside {
                 self.texel(u.floor() as i64, v.floor() as i64)
@@ -497,7 +524,10 @@ mod tests {
             // sample at source u = x + 0.5 + 0.5 -> value (x + 0.5) * 10 at texel centre offset
             let expected = ((x as f32 + 0.5) * 10.0).round() as u8;
             let got = out.pixel(x, 0).unwrap()[0];
-            assert!(got.abs_diff(expected) <= 1, "x={x} got {got} want {expected}");
+            assert!(
+                got.abs_diff(expected) <= 1,
+                "x={x} got {got} want {expected}"
+            );
         }
     }
 
@@ -692,18 +722,25 @@ mod tests {
             t.sampling = Sampling::Nearest;
         });
         let out = transform_frame(&src, &t, 4, 4).unwrap();
-        assert!(out.data().chunks_exact(4).all(|p| p == [255, 0, 0, 255] || p == [0, 0, 255, 255]));
+        assert!(
+            out.data()
+                .chunks_exact(4)
+                .all(|p| p == [255, 0, 0, 255] || p == [0, 0, 255, 255])
+        );
     }
 
     #[test]
     fn sampling_modes_agree_on_smooth_content_within_tolerance() {
-        let src = crate::generate::linear_gradient(32, 32, [0, 0, 0, 255], [255, 255, 255, 255], 30.0)
-            .unwrap();
-        let mk = |s| tf(|t| {
-            t.sampling = s;
-            t.rotation_deg = 17.0;
-            t.scale = [0.8, 0.8];
-        });
+        let src =
+            crate::generate::linear_gradient(32, 32, [0, 0, 0, 255], [255, 255, 255, 255], 30.0)
+                .unwrap();
+        let mk = |s| {
+            tf(|t| {
+                t.sampling = s;
+                t.rotation_deg = 17.0;
+                t.scale = [0.8, 0.8];
+            })
+        };
         let b = transform_frame(&src, &mk(Sampling::Bilinear), 32, 32).unwrap();
         let c = transform_frame(&src, &mk(Sampling::Bicubic), 32, 32).unwrap();
         let center_a = b.pixel(16, 16).unwrap();

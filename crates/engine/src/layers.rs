@@ -134,8 +134,14 @@ mod tests {
         let blue = Frame::filled(2, 2, [0, 0, 255, 255]).unwrap();
         let t = Transform::default();
         let blue_on_top = [
-            Layer { order: 5, ..Layer::new(&blue, t) },
-            Layer { order: 1, ..Layer::new(&red, t) },
+            Layer {
+                order: 5,
+                ..Layer::new(&blue, t)
+            },
+            Layer {
+                order: 1,
+                ..Layer::new(&red, t)
+            },
         ];
         let out = render_layers(2, 2, &BLACK, &blue_on_top).unwrap();
         assert_eq!(out.pixel(0, 0).unwrap(), [0, 0, 255, 255]);
@@ -144,7 +150,10 @@ mod tests {
         assert_eq!(out.pixel(0, 0).unwrap(), [0, 0, 255, 255]);
         let negative = [
             Layer::new(&blue, t),
-            Layer { order: -1, ..Layer::new(&red, t) },
+            Layer {
+                order: -1,
+                ..Layer::new(&red, t)
+            },
         ];
         let out = render_layers(2, 2, &BLACK, &negative).unwrap();
         assert_eq!(out.pixel(0, 0).unwrap(), [0, 0, 255, 255]);
