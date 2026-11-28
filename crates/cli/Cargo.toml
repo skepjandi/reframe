@@ -13,13 +13,23 @@ publish.workspace = true
 name = "reframe"
 path = "src/main.rs"
 
+[features]
+# `render` and `export` need the vendored FFmpeg (`cargo xtask ffmpeg`), so they are opt-in:
+# `cargo build -p reframe-cli --features render`.
+render = ["dep:reframe-render", "dep:reframe-media", "dep:reframe-frame", "dep:png"]
+
 [dependencies]
 reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame", optional = true }
+reframe-media = { path = "../media", optional = true }
+reframe-render = { path = "../render", optional = true }
+png = { version = "0.18", optional = true }
 clap.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+png = "0.18"
 
 [lints]
 workspace = true

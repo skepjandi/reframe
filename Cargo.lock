@@ -1610,7 +1610,11 @@ name = "reframe-cli"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "png",
  "reframe-core",
+ "reframe-frame",
+ "reframe-media",
+ "reframe-render",
  "serde_json",
  "tempfile",
 ]
@@ -1665,6 +1669,23 @@ dependencies = [
  "reframe-core",
  "reframe-frame",
  "rusty_ffmpeg",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "reframe-render"
+version = "0.0.1"
+dependencies = [
+ "png",
+ "proptest",
+ "rayon",
+ "reframe-audio",
+ "reframe-core",
+ "reframe-engine",
+ "reframe-frame",
+ "reframe-fx",
+ "reframe-media",
  "tempfile",
  "thiserror 2.0.21",
 ]

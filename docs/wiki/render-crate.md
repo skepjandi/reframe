@@ -1,0 +1,96 @@
+# Render crate (`reframe-render`)
+
+> **Status: implemented and tested** (`crates/render`, package `reframe-render`; the `reframe render` and `reframe export` commands in `crates/cli`). It is the integration crate: it joins `reframe-core` (the project), `reframe-media` (decode, encode), `reframe-engine` (compositing), `reframe-fx` (grading, effects, text) and `reframe-audio` (mixing) so that **one function turns a project and a time into a picture and one export path writes those pictures** ([invariant 6](../../AGENTS.md): preview and export share one render path). Run on macOS arm64 only; like `reframe-media` it links the vendored FFmpeg, so it is a workspace member but not a default member (build it with `cargo xtask ffmpeg` first, see [Media Crate](./media-crate.md)).
+
+## Public API
+
+```rust
+let renderer = Renderer::new(project_root, RenderOptions { preview_scale, use_proxies, hardware })?;
+renderer.render_frame(&project, t: Ticks) -> Result<Frame>           // the one frame graph
+renderer.frame_for_clock(&project, clock: Ticks) -> Result<RenderedFrame { index, time, frame }>
+renderer.canvas_size(&project) / cache_stats() / clear_caches()
+
+renderer.audio_plan(&project, MixOptions { sample_rate, channels }) -> AudioPlan   // .mix(range) -> Audio
+renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo, for playback
+
+renderer.clip_thumbnails(&project, clip, count, height) -> Result<Vec<Frame>>      // cached in cache/thumbs
+renderer.track_waveforms(&project, track, buckets) -> Result<Vec<ClipWaveform>>    // cached in cache/waveforms
+
+export(project_root, &project, &ExportRequest, &mut progress, &CancelToken) -> Result<ExportSummary>
+ExportRequest::from_preset(Preset, output)      // mp4-h264 mp4-hevc webm-vp9 webm-av1 mkv-ffv1 mp3 wav flac m4a ogg gif
+```
+
+`RenderOptions::default()` is full scale, original media, hardware decode where available; `RenderOptions::exact()` forces software decode, which is what makes frames reproducible across machines (and what the tests use). `preview_scale` (0.05 to 1) renders a smaller canvas of the same composition: position, text size, stroke, shadow and mask feather scale with it. Effect parameters given in pixels (blur radius and the like) are **not** scaled, so an effect that depends on absolute pixels looks slightly different in a reduced preview `[known limitation]`. `use_proxies` decodes `cache/proxies/<asset id>.mp4` when that file exists.
+
+Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path }`, a decode failure `Media { asset, path, source }`, a path that resolves outside the project folder (a symlink, or a hostile `project.json`) `PathEscape`; unknown effect, filter, transition, animation, voice and text-animation ids are typed; engine, fx and audio errors pass through. Nothing panics on input; `tests/props.rs` throws NaN, infinities, `i64` extremes and random shapes at it.
+
+## The frame graph (`render_frame`)
+
+1. The canvas starts as the project background: a solid colour, a Gaussian-blurred copy of the main clip's picture (`radius` is a percentage of the canvas width), or an image.
+2. Tracks are drawn bottom-up: the main track, then the overlay tracks from the lowest to the topmost. `Timeline::overlay` is stored top to bottom, so **`overlay[0]` is the topmost** and is drawn last. On each track at most one clip is active: `start <= t < start + duration`. Time beyond the end, or in a gap, shows what is below.
+3. An active clip becomes a picture, in this fixed order:
+   1. **Source** at the clip's source time (`TimeMap`, exact ticks): a video frame, a still or animated image, rendered text, a sticker, or, for a compound clip, the nested timeline rendered recursively over a transparent canvas. Speed 2x shows source frame `2n`; **reverse** looks up the picture 1 ms before the consumed end (one tick is not enough: Matroska stores milliseconds and would round back onto the boundary); a freeze clip holds one source time; a source that ends early holds its last picture.
+   2. **Chroma key** (`intensity` is the similarity, `shadow` the shadow retention, both `0..100`).
+   3. **Filter** at its intensity.
+   4. **Adjustments, HSL, curves and LUT** as one fx `Look`. Core sliders are `-100..100`; fx wants `-1..1`, so each maps as slider / 100, except exposure (slider / 20: 100 is five stops) and HSL hue (slider * 1.8: 100 is 180 degrees).
+   5. **Effects** in list order, each with its keyframed parameters sampled at the clip-relative time (clamped to the parameter's range, rounded for whole-number kinds, colours expanded to `<name>_r/_g/_b` when the effect declares them). Effect time is clip-relative, so an effect's own animation restarts with every clip.
+   6. **Mask**, in clip-normalized coordinates (0..1 spans the picture; sizes are fractions; feather and expansion are percentages of the shorter side). It multiplies the picture's alpha, so it moves with the clip. Every shape honours rotation except the heart, which is drawn upright; a rotated rectangle has square corners.
+   7. **Transform**: anchor, crop, flip, scale, rotation, position (canvas pixels), after the animation presets nudge the keyframed values; media is fitted into the canvas first (letterbox), text and stickers are placed at their pixel size.
+   8. **Composite** onto the canvas with the clip's blend mode and keyframed opacity.
+4. **Transitions** blend the canvas without the clip into the canvas with it over the first (in) or last (out) `duration` of the clip, eased with core's easing curves. At a cut with a touching neighbour on the same track, the neighbour stands in for the missing side: the previous clip continues past its end during the in-transition (holding its last picture if its source ends), and the next clip is shown from its first picture during the out-transition.
+5. An **effect clip** (adjustment layer) applies steps 3-5 to everything drawn so far and mixes the result back by opacity and mask.
+6. **Animation presets** (`anim.rs`): in/out `fade`, `slide_left|right|up|down`, `zoom`, `grow`, `spin`; loop `pulse`, `sway`, `float`, `spin`, `shake`, `blink`. They are pure functions of progress that displace position, scale, rotation and opacity; in-animations are exactly neutral from their duration on and out-animations until `duration - animation.duration`.
+7. **Text**: core's `TextContent` becomes an fx `TextStyle` (`sans-serif` is the bundled font, bold is weight 700, `letter_spacing` is pixels, wrapping at 90% of the canvas width). A character animation id is an effect name (`typewriter fade bounce slide pop wave glitch`) optionally prefixed `char_`, `word_` or `line_`; it plays over the clip's first second and `stagger` becomes that fraction of the window.
+
+Caches: a per-file decoder cache, a 256 MiB least-recently-used picture cache keyed by file and source tick, parsed LUTs, decoded images and rendered text. `cache_stats()` reports them.
+
+## Audio
+
+`audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; reverse; pitch-preserving time-stretch by `span / duration` (0.25x to 4x; other rates play as varispeed; a speed curve contributes its average rate); voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain (dB or the keyframed `audio.volume` curve, sampled every 10 ms between keys), constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Pan keyframes are not animated (the value at the clip start is used), and `noise_reduction`, `enhance_voice` and `vocal_isolation` need the AI models and are not applied here `[known limitations]`.
+
+## Export
+
+Frame `i` of an export is `render_frame(project, range.start + frame_start(i))` at full scale from the original media; nothing in `export.rs` draws a pixel. A different resolution resizes that frame with Lanczos3, a different frame rate samples the same timeline more or less often. Audio is mixed in one-second chunks (or all at once when `loudness_target` is set) and interleaved with the video; the stream is written only when the project has sound. Output goes through the media crate's `.part` file and rename: a cancelled or failed export removes the part and leaves an existing destination untouched. The range end is clamped to the timeline, an empty range or timeline is `InvalidRequest`. GIF export fits the canvas to 480 px and caps at 15 fps unless told otherwise. Progress counts frames (seconds for audio files). Rendering is sequential; the engine and fx crates already run their rows on `rayon` and are bit-identical on any thread count (tested on 1, 2 and 7).
+
+## Timeline media
+
+`clip_thumbnails` returns `count` pictures of a clip, picture `i` taken at the middle of the clip's `i`-th equal slice through its speed map, `height` pixels tall and never enlarged. `track_waveforms` returns `buckets` min/max pairs per sounding clip over its source span (reversed for reversed clips) from a 22.05 kHz mono decode. Both cache under the project's `cache/` folder (`RFTH1` and `RFWF1` files whose keys cover the file's size and modification time, the clip's trim and speed, and the request). A cache file that is missing, truncated, inconsistent or hostile is a miss and is rewritten; failing to write the cache is ignored because the data is recomputed.
+
+## CLI
+
+| Command | Does |
+|---------|------|
+| `reframe render <folder> --time <secs\|Nf> --out frame.png [--scale 0.5]` | one frame as PNG (`1.5` and `1.5s` are seconds, `42f` is frame 42) |
+| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--software] [--progress]` | export; the extension picks the preset (`mp4`, `webm`, `mkv`, `gif`, `wav`, ...) unless `--preset` is given |
+
+Both read `project.json` directly (no lock, nothing written to the project) and exit with code 2 and a message naming the asset on failure. They are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need the vendored FFmpeg; the default build and its tests are unchanged.
+
+## Tests
+
+Hermetic: every media file is generated at test time with the media crate's own encoder (lossless FFV1 in Matroska with a palette colour per frame, WAV and FLAC sine tones, PNG stills made with the `png` crate); no network, no machine paths, no real media.
+
+| Suite | What it proves |
+|-------|----------------|
+| `src/**` (58 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages |
+| `tests/graph.rs` (56) | identity clip equals the decoded source exactly; empty timeline, gaps and time past the end; letterbox; position, flip, 180 degrees, scale, crop at analytic coordinates; opacity and blend maths; keyframed opacity, position, mask and adjustment at start, middle and end; speed 2x/0.5x, reverse, freeze, trim, source past its end; masks (circle, rectangle, invert, feather); chroma key; adjustments, filters, LUTs, effects with keyframed parameters; text, text animation, stickers; overlay order; transitions (in, out, at a cut, all 34 kinds); animations; effect layers; compound clips; blur and image backgrounds; preview scale; proxies; `frame_for_clock`; caches; 1/2/7-thread equality |
+| `tests/export.rs` (28) | **a lossless export decodes to exactly the preview frames** (max difference 0) at every frame; H.264, VP9 and AV1 within PSNR thresholds; range, frame rate and resolution; determinism; cancel before, during (video, audio, GIF) leaves no `.part` and keeps an existing file; failure mid-export; typed errors; audio streams and durations; WAV and FLAC equal the mix; MP3, M4A, Ogg durations; loudness target; GIF frame count, size and rate cap |
+| `tests/audio.rs` (20) | untouched clips are bit-faithful, gain in dB, constant-power pan, fades, keyframed volume in dB, trim and placement, sample-exact ranges, additive mixing, 2x and 0.5x speed keep pitch (FFT) and set the length, varispeed, reverse, video sound, mute, mix formats (44.1 kHz, mono, 5.1), voice presets, loudness normalize, compound audio, error cases |
+| `tests/timeline.rs` (12) | thumbnail slices, trim and speed, cache use, corrupt cache rebuilt, stale media misses, every clip kind; waveforms follow the level, trim and reverse |
+| `tests/errors.rs` (16) | missing, garbage and empty media, symlink escape, wrong asset kinds, corrupt LUT, unknown ids, out-of-range numbers in unvalidated projects, nesting limits |
+| `tests/props.rs` (4) | `proptest`: hostile clip numbers, masks, times and export requests never panic and never leave files |
+| `crates/cli/tests/render.rs` (8) + `render_cmd` unit tests (5) | `render` and `export` end to end on a project built through the CLI itself |
+
+Coverage (`cargo llvm-cov -p reframe-render --summary-only`): **99.07% of lines** (3,014 lines, 28 missed), 96.64% of regions, 97.44% of functions. The missed lines are defensive error conversions that cannot be reached with valid inputs (`Audio::from_interleaved` length errors, `Renderer::new` failing after validation, a non-`OutOfRange` decoder error on a file the demuxer accepted) and the mutex-poisoning recovery.
+
+## Dependencies
+
+No new third-party crate in `reframe-render`: it uses the workspace crates plus `thiserror`. Dev only: `proptest` (workspace), `tempfile` (workspace), `rayon` (workspace, for the thread-count test) and `png` 0.18 (MIT/Apache-2.0, already in the tree through `image`; 130M recent downloads, release 2026-02, see [Media Crate](./media-crate.md#dependencies)). `reframe-cli` gets `png` as an optional dependency of its `render` feature to write frames. `cargo deny check` passes.
+
+## Known limitations
+
+- Decoding and compositing are CPU-only and sequential per frame; export speed is bounded by the CPU compositor ([Engine crate](./engine-crate.md#benchmark)). Only macOS arm64 has been run.
+- Preview scale does not scale pixel-valued effect parameters; effect parameters of kind colour or text that an effect does not declare as `<name>_r/_g/_b` numbers are ignored.
+- Audio: pan keyframes are not animated; a speed curve plays at its average rate; clip audio is decoded whole before mixing (a one-hour clip holds about 1.4 GB of 48 kHz stereo `f32`); noise reduction, voice enhancement and vocal isolation are not applied.
+- Rotated hearts are drawn upright and rotated rectangle masks have square corners.
+- A transition at a cut extends the neighbour past its trim by playing its source on (or holding its last picture), the way a handle would; trims are not shortened to make room.
+- Hardware decode (`HwPolicy::Auto`) can differ from software decode by rounding, so exact preview/export equality is only guaranteed with the same policy on both sides.

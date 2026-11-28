@@ -1,0 +1,31 @@
+#![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
+//! One function from a project and a time to a picture, and one export path that uses it.
+//!
+//! [`Renderer::render_frame`] builds the frame graph for a time (see the order of operations in
+//! [`renderer`]); [`export`] writes every frame of a project through that same function, so what
+//! the preview shows is what the file contains. [`Renderer::audio_mix`] and [`AudioPlan`] are the
+//! audio counterpart, [`Renderer::clip_thumbnails`] and [`Renderer::track_waveforms`] feed the
+//! timeline.
+
+pub mod anim;
+pub mod audio;
+mod cache;
+mod cache_files;
+pub mod convert;
+pub mod error;
+pub mod export;
+pub mod options;
+pub mod renderer;
+mod source;
+pub mod text;
+pub mod timeline_media;
+
+pub use audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP, NORMALIZE_LUFS};
+pub use cache::FrameCache;
+pub use error::{RenderError, Result};
+pub use export::{
+    AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport, export,
+};
+pub use options::RenderOptions;
+pub use renderer::{CacheStats, RenderedFrame, Renderer};
+pub use timeline_media::ClipWaveform;

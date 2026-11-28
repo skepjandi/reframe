@@ -1,0 +1,31 @@
+[package]
+name = "reframe-render"
+description = "Turns a project and a time into a frame, and exports it: one render path for preview and export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_render"
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+reframe-engine = { path = "../engine" }
+reframe-fx = { path = "../fx" }
+reframe-audio = { path = "../audio" }
+reframe-media = { path = "../media" }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+rayon.workspace = true
+png = "0.18"
+
+[lints]
+workspace = true
