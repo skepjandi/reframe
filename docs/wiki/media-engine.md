@@ -1,6 +1,6 @@
 # Media Engine
 
-> **Status: Time, the CPU compositor (`engine`, `fx`) and audio are implemented; `media` is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates, `crates/engine` and `crates/fx` the pixel pipeline, `crates/audio` the audio engine (all tested). `media` does not exist yet; its design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
+> **Status: Time, `media` (decode, probe, waveforms, proxies, encode, GIF), the CPU compositor (`engine`, `fx`) and audio are implemented; the frame graph that joins them, the GPU path and the preview surface are design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates; `crates/media` implements everything under [Decode](#decode) and [Export](#export) on a vendored LGPL FFmpeg ([Media Crate](./media-crate.md), run on macOS arm64 only); `crates/engine` and `crates/fx` the pixel pipeline; `crates/audio` the audio engine. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
 
 ## Time
 
@@ -14,22 +14,22 @@ Source time for a clip at timeline time `t`: `source = trim_in + (t - start) × 
 
 ## Decode
 
-`media` owns demuxing and decoding behind a `Decoder` trait: `open(path) → Probe`, `seek(t)`, `frame_at(t)`. Rules:
+`media` owns demuxing and decoding. **Implemented** (`reframe_media`, see [Media Crate](./media-crate.md)): `probe(path)`, `VideoDecoder::open(path, DecodeOptions).frame_at(Ticks)` and `.frames(range)`, `thumbnail_strip`, `ImageSource`, `AudioDecoder::decode(range, rate, channels)`, `waveform_peaks`, `generate_proxy`. The rules, and whether each holds today:
 
-- **Seek-accurate.** Seek to the preceding keyframe, decode forward to the target; cache decoded frames around the playhead.
-- **Stale work is dropped.** A seek increments a generation counter; a decode finishing for an old generation is discarded (the pattern OpenCut classic uses so a stale decode cannot overwrite a newer one; *read*).
-- **Hardware first.** VideoToolbox (macOS, iOS), Media Foundation / D3D11VA (Windows), VAAPI (Linux), MediaCodec (Android), with software fallback. Hardware frames stay on the GPU when the preview path allows it.
-- **Proxies.** Heavy sources (4K HEVC, long GOP) get a low-resolution, all-intra proxy generated in the background; the graph chooses source or proxy by the preview scale.
-- **A platform-native backend is allowed.** If FFmpeg proves too heavy or unreliable on a phone, an AVFoundation or MediaCodec backend implements the same trait. The trait, not FFmpeg, is the contract.
+- **Seek-accurate.** Done: seek to the preceding keyframe, decode forward to the target, cache decoded pictures by presentation interval (128 MiB). Verified at every frame boundary for H.264, VP9, AV1 and FFV1, NTSC rates and variable frame rate.
+- **Stale work is dropped.** Not in `media`: a `VideoDecoder` is a synchronous, single-owner object. The generation counter belongs to the engine's decode thread that owns it (the pattern OpenCut classic uses so a stale decode cannot overwrite a newer one; *read*).
+- **Hardware first.** Done for macOS (VideoToolbox decode and encode, `HwPolicy::{Auto, Off, Required}` with automatic software fallback; a test proves both paths decode correctly). Media Foundation / D3D11VA, VAAPI and MediaCodec have configure flags and device selection but are untested. Hardware frames are currently downloaded and converted on the CPU; keeping them on the GPU is the engine slice's decision.
+- **Proxies.** Done: `generate_proxy` writes an all-intra, low-resolution H.264 MP4 with progress and cancel; the graph's choice between source and proxy is the engine's job.
+- **A platform-native backend is allowed.** The `media` API is the contract, not FFmpeg; an AVFoundation or MediaCodec backend can implement the same functions.
 
 ### FFmpeg policy
 
 Same policy as OpenCut's `crates/media` (a pinned `ffmpeg.json` with source hashes and prebuilt *LGPL shared* builds, built with programs and network disabled; *read* in a 2026-10 analysis) and as the sibling project:
 
-1. **One FFmpeg build, LGPL, shared-linked, from a pinned manifest with checksums.** `cargo xtask` fetches or builds it. Never a GPL build, never `--enable-gpl`/`--enable-nonfree`, so no `libx264`/`libx265` ([Dependencies](./dependencies.md#banned)).
+1. **One FFmpeg build, LGPL, shared-linked, from a pinned manifest with checksums.** `cargo xtask ffmpeg` fetches, verifies and builds it from `vendor/ffmpeg.toml`; `--verify` and a test fail on any GPL or non-free flag. Never a GPL build, never `--enable-gpl`/`--enable-nonfree`, so no `libx264`/`libx265` ([Dependencies](./dependencies.md#banned)).
 2. **No network protocols, no programs** compiled in.
 3. **Mobile exception under review:** LGPL shared linking on iOS carries the same re-linking question as Qt ([Qt Shell](./qt-shell.md#the-ios-problem)); decided by the Phase 0 spike and licensing decision.
-4. FFmpeg bindings are a Phase 0 choice ([Dependencies](./dependencies.md#planned-media)); the `media` crate is the only place that touches them.
+4. Bindings: `rusty_ffmpeg` (MIT) with a safe wrapper; the `media` crate is the only place that touches them and every `unsafe` block lives in `crates/media/src/ffi` ([Media Crate](./media-crate.md#bindings-decision)).
 
 ## Preview surface
 
@@ -70,7 +70,7 @@ One shaping engine for preview and export: `cosmic-text` (0.19.0, MIT/Apache-2.0
 
 ## Export
 
-The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_frame)`), evaluates the graph, converts to the encoder's pixel format, and feeds a hardware encoder where one exists. Audio is mixed offline in blocks and muxed. Output is written to `<name>.part` and renamed on success; cancel removes the `.part`.
+The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_frame)`), evaluates the graph, converts to the encoder's pixel format, and feeds a hardware encoder where one exists. Audio is mixed offline in blocks and muxed. Output is written to `<name>.part` and renamed on success; cancel removes the `.part`. **Implemented** in `media::Encoder` (`push_video(frame, index)`, `push_audio`, `finish`), `export_audio` and `GifEncoder`; the export loop that walks the graph is the engine's.
 
 | Platform | Preferred H.264/HEVC encode | Fallback |
 |----------|-----------------------------|----------|
@@ -79,7 +79,7 @@ The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_fra
 | Linux | VAAPI; NVENC | same |
 | Android | MediaCodec | same |
 
-(`[INFERENCE]` from FFmpeg's and each OS's codec APIs; verified per platform by the encode spike.)
+(Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback, every software HEVC encoder being GPL. Other rows are `[INFERENCE]` from FFmpeg's and each OS's codec APIs, to be verified per platform.)
 
 Settings mirror CapCut's export panel (*read*): resolution up to 4K, frame rate up to 60 fps, MP4 or MOV, codec, bitrate, cover frame and title, and audio-only export as MP3, WAV or FLAC. Export is exact: it uses the project's `FrameRate`, not a floating rate.
 

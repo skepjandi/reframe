@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --package reframe-xtask --bin xtask --"
+
+# `reframe-media` links the vendored LGPL FFmpeg built by `cargo xtask ffmpeg`, never a system
+# or Homebrew one. Override FFMPEG_PKG_CONFIG_PATH for another target.
+[env]
+FFMPEG_PKG_CONFIG_PATH = { value = "vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig", relative = true }

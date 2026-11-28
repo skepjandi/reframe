@@ -1,0 +1,39 @@
+[package]
+name = "reframe-media"
+description = "Decode, encode, probe, proxies and waveforms on a vendored LGPL FFmpeg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_media"
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+thiserror.workspace = true
+# Raw FFmpeg bindings (MIT), generated from the vendored headers; the safe layer is `src/ffi`.
+rusty_ffmpeg = "=0.17.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+gif = "0.14"
+
+[dev-dependencies]
+proptest = "1"
+png = "0.18"
+tempfile.workspace = true
+
+# FFmpeg's C API needs raw pointers; every `unsafe` block lives in `src/ffi` with a SAFETY comment.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"

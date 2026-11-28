@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio"]
-default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio"]
+members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/engine", "crates/fx", "crates/audio", "crates/media", "crates/xtask"]
+default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask"]
 
 [workspace.package]
 version = "0.0.1"

@@ -1,0 +1,74 @@
+# Pinned sources for the LGPL FFmpeg that `cargo xtask ffmpeg` builds into vendor/ffmpeg/<target>/.
+# Every archive is downloaded over HTTPS and verified against its SHA-256; a mismatch aborts.
+# Hashes were computed from the downloaded archives on 2026-11-28 and, where the project
+# publishes one (opus, lame), cross-checked against it. Updating a version is a deliberate edit
+# of this file in its own change.
+# Skipped on purpose (see docs/wiki/media-crate.md): dav1d (needs meson), SVT-AV1 (libaom
+# already covers AV1 encode + decode), libx264/libx265/fdk-aac (GPL / non-free: banned).
+
+[ffmpeg]
+version = "9.1"
+url = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
+sha256 = "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+license = "LGPL-2.1-or-later"
+dir = "ffmpeg-9.1"
+
+[[lib]]
+name = "opus"
+version = "1.6.1"
+url = "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz"
+sha256 = "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
+license = "BSD-3-Clause"
+dir = "opus-1.6.1"
+build = "autotools"
+args = ["--disable-shared", "--enable-static", "--disable-doc", "--disable-extra-programs", "--with-pic"]
+ffmpeg_flag = "--enable-libopus"
+why = "Opus encode (FFmpeg only decodes Opus natively); the patent-light default audio codec"
+
+[[lib]]
+name = "lame"
+version = "3.100"
+url = "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+sha256 = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+license = "LGPL-2.0-or-later"
+dir = "lame-3.100"
+build = "autotools"
+args = ["--disable-shared", "--enable-static", "--disable-frontend", "--disable-decoder", "--with-pic"]
+ffmpeg_flag = "--enable-libmp3lame"
+why = "MP3 export (CapCut's audio-only MP3); FFmpeg has no native MP3 encoder"
+
+[[lib]]
+name = "libvpx"
+version = "1.16.0"
+url = "https://github.com/webmproject/libvpx/archive/refs/tags/v1.16.0.tar.gz"
+sha256 = "7a479a3c66b9f5d5542a4c6a1b7d3768a983b1e5c14c60a9396edc9b649e015c"
+license = "BSD-3-Clause"
+dir = "libvpx-1.16.0"
+build = "autotools"
+args = ["--disable-shared", "--enable-static", "--disable-examples", "--disable-tools", "--disable-docs", "--disable-unit-tests", "--enable-vp8", "--enable-vp9", "--enable-vp9-highbitdepth", "--enable-pic"]
+ffmpeg_flag = "--enable-libvpx"
+why = "VP9/VP8 encode for WebM export"
+
+[[lib]]
+name = "libaom"
+version = "3.13.1"
+url = "https://storage.googleapis.com/aom-releases/libaom-3.13.1.tar.gz"
+sha256 = "19e45a5a7192d690565229983dad900e76b513a02306c12053fb9a262cbeca7d"
+license = "BSD-2-Clause"
+dir = "libaom-3.13.1"
+build = "cmake"
+args = ["-DBUILD_SHARED_LIBS=0", "-DENABLE_DOCS=0", "-DENABLE_EXAMPLES=0", "-DENABLE_TESTS=0", "-DENABLE_TOOLS=0", "-DCONFIG_PIC=1"]
+ffmpeg_flag = "--enable-libaom"
+why = "AV1 software encode and decode (FFmpeg's native AV1 decoder is hardware-only)"
+
+[[lib]]
+name = "openh264"
+version = "2.7.0"
+url = "https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz"
+sha256 = "5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d"
+license = "BSD-2-Clause"
+dir = "openh264-2.7.0"
+build = "make"
+args = ["install-static"]
+ffmpeg_flag = "--enable-libopenh264"
+why = "Software H.264 encode when no hardware encoder exists (patent licence caveat in docs/wiki/media-crate.md)"
