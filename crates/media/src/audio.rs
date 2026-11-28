@@ -1,0 +1,374 @@
+//! Audio decoding to interleaved `f32` at a requested rate and channel count, and waveform
+//! peaks for the timeline.
+
+use std::ops::Range;
+use std::path::Path;
+
+use reframe_core::time::{TICKS_PER_SECOND, Ticks};
+use reframe_frame::Audio;
+
+use crate::cancel::CancelToken;
+use crate::error::{MediaError, Result};
+use crate::ffi::{Decoder, Input, Packet, RawFrame, Resampler, StreamDesc};
+use crate::timing::TimeBase;
+use crate::types::{AudioInfo, HwPolicy, StreamKind};
+
+/// How far before the requested start decoding begins so the codec and resampler are warm.
+const PREROLL_SECONDS: i64 = 1;
+/// Largest decode a single call may allocate, in bytes of `f32` samples.
+const MAX_OUTPUT_BYTES: u64 = 2 << 30;
+const MAX_CHANNELS: u16 = 8;
+const MIN_RATE: u32 = 8000;
+const MAX_RATE: u32 = 384_000;
+/// Waveform sample chunk when the file's length is unknown.
+const DEFAULT_CHUNK: u64 = 256;
+pub const MAX_WAVEFORM_BUCKETS: usize = 1 << 20;
+
+/// Minimum and maximum sample value (mono mix) of one slice of the audio.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Peak {
+    pub min: f32,
+    pub max: f32,
+}
+
+pub struct AudioDecoder {
+    input: Input,
+    decoder: Decoder,
+    stream: usize,
+    time_base: TimeBase,
+    start_pts: i64,
+    info: AudioInfo,
+    packet: Packet,
+}
+
+fn pick_audio_stream(input: &Input) -> Option<StreamDesc> {
+    (0..input.stream_count())
+        .filter_map(|i| input.describe(i))
+        .find(|d| d.kind == StreamKind::Audio)
+}
+
+impl AudioDecoder {
+    pub fn open(path: impl AsRef<Path>) -> Result<AudioDecoder> {
+        let path = path.as_ref();
+        let input = Input::open(path)?;
+        let probe = crate::probe::describe_file(path, &input)?;
+        let desc =
+            pick_audio_stream(&input).ok_or_else(|| MediaError::NoAudio(path.to_path_buf()))?;
+        let info = probe
+            .audio
+            .ok_or_else(|| MediaError::NoAudio(path.to_path_buf()))?;
+        let time_base = TimeBase::new(desc.time_base.0, desc.time_base.1)?;
+        let decoder = Decoder::open(&input, desc.index, desc.time_base, HwPolicy::Off)?;
+        Ok(AudioDecoder {
+            input,
+            decoder,
+            stream: desc.index,
+            time_base,
+            start_pts: desc.start_time.unwrap_or(0),
+            info,
+            packet: Packet::new()?,
+        })
+    }
+
+    pub fn info(&self) -> &AudioInfo {
+        &self.info
+    }
+
+    /// Decodes the audio in `range` (time since the start of the file) resampled to
+    /// `sample_rate` and mixed to `channels`. The result holds exactly
+    /// `floor(end * rate) - floor(start * rate)` sample frames: the parts of the range outside the
+    /// file are silence.
+    pub fn decode(
+        &mut self,
+        range: Range<Ticks>,
+        sample_rate: u32,
+        channels: u16,
+    ) -> Result<Audio> {
+        let (start, end) = validate_request(&range, sample_rate, channels)?;
+        let wanted = usize::try_from(end - start)
+            .map_err(|_| MediaError::OutOfRange("audio range".to_owned()))?;
+        let mut out = Audio::silence(sample_rate, channels, wanted)?;
+        if wanted == 0 {
+            return Ok(out);
+        }
+        let mut buffer = SampleBuffer::new(channels, start);
+        self.run(
+            range.start,
+            sample_rate,
+            channels,
+            &mut |chunk_origin, samples| {
+                buffer.push(chunk_origin, samples);
+                buffer.trim_before(start);
+                Ok(buffer.end() >= end)
+            },
+        )?;
+        buffer.copy_into(start, end, out.samples_mut());
+        Ok(out)
+    }
+
+    /// Seeks near `from`, then feeds resampled chunks `(first sample index, samples)` to `sink`
+    /// until it returns `true` or the file ends.
+    fn run(
+        &mut self,
+        from: Ticks,
+        sample_rate: u32,
+        channels: u16,
+        sink: &mut dyn FnMut(i64, &[f32]) -> Result<bool>,
+    ) -> Result<()> {
+        let preroll = Ticks(from.0 - PREROLL_SECONDS * TICKS_PER_SECOND);
+        if preroll.0 > 0 {
+            let pts = self
+                .time_base
+                .floor_pts(preroll)?
+                .saturating_add(self.start_pts);
+            self.input.seek(self.stream, pts)?;
+            self.decoder.flush();
+        }
+        let mut resampler: Option<Resampler> = None;
+        let mut origin: Option<i64> = None;
+        let mut staging: Vec<f32> = Vec::new();
+        let mut done = false;
+        let mut at_eof = false;
+        let mut flushed = false;
+        let mut raw = RawFrame::new()?;
+        while !done {
+            if self.decoder.receive(&mut raw)? {
+                if raw.nb_samples() == 0 || raw.sample_rate() == 0 || raw.channels() == 0 {
+                    continue;
+                }
+                if resampler.is_none() {
+                    resampler = Some(Resampler::new(&raw, sample_rate, channels)?);
+                    let pts = raw
+                        .best_effort_pts()
+                        .or_else(|| raw.pts())
+                        .unwrap_or(self.start_pts);
+                    origin = Some(self.sample_index(pts, sample_rate)?);
+                }
+                if let (Some(rs), Some(at)) = (resampler.as_mut(), origin.as_mut()) {
+                    staging.clear();
+                    rs.convert(Some(&raw), &mut staging)?;
+                    done = sink(*at, &staging)?;
+                    *at += (staging.len() / usize::from(channels)) as i64;
+                }
+                continue;
+            }
+            if flushed {
+                break;
+            }
+            if at_eof {
+                self.decoder.send(None)?;
+                flushed = true;
+                continue;
+            }
+            match self.input.read(&mut self.packet) {
+                Ok(true) => {}
+                Ok(false) | Err(_) => {
+                    at_eof = true;
+                    continue;
+                }
+            }
+            if self.packet.stream_index() == self.stream {
+                self.decoder.send(Some(&self.packet))?;
+            }
+            self.packet.unref();
+        }
+        if !done && let (Some(rs), Some(at)) = (resampler.as_mut(), origin) {
+            staging.clear();
+            rs.flush(&mut staging)?;
+            sink(at, &staging)?;
+        }
+        Ok(())
+    }
+
+    /// The output sample index of stream timestamp `pts`, rounded to the nearest sample.
+    fn sample_index(&self, pts: i64, sample_rate: u32) -> Result<i64> {
+        let relative = i128::from(pts) - i128::from(self.start_pts);
+        let numerator = relative * i128::from(self.time_base.num) * i128::from(sample_rate);
+        let den = i128::from(self.time_base.den);
+        let rounded = (numerator * 2 + den).div_euclid(2 * den);
+        i64::try_from(rounded).map_err(|_| MediaError::OutOfRange("audio timestamp".to_owned()))
+    }
+}
+
+fn validate_request(range: &Range<Ticks>, sample_rate: u32, channels: u16) -> Result<(i64, i64)> {
+    if channels == 0 || channels > MAX_CHANNELS {
+        return Err(MediaError::InvalidArgument(format!(
+            "{channels} channels is outside 1..={MAX_CHANNELS}"
+        )));
+    }
+    if !(MIN_RATE..=MAX_RATE).contains(&sample_rate) {
+        return Err(MediaError::InvalidArgument(format!(
+            "sample rate {sample_rate} is outside {MIN_RATE}..={MAX_RATE}"
+        )));
+    }
+    if range.start.0 < 0 || range.end.0 < range.start.0 {
+        return Err(MediaError::InvalidArgument(
+            "the audio range must start at 0 or later and not end before it starts".to_owned(),
+        ));
+    }
+    let start = range.start.to_samples_floor(sample_rate)?;
+    let end = range.end.to_samples_floor(sample_rate)?;
+    let bytes = u64::try_from(end - start)
+        .unwrap_or(0)
+        .saturating_mul(u64::from(channels))
+        .saturating_mul(4);
+    if bytes > MAX_OUTPUT_BYTES {
+        return Err(MediaError::TooLarge(
+            (end - start) as u64,
+            u64::from(channels),
+        ));
+    }
+    Ok((start, end))
+}
+
+/// Interleaved samples starting at a known output sample index.
+struct SampleBuffer {
+    channels: usize,
+    origin: i64,
+    samples: Vec<f32>,
+    started: bool,
+}
+
+impl SampleBuffer {
+    fn new(channels: u16, origin: i64) -> SampleBuffer {
+        SampleBuffer {
+            channels: usize::from(channels),
+            origin,
+            samples: Vec::new(),
+            started: false,
+        }
+    }
+
+    fn end(&self) -> i64 {
+        self.origin + (self.samples.len() / self.channels) as i64
+    }
+
+    /// Appends a chunk that starts at sample `at`. The first chunk fixes the origin; later chunks
+    /// are laid out contiguously (timestamp gaps inside a file are not reproduced).
+    fn push(&mut self, at: i64, chunk: &[f32]) {
+        if !self.started {
+            self.origin = at;
+            self.started = true;
+        }
+        self.samples.extend_from_slice(chunk);
+    }
+
+    /// Drops samples before output index `start`; they cannot be part of the result.
+    fn trim_before(&mut self, start: i64) {
+        if self.origin >= start {
+            return;
+        }
+        let drop_frames = usize::try_from(start - self.origin)
+            .unwrap_or(0)
+            .min(self.samples.len() / self.channels);
+        self.samples.drain(..drop_frames * self.channels);
+        self.origin += drop_frames as i64;
+    }
+
+    /// Copies the overlap of `[start, end)` with the buffer into `out`, which is
+    /// `(end - start) * channels` long and already silent.
+    fn copy_into(&self, start: i64, end: i64, out: &mut [f32]) {
+        let from = start.max(self.origin);
+        let to = end.min(self.end());
+        if to <= from {
+            return;
+        }
+        let count = (to - from) as usize * self.channels;
+        let src = (from - self.origin) as usize * self.channels;
+        let dst = (from - start) as usize * self.channels;
+        out[dst..dst + count].copy_from_slice(&self.samples[src..src + count]);
+    }
+}
+
+/// Decodes `range` of the file at `path`; see [`AudioDecoder::decode`].
+pub fn decode_audio(
+    path: impl AsRef<Path>,
+    range: Range<Ticks>,
+    sample_rate: u32,
+    channels: u16,
+) -> Result<Audio> {
+    AudioDecoder::open(path)?.decode(range, sample_rate, channels)
+}
+
+/// Min/max peaks of the whole file's mono mix in `buckets` equal slices.
+pub fn waveform_peaks(path: impl AsRef<Path>, buckets: usize) -> Result<Vec<Peak>> {
+    waveform_peaks_cancellable(path, buckets, &CancelToken::new())
+}
+
+/// [`waveform_peaks`] that stops with [`MediaError::Cancelled`] when `cancel` is set.
+pub fn waveform_peaks_cancellable(
+    path: impl AsRef<Path>,
+    buckets: usize,
+    cancel: &CancelToken,
+) -> Result<Vec<Peak>> {
+    if buckets == 0 || buckets > MAX_WAVEFORM_BUCKETS {
+        return Err(MediaError::InvalidArgument(format!(
+            "{buckets} buckets is outside 1..={MAX_WAVEFORM_BUCKETS}"
+        )));
+    }
+    let mut decoder = AudioDecoder::open(path)?;
+    let rate = decoder.info.sample_rate.clamp(MIN_RATE, MAX_RATE);
+    let estimated = decoder.info.duration.map_or(0, |d| {
+        i128::from(d.0) * i128::from(rate) / i128::from(TICKS_PER_SECOND)
+    });
+    let chunk = if estimated > 0 {
+        u64::try_from(estimated / (4 * buckets as i128))
+            .unwrap_or(1)
+            .max(1)
+    } else {
+        DEFAULT_CHUNK
+    };
+    let mut fine: Vec<Peak> = Vec::new();
+    let mut partial = 0u64;
+    let mut current = Peak {
+        min: f32::INFINITY,
+        max: f32::NEG_INFINITY,
+    };
+    decoder.run(Ticks::ZERO, rate, 1, &mut |_, samples| {
+        cancel.check()?;
+        for &sample in samples {
+            current.min = current.min.min(sample);
+            current.max = current.max.max(sample);
+            partial += 1;
+            if partial == chunk {
+                fine.push(current);
+                partial = 0;
+                current = Peak {
+                    min: f32::INFINITY,
+                    max: f32::NEG_INFINITY,
+                };
+            }
+        }
+        Ok(false)
+    })?;
+    if partial > 0 {
+        fine.push(current);
+    }
+    Ok(regroup(&fine, buckets))
+}
+
+/// Spreads `fine` peaks over `buckets` slices; every bucket covers at least one fine peak.
+fn regroup(fine: &[Peak], buckets: usize) -> Vec<Peak> {
+    if fine.is_empty() {
+        return vec![Peak { min: 0.0, max: 0.0 }; buckets];
+    }
+    (0..buckets)
+        .map(|b| {
+            let from = b * fine.len() / buckets;
+            let to = ((b + 1) * fine.len() / buckets)
+                .max(from + 1)
+                .min(fine.len());
+            let from = from.min(to - 1);
+            fine[from..to].iter().fold(
+                Peak {
+                    min: f32::INFINITY,
+                    max: f32::NEG_INFINITY,
+                },
+                |acc, p| Peak {
+                    min: acc.min.min(p.min),
+                    max: acc.max.max(p.max),
+                },
+            )
+        })
+        .collect()
+}

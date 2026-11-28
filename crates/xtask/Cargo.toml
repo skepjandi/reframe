@@ -1,0 +1,30 @@
+[package]
+name = "reframe-xtask"
+description = "Build tooling: `cargo xtask ffmpeg` builds and verifies the pinned LGPL FFmpeg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_xtask"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+toml = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

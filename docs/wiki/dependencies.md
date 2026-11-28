@@ -19,8 +19,8 @@
 | Package | Version | License | Recent | Updated | Role and notes |
 |---------|---------|---------|-------:|---------|----------------|
 | `wgpu` | 30.0.2 | MIT/Apache-2.0 | 22.3M | 2026-11 | GPU compositor (`gfx-rs`). OpenCut classic's compositor also uses `wgpu` |
-| `ffmpeg-next` + `ffmpeg-sys-next` | 9.1.0 / 9.1.1 | **WTFPL** | 2.7M | 2026-11 | Widest-used FFmpeg binding. WTFPL is not in the `deny.toml` allowlist: adopting it needs a decision-log exception |
-| `rusty_ffmpeg` | 0.17.0+ffmpeg.8.1 | MIT | 189k | 2026-04 | Raw bindgen bindings (CCExtractor); we would write the safe wrapper in `media` |
+| `ffmpeg-next` + `ffmpeg-sys-next` | 9.1.0 / 9.1.1 | **WTFPL** | 2.7M | 2026-11 | Widest-used FFmpeg binding. Not adopted: WTFPL is outside the `deny.toml` allowlist |
+| `rusty_ffmpeg` | **=0.17.0**+ffmpeg.8.1 | MIT | 189k | 2026-04 | **Chosen** (see [Media Crate](./media-crate.md#bindings-decision)). Raw bindgen bindings (CCExtractor) over the vendored FFmpeg 9.1 headers; the safe wrapper is `media/src/ffi` |
 | `ffmpeg-the-third` | 6.0.0+ffmpeg-9.0 | WTFPL | 67k | 2026-08 | Fork of `ffmpeg-next`; smaller user base |
 | `rsmpeg` | 0.18.0+ffmpeg.8.0 | MIT | 177k | **2025-08** | Fails the 12-month freshness rule today |
 | `cpal` | 0.18.2 | Apache-2.0 | 12.0M | 2026-08 | Audio output (RustAudio) |
@@ -28,7 +28,8 @@
 | `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
 | `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |
 | `cosmic-text` | 0.19.0 | MIT/Apache-2.0 | 5.8M | 2026-04 | Text shaping and layout (System76) |
-| `image` | 0.25.10 | MIT/Apache-2.0 | 91M | 2026-03 | Still-image decode and encode |
+| `image` | 0.25.10 | MIT/Apache-2.0 | 91M | 2026-03 | Still-image decode and encode (in use by `media`: png, jpeg, gif, webp only) |
+| `gif` | 0.14.2 | MIT/Apache-2.0 | 65M | 2026-04 | GIF writing in `media` (already a dependency of `image`) |
 | `glam` | 0.34.3 | MIT/Apache-2.0 | 72M | 2026-11 | Vector and matrix math |
 | `bytemuck` | 1.25.2 | Zlib/Apache-2.0/MIT | 158M | 2026-07 | GPU buffer casts |
 | `palette` | 0.7.7 | MIT/Apache-2.0 | 29M | 2026-08 | Color-space math |

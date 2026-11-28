@@ -1,0 +1,516 @@
+//! Seek-accurate video decoding to RGBA [`Frame`]s.
+//!
+//! [`VideoDecoder::frame_at`] returns the picture on screen at a time: it seeks to the key frame
+//! at or before the time (or keeps decoding forward when the time is just ahead of the last
+//! decoded picture), decodes to the target and caches the result by presentation interval, so
+//! scrubbing back and forth over the same pictures decodes once.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
+use std::path::Path;
+
+use reframe_core::time::{TICKS_PER_SECOND, Ticks};
+use reframe_frame::{Frame, MAX_DIMENSION};
+
+use crate::error::{MediaError, Result};
+use crate::ffi::{Decoder, Input, Packet, RawFrame, Scaler, StreamDesc, sys};
+use crate::probe::describe_file;
+use crate::timing::TimeBase;
+use crate::types::{HwPolicy, Rotation, StreamKind, VideoInfo};
+
+/// Source pictures larger than this many pixels are refused before any buffer is allocated.
+const MAX_SOURCE_PIXELS: u64 = 64 * 1024 * 1024;
+/// Decoded-frame cache budget in bytes (always at least two frames).
+const CACHE_BYTES: usize = 128 * 1024 * 1024;
+/// A target further ahead than this keeps seeking instead of decoding forward.
+const FORWARD_DECODE_SECONDS: i64 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeOptions {
+    /// Scale pictures down so neither side exceeds this (aspect kept, never upscaled).
+    pub max_dimension: Option<u32>,
+    pub hardware: HwPolicy,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> DecodeOptions {
+        DecodeOptions {
+            max_dimension: None,
+            hardware: HwPolicy::Auto,
+        }
+    }
+}
+
+/// How the output picture is sized relative to the displayed source size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Fit {
+    Max(Option<u32>),
+    Height(u32),
+    /// Multiply both sides by the factor, rounding each to an even number of at least 2 (for
+    /// 4:2:0 encoders).
+    EvenFactor(f64),
+}
+
+/// A decoded picture and when it is shown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedFrame {
+    pub time: Ticks,
+    pub frame: Frame,
+}
+
+struct Decoded {
+    raw: RawFrame,
+    pts: i64,
+}
+
+struct CacheEntry {
+    end: i64,
+    frame: Frame,
+}
+
+/// Decoded pictures keyed by the start of their presentation interval.
+#[derive(Default)]
+struct FrameCache {
+    entries: BTreeMap<i64, CacheEntry>,
+    order: VecDeque<i64>,
+    bytes: usize,
+}
+
+impl FrameCache {
+    fn get(&self, pts: i64) -> Option<&Frame> {
+        let (start, entry) = self.entries.range(..=pts).next_back()?;
+        (pts >= *start && pts < entry.end).then_some(&entry.frame)
+    }
+
+    fn insert(&mut self, start: i64, end: i64, frame: Frame) {
+        let size = frame.data().len();
+        if let Some(old) = self.entries.insert(start, CacheEntry { end, frame }) {
+            self.bytes -= old.frame.data().len();
+        } else {
+            self.order.push_back(start);
+        }
+        self.bytes += size;
+        while self.bytes > CACHE_BYTES && self.order.len() > 2 {
+            if let Some(oldest) = self.order.pop_front()
+                && let Some(old) = self.entries.remove(&oldest)
+            {
+                self.bytes -= old.frame.data().len();
+            }
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+pub struct VideoDecoder {
+    input: Input,
+    decoder: Decoder,
+    stream: usize,
+    time_base: TimeBase,
+    start_pts: i64,
+    info: VideoInfo,
+    hardware: HwPolicy,
+    /// Size of the scaled picture before rotation.
+    scaled: (u32, u32),
+    scaler: Scaler,
+    packet: Packet,
+    lookahead: Option<Decoded>,
+    /// Presentation timestamp of the newest decoded frame, in stream units.
+    previous_pts: Option<i64>,
+    /// Length of one frame in stream units.
+    frame_pts: i64,
+    sent_flush: bool,
+    at_eof: bool,
+    forward_limit: i64,
+    cache: FrameCache,
+    duration: Ticks,
+}
+
+fn pick_video_stream(input: &Input) -> Option<StreamDesc> {
+    (0..input.stream_count())
+        .filter_map(|i| input.describe(i))
+        .find(|d| d.kind == StreamKind::Video && !d.attached_picture)
+}
+
+fn scaled_dimensions(info: &VideoInfo, fit: Fit) -> (u32, u32) {
+    let (display_w, display_h) = (f64::from(info.width), f64::from(info.height));
+    if let Fit::EvenFactor(factor) = fit {
+        let even = |v: u32| ((f64::from(v) * factor / 2.0).round() as u32).max(1) * 2;
+        return (even(info.coded_width), even(info.coded_height));
+    }
+    let factor = match fit {
+        Fit::Max(None) => 1.0,
+        Fit::Max(Some(limit)) => (f64::from(limit.max(1)) / display_w.max(display_h)).min(1.0),
+        Fit::Height(height) => (f64::from(height.max(1)) / display_h).min(1.0),
+        Fit::EvenFactor(_) => 1.0,
+    };
+    let scale = |v: u32| ((f64::from(v) * factor).round() as u32).max(1);
+    (scale(info.coded_width), scale(info.coded_height))
+}
+
+impl VideoDecoder {
+    pub fn open(path: impl AsRef<Path>, options: DecodeOptions) -> Result<VideoDecoder> {
+        VideoDecoder::open_fit(
+            path.as_ref(),
+            options.hardware,
+            Fit::Max(options.max_dimension),
+        )
+    }
+
+    pub(crate) fn open_fit(path: &Path, hardware: HwPolicy, fit: Fit) -> Result<VideoDecoder> {
+        let input = Input::open(path)?;
+        let probe = describe_file(path, &input)?;
+        let desc =
+            pick_video_stream(&input).ok_or_else(|| MediaError::NoVideo(path.to_path_buf()))?;
+        let info = probe
+            .video
+            .ok_or_else(|| MediaError::NoVideo(path.to_path_buf()))?;
+        let (coded_w, coded_h) = (u64::from(info.coded_width), u64::from(info.coded_height));
+        if coded_w == 0 || coded_h == 0 {
+            return Err(MediaError::Open {
+                path: path.to_path_buf(),
+                message: "the video has no picture size".to_owned(),
+            });
+        }
+        if coded_w > u64::from(MAX_DIMENSION)
+            || coded_h > u64::from(MAX_DIMENSION)
+            || coded_w * coded_h > MAX_SOURCE_PIXELS
+        {
+            return Err(MediaError::TooLarge(coded_w, coded_h));
+        }
+        let time_base = TimeBase::new(desc.time_base.0, desc.time_base.1)?;
+        let decoder = Decoder::open(&input, desc.index, desc.time_base, hardware)?;
+        let scaled = scaled_dimensions(&info, fit);
+        let start_pts = desc.start_time.unwrap_or(0);
+        let frame_pts = nominal_frame_pts(&info, time_base);
+        Ok(VideoDecoder {
+            input,
+            decoder,
+            stream: desc.index,
+            time_base,
+            start_pts,
+            hardware,
+            scaled,
+            scaler: Scaler::new()?,
+            packet: Packet::new()?,
+            lookahead: None,
+            previous_pts: None,
+            frame_pts,
+            sent_flush: false,
+            at_eof: false,
+            forward_limit: time_base.floor_pts(Ticks(FORWARD_DECODE_SECONDS * TICKS_PER_SECOND))?,
+            cache: FrameCache::default(),
+            duration: info.duration.filter(|d| d.0 > 0).unwrap_or(probe.duration),
+            info,
+        })
+    }
+
+    pub fn info(&self) -> &VideoInfo {
+        &self.info
+    }
+
+    /// Length of the video.
+    pub fn duration(&self) -> Ticks {
+        self.duration
+    }
+
+    /// Size of the pictures this decoder returns (rotation applied).
+    pub fn output_size(&self) -> (u32, u32) {
+        if self.info.rotation.swaps_axes() {
+            (self.scaled.1, self.scaled.0)
+        } else {
+            self.scaled
+        }
+    }
+
+    /// Number of pictures currently cached.
+    pub fn cached_frames(&self) -> usize {
+        self.cache.len()
+    }
+
+    /// The picture on screen at `t` (time since the start of the video). Times just past the
+    /// last picture give the last picture; times more than a frame past the end are an error.
+    pub fn frame_at(&mut self, t: Ticks) -> Result<Frame> {
+        let target = self.target_pts(t)?;
+        if let Some(frame) = self.cache.get(target) {
+            return Ok(frame.clone());
+        }
+        let (current, end) = self.position_at(target)?;
+        let frame = self.convert(current.raw)?;
+        self.cache.insert(current.pts, end, frame.clone());
+        Ok(frame)
+    }
+
+    /// The pictures shown from `range.start` (the one on screen at that moment included) up to
+    /// but excluding `range.end`, decoded once, in order.
+    pub fn frames(&mut self, range: Range<Ticks>) -> Result<FrameIter<'_>> {
+        if range.end.0 <= range.start.0 {
+            return Err(MediaError::InvalidArgument(
+                "the frame range is empty".to_owned(),
+            ));
+        }
+        let first = self.target_pts(range.start)?;
+        let end = self
+            .time_base
+            .round_pts(range.end)?
+            .saturating_add(self.start_pts);
+        let (current, _) = self.position_at(first)?;
+        Ok(FrameIter {
+            decoder: self,
+            first: Some(current),
+            end_pts: end,
+            done: false,
+        })
+    }
+
+    fn target_pts(&self, t: Ticks) -> Result<i64> {
+        let tolerance = self.time_base.to_ticks(self.frame_pts)?;
+        if t.0 < 0 || t.0 > self.duration.0.saturating_add(tolerance.0) {
+            return Err(MediaError::OutOfRange(format!("{} ticks", t.0)));
+        }
+        Ok(self.time_base.round_pts(t)?.saturating_add(self.start_pts))
+    }
+
+    fn ticks_of(&self, pts: i64) -> Result<Ticks> {
+        self.time_base.to_ticks(pts.saturating_sub(self.start_pts))
+    }
+
+    /// Decodes until the frame covering `target` is found. Returns it with the end of its
+    /// presentation interval.
+    fn position_at(&mut self, target: i64) -> Result<(Decoded, i64)> {
+        let sequential = self
+            .lookahead
+            .as_ref()
+            .is_some_and(|ahead| target >= ahead.pts && target - ahead.pts <= self.forward_limit);
+        if !sequential {
+            self.seek_to(target)?;
+        }
+        self.scan(target)?
+            .ok_or_else(|| MediaError::OutOfRange(format!("no picture at pts {target}")))
+    }
+
+    fn seek_to(&mut self, target: i64) -> Result<()> {
+        self.input.seek(self.stream, target)?;
+        self.decoder.flush();
+        self.lookahead = None;
+        self.previous_pts = None;
+        self.sent_flush = false;
+        self.at_eof = false;
+        Ok(())
+    }
+
+    /// Reads frames until one starts after `target`; the one before it is the answer. When the
+    /// very first frame after a seek is already past the target, the target precedes the first
+    /// picture and that picture is the answer.
+    fn scan(&mut self, target: i64) -> Result<Option<(Decoded, i64)>> {
+        let mut current: Option<Decoded> = None;
+        loop {
+            let next = match self.lookahead.take() {
+                Some(frame) => Some(frame),
+                None => self.next_decoded()?,
+            };
+            let Some(frame) = next else {
+                let end_gap = self.frame_pts;
+                return Ok(current.map(|c| {
+                    let end = c.pts + end_gap;
+                    (c, end)
+                }));
+            };
+            if frame.pts <= target {
+                current = Some(frame);
+                continue;
+            }
+            return Ok(match current {
+                Some(c) => {
+                    let end = frame.pts;
+                    self.lookahead = Some(frame);
+                    Some((c, end))
+                }
+                None => {
+                    let end = frame.pts + self.frame_pts;
+                    Some((frame, end))
+                }
+            });
+        }
+    }
+
+    /// The next decoded picture in presentation order, or `None` at the end of the stream.
+    /// Read errors end the stream like a truncated file does.
+    fn next_decoded(&mut self) -> Result<Option<Decoded>> {
+        let mut raw = RawFrame::new()?;
+        loop {
+            if self.decoder.receive(&mut raw)? {
+                let pts = raw
+                    .best_effort_pts()
+                    .or_else(|| raw.pts())
+                    .unwrap_or_else(|| {
+                        self.previous_pts
+                            .map_or(self.start_pts, |p| p + self.frame_pts)
+                    });
+                if self.info.frame_rate.is_none()
+                    && let Some(previous) = self.previous_pts
+                    && pts > previous
+                {
+                    self.frame_pts = pts - previous;
+                }
+                self.previous_pts = Some(pts);
+                return Ok(Some(Decoded { raw, pts }));
+            }
+            if self.sent_flush {
+                return Ok(None);
+            }
+            if self.at_eof {
+                self.decoder.send(None)?;
+                self.sent_flush = true;
+                continue;
+            }
+            match self.input.read(&mut self.packet) {
+                Ok(true) => {}
+                Ok(false) | Err(_) => {
+                    self.at_eof = true;
+                    continue;
+                }
+            }
+            if self.packet.stream_index() == self.stream {
+                self.decoder.send(Some(&self.packet))?;
+            }
+            self.packet.unref();
+        }
+    }
+
+    fn convert(&mut self, mut raw: RawFrame) -> Result<Frame> {
+        if raw.is_hardware() {
+            raw = raw.download()?;
+        } else if self.hardware == HwPolicy::Required {
+            return Err(MediaError::HardwareUnavailable {
+                what: "decoding",
+                reason: format!(
+                    "the {} decoder has no hardware path on this platform",
+                    self.info.codec
+                ),
+            });
+        }
+        raw.ensure_colorspace(raw.height() >= 720 || raw.width() >= 1280);
+        let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
+        self.scaler.convert(&raw, &mut rgba)?;
+        rotate_frame(&rgba.to_rgba_frame()?, self.info.rotation)
+    }
+}
+
+/// Pictures from [`VideoDecoder::frames`].
+pub struct FrameIter<'a> {
+    decoder: &'a mut VideoDecoder,
+    first: Option<Decoded>,
+    end_pts: i64,
+    done: bool,
+}
+
+impl Iterator for FrameIter<'_> {
+    type Item = Result<TimedFrame>;
+
+    fn next(&mut self) -> Option<Result<TimedFrame>> {
+        if self.done {
+            return None;
+        }
+        let decoded = match self.first.take() {
+            Some(first) => first,
+            None => {
+                let next = match self.decoder.lookahead.take() {
+                    Some(frame) => Ok(Some(frame)),
+                    None => self.decoder.next_decoded(),
+                };
+                match next {
+                    Ok(Some(frame)) if frame.pts < self.end_pts => frame,
+                    Ok(Some(frame)) => {
+                        self.decoder.lookahead = Some(frame);
+                        self.done = true;
+                        return None;
+                    }
+                    Ok(None) => {
+                        self.done = true;
+                        return None;
+                    }
+                    Err(error) => {
+                        self.done = true;
+                        return Some(Err(error));
+                    }
+                }
+            }
+        };
+        let result = self.decoder.ticks_of(decoded.pts).and_then(|time| {
+            let frame = self.decoder.convert(decoded.raw)?;
+            Ok(TimedFrame {
+                time: Ticks(time.0.max(0)),
+                frame,
+            })
+        });
+        if result.is_err() {
+            self.done = true;
+        }
+        Some(result)
+    }
+}
+
+/// `count` pictures spread evenly over the video, each `height` pixels tall (never upscaled).
+pub fn thumbnail_strip(path: impl AsRef<Path>, count: usize, height: u32) -> Result<Vec<Frame>> {
+    if count == 0 || count > MAX_THUMBNAILS {
+        return Err(MediaError::InvalidArgument(format!(
+            "thumbnail count {count} is outside 1..={MAX_THUMBNAILS}"
+        )));
+    }
+    if height == 0 || height > MAX_DIMENSION {
+        return Err(MediaError::InvalidArgument(format!(
+            "thumbnail height {height} is outside 1..={MAX_DIMENSION}"
+        )));
+    }
+    let mut decoder = VideoDecoder::open_fit(path.as_ref(), HwPolicy::Auto, Fit::Height(height))?;
+    let duration = i128::from(decoder.duration().0);
+    let mut strip = Vec::with_capacity(count);
+    for i in 0..count {
+        let t = duration * (2 * i as i128 + 1) / (2 * count as i128);
+        strip.push(decoder.frame_at(Ticks(t as i64))?);
+    }
+    Ok(strip)
+}
+
+const MAX_THUMBNAILS: usize = 1024;
+
+/// Rotates `frame` counter-clockwise by `rotation`.
+pub fn rotate_frame(frame: &Frame, rotation: Rotation) -> Result<Frame> {
+    if rotation == Rotation::None {
+        return Ok(frame.clone());
+    }
+    let (w, h) = (frame.width() as usize, frame.height() as usize);
+    let (out_w, out_h) = if rotation.swaps_axes() {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let src = frame.data();
+    let mut out = vec![0u8; src.len()];
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let (sx, sy) = match rotation {
+                Rotation::None => (x, y),
+                Rotation::Quarter => (w - 1 - y, x),
+                Rotation::Half => (w - 1 - x, h - 1 - y),
+                Rotation::ThreeQuarter => (y, h - 1 - x),
+            };
+            let from = (sy * w + sx) * 4;
+            let to = (y * out_w + x) * 4;
+            out[to..to + 4].copy_from_slice(&src[from..from + 4]);
+        }
+    }
+    Ok(Frame::from_rgba(out_w as u32, out_h as u32, out)?)
+}
+
+/// One frame's length in stream units, from the nominal frame rate (30 fps when unknown).
+fn nominal_frame_pts(info: &VideoInfo, time_base: TimeBase) -> i64 {
+    let (num, den) = info
+        .frame_rate
+        .map_or((30, 1), |r| (i128::from(r.num()), i128::from(r.den())));
+    let pts = i128::from(time_base.den) * den / (i128::from(time_base.num) * num);
+    i64::try_from(pts).unwrap_or(1).max(1)
+}

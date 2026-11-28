@@ -1,0 +1,168 @@
+//! `cargo xtask`: build tooling. Today: `ffmpeg` (build / verify the pinned LGPL FFmpeg).
+
+pub mod build;
+pub mod error;
+pub mod fetch;
+pub mod manifest;
+pub mod platform;
+pub mod verify;
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+use crate::build::{BuildOptions, Layout};
+use crate::error::XtaskError;
+
+#[derive(Debug, Parser)]
+#[command(name = "xtask", about = "Reframe build tooling")]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Build the pinned LGPL FFmpeg into vendor/ffmpeg/<target>/, or verify an existing build.
+    Ffmpeg {
+        /// Only check that the installed build is LGPL-clean (no GPL, no non-free); no build.
+        #[arg(long)]
+        verify: bool,
+        /// Print the FFmpeg configure switches for the target and exit.
+        #[arg(long)]
+        print_configure: bool,
+        /// Target triple (default: the host).
+        #[arg(long)]
+        target: Option<String>,
+        /// Parallel jobs (default: CARGO_BUILD_JOBS or 3).
+        #[arg(long)]
+        jobs: Option<usize>,
+        /// Rebuild even when the stamp matches.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+pub fn repo_root() -> PathBuf {
+    let raw = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    raw.canonicalize().unwrap_or(raw)
+}
+
+pub fn default_jobs(env_value: Option<&str>) -> usize {
+    env_value
+        .and_then(|v| v.parse().ok())
+        .filter(|j| *j > 0)
+        .unwrap_or(3)
+}
+
+pub fn run(cli: Cli) -> Result<(), XtaskError> {
+    let Command::Ffmpeg {
+        verify,
+        print_configure,
+        target,
+        jobs,
+        force,
+    } = cli.command;
+    let root = repo_root();
+    let target = match target {
+        Some(t) => t,
+        None => build::host_triple()?,
+    };
+    let manifest_path = root.join("vendor").join("ffmpeg.toml");
+    let manifest_text =
+        std::fs::read_to_string(&manifest_path).map_err(|source| XtaskError::Io {
+            path: manifest_path,
+            source,
+        })?;
+    let layout = Layout::new(&root, &target);
+    if print_configure {
+        let manifest = manifest::Manifest::parse(&manifest_text)?;
+        for arg in build::ffmpeg_configure_args(&manifest, &target, &layout.prefix)? {
+            println!("{arg}");
+        }
+        return Ok(());
+    }
+    if verify {
+        let checked = verify::verify_prefix(&layout.prefix)?;
+        println!("LGPL-only: verified {}", checked.join(", "));
+        return Ok(());
+    }
+    let jobs =
+        jobs.unwrap_or_else(|| default_jobs(std::env::var("CARGO_BUILD_JOBS").ok().as_deref()));
+    build::build(
+        &manifest_text,
+        &BuildOptions {
+            repo_root: root,
+            target,
+            jobs,
+            force,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jobs_default_and_parse() {
+        assert_eq!(default_jobs(None), 3);
+        assert_eq!(default_jobs(Some("8")), 8);
+        assert_eq!(default_jobs(Some("0")), 3);
+        assert_eq!(default_jobs(Some("x")), 3);
+    }
+
+    #[test]
+    fn cli_parses_flags() {
+        let cli = Cli::try_parse_from([
+            "xtask", "ffmpeg", "--verify", "--jobs", "2", "--target", "t",
+        ])
+        .unwrap();
+        let Command::Ffmpeg {
+            verify,
+            jobs,
+            target,
+            force,
+            print_configure,
+        } = cli.command;
+        assert!(verify && !force && !print_configure);
+        assert_eq!(jobs, Some(2));
+        assert_eq!(target.as_deref(), Some("t"));
+        assert!(Cli::try_parse_from(["xtask", "nope"]).is_err());
+    }
+
+    #[test]
+    fn print_configure_runs_for_known_target() {
+        let cli = Cli::try_parse_from([
+            "xtask",
+            "ffmpeg",
+            "--print-configure",
+            "--target",
+            "aarch64-linux-android",
+        ])
+        .unwrap();
+        run(cli).unwrap();
+        let cli = Cli::try_parse_from([
+            "xtask",
+            "ffmpeg",
+            "--print-configure",
+            "--target",
+            "wasm32-unknown-unknown",
+        ])
+        .unwrap();
+        assert!(run(cli).is_err());
+    }
+
+    #[test]
+    fn verify_of_a_missing_build_is_an_error() {
+        let cli = Cli::try_parse_from([
+            "xtask",
+            "ffmpeg",
+            "--verify",
+            "--target",
+            "x86_64-pc-windows-msvc",
+        ])
+        .unwrap();
+        assert!(matches!(run(cli), Err(XtaskError::NotBuilt(_))));
+    }
+}
