@@ -1,0 +1,89 @@
+# Media Engine
+
+> **Status: Time is implemented; everything else is design.** `crates/core/src/time.rs` implements the tick time base and exact frame rates (tested). `media`, `engine` and `audio` do not exist yet; their design below is what the Phase 0 spikes must confirm or change. Facts marked *read* come from pages fetched on 2026-11-28; the rest is `[INFERENCE]`.
+
+## Time
+
+All positions and durations are `Ticks`, an `i64` count of 1/705,600,000 s ([`reframe_core::time`](../../crates/core/src/time.rs)). A `FrameRate` is an exact `num/den` whose frame is a whole number of ticks; constructing or deserializing one that is not exact fails, so every frame boundary and every audio sample (48 kHz = 14,700 ticks, 44.1 kHz = 16,000 ticks) is an integer. This is what OpenCut classic does in spirit (it uses 120,000 ticks per second, an `i64` in a `MediaTime` type with rational frame rates; *read* in a 2026-10 analysis), with a base that is also sample-exact for 44.1 kHz.
+
+Source time for a clip at timeline time `t`: `source = trim_in + (t - start) × rate`, with `rate` the clip's speed (constant, or integrated from a speed curve). A clip outside `[start, start + duration)` is skipped. The frame shown at `t` is `frame_index(t)` of the project's `FrameRate`.
+
+## Frame graph
+
+`engine` builds, for a time `t`, a small tree of render nodes from the project: background, then tracks from the main track upward, each node carrying transform, opacity, blend mode, mask, effects, keyframe values sampled at `t`. OpenCut classic does the same (a scene builder turning the scene into render nodes, then resolving each with the arithmetic above; *read*). **Preview and export call the same function.** A preview is a graph evaluated at reduced resolution and possibly with proxy sources; an export is the same graph at full resolution. Golden-image tests compare frames programmatically ([Development Guide](./development-guide.md#testing)).
+
+## Decode
+
+`media` owns demuxing and decoding behind a `Decoder` trait: `open(path) → Probe`, `seek(t)`, `frame_at(t)`. Rules:
+
+- **Seek-accurate.** Seek to the preceding keyframe, decode forward to the target; cache decoded frames around the playhead.
+- **Stale work is dropped.** A seek increments a generation counter; a decode finishing for an old generation is discarded (the pattern OpenCut classic uses so a stale decode cannot overwrite a newer one; *read*).
+- **Hardware first.** VideoToolbox (macOS, iOS), Media Foundation / D3D11VA (Windows), VAAPI (Linux), MediaCodec (Android), with software fallback. Hardware frames stay on the GPU when the preview path allows it.
+- **Proxies.** Heavy sources (4K HEVC, long GOP) get a low-resolution, all-intra proxy generated in the background; the graph chooses source or proxy by the preview scale.
+- **A platform-native backend is allowed.** If FFmpeg proves too heavy or unreliable on a phone, an AVFoundation or MediaCodec backend implements the same trait. The trait, not FFmpeg, is the contract.
+
+### FFmpeg policy
+
+Same policy as OpenCut's `crates/media` (a pinned `ffmpeg.json` with source hashes and prebuilt *LGPL shared* builds, built with programs and network disabled; *read* in a 2026-10 analysis) and as the sibling project:
+
+1. **One FFmpeg build, LGPL, shared-linked, from a pinned manifest with checksums.** `cargo xtask` fetches or builds it. Never a GPL build, never `--enable-gpl`/`--enable-nonfree`, so no `libx264`/`libx265` ([Dependencies](./dependencies.md#banned)).
+2. **No network protocols, no programs** compiled in.
+3. **Mobile exception under review:** LGPL shared linking on iOS carries the same re-linking question as Qt ([Qt Shell](./qt-shell.md#the-ios-problem)); decided by the Phase 0 spike and licensing decision.
+4. FFmpeg bindings are a Phase 0 choice ([Dependencies](./dependencies.md#planned-media)); the `media` crate is the only place that touches them.
+
+## Preview surface
+
+The frame must get from `engine` into a Qt Quick item at 1080p60 (4K30 on desktop) without a CPU round trip where avoidable. Candidates, to be measured:
+
+| Option | How | Risk |
+|--------|-----|------|
+| A. `wgpu` texture handed to Qt | `engine` renders with `wgpu` on its own device; the native texture (Metal, D3D11/12 shared handle, Vulkan image, GL texture) is wrapped by Qt Quick (`QQuickWindow::createTextureFromNativeObject`) `[INFERENCE]` | Per-platform glue; both libraries must agree on the device or share memory; synchronization |
+| B. Draw with Qt's RHI | Compositor written against `QRhi` instead of `wgpu`, rendering into the scene graph's own context | The RHI is semi-public with weaker compatibility promises `[INFERENCE]`; two shader languages to maintain; export then needs its own device |
+| C. CPU frames to `QVideoSink` / an image provider | Read back RGBA, hand to Qt (the sibling project does this for stills) | A 4K60 readback is large; fine as a fallback and for tests |
+
+The decision considers the export path too: export must not require a window, which favours a standalone `wgpu` device (A or C) with B only for the live view.
+
+## GPU compositor
+
+`wgpu` (30.0.2, MIT/Apache-2.0, `gfx-rs`; 22M downloads in the last 90 days; *read* on crates.io) targets Metal, Direct3D 12, Vulkan and OpenGL ES, so one WGSL shader set covers all five platforms `[INFERENCE: Android and iOS support from wgpu's documentation, not tested here]`. OpenCut classic's compositor is also `wgpu` (WebGPU with a WebGL2 fallback), with blend modes, a two-pass Gaussian blur, and mask feathering through a jump-flood distance field (*read*), which validates the approach and gives us algorithms to re-derive (not code to copy; the classic repository is MIT and archived, and we write our own).
+
+Passes planned: layer composite with blend modes; transform and crop; colour (adjust, HSL, curves, LUT); blur and sharpen; masks (signed distance); chroma key; transitions (two inputs); text; effects as WGSL shaders described by data. **Effects are data plus shader**, never code from a project file ([Security](./security.md)).
+
+A CPU path (software rasterizer) exists for golden tests and for machines with no usable GPU; it must produce frames within a per-pixel tolerance of the GPU path.
+
+## Text
+
+One shaping engine for preview and export: `cosmic-text` (0.19.0, MIT/Apache-2.0, System76; 5.7M recent downloads; *read*) shapes and lays out text (kerning, fallback, bidi), glyphs are rasterized into an atlas and drawn by the compositor. Qt's own text stack is used for UI chrome only, so a caption cannot look different in the player and in the file. Fonts bundled with the app are OFL or similarly redistributable and listed with provenance; the user's installed fonts are available too.
+
+## Audio
+
+- **Decode:** through `media` (FFmpeg), to 32-bit float planar at the project's sample rate (48 kHz default).
+- **Output:** `cpal` (0.18.2, Apache-2.0, RustAudio; 12M recent downloads; *read*) on the audio thread, which is the **master clock** during playback; video frames are chosen to match the audio position, dropping or repeating a frame rather than stretching audio.
+- **Mix:** per-clip gain, fades, keyframed volume, mute, pan; sum, soft-limit, optional loudness normalization (EBU R128).
+- **Resample:** `rubato` (5.1.0, MIT/Apache-2.0; 6.6M recent downloads; *read*).
+- **Time-stretch with pitch kept** (speed changes): a Phase 3 spike among `signalsmith-stretch` (0.1.3, MIT, Colin Marc; last release 2025-09, so it is at the edge of the 12-month rule), FFmpeg's `atempo`, and a WSOLA/phase-vocoder written in-house.
+- **Waveforms:** peaks computed once per asset at several zoom levels, cached beside the project, drawn by the timeline.
+- **Real-time rule:** the audio callback never allocates, locks, or does I/O.
+
+## Export
+
+The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_frame)`), evaluates the graph, converts to the encoder's pixel format, and feeds a hardware encoder where one exists. Audio is mixed offline in blocks and muxed. Output is written to `<name>.part` and renamed on success; cancel removes the `.part`.
+
+| Platform | Preferred H.264/HEVC encode | Fallback |
+|----------|-----------------------------|----------|
+| macOS, iOS | VideoToolbox | openh264 (H.264 only), AV1/VP9 software |
+| Windows | Media Foundation; NVENC, QSV, AMF where present | same |
+| Linux | VAAPI; NVENC | same |
+| Android | MediaCodec | same |
+
+(`[INFERENCE]` from FFmpeg's and each OS's codec APIs; verified per platform by the encode spike.)
+
+Settings mirror CapCut's export panel (*read*): resolution up to 4K, frame rate up to 60 fps, MP4 or MOV, codec, bitrate, cover frame and title, and audio-only export as MP3, WAV or FLAC. Export is exact: it uses the project's `FrameRate`, not a floating rate.
+
+### Codecs and patents
+
+H.264, HEVC and AAC are patent-encumbered. Using the operating system's hardware codecs is the common way applications ship them; whether an app that also links a shared FFmpeg has obligations of its own (closed or open source) has **not been researched** and needs a lawyer's note (Phase 0). Patent-light options exist for the default path: AV1 and VP9 video, Opus audio, and openh264's licence structure for H.264 `[INFERENCE]`. Never ship a GPL encoder.
+
+## Performance
+
+Budgets are in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-parity-audit) and are targets. OpenCut classic's own measured export of a 7 s 720p project in a browser with software GL took about 0.87 s per frame, 26x slower than real time, with the whole file held in memory until the end (a third-party measurement, *read*); this is why Reframe encodes in a native process with hardware codecs and streams to disk.

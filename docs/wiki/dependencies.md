@@ -1,0 +1,69 @@
+# Dependencies
+
+> **Status: In use for five crates and the Qt bridge; the rest is the vetted shortlist.** The rule is in [AGENTS.md](../../AGENTS.md#dependencies): popular, actively maintained, license-compatible, worth its weight, pinned and audited. Numbers come from the crates.io API read on **2026-11-28** (`recent` = downloads in the last 90 days; `updated` = latest release). Licenses were read from `cargo info`. Re-check when a package is adopted; this table is a snapshot.
+
+## In use
+
+| Package | Version | License | Recent downloads | Updated | Role |
+|---------|---------|---------|-----------------:|---------|------|
+| `serde` | 1.0.229 | MIT/Apache-2.0 | 470M | 2026-07 | Project (de)serialization |
+| `serde_json` | 1.0.154 | MIT/Apache-2.0 | 473M | 2026-10 | `project.json` |
+| `thiserror` | 2.0.21 | MIT/Apache-2.0 | 581M | 2026-09 | Typed errors |
+| `clap` | 4.6.10 | MIT/Apache-2.0 | 307M | 2026-11 | CLI |
+| `tempfile` (dev) | 3.27.0 | MIT/Apache-2.0 | 278M | 2026-03 | Tests |
+| `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
+| `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build` | **=0.10.0** | MIT/Apache-2.0 | 153k | 2026-08-24 | Rust–Qt bridge (KDAB). Pre-1.0, pinned exactly; exception and exit plan in the [decision log](./roadmap.md#decision-log) |
+
+## Planned: media
+
+| Package | Version | License | Recent | Updated | Role and notes |
+|---------|---------|---------|-------:|---------|----------------|
+| `wgpu` | 30.0.2 | MIT/Apache-2.0 | 22.3M | 2026-11 | GPU compositor (`gfx-rs`). OpenCut classic's compositor also uses `wgpu` |
+| `ffmpeg-next` + `ffmpeg-sys-next` | 9.1.0 / 9.1.1 | **WTFPL** | 2.7M | 2026-11 | Widest-used FFmpeg binding. WTFPL is not in the `deny.toml` allowlist: adopting it needs a decision-log exception |
+| `rusty_ffmpeg` | 0.17.0+ffmpeg.8.1 | MIT | 189k | 2026-04 | Raw bindgen bindings (CCExtractor); we would write the safe wrapper in `media` |
+| `ffmpeg-the-third` | 6.0.0+ffmpeg-9.0 | WTFPL | 67k | 2026-08 | Fork of `ffmpeg-next`; smaller user base |
+| `rsmpeg` | 0.18.0+ffmpeg.8.0 | MIT | 177k | **2025-08** | Fails the 12-month freshness rule today |
+| `cpal` | 0.18.2 | Apache-2.0 | 12.0M | 2026-08 | Audio output (RustAudio) |
+| `rubato` | 5.1.0 | MIT/Apache-2.0 | 6.6M | 2026-11 | Resampling |
+| `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
+| `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |
+| `cosmic-text` | 0.19.0 | MIT/Apache-2.0 | 5.8M | 2026-04 | Text shaping and layout (System76) |
+| `image` | 0.25.10 | MIT/Apache-2.0 | 91M | 2026-03 | Still-image decode and encode |
+| `glam` | 0.34.3 | MIT/Apache-2.0 | 72M | 2026-11 | Vector and matrix math |
+| `bytemuck` | 1.25.2 | Zlib/Apache-2.0/MIT | 158M | 2026-07 | GPU buffer casts |
+| `palette` | 0.7.7 | MIT/Apache-2.0 | 29M | 2026-08 | Color-space math |
+| `rayon` | 1.12.0 | MIT/Apache-2.0 | 184M | 2026-04 | Parallel CPU work |
+| `pollster` | 1.0.3 | Apache-2.0/MIT | 25.5M | 2026-11 | Block on `wgpu` futures without an async runtime |
+| `lofty` | 0.25.5 | MIT/Apache-2.0 | 834k | 2026-10 | Audio tags and cover art |
+| `bindgen` | 0.73.2 | BSD-3-Clause | 114M | 2026-11 | Only if we write our own FFmpeg binding |
+
+## Planned: AI
+
+| Package | Version | License | Recent | Updated | Notes |
+|---------|---------|---------|-------:|---------|-------|
+| `ort` | 2.0.0-rc.15 | MIT/Apache-2.0 | 11.1M | 2026-10 | **Release candidate**: exception and `tract` exit plan required |
+| `tract-onnx` | 0.23.11 | MIT/Apache-2.0 | 1.8M | 2026-11 | Pure-Rust ONNX (Sonos) |
+| `candle-core` | 0.11.1 | MIT/Apache-2.0 | 5.3M | 2026-10 | Hugging Face |
+| `whisper-rs` | 0.16.0 | **Unlicense** | 1.2M | 2026-03 | whisper.cpp bindings; Unlicense is not in the allowlist: exception required |
+| `opencv` | 0.102.0 | MIT | 1.4M | 2026-11 | Heavy; only if classical vision is not worth writing in-house |
+
+## Excluded (checked, and why)
+
+| Package | Why |
+|---------|-----|
+| `hound` (last release 2023-09), `dasp` (2020-05), `mp4` (2023-08) | Not maintained within 12 months |
+| `rodio`, `kira` | Higher-level audio players; we need the raw callback and clock from `cpal` |
+| `uuid` | Not needed: ids are project-local integers ([Project Format](./project-format.md)) |
+
+## Banned
+
+| What | Why |
+|------|-----|
+| GPL/AGPL code, including `libx264`, `libx265`, `vid.stab`, `aubio`, Ultralytics YOLO, KDDockWidgets, GPL-only Qt modules | Would force the app under the GPL or block distribution ([Qt Shell](./qt-shell.md#licensing)) |
+| Non-commercial-licensed models (for example RMBG, NLLB) | Not redistributable in a free app that anyone may use commercially |
+| An FFmpeg build with `--enable-gpl` or `--enable-nonfree` | Same |
+| Any analytics, crash-reporting or advertising SDK | Invariant 1 |
+
+## Adding a dependency
+
+Put in the PR: name, version, license, recent downloads, last release date, maintainers or organization, why not std/Qt/existing deps, and `cargo deny check` output. Pre-1.0, rc and FFI-heavy packages are pinned with `=`. An exception to any rule gets a decision-log row naming the alternatives, the maintenance evidence and the exit plan.

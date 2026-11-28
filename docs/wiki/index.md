@@ -1,0 +1,40 @@
+# Reframe Wiki
+
+> Project knowledge base for contributors and AI agents. All pages are automatically synced to the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) on every merge to `main`.
+
+**Project status: foundation.** The Cargo workspace, integer-time core (`reframe-core`), headless CLI and a Qt shell skeleton exist and are tested. Everything else is design. Pages describe the *intended* design and carry a `Status` banner until the code lands; claims not yet checked are labelled `[INFERENCE]`.
+
+Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'s feature set on **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
+
+## Pages
+
+| Page | Description |
+|------|-------------|
+| [Roadmap](./roadmap.md) | Goal, principles, phases with exit criteria, Phase 0 spikes, performance budgets, **risks**, open questions, decision log |
+| [CapCut Parity](./capcut-parity.md) | The feature matrix we are matching: every feature, its phase, how we build it, what we deliberately do not copy |
+| [Architecture](./architecture.md) | Crates, trust zones, threads, data flow, the "core is UI-agnostic" rule, platforms |
+| [Qt Shell](./qt-shell.md) | Why Qt, QML / `Editor` object / `EditorState` layers, desktop and touch layouts, **Qt licensing and the iOS problem**, mobile build status |
+| [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
+| [Project Format](./project-format.md) | The project folder, the timeline model, operations, history and autosave |
+| [AI Features](./ai-features.md) | On-device captions, cutout, denoise, stabilization, tracking and the rest: models, licences, platform limits |
+| [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
+| [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
+| [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |
+| [Prior Art](./prior-art.md) | OpenCut, CapCut, Kdenlive, Shotcut, Olive and others: what we take, where we differ |
+| [Development Guide](./development-guide.md) | Toolchain, commands, repository layout, conventions |
+
+## AI Agent Note
+
+If you are an AI agent modifying this repository, read [Architecture](./architecture.md), [Security](./security.md) and the current phase in the [Roadmap](./roadmap.md) before making significant changes. See `AGENTS.md` for the wiki-first rule and the architecture invariants.
+
+## Documentation Philosophy
+
+- **For contributors:** `docs/wiki/` is the source of truth; `CHANGELOG.md` records individual changes.
+- **For AI agents:** names, paths and schema fields are precise. Intent is labelled as intent; unverified claims are labelled `[INFERENCE]`.
+- **Wiki sync:** edit `docs/wiki/*.md` and open a PR. `.github/workflows/sync-wiki.yml` mirrors changes to the GitHub Wiki.
+
+## See Also
+
+- [GitHub Wiki](https://github.com/skepjandi/reframe/wiki)
+- [CHANGELOG.md](../../CHANGELOG.md)
+- [AGENTS.md](../../AGENTS.md)

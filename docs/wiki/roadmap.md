@@ -1,0 +1,134 @@
+# Roadmap
+
+> **Status: Phase 1 started.** The workspace, integer-time `core`, `cli` and the Qt shell skeleton exist (see **Progress** under Phase 1). Phase 0 spikes have not been run. This page is also the decision log: every deviation from the plan is recorded here by the PR that causes it.
+
+## Goal
+
+A native editor for **macOS, Windows, Linux, Android and iOS**, a Rust core under a Qt 6 Quick shell, that matches [CapCut's feature set](./capcut-parity.md) with everything running on the device, no account and no watermark. Projects are open folders. Installing the app is the whole setup.
+
+## Principles
+
+1. **Prove the risky parts first.** Qt on iOS and Android through `cxx-qt`, the GPU preview surface, FFmpeg decode on phones, and iOS licensing can each invalidate the plan. They are Phase 0, before any breadth.
+2. **Vertical slice early.** "Import a clip on a phone and on a laptop, trim it, add text, export 1080p" before the long tail of effects.
+3. **The core stands alone.** Everything works headless before it works in a window.
+4. **Operations are the product.** The UI, the CLI and any later automation are ways to author the same validated operations.
+5. **Desktop and mobile move together.** After Phase 0, every phase builds on desktop and Android in CI; adaptive layout is part of Phase 2, not a port at the end.
+6. **Parity is measured.** A feature is done when its [parity row](./capcut-parity.md) links to code and a test.
+
+## Overview
+
+```mermaid
+flowchart LR
+  P0["0 Spikes + parity audit"] --> P1["1 Foundation"]
+  P1 --> P2["2 Core editor"]
+  P2 --> P3["3 Creative toolkit"]
+  P2 --> P4["4 On-device AI"]
+  P3 --> P5["5 Mobile completeness"]
+  P4 --> P5
+  P3 --> P6["6 Ecosystem"]
+  P5 --> P7["7 Harden + release"]
+  P6 --> P7
+```
+
+Phases 3 and 4 are independent after Phase 2 and can run in parallel.
+
+## Phase 0: spikes and the parity audit
+
+Throwaway code; results are written into the wiki with numbers. Exit when each question has an answer.
+
+| Spike | Question | Exit criterion |
+|-------|----------|----------------|
+| Qt + `cxx-qt` on Android | Does the `app` crate build and run on a real Android device and an emulator with Qt 6 for Android? | A signed debug APK that opens the shell and calls into `reframe-core`; the exact Qt, NDK and `cxx-qt` versions and every build workaround written down |
+| Qt + `cxx-qt` on iOS | Same on a real iPhone. [`cxx-qt` issue #1250](https://github.com/KDAB/cxx-qt/issues/1250) reports a successful iPad build only after patching `cxx-qt` and the SDK paths, Qt 6.9.3 working and 6.10.1 showing UI errors (read 2026-11-28) | Same, without a local patch to `cxx-qt`, or a list of upstream fixes needed |
+| iOS licensing | Qt's LGPL page says app stores whose rules conflict with the LGPL cannot use the LGPL option ([Qt Shell](./qt-shell.md#licensing)) | A written decision: commercial Qt licence for iOS, a different iOS distribution path, or a native iOS shell over the same core |
+| Preview surface | How do engine frames reach Qt Quick at 1080p60 and 4K30 on each platform: `wgpu` texture handed to Qt through native handles, drawing with Qt's RHI directly, or `QVideoSink` ([Media Engine](./media-engine.md#preview-surface)) | Frame time, copy count and CPU use for each option on macOS, Windows, one Android phone; pick one |
+| FFmpeg | Seek-accurate decode and hardware decode of H.264, HEVC and AV1 at 1080p60 and 4K30 on macOS, Windows, Android and iOS; binding choice among `ffmpeg-next`, `rusty_ffmpeg` plus our own wrapper, and an in-house binding ([Dependencies](./dependencies.md#planned-media)); static-link size on mobile | Numbers per device; binding picked and logged; `cargo deny` exception written if `ffmpeg-next` (WTFPL) is chosen |
+| Encode | Hardware H.264/HEVC encode on each OS; export of a 60 s 1080p30 timeline | Wall time and file size per OS; software fallback named |
+| Audio clock | `cpal` output latency and A/V drift over 10 minutes on Android and iOS | Drift under one frame; buffer size per platform |
+| Timeline widget | A QML/scene-graph timeline with 500 clips, waveforms and thumbnails, scrolled and zoomed on desktop and a mid-range phone | 60 fps or a documented limit; custom `QQuickItem` versus delegates decided ([Qt Shell](./qt-shell.md#timeline-rendering)) |
+| Touch | A prototype of trim, split, drag and pinch-zoom on a phone | Usable with one thumb; gesture conflicts listed |
+| Licensing guard | A CI check that fails on any GPL-only Qt module, GPL FFmpeg build or GPL-only dependency | Check fails on a seeded violation |
+| Codec patents | What H.264, HEVC and AAC encode and decode obligations apply to a commercial or open-source app that uses OS codecs and a shared LGPL FFmpeg | A note for the [Media Engine](./media-engine.md#codecs-and-patents) from a lawyer, not from this page |
+| **Parity audit** | Walk CapCut desktop and mobile control by control | Every `M` row in [CapCut Parity](./capcut-parity.md) becomes `R` or is dropped; CapCut version and platform recorded per row |
+
+**Performance budgets.** These are **targets, not measurements**; Phase 0 names the reference devices and Phase 1 adds benchmarks. Changing one needs a decision-log entry.
+
+| Budget | Target |
+|--------|--------|
+| Scrub latency to first correct frame (proxy available) | ≤ 100 ms |
+| Playback of 1080p30, three video layers and one text layer | no dropped frames on the reference laptop; ≥ 30 fps on the reference mid-range phone for one layer and text |
+| Cold start to interactive | ≤ 1.5 s desktop, ≤ 2.5 s phone |
+| Timeline: 500 clips, scroll and zoom | 60 fps desktop, 30 fps reference phone |
+| Operation apply plus history entry at 2,000 clips | ≤ 5 ms |
+| Export 1080p30, hardware encode | ≥ 2x real time on the reference laptop |
+| Export 4K60, hardware encode | ≥ 1x real time on the reference laptop |
+| Memory while editing a 4K timeline | below the OS kill threshold on the reference phone (number set in Phase 0) |
+
+## Phase 1: foundation
+
+Cargo workspace; pinned `cxx-qt`; CI (`fmt`, `clippy -D warnings`, `test`, `cargo deny`; the Qt shell on macOS, Linux and Windows); `core` with time, model, **operations and history**, project I/O with round-trip tests; the design system and shell layout; `cargo xtask` for pinned FFmpeg and model fetches; thumbnails, waveforms and probe. **Exit:** a project round-trips byte-identically; the CLI creates and inspects one; the app opens it on all three desktop OSes; an Android build runs the same shell.
+
+**Progress (2026-11-28):** workspace, `reframe-core` (`Ticks` at 705,600,000 per second, `FrameRate` with exact ticks per frame, `Project`/`Timeline`/`Track`/`Clip`/`Asset` with validation and JSON round trip), `reframe-cli` (`new`, `info`) and the `reframe-app` shell skeleton (theme tokens, panel layout, `Editor` QObject, offscreen load test) are built and tested on macOS arm64. Not built: operations and history, autosave, `xtask`, Windows and Linux runs, Android and iOS builds, CI proof (the workflow is written, unrun).
+
+## Phase 2: core editor
+
+Import; media pool; timeline with main, overlay and audio tracks; trim, split, delete, ripple, snapping, track magnet, markers; undo and redo; playback with the audio clock; transform, crop, canvas ratios and background; text clips; proxies; export to H.264 and HEVC MP4/MOV up to 4K60 and audio-only export. **Exit:** produce a 60 s vertical video from phone clips with titles and music on macOS, Windows, Linux and Android, from a fresh install, with exported frames equal to preview frames in golden tests.
+
+## Phase 3: creative toolkit
+
+Keyframes; speed and speed curves, reverse, freeze; transitions; filters, adjustment, HSL, curves, LUTs; blend modes; masks; chroma key; effects; stickers; text styles, animations and presets; audio fades, keyframes, loudness; compound clips; GIF export; local templates. **Exit:** reproduce a named CapCut-style edit (speed-ramped, keyframed, masked, graded) from a checked-in recipe, golden-tested.
+
+## Phase 4: on-device AI
+
+`ai` crate behind one trait; model manager (user-initiated download, checksum, licence shown); auto captions and subtitle import/export; auto cutout; noise reduction and voice enhancement; vocal isolation; stabilization; tracking; auto reframe; beat sync and AutoCut; smooth slow motion; upscaler; TTS. **Exit:** each feature runs offline on the reference laptop and, where marked feasible in [AI Features](./ai-features.md), on the reference phone, with its model licence recorded.
+
+## Phase 5: mobile completeness
+
+Touch-first panels and gestures polished; background export; share sheet and photo-library import; thermal and memory handling; store packaging for Google Play; **iOS release when the licensing decision allows**. **Exit:** the Phase 2 and 3 exits pass on a phone and a tablet.
+
+## Phase 6: ecosystem
+
+Bundled and user asset packs (open licences only); local template files with replaceable slots; screen recorder, voice-over, camera capture; teleprompter; the automation API and MCP server over the same operations ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 3 applies); an effect and plugin system with a sandbox, if the operation API has been stable for a release; optional user-configured generative providers.
+
+## Phase 7: harden and release
+
+Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per OS with LGPL compliance; signing and notarization (macOS), MSIX/installer (Windows), Flatpak and AppImage (Linux), Play and App Store packaging; update channel decision; codec review; security review against [Security](./security.md); `cargo deny`; sample projects.
+
+## Risks
+
+| # | Risk | Evidence | Mitigation |
+|---|------|----------|-----------|
+| 1 | **Qt's LGPL option does not fit the iOS App Store.** Qt's own obligations page says online stores whose rules conflict with the LGPL cannot be used with the LGPL option, and that LGPLv3 forbids closed ("tivoized") devices; Qt on iOS is normally static ([Qt Shell](./qt-shell.md#licensing)) | Qt Company page (read 2026-11-28); a 2026-09 Stack Overflow question on shipping shared Qt frameworks on iOS has no answers | Decide in Phase 0: buy a commercial Qt licence for iOS, distribute iOS outside the App Store, or write a native iOS shell over the same core. Android and desktop are not blocked |
+| 2 | **`cxx-qt` on mobile is untested upstream.** Its CI covers Linux, Windows, macOS and WebAssembly | `cxx-qt` README (read 2026-11-28); issue #1250 | Phase 0 spikes; pin versions; contribute fixes; exit plan: a plain C ABI (`cbindgen`) bridge, which `core` already permits because it never imports Qt |
+| 3 | **Preview performance through Qt.** Handing GPU frames from `wgpu` to Qt Quick needs per-platform native-handle glue | Design reasoning `[INFERENCE]` | Phase 0 preview spike with three options |
+| 4 | **FFmpeg on phones.** Binary size, LGPL static linking on iOS, hardware-decoder quirks, memory kill limits | OpenCut pins an LGPL shared FFmpeg for desktop only ([Prior Art](./prior-art.md#opencut)); mobile is unproven `[INFERENCE]` | Phase 0 FFmpeg spike; a `media` trait so a platform-native backend (AVFoundation, MediaCodec) can replace it per OS |
+| 5 | **Codec and patent obligations** for H.264, HEVC and AAC | Not researched | Legal review (Phase 0); OS codecs first; openh264 as the software H.264 fallback; AV1 and VP9 as patent-clean options |
+| 6 | **On-device AI on phones.** Model size, speed, heat; many strong models have non-commercial licences | Licence list in [AI Features](./ai-features.md) is `[INFERENCE]` until each is read at adoption | Per-feature feasibility flag; permissive models only; features may be desktop-first |
+| 7 | **Scope.** CapCut is a large team's product | — | Phases, a measured parity checklist, the 20 features most users touch first (Phase 2 and 3) |
+| 8 | **Look-alike and trademark.** Feature parity is fine; copying assets, names or trade dress is not | — | Own assets with provenance; no CapCut or TikTok marks; the name "Reframe" needs a trademark search (open question) |
+| 9 | **Pre-1.0 or rc dependencies.** `cxx-qt` 0.10, `ort` 2.0.0-rc | crates.io (read 2026-11-28) | Exact pins, decision-log exceptions with exit plans, behind traits |
+| 10 | **Qt minor-version regressions.** One iOS report: Qt 6.9.3 worked, 6.10.1 showed UI errors | issue #1250 | Pin the Qt minor per platform and bump deliberately |
+
+## Open questions
+
+- **iOS distribution** (risk 1). Owner decision needed before Phase 5; it may change the licence of the repository's iOS build.
+- **Open-source release.** The repository is proprietary now ([LICENSE](../../LICENSE)) and will be open sourced later. Open: the licence (MPL-2.0 matches the sibling projects and is compatible with dynamically linked LGPL Qt; alternatives not evaluated), when, whether to publish the full history or a squashed start, a contributor agreement before outside contributions, and whether an iOS build's commercial Qt licence affects what can be published (risk 1). Until then every commit must be safe to publish ([AGENTS.md](../../AGENTS.md#data-safety)).
+- **Brand.** "Reframe" is a working name; trademark and store-name search not done.
+- **FFmpeg binding** (Phase 0).
+- **Timeline rendering** in QML (Phase 0).
+- **Sync.** Folder-based; whether an optional user-hosted sync backend ever exists is open.
+- **Plugins and scripting.** OpenCut plans both and has none yet ([Prior Art](./prior-art.md#opencut)); we defer until the operation API is stable.
+- **Pricing and distribution.** Undecided. Whatever is chosen must keep the invariants: open files, no telemetry, no gating of features by plan.
+
+## Decision log
+
+| Date | Decision | Why |
+|------|----------|-----|
+| 2026-11-28 | Rust core, Qt 6 Quick shell through `cxx-qt` 0.10.0 pinned exactly; one QML codebase for all five platforms | The requirement. The sibling project OpenDesigner already ships this stack on desktop. — Alternatives: GPUI (OpenCut's choice; desktop only), Flutter, Tauri/webview, per-platform native shells. — `cxx-qt` is pre-1.0 and not CI-tested on mobile (risk 2); the exit plan is a C ABI bridge |
+| 2026-11-28 | Time is `i64` ticks at **705,600,000 per second**, not OpenCut classic's 120,000 | 705,600,000 makes 23.976, 24, 25, 29.97, 30, 59.94, 60 and 120 fps frames *and* 44.1 kHz and 48 kHz audio samples exact whole ticks (tests in `crates/core/src/time.rs`); 120,000 makes 44.1 kHz samples fractional. — Rational timestamps (slower, still need a common base); floats (drift) |
+| 2026-11-28 | Timeline model is `main + overlay[] + audio[]` | Matches CapCut's spine-and-overlays editing and OpenCut classic's typed `SceneTracks`; makes "exactly one main track" unrepresentable to break |
+| 2026-11-28 | A project is a folder with `project.json` and `media/`; `serde_json`, pretty-printed | Open, diffable, no lock-in; untrusted input with bounds ([Project Format](./project-format.md)) |
+| 2026-11-28 | Asset paths are `media/…` relative, forward slashes, no `..` | A project file must not be able to name files outside its folder ([Security](./security.md)) |
+| 2026-11-28 | Repository is **proprietary, all rights reserved**, until it is open sourced; the release licence is not chosen (supersedes this day's earlier MPL-2.0 entry) | The owner will open source later. Declaring MPL-2.0 now would grant rights the owner has not decided to grant. — Alternatives: MPL-2.0 now (matches sibling projects); a dual arrangement. — Dependencies must permit closed distribution now and the release later; `Cargo.toml` uses `license-file = "LICENSE"`; Qt stays dynamic LGPL; sibling projects' MPL-2.0 is only a candidate |
+| 2026-11-28 | CapCut parity is capability parity, never asset or brand parity | Legal and ethical; see [CapCut Parity](./capcut-parity.md#what-one-to-one-means) |
+| 2026-11-28 | MSRV 1.90 | `is_multiple_of` and let-chains used in `core`; `cosmic-text` 0.19 needs 1.89 |

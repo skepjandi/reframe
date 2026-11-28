@@ -1,0 +1,76 @@
+# Development Guide
+
+> **Status: Implemented for what exists.** Everything below was run on macOS arm64 (Apple Silicon) with Rust 1.98 and Qt 6.12.0 from Homebrew. Windows, Linux, Android and iOS builds are **not verified**. There is no CMake project and no hand-written C++: Cargo builds the whole app and `cxx-qt-build` generates and compiles the Qt glue.
+
+## Prerequisites
+
+| Tool | Needed for |
+|------|------------|
+| Rust stable ≥ 1.90 with `rustfmt` and `clippy` (`rust-toolchain.toml` pins `stable`) | Everything |
+| `cargo-deny` | Licenses, advisories, sources |
+| Qt 6 with Qt Quick Controls 2 and its `qmake` (`brew install qt`) | The `app` crate only |
+| A C++17 compiler: Xcode command line tools, MSVC, or GCC/Clang | `cxx-qt` compiles generated C++ |
+| Android: Android Studio or SDK + NDK, Qt for Android; iOS: Xcode, Qt for iOS | Mobile spikes only ([Qt Shell](./qt-shell.md#mobile)) |
+
+The `app` crate is a workspace member but **not** a default member, so `cargo build`, `cargo test` and `cargo clippy` on a machine without Qt skip it. Build the shell with `-p reframe-app` and point the build at Qt:
+
+```bash
+export QMAKE="$(brew --prefix qt)/bin/qmake"     # macOS with Homebrew; any Qt 6 qmake elsewhere
+```
+
+## Commands
+
+```bash
+# no Qt needed: core, cli
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo deny check
+
+# the editor (needs QMAKE; the first build compiles cxx-qt and takes a couple of minutes)
+cargo run -p reframe-app
+cargo clippy -p reframe-app --all-targets -- -D warnings
+cargo test -p reframe-app          # unit tests + the offscreen load of the real window
+
+# the headless CLI
+cargo run -p reframe-cli -- new demo.reframe --size 1920x1080 --fps 30000/1001
+cargo run -p reframe-cli -- info demo.reframe
+```
+
+Observed on macOS: linking `reframe-app` prints `ld: duplicate -rpath '/opt/homebrew/lib' ignored` as a warning. It is harmless and comes from the Qt/Homebrew link line, not from our code.
+
+Run the editor offscreen the way the test does: `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software target/debug/reframe-app --selftest` loads `main.qml` and quits (exit 0, no `qml:` lines in the log).
+
+## Testing
+
+- Rust: unit tests beside the code (`#[cfg(test)]`); integration tests in each crate's `tests/`. Time and model tests encode the format's rules (exact ticks per frame, hostile project files).
+- **The editor:** logic in `crates/app/src/state.rs` is unit-tested without Qt; `crates/app/tests/selftest.rs` runs the real binary offscreen and fails on a non-zero exit, any QML warning or any error line.
+- **The compositor (when it exists)** is tested against **golden images** compared programmatically with a per-pixel tolerance; the CPU and GPU paths must agree within it. Preview and export frames for the same time must be equal.
+- **Media** tests use small generated clips checked in under a redistributable licence; no personal footage ([Security](./security.md)).
+- **Performance** budgets from the [Roadmap](./roadmap.md#phase-0-spikes-and-the-parity-audit) become benchmarks (`cargo bench` or an `examples/bench`) with results recorded there.
+- Mock the network. Screenshots and LLM visual inspection are not test evidence.
+- Manual on-device checks (each OS, each phone) are the owner's; say in the PR which were not run.
+
+## Repository layout
+
+```
+reframe/
+├── AGENTS.md  CHANGELOG.md  README.md  CONTRIBUTING.md  SECURITY.md  DESIGN.md  LICENSE
+├── Cargo.toml  Cargo.lock  deny.toml  clippy.toml  rustfmt.toml  rust-toolchain.toml
+├── crates/
+│   ├── core/        # Ticks, FrameRate, Project model, validation (library name reframe_core)
+│   ├── cli/         # the `reframe` command
+│   └── app/         # the Qt Quick editor: src/{editor,state}.rs, qml/, tests/
+├── docs/wiki/       # this wiki
+└── .github/         # CI, wiki sync, templates, Dependabot
+```
+
+Planned: `crates/{media,engine,audio,ai,xtask}`, `platform/{ios,android,macos,windows,linux}/`, `assets/` (fonts, icons, bundled effects with provenance).
+
+## Conventions
+
+- Work in a worktree under `.worktrees/` ([AGENTS.md](../../AGENTS.md#worktrees-always)). Set `CARGO_TARGET_DIR` to a shared directory if disk is tight; the Qt shell's build output is large.
+- Conventional-commit prefixes `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`; scopes `core`, `engine`, `media`, `audio`, `ai`, `ui`, `app`, `timeline`, `cli`, `mobile`, `build`, `repo`.
+- `cxx-qt` and Qt versions are pinned; bumping either is its own PR with a changelog entry. New dependencies follow the [dependency policy](./dependencies.md#adding-a-dependency); exceptions are logged in the [decision log](./roadmap.md#decision-log).
+- An operation, an effect or a project-format field changes together with: the validation, the tests, the wiki page and the [parity row](./capcut-parity.md) it implements.
+- Wiki and changelog rules: [AGENTS.md](../../AGENTS.md#wiki-documentation).

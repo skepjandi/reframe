@@ -1,0 +1,67 @@
+# Security
+
+> **Status: Design, with the first rules implemented in `reframe-core`.** The size limits, id rules and asset-path rules in [Project Format](./project-format.md#validation-rules-projectvalidate) are enforced and tested. Everything else here is the model new code must meet. Report problems privately ([SECURITY.md](../../SECURITY.md)).
+
+## What an attacker can reach
+
+Reframe has no server and no account, so the attack surface is **files the user opens** and the **few network requests the user starts**. Video editors parse some of the most complex, hostile-by-accident formats in existence.
+
+| Asset | Why it matters |
+|-------|----------------|
+| The user's footage and exports | Private; never uploaded by the app |
+| The user's filesystem | A project or a template must not read or write outside its folder |
+| The user's keys (optional generative providers, later) | Stored only in the OS secure store |
+| The app's own integrity | Updates, model files and bundled FFmpeg must be the files we pinned |
+
+## Trust boundaries
+
+| Input | Trust | Rule |
+|-------|-------|------|
+| Media files (video, audio, image, fonts, LUTs, subtitle files) | **Untrusted** | Parsed by FFmpeg, image and font libraries behind size and time limits, ideally out of process on desktop (a decoder crash must not lose the project); fuzzed; a failed probe reports the file, never crashes |
+| `project.json` and template files | **Untrusted** | `Project::from_json`: size cap, schema, id and bounds validation, asset paths confined to `media/`; no scripts, no expressions, no command or URL execution; documents are data |
+| Effect, transition and filter packs | **Untrusted** | Data plus WGSL shaders from a pinned schema; shaders are validated by the GPU compiler, run with no access to anything but their inputs; no native code. A pack format with code is a separate, sandboxed, user-approved design with its own wiki page (Phase 6) |
+| Model files | **Untrusted until checked** | Downloaded only on user action, SHA-256 pinned in a repository manifest, refused on mismatch; a model runs only inside the ONNX or whisper runtime |
+| Network responses (updates, model downloads, optional asset sources) | **Untrusted** | TLS with the OS trust store; hash or signature checked before use |
+| Operations from the UI and CLI | Trusted caller, validated anyway | `core` validates every operation regardless of source |
+
+## Project and media files
+
+- **Path confinement.** Asset paths are `media/…`, relative, forward slashes, no empty, `.` or `..` parts, no NUL, no backslash, no drive letters or absolute paths. Checked at load, tested. Imports copy or link into `media/` through the app, never by trusting a path in a file.
+- **Symlinks** inside the project folder are not followed out of it when reading or writing assets (to be enforced and tested with the file layer).
+- **Limits.** Project file 16 MiB; canvas 16 to 8192 per side; 64 tracks; name 200 characters; clip counts, keyframe counts, text length and effect parameter ranges get limits when those features land. Decoders get frame-size and memory ceilings.
+- **Decompression and parser bombs.** Probe before decode; refuse absurd dimensions, durations and stream counts; cap subtitle file size and cue count.
+- **Atomic writes.** `*.part` then rename; a crash leaves the previous file intact.
+- **Never execute.** Nothing from a project, template, pack or media file is run as code, interpreted as a command or fetched as a URL.
+
+## Network
+
+Local-first ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1). The only network destinations are:
+
+| Destination | When | Notes |
+|-------------|------|-------|
+| Model downloads | User first uses an on-device AI feature and confirms | Pinned URL and SHA-256 in the repository manifest; the user can instead place the file by hand |
+| Update channel | Only if the user enables it | Signed; none in v1 until the release phase decides |
+| Sources the user chose (optional asset libraries, an optional generative provider) | User action, destination shown first | Phase 6; needs this page updated first |
+| The OS share sheet / file manager | User action | Not a network call by us |
+
+No analytics, crash reporting, identifiers, advertising SDKs or telemetry, on any platform, including mobile. No account system. The OS may collect its own crash data under the user's OS settings; we add none.
+
+## Mobile specifics
+
+- **Permissions are asked at the moment of use**, with a sentence saying why: photo library, microphone, camera, screen recording, notifications for export progress.
+- Imported media is copied or referenced through the platform's picker (security-scoped bookmarks on iOS, SAF URIs on Android) `[INFERENCE]`; no broad storage permission.
+- Project folders live in the app's sandbox or a user-chosen location; sharing is through the OS share sheet.
+
+## Supply chain
+
+- Lockfiles committed; exact versions for pre-1.0 and FFI-heavy dependencies; `cargo deny` for advisories, licenses and sources; Dependabot for Actions and Cargo ([Dependencies](./dependencies.md)).
+- FFmpeg and models come from pinned manifests with checksums; `cargo xtask` verifies them.
+- No GPL code, which also keeps the app redistributable; the licence guard in CI is a Phase 0 item.
+
+## Checklist for a change that touches files or the network
+
+1. What new bytes can reach a parser, and who wrote them?
+2. What are the size, count and time limits?
+3. Can any path in the data point outside the project folder?
+4. Is anything in the data ever interpreted as code?
+5. Does a new network destination appear? If so, this page changes first.
