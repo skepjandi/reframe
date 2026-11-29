@@ -605,7 +605,7 @@ impl Renderer {
         let end = start.checked_add(step)?;
         let progress = ((source_time.0 - start.0) as f64 / step.0 as f64) as f32;
         if progress <= 0.0 {
-            return Ok(self.decode(ctx, clip, asset, start)?);
+            return self.decode(ctx, clip, asset, start);
         }
         let Some(first) = self.decode(ctx, clip, asset, start)? else {
             return Ok(None);
