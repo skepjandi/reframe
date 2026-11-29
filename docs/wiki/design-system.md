@@ -8,7 +8,7 @@
 |-------|----------|
 | `frontend-design` | Before each UI phase and each new surface: scan `DESIGN.md`, interview only unsettled dimensions, inject the anti-slop list. It is web-oriented; its aesthetic dimensions apply to QML as written |
 | `hallmark` | The marketing website and release pages only (HTML/CSS). Not the Qt app; its floor is CSS-specific |
-| `opendesigner` | App icon, store screenshots and feature graphics for Google Play and the App Store, once there is something to show |
+| `opendesigner` | Store screenshots and feature graphics for Google Play and the App Store, once there is something to show. The logo and app icon are done (see [Brand](#brand)) |
 
 ## Principles
 
@@ -36,6 +36,10 @@ UI face **Instrument Sans** (Regular, Medium, SemiBold, Bold); timecode and nume
 
 **214 Lucide icons** (ISC, plus MIT for the Feather-derived ones; Lucide 1.82.0, commit `9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f`) are vendored unchanged in `crates/app/assets/icons/` with `LICENSE` and a `PROVENANCE` file (URL, tag, commit, SHA-256 per file). `scripts/vendor_assets.py` copies exactly the names listed in `scripts/icons.txt`. They are embedded as data URIs in `IconData.qml` (generated from the vendored files) and drawn by one `Icon` component that tints them from theme tokens; `Icons.qml` is the registry. The self-test asserts every name a component references resolves, and that a tinted URI differs from the untinted one. Icon-only buttons have a tooltip (desktop) and an accessible name. Unicode punctuation in text is fine; Unicode symbols as icons are not. A new icon comes from the same set (add it to `icons.txt`, run the script); another set needs a decision-log entry.
 
+## Brand
+
+The logo is three timeline clips cut by a lime playhead ([DESIGN.md](../../DESIGN.md#brand) has the rules). The SVG masters, the generated PNG icon and favicon sizes and `Reframe.icns` are in `crates/app/assets/brand/`; `scripts/brand-assets.sh` regenerates every raster file, the Android launcher resources (`android/package/res`) and the iOS icon (`ios/Assets.xcassets`) from the SVGs. In the app, `BrandMark` draws the mark from theme tokens in the editor's top bar (so it follows the tokens and needs no image resource), and `icon-256.png` is compiled in as the window icon (`reframe_set_window_icon`). The macOS bundle gets `Reframe.icns` from `scripts/package-macos.sh`. The Windows executable's embedded icon and the Linux desktop entry are not done; the window icon covers the taskbar at run time. Verified: the editor window loads and the scripted UI session passes with the mark in place on macOS. Not verified: the Android launcher and iOS icon on a device or simulator, and a notarised macOS bundle.
+
 ## Motion
 
 120 to 200 ms ease-out for panels and sheets; clip drag, trim and scrub have **no** easing (the thing under the pointer must follow the pointer exactly). Snapping draws a 1 px accent guide instantly. Under the OS reduced-motion preference all non-essential animation is off `[INFERENCE: Qt exposes the preference through the styling/accessibility hints on recent versions; verify per platform]`.
@@ -55,7 +59,7 @@ The reusable components below are implemented and exercised with fixture data by
 
 | Area | Components | Status |
 |------|-----------|--------|
-| Foundation | `Theme` (every token, breakpoints, per-class sizes, reduced motion), `LayoutClass`, `Format` (timecode, hex, WCAG contrast), `Txt`, `Icon`/`Icons`/`IconData`, `FocusRing`, `Interactive` (hover, pressed, focus, disabled, selected, dragging; click, tap, Space, Enter), `PointerPad` | Built |
+| Foundation | `Theme` (every token, breakpoints, per-class sizes, reduced motion), `LayoutClass`, `Format` (timecode, hex, WCAG contrast), `Txt`, `Icon`/`Icons`/`IconData`, `BrandMark`, `FocusRing`, `Interactive` (hover, pressed, focus, disabled, selected, dragging; click, tap, Space, Enter), `PointerPad` | Built |
 | Buttons and toggles | `Btn` (primary, default, ghost, destructive), `IconBtn`, `Toggle`, `Check` (with mixed state), `RadioGroup`, `Segmented`, `Chip`, `Badge` | Built |
 | Inputs | `Field`, `NumberField` (drag-scrub, type, step), `ParamSlider` (value field, reset, keyframe slot), `Dropdown`, `ColorSwatch`, `ColorPicker` (HSV plane, hue, alpha, hex, swatches), `KeyframeDiamond`, `CurveEditor` (bezier and speed curves with draggable handles), `ColorWheel`, `CurvesPanel` | Built |
 | Navigation and structure | `TabStrip`, `Tabs`, `ToolRail` (vertical, horizontal, collapsed), `Panel`, `Section`, `SplitPane` (remembered sizes in `LayoutStore`, keyboard resize), `ScrollArea` with `ThemedScrollBar`, `EmptyState`, `SlotHost` | Built |
