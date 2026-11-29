@@ -2,6 +2,10 @@
 #![cfg(feature = "render")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use reframe_core::{FrameRate, Project, Ticks};
+use reframe_frame::Frame;
+use reframe_media::{Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
+use reframe_render::{RenderOptions, Renderer};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -94,6 +98,112 @@ fn write_click_wav(path: &Path) {
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(&data);
     std::fs::write(path, out).unwrap();
+}
+
+fn write_flicker_video(path: &Path) {
+    let mut settings = ExportSettings::new(
+        64,
+        48,
+        FrameRate::new(10, 1).unwrap(),
+        VideoCodec::Ffv1,
+        Container::Mkv,
+    );
+    settings.hardware = HwPolicy::Off;
+    let mut encoder = Encoder::create(path, &settings).unwrap();
+    for index in 0..20 {
+        let level = if index % 2 == 0 { 60 } else { 180 };
+        let frame = Frame::filled(64, 48, [level, level, level, 255]).unwrap();
+        encoder.push_video(&frame, index).unwrap();
+    }
+    encoder.finish().unwrap();
+}
+
+fn rendered_luma(folder: &Path, start: i64, count: usize) -> Vec<f64> {
+    let json = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    let project = Project::from_json(&json).unwrap();
+    let renderer = Renderer::new(folder, RenderOptions::exact()).unwrap();
+    (0..count)
+        .map(|i| {
+            let time = Ticks(start + i as i64 * FRAME as i64);
+            let frame = renderer.render_frame(&project, time).unwrap();
+            frame
+                .data()
+                .chunks_exact(4)
+                .map(|p| {
+                    0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
+                })
+                .sum::<f64>()
+                / f64::from(frame.width() * frame.height())
+        })
+        .collect()
+}
+
+fn variance(values: &[f64]) -> f64 {
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64
+}
+
+#[test]
+fn smart_deflicker_improves_rendered_luma_stability() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project(&tmp, false);
+    let video = tmp.path().join("flicker.mkv");
+    write_flicker_video(&video);
+    let f = folder.to_str().unwrap();
+    let imported = reframe(&["import", f, video.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", text(&imported.stderr));
+    let asset_id = text(&imported.stdout)
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_owned();
+    let ops = tmp.path().join("clip.json");
+    std::fs::write(
+        &ops,
+        format!(
+            r#"[{{"op":"add_clip","track":1,"kind":{{"type":"media","asset":{asset_id}}},"start":{},"duration":{}}}]"#,
+            8 * FRAME,
+            20 * FRAME
+        ),
+    )
+    .unwrap();
+    let added = reframe(&["ops", "apply", f, ops.to_str().unwrap()]);
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    let json = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let clips = value["timeline"]["main"]["clips"].as_array().unwrap();
+    let clip_id = clips.last().unwrap()["id"].as_u64().unwrap().to_string();
+
+    let before = rendered_luma(&folder, (8 * FRAME) as i64, 20);
+    let result = reframe(&["smart", f, "deflicker", &clip_id]);
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    let json = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let clips = value["timeline"]["main"]["clips"].as_array().unwrap();
+    assert_eq!(
+        clips.last().unwrap()["deflicker"]["gains"]
+            .as_array()
+            .unwrap()
+            .len(),
+        20
+    );
+    let after = rendered_luma(&folder, (8 * FRAME) as i64, 20);
+    assert!(
+        variance(&after) < variance(&before) * 0.5,
+        "before={}, after={}",
+        variance(&before),
+        variance(&after)
+    );
+    let stabilized = reframe(&["smart", f, "stabilize", &clip_id]);
+    assert!(stabilized.status.success(), "{}", text(&stabilized.stderr));
+    let reframed = reframe(&["smart", f, "reframe", &clip_id, "--aspect", "1"]);
+    assert!(reframed.status.success(), "{}", text(&reframed.stderr));
+    let slowed = reframe(&["smart", f, "slowmo", &clip_id]);
+    assert!(slowed.status.success(), "{}", text(&slowed.stderr));
+    let matched = reframe(&["smart", f, "colormatch", &clip_id, &asset_id]);
+    assert!(matched.status.success(), "{}", text(&matched.stderr));
+    let cut = reframe(&["smart", f, "autocut", &asset_id]);
+    assert!(cut.status.success(), "{}", text(&cut.stderr));
 }
 
 /// A 64x48 10 fps project with one 8-frame still (asset 2) and a 1 s tone on an audio
