@@ -8,6 +8,15 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### feat(mobile): store identity `surf.reframe` and a store-release guide
+
+**Area:** `feat(mobile)`, `docs(wiki)`, `docs(repo)`
+
+- The bundle ID and Android package name are now `surf.reframe` (iOS, macOS, Android, and the selftest scripts); the QML module URI is unchanged.
+- New wiki page [Store Release](docs/wiki/store-release.md): building the `.pkg`, `.ipa` and `.aab`, signing, uploading. Unverified end to end; needs the owner's certificates and keystore.
+- `AGENTS.md`: macOS, iOS and Android executables are never attached to GitHub Releases; `.pkg`, `.ipa`, `.aab`, `.apk` are gitignored.
+- README shortened.
+
 ### feat(ui): a phone-native editor: start page, selection-aware toolbar, docked panels, sheets
 
 **Area:** `feat(ui)`, `feat(mobile)`, `fix(ui)`, `docs(repo)`

@@ -122,6 +122,7 @@ If uncertain about impact — **stop and ask**.
 - **Never commit or push directly to `main`.** Every change goes through a branch and a pull request.
 - Atomic commits, imperative mood, conventional-commit prefixes (`feat(core):`, `fix(engine):`, `docs(wiki):`). Scopes: `core`, `engine`, `media`, `audio`, `ai`, `ui`, `app`, `timeline`, `cli`, `mobile`, `build`, `repo`.
 - No `target/`, `.DS_Store`, `.env`, build artifacts, signing material, model files or captured personal media.
+- **Never attach executables for macOS, iOS or Android to a GitHub Release or commit them**: no `.app`, `.pkg`, `.dmg`, `.ipa`, `.aab` or `.apk`. They ship only through the App Store, the Mac App Store and Google Play ([Store Release](docs/wiki/store-release.md)). Releases may carry source, checksums and notes only.
 - Branch per feature, rebase before merging.
 
 ## Wiki documentation

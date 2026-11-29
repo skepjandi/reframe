@@ -2,7 +2,7 @@
 <!-- Based on Qt 6.9.3 src/android/templates. androiddeployqt fills the %%INSERT markers.
      Local-first: no INTERNET permission, backups off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.reframe.app"
+    package="surf.reframe"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
