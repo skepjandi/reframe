@@ -3,13 +3,14 @@ import QtQuick.Layouts
 
 // The player: an aspect-fit stage over black, with the transport underneath. The host puts the
 // rendered frame (an Image or a frame item) in the stage by declaring it as a child; it fills
-// `stageRect`. Space plays and pauses, Left/Right step a frame, Home/End jump.
+// `stageRect`. With `stageEmpty` the stage is an intentional empty state with an import action.
+// Space plays and pauses, Left/Right step a frame, Home/End jump.
 //
-// Properties: aspect (width / height of the project canvas), playing, position and duration (ticks),
-//   fpsNum, fpsDen, showSafeAreas, fullscreen, name. Read-only: stageRect (the fitted frame inside
-//   this item, in this item's coordinates).
+// Properties: aspect (width / height of the project canvas), playing, position and duration
+//   (ticks), fpsNum, fpsDen, showSafeAreas, fullscreen, stageEmpty, name.
+//   Read-only: stageRect (the fitted frame inside this item, in this item's coordinates).
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
-//   fullscreenToggled(bool), safeAreasToggled(bool).
+//   fullscreenToggled(bool), safeAreasToggled(bool), importRequested().
 FocusScope {
     id: root
     property real aspect: 16 / 9
@@ -20,6 +21,7 @@ FocusScope {
     property int fpsDen: 1
     property bool showSafeAreas: false
     property bool fullscreen: false
+    property bool stageEmpty: true
     property string name: "Player"
     default property alias stage: canvas.data
     readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
@@ -28,6 +30,7 @@ FocusScope {
     signal stepRequested(int frames)
     signal fullscreenToggled(bool fullscreen)
     signal safeAreasToggled(bool show)
+    signal importRequested
 
     // The largest rectangle of this aspect inside w x h.
     function fit(w, h, ratio) {
@@ -87,7 +90,23 @@ FocusScope {
                     }
                 }
             }
+            EmptyState {
+                anchors.centerIn: parent
+                visible: root.stageEmpty
+                width: Math.min(parent.width - Theme.space4, 320)
+                icon: "film"
+                title: "No media yet"
+                hint: "Import a video to start editing"
+                Btn {
+                    text: "Import media"
+                    icon: "download"
+                    variant: "primary"
+                    name: "Import media"
+                    onActivated: root.importRequested()
+                }
+            }
             TapHandler {
+                enabled: !root.stageEmpty
                 onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
             }
         }
@@ -109,7 +128,7 @@ FocusScope {
                 ticks: root.position
                 fpsNum: root.fpsNum
                 fpsDen: root.fpsDen
-                Layout.rightMargin: Theme.space1
+                large: true
             }
             // the phone keeps only the frame stepper and play: the full row's implicit minimum
             // (two timecodes and seven buttons) is wider than a phone screen, and a layout child
@@ -132,7 +151,8 @@ FocusScope {
                 variant: "primary"
                 name: root.playing ? "Pause" : "Play"
                 tip: name
-                implicitWidth: Theme.controlHeight + Theme.space4
+                implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
+                implicitHeight: implicitWidth
                 onActivated: root.playToggled(!root.playing)
             }
             IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }

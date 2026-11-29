@@ -52,7 +52,7 @@ SplitView {
             anchors.centerIn: parent
             width: root.orientation === Qt.Horizontal ? 2 : parent.width - 2 * Theme.space2
             height: root.orientation === Qt.Horizontal ? parent.height - 2 * Theme.space2 : 2
-            radius: 1
+            radius: Math.min(width, height) / 2
             color: SplitHandle.pressed ? Theme.accent : (SplitHandle.hovered ? Theme.muted : Theme.transparent)
         }
     }

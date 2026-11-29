@@ -8,10 +8,10 @@ The locked visual system for the app. `crates/app/qml/Theme.qml` is the code for
 |-----------|----------|
 | Tone | An instrument, not a toy: precise, quiet, fast. Dense where the work is (timeline, details), calm everywhere else. Nothing decorative that is not also information |
 | Color | Dark graphite ground, one signal-lime accent, track colors that carry meaning. No purple-to-blue gradients, no generic SaaS blue |
-| Typography | UI: **Instrument Sans** (OFL). Timecodes, durations and numeric fields: **JetBrains Mono** (OFL) with tabular figures. Not yet bundled; the theme falls back to the system face until it is |
+| Typography | UI: **Instrument Sans** (OFL). Timecodes, durations and numeric fields: **JetBrains Mono** (OFL) with tabular figures |
 | Motion | Short and purposeful: 120 to 200 ms ease-out for panels and sheets, none while scrubbing or dragging, every animation off under the OS reduced-motion setting |
-| Spatial | 8 px grid, 8 px gaps, 8 px panel radius, 1 px borders. Panels are rounded surfaces on the ground, not a gridded wall |
-| Backgrounds | Flat layered graphite. No gradients, no texture. The player stage is pure black so footage is judged against black |
+| Spatial | 8 px grid. Panels are rounded surfaces on the ground, not a gridded wall; elevation is colour steps plus 1 px borders, never shadows |
+| Backgrounds | Flat layered graphite. No gradients, no texture, no drop shadows (a modal scrim is allowed — it is interaction, not decoration). The player stage is pure black so footage is judged against black |
 | Differentiation | **The timeline is the hero.** Clips are colored by what they are, the playhead is the only red-orange on screen, the ruler is frame-accurate with tabular numerals, snapping draws a thin accent line. The accent appears only on the primary action, selection and snap guides |
 
 ## Tokens
@@ -19,10 +19,12 @@ The locked visual system for the app. `crates/app/qml/Theme.qml` is the code for
 | Token | Value | Use |
 |-------|-------|-----|
 | `ground` | `#0f1012` | Window background |
-| `panel` | `#16171a` | Panels |
-| `raised` | `#1d1e22` | Menus, sheets, hovered rows |
-| `field` | `#121316` | Inputs, empty track lanes |
-| `border` | `#2a2b30` | 1 px separators (decorative; never the only cue) |
+| `panel` | `#16171a` | Panels, the timeline body |
+| `raised` | `#1d1e22` | Cards and rows on a panel (model rows, empty-state discs) |
+| `overlay` | `#232428` | Floating surfaces: menus, sheets, dialogs, tooltips, toasts |
+| `field` | `#121316` | Inset surfaces: inputs, scrub tracks, empty track lanes |
+| `border` | `#2a2b30` | 1 px decorative separators |
+| `outline` | `#6a6b72` | Control boundary, ≥ 3:1 on panel and field |
 | `text` | `#ecebe7` | Primary text |
 | `muted` | `#8a8a90` | Secondary text, labels |
 | `accent` | `#c8f046` | Primary action, selection, snap guides, focus ring |
@@ -33,9 +35,73 @@ The locked visual system for the app. `crates/app/qml/Theme.qml` is the code for
 | `clipOverlay` | `#5b3f66` | Overlay, text and sticker clips |
 | `clipAudio` | `#2c5a52` | Audio clips |
 
-Contrast, computed from the hex values (WCAG relative luminance), not judged by eye: `text` on `panel` 15.0:1, `muted` on `panel` 5.2:1 and on `raised` 4.9:1, `accent` on `ground` 14.5:1, `textOnAccent` on `accent` 14.4:1, `playhead` on `field` 6.1:1, `text` on the three clip colors 6.5 to 7.7:1. Every text pair is at least 4.5:1.
+State layers are alpha over the surface they sit on, never new hues: hover `rgba(255,255,255,0.07)`, pressed `rgba(255,255,255,0.13)`; on an accent surface hover `rgba(0,0,0,0.08)`, pressed `rgba(0,0,0,0.18)`. A modal scrim is `rgba(0,0,0,0.6)`.
 
-Scale: `radius` 8, `radiusSmall` 5, `pad` 12, `gap` 8, `row` 32, `trackHeight` 44 (phone: 56, for touch), font 13 px (phone 15), small 11 px.
+### Contrast (WCAG 2.1, computed from the hex values above)
+
+Text pairs (minimum 4.5:1) and boundary pairs (minimum 3:1). The numbers are exact; `crates/app/tests/selftest.rs` recomputes them from `Theme.qml` against this table, so the docs and the code cannot drift.
+
+| Foreground | Background | Ratio |
+|-----------|------------|-------|
+| `text` | `panel` | 15.03 |
+| `text` | `ground` | 15.96 |
+| `text` | `raised` | 13.96 |
+| `text` | `overlay` | 13.00 |
+| `text` | `field` | 15.57 |
+| `text` | `clipVideo` | 7.74 |
+| `text` | `clipOverlay` | 7.50 |
+| `text` | `clipAudio` | 6.54 |
+| `muted` | `panel` | 5.22 |
+| `muted` | `raised` | 4.85 |
+| `muted` | `overlay` | 4.94 |
+| `muted` | `field` | 5.41 |
+| `accent` | `ground` | 14.51 |
+| `accent` | `panel` | 13.66 |
+| `accent` | `overlay` | 11.82 |
+| `accent` | `field` | 14.16 |
+| `textOnAccent` | `accent` | 14.38 |
+| `playhead` | `field` | 6.12 |
+| `playhead` | `panel` | 5.90 |
+| `danger` | `panel` | 6.46 |
+| `success` | `panel` | 9.96 |
+| `outline` | `panel` | 3.38 |
+| `outline` | `field` | 3.50 |
+
+### Scales
+
+| Scale | Values | Rule |
+|-------|--------|------|
+| Elevation | `ground` → `panel` → `raised` → `overlay` | One step per context change (window, panel content, card on panel, floating over everything). Floating surfaces also get a 1 px `border` and, when modal, the scrim. Never two steps at once; never a shadow |
+| Control height | 28 / 32 / 40 / 44 px | 32 is the desktop control (`row`), 44 the phone control height and the touch floor the self-test asserts; 28 for compact in-row controls (chips, color swatches, track switches) on desktop; 40 for the one prominent control on a surface (the play button). Every control is ≥ 44 px in the touch classes |
+| Radius | 8 / 5 / pill | 8 for panels, sheets, menus and dialogs; 5 for controls, clips and thumbnails; pill (`height / 2`) for chips, badges, switches and scrub tracks. No other radii |
+| Icon size | 16 / 20 / 24 px | 16 inline in dense rows, 20 the desktop default, 24 on touch and in empty states |
+| Type | display 20 / title 15 / body 13 (phone 15) / label 11 / timecode mono 12 (phone 14) | Instrument Sans; display and title SemiBold, label Medium, body Regular. Every duration, timecode and numeric field is JetBrains Mono with tabular figures. One `display` per surface at most |
+| Spacing | 4 / 8 / 12 / 16 / 24 / 32 | 8 px grid; 4 only for tight icon-to-label gaps |
+
+### States
+
+| State | Look |
+|-------|------|
+| Hover | state layer over the surface (white 7%; black 8% on accent) |
+| Pressed | stronger layer (white 13%; black 18% on accent); no motion |
+| Focus | 2 px accent ring drawn outside the control, keyboard focus only, instantly |
+| Selected | the filled tile: `accent` at 16% alpha under an accent foreground (icon and label). One indicator for every tab, rail, chip and toggle; a segmented control instead uses a solid accent fill with `textOnAccent` |
+| Disabled | the accent is removed, the surface stays neutral, everything dims to 40%. A disabled primary is a neutral raised button with muted text — never dim lime |
+| Dragging / scrubbing | the thing under the pointer follows the pointer exactly: no easing, no animation |
+
+## Components
+
+One family, everywhere.
+
+- **Buttons.** `primary` (accent fill, `textOnAccent`; one per surface at most), `secondary` (raised fill, 1 px `outline`, the default), `ghost` (no fill), `destructive` (raised fill, danger border and text), and the icon button (transparent, state layers only). Every button carries the states above and an accessible name; icon-only buttons also carry a tooltip.
+- **Top bar.** Brand mark and wordmark, the project name as an editable affordance, the one primary Export action at the right, and every secondary project action in an overflow menu. No bare icon rows.
+- **Player stage.** Pure black, aspect-fit. With no media it is an intentional empty state: icon, one-line prompt and an `Import media` primary button wired to the import action.
+- **Transport.** One cohesive cluster: mono timecode (current large, total muted), frame-step buttons either side of the play button — the prominent control on the row.
+- **Timeline.** The hero. Track headers on one rhythm: kind icon, name, then lock / mute-or-hide / solo (one switch on phone). Clips: 5 px radius, type color, title row, thumbnails or waveform where the data exists, accent selection outline, trim handles that read as handles (rounded grips, wider on touch). Ruler with tabular mono numerals. The playhead is the only red-orange. An empty timeline shows a dashed drop outline and `Drag media here`, never a bare lane.
+- **Tool rail.** Vertical on desktop/tablet; on phone a horizontally scrolling rail of ≥ 44 px icon+label cells. Selected cells use the filled tile.
+- **Sheets and menus.** Phone panels rise from the bottom with a grab handle; menus, dialogs and tooltips float on `overlay`. One radius, one border rule, one scrim.
+- **Inspector.** Sections with one header style; each row is a muted label left, value right, numbers in the mono face.
+- **Empty states.** Icon on a raised disc, one title, one hint, at most one action. Every empty surface has one; nothing is a dead rectangle.
 
 ## Brand
 
@@ -54,13 +120,14 @@ The mark is three clips on a timeline cut by a playhead: the editor's own surfac
 - **App icon:** the small-size cut at 69% of the width on a `ground` square, full bleed with no alpha (iOS applies its own corner mask). Android uses the same mark as an adaptive icon over a `ground` background, inside the 66 dp safe zone.
 - **Misuse:** no recolouring of the playhead, no second accent, no gradient, glow or shadow, no rotation, no outline, no stretching, no placing the full-colour mark on a light or lime ground.
 
-Contrast, computed like the tokens above: mark clips on `ground` 15.96:1, playhead on `ground` 14.51:1, black version on lime 14.51:1.
+Contrast, computed like the token table above: mark clips on `ground` 15.96:1, playhead on `ground` 14.51:1, black version on lime 14.51:1.
 
 ## Never
 
 - Inter, Roboto, Arial or system-ui as a chosen face; Space Grotesk, Geist, Satoshi.
 - Emoji or Unicode symbols as icons. Icons are vendored Lucide SVGs.
 - A second accent color, an accent gradient, or accent used as decoration (the brand mark is the one identity use of the accent).
-- Anything that looks tappable and is not.
+- A second button style, radius or control size not in the scales above; a disabled control that keeps its accent.
+- Anything that looks like a button and is not; an empty surface with no empty state.
 - Motion that runs when reduced motion is on, or that delays an edit's feedback.
 - CapCut's, TikTok's or ByteDance's names, logos, icons, effects, fonts or sound assets.

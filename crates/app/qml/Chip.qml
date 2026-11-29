@@ -11,7 +11,7 @@ Interactive {
 
     name: text
     excluded: removeButton
-    implicitHeight: Theme.touch ? Theme.hitMinTouch : 28
+    implicitHeight: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact
     implicitWidth: row.implicitWidth + 2 * Theme.space3
     Accessible.role: Accessible.Button
     Accessible.checkable: true
@@ -21,9 +21,9 @@ Interactive {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: root.selected ? Theme.accentSoft : root.stateLayer
-        border.width: Theme.borderWidth
-        border.color: root.selected ? Theme.accent : Theme.outline
+        color: root.selected ? Theme.selectedFill : root.stateLayer
+        border.width: root.selected ? 0 : Theme.borderWidth
+        border.color: root.selected ? Theme.transparent : Theme.outline
     }
     Row {
         id: row

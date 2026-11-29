@@ -59,10 +59,10 @@ Popup {
     exit: null
 
     background: Rectangle {
-        color: Theme.raised
+        color: Theme.overlay
         radius: Theme.radius
         border.width: Theme.borderWidth
-        border.color: Theme.outline
+        border.color: Theme.border
     }
     contentItem: FocusScope {
         Accessible.role: Accessible.PopupMenu
@@ -109,7 +109,7 @@ Popup {
                         visible: !row.sep
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: root.highlighted === index && row.live ? Theme.pressedFill : Theme.transparent
+                        color: root.highlighted === index && row.live ? Theme.hover : Theme.transparent
                     }
                     Item {
                         id: lead

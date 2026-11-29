@@ -7,7 +7,7 @@ Interactive {
     property color value: Theme.accent
 
     name: "Color " + Format.hex(value)
-    implicitWidth: Theme.touch ? Theme.hitMinTouch : 28
+    implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact
     implicitHeight: implicitWidth
 
     Rectangle {

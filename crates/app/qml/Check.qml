@@ -22,7 +22,7 @@ Interactive {
 
     Rectangle {
         id: box
-        width: Theme.touch ? 28 : 18
+        width: Theme.touch ? Theme.controlCompact : 18
         height: width
         anchors.verticalCenter: parent.verticalCenter
         radius: Theme.radiusSmall - 1

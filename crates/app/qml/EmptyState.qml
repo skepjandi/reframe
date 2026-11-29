@@ -20,9 +20,9 @@ Item {
         width: Math.min(parent.width - 2 * Theme.space4, 320)
         spacing: Theme.gap
         Rectangle {
-            width: 56
-            height: 56
-            radius: 28
+            width: Theme.iconSizeLarge + Theme.space4
+            height: width
+            radius: width / 2
             color: Theme.raised
             border.width: Theme.borderWidth
             border.color: Theme.border
@@ -30,7 +30,7 @@ Item {
             Icon {
                 anchors.centerIn: parent
                 name: root.icon
-                size: 24
+                size: Theme.iconSizeLarge
                 color: Theme.muted
             }
         }

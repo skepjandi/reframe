@@ -44,7 +44,7 @@ Item {
         }
         Txt {
             text: root.title
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
             anchors.left: chev.right
             anchors.leftMargin: Theme.space2
             anchors.right: parent.right

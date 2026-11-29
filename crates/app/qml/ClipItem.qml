@@ -136,15 +136,15 @@ Item {
             Accessible.role: Accessible.Slider
             Accessible.name: (isStart ? "Trim start of " : "Trim end of ") + root.label
             Accessible.ignored: !shown
-            Rectangle {
+            Rectangle {  // the grip: a rounded bar that reads as a handle, accent on the selected clip
                 anchors.verticalCenter: parent.verticalCenter
                 x: handle.isStart ? Theme.space1 : parent.width - width - Theme.space1
-                width: Theme.touch ? 4 : 3
-                height: Theme.touch ? parent.height * 0.5 : parent.height * 0.4
-                radius: 2
+                width: Theme.touch ? Theme.borderWidth * 4 : Theme.borderWidth * 3
+                height: Theme.touch ? parent.height * 0.6 : parent.height * 0.5
+                radius: Math.min(width, height) / 2
                 color: root.selected ? Theme.accent : Theme.text
                 opacity: handleHover.hovered || root.trimmingStart && handle.isStart
-                         || root.trimmingEnd && !handle.isStart ? 1 : 0.7
+                         || root.trimmingEnd && !handle.isStart ? 1 : 0.8
             }
             HoverHandler {
                 id: handleHover

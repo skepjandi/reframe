@@ -14,9 +14,9 @@ Row {
         model: root.keys === "" ? [] : root.keys.split("+")
         delegate: Rectangle {
             required property string modelData
-            height: 20
-            width: Math.max(20, cap.implicitWidth + Theme.space2)
-            radius: 4
+            height: Theme.iconSize
+            width: Math.max(Theme.iconSize, cap.implicitWidth + Theme.space2)
+            radius: Theme.radiusSmall - Theme.borderWidth
             color: Theme.field
             border.width: Theme.borderWidth
             border.color: Theme.outline

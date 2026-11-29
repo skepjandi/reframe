@@ -9,7 +9,7 @@ Interactive {
 
     name: "Keyframe"
     tip: keyframeState === "on" ? "Remove keyframe" : "Add keyframe"
-    implicitWidth: Theme.touch ? Theme.hitMinTouch : 24
+    implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.iconSizeLarge
     implicitHeight: implicitWidth
     Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
@@ -20,12 +20,12 @@ Interactive {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Theme.iconSizeSmall - 4
+        width: Theme.iconSizeSmall - Theme.borderWidth * 2
         height: width
         rotation: 45
-        radius: 2
+        radius: width / 6
         color: root.keyframeState === "on" ? Theme.accent
-               : (root.keyframeState === "between" ? Theme.accentSoft : Theme.transparent)
+               : (root.keyframeState === "between" ? Theme.selectedFill : Theme.transparent)
         border.width: Theme.focusWidth - 0.5
         border.color: root.keyframeState === "off" ? (root.hovered ? Theme.text : Theme.muted) : Theme.accent
     }

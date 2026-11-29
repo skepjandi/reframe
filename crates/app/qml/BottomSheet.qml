@@ -34,10 +34,10 @@ Popup {
     }
     Overlay.modal: Rectangle { color: Theme.scrim }
     background: Rectangle {
-        color: Theme.raised
+        color: Theme.overlay
         radius: Theme.radius
         border.width: Theme.borderWidth
-        border.color: Theme.outline
+        border.color: Theme.border
         Rectangle {  // square the bottom corners
             anchors.bottom: parent.bottom
             width: parent.width
@@ -53,9 +53,9 @@ Popup {
             width: parent.width
             height: Theme.sheetHandleHeight + (root.title !== "" ? Theme.controlHeight : 0)
             Rectangle {
-                width: 40
+                width: Theme.controlProminent
                 height: 4
-                radius: 2
+                radius: Math.min(width, height) / 2
                 color: Theme.outline
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: Theme.space2

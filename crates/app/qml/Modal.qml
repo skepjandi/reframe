@@ -31,10 +31,10 @@ Popup {
     exit: null
     Overlay.modal: Rectangle { color: Theme.scrim }
     background: Rectangle {
-        color: Theme.raised
+        color: Theme.overlay
         radius: Theme.radius
         border.width: Theme.borderWidth
-        border.color: Theme.outline
+        border.color: Theme.border
     }
     contentItem: FocusScope {
         focus: true

@@ -12,8 +12,8 @@ import QtQuick.Layouts
 //   pixelsPerSecond, snapping, fpsNum, fpsDen, playing, aspect, tool, tools; `timeline` and `player`
 //   expose the views, `sheet` the phone's bottom panel, `toasts` the toast host.
 // Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
-//   stepFramesRequested(frames), toolPicked(id). Global keys: Space play, Ctrl+Z / Ctrl+Shift+Z,
-//   Ctrl+E export, ? shortcut sheet.
+//   stepFramesRequested(frames), toolPicked(id), renameRequested(name). Global keys: Space play,
+//   Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet.
 FocusScope {
     id: root
     property string projectName: "Untitled"
@@ -32,6 +32,7 @@ FocusScope {
     property int fpsDen: 1
     property bool playing: false
     property real aspect: 9 / 16
+    property bool stageEmpty: true
     property string tool: "media"
     property var tools: [
         { id: "media", icon: "folder", label: "Media" },
@@ -64,7 +65,8 @@ FocusScope {
     signal playToggled(bool playing)
     signal seekRequested(real ticks)
     signal stepFramesRequested(int frames)
-    signal toolPicked(string id)
+    signal importRequested
+    signal renameRequested(string name)
 
     function toolLabel(id) {
         for (var i = 0; i < tools.length; i++)
@@ -111,9 +113,11 @@ FocusScope {
         duration: root.duration
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
+        stageEmpty: root.stageEmpty
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
+        onImportRequested: root.importRequested()
         Loader { anchors.fill: parent; sourceComponent: root.stageSlot }
     }
 
@@ -138,10 +142,11 @@ FocusScope {
                 id: timelineTools
                 Layout.fillWidth: true
                 spacing: Theme.space1
-                // six 48 px buttons do not fit a 320 px window; 44 is the touch floor
+                // Six 44 px controls plus a divider fit within the phone timeline action row.
                 readonly property int toolSize: Theme.phone ? Theme.hitMinTouch : Theme.controlHeight
                 IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: "Undo"; enabled: root.canUndo; onActivated: root.undoRequested() }
                 IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: "Redo"; enabled: root.canRedo; onActivated: root.redoRequested() }
+                Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
                 IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: "Split at playhead"; onActivated: timelineView.splitAt(timelineView.playhead) }
                 IconBtn {
                     size: timelineTools.toolSize
@@ -185,21 +190,52 @@ FocusScope {
         spacing: Theme.space2
         BrandMark { size: Theme.iconSize + Theme.space1 }
         Txt { text: "Reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
-        Txt {
-            visible: !Theme.phone
-            text: root.projectName
-            muted: true
+
+        // the project name: an editable affordance, quiet until hovered
+        Interactive {
+            id: nameButton
+            name: "Rename project"
+            tip: "Rename project"
             Layout.fillWidth: true
-            Accessible.name: "Project " + root.projectName
+            Layout.minimumWidth: Theme.space6
+            implicitHeight: Theme.controlHeight
+            onActivated: {
+                renameField.text = root.projectName
+                renameDialog.open()
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radiusSmall
+                color: nameButton.stateLayer
+            }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.space2
+                spacing: Theme.space1
+                width: parent.width - Theme.space4
+                Txt {
+                    text: root.projectName
+                    elide: Text.ElideMiddle
+                    width: parent.width - pencil.width - parent.spacing
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Icon {
+                    id: pencil
+                    name: "pencil"
+                    size: Theme.iconSizeSmall
+                    color: Theme.muted
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
         }
-        IconBtn { icon: "folder-plus"; name: "New project"; visible: !Theme.phone; onActivated: root.newRequested() }
-        IconBtn { icon: "folder-open"; name: "Open project"; visible: !Theme.phone; onActivated: root.openRequested() }
-        IconBtn { icon: "save"; name: "Save project"; visible: !Theme.phone; onActivated: root.saveRequested() }
-        IconBtn { icon: "file-text"; name: "Save project as"; visible: !Theme.phone; enabled: root.canSaveAs; onActivated: root.saveAsRequested() }
-        IconBtn { id: projectActionsButton; icon: "menu"; name: "Project actions"; visible: Theme.phone
-                  onActivated: projectActions.openAt(projectActionsButton) }
-        Item { visible: Theme.phone; Layout.fillWidth: true }
-        IconBtn { icon: "keyboard"; name: "Keyboard shortcuts"; visible: !Theme.touch; onActivated: shortcuts.open() }
+
+        IconBtn {
+            id: projectActionsButton
+            icon: "menu"
+            name: "More actions"
+            onActivated: projectActions.openAt(projectActionsButton)
+        }
         Btn {
             text: "Export"
             icon: "upload"
@@ -360,18 +396,39 @@ FocusScope {
     ShortcutSheet { id: shortcuts }
     PopupMenu {
         id: projectActions
-        name: "Project actions"
+        name: "More actions"
         model: [
             { label: "New project", icon: "folder-plus" },
             { label: "Open project", icon: "folder-open" },
             { label: "Save project", icon: "save" },
-            { label: "Save project as", icon: "file-text", enabled: root.canSaveAs }
+            { label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
+            { label: "Keyboard shortcuts", icon: "keyboard" }
         ]
         onTriggered: index => {
             if (index === 0) root.newRequested()
             else if (index === 1) root.openRequested()
             else if (index === 2) root.saveRequested()
             else if (index === 3) root.saveAsRequested()
+            else shortcuts.open()
+        }
+    }
+    Modal {
+        id: renameDialog
+        title: "Rename project"
+        acceptText: "Rename"
+        onAboutToShow: renameField.forceActiveFocus()
+        Field {
+            id: renameField
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: Theme.space4
+            name: "Project name"
+            text: root.projectName
+            onAccepted: {
+                if (text !== "")
+                    root.renameRequested(text)
+                renameDialog.close()
+            }
         }
     }
     ToastHost {

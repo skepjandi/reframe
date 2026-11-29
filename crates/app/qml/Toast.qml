@@ -13,9 +13,9 @@ Rectangle {
     implicitWidth: Math.min(480, row.implicitWidth + 2 * Theme.space3)
     implicitHeight: Theme.controlHeight + Theme.space2
     radius: Theme.radius
-    color: Theme.raised
+    color: Theme.overlay
     border.width: Theme.borderWidth
-    border.color: kind === "error" ? Theme.danger : (kind === "success" ? Theme.success : Theme.outline)
+    border.color: kind === "error" ? Theme.danger : (kind === "success" ? Theme.success : Theme.border)
     Accessible.role: Accessible.AlertMessage
     Accessible.name: (kind === "error" ? "Error: " : kind === "success" ? "Done: " : "") + text
 

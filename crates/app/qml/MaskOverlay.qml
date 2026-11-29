@@ -83,7 +83,7 @@ Item {
             ctx.reset()
             ctx.lineWidth = 2
             ctx.strokeStyle = Format.css(Theme.accent)
-            ctx.fillStyle = Format.css(Theme.accentSoft)
+            ctx.fillStyle = Format.css(Theme.selectedFill)
             trace(ctx, width, height)
             if (root.shape !== "linear" && root.shape !== "mirror")
                 ctx.fill()

@@ -172,6 +172,69 @@ ApplicationWindow {
         e2eStage = 1
         e2eTimer.start()
     }
+
+    // TEMPORARY local visual-audit harness (--audit-shots=DIR --audit-media=FILE); removed before commit.
+    function startAudit() {
+        auditDir = e2eArg("audit-shots")
+        e2eDriver = Qt.createQmlObject("import org.reframe.app; UiDriver {}", win, "audit-driver")
+        e2eDriver.captureLog()
+        e2eAction("new_project", { width: 96, height: 64 })
+        e2eAction("save_project_as", { folder: "/tmp/audit/project.reframe" })
+        e2eStage = 100
+        e2eTimer.start()
+    }
+    property string auditDir: ""
+    function grabNow(path) {
+        return shell.grabToImage(function (r) { r.saveToFile(path) })
+    }
+    function auditShot(name, desktopOnly) {
+        var sizes = desktopOnly ? [[1280, 800, false]] : [[393, 852, true], [834, 1112, true], [1280, 800, false], [1440, 900, false]]
+        for (var i = 0; i < sizes.length; i++) {
+            LayoutClass.touchPrimary = sizes[i][2]
+            win.width = sizes[i][0]
+            win.height = sizes[i][1]
+            LayoutClass.windowWidth = win.width
+            e2eDriver.wait(150)
+            e2eDriver.report("AUDIT shot " + name + " " + LayoutClass.name + " " + win.width + "x" + win.height)
+            grabNow(auditDir + "/" + LayoutClass.name + "-" + win.width + "x" + win.height + "-" + name + ".png")
+            e2eDriver.wait(120)
+        }
+    }
+    function advanceAuditStep() {
+        if (++e2eWait > 2400)
+            return e2eFail("audit timed out at stage " + e2eStage)
+        if (e2eStage === 100) {
+            auditShot("empty")
+            e2eAction("import_media", { paths: [e2eArg("audit-media")] })
+            e2eStage = 101
+            e2eWait = 0
+        } else if (e2eStage === 101 && assetData.assets.length > 0) {
+            auditShot("media")
+            e2eAction("add_to_timeline", { asset: String(assetData.assets[0].id) })
+            e2eStage = 102
+            e2eWait = 0
+        } else if (e2eStage === 102 && project.clip_count > 0) {
+            auditShot("clips")
+            e2eAction("add_text", { text: "Audit title" })
+            var first = allClips()[0]
+            e2eAction("select", { clips: [String(first.id)] })
+            e2eStage = 103
+            e2eWait = 0
+        } else if (e2eStage === 103) {
+            auditShot("selected")
+            e2eAction("start_export", { output: "/tmp/audit/export.mp4" })
+            e2eStage = 104
+            e2eWait = 0
+        } else if (e2eStage === 104) {
+            auditShot("export", true)
+            e2eAction("save_project", {})
+            var log = e2eDriver.log()
+            if (log !== "")
+                e2eDriver.report("AUDIT Qt warnings:\n" + log)
+            e2eDriver.report("AUDIT DONE")
+            Qt.callLater(Qt.quit)
+        }
+    }
     // settle() pumps the event loop, so the 50 ms timer can re-enter here mid-gesture; nested
     // calls would re-run the same stage's drag and recurse until the JS stack overflows, so one
     // step runs at a time.
@@ -185,6 +248,10 @@ ApplicationWindow {
     function advanceE2eStep() {
         if (++e2eWait > 1200)
             return e2eFail("timed out at stage " + e2eStage)
+        if (e2eStage >= 100) {
+            advanceAuditStep()
+            return
+        }
         if (e2eStage === 1 && assetData.assets.length > 0 && assetData.assets[0].has_video) {
             var grid = e2eVisibleGrid()
             var assetCell = grid ? grid.itemAtIndex(0) : null
@@ -279,6 +346,8 @@ ApplicationWindow {
         backend.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
         if (Qt.application.arguments.indexOf("--selftest") >= 0)
             Qt.callLater(Qt.quit)
+        else if (e2eArg("audit-shots") !== "")
+            Qt.callLater(startAudit)
         else
             Qt.callLater(startE2e)
     }
@@ -311,6 +380,7 @@ ApplicationWindow {
         selection: timelineData.selection.clips.map(function (id) { return String(id) })
         markers: displayTimeline().markers
         canExport: project.clip_count > 0
+        stageEmpty: project.clip_count === 0
         canSaveAs: !project.folder
         canUndo: historyData.can_undo
         canRedo: historyData.can_redo
@@ -342,6 +412,8 @@ ApplicationWindow {
         onUndoRequested: act("undo", {})
         onRedoRequested: act("redo", {})
         onExportRequested: exportDialog.open()
+        onImportRequested: importDialog.open()
+        onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: act("new_project", { width: 1080, height: 1920 })
         onOpenRequested: openProjectDialog.open()
         onSaveRequested: project.folder ? act("save_project", {}) : saveProjectDialog.open()
@@ -445,7 +517,7 @@ ApplicationWindow {
                                 delegate: RowLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    Txt { text: modelData.label; Layout.fillWidth: true }
+                                    Txt { text: modelData.label; muted: true; Layout.fillWidth: true }
                                     Check {
                                         visible: modelData.type === "bool"
                                         name: modelData.label
@@ -456,7 +528,7 @@ ApplicationWindow {
                                     }
                                     Dropdown {
                                         visible: modelData.type === "choice"
-                                        Layout.preferredWidth: 112
+                                        Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                                         name: modelData.label
                                         model: modelData.options
                                         current: modelData.options.indexOf(String(modelData.value))
@@ -466,8 +538,9 @@ ApplicationWindow {
                                     }
                                     Field {
                                         visible: modelData.type !== "bool" && modelData.type !== "choice"
-                                        Layout.preferredWidth: 112
+                                        Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                                         name: modelData.label
+                                        mono: modelData.type === "number" || modelData.type === "seconds"
                                         text: String(modelData.value)
                                         onAccepted: {
                                             var value = modelData.type === "number" || modelData.type === "seconds"

@@ -2,6 +2,9 @@ import QtQuick
 
 // The tool rail: a vertical (desktop/tablet) or horizontal (phone bottom toolbar) list of tools.
 // `model` is an array of {id, icon, label}; `current` the active tool id ("" for none).
+// The horizontal rail scrolls: a phone carries more tools than its width. The selected tool is
+// the filled tile (soft accent fill, accent icon and label), the one selection indicator used by
+// every tab and rail.
 // Properties: collapsed (icons only; the vertical rail only), horizontal.
 // Signals: picked(string id), collapseToggled(bool). Up/Down (Left/Right when horizontal) move.
 FocusScope {
@@ -14,9 +17,11 @@ FocusScope {
     signal picked(string id)
     signal collapseToggled(bool collapsed)
 
-    readonly property int _cell: Theme.touch ? Theme.hitTouch : 48
-    implicitWidth: horizontal ? flow.implicitWidth : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
-    implicitHeight: horizontal ? Theme.hitTouch + Theme.space4 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
+    // one cell's height: the touch floor on phone, the desktop control plus its label elsewhere
+    readonly property real _cell: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
+    readonly property real _cellWidth: Math.max(_cell + Theme.space2, Theme.toolRailWidth - Theme.space2)
+    implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
+    implicitHeight: horizontal ? _cell + Theme.space4 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
     Accessible.role: Accessible.ToolBar
     Accessible.name: name
@@ -68,8 +73,8 @@ FocusScope {
                     selected: on
                     activeFocusOnTab: false
                     keyActivates: false
-                    width: root.horizontal ? Math.max(root._cell + Theme.space2, 64) : root.width
-                    height: root.horizontal ? root.height - Theme.space2 : (root.collapsed ? root._cell : root._cell + Theme.space3)
+                    width: root.horizontal ? root._cellWidth : root.width
+                    height: root.horizontal ? root._cell : (root.collapsed ? root._cell : root._cell + Theme.fontSizeSmall + Theme.space1)
                     Accessible.checkable: true
                     Accessible.checked: on
                     onActivated: {
@@ -78,13 +83,12 @@ FocusScope {
                     }
                     Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 2
                         radius: Theme.radiusSmall
-                        color: tool.on ? Theme.accentSoft : tool.stateLayer
+                        color: tool.on ? Theme.selectedFill : tool.stateLayer
                     }
                     Column {
                         anchors.centerIn: parent
-                        spacing: 2
+                        spacing: Theme.borderWidth * 2
                         Icon {
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: tool.modelData.icon
@@ -96,7 +100,7 @@ FocusScope {
                             text: tool.modelData.label
                             small: true
                             color: tool.on ? Theme.accent : Theme.muted
-                            width: Math.min(implicitWidth, tool.width - 4)
+                            width: Math.min(implicitWidth, tool.width - Theme.borderWidth * 2)
                             horizontalAlignment: Text.AlignHCenter
                         }
                     }

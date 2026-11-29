@@ -259,3 +259,239 @@ fn only_the_theme_holds_hex_colours() {
         offenders.join("\n")
     );
 }
+
+/// Sizes live in `Theme.qml` only: no other component may carry a literal radius, font size or
+/// control height from the DESIGN.md scales. `BrandMark.qml` draws the brand master geometry in
+/// 256-unit proportions and is exempt.
+#[test]
+fn only_the_theme_holds_radii_and_control_sizes() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+    let mut offenders = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let fixture = name.starts_with("Test") || name == "UiSelfTest.qml" || name == "ComponentGallery.qml";
+        if path.extension().is_none_or(|ext| ext != "qml")
+            || name == "Theme.qml"
+            || name == "BrandMark.qml"
+            || fixture
+        {
+            continue;
+        }
+        for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for property in ["radius", "font.pixelSize", "font.pointSize"] {
+                if let Some(at) = find_property(code, property) {
+                    if code[at..].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                        offenders.push(format!(
+                            "{}:{}: literal {} value: {}",
+                            path.display(),
+                            number + 1,
+                            property,
+                            line.trim()
+                        ));
+                    }
+                }
+            }
+            for property in ["height", "width", "implicitHeight", "implicitWidth", "size"] {
+                if let Some(at) = find_property(code, property) {
+                    let value = code[at..].trim_start();
+                    let scales: [&str; 5] = if property == "size" {
+                        ["16", "20", "24", "", ""]
+                    } else {
+                        ["28", "32", "40", "44", "48"]
+                    };
+                    if starts_with_scale(value, &scales) {
+                        offenders.push(format!(
+                            "{}:{}: raw control size for {}: {}",
+                            path.display(),
+                            number + 1,
+                            property,
+                            line.trim()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "raw radii, font sizes and control sizes outside Theme.qml:\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// Where `property:` appears in the line, if it is the property itself and not the tail of a
+/// longer name (`preferredHeight:` does not match `height:`). Returns the index after the colon.
+fn find_property(code: &str, property: &str) -> Option<usize> {
+    let needle = format!("{property}:");
+    let mut from = 0;
+    while let Some(at) = code[from..].find(&needle) {
+        at += from;
+        let boundary = code[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        if boundary {
+            return Some(at + needle.len());
+        }
+        from = at + needle.len();
+    }
+    None
+}
+
+/// True when the value begins with one of the scale numbers as a whole number (28 yes, 280 no).
+fn starts_with_scale(value: &str, scales: &[&str; 5]) -> bool {
+    scales.iter().any(|scale| {
+        !scale.is_empty()
+            && value.starts_with(scale)
+            && !value[scale.len()..].starts_with(|c: char| c.is_ascii_digit() || c == '.')
+    })
+}
+
+/// `DESIGN.md` and `Theme.qml` cannot drift: every token hex in the doc table equals the theme's,
+/// and every contrast pair documented there recomputes (WCAG 2.1) to the documented ratio and at
+/// least 4.5:1 for text pairs (3:1 for the `outline` boundary pairs).
+#[test]
+fn design_doc_tokens_match_the_theme_and_pass_contrast() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let theme = std::fs::read_to_string(manifest.join("qml/Theme.qml")).unwrap();
+    let design = std::fs::read_to_string(manifest.join("../../DESIGN.md")).unwrap();
+
+    let mut theme_tokens: Vec<(String, u32)> = Vec::new();
+    for line in theme.lines() {
+        let line = line.split("//").next().unwrap_or("");
+        let Some(after) = line.split_once("property color ").map(|(_, after)| after) else {
+            continue;
+        };
+        let Some((name, digits)) = after.split_once(": \"#") else {
+            continue;
+        };
+        let digits: String = digits.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+        if digits.len() == 6 {
+            theme_tokens.push((name.trim().to_string(), u32::from_str_radix(&digits, 16).unwrap()));
+        }
+    }
+    assert!(theme_tokens.len() >= 17, "Theme.qml parsed {} colour tokens", theme_tokens.len());
+    let token = |name: &str| {
+        theme_tokens
+            .iter()
+            .find(|(token, _)| token == name)
+ .map(|(_, hex)| *hex)
+            .unwrap_or_else(|| panic!("Theme.qml has no colour token {name}"))
+    };
+
+    // The DESIGN.md token table: | `name` | `#rrggbb` | ...
+    for line in design.lines() {
+        let rest = line.trim().strip_prefix('|').map(str::trim).unwrap_or("");
+        let mut cells = rest.split('|').map(str::trim);
+        let Some(name) = cells.next().unwrap_or("").strip_prefix('`').and_then(|n| n.strip_suffix('`')) else {
+            continue;
+        };
+        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let Some(hex) = cells.next().unwrap_or("").strip_prefix('`').and_then(|h| h.strip_prefix('#')) else {
+            continue;
+        };
+        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let doc = u32::from_str_radix(hex, 16).unwrap();
+        assert_eq!(
+            token(name),
+            doc,
+            "DESIGN.md token `{name}` is #{hex} but Theme.qml disagrees"
+        );
+    }
+
+    // The DESIGN.md contrast table: | `fg` | `bg` | ratio |
+    let mut pairs = 0;
+    for line in design.lines() {
+        let rest = line.trim().strip_prefix('|').map(str::trim).unwrap_or("");
+        let mut cells = rest.split('|').map(str::trim);
+        let (Some(fg), Some(bg)) = (backticked(&mut cells), backticked(&mut cells)) else {
+            continue;
+        };
+        if !fg.chars().all(|c| c.is_alphanumeric() || c == '_')
+            || !bg.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let Some(ratio) = cells.next().unwrap_or("").parse::<f64>().ok() else {
+            continue;
+        };
+        let computed = contrast(token(fg), token(bg));
+        let floor = if fg == "outline" { 3.0 } else { 4.5 };
+        assert!(
+            computed >= floor,
+            "DESIGN.md pair {fg} on {bg} computes {computed:.2}, below the {floor} floor"
+        );
+        assert!(
+            (computed - ratio).abs() <= 0.01,
+            "DESIGN.md documents {fg} on {bg} as {ratio} but the theme computes {computed:.2}"
+        );
+        pairs += 1;
+    }
+    assert!(pairs >= 20, "DESIGN.md parsed only {pairs} contrast pairs");
+}
+
+/// The first cell of a DESIGN.md table row, without its backticks.
+fn backticked<'a>(cells: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    cells
+        .next()
+        .unwrap_or("")
+        .strip_prefix('`')
+        .and_then(|c| c.strip_suffix('`'))
+}
+
+fn contrast(a: u32, b: u32) -> f64 {
+    let la = luminance(a);
+    let lb = luminance(b);
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn luminance(hex: u32) -> f64 {
+    let channel = |shift: u32| {
+        let v = ((hex >> shift) & 0xff) as f64 / 255.0;
+        if v <= 0.039_28 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+/// The button family is the only way to make a button: every family file names itself for
+/// accessibility, and the composition files build controls only from the family, never an inline
+/// `Interactive`.
+#[test]
+fn buttons_come_from_the_one_family() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+    let family = [
+        "Btn", "IconBtn", "Toggle", "Check", "RadioGroup", "Segmented", "Chip", "ToolRail",
+        "TabStrip", "MarkerFlag", "MediaCell", "KeyframeDiamond", "NumberField", "ColorSwatch",
+    ];
+    for member in family {
+        let path = dir.join(format!("{member}.qml"));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|_| panic!("the button family is missing {member}.qml"));
+        assert!(
+            text.contains("Accessible."),
+            "{member}.qml does not set an accessible role or name"
+        );
+        assert!(
+            text.contains("Interactive {") || text.contains("FocusScope {"),
+            "{member}.qml is not built on the interaction base"
+        );
+    }
+    for composed in ["EditorShell.qml", "main.qml"] {
+        let text = std::fs::read_to_string(dir.join(composed)).unwrap();
+        for (number, line) in text.lines().enumerate() {
+            assert!(
+                !line.contains("Interactive {"),
+                "{}:{} builds an inline control instead of using the family: {}",
+                composed,
+                number + 1,
+                line.trim()
+            );
+        }
+    }
+}

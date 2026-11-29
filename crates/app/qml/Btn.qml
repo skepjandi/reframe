@@ -1,8 +1,9 @@
 import QtQuick
 
-// A button. Variants: "secondary" (default), "primary" (the one accent action), "ghost",
-// "destructive". Properties: text, icon (optional Lucide name), variant. Signal: activated().
-// Accessible name defaults to the text; states hover/pressed/focus/disabled come from Interactive.
+// A button. Variants: "secondary" (default, raised fill), "primary" (the one accent action),
+// "ghost", "destructive". Properties: text, icon (optional Lucide name), variant. Signal:
+// activated(). Accessible name defaults to the text; states hover/pressed/focus/disabled come
+// from Interactive. A disabled primary loses the accent and reads as a neutral raised button.
 Interactive {
     id: root
     property string text: ""
@@ -12,9 +13,10 @@ Interactive {
     name: text
     implicitWidth: Math.max(Theme.controlHeight, content.implicitWidth + 2 * Theme.pad)
 
-    readonly property bool _primary: variant === "primary"
+    readonly property bool _primary: variant === "primary" && enabled
     readonly property bool _danger: variant === "destructive"
-    readonly property color _fg: _primary ? Theme.textOnAccent : (_danger ? Theme.danger : Theme.text)
+    readonly property color _fg: _primary ? Theme.textOnAccent
+            : (_danger && enabled ? Theme.danger : (enabled ? Theme.text : Theme.muted))
 
     Rectangle {
         anchors.fill: parent
@@ -26,7 +28,7 @@ Interactive {
     Rectangle {  // state layer
         anchors.fill: parent
         radius: Theme.radiusSmall
-        color: root._primary ? (root.pressed ? Qt.rgba(0, 0, 0, 0.18) : (root.hovered ? Qt.rgba(0, 0, 0, 0.08) : Theme.transparent))
+        color: root._primary ? (root.pressed ? Theme.pressedOnAccent : (root.hovered ? Theme.hoverOnAccent : Theme.transparent))
                              : root.stateLayer
     }
     Row {

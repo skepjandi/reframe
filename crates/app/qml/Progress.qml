@@ -34,7 +34,7 @@ Item {
         anchors.rightMargin: Theme.gap
         anchors.verticalCenter: parent.verticalCenter
         height: 6
-        radius: 3
+        radius: Math.min(width, height) / 2
         color: Theme.field
         border.width: Theme.borderWidth
         border.color: Theme.border
@@ -42,7 +42,7 @@ Item {
         Rectangle {
             id: bar
             height: parent.height
-            radius: 3
+            radius: Math.min(width, height) / 2
             color: Theme.accent
             width: root.indeterminate ? parent.width * 0.3 : parent.width * Format.clamp(root.value, 0, 1)
             x: 0

@@ -94,9 +94,9 @@ Item {
             Rectangle {
                 x: root.sat * square.width - width / 2
                 y: (1 - root.val) * square.height - height / 2
-                width: 16
-                height: 16
-                radius: 8
+                width: Theme.iconSizeLarge
+                height: Theme.iconSizeLarge
+                radius: width / 2
                 color: Theme.transparent
                 border.width: Theme.focusWidth
                 border.color: root.val > 0.5 ? Theme.ground : Theme.text

@@ -2,7 +2,7 @@ import QtQuick
 
 // An icon-only button. `name` (accessible name) is required and doubles as the tooltip.
 // Properties: icon, checkable, checked, size, iconColor. Signals: activated(), toggled(bool).
-// Checked/selected shows the accent icon on a soft accent fill.
+// Checked/selected is the filled tile: a soft accent fill under an accent icon.
 Interactive {
     id: root
     property string icon: ""
@@ -28,9 +28,7 @@ Interactive {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusSmall
-        color: root.selected ? Theme.accentSoft : root.stateLayer
-        border.width: root.selected ? Theme.borderWidth : 0
-        border.color: Theme.accent
+        color: root.selected ? Theme.selectedFill : root.stateLayer
     }
     Icon {
         anchors.centerIn: parent

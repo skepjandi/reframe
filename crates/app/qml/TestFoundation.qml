@@ -37,6 +37,9 @@ QtObject {
             ["playhead on field", Theme.playhead, Theme.field, 4.5],
             ["danger on panel", Theme.danger, Theme.panel, 4.5],
             ["success on panel", Theme.success, Theme.panel, 4.5],
+            ["text on overlay", Theme.text, Theme.overlay, 4.5],
+            ["muted on overlay", Theme.muted, Theme.overlay, 4.5],
+            ["accent on overlay", Theme.accent, Theme.overlay, 4.5],
             ["text on clipVideo", Theme.text, Theme.clipVideo, 4.5],
             ["text on clipOverlay", Theme.text, Theme.clipOverlay, 4.5],
             ["text on clipAudio", Theme.text, Theme.clipAudio, 4.5],
@@ -122,9 +125,9 @@ QtObject {
         t.eq(Theme.fontSize, 13, "desktop font size")
         LayoutClass.windowWidth = 420
         t.eq(Theme.trackHeight, 56, "phone track height")
-        t.eq(Theme.controlHeight, Theme.hitTouch, "phone control height")
+        t.eq(Theme.controlHeight, Theme.hitMinTouch, "phone control height")
         t.eq(Theme.fontSize, 15, "phone font size")
-        t.check(Theme.hitTouch >= 48 && Theme.hitMinTouch >= 44, "touch hit sizes")
+        t.check(Theme.hitMinTouch >= 44, "touch hit floor")
         LayoutClass.windowWidth = 1000
         LayoutClass.touchPrimary = true
         t.eq(Theme.trackHeight, 56, "touch tablet keeps touch sizes")

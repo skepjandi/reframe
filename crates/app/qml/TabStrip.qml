@@ -62,9 +62,9 @@ FocusScope {
                 }
                 Rectangle {
                     anchors.fill: parent
-                    anchors.bottomMargin: 2
+                    anchors.bottomMargin: Theme.borderWidth
                     radius: Theme.radiusSmall
-                    color: tab.stateLayer
+                    color: tab.on ? Theme.selectedFill : tab.stateLayer
                 }
                 Row {
                     id: tabRow
@@ -74,12 +74,12 @@ FocusScope {
                         visible: !!tab.modelData.icon
                         name: tab.modelData.icon ? tab.modelData.icon : ""
                         size: Theme.iconSizeSmall + 2
-                        color: tab.on ? Theme.text : Theme.muted
+                        color: tab.on ? Theme.accent : Theme.muted
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Txt {
                         text: tab.modelData.label
-                        color: tab.on ? Theme.text : Theme.muted
+                        color: tab.on ? Theme.accent : Theme.muted
                         font.weight: tab.on ? Font.DemiBold : Font.Normal
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -89,13 +89,6 @@ FocusScope {
                         tone: "accent"
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                }
-                Rectangle {
-                    visible: tab.on
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 2
-                    color: Theme.accent
                 }
             }
         }

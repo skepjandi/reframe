@@ -18,14 +18,14 @@ Interactive {
 
     name: title + (missing ? " (missing)" : "")
     implicitWidth: 112
-    implicitHeight: 112 * 9 / 16 + (Theme.touch ? 28 : 24)
+    implicitHeight: 112 * 9 / 16 + (Theme.touch ? Theme.controlCompact : Theme.iconSizeLarge)
     Accessible.role: Accessible.ListItem
     Keys.onReturnPressed: opened()
 
     Rectangle {
         id: frame
         width: parent.width
-        height: parent.height - (Theme.touch ? 28 : 24)
+        height: parent.height - (Theme.touch ? Theme.controlCompact : Theme.iconSizeLarge)
         radius: Theme.radiusSmall
         color: Theme.field
         border.width: root.selected ? Theme.focusWidth : Theme.borderWidth
@@ -43,12 +43,12 @@ Interactive {
             visible: root.source == "" || root.missing
             name: root.missing ? "circle-exclamation-point" : (root.kind === "audio" ? "audio-lines" : (root.kind === "image" ? "image" : "film"))
             color: root.missing ? Theme.danger : Theme.muted
-            size: 24
+            size: Theme.iconSizeLarge
         }
         ProgressRing {
             visible: root.loading
             anchors.centerIn: parent
-            size: 28
+            size: Theme.controlCompact
             indeterminate: true
         }
         Rectangle {
@@ -61,7 +61,7 @@ Interactive {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: Theme.space1
-            radius: 3
+            radius: height / 2
             color: Theme.scrim
             width: dur.implicitWidth + Theme.space2
             height: dur.implicitHeight + 2
@@ -78,14 +78,14 @@ Interactive {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: Theme.space1
-            width: 18
-            height: 18
-            radius: 9
+            width: Theme.iconSize + Theme.borderWidth
+            height: width
+            radius: width / 2
             color: Theme.accent
             Icon {
                 anchors.centerIn: parent
                 name: "check"
-                size: 12
+                size: Theme.iconSizeSmall - Theme.borderWidth * 2
                 color: Theme.textOnAccent
             }
         }

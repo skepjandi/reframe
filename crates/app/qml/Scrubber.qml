@@ -45,14 +45,14 @@ FocusScope {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         height: 4
-        radius: 2
+        radius: Math.min(width, height) / 2
         color: Theme.field
         border.width: Theme.borderWidth
         border.color: Theme.border
         Rectangle {
             width: parent.width * root.fraction
             height: parent.height
-            radius: 2
+            radius: Math.min(width, height) / 2
             color: Theme.accent
         }
     }

@@ -53,6 +53,13 @@ FocusScope {
     readonly property real maxScrollX: Math.max(0, contentWidth - laneWidth)
     readonly property real maxScrollY: Math.max(0, contentHeight - laneHeight)
     readonly property bool busy: _drag !== null
+    // true when no track holds a clip: the timeline shows its drop hint
+    readonly property bool empty: {
+        for (var t = 0; t < tracks.length; t++)
+            if (tracks[t].clips.length > 0)
+                return false
+        return true
+    }
     // how many ClipItems exist right now (culling keeps this far below the clip count)
     readonly property int renderedClips: lane.items.length
     // the tick a drag snapped to, or -1 when it did not snap (the guide line shows at it)
@@ -506,18 +513,33 @@ FocusScope {
                 y: root._marquee ? root._marquee.y : 0
                 width: root._marquee ? root._marquee.w : 0
                 height: root._marquee ? root._marquee.h : 0
-                color: Theme.accentSoft
+                color: Theme.selectedFill
                 border.width: Theme.borderWidth
                 border.color: Theme.accent
                 z: 3
             }
         }
 
-        Txt {
-            visible: root.tracks.length === 0
+        // the intentional empty state: a dashed drop target, not a bare lane
+        Item {
+            id: emptyHint
+            visible: root.empty
+            enabled: false
             anchors.centerIn: parent
-            text: "Add media to start the timeline"
-            muted: true
+            width: Math.min(parent.width - Theme.space5, Theme.space6 * 10 + Theme.space4)
+            height: Theme.trackHeight + Theme.space4
+            Accessible.ignored: true
+            DashedOutline { anchors.fill: parent; stroke: Theme.outline }
+            Row {
+                anchors.centerIn: parent
+                spacing: Theme.space2
+                Icon { name: "film"; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
+                Txt {
+                    text: "Drag media here"
+                    font.weight: Font.Medium
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
         }
 
         // pointer gestures on the empty lane

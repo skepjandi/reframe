@@ -66,7 +66,7 @@ FocusScope {
 
                 Rectangle {
                     id: dot
-                    width: Theme.touch ? 28 : 18
+                    width: Theme.touch ? Theme.controlCompact : 18
                     height: width
                     radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
