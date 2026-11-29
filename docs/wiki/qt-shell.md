@@ -51,7 +51,7 @@ Desktop (the familiar editor layout; the arrangement is functional convention sh
 └──────────────────────────────────────────────────────────────┘
 ```
 
-The shell implements this frame with a full component library (`qml/main.qml`, `qml/EditorShell.qml` and the panels, timeline, pickers and export form under `qml/`); the scripted UI self-test exercises every component. Binding those components to the `Editor`'s published JSON is the next stage ([App Session](./app-session.md#next-stage-wiring-qml-to-this-api)).
+The reusable component library and fixture-driven UI test are built. `main.qml` partially wires the live `Editor`: project open/save/recent, import/add media, preview and transport, timeline edits, generic inspector fields, filter/effect/text/audio/caption actions and simple export. Advanced controls remain incomplete; see [App Session](./app-session.md#current-qml-wiring). `--selftest-e2e` exercises the real window with synthesized input and generated media, then decodes the exported output.
 
 Phone (portrait): the player on top, the timeline below it, a **bottom toolbar** of the selected clip's tools that opens as a sheet; media pool and details open as full-height sheets. Tablet and landscape phones use the desktop layout with narrower side panels. The layout switches on window width and pointer type, not on OS, so a small desktop window and a tablet behave the same.
 
@@ -69,7 +69,7 @@ Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provide
 
 Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). CI for the sibling project uses Qt 6.8.3 on Windows and the distribution's Qt 6.4 on Ubuntu 24.04. The Qt minor used for releases is **not chosen**: a 2025 report in `cxx-qt` issue #1250 had Qt 6.9.3 working on iOS and 6.10.1 showing UI errors, so the minor is pinned per platform after the mobile spikes. The mobile spikes ([Mobile Build](./mobile-build.md)) used **6.9.3 on all three kits** (macOS, Android, iOS), which built and passed `--selftest` on Android and iOS; 6.10 and later were not tried on mobile.
 
-**Linked modules** are listed in one constant, `QT_MODULES` in `crates/app/build.rs`, currently `Quick` (plus what `cxx-qt-lib`'s `qt_full` feature brings: Core, Gui, Qml). **QML imports at runtime:** `QtQuick`, `QtQuick.Controls` (the Basic style, which takes our theme), `QtQuick.Layouts`. None is on the GPL-only list below.
+**Linked modules** are listed in `QT_MODULES` in `crates/app/build.rs`, currently `Quick` (plus `cxx-qt-lib`'s `qt_full`: Core, Gui, Qml). **QML imports at runtime:** `QtCore`, `QtQuick`, `QtQuick.Controls`, `QtQuick.Layouts`, and `QtQuick.Dialogs`. Qt Quick Dialogs 2 provides the file/folder dialogs; its Qt 6.12 headers offer the LGPL-3.0-only option (`LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, checked 2026-11-29). The QML runtime import needs no extra desktop C++ link; static mobile linking remains to be verified. None is GPL-only.
 
 ## Licensing
 

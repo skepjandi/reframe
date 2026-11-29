@@ -14,6 +14,7 @@ Interactive {
     property bool missing: false
     signal opened
     signal dragStarted
+    signal dragDropped(real x, real y)
 
     name: title + (missing ? " (missing)" : "")
     implicitWidth: 112
@@ -107,6 +108,8 @@ Interactive {
             root.dragging = active
             if (active)
                 root.dragStarted()
+            else
+                root.dragDropped(centroid.scenePosition.x, centroid.scenePosition.y)
         }
     }
 }
