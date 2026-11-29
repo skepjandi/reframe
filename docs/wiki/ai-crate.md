@@ -23,7 +23,7 @@ Crate: `reframe-ai` (`reframe_ai`). Modules are grouped by feature:
 
 Inputs and parameters are validated; errors are `AiError`. The audio cleanup functions preserve the input sample rate, channels and length. No algorithm modifies its source frame or audio.
 
-`reframe-render` applies audio cleanup flags and the per-clip stabilization correction path, deflicker gains, and slow-motion flow interpolation data in the shared preview/export graph. CLI analysis commands that populate these paths are not yet wired.
+`reframe smart` in `reframe-cli --features render` runs beat and silence analysis on audio assets, scene-cut detection, stabilization, deflicker, crop-keyframe planning and Lab colour matching on project media. Results are applied through `ProjectStore` operations; cut/beat/silence results become markers, and per-clip visual data remains part of the core project model.
 
 ## Algorithms and measured test results
 

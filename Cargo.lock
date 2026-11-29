@@ -2067,6 +2067,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "png",
+ "reframe-ai",
  "reframe-core",
  "reframe-frame",
  "reframe-media",

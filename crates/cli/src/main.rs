@@ -14,6 +14,8 @@ use reframe_core::{Canvas, FrameRate, Operation, Project};
 
 #[cfg(feature = "render")]
 mod render_cmd;
+#[cfg(feature = "render")]
+mod smart_cmd;
 
 #[derive(Parser)]
 #[command(
@@ -100,6 +102,13 @@ enum Command {
         #[arg(long)]
         progress: bool,
     },
+    /// Analyze project media and apply undoable smart edits.
+    #[cfg(feature = "render")]
+    Smart {
+        folder: PathBuf,
+        #[command(subcommand)]
+        command: SmartCommand,
+    },
     /// List, duplicate or delete project folders.
     Projects {
         #[command(subcommand)]
@@ -162,6 +171,34 @@ enum ProjectsCommand {
     Duplicate { source: PathBuf, target: PathBuf },
     /// Delete a validated project folder.
     Delete { folder: PathBuf },
+}
+#[cfg(feature = "render")]
+#[derive(Subcommand)]
+enum SmartCommand {
+    /// Add beat markers from an audio asset.
+    Beats { asset: u64 },
+    /// Mark silent ranges in an audio asset.
+    Silence {
+        asset: u64,
+        #[arg(long, default_value = "0.5")]
+        min_seconds: f64,
+    },
+    /// Detect scene changes in a video asset and add cut markers.
+    AutoCut { asset: u64 },
+    /// Estimate stabilization and store its path on a clip.
+    Stabilize { clip: u64 },
+    /// Estimate and store deflicker gains on a clip.
+    Deflicker { clip: u64 },
+    /// Estimate crop keyframes for a target width-to-height ratio.
+    Reframe {
+        clip: u64,
+        #[arg(long, default_value = "0.5625")]
+        aspect: f64,
+    },
+    /// Enable optical-flow slow motion on a clip.
+    Slowmo { clip: u64 },
+    /// Match this clip's colour to a reference clip.
+    Colormatch { clip: u64, reference: u64 },
 }
 
 fn main() -> ExitCode {
@@ -238,6 +275,8 @@ fn run(command: Command) -> Result<(), String> {
                 progress,
             },
         ),
+        #[cfg(feature = "render")]
+        Command::Smart { folder, command } => smart_cmd::run(&folder, command),
         Command::Recover { folder, discard } => recover(&folder, discard),
         Command::Projects { command } => match command {
             ProjectsCommand::List { directory } => {
