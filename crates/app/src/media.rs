@@ -1,0 +1,580 @@
+//! Imported media as the editor sees it: probed facts about each asset (kept in memory, never in
+//! the project file), and a background worker that makes each asset's poster picture and waveform
+//! so import returns at once.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use reframe_core::{Asset, AssetKind, Id, Ticks};
+use reframe_engine::{ResizeFilter, resize};
+use reframe_frame::Frame;
+use reframe_media::{ImageSource, Peak, probe, thumbnail_strip, waveform_peaks};
+
+use crate::events::{Event, EventSink};
+
+/// How long a still image or sticker lasts when it is dropped on the timeline.
+pub const STILL_DURATION: Ticks = Ticks(5 * reframe_core::TICKS_PER_SECOND);
+pub const POSTER_HEIGHT: u32 = 120;
+pub const ASSET_WAVEFORM_BUCKETS: usize = 400;
+
+/// Facts about one asset, from probing its file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetInfo {
+    pub id: Id,
+    pub kind: AssetKind,
+    /// Relative path under the project folder (`media/clip.mp4`).
+    pub path: String,
+    /// The file name, for display.
+    pub name: String,
+    /// The file is not in `media/` (deleted or moved); clips using it are kept.
+    pub missing: bool,
+    /// Length of the media; zero for a still image.
+    pub duration: Ticks,
+    pub width: u32,
+    pub height: u32,
+    pub fps: Option<f64>,
+    pub has_video: bool,
+    pub has_audio: bool,
+    /// Why probing failed (a present but unreadable file).
+    pub error: Option<String>,
+}
+
+impl AssetInfo {
+    /// How long a new clip of this asset is by default.
+    pub fn default_duration(&self) -> Ticks {
+        match self.kind {
+            AssetKind::Video | AssetKind::Audio if self.duration > Ticks::ZERO => self.duration,
+            AssetKind::Image if self.duration > Ticks::ZERO => self.duration,
+            _ => STILL_DURATION,
+        }
+    }
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(path)
+        .to_owned()
+}
+
+/// Probes `asset`'s file under `root`. Never fails: problems are recorded in the result.
+pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
+    let mut info = AssetInfo {
+        id: asset.id,
+        kind: asset.kind,
+        path: asset.path.clone(),
+        name: file_name(&asset.path),
+        missing: false,
+        duration: Ticks::ZERO,
+        width: 0,
+        height: 0,
+        fps: None,
+        has_video: false,
+        has_audio: false,
+        error: None,
+    };
+    let file = root.join(&asset.path);
+    if !file.is_file() {
+        info.missing = true;
+        return info;
+    }
+    match asset.kind {
+        AssetKind::Lut => {}
+        AssetKind::Image => match ImageSource::open(&file) {
+            Ok(image) => {
+                info.width = image.width();
+                info.height = image.height();
+                info.has_video = true;
+                if image.is_animated() {
+                    info.duration = image.duration();
+                }
+            }
+            Err(error) => info.error = Some(error.to_string()),
+        },
+        AssetKind::Video | AssetKind::Audio => match probe(&file) {
+            Ok(probed) => {
+                info.duration = probed.duration;
+                if let Some(video) = &probed.video {
+                    info.has_video = true;
+                    info.width = video.width;
+                    info.height = video.height;
+                    info.fps = video.frame_rate.map(|r| r.as_f64());
+                }
+                info.has_audio = probed.audio.is_some();
+            }
+            Err(error) => info.error = Some(error.to_string()),
+        },
+    }
+    info
+}
+
+/// Probed facts for every asset of the open project.
+#[derive(Debug, Default)]
+pub struct AssetCache {
+    infos: HashMap<Id, AssetInfo>,
+}
+
+impl AssetCache {
+    pub fn get(&self, id: Id) -> Option<&AssetInfo> {
+        self.infos.get(&id)
+    }
+
+    pub fn insert(&mut self, info: AssetInfo) {
+        self.infos.insert(info.id, info);
+    }
+
+    pub fn clear(&mut self) {
+        self.infos.clear();
+    }
+
+    /// Probes every asset that is not known yet and forgets assets that left the project.
+    pub fn sync(&mut self, root: &Path, assets: &[Asset]) {
+        self.infos
+            .retain(|id, _| assets.iter().any(|a| a.id == *id));
+        for asset in assets {
+            if !self.infos.contains_key(&asset.id) {
+                self.insert(probe_asset(root, asset));
+            }
+        }
+    }
+
+    /// Probes everything again (after missing media was relinked or a project was opened).
+    pub fn refresh(&mut self, root: &Path, assets: &[Asset]) {
+        self.infos.clear();
+        self.sync(root, assets);
+    }
+}
+
+/// What the worker made for one asset.
+#[derive(Debug, Default, Clone)]
+pub struct Analysis {
+    pub poster: Option<Arc<Frame>>,
+    pub peaks: Option<Arc<Vec<Peak>>>,
+}
+
+pub type Results = Arc<Mutex<HashMap<Id, Analysis>>>;
+
+struct Job {
+    asset: Id,
+    kind: AssetKind,
+    file: PathBuf,
+}
+
+/// One background thread that makes posters and waveforms, one asset at a time.
+pub struct MediaWorker {
+    jobs: Option<Sender<Job>>,
+    results: Results,
+    handle: Option<JoinHandle<()>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn poster(kind: AssetKind, file: &Path) -> Result<Option<Frame>, String> {
+    match kind {
+        AssetKind::Video => thumbnail_strip(file, 1, POSTER_HEIGHT)
+            .map(|mut strip| strip.pop())
+            .map_err(|e| e.to_string()),
+        AssetKind::Image => {
+            let image = ImageSource::open(file).map_err(|e| e.to_string())?;
+            let frame = image.frame_at(Ticks::ZERO);
+            if frame.height() <= POSTER_HEIGHT {
+                return Ok(Some(frame.clone()));
+            }
+            let width = (u64::from(frame.width()) * u64::from(POSTER_HEIGHT)
+                / u64::from(frame.height()))
+            .max(1) as u32;
+            resize(frame, width, POSTER_HEIGHT, ResizeFilter::Area)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        }
+        AssetKind::Audio | AssetKind::Lut => Ok(None),
+    }
+}
+
+fn analyse(job: &Job) -> Result<Analysis, String> {
+    let mut analysis = Analysis {
+        poster: poster(job.kind, &job.file)?.map(Arc::new),
+        peaks: None,
+    };
+    // A video without sound has no waveform; that is not a failure.
+    if matches!(job.kind, AssetKind::Audio | AssetKind::Video)
+        && let Ok(peaks) = waveform_peaks(&job.file, ASSET_WAVEFORM_BUCKETS)
+        && !peaks.is_empty()
+    {
+        analysis.peaks = Some(Arc::new(peaks));
+    }
+    Ok(analysis)
+}
+
+impl MediaWorker {
+    pub fn start(sink: EventSink) -> MediaWorker {
+        let (tx, rx) = channel::<Job>();
+        let results: Results = Results::default();
+        let store = Arc::clone(&results);
+        let handle = std::thread::Builder::new()
+            .name("reframe-media".into())
+            .spawn(move || {
+                for job in rx {
+                    match analyse(&job) {
+                        Ok(analysis) => {
+                            lock(&store).insert(job.asset, analysis);
+                            sink.send(Event::MediaReady(job.asset));
+                        }
+                        Err(message) => sink.send(Event::MediaFailed(job.asset, message)),
+                    }
+                }
+            })
+            .ok();
+        MediaWorker {
+            jobs: Some(tx),
+            results,
+            handle,
+        }
+    }
+
+    /// Queues the poster and waveform of `asset`; returns false when the worker is gone.
+    pub fn queue(&self, asset: Id, kind: AssetKind, file: PathBuf) -> bool {
+        match &self.jobs {
+            Some(jobs) => jobs.send(Job { asset, kind, file }).is_ok(),
+            None => false,
+        }
+    }
+
+    /// The shared result map the image providers read posters from.
+    pub fn results(&self) -> Results {
+        Arc::clone(&self.results)
+    }
+
+    pub fn analysis(&self, asset: Id) -> Option<Analysis> {
+        lock(&self.results).get(&asset).cloned()
+    }
+
+    pub fn forget(&self, asset: Id) {
+        lock(&self.results).remove(&asset);
+    }
+
+    pub fn clear(&self) {
+        lock(&self.results).clear();
+    }
+}
+
+impl Drop for MediaWorker {
+    fn drop(&mut self) {
+        self.jobs = None;
+        if let Some(handle) = self.handle.take() {
+            // The worker exits when its queue closes; a job in flight finishes first.
+            let _ = handle.join();
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    //! Coverage for the media layer, on files generated at test time with reframe-media's own
+    //! encoder: `probe_asset` on a real video, a missing file (flagged) and a garbage file
+    //! (error recorded, never a panic); `AssetCache` insert/retain/refresh, including a file
+    //! that disappears and comes back; `MediaWorker` producing the poster and waveform of a
+    //! real file (bounded waits on its event sink, the only genuinely async API here), what
+    //! `forget` removes, and its failure path for an unreadable file; and the exact-tick
+    //! `STILL_DURATION` / `AssetInfo::default_duration` rules for stills versus timed media.
+
+    use super::*;
+    use crate::events::Events;
+    use reframe_core::{FrameRate, TICKS_PER_SECOND};
+    use reframe_frame::Audio;
+    use reframe_media::{
+        AudioCodec, AudioExport, Container, Encoder, ExportSettings, HwPolicy, RateControl,
+        VideoCodec,
+    };
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    const TPS: i64 = TICKS_PER_SECOND;
+
+    /// A 96x64 test pattern: a gradient with the frame index burned into the top row.
+    fn pattern_frame(width: u32, height: u32, index: u32) -> Frame {
+        let mut frame = Frame::new(width, height).expect("frame");
+        let bits = 12;
+        let cell_w = (width / bits).max(1);
+        let cell_h = (height / 4).max(1);
+        for y in 0..height {
+            for x in 0..width {
+                let bit = (x / cell_w).min(bits - 1);
+                let pixel = if y < cell_h && x < cell_w * bits {
+                    if (index >> bit) & 1 == 1 {
+                        [235, 235, 235, 255]
+                    } else {
+                        [20, 20, 20, 255]
+                    }
+                } else {
+                    [
+                        (x * 255 / width.max(1)) as u8 / 2 + 60,
+                        (y * 255 / height.max(1)) as u8 / 2 + 60,
+                        128,
+                        255,
+                    ]
+                };
+                frame.set_pixel(x, y, pixel);
+            }
+        }
+        frame
+    }
+
+    /// A one-second 96x64 H.264 MP4 with a 440 Hz tone, written at test time.
+    fn tiny_video(path: &Path) {
+        let mut settings =
+            ExportSettings::new(96, 64, FrameRate::FPS_30, VideoCodec::H264, Container::Mp4);
+        settings.hardware = HwPolicy::Off;
+        settings.rate_control = RateControl::Crf(10);
+        settings.audio = Some(AudioExport::new(AudioCodec::Aac, 48_000, 1));
+        let samples: Vec<f32> = (0..48_000)
+            .map(|n| 0.5 * (std::f32::consts::TAU * 440.0 * n as f32 / 48_000.0).sin())
+            .collect();
+        let tone = Audio::from_interleaved(48_000, 1, samples).expect("audio");
+        let mut encoder = Encoder::create(path, &settings).expect("encoder");
+        encoder.push_audio(&tone).expect("audio");
+        for index in 0..30u32 {
+            encoder
+                .push_video(&pattern_frame(96, 64, index), i64::from(index))
+                .expect("frame");
+        }
+        encoder.finish().expect("finish");
+    }
+
+    /// An asset record as the project file stores it.
+    fn asset(id: u64, kind: AssetKind, path: &str) -> Asset {
+        Asset {
+            id: Id(id),
+            kind,
+            path: path.to_owned(),
+        }
+    }
+
+    #[test]
+    fn probing_a_real_video_fills_the_facts() {
+        let dir = TempDir::new().expect("tempdir");
+        let file = dir.path().join("media/tiny.mp4");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        tiny_video(&file);
+        let info = probe_asset(dir.path(), &asset(9, AssetKind::Video, "media/tiny.mp4"));
+        assert_eq!(info.id, Id(9));
+        assert_eq!(info.kind, AssetKind::Video);
+        assert_eq!(info.name, "tiny.mp4");
+        assert_eq!(info.path, "media/tiny.mp4");
+        assert!(!info.missing);
+        assert_eq!(info.error, None);
+        assert_eq!((info.width, info.height), (96, 64));
+        assert!(info.has_video);
+        assert!(info.has_audio);
+        assert!((info.fps.expect("fps") - 30.0).abs() < 0.01);
+        assert!(
+            info.duration.0 > 9 * TPS / 10 && info.duration.0 < 11 * TPS / 10,
+            "duration {}",
+            info.duration.0
+        );
+        assert_eq!(info.default_duration(), info.duration);
+    }
+
+    #[test]
+    fn a_missing_file_is_flagged_not_failed() {
+        let dir = TempDir::new().expect("tempdir");
+        let info = probe_asset(dir.path(), &asset(4, AssetKind::Video, "media/gone.mp4"));
+        assert!(info.missing);
+        assert_eq!(info.error, None);
+        assert_eq!(info.duration.0, 0);
+        assert_eq!((info.width, info.height), (0, 0));
+        assert!(!info.has_video);
+        assert!(!info.has_audio);
+        assert_eq!(info.fps, None);
+        assert_eq!(info.name, "gone.mp4");
+        // A file with no length falls back to the still duration when placed.
+        assert_eq!(info.default_duration(), STILL_DURATION);
+    }
+
+    #[test]
+    fn a_garbage_file_records_an_error_instead_of_panicking() {
+        let dir = TempDir::new().expect("tempdir");
+        let file = dir.path().join("media/bad.mp4");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&file, b"this is not a video, however you look at it").expect("write");
+        let info = probe_asset(dir.path(), &asset(5, AssetKind::Video, "media/bad.mp4"));
+        assert!(!info.missing);
+        assert!(info.error.as_deref().is_some_and(|e| !e.is_empty()));
+        assert_eq!(info.duration.0, 0);
+        assert!(!info.has_video);
+        assert!(!info.has_audio);
+        assert_eq!(info.default_duration(), STILL_DURATION);
+    }
+
+    #[test]
+    fn the_cache_syncs_inserts_and_drops_what_left_the_project() {
+        let dir = TempDir::new().expect("tempdir");
+        let file = dir.path().join("media/tiny.mp4");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        tiny_video(&file);
+        let present = asset(1, AssetKind::Video, "media/tiny.mp4");
+        let absent = asset(2, AssetKind::Video, "media/other.mp4"); // never on disk
+        let (present_id, absent_id) = (present.id, absent.id);
+
+        let mut cache = AssetCache::default();
+        cache.sync(dir.path(), std::slice::from_ref(&present));
+        assert_eq!(cache.get(present_id).expect("probed").width, 96);
+
+        // `present` left the project: sync forgets it and only probes the newcomer.
+        cache.sync(dir.path(), std::slice::from_ref(&absent));
+        assert_eq!(cache.get(present_id), None);
+        assert!(cache.get(absent_id).expect("probed").missing);
+
+        // A cache that has never seen either probes them both.
+        let mut fresh = AssetCache::default();
+        fresh.sync(dir.path(), &[present, absent]);
+        assert!(fresh.get(present_id).is_some());
+        assert!(fresh.get(absent_id).is_some());
+    }
+
+    #[test]
+    fn refresh_reprobes_files_that_vanish_and_return() {
+        let dir = TempDir::new().expect("tempdir");
+        let file = dir.path().join("media/tiny.mp4");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        tiny_video(&file);
+        let present = asset(3, AssetKind::Video, "media/tiny.mp4");
+        let present_id = present.id;
+
+        let mut cache = AssetCache::default();
+        cache.sync(dir.path(), std::slice::from_ref(&present));
+        assert!(!cache.get(present_id).expect("present").missing);
+
+        std::fs::remove_file(&file).expect("remove");
+        cache.refresh(dir.path(), std::slice::from_ref(&present));
+        assert!(cache.get(present_id).expect("re-probed").missing);
+
+        tiny_video(&file); // the file is back (media relinked, say)
+        cache.refresh(dir.path(), std::slice::from_ref(&present));
+        let info = cache.get(present_id).expect("re-probed");
+        assert!(!info.missing);
+        assert_eq!(info.width, 96);
+    }
+
+    /// Waits (bounded) for the worker to report `want`; the worker is genuinely asynchronous.
+    fn wait_for(events: &Events, want: &Event) {
+        let mut seen = false;
+        for _ in 0..200 {
+            if let Some(event) = events.wait(Duration::from_millis(50))
+                && &event == want
+            {
+                seen = true;
+                break;
+            }
+        }
+        assert!(seen, "the media worker never reported {want:?}");
+    }
+
+    #[test]
+    fn the_worker_makes_a_poster_and_a_waveform() {
+        let dir = TempDir::new().expect("tempdir");
+        let file = dir.path().join("tiny.mp4");
+        tiny_video(&file);
+        let events = Events::new();
+        let worker = MediaWorker::start(events.sink());
+
+        assert!(worker.queue(Id(11), AssetKind::Video, file.clone()));
+        wait_for(&events, &Event::MediaReady(Id(11)));
+        let analysis = worker.analysis(Id(11)).expect("analysis");
+        let poster = analysis.poster.expect("poster");
+        assert_eq!(poster.height(), POSTER_HEIGHT);
+        let peaks = analysis.peaks.expect("waveform");
+        assert_eq!(peaks.len(), ASSET_WAVEFORM_BUCKETS);
+        assert!(peaks.iter().any(|p| p.max > 0.3));
+
+        // A second asset analyses too, and forget() drops only what it is told to.
+        assert!(worker.queue(Id(12), AssetKind::Video, file));
+        wait_for(&events, &Event::MediaReady(Id(12)));
+        worker.forget(Id(12));
+        assert!(worker.analysis(Id(12)).is_none());
+        assert!(worker.analysis(Id(11)).is_some());
+    }
+
+    #[test]
+    fn the_worker_reports_an_unreadable_file_and_keeps_working() {
+        let dir = TempDir::new().expect("tempdir");
+        let garbage = dir.path().join("garbage.mp4");
+        std::fs::write(&garbage, b"definitely not an mp4").expect("write");
+        let events = Events::new();
+        let worker = MediaWorker::start(events.sink());
+
+        assert!(worker.queue(Id(21), AssetKind::Video, garbage));
+        let mut failure = None;
+        for _ in 0..200 {
+            if let Some(Event::MediaFailed(id, message)) = events.wait(Duration::from_millis(50)) {
+                failure = Some((id, message));
+                break;
+            }
+        }
+        let (id, message) = failure.expect("the worker reported the failure");
+        assert_eq!(id, Id(21));
+        assert!(!message.is_empty());
+        assert!(worker.analysis(Id(21)).is_none());
+
+        // The thread survived and still takes real work.
+        let file = dir.path().join("tiny.mp4");
+        tiny_video(&file);
+        assert!(worker.queue(Id(22), AssetKind::Video, file));
+        wait_for(&events, &Event::MediaReady(Id(22)));
+        assert!(worker.analysis(Id(22)).expect("analysis").poster.is_some());
+    }
+
+    #[test]
+    fn default_duration_is_exact_for_stills_and_timed_media() {
+        assert_eq!(STILL_DURATION, Ticks(5 * TPS));
+        let info = |kind: AssetKind, duration: Ticks| AssetInfo {
+            id: Id(1),
+            kind,
+            path: "media/x".to_owned(),
+            name: "x".to_owned(),
+            missing: false,
+            duration,
+            width: 0,
+            height: 0,
+            fps: None,
+            has_video: false,
+            has_audio: false,
+            error: None,
+        };
+        // Timed media plays for exactly its own length.
+        assert_eq!(
+            info(AssetKind::Video, Ticks(2 * TPS)).default_duration(),
+            Ticks(2 * TPS)
+        );
+        assert_eq!(
+            info(AssetKind::Audio, Ticks(TPS / 2)).default_duration(),
+            Ticks(TPS / 2)
+        );
+        assert_eq!(
+            info(AssetKind::Image, Ticks(3 * TPS)).default_duration(),
+            Ticks(3 * TPS)
+        );
+        // A still, a zero-length file and a LUT all last the still default.
+        assert_eq!(
+            info(AssetKind::Image, Ticks::ZERO).default_duration(),
+            STILL_DURATION
+        );
+        assert_eq!(
+            info(AssetKind::Video, Ticks::ZERO).default_duration(),
+            STILL_DURATION
+        );
+        assert_eq!(
+            info(AssetKind::Audio, Ticks::ZERO).default_duration(),
+            STILL_DURATION
+        );
+        assert_eq!(
+            info(AssetKind::Lut, Ticks(9 * TPS)).default_duration(),
+            STILL_DURATION
+        );
+    }
+}

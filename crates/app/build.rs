@@ -49,6 +49,7 @@ fn main() {
     builder
         .files(["src/editor.rs", "src/app_args.rs", "src/ui_driver.rs"])
         .cpp_file("cpp/ui_driver.cpp")
+        .cpp_file("cpp/frame_provider.cpp")
         .include_dir("cpp")
         .build();
 }

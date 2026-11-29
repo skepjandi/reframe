@@ -1,0 +1,462 @@
+# App session (`crates/app`)
+
+> **Status: Implemented.** Everything in this page exists in `crates/app` on this branch and is covered by tests; nothing here is planned or speculative. The audience is the stage that wires QML to this API: every property, invokable, action name, argument and JSON field below is copied from the code, in the same spelling QML sees. The shell around it is described in [Qt Shell](./qt-shell.md); the render calls the session makes are in [Render crate](./render-crate.md).
+
+## Overview
+
+Two layers, one rule:
+
+| Layer | Where | What it is |
+|-------|-------|-----------|
+| `EditorState` | `crates/app/src/state.rs` | The editor session, Qt-free: the open project (a `ProjectStore` with its lock and autosave journal, or an in-memory scratch project), the selection, the playhead, zoom, preview/media/export workers, the audio clock. Unit-tested without a window |
+| `Editor` QObject | `crates/app/src/editor.rs` | The one QObject QML talks to (cxx-qt, `org.reframe.app`). Forwards every call to `EditorState`, publishes the JSON snapshots as properties. No project logic lives here |
+
+Supporting modules: `actions.rs` (editing actions), `smart.rs` (AI actions), `dispatch.rs` (the JSON entry point), `props.rs` (clip properties by path), `snapshots.rs` + `schema.rs` (the published JSON), `preview.rs` / `providers.rs` / `cpp/frame_provider.cpp` (pictures for QML), `media.rs` (asset facts and the media worker), `export_job.rs` (exports), `recent.rs`, `events.rs`, `selection.rs`, `audio_engine.rs`, `text.rs`, `registries.rs`, `error.rs`.
+
+The invariant: **every project change goes through `EditorState::apply(Operation)`**, which runs the operation through the history (so it is undoable and journaled), prunes the selection, bumps the revision, refreshes cached facts and asks the preview for a new picture. QML never constructs an operation, never does time arithmetic, never touches the project file. Time is `Ticks` (1 tick = 1/705,600,000 s, an integer); pixel geometry (`x`, `width`, `playhead_x`) is computed in Rust from the zoom and published in the JSON, so QML only places things.
+
+History coalescing: one action is normally one undo step. A slider drag is bracketed with `begin_gesture` / `end_gesture`, and edits inside a gesture merge into one step; typing coalesces without a gesture when consecutive edits carry the same key (successive `set_property` calls on the same clip+path merge into one step, for example). `undo`/`redo` end the active gesture first.
+
+## The `Editor` QObject
+
+Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_element]` in `editor.rs`). cxx-qt gives every property a change signal, so QML binds with `onProjectChanged`-style handlers or plain property assignments.
+
+### Properties
+
+| QML name | Type | Changes when |
+|----------|------|--------------|
+| `snapshot` | string (JSON) | With `project`; the legacy small summary the first shell skeleton binds to (name, canvas, fps, `duration_secs`, track/clip counts). Kept so existing QML keeps working |
+| `message` | string | Every action: empty on success, the error text of the last failed action (cleared by the next successful one) |
+| `project` | string (JSON) | Any project change: edits, undo/redo, open/save/rename, recovery |
+| `timeline` | string (JSON) | Timeline edits, selection, playhead/zoom/loop changes |
+| `inspector` | string (JSON) | Selection or playhead-in-clip changes, edits to the selected clip |
+| `assets` | string (JSON) | Import/remove, media-worker results (probe, posters, waveforms, failures) |
+| `history` | string (JSON) | Every undoable change or undo/redo |
+| `registries` | string (JSON) | Never after startup (static tables); published by `refresh()` |
+| `exportStatus` | string (JSON) | Export start, progress (at most one event per 50 ms), finish/failure/cancel |
+| `recent` | string (JSON array) | When the recent list changes (open/new/save-as touch it) |
+| `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
+| `playing` | bool | Play/pause |
+| `playhead` | i64 | Seek, playback (the audio clock), pause |
+
+Only the snapshots that changed are republished; `poll()` decides which by comparing a `Changed` set the state keeps.
+
+### Invokables
+
+| QML signature | Returns | Does |
+|---------------|---------|------|
+| `invoke(action, argsJson)` | string (JSON) | Runs any action by name; the return is the [`ActionResult`](#action-results) JSON below |
+| `poll()` | — | Handles worker events and the audio clock, then republishes what changed. Called by the notifier whenever a worker reports and by the ticker while playing |
+| `refresh()` | — | Republishes every snapshot |
+| `undo()`, `redo()` | — | Hot paths; failures appear on `message` |
+| `play()`, `pause()`, `togglePlay()` | — | Transport hot paths |
+| `seek(time)` | — | Moves the playhead to `time` ticks (clamped to the timeline) |
+| `setConfigDir(dir)` | — | Where `recent-projects.json` is kept; an empty string clears it |
+| `newProject(name, width, height, fps_num, fps_den)` | — | Starts a scratch project in memory (kept for the first shell skeleton; `invoke("new_project", …)` with a folder is the real entry) |
+
+All hot-path invokables return nothing on success; a rejection becomes `message` and (for transport) nothing else. Errors from `invoke` are both in the returned JSON and on `message`.
+
+### Threading
+
+Three worker threads plus a ticker, all owned by the session:
+
+- **Preview** (`reframe-preview`, `preview.rs`) renders the picture at the playhead.
+- **Media** (`media.rs`) probes imported files, makes each asset's poster picture and waveform peaks, so import returns at once.
+- **Export** (`reframe-export`, `export_job.rs`) runs `reframe_render::export` with progress and cancel.
+- **Ticker** (`reframe-tick`) sleeps 16 ms and only wakes the GUI thread while `playing` is true.
+
+Workers report through an event queue; the queue's notifier (installed in `initialize`) queues a `poll()` onto the GUI thread through cxx-qt's `Threading`. `initialize` also registers the image-provider hub and reads `REFRAME_CONFIG_DIR` as the default config directory.
+
+## Action results
+
+`invoke` returns this JSON (serde struct `ActionResult` in `schema.rs`):
+
+```json
+{ "ok": true, "error": null, "created": [12, 13], "data": { … } }
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `ok` | bool | False when the action was refused |
+| `error` | string or null | The readable message when `ok` is false (and on `message`) |
+| `created` | array of ids | Ids the action created: clips, tracks, assets, markers, cues, effect instances |
+| `data` | any JSON | What the action reports: a count, a path, a list. `null` when there is nothing |
+
+## How `invoke` parses arguments
+
+`invoke(action, argsJson)` takes a JSON object of arguments (`null`, omitted or empty string means no arguments). The parsing rules (`dispatch.rs`):
+
+- **Ids** (clips, tracks, assets, markers, uids): a JSON integer **or a decimal string** — a JavaScript number cannot hold every `u64`, so QML may pass `"12345678901234567"`.
+- **Times/ticks**: a JSON integer, or a decimal string, or a float with a zero fraction within ±2^53. Everywhere ticks; the one exception is `set_property`, where a property of `type: "seconds"` takes seconds.
+- **Numbers**: finite; booleans are real booleans; absent or `null` means "not given".
+- **Colours**: `#RRGGBB[AA]` strings.
+- **Paths**: a plain path or a `file://` URL (what a QML file dialog returns), percent-decoded, with the leading slash before a Windows drive letter dropped.
+- A missing required argument is `"missing argument \"key\""`; a malformed one names the expected type. Unknown action: `"there is no action …"`. Bad JSON: `"the arguments are not valid JSON: …"`.
+
+Every action's refusal is a typed `AppError` (`error.rs`): `Invalid` (a malformed or out-of-range argument), `NotFound` (the thing named does not exist), `State` (the action cannot run now: no folder, nothing selected, export already running), plus pass-through `Store`/`Op`/`Project`/`Render`/`Media`/`Audio`/`Ai`/`Caption`/`Time` errors and `Io { context, source }`. The message is always readable text; nothing panics on input.
+
+## Action reference
+
+Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means the standard `{ok, error, created: [], data: null}`.
+
+### Session
+
+| Action | Arguments | created / data | Refuses when |
+|--------|-----------|----------------|--------------|
+| `new_project` | `name?` (string, default "Untitled"), `width` (u32), `height` (u32), `fps_num?` (default 30), `fps_den?` (default 1), `folder?` (path) | — | Bad frame rate or canvas. With `folder` the project is created there; without one it is a scratch project in memory. On failure the current project stays open |
+| `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
+| `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
+| `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
+| `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover" |
+| `discard_recovery` | — | — | "there is nothing to discard" |
+| `recent_projects` | — | data: the recent list `[{path, name, exists}]` (same as the `recent` property) | — |
+| `forget_recent` | `folder` (path) | — | — (a missing config directory is fine) |
+
+### History
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `undo` | — | data: `{done: bool}` | `done` is false when the history was empty; also ends an active gesture |
+| `redo` | — | data: `{done: bool}` | |
+| `begin_gesture` | — | data: `{gesture: id}` | Every edit until `end_gesture` merges into one undo step |
+| `end_gesture` | — | — | |
+
+### Selection
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `select` | `clips?` (array of ids, default none), `mode?` `"replace"` \| `"add"` \| `"toggle"` (default replace) | |
+| `select_track` | `track?` (id or null) | Selects a track's clips; null clears it. "that track does not exist" |
+| `clear_selection` | — | |
+| `select_all` | — | Every clip on every track |
+
+### Transport and view
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `play` | — | "the timeline is empty, there is nothing to play"; audio-device failures pass through |
+| `pause` | — | Cannot fail |
+| `toggle_play` | — | |
+| `seek` | `time` (ticks) | Clamped to `[0, duration]` |
+| `seek_frame` | `frame` (i64) | Frame number of the project's frame rate; negative goes to 0 |
+| `step_frames` | `frames` (i64) | Whole frames, exact integer time; "that is too many frames" on overflow |
+| `jump_to_edge` | `forward?` (bool, default true) | Previous/next clip edge or marker; beyond the last one the end, before the first the start |
+| `set_loop` | `enabled?` (default true), `start?`/`end?` (ticks, both or neither) | Without a range: the span of the selected clips, else the whole project. "the loop must start at or after 0, end after it starts and stay inside the project" |
+| `set_snapping` | `on?` (default true) | |
+| `set_zoom` | `pps` (f64) | Pixels per second, clamped 1..4000 (default 80) |
+| `zoom_by` | `factor` (f64 > 0) | Multiplies the zoom |
+| `zoom_to_fit` | `width` (f64 px > 0) | Whole project in `width` pixels; empty timeline resets to the default zoom |
+| `set_preview_scale` | `scale` (0.05..1) | "the preview scale must be 0.05 to 1" |
+
+### Project
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `rename_project` | `name` (string) | |
+| `set_canvas` | `width`, `height` (u32), `fps_num?`/`fps_den?` (`fps_den` needs `fps_num`) | Keeps the background |
+| `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default 1920) | "there is no aspect preset …" |
+| `set_background` | `background` (JSON object: the core `Background` — solid colour, blurred copy or image) | |
+| `set_magnet` | `on?` (default true) | Magnetic timeline: clips close gaps on delete/move |
+
+### Assets
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `import_media` | `paths` (array of paths, or one string) | created: the new asset ids; data: `{failed: [{path, error}]}` | Copies into `media/` and registers the asset; one bad file never stops the others. Scratch project: "save the project to a folder before importing media". Probing, posters and waveforms happen on the media worker |
+| `remove_asset` | `asset` (id) | created: none | Core refuses when clips still use it |
+| `asset_waveform` | `asset` (id), `buckets?` (u32, default 400) | data: `{peaks: [[min, max], …]}` | Uses the worker's peaks when they match, else decodes. Missing file or asset fails |
+| `clip_waveform` | `clip` (id), `buckets?` (default 200) | data: `{peaks: …}` | The span the clip plays (trim, speed, reverse applied). "that clip makes no sound" |
+
+### Tracks
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `add_track` | `kind` `"overlay"` \| `"audio"` (`"main"` is refused: "the main track always exists"), `index?` (u32) | |
+| `remove_track` | `track` (id) | The main track cannot be removed (core) |
+| `reorder_track` | `track` (id), `index` (u32) | Position within its group |
+
+### Clips
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `add_to_timeline` | `asset` (id), `track?`, `start?` (ticks, default the playhead) | created: the clip id | Video/images onto the main (or given) track; sounds onto the given track or a free audio track, else a new one; stills last 5 s. A LUT is refused ("a LUT is applied to a clip's color settings"); missing or unreadable assets are refused |
+| `add_text` | `text?` (default "Text"), `preset?` (text-preset id), `track?`, `start?` (default the playhead), `duration?` (default 3 s) | created: the clip id | Font size defaults to 7% of the canvas's shorter side; the overlay track is a free one, else a new one on top |
+| `add_sticker` | `asset` (id, image or video), `track?`, `start?`, `duration?` | created: the clip id | |
+| `split_at_playhead` | `clip?` | created: the new clip ids | `clip`, else the selected clips under the playhead, else every clip under it; only strictly inside cuts. "there is no clip under the playhead to split" |
+| `delete_clips` | `clips?` (ids, default the selection), `ripple?` (default true) | | "select a clip first" |
+| `duplicate_clips` | `clips?` | created: the new ids | |
+| `trim_clip` | `clip` (id), `edge` `"head"` \| `"tail"`, `delta` (ticks), `ripple?` (default false), `snap?` (default false) | | With `snap`, the edge is pulled to a nearby clip edge, marker or the playhead first (8 screen pixels at the current zoom) |
+| `move_clip` | `clip` (id), `track?` (default its own), `start` (ticks), `snap?` | | With `snap`, either edge is pulled to a nearby target |
+
+### Properties and keyframes
+
+`clip?` everywhere means "the named clip, else the primary selected one" ("select a clip first"). Paths are the inspector's `path` strings (see [Inspector sections](#inspector-sections)). Values are what the inspector's `type` says: numbers, seconds for `type: "seconds"`, booleans, choice strings, `#RRGGBB[AA]` colours, text.
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `set_property` | `clip?`, `path` (string), `value` (JSON) | — | On a keyframed property with the playhead inside the clip, sets a keyframe at the playhead instead. Successive edits of the same clip+path merge into one undo step |
+| `get_property` | `clip?`, `path` | data: the current value (keyframes sampled at the playhead) | |
+| `set_keyframe` | `clip?`, `path`, `value?` (default the current value), `interpolation?` (`"linear"`, `"hold"`, `"ease_in"`, `"ease_out"`, `"ease_in_out"` or a cubic object) | created: none | "move the playhead inside the clip to add a keyframe" |
+| `remove_keyframe` | `clip?`, `path` | | "…has no keyframe at the playhead" |
+| `toggle_keyframe` | `clip?`, `path` | | Adds if there is none at the playhead, else removes |
+
+### Looks
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `apply_filter` | `clip?`, `filter` (filter id), `intensity?` (0..1, default 1) | "there is no filter …" |
+| `remove_filter` | `clip?` | |
+| `add_effect` | `clip?`, `effect` (effect id), `params?` (object `{name: number or bool}`) | Params are validated against the effect's schema: `bool` takes a number or bool (non-zero is true), `int`/`seed` need whole numbers, `float`/`angle` any finite number. Unknown effect or parameter, or out of range, is refused. The instance's `uid` is in `created` |
+| `remove_effect` | `clip?`, `uid` (the effect instance id) | |
+| `reorder_effect` | `clip?`, `uid`, `index` (u32) | Effects render in list order |
+| `set_transition` | `clip?`, `edge`, `kind` (transition id), `duration?` (ticks, default 0.5 s, shortened to fit a clip shorter than that) | "there is no transition …" |
+| `remove_transition` | `clip?`, `edge` | |
+| `set_animation` | `clip?`, `slot` `"in"` \| `"out"` \| `"loop"`, `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
+| `remove_animation` | `clip?`, `slot` | |
+| `set_mask` | `clip?`, `shape` (`linear`, `mirror`, `circle`, `rectangle`, `heart`, `star`) | |
+| `remove_mask` | `clip?` | |
+| `set_chroma_key` | `clip?`, `color?` (default green), `intensity?` (0..100, default 40), `shadow?` (0..100, default 0) | |
+| `remove_chroma_key` | `clip?` | |
+
+### Speed and audio
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `set_speed` | `clip?`, `rate` (0.01..100) | Same as `set_property path:"speed"` |
+| `reverse` | `clip?`, `on?` (default true) | |
+| `freeze_frame` | `clip?` (default the primary selection, else the clip under the playhead), `duration?` (ticks, default 2 s) | Holds the picture at the playhead, splitting the clip there |
+| `extract_audio` | `clip?` | Mutes the original and adds the sound as an audio clip |
+
+### Markers
+
+| Action | Arguments | created |
+|--------|-----------|---------|
+| `add_marker` | `label?` (default ""), `time?` (default the playhead), `color?` (default green) | the marker id |
+| `move_marker` | `marker` (id), `time` (ticks) | |
+| `remove_marker` | `marker` (id) | |
+
+### Captions
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false) | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
+| `export_captions` | `format`, `path?` (writes the file) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
+| `remove_all_captions` | — | created: none | "the project has no captions" |
+
+### Smart
+
+Analysis runs on the worker-free calling thread as a mono 22.05 kHz decode and refuses sources over 20 minutes ("that is too long to analyse").
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `auto_cut` | `music` (asset id with sound), `sources?` (ids, default every video/image asset except the music), `min_shot_secs?`, `max_shot_secs?`, `target_shot_secs?` | created: the new clip/track ids; data: `{shots, bpm, on_beat}` | Cuts the sources into shots that change on the beat, replaces the main track, puts the music on a new audio track. One undo step. "there are no videos or images to cut", "the sources are too short to cut" |
+| `beat_markers` | `clip?` (default the primary selection), `beats_per_bar?` (default 4) | created: the marker ids; data: `{markers, bpm}` | Downbeats get their bar position as the label. Reversed or speed-ramped clips are refused |
+| `remove_silences` | `clip?` | created: the new clip ids; data: `{keeps, removed}` | The clip is replaced by the parts where someone speaks, back to back. Speed-changed clips are refused; "no speech was found in that clip" |
+
+### Export
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `cancel_export` | — | "no export is running" |
+
+## Published JSON
+
+Ids and times are JSON integers. Times are ticks; QML may hand them back to `invoke` as integers **or strings** (a JS number cannot hold every `i64`). The typed forms are the serde structs in `schema.rs` — the tests deserialize every published string back into those, so this documentation and the code cannot drift apart.
+
+### `project`
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `name` | string | |
+| `width`, `height` | u32 | Canvas size |
+| `fps_num`, `fps_den` | u32 | Frame rate as a fraction |
+| `fps` | f64 | The same as a number for display |
+| `aspect` | string | `"9:16"`, `"16:9"`, …, `"47:20"` for 2.35:1, or `"custom"` |
+| `duration` | i64 | Project length in ticks |
+| `clip_count`, `asset_count`, `marker_count`, `cue_count` | usize | |
+| `magnet` | bool | Magnetic timeline on |
+| `background` | JSON | The canvas background as stored in the project file |
+| `folder` | string or null | `null` for an unsaved scratch project |
+| `dirty` | bool | Edits not in `project.json` yet |
+| `revision` | u64 | Bumps on every change; use it as a cache key |
+| `recovery_pending` | usize | Journal ops from a crashed session waiting for `recover_project` |
+| `missing_media` | `[{asset, path}]` | Assets whose file is not in `media/`; they are reported, never dropped |
+
+### `timeline`
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `pps` | f64 | Zoom, pixels per second |
+| `playhead` | i64, `playhead_x` | f64 | The playhead in ticks and pixels |
+| `duration` | i64, `duration_x` | f64 | Timeline length, ticks and pixels |
+| `snapping` | bool | Drag snapping on |
+| `magnet` | bool | |
+| `playing` | bool | |
+| `loop_enabled`, `loop_start`, `loop_end` | bool, i64, i64 | Loop range in ticks (0/0 when off) |
+| `tracks` | array | Overlay tracks top to bottom, then the main track, then audio tracks |
+| `markers` | array | `{id, time, x, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
+| `captions` | array | `{id, start, end, x, width, text}` |
+| `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
+
+A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), selected, clips}`.
+
+A clip:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id`, `track` | u64 | |
+| `kind` | string | `"video"`, `"image"`, `"audio"`, `"text"`, `"sticker"`, `"effect"` (adjustment layer), `"compound"`, `"freeze"` |
+| `name` | string | Media name, the text's first 40 characters, or the kind's label |
+| `asset` | u64 or null | |
+| `start`, `duration`, `end`, `trim_in` | i64 | Ticks; `end = start + duration` |
+| `x`, `width` | f64 | Pixel geometry at the current zoom |
+| `speed` | f64, `reversed` | bool | |
+| `selected`, `muted`, `has_audio`, `missing` | bool | |
+| `effect_count` | usize | |
+| `has_keyframes` | bool | |
+| `transition_in`, `transition_out` | object or null | `{kind, duration}` (ticks) |
+| `thumb` | string or null | `image://thumbs/clip/<id>/<count>/<height>/<key>` |
+| `thumb_count` | usize | How many pictures the strip holds (1..64, sized by the clip's pixel width) |
+| `waveform` | bool | Peaks are available through `clip_waveform` |
+
+The thumbnail URL's `<height>` is 56 px; `<key>` is a hash of the clip's trim, duration, speed and count, so the URL changes (and the `Image` reloads) whenever the strip's content would change. A trailing extra segment (a cache-buster QML appends) is accepted and ignored.
+
+### `inspector`
+
+The primary selected clip; all-zeroes with `clip: null` when nothing is selected.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `clip` | u64 or null | |
+| `count` | usize | How many clips are selected |
+| `kind`, `name` | string | As in the timeline |
+| `start`, `duration` | i64 | |
+| `playhead_in_clip` | i64 or null | The playhead relative to the clip's start, when inside it (keyframes use it) |
+| `sections` | array | See below |
+| `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
+| `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
+| `transition_in`, `transition_out`, `animation_in`, `animation_out`, `animation_loop` | `{id, amount}` or null | For transitions and animations `amount` is the length in ticks |
+| `mask` | `{shape, invert}` or null | |
+| `chroma_key` | bool | Set (the parameters are the `chroma` section) |
+| `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
+
+#### Inspector sections
+
+A section is `{id, label, properties}`; a property is:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `path` | string | What `set_property`/`get_property`/`set_keyframe` take |
+| `label` | string | |
+| `type` | string | `"number"`, `"seconds"`, `"bool"`, `"choice"`, `"color"`, `"text"` |
+| `value`, `default` | JSON | `value` samples keyframes at the playhead when animated |
+| `min`, `max`, `step` | f64 or null | For numbers and seconds |
+| `unit` | string or null | `"px"`, `"deg"`, `"dB"`, `"x"` |
+| `options` | array of strings | For choices |
+| `keyframable` | bool | The path can carry keyframes |
+| `keyframed` | bool | It has a keyframe track |
+| `key_here` | bool | A keyframe exists exactly at the playhead |
+
+Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; every other clip gets `transform` (`transform.position_x/_y` (px), `scale_x/_y`, `rotation` (deg), `anchor_x/_y` (0..1), `flip_h`, `flip_v`), `crop` (`crop.left/top/right/bottom`, 0..0.99), `opacity` (0..1), `blend` (choice, default `"normal"`) and `adjust` (one `adjust.<name>` per adjustment; the ranges are the registries' `adjustments`). Media, freeze and compound clips also get `speed` (`speed` 0.01..100, `reverse`). Clips with sound also get `audio` (`audio.volume` (dB), `audio.pan`, `audio.mute`, `audio.fade_in`/`fade_out` in seconds, `audio.noise_reduction`, `audio.enhance_voice`, `audio.vocal_isolation`, `audio.loudness_normalize`, `audio.voice_effect` — `"none"` plus the voice presets). A clip with a mask gets `mask` (`mask.<param>` per mask parameter plus `mask.invert`); with a chroma key `chroma` (`chroma.intensity`, `chroma.shadow`, both 0..100, `chroma.color`); with a filter `filter` (`filter.intensity` 0..1); a text clip gets `text` (`text.text`, `text.font_family`, `text.size` (px), `text.color`, `text.bold`, `text.italic`, `text.underline`, `text.align`, `text.letter_spacing`, `text.line_spacing`, `text.stroke_width`, `text.stroke_color`, `text.shadow_blur`, `text.shadow_dx`, `text.shadow_dy`, `text.shadow_color`, `text.background_color`, `text.background_padding`, `text.background_radius`). Durations of `type: "seconds"` are exchanged in seconds so QML never converts ticks.
+
+### `assets`
+
+`{assets: [...]}`, one per asset in the project:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id`, `name`, `path` | u64, string, string | `path` is relative to the project folder (`media/clip.mp4`) |
+| `kind` | string | `"video"`, `"audio"`, `"image"`, `"lut"` |
+| `duration` | i64 | Probed length; 0 for a still |
+| `width`, `height` | u32 | |
+| `fps` | f64 or null | |
+| `has_video`, `has_audio`, `missing` | bool | |
+| `error` | string or null | Why probing a present file failed |
+| `uses` | usize | How many clips use it |
+| `poster` | string or null | `image://thumbs/asset/<id>` once the media worker made the poster |
+| `waveform_buckets` | usize | Peak count of the asset waveform once made (read them with `asset_waveform`) |
+
+### `history`
+
+`{can_undo, can_redo, undo_label, redo_label, undo_count, redo_count}` — labels are the action names ("Split", "Trim", …), counts for badges.
+
+### `exportStatus`
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `state` | string | `"idle"`, `"running"`, `"finished"`, `"failed"`, `"cancelled"` |
+| `done`, `total` | u64 | Frames (or samples) done and total; 0/0 before the first progress event |
+| `fraction` | f64 | `done / total`, exactly 1 when finished |
+| `output` | string or null | The destination path (set as soon as the export starts) |
+| `error` | string or null | Why it failed |
+
+### `recent`
+
+`[{path, name, exists}]`, most recent first; `exists` is whether `project.json` is still there.
+
+### `registries`
+
+Static picker tables, built once from the engine's own catalogues (`registries.rs`):
+
+| Field | Content |
+|-------|---------|
+| `filters` | `{id, name, category}` |
+| `effects` | `{id, name, category, params: [{name, kind ("float"\|"int"\|"bool"\|"angle"\|"seed"), min, max, default}]}` |
+| `transitions` | `{id, name, default_duration}` (ticks; 0.5 s) |
+| `animations_in_out`, `animations_loop` | Animation ids for `set_animation`'s `in`/`out` and `loop` slots |
+| `blend_modes` | Blend-mode ids (serde names like `"color_dodge"`), the `blend` choice |
+| `text_presets` | `{id, name, category, animation}` — `animation` is the character animation the preset includes |
+| `text_animations` | `{effects: […], units: ["char", "word", "line"]}` — combined as `<unit>_<effect>` for `char_animation` |
+| `voice_presets` | `{id, name}` — chipmunk, deep, robot, echo, telephone, megaphone, cave |
+| `aspect_presets` | `{id, label, ratio_w, ratio_h, width, height}` — the canvas for a 1920-pixel long side; ids like `vertical9x16` |
+| `export_presets` | `{id, label, extension, kind ("video"\|"audio"\|"gif")}` — mp4-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg, gif |
+| `export_resolutions` | Shorter side in pixels: 480, 720, 1080, 1440, 2160 |
+| `export_frame_rates` | 24, 25, 30, 50, 60 |
+| `adjustments` | `{path ("adjust.<name>"), label, min, max, default}` |
+| `mask_shapes` | linear, mirror, circle, rectangle, heart, star |
+| `interpolations` | linear, hold, ease_in, ease_out, ease_in_out, cubic |
+| `caption_formats` | srt, vtt, lrc, ass |
+
+## Preview pipeline
+
+- Every request carries a **generation number**. `request_preview` (on seek, on any edit, on a scale change) hands the worker an `Arc` of the project at the current revision; a request a newer one overtook is dropped before it renders, one overtaken while rendering is dropped before it is published. A fast scrub never shows an old picture after a new one. Counters (`requested`, `rendered`, `skipped`, `discarded`) are exposed for tests.
+- The worker keeps one `Renderer` and reuses it while the project root and `preview_scale` are unchanged; it renders `render_frame(project, playhead)` at the session's preview scale (0.05..1, default 0.5).
+- When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
+- The C++ side (`cpp/frame_provider.cpp`) registers two `QQuickImageProvider`s, `frames` and `thumbs`, before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
+  - `frames/<generation>` — the preview picture.
+  - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
+  - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).
+
+## Export jobs
+
+`start_export` builds a render request from the dialog's choices (`build_request`): preset by id or by the output's extension, resolution from `short_side` (both sides even, aspect kept, 16..8192), frame rate, range, loudness target, software-only encoders. The job runs `reframe_render::export` on its own thread — full scale from the original media, `.part` file and rename on success, cancellation leaves no part and keeps an existing destination (details in [Render crate](./render-crate.md)).
+
+Progress events are coalesced to at most one per 50 ms (the last one always arrives); each event wakes `poll()`, which updates `exportStatus`. The last event is `ExportFinished`: the state becomes `finished` with `output` set, `failed` with the error, or `cancelled`. `cancel_export` sets the cancel token; the worker notices and reports `"cancelled"`. The job is joined when its result is handled; dropping the session cancels and joins it too.
+
+## Session lifecycle
+
+- **New**: `new_project` with a folder creates a real project there (`project.json`, `media/`, the lock); without one it is a scratch project in memory (the session starts with a scratch 1080x1920 vertical 30 fps project). On failure the current project stays open.
+- **Open**: `open_project` reports missing media (kept, flagged) and any journal operations a crashed session left behind; `recover_project` replays them (`recovery_pending` in `project` says how many), `discard_recovery` throws them away. A file reappearing on disk clears its `missing` flag on the next refresh.
+- **Save / save as**: `save_project` writes `project.json` atomically and starts a fresh autosave journal; `save_project_as` gives a scratch project a folder.
+- **The autosave journal** is owned by the core `ProjectStore`: every applied operation is journaled, so a crash loses nothing that was not already saved. This crate only reads the counters and drives the two recovery actions.
+- **Recent projects**: `recent-projects.json` in the config directory (`setConfigDir`, or `REFRAME_CONFIG_DIR` at startup), at most 20 entries, most recent first. A missing or damaged file reads as an empty list: losing a convenience list never stops the editor.
+
+## Testing
+
+The session is tested without a window, because it has no Qt in it:
+
+- `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
+- Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
+- The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
+- The window side is `crates/app/tests/selftest.rs`: `--selftest` loads the real `main.qml` offscreen and fails on any QML warning; `--selftest-ui` runs the scripted UI session (`UiSelfTest.qml` plus the `UiDriver` event synthesizer) and fails on any `UITEST FAIL` line; a third test enforces that colours live only in `Theme.qml`.
+
+## Next stage: wiring QML to this API
+
+The QML component library (timeline, player, panels, pickers, export form — all of `crates/app/qml/`) exists and is exercised by the scripted UI self-test with fixture data; `main.qml` is the only file that instantiates the `Editor`, and it binds just the legacy `snapshot`. What remains, all on the QML side:
+
+1. Bind the panels to the published properties (`JSON.parse` each string; use `revision` as a cache key where useful) and place clips/markers/captions from the `x`/`width` values, not from time.
+2. Route every interaction through `invoke(action, argsJson)` — passing ids and ticks as strings when they could exceed 2^53 — and show `message`/`ok`+`error` rejections in the toast. Bracket drags with `begin_gesture`/`end_gesture` so one drag is one undo step.
+3. Use the transport hot-path invokables (`play`, `pause`, `togglePlay`, `seek`, `undo`, `redo`) where they exist.
+4. Point `Image` sources at `previewUrl`, the clip `thumb` URLs and asset posters; the providers are already registered.
+5. Call `setConfigDir` on startup (or set `REFRAME_CONFIG_DIR`) so the recent list works, and drive the export dialog from `registries` + `exportStatus`.

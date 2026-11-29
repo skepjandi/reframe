@@ -2034,10 +2034,19 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "proptest",
+ "reframe-ai",
+ "reframe-audio",
  "reframe-core",
+ "reframe-engine",
+ "reframe-frame",
+ "reframe-fx",
  "reframe-media",
+ "reframe-render",
  "serde",
  "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

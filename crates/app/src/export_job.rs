@@ -1,0 +1,340 @@
+//! Export jobs: `reframe_render::export` on a worker thread, with progress and cancel.
+
+use std::ops::Range;
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use reframe_core::{FrameRate, Project, Ticks};
+use reframe_media::{CancelToken, HwPolicy};
+use reframe_render::{ExportProgress, ExportRequest, Preset, export};
+
+use crate::error::{AppError, Result};
+use crate::events::{Event, EventSink};
+use crate::schema::ExportJson;
+
+/// Progress events are sent at most this often (the last one always is).
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
+
+/// What the user chose in the export dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportSettings {
+    /// A preset id from the registries (`mp4-h264`, `wav`, `gif`...). `None` picks by the
+    /// output's file extension.
+    pub preset: Option<String>,
+    pub output: PathBuf,
+    /// The shorter side of the output in pixels; `None` keeps the canvas size.
+    pub short_side: Option<u32>,
+    /// Output frame rate as `(num, den)`; `None` keeps the project's.
+    pub frame_rate: Option<(u32, u32)>,
+    pub start: Option<Ticks>,
+    pub end: Option<Ticks>,
+    /// Normalise the mix to this many LUFS.
+    pub loudness: Option<f64>,
+    /// Use software encoders only (identical output on every machine).
+    pub software: bool,
+}
+
+impl ExportSettings {
+    pub fn new(output: impl Into<PathBuf>) -> ExportSettings {
+        ExportSettings {
+            preset: None,
+            output: output.into(),
+            short_side: None,
+            frame_rate: None,
+            start: None,
+            end: None,
+            loudness: None,
+            software: false,
+        }
+    }
+}
+
+/// The output size with its shorter side at `short_side`, both sides even (as the encoders
+/// need), keeping the canvas aspect ratio.
+pub fn size_for_short_side(width: u32, height: u32, short_side: u32) -> Result<(u32, u32)> {
+    if !(16..=8192).contains(&short_side) {
+        return Err(AppError::invalid(format!(
+            "the resolution must be 16 to 8192 pixels, got {short_side}"
+        )));
+    }
+    let short = width.min(height);
+    let long = width.max(height);
+    let scaled =
+        (u64::from(long) * u64::from(short_side) + u64::from(short) / 2) / u64::from(short);
+    let long_out =
+        u32::try_from(scaled).map_err(|_| AppError::invalid("the output is too large"))?;
+    let short_out = short_side & !1;
+    let long_out = long_out & !1;
+    if long_out > 8192 {
+        return Err(AppError::invalid("the output is too large"));
+    }
+    Ok(if width >= height {
+        (long_out, short_out)
+    } else {
+        (short_out, long_out)
+    })
+}
+
+/// Turns the dialog's choices into a render request.
+pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<ExportRequest> {
+    let preset = match &settings.preset {
+        Some(name) => Preset::parse(name)
+            .ok_or_else(|| AppError::missing(format!("there is no export preset {name:?}")))?,
+        None => Preset::from_extension(&settings.output).ok_or_else(|| {
+            AppError::invalid(format!(
+                "cannot tell the format from {}; choose a preset",
+                settings.output.display()
+            ))
+        })?,
+    };
+    let mut request = ExportRequest::from_preset(preset, &settings.output);
+    if let Some(side) = settings.short_side {
+        request.resolution = Some(size_for_short_side(
+            project.canvas.width,
+            project.canvas.height,
+            side,
+        )?);
+    }
+    if let Some((num, den)) = settings.frame_rate {
+        request.frame_rate = Some(FrameRate::new(num, den)?);
+    }
+    match (settings.start, settings.end) {
+        (None, None) => {}
+        (start, end) => {
+            let start = start.unwrap_or(Ticks::ZERO);
+            let end = end.unwrap_or(project.duration());
+            if start < Ticks::ZERO || end <= start {
+                return Err(AppError::invalid("the export range is empty or negative"));
+            }
+            request.range = Some(Range { start, end });
+        }
+    }
+    request.loudness_target = settings.loudness;
+    if settings.software {
+        request.hardware = HwPolicy::Off;
+    }
+    Ok(request)
+}
+
+/// A running (or finished, not yet collected) export.
+pub struct ExportJob {
+    cancel: CancelToken,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl ExportJob {
+    pub fn start(
+        root: PathBuf,
+        project: Project,
+        request: ExportRequest,
+        sink: EventSink,
+    ) -> Result<ExportJob> {
+        let cancel = CancelToken::new();
+        let token = cancel.clone();
+        let handle = std::thread::Builder::new()
+            .name("reframe-export".into())
+            .spawn(move || {
+                let mut last = Instant::now()
+                    .checked_sub(PROGRESS_INTERVAL)
+                    .unwrap_or_else(Instant::now);
+                let progress_sink = sink.clone();
+                let mut progress = move |p: ExportProgress| {
+                    if p.done >= p.total || last.elapsed() >= PROGRESS_INTERVAL {
+                        last = Instant::now();
+                        progress_sink.send(Event::ExportProgress {
+                            done: p.done,
+                            total: p.total,
+                        });
+                    }
+                };
+                let result = export(&root, &project, &request, &mut progress, &token);
+                let result = match result {
+                    Ok(summary) => Ok(summary.path.display().to_string()),
+                    Err(error) => {
+                        let error = AppError::from(error);
+                        Err(if error.is_cancelled() {
+                            "cancelled".to_owned()
+                        } else {
+                            error.to_string()
+                        })
+                    }
+                };
+                sink.send(Event::ExportFinished { result });
+            })
+            .map_err(|e| AppError::io("starting the export thread", e))?;
+        Ok(ExportJob {
+            cancel,
+            handle: Some(handle),
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// Waits for the worker thread (it has already sent its last event).
+    pub fn join(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for ExportJob {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        self.join();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportState {
+    Idle,
+    Running,
+    Finished,
+    Failed,
+    Cancelled,
+}
+
+impl ExportState {
+    pub fn name(self) -> &'static str {
+        match self {
+            ExportState::Idle => "idle",
+            ExportState::Running => "running",
+            ExportState::Finished => "finished",
+            ExportState::Failed => "failed",
+            ExportState::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// What QML shows about the export.
+#[derive(Debug, Clone)]
+pub struct ExportStatus {
+    pub state: ExportState,
+    pub done: u64,
+    pub total: u64,
+    pub output: Option<String>,
+    pub error: Option<String>,
+}
+
+impl ExportStatus {
+    pub fn idle() -> ExportStatus {
+        ExportStatus {
+            state: ExportState::Idle,
+            done: 0,
+            total: 0,
+            output: None,
+            error: None,
+        }
+    }
+
+    pub fn json(&self) -> ExportJson {
+        let fraction = match self.state {
+            ExportState::Finished => 1.0,
+            _ if self.total == 0 => 0.0,
+            _ => (self.done as f64 / self.total as f64).clamp(0.0, 1.0),
+        };
+        ExportJson {
+            state: self.state.name().to_owned(),
+            done: self.done,
+            total: self.total,
+            fraction,
+            output: self.output.clone(),
+            error: self.error.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reframe_core::Canvas;
+
+    fn project(w: u32, h: u32) -> Project {
+        Project::new("p", Canvas::new(w, h, FrameRate::FPS_30)).unwrap()
+    }
+
+    #[test]
+    fn short_side_sizes_keep_the_aspect_and_are_even() {
+        assert_eq!(size_for_short_side(1920, 1080, 720).unwrap(), (1280, 720));
+        assert_eq!(size_for_short_side(1080, 1920, 720).unwrap(), (720, 1280));
+        assert_eq!(size_for_short_side(1000, 1000, 480).unwrap(), (480, 480));
+        assert_eq!(size_for_short_side(1920, 1080, 1081).unwrap().1 % 2, 0);
+        assert!(size_for_short_side(1920, 1080, 8).is_err());
+        assert!(size_for_short_side(1920, 1080, 9000).is_err());
+        assert!(size_for_short_side(8192, 16, 8192).is_err());
+    }
+
+    #[test]
+    fn requests_follow_the_settings() {
+        let p = project(64, 48);
+        let mut s = ExportSettings::new("/tmp/out.mp4");
+        let r = build_request(&s, &p).unwrap();
+        assert_eq!(r.output, PathBuf::from("/tmp/out.mp4"));
+        assert!(r.resolution.is_none() && r.range.is_none() && r.frame_rate.is_none());
+        s.preset = Some("webm-vp9".into());
+        s.short_side = Some(96);
+        s.frame_rate = Some((24, 1));
+        s.start = Some(Ticks(10));
+        // An explicit end: defaulting to an empty project's duration would be an empty range.
+        s.end = Some(Ticks(100));
+        s.software = true;
+        s.loudness = Some(-14.0);
+        let r = build_request(&s, &p).unwrap();
+        assert_eq!(r.resolution, Some((128, 96)));
+        assert_eq!(r.frame_rate, Some(FrameRate::FPS_24));
+        assert_eq!(r.range, Some(Ticks(10)..Ticks(100)));
+        assert_eq!(r.hardware, HwPolicy::Off);
+        assert_eq!(r.loudness_target, Some(-14.0));
+    }
+
+    #[test]
+    fn bad_settings_are_typed_errors() {
+        let p = project(64, 48);
+        let mut s = ExportSettings::new("/tmp/out.xyz");
+        assert!(matches!(build_request(&s, &p), Err(AppError::Invalid(_))));
+        s.preset = Some("nope".into());
+        assert!(matches!(build_request(&s, &p), Err(AppError::NotFound(_))));
+        s.preset = Some("wav".into());
+        s.frame_rate = Some((0, 1));
+        assert!(matches!(build_request(&s, &p), Err(AppError::Time(_))));
+        s.frame_rate = None;
+        s.start = Some(Ticks(-1));
+        assert!(build_request(&s, &p).is_err());
+        s.start = Some(Ticks(5));
+        s.end = Some(Ticks(5));
+        assert!(build_request(&s, &p).is_err());
+        s.start = None;
+        s.end = Some(Ticks(100));
+        assert_eq!(
+            build_request(&s, &p).unwrap().range,
+            Some(Ticks::ZERO..Ticks(100))
+        );
+    }
+
+    #[test]
+    fn status_json() {
+        let mut s = ExportStatus::idle();
+        assert_eq!(s.json().state, "idle");
+        assert_eq!(s.json().fraction, 0.0);
+        s.state = ExportState::Running;
+        s.done = 5;
+        s.total = 10;
+        assert_eq!(s.json().fraction, 0.5);
+        s.done = 50;
+        assert_eq!(s.json().fraction, 1.0);
+        s.state = ExportState::Finished;
+        assert_eq!(s.json().fraction, 1.0);
+        for state in [
+            ExportState::Idle,
+            ExportState::Running,
+            ExportState::Finished,
+            ExportState::Failed,
+            ExportState::Cancelled,
+        ] {
+            assert!(!state.name().is_empty());
+        }
+    }
+}

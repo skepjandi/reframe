@@ -1,0 +1,858 @@
+//! The JSON entry point: `invoke(action, args)` runs any action by name with a JSON object of
+//! arguments and returns an [`ActionResult`]. The `Editor` QObject exposes it as one invokable so
+//! QML can call every action without a bespoke binding per action; the list and the arguments of
+//! each action are documented in `docs/wiki/app-session.md` and pinned by `ACTIONS`.
+//!
+//! Ids and times may be JSON integers or decimal strings (a JavaScript number cannot hold every
+//! `i64`). Colours are `#RRGGBB[AA]` strings. Durations in `set_property` are seconds; everywhere
+//! else times are ticks.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use reframe_ai::planner::AutoCutConfig;
+use reframe_core::color::Rgba;
+use reframe_core::effects::ParamValue;
+use reframe_core::keyframe::Interpolation;
+use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::{Background, FrameRate, Id, Ticks, TrackKind};
+use reframe_fx::effects::{self, ParamKind};
+use serde_json::{Map, Value, json};
+
+use crate::actions::Outcome;
+use crate::error::{AppError, Result};
+use crate::export_job::ExportSettings;
+use crate::schema::ActionResult;
+use crate::selection::SelectMode;
+use crate::state::EditorState;
+
+/// Every action name `invoke` understands.
+pub const ACTIONS: &[&str] = &[
+    // session
+    "new_project",
+    "open_project",
+    "save_project",
+    "save_project_as",
+    "recover_project",
+    "discard_recovery",
+    "recent_projects",
+    "forget_recent",
+    // history
+    "undo",
+    "redo",
+    "begin_gesture",
+    "end_gesture",
+    // selection
+    "select",
+    "select_track",
+    "clear_selection",
+    "select_all",
+    // transport and view
+    "play",
+    "pause",
+    "toggle_play",
+    "seek",
+    "seek_frame",
+    "step_frames",
+    "jump_to_edge",
+    "set_loop",
+    "set_snapping",
+    "set_zoom",
+    "zoom_by",
+    "zoom_to_fit",
+    "set_preview_scale",
+    // project
+    "rename_project",
+    "set_canvas",
+    "set_aspect",
+    "set_background",
+    "set_magnet",
+    // assets
+    "import_media",
+    "remove_asset",
+    "asset_waveform",
+    "clip_waveform",
+    // tracks
+    "add_track",
+    "remove_track",
+    "reorder_track",
+    // clips
+    "add_to_timeline",
+    "add_text",
+    "add_sticker",
+    "split_at_playhead",
+    "delete_clips",
+    "duplicate_clips",
+    "trim_clip",
+    "move_clip",
+    // properties
+    "set_property",
+    "get_property",
+    "set_keyframe",
+    "remove_keyframe",
+    "toggle_keyframe",
+    // looks
+    "apply_filter",
+    "remove_filter",
+    "add_effect",
+    "remove_effect",
+    "reorder_effect",
+    "set_transition",
+    "remove_transition",
+    "set_animation",
+    "remove_animation",
+    "set_mask",
+    "remove_mask",
+    "set_chroma_key",
+    "remove_chroma_key",
+    // speed, audio
+    "set_speed",
+    "reverse",
+    "freeze_frame",
+    "extract_audio",
+    // markers
+    "add_marker",
+    "move_marker",
+    "remove_marker",
+    // captions
+    "import_captions",
+    "export_captions",
+    "remove_all_captions",
+    // smart
+    "auto_cut",
+    "beat_markers",
+    "remove_silences",
+    // export
+    "start_export",
+    "cancel_export",
+];
+
+struct Args<'a>(&'a Map<String, Value>);
+
+fn bad(key: &str, wanted: &str) -> AppError {
+    AppError::invalid(format!("argument {key:?} must be {wanted}"))
+}
+
+fn id_of(key: &str, v: &Value) -> Result<Id> {
+    match v {
+        Value::Number(n) => n.as_u64().map(Id).ok_or_else(|| bad(key, "an id")),
+        Value::String(s) => s.parse::<u64>().map(Id).map_err(|_| bad(key, "an id")),
+        _ => Err(bad(key, "an id")),
+    }
+}
+
+fn ticks_of(key: &str, v: &Value) -> Result<Ticks> {
+    match v {
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ok(Ticks(i))
+            } else if let Some(f) = n.as_f64()
+                && f.fract() == 0.0
+                && f.abs() <= 9_007_199_254_740_992.0
+            {
+                Ok(Ticks(f as i64))
+            } else {
+                Err(bad(key, "a whole number of ticks"))
+            }
+        }
+        Value::String(s) => s
+            .parse::<i64>()
+            .map(Ticks)
+            .map_err(|_| bad(key, "a whole number of ticks")),
+        _ => Err(bad(key, "a whole number of ticks")),
+    }
+}
+
+impl Args<'_> {
+    fn get(&self, key: &str) -> Option<&Value> {
+        self.0.get(key).filter(|v| !v.is_null())
+    }
+
+    fn req(&self, key: &str) -> Result<&Value> {
+        self.get(key)
+            .ok_or_else(|| AppError::invalid(format!("missing argument {key:?}")))
+    }
+
+    fn str(&self, key: &str) -> Result<&str> {
+        self.req(key)?.as_str().ok_or_else(|| bad(key, "text"))
+    }
+
+    fn opt_str(&self, key: &str) -> Result<Option<&str>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(v) => v.as_str().map(Some).ok_or_else(|| bad(key, "text")),
+        }
+    }
+
+    fn f64(&self, key: &str) -> Result<f64> {
+        self.req(key)?
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| bad(key, "a number"))
+    }
+
+    fn opt_f64(&self, key: &str) -> Result<Option<f64>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(_) => self.f64(key).map(Some),
+        }
+    }
+
+    fn u32(&self, key: &str) -> Result<u32> {
+        self.req(key)?
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| bad(key, "a whole number"))
+    }
+
+    fn opt_u32(&self, key: &str) -> Result<Option<u32>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(_) => self.u32(key).map(Some),
+        }
+    }
+
+    fn i64(&self, key: &str) -> Result<i64> {
+        self.req(key)?
+            .as_i64()
+            .ok_or_else(|| bad(key, "a whole number"))
+    }
+
+    fn flag(&self, key: &str, default: bool) -> Result<bool> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(v) => v.as_bool().ok_or_else(|| bad(key, "true or false")),
+        }
+    }
+
+    fn id(&self, key: &str) -> Result<Id> {
+        id_of(key, self.req(key)?)
+    }
+
+    fn opt_id(&self, key: &str) -> Result<Option<Id>> {
+        self.get(key).map(|v| id_of(key, v)).transpose()
+    }
+
+    fn ids(&self, key: &str) -> Result<Option<Vec<Id>>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|v| id_of(key, v))
+                .collect::<Result<Vec<_>>>()
+                .map(Some),
+            Some(_) => Err(bad(key, "a list of ids")),
+        }
+    }
+
+    fn ticks(&self, key: &str) -> Result<Ticks> {
+        ticks_of(key, self.req(key)?)
+    }
+
+    fn opt_ticks(&self, key: &str) -> Result<Option<Ticks>> {
+        self.get(key).map(|v| ticks_of(key, v)).transpose()
+    }
+
+    fn color(&self, key: &str) -> Result<Option<Rgba>> {
+        match self.opt_str(key)? {
+            None => Ok(None),
+            Some(s) => Rgba::from_str(s)
+                .map(Some)
+                .map_err(|e| AppError::invalid(e.to_string())),
+        }
+    }
+
+    fn path(&self, key: &str) -> Result<PathBuf> {
+        Ok(path_from_url(self.str(key)?))
+    }
+}
+
+/// A file path from a path or a `file://` URL (what a QML file dialog returns), percent-decoded.
+pub fn path_from_url(text: &str) -> PathBuf {
+    let Some(rest) = text.strip_prefix("file://") else {
+        return PathBuf::from(text);
+    };
+    let mut bytes = Vec::with_capacity(rest.len());
+    let raw = rest.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%'
+            && i + 2 < raw.len()
+            && let Some(byte) = std::str::from_utf8(&raw[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            bytes.push(byte);
+            i += 3;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
+        }
+    }
+    let decoded = String::from_utf8_lossy(&bytes).into_owned();
+    // `file:///C:/x` carries a leading slash before the drive letter.
+    let decoded = match decoded.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => decoded[1..].to_owned(),
+        _ => decoded,
+    };
+    PathBuf::from(decoded)
+}
+
+fn edge(args: &Args<'_>) -> Result<Edge> {
+    match args.str("edge")? {
+        "head" => Ok(Edge::Head),
+        "tail" => Ok(Edge::Tail),
+        _ => Err(bad("edge", "\"head\" or \"tail\"")),
+    }
+}
+
+fn slot(args: &Args<'_>) -> Result<AnimationSlot> {
+    match args.str("slot")? {
+        "in" => Ok(AnimationSlot::In),
+        "out" => Ok(AnimationSlot::Out),
+        "loop" => Ok(AnimationSlot::Loop),
+        _ => Err(bad("slot", "\"in\", \"out\" or \"loop\"")),
+    }
+}
+
+fn interpolation(args: &Args<'_>) -> Result<Option<Interpolation>> {
+    match args.get("interpolation") {
+        None => Ok(None),
+        Some(v) => {
+            let value = match v {
+                Value::String(s) => json!(s),
+                other => other.clone(),
+            };
+            serde_json::from_value(value).map(Some).map_err(|_| {
+                bad(
+                    "interpolation",
+                    "linear, hold, ease_in, ease_out, ease_in_out or a cubic object",
+                )
+            })
+        }
+    }
+}
+
+fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
+    let spec = effects::get(effect)
+        .and_then(|d| d.params.iter().find(|p| p.name == name))
+        .ok_or_else(|| AppError::missing(format!("{effect} has no parameter {name:?}")))?;
+    let number = || {
+        v.as_f64()
+            .or_else(|| v.as_bool().map(f64::from))
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| AppError::invalid(format!("parameter {name:?} needs a number")))
+    };
+    Ok(match spec.kind {
+        ParamKind::Bool => ParamValue::Bool(number()? != 0.0),
+        ParamKind::Int | ParamKind::Seed => {
+            let n = number()?;
+            if n.fract() != 0.0 {
+                return Err(AppError::invalid(format!(
+                    "parameter {name:?} needs a whole number"
+                )));
+            }
+            ParamValue::Int(n as i64)
+        }
+        ParamKind::Float | ParamKind::Angle => ParamValue::Float(number()?),
+    })
+}
+
+impl EditorState {
+    /// Runs the action `name` with `args` (a JSON object; `null` means no arguments) and returns
+    /// its result. On failure the message is also kept as [`EditorState::last_error`].
+    pub fn invoke(&mut self, name: &str, args: &Value) -> ActionResult {
+        let result = self.run_action(name, args);
+        match result {
+            Ok(outcome) => {
+                self.set_error(None);
+                ActionResult::ok(outcome.created, outcome.data)
+            }
+            Err(error) => {
+                let message = error.to_string();
+                self.set_error(Some(message.clone()));
+                ActionResult::err(message)
+            }
+        }
+    }
+
+    /// `invoke` taking and returning JSON text.
+    pub fn invoke_json(&mut self, name: &str, args_json: &str) -> String {
+        let args = if args_json.trim().is_empty() {
+            Ok(Value::Null)
+        } else {
+            serde_json::from_str::<Value>(args_json)
+        };
+        match args {
+            Ok(args) => self.invoke(name, &args).to_json(),
+            Err(error) => {
+                let message = format!("the arguments are not valid JSON: {error}");
+                self.set_error(Some(message.clone()));
+                ActionResult::err(message).to_json()
+            }
+        }
+    }
+
+    fn run_action(&mut self, name: &str, args: &Value) -> Result<Outcome> {
+        let empty = Map::new();
+        let map = match args {
+            Value::Null => &empty,
+            Value::Object(map) => map,
+            _ => return Err(AppError::invalid("the arguments must be a JSON object")),
+        };
+        let a = Args(map);
+        let none = Ok(Outcome::none());
+        match name {
+            // ---------------- session
+            "new_project" => {
+                let fps = FrameRate::new(
+                    a.opt_u32("fps_num")?.unwrap_or(30),
+                    a.opt_u32("fps_den")?.unwrap_or(1),
+                )?;
+                let folder = a.opt_str("folder")?.map(path_from_url);
+                self.new_project(
+                    a.opt_str("name")?.unwrap_or("Untitled"),
+                    a.u32("width")?,
+                    a.u32("height")?,
+                    fps,
+                    folder.as_deref(),
+                )?;
+                none
+            }
+            "open_project" => {
+                let summary = self.open_project(&a.path("folder")?)?;
+                Ok(Outcome::data(json!({
+                    "missing_media": summary.missing_media.iter().map(|(id, p)| json!({"asset": id.0, "path": p})).collect::<Vec<_>>(),
+                    "migrated_from": summary.migrated_from,
+                    "recoverable_ops": summary.recoverable_ops,
+                    "journal_damaged": summary.journal_damaged,
+                })))
+            }
+            "save_project" => {
+                self.save_project()?;
+                none
+            }
+            "save_project_as" => {
+                self.save_project_as(&a.path("folder")?)?;
+                none
+            }
+            "recover_project" => {
+                let r = self.recover_project()?;
+                Ok(Outcome::data(json!({
+                    "applied": r.applied,
+                    "journal_damaged": r.journal_damaged,
+                    "stopped_early": r.stopped_early,
+                })))
+            }
+            "discard_recovery" => {
+                self.discard_recovery()?;
+                none
+            }
+            "recent_projects" => Ok(Outcome::data(
+                serde_json::from_str(&self.recent_json()).unwrap_or(Value::Null),
+            )),
+            "forget_recent" => {
+                self.forget_recent(&a.path("folder")?)?;
+                none
+            }
+            // ---------------- history
+            "undo" => Ok(Outcome::data(json!({ "done": self.undo()? }))),
+            "redo" => Ok(Outcome::data(json!({ "done": self.redo()? }))),
+            "begin_gesture" => Ok(Outcome::data(json!({ "gesture": self.begin_gesture() }))),
+            "end_gesture" => {
+                self.end_gesture();
+                none
+            }
+            // ---------------- selection
+            "select" => {
+                let mode = match a.opt_str("mode")? {
+                    None => SelectMode::Replace,
+                    Some(m) => {
+                        SelectMode::parse(m).ok_or_else(|| bad("mode", "replace, add or toggle"))?
+                    }
+                };
+                let ids = a.ids("clips")?.unwrap_or_default();
+                self.select(&ids, mode);
+                none
+            }
+            "select_track" => {
+                self.select_track(a.opt_id("track")?)?;
+                none
+            }
+            "clear_selection" => {
+                self.clear_selection();
+                none
+            }
+            "select_all" => {
+                self.select_all();
+                none
+            }
+            // ---------------- transport and view
+            "play" => {
+                self.play()?;
+                none
+            }
+            "pause" => {
+                self.pause();
+                none
+            }
+            "toggle_play" => {
+                self.toggle_play()?;
+                none
+            }
+            "seek" => {
+                self.seek(a.ticks("time")?)?;
+                none
+            }
+            "seek_frame" => {
+                self.seek_frame(a.i64("frame")?)?;
+                none
+            }
+            "step_frames" => {
+                self.step_frames(a.i64("frames")?)?;
+                none
+            }
+            "jump_to_edge" => {
+                self.jump_to_edge(a.flag("forward", true)?)?;
+                none
+            }
+            "set_loop" => {
+                let range = match (a.opt_ticks("start")?, a.opt_ticks("end")?) {
+                    (Some(s), Some(e)) => Some((s, e)),
+                    (None, None) => None,
+                    _ => return Err(AppError::invalid("give both start and end, or neither")),
+                };
+                self.set_loop(a.flag("enabled", true)?, range)?;
+                none
+            }
+            "set_snapping" => {
+                self.set_snapping(a.flag("on", true)?);
+                none
+            }
+            "set_zoom" => {
+                self.set_zoom(a.f64("pps")?)?;
+                none
+            }
+            "zoom_by" => {
+                self.zoom_by(a.f64("factor")?)?;
+                none
+            }
+            "zoom_to_fit" => {
+                self.zoom_to_fit(a.f64("width")?)?;
+                none
+            }
+            "set_preview_scale" => {
+                self.set_preview_scale(a.f64("scale")?)?;
+                none
+            }
+            // ---------------- project
+            "rename_project" => self.rename_project(a.str("name")?),
+            "set_canvas" => {
+                let fps = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
+                    (Some(n), d) => Some(FrameRate::new(n, d.unwrap_or(1))?),
+                    (None, None) => None,
+                    (None, Some(_)) => return Err(AppError::invalid("fps_den needs fps_num")),
+                };
+                self.set_canvas(a.u32("width")?, a.u32("height")?, fps)
+            }
+            "set_aspect" => self.set_aspect(a.str("preset")?, a.opt_u32("long_side")?),
+            "set_background" => {
+                let background: Background =
+                    serde_json::from_value(a.req("background")?.clone())
+                        .map_err(|e| AppError::invalid(format!("not a background: {e}")))?;
+                self.set_background(background)
+            }
+            "set_magnet" => self.set_magnet(a.flag("on", true)?),
+            // ---------------- assets
+            "import_media" => {
+                let paths: Vec<PathBuf> = match a.req("paths")? {
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|v| {
+                            v.as_str()
+                                .map(path_from_url)
+                                .ok_or_else(|| bad("paths", "a list of paths"))
+                        })
+                        .collect::<Result<_>>()?,
+                    Value::String(one) => vec![path_from_url(one)],
+                    _ => return Err(bad("paths", "a list of paths")),
+                };
+                let report = self.import_media(&paths)?;
+                Ok(Outcome {
+                    created: report.imported.iter().map(|i| i.0).collect(),
+                    data: json!({
+                        "failed": report.failed.iter().map(|(p, m)| json!({"path": p.display().to_string(), "error": m})).collect::<Vec<_>>(),
+                    }),
+                })
+            }
+            "remove_asset" => self.remove_asset(a.id("asset")?),
+            "asset_waveform" => self.asset_waveform(
+                a.id("asset")?,
+                a.opt_u32("buckets")?.unwrap_or(400) as usize,
+            ),
+            "clip_waveform" => {
+                self.clip_waveform(a.id("clip")?, a.opt_u32("buckets")?.unwrap_or(200) as usize)
+            }
+            // ---------------- tracks
+            "add_track" => {
+                let kind = match a.str("kind")? {
+                    "overlay" => TrackKind::Overlay,
+                    "audio" => TrackKind::Audio,
+                    "main" => TrackKind::Main,
+                    _ => return Err(bad("kind", "overlay or audio")),
+                };
+                self.add_track(kind, a.opt_u32("index")?.map(|i| i as usize))
+            }
+            "remove_track" => self.remove_track(a.id("track")?),
+            "reorder_track" => self.reorder_track(a.id("track")?, a.u32("index")? as usize),
+            // ---------------- clips
+            "add_to_timeline" => {
+                self.add_to_timeline(a.id("asset")?, a.opt_id("track")?, a.opt_ticks("start")?)
+            }
+            "add_text" => self.add_text(
+                a.opt_str("text")?.unwrap_or("Text"),
+                a.opt_str("preset")?,
+                a.opt_id("track")?,
+                a.opt_ticks("start")?,
+                a.opt_ticks("duration")?,
+            ),
+            "add_sticker" => self.add_sticker(
+                a.id("asset")?,
+                a.opt_id("track")?,
+                a.opt_ticks("start")?,
+                a.opt_ticks("duration")?,
+            ),
+            "split_at_playhead" => self.split_at_playhead(a.opt_id("clip")?),
+            "delete_clips" => {
+                self.delete_clips(a.ids("clips")?.as_deref(), a.flag("ripple", true)?)
+            }
+            "duplicate_clips" => self.duplicate_clips(a.ids("clips")?.as_deref()),
+            "trim_clip" => self.trim_clip(
+                a.id("clip")?,
+                edge(&a)?,
+                a.ticks("delta")?,
+                a.flag("ripple", false)?,
+                a.flag("snap", false)?,
+            ),
+            "move_clip" => self.move_clip(
+                a.id("clip")?,
+                a.opt_id("track")?,
+                a.ticks("start")?,
+                a.flag("snap", false)?,
+            ),
+            // ---------------- properties
+            "set_property" => self.set_property(a.opt_id("clip")?, a.str("path")?, a.req("value")?),
+            "get_property" => self.get_property(a.opt_id("clip")?, a.str("path")?),
+            "set_keyframe" => self.set_keyframe(
+                a.opt_id("clip")?,
+                a.str("path")?,
+                a.opt_f64("value")?,
+                interpolation(&a)?,
+            ),
+            "remove_keyframe" => self.remove_keyframe(a.opt_id("clip")?, a.str("path")?),
+            "toggle_keyframe" => self.toggle_keyframe(a.opt_id("clip")?, a.str("path")?),
+            // ---------------- looks
+            "apply_filter" => {
+                self.apply_filter(a.opt_id("clip")?, a.str("filter")?, a.opt_f64("intensity")?)
+            }
+            "remove_filter" => self.remove_filter(a.opt_id("clip")?),
+            "add_effect" => {
+                let effect = a.str("effect")?;
+                let mut params = BTreeMap::new();
+                match a.get("params") {
+                    None => {}
+                    Some(Value::Object(map)) => {
+                        for (key, value) in map {
+                            params.insert(key.clone(), param_value(effect, key, value)?);
+                        }
+                    }
+                    Some(_) => return Err(bad("params", "an object")),
+                }
+                self.add_effect(a.opt_id("clip")?, effect, params)
+            }
+            "remove_effect" => self.remove_effect(a.opt_id("clip")?, a.id("uid")?),
+            "reorder_effect" => {
+                self.reorder_effect(a.opt_id("clip")?, a.id("uid")?, a.u32("index")? as usize)
+            }
+            "set_transition" => self.set_transition(
+                a.opt_id("clip")?,
+                edge(&a)?,
+                a.str("kind")?,
+                a.opt_ticks("duration")?,
+            ),
+            "remove_transition" => self.remove_transition(a.opt_id("clip")?, edge(&a)?),
+            "set_animation" => self.set_animation(
+                a.opt_id("clip")?,
+                slot(&a)?,
+                a.str("animation")?,
+                a.opt_ticks("duration")?,
+            ),
+            "remove_animation" => self.remove_animation(a.opt_id("clip")?, slot(&a)?),
+            "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
+            "remove_mask" => self.remove_mask(a.opt_id("clip")?),
+            "set_chroma_key" => self.set_chroma_key(
+                a.opt_id("clip")?,
+                a.color("color")?,
+                a.opt_f64("intensity")?,
+                a.opt_f64("shadow")?,
+            ),
+            "remove_chroma_key" => self.remove_chroma_key(a.opt_id("clip")?),
+            // ---------------- speed, audio
+            "set_speed" => self.set_speed(a.opt_id("clip")?, a.f64("rate")?),
+            "reverse" => self.reverse(a.opt_id("clip")?, a.flag("on", true)?),
+            "freeze_frame" => self.freeze_frame(a.opt_id("clip")?, a.opt_ticks("duration")?),
+            "extract_audio" => self.extract_audio(a.opt_id("clip")?),
+            // ---------------- markers
+            "add_marker" => self.add_marker(
+                a.opt_str("label")?.unwrap_or(""),
+                a.opt_ticks("time")?,
+                a.color("color")?,
+            ),
+            "move_marker" => self.move_marker(a.id("marker")?, a.ticks("time")?),
+            "remove_marker" => self.remove_marker(a.id("marker")?),
+            // ---------------- captions
+            "import_captions" => {
+                let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {
+                    (Some(text), _) => (text.to_owned(), a.str("format")?.to_owned()),
+                    (None, Some(path)) => {
+                        let path = path_from_url(path);
+                        let format = match a.opt_str("format")? {
+                            Some(f) => f.to_owned(),
+                            None => path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .unwrap_or_default()
+                                .to_owned(),
+                        };
+                        (read_caption_file(&path)?, format)
+                    }
+                    (None, None) => return Err(AppError::invalid("give text or path")),
+                };
+                self.import_captions(&text, &format, a.flag("replace", false)?)
+            }
+            "export_captions" => {
+                let mut outcome = self.export_captions(a.str("format")?)?;
+                if let Some(path) = a.opt_str("path")? {
+                    let path = path_from_url(path);
+                    let text = outcome.data["text"].as_str().unwrap_or_default().to_owned();
+                    std::fs::write(&path, text)
+                        .map_err(|e| AppError::io(path.display().to_string(), e))?;
+                    outcome.data = json!({ "format": outcome.data["format"], "path": path.display().to_string() });
+                }
+                Ok(outcome)
+            }
+            "remove_all_captions" => self.remove_all_captions(),
+            // ---------------- smart
+            "auto_cut" => {
+                let mut cfg = AutoCutConfig::default();
+                if let Some(v) = a.opt_f64("min_shot_secs")? {
+                    cfg.min_shot_secs = v;
+                }
+                if let Some(v) = a.opt_f64("max_shot_secs")? {
+                    cfg.max_shot_secs = v;
+                }
+                if let Some(v) = a.opt_f64("target_shot_secs")? {
+                    cfg.target_shot_secs = v;
+                }
+                self.auto_cut(a.id("music")?, a.ids("sources")?.as_deref(), &cfg)
+            }
+            "beat_markers" => {
+                self.beat_markers(a.opt_id("clip")?, a.opt_u32("beats_per_bar")?.unwrap_or(4))
+            }
+            "remove_silences" => self.remove_silences(a.opt_id("clip")?),
+            // ---------------- export
+            "start_export" => {
+                let mut settings = ExportSettings::new(a.path("output")?);
+                settings.preset = a.opt_str("preset")?.map(str::to_owned);
+                settings.short_side = a.opt_u32("short_side")?;
+                settings.frame_rate = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
+                    (Some(n), d) => Some((n, d.unwrap_or(1))),
+                    (None, None) => None,
+                    (None, Some(_)) => return Err(AppError::invalid("fps_den needs fps_num")),
+                };
+                settings.start = a.opt_ticks("start")?;
+                settings.end = a.opt_ticks("end")?;
+                settings.loudness = a.opt_f64("loudness")?;
+                settings.software = a.flag("software", false)?;
+                self.start_export(&settings)?;
+                none
+            }
+            "cancel_export" => {
+                self.cancel_export()?;
+                none
+            }
+            other => Err(AppError::missing(format!("there is no action {other:?}"))),
+        }
+    }
+}
+
+fn read_caption_file(path: &std::path::Path) -> Result<String> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| AppError::io(path.display().to_string(), e))?
+        .len();
+    if len > reframe_core::caption_io::MAX_CAPTION_BYTES as u64 {
+        return Err(AppError::invalid("that caption file is too large"));
+    }
+    std::fs::read_to_string(path).map_err(|e| AppError::io(path.display().to_string(), e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls_become_paths() {
+        assert_eq!(path_from_url("/a/b.mp4"), PathBuf::from("/a/b.mp4"));
+        assert_eq!(
+            path_from_url("file:///a/b%20c.mp4"),
+            PathBuf::from("/a/b c.mp4")
+        );
+        assert_eq!(
+            path_from_url("file:///C:/x/y.png"),
+            PathBuf::from("C:/x/y.png")
+        );
+        assert_eq!(path_from_url("file:///a/%zz"), PathBuf::from("/a/%zz"));
+        assert_eq!(path_from_url("file:///a/%4"), PathBuf::from("/a/%4"));
+        assert_eq!(path_from_url("file:///a/%C3%A9"), PathBuf::from("/a/é"));
+        assert_eq!(path_from_url("relative/x"), PathBuf::from("relative/x"));
+    }
+
+    #[test]
+    fn ids_and_ticks_accept_numbers_and_strings() {
+        assert_eq!(id_of("k", &json!(5)).unwrap(), Id(5));
+        assert_eq!(id_of("k", &json!("7")).unwrap(), Id(7));
+        for bad in [
+            json!(-1),
+            json!("x"),
+            json!(1.5),
+            json!(true),
+            json!(null),
+            json!([1]),
+        ] {
+            assert!(id_of("k", &bad).is_err(), "{bad}");
+        }
+        assert_eq!(ticks_of("k", &json!(-9)).unwrap(), Ticks(-9));
+        assert_eq!(ticks_of("k", &json!("123")).unwrap(), Ticks(123));
+        assert_eq!(ticks_of("k", &json!(2.0)).unwrap(), Ticks(2));
+        for bad in [
+            json!(1.5),
+            json!("1.5"),
+            json!(1e30),
+            json!(null),
+            json!({}),
+            json!(""),
+        ] {
+            assert!(ticks_of("k", &bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_action_list_has_no_duplicates() {
+        let mut names = ACTIONS.to_vec();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(names.len(), before);
+    }
+}
