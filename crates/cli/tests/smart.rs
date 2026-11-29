@@ -1102,6 +1102,50 @@ fn smart_rejects_empty_media_and_bounds_huge_videos() {
     let bounded = fails(&["smart", f, "autocut", &asset.to_string()]);
     assert!(bounded.contains("too many frames"), "{bounded}");
     assert_eq!(project_bytes(&folder), untouched);
+    // The same bound guards clip-window analysis (stabilize, deflicker, reframe).
+    let clip = add_media_clip(&folder, asset, 0, 340 * FRAME, json!({}));
+    let untouched = project_bytes(&folder);
+    let bounded = fails(&["smart", f, "stabilize", &clip.to_string()]);
+    assert!(bounded.contains("too many frames"), "{bounded}");
+    assert_eq!(project_bytes(&folder), untouched);
+}
+
+#[test]
+#[cfg(unix)]
+fn smart_fails_cleanly_when_the_autosave_journal_is_unwritable() {
+    let tmp = TempDir::new().unwrap();
+    let folder = new_project(&tmp, "p", 64, 48);
+    let f = folder.to_str().unwrap();
+    let wav = tmp.path().join("speech.wav");
+    write_wav(&wav, speech(&[(0.0, 1.0)], 2.0));
+    let asset = import(&folder, &wav);
+    // A journal that can be read but not written must fail the command at the
+    // journaling step, before the project file is touched.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            folder.join("autosave").join("journal.log"),
+            std::fs::Permissions::from_mode(0o444),
+        )
+        .unwrap();
+    }
+    let untouched = project_bytes(&folder);
+    for args in [
+        vec!["smart", f, "beats", &asset.to_string()],
+        vec![
+            "smart",
+            f,
+            "silence",
+            &asset.to_string(),
+            "--min-seconds",
+            "0.1",
+        ],
+    ] {
+        let message = fails(&args);
+        assert!(message.contains("autosave journal"), "{args:?}: {message}");
+        assert_eq!(project_bytes(&folder), untouched, "{args:?}");
+    }
 }
 
 // ---- analysis follows what the clip shows ------------------------------------
@@ -1359,4 +1403,31 @@ fn smart_analysis_follows_reverse_playback() {
         stabilized < unstable * 0.4,
         "reverse: frame motion only fell from {unstable} to {stabilized}"
     );
+}
+
+#[test]
+fn reframe_refuses_a_crop_path_too_large_to_apply_atomically() {
+    let tmp = TempDir::new().unwrap();
+    let folder = new_project(&tmp, "p", 64, 48);
+    let f = folder.to_str().unwrap();
+    // A 32x12 video whose only salient thing teleports between both ends every
+    // frame: the crop path jumps too often to simplify below the atomic-batch
+    // limit, so the command refuses instead of writing a gigantic batch.
+    let video = tmp.path().join("teleport.mkv");
+    write_video(&video, 32, 12, 2501, |i, x, y| {
+        let centre: i32 = if i % 2 == 0 { 2 } else { 30 };
+        let bright = x as i32 + 1 > centre - 3 && (x as i32) < centre + 3 && y + 1 > 3 && y < 9;
+        if bright {
+            [230, 230, 230, 255]
+        } else {
+            [25, 25, 25, 255]
+        }
+    });
+    let asset = import(&folder, &video);
+    let clip = add_media_clip(&folder, asset, 0, 2501 * FRAME, json!({}));
+    let untouched = project_bytes(&folder);
+
+    let message = fails(&["smart", f, "reframe", &clip.to_string(), "--aspect", "1"]);
+    assert!(message.contains("too many crop keyframes"), "{message}");
+    assert_eq!(project_bytes(&folder), untouched);
 }
