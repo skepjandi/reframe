@@ -70,24 +70,39 @@ pub fn parse_host(rustc_vv: &str) -> Result<String, XtaskError> {
         .ok_or(XtaskError::UnknownHost)
 }
 
-/// The complete `./configure` argument list for FFmpeg.
+/// The complete `./configure` argument list for FFmpeg. Libraries skipped for `target` drop
+/// their `ffmpeg_flag`; a cross build names the target compiler and folds the arch, deployment
+/// target and sysroot flags into the include/lib searches.
 pub fn ffmpeg_configure_args(
     manifest: &Manifest,
     target: &str,
     prefix: &Path,
+    cross: Option<&platform::CrossSpec>,
 ) -> Result<Vec<String>, XtaskError> {
     let mut args = vec![format!("--prefix={}", prefix.display())];
     args.extend(platform::COMMON.iter().map(|s| (*s).to_owned()));
     args.extend(platform::platform_flags(target)?);
-    args.extend(manifest.lib.iter().map(|l| l.ffmpeg_flag.clone()));
-    args.push(format!(
-        "--extra-cflags=-I{}",
-        prefix.join("include").display()
-    ));
-    args.push(format!(
-        "--extra-ldflags=-L{}",
-        prefix.join("lib").display()
-    ));
+    args.extend(
+        manifest
+            .lib
+            .iter()
+            .filter(|l| l.skipped_on(target).is_none())
+            .map(|l| l.ffmpeg_flag.clone()),
+    );
+    let include = format!("-I{}", prefix.join("include").display());
+    let libdir = format!("-L{}", prefix.join("lib").display());
+    match cross {
+        None => {
+            args.push(format!("--extra-cflags={include}"));
+            args.push(format!("--extra-ldflags={libdir}"));
+        }
+        Some(x) => {
+            args.push(format!("--cc={}", x.cc));
+            args.push(format!("--cxx={}", x.cxx));
+            args.push(format!("--extra-cflags={} {include}", x.apple_flags));
+            args.push(format!("--extra-ldflags={} {libdir}", x.apple_flags));
+        }
+    }
     Ok(args)
 }
 
@@ -123,11 +138,13 @@ fn build_lib(
     src: &Path,
     prefix: &Path,
     jobs: usize,
+    toolchain: &Toolchain,
     pkg_path: &str,
 ) -> Result<(), XtaskError> {
     let jobs = jobs.to_string();
     let with_env = |c: &mut Command| {
         c.env("PKG_CONFIG_PATH", pkg_path);
+        toolchain.apply_env(c);
     };
     match lib.build {
         BuildKind::Autotools => {
@@ -135,11 +152,17 @@ fn build_lib(
             configure
                 .current_dir(src)
                 .arg(format!("--prefix={}", prefix.display()))
-                .args(&lib.args);
+                .args(&lib.args)
+                .args(autotools_cross_args(lib, toolchain.cross.as_ref()));
             with_env(&mut configure);
             run(&mut configure)?;
-            run(Command::new("make").current_dir(src).args(["-j", &jobs]))?;
-            run(Command::new("make").current_dir(src).arg("install"))
+            run(Command::new("make")
+                .current_dir(src)
+                .env("PATH", &toolchain.path))?;
+            run(Command::new("make")
+                .current_dir(src)
+                .env("PATH", &toolchain.path)
+                .arg("install"))
         }
         BuildKind::Cmake => {
             let build = src.join("reframe-build");
@@ -152,24 +175,52 @@ fn build_lib(
                 .arg(format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display()))
                 .arg("-DCMAKE_INSTALL_LIBDIR=lib")
                 .arg("-DCMAKE_BUILD_TYPE=Release")
-                .args(&lib.args);
+                .args(&lib.args)
+                .args(
+                    toolchain
+                        .cross
+                        .as_ref()
+                        .map(|x| x.cmake_args.clone())
+                        .unwrap_or_default(),
+                );
             with_env(&mut configure);
             run(&mut configure)?;
             run(Command::new("cmake")
                 .arg("--build")
                 .arg(&build)
+                .env("PATH", &toolchain.path)
                 .args(["--parallel", &jobs]))?;
-            run(Command::new("cmake").arg("--install").arg(&build))
+            run(Command::new("cmake")
+                .arg("--install")
+                .arg(&build)
+                .env("PATH", &toolchain.path))
         }
         BuildKind::Make => {
             let mut make = Command::new("make");
             make.current_dir(src)
                 .args(["-j", &jobs])
                 .arg(format!("PREFIX={}", prefix.display()))
-                .args(&lib.args);
+                .args(&lib.args)
+                .args(
+                    toolchain
+                        .cross
+                        .as_ref()
+                        .map(|x| x.make_overrides.clone())
+                        .unwrap_or_default(),
+                );
             with_env(&mut make);
             run(&mut make)
         }
+    }
+}
+
+/// Cross additions to an autotools `configure`. libvpx is not autotools: it takes a `--target`
+/// from its own platform list (`x86_64-iphonesimulator-gcc`) instead of `--host`.
+fn autotools_cross_args(lib: &Lib, cross: Option<&platform::CrossSpec>) -> Vec<String> {
+    match cross {
+        None => Vec::new(),
+        Some(x) if lib.name == "libvpx" => vec![format!("--target={}", x.vpx_target)],
+        Some(x) => vec![format!("--host={}", x.autotools_host)],
     }
 }
 
@@ -226,14 +277,176 @@ fn normalize_ffmpeg_pkg_config(prefix: &Path) -> Result<(), XtaskError> {
     Ok(())
 }
 
-/// Builds every pinned library, then FFmpeg, then verifies the result is LGPL-clean.
+/// The toolchain a build runs under: the host compiler, or Xcode's with the cross flags for
+/// one of the supported iOS targets. `path` is the `PATH` every build command runs with
+/// (nasm's directory in front for the x86 targets that need it for asm).
+#[derive(Debug, Clone)]
+pub struct Toolchain {
+    pub cross: Option<platform::CrossSpec>,
+    pub path: String,
+}
+
+impl Toolchain {
+    fn host() -> Toolchain {
+        Toolchain {
+            cross: None,
+            path: std::env::var("PATH").unwrap_or_default(),
+        }
+    }
+
+    fn apply_env(&self, command: &mut Command) {
+        command.env("PATH", &self.path);
+        if let Some(x) = &self.cross {
+            command.env("CC", &x.cc).env("CXX", &x.cxx);
+        }
+    }
+
+    /// Resolves Xcode's clang and the target SDK for `triple`, and puts nasm (the x86 assembler
+    /// libaom, openh264 and FFmpeg need) in front of `PATH` when it is installed.
+    fn resolve(triple: &str) -> Result<Toolchain, XtaskError> {
+        let clang = capture(Command::new("xcrun").args(["-f", "clang"]))?
+            .trim()
+            .to_owned();
+        let sdk = capture(
+            Command::new("xcrun")
+                .arg("--sdk")
+                .arg(platform::sdk_name(triple)?)
+                .arg("--show-sdk-path"),
+        )?
+        .trim()
+        .to_owned();
+        let mut path = std::env::var("PATH").unwrap_or_default();
+        if triple.starts_with("x86_64")
+            && let Ok(nasm) = capture(Command::new("which").arg("nasm"))
+            && let Some(dir) = PathBuf::from(nasm.trim()).parent()
+        {
+            path = format!("{}:{}", dir.display(), path);
+        }
+        Ok(Toolchain {
+            cross: Some(platform::cross_spec(triple, &clang, &sdk)?),
+            path,
+        })
+    }
+
+    /// The toolchain for `target`: the host's, or Xcode's for a cross-buildable iOS triple.
+    /// Anything else is refused before any download.
+    fn for_target(target: &str) -> Result<Toolchain, XtaskError> {
+        if target == host_triple()? {
+            Ok(Toolchain::host())
+        } else if platform::is_supported_cross_target(target) {
+            Toolchain::resolve(target)
+        } else {
+            Err(XtaskError::CrossBuild(target.to_owned()))
+        }
+    }
+}
+
+/// Runs `command` to completion and returns its trimmed stdout.
+fn capture(command: &mut Command) -> Result<String, XtaskError> {
+    let text = format!("{command:?}");
+    let output = command
+        .output()
+        .map_err(|source| XtaskError::CommandStart {
+            command: text.clone(),
+            source,
+        })?;
+    if !output.status.success() {
+        return Err(XtaskError::CommandFailed {
+            command: text,
+            status: output.status.to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The `@rpath` install name FFmpeg's dylibs are embedded under: the major-version symlink
+/// name (`libavcodec-reframe.63.dylib`), which is what dependents link and what the app ships
+/// in `Frameworks`. Real files (`…63.24.100.dylib`) fold down to it; anything that is not a
+/// suffixed version name stays `None`.
+pub fn rpath_install_name(file_name: &str) -> Option<String> {
+    let stem = file_name.strip_suffix(".dylib")?;
+    let parts: Vec<&str> = stem.split('.').collect();
+    let major = match parts.as_slice() {
+        [_base, major] | [_base, major, ..] if major.chars().all(|c| c.is_ascii_digit()) => *major,
+        _ => return None,
+    };
+    (parts[0].contains("-reframe") && !major.is_empty())
+        .then(|| format!("@rpath/{}.{}.dylib", parts[0], major))
+}
+
+/// The `install_name_tool` rewrites that make a dependency loadable from `@rpath`: every
+/// `otool -L` line that names a suffixed dylib by its absolute install path becomes its
+/// `@rpath` install name. Lines naming system libraries and frameworks are left alone, and
+/// dependencies already rewritten are (idempotently) skipped.
+pub fn rpath_rewrites(dependency_lines: &[String]) -> Vec<(String, String)> {
+    dependency_lines
+        .iter()
+        .filter_map(|line| {
+            let path = line.trim().split(' ').next()?.to_owned();
+            let name = path.rsplit('/').next()?.to_owned();
+            if !(path.starts_with('/') && name.contains("-reframe")) {
+                return None;
+            }
+            Some((path, rpath_install_name(&name)?))
+        })
+        .collect()
+}
+
+/// Rewrites the install names of the installed FFmpeg dylibs to `@rpath/<major>.dylib` so an
+/// app can embed them (iOS: the app links them dynamically from `<app>/Frameworks`, which its
+/// `LC_RPATH` points at). Only the real files are rewritten — the versioned and unsuffixed
+/// names are symlinks FFmpeg installs alongside them. The host build keeps the absolute names
+/// `macdeployqt` expects. Idempotent, so the already-built fast path runs it too.
+fn install_names_to_rpath(prefix: &Path) -> Result<(), XtaskError> {
+    let lib = prefix.join("lib");
+    let entries = std::fs::read_dir(&lib).map_err(|source| XtaskError::Io {
+        path: lib.clone(),
+        source,
+    })?;
+    let mut dylibs: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|t| !t.is_symlink()))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(rpath_install_name)
+                .is_some()
+        })
+        .collect();
+    dylibs.sort();
+    for dylib in &dylibs {
+        let name = dylib.file_name().unwrap_or_default();
+        let id = rpath_install_name(&name.to_string_lossy()).unwrap_or_default();
+        run(Command::new("install_name_tool")
+            .arg("-id")
+            .arg(&id)
+            .arg(dylib))?;
+        let output = capture(Command::new("otool").arg("-L").arg(dylib))?;
+        let lines: Vec<String> = output.lines().skip(1).map(str::to_owned).collect();
+        for (old, new) in rpath_rewrites(&lines) {
+            run(Command::new("install_name_tool")
+                .arg("-change")
+                .arg(old)
+                .arg(new)
+                .arg(dylib))?;
+        }
+    }
+    Ok(())
+}
+
+/// Builds every pinned library, then FFmpeg, then verifies the result is LGPL-clean. The host
+/// target and the cross-buildable iOS targets (see `platform::CROSS_TARGETS`) are allowed.
 pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskError> {
     let manifest = Manifest::parse(manifest_text)?;
-    if options.target != host_triple()? {
-        return Err(XtaskError::CrossBuild(options.target.clone()));
-    }
+    let toolchain = Toolchain::for_target(&options.target)?;
     let layout = Layout::new(&options.repo_root, &options.target);
-    let args = ffmpeg_configure_args(&manifest, &options.target, &layout.prefix)?;
+    let args = ffmpeg_configure_args(
+        &manifest,
+        &options.target,
+        &layout.prefix,
+        toolchain.cross.as_ref(),
+    )?;
     let want = stamp(manifest_text, &args, &layout.prefix)?;
     let stamp_path = layout.prefix.join(".reframe-stamp");
     if !options.force && std::fs::read_to_string(&stamp_path).is_ok_and(|s| s.trim() == want) {
@@ -242,6 +455,9 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             manifest.ffmpeg.version,
             layout.prefix.display()
         );
+        if toolchain.cross.is_some() {
+            install_names_to_rpath(&layout.prefix)?;
+        }
         normalize_ffmpeg_pkg_config(&layout.prefix)?;
         return crate::verify::verify_prefix(&layout.prefix).map(|_| ());
     }
@@ -251,6 +467,10 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
     let pkg_path = pkg_path.to_string_lossy().into_owned();
 
     for lib in &manifest.lib {
+        if let Some(reason) = lib.skipped_on(&options.target) {
+            println!("==> {} {} skipped: {}", lib.name, lib.version, reason);
+            continue;
+        }
         println!("==> {} {}", lib.name, lib.version);
         let archive = fetch::fetch(&lib.name, &lib.url, &lib.sha256, &layout.downloads)?;
         extract(&archive, &layout.work)?;
@@ -259,6 +479,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             &layout.work.join(&lib.dir),
             &layout.prefix,
             options.jobs,
+            &toolchain,
             &pkg_path,
         )?;
     }
@@ -274,12 +495,20 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         .args(&args)
         .env("PKG_CONFIG_LIBDIR", &pkg_path)
         .env("PKG_CONFIG_PATH", &pkg_path);
+    toolchain.apply_env(&mut configure);
     run(&mut configure)?;
     run(Command::new("make")
         .current_dir(&dir)
+        .env("PATH", &toolchain.path)
         .args(["-j", &options.jobs.to_string()]))?;
-    run(Command::new("make").current_dir(&dir).arg("install"))?;
+    run(Command::new("make")
+        .current_dir(&dir)
+        .env("PATH", &toolchain.path)
+        .arg("install"))?;
 
+    if toolchain.cross.is_some() {
+        install_names_to_rpath(&layout.prefix)?;
+    }
     normalize_ffmpeg_pkg_config(&layout.prefix)?;
     crate::verify::verify_prefix(&layout.prefix)?;
     std::fs::write(&stamp_path, want).map_err(|source| XtaskError::Io {
@@ -323,7 +552,8 @@ mod tests {
     #[test]
     fn configure_args_are_lgpl_shared_and_hermetic() {
         let args =
-            ffmpeg_configure_args(&manifest(), "aarch64-apple-darwin", Path::new("/p")).unwrap();
+            ffmpeg_configure_args(&manifest(), "aarch64-apple-darwin", Path::new("/p"), None)
+                .unwrap();
         assert_eq!(args[0], "--prefix=/p");
         assert!(args.contains(&"--build-suffix=-reframe".to_owned()));
         for must in [
@@ -347,6 +577,66 @@ mod tests {
         }
     }
 
+    fn ios_cross() -> platform::CrossSpec {
+        platform::cross_spec("x86_64-apple-ios", "/usr/bin/clang", "/sdk").unwrap()
+    }
+
+    #[test]
+    fn cross_configure_args_name_the_toolchain_and_stay_lgpl() {
+        let cross = ios_cross();
+        let args = ffmpeg_configure_args(
+            &manifest(),
+            "x86_64-apple-ios",
+            Path::new("/p"),
+            Some(&cross),
+        )
+        .unwrap();
+        assert!(
+            args.contains(&format!("--cc={}", cross.cc)),
+            "--cc must name the target compiler"
+        );
+        assert!(args.contains(&"--enable-cross-compile".to_owned()));
+        assert!(args.contains(&"--target-os=darwin".to_owned()));
+        assert!(args.contains(&"--arch=x86_64".to_owned()));
+        let cflags = args
+            .iter()
+            .find(|a| a.starts_with("--extra-cflags="))
+            .unwrap();
+        assert!(cflags.contains("-arch x86_64"), "{cflags}");
+        assert!(cflags.contains("-isysroot /sdk"), "{cflags}");
+        assert!(cflags.contains("-I/p/include"), "{cflags}");
+        let ldflags = args
+            .iter()
+            .find(|a| a.starts_with("--extra-ldflags="))
+            .unwrap();
+        assert!(ldflags.contains("-L/p/lib"), "{ldflags}");
+        assert!(
+            crate::verify::license_violations("LGPL version 2.1 or later", &args.join(" "))
+                .is_empty()
+        );
+        for lib in &manifest().lib {
+            assert!(args.contains(&lib.ffmpeg_flag), "{}", lib.ffmpeg_flag);
+        }
+    }
+
+    #[test]
+    fn skipped_libraries_drop_their_ffmpeg_flag_for_that_target_only() {
+        let mut manifest = manifest();
+        manifest.lib[0]
+            .skip
+            .insert("x86_64-apple-ios".to_owned(), "needs meson".to_owned());
+        let skipped = &manifest.lib[0].ffmpeg_flag;
+        let cross = ios_cross();
+        let args =
+            ffmpeg_configure_args(&manifest, "x86_64-apple-ios", Path::new("/p"), Some(&cross))
+                .unwrap();
+        assert!(!args.contains(skipped), "{skipped} must be dropped");
+        let host_args =
+            ffmpeg_configure_args(&manifest, "aarch64-apple-darwin", Path::new("/p"), None)
+                .unwrap();
+        assert!(host_args.contains(skipped), "{skipped} stays on the host");
+    }
+
     #[test]
     fn every_supported_platform_uses_the_suffix() {
         for target in [
@@ -356,7 +646,7 @@ mod tests {
             "x86_64-unknown-linux-gnu",
             "aarch64-linux-android",
         ] {
-            let args = ffmpeg_configure_args(&manifest(), target, Path::new("/p")).unwrap();
+            let args = ffmpeg_configure_args(&manifest(), target, Path::new("/p"), None).unwrap();
             assert!(
                 args.iter().any(|arg| arg == "--build-suffix=-reframe"),
                 "{target}"
@@ -367,8 +657,52 @@ mod tests {
     #[test]
     fn configure_args_reject_unknown_targets() {
         assert!(
-            ffmpeg_configure_args(&manifest(), "wasm32-unknown-unknown", Path::new("/p")).is_err()
+            ffmpeg_configure_args(&manifest(), "wasm32-unknown-unknown", Path::new("/p"), None)
+                .is_err()
         );
+    }
+
+    #[test]
+    fn autotools_cross_args_follow_the_library_configure_dialect() {
+        let cross = ios_cross();
+        let vpx = Lib {
+            name: "libvpx".to_owned(),
+            ..manifest().lib[0].clone()
+        };
+        assert_eq!(
+            autotools_cross_args(&vpx, Some(&cross)),
+            vec!["--target=x86_64-iphonesimulator-gcc".to_owned()]
+        );
+        let opus = Lib {
+            name: "opus".to_owned(),
+            ..manifest().lib[0].clone()
+        };
+        assert_eq!(
+            autotools_cross_args(&opus, Some(&cross)),
+            vec!["--host=x86_64-apple-darwin".to_owned()]
+        );
+        assert!(autotools_cross_args(&opus, None).is_empty());
+    }
+
+    #[test]
+    fn rpath_rewrites_touch_only_the_suffixed_dylib_lines() {
+        let lines: Vec<String> = [
+            "/p/lib/libavcodec-reframe.63.dylib (compatibility version 63.0.0)",
+            "/usr/lib/libz.1.dylib (compatibility version 1.0.0)",
+            "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo",
+            "@executable_path/Frameworks/libavutil-reframe.61.dylib",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(
+            rpath_rewrites(&lines),
+            vec![(
+                "/p/lib/libavcodec-reframe.63.dylib".to_owned(),
+                "@rpath/libavcodec-reframe.63.dylib".to_owned()
+            )]
+        );
+        assert!(rpath_rewrites(&[]).is_empty());
     }
 
     #[test]
@@ -404,7 +738,21 @@ mod tests {
     }
 
     #[test]
-    fn cross_builds_are_refused_before_any_download() {
+    fn rpath_install_names_use_the_major_version_name() {
+        assert_eq!(
+            rpath_install_name("libavcodec-reframe.63.24.100.dylib").as_deref(),
+            Some("@rpath/libavcodec-reframe.63.dylib")
+        );
+        assert_eq!(
+            rpath_install_name("libswresample-reframe.7.dylib").as_deref(),
+            Some("@rpath/libswresample-reframe.7.dylib")
+        );
+        assert_eq!(rpath_install_name("libavcodec-reframe.dylib"), None);
+        assert_eq!(rpath_install_name("libavcodec.63.dylib"), None);
+    }
+
+    #[test]
+    fn unsupported_cross_builds_are_refused_before_any_download() {
         let dir = tempfile::tempdir().unwrap();
         let options = BuildOptions {
             repo_root: dir.path().to_path_buf(),
@@ -421,6 +769,7 @@ mod tests {
             build("junk [[", &options),
             Err(XtaskError::Manifest(_))
         ));
+        assert!(!dir.path().join("vendor").exists());
     }
 
     #[test]

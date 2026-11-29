@@ -80,10 +80,12 @@ QtObject {
 
     // ---- motion ------------------------------------------------------------------------------
     // Off under the OS reduced-motion preference (Qt.styleHints.accessibility.motionPreference)
-    // or when forced; never applied to drag, trim or scrub.
+    // or when forced; never applied to drag, trim or scrub. The accessibility group is a
+    // platform option (macOS provides it; the iOS theme does not), so an absent preference
+    // means animations stay on.
     property bool forceReducedMotion: false
     readonly property bool reducedMotion: forceReducedMotion
-            || Qt.styleHints.accessibility.motionPreference !== 0
+            || (Qt.styleHints.accessibility ? Qt.styleHints.accessibility.motionPreference !== 0 : false)
     readonly property int durationFast: reducedMotion ? 0 : 120
     readonly property int durationMed: reducedMotion ? 0 : 160
     readonly property int durationSlow: reducedMotion ? 0 : 200

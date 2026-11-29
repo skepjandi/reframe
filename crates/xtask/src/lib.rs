@@ -77,7 +77,7 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
     let layout = Layout::new(&root, &target);
     if print_configure {
         let manifest = manifest::Manifest::parse(&manifest_text)?;
-        for arg in build::ffmpeg_configure_args(&manifest, &target, &layout.prefix)? {
+        for arg in build::ffmpeg_configure_args(&manifest, &target, &layout.prefix, None)? {
             println!("{arg}");
         }
         return Ok(());

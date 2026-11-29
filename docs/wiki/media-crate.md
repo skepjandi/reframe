@@ -10,7 +10,7 @@
 cargo xtask ffmpeg                    # fetch, verify, build, install into vendor/ffmpeg/<target>/
 cargo xtask ffmpeg --verify           # inspect the installed libraries; fail on GPL / non-free
 cargo xtask ffmpeg --print-configure  # show the configure switches for the target
-cargo xtask ffmpeg --target aarch64-apple-ios --jobs 3 --force
+cargo xtask ffmpeg --target x86_64-apple-ios --jobs 3 --force   # iOS simulator: shared dylibs, built and run; see mobile-build.md
 ```
 
 - **Pinned sources.** `vendor/ffmpeg.toml` records the URL and SHA-256 of FFmpeg 9.1 and of each optional codec library. `xtask` downloads over HTTPS, hashes the archive and aborts on a mismatch. Nothing else is fetched at build or run time; the app itself has no network access.

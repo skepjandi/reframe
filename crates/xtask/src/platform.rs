@@ -1,5 +1,7 @@
-//! FFmpeg `configure` switches per target. Only the host target is built by `cargo xtask`;
-//! the other rows are the documented, unexecuted starting point for each platform's build.
+//! FFmpeg `configure` switches per target, and the cross toolchain for the targets `cargo xtask`
+//! can build from a macOS host (the iOS triples; the required one is `x86_64-apple-ios`, the
+//! architecture of Qt's iOS kit for the simulator). The other rows are the documented,
+//! unexecuted starting point for each platform's build.
 
 use crate::error::XtaskError;
 
@@ -87,6 +89,99 @@ pub fn platform_flags(triple: &str) -> Result<Vec<String>, XtaskError> {
     Ok(out)
 }
 
+/// Targets `cargo xtask ffmpeg --target <t>` can cross-build from a macOS host with Xcode.
+/// `x86_64-apple-ios` is the required one (the Qt 6.9 iOS kit has no arm64 simulator slice);
+/// the arm64 ones are accepted because they cost nothing extra to configure.
+pub const CROSS_TARGETS: &[&str] = &[
+    "x86_64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-apple-ios",
+];
+
+/// The minimum iOS version every cross build targets, matching `scripts/ios-build.sh` and the
+/// Xcode deployment target of the app.
+pub const IOS_DEPLOYMENT_TARGET: &str = "16.0";
+
+pub fn is_supported_cross_target(triple: &str) -> bool {
+    CROSS_TARGETS.contains(&triple)
+}
+
+/// The Xcode SDK a triple builds against: the simulator triples use `iphonesimulator`, the
+/// device triple `iphoneos`.
+pub fn sdk_name(triple: &str) -> Result<&'static str, XtaskError> {
+    match triple {
+        "x86_64-apple-ios" | "aarch64-apple-ios-sim" => Ok("iphonesimulator"),
+        "aarch64-apple-ios" => Ok("iphoneos"),
+        _ => Err(XtaskError::UnsupportedTarget(triple.to_owned())),
+    }
+}
+
+/// The cross toolchain for one target: the C compiler command (with its arch, deployment
+/// target and sysroot flags) and the per-build system additions each pinned library needs.
+/// `clang` is Xcode's (`xcrun -f clang`) and `sdk` the `xcrun --sdk <name> --show-sdk-path`
+/// result; the caller supplies them so this stays a pure function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrossSpec {
+    /// Full `CC` value: the compiler plus `-arch`, the deployment-target flag and `-isysroot`.
+    pub cc: String,
+    /// The same for `CXX`.
+    pub cxx: String,
+    /// `--host` for autotools `configure` (run tests are skipped when it differs from the host).
+    pub autotools_host: String,
+    /// Extra CMake arguments that make it a cross build for the target SDK.
+    pub cmake_args: Vec<String>,
+    /// `--target` for libvpx's `configure` (its own target list names the platforms).
+    pub vpx_target: String,
+    /// `make` overrides for openh264's `platform-ios.mk`.
+    pub make_overrides: Vec<String>,
+    /// The compiler and linker flags FFmpeg's `--extra-cflags`/`--extra-ldflags` need.
+    pub apple_flags: String,
+}
+
+pub fn cross_spec(triple: &str, clang: &str, sdk: &str) -> Result<CrossSpec, XtaskError> {
+    if !is_supported_cross_target(triple) {
+        return Err(XtaskError::UnsupportedTarget(triple.to_owned()));
+    }
+    let (arch, min_flag) = match triple {
+        "x86_64-apple-ios" => ("x86_64", "-mios-simulator-version-min"),
+        "aarch64-apple-ios-sim" => ("arm64", "-mios-simulator-version-min"),
+        "aarch64-apple-ios" => ("arm64", "-miphoneos-version-min"),
+        _ => return Err(XtaskError::UnsupportedTarget(triple.to_owned())),
+    };
+    let vpx_target = match triple {
+        "x86_64-apple-ios" => "x86_64-iphonesimulator-gcc",
+        "aarch64-apple-ios-sim" => "arm64-darwin25-gcc",
+        "aarch64-apple-ios" => "arm64-darwin-gcc",
+        _ => return Err(XtaskError::UnsupportedTarget(triple.to_owned())),
+    };
+    let apple_flags = format!("-arch {arch} {min_flag}={IOS_DEPLOYMENT_TARGET} -isysroot {sdk}");
+    let compiler = |exe: &str| {
+        format!("{exe} -arch {arch} {min_flag}={IOS_DEPLOYMENT_TARGET} -isysroot {sdk}")
+    };
+    Ok(CrossSpec {
+        cc: compiler(clang),
+        cxx: compiler(&format!("{clang}++")),
+        autotools_host: format!("{}-apple-darwin", triple.split('-').next().unwrap_or("")),
+        cmake_args: [
+            "-DCMAKE_SYSTEM_NAME=iOS".to_owned(),
+            format!("-DCMAKE_OSX_SYSROOT={}", sdk_name(triple)?),
+            format!("-DCMAKE_OSX_ARCHITECTURES={arch}"),
+            format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_DEPLOYMENT_TARGET}"),
+            format!("-DCMAKE_C_COMPILER={clang}"),
+            format!("-DCMAKE_CXX_COMPILER={clang}++"),
+        ]
+        .into_iter()
+        .collect(),
+        vpx_target: vpx_target.to_owned(),
+        make_overrides: vec![
+            "OS=ios".to_owned(),
+            format!("ARCH={arch}"),
+            format!("SDK_MIN={IOS_DEPLOYMENT_TARGET}"),
+        ],
+        apple_flags,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +254,63 @@ mod tests {
             Err(XtaskError::UnsupportedTarget(_))
         ));
         assert_eq!(os_of("aarch64-apple-ios-sim").unwrap(), Os::Ios);
+    }
+
+    #[test]
+    fn every_cross_target_has_a_complete_toolchain_spec() {
+        for triple in CROSS_TARGETS {
+            let spec = cross_spec(triple, "/usr/bin/clang", "/sdk").unwrap();
+            assert!(spec.cc.starts_with("/usr/bin/clang -arch "), "{triple}");
+            assert!(spec.cc.contains("-isysroot /sdk"), "{triple}");
+            assert!(
+                spec.cmake_args
+                    .contains(&"-DCMAKE_SYSTEM_NAME=iOS".to_owned()),
+                "{triple}"
+            );
+            assert!(
+                spec.make_overrides.contains(&"OS=ios".to_owned()),
+                "{triple}"
+            );
+            assert_eq!(
+                spec.autotools_host,
+                format!("{}-apple-darwin", triple.split('-').next().unwrap_or("")),
+                "{triple}"
+            );
+        }
+    }
+
+    #[test]
+    fn simulator_and_device_targets_pick_their_sdk() {
+        assert_eq!(sdk_name("x86_64-apple-ios").unwrap(), "iphonesimulator");
+        assert_eq!(
+            sdk_name("aarch64-apple-ios-sim").unwrap(),
+            "iphonesimulator"
+        );
+        assert_eq!(sdk_name("aarch64-apple-ios").unwrap(), "iphoneos");
+        assert!(sdk_name("aarch64-linux-android").is_err());
+    }
+
+    #[test]
+    fn the_required_simulator_target_has_each_recipe() {
+        let spec = cross_spec("x86_64-apple-ios", "clang", "/sdk").unwrap();
+        assert_eq!(spec.vpx_target, "x86_64-iphonesimulator-gcc");
+        assert!(spec.make_overrides.contains(&"ARCH=x86_64".to_owned()));
+        assert!(spec.cc.contains("-mios-simulator-version-min=16.0"));
+        assert!(spec.apple_flags.contains("-arch x86_64"));
+        assert!(
+            cross_spec("aarch64-apple-ios", "clang", "/sdk")
+                .unwrap()
+                .cc
+                .contains("-miphoneos-version-min=16.0")
+        );
+    }
+
+    #[test]
+    fn unsupported_cross_targets_are_refused() {
+        assert!(matches!(
+            cross_spec("aarch64-linux-android", "clang", "/sdk"),
+            Err(XtaskError::UnsupportedTarget(_))
+        ));
+        assert!(!is_supported_cross_target("x86_64-unknown-linux-gnu"));
     }
 }

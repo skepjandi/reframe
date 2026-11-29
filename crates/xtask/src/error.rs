@@ -25,7 +25,7 @@ pub enum XtaskError {
     #[error("unsupported target {0}")]
     UnsupportedTarget(String),
     #[error(
-        "target {0} is not the host: cross builds need the platform toolchain; use --print-configure for its flags"
+        "target {0} cannot be built here: only the host and the iOS targets in platform::CROSS_TARGETS have a toolchain (use --print-configure for other targets' flags)"
     )]
     CrossBuild(String),
     #[error("no FFmpeg build at {0}; run `cargo xtask ffmpeg`")]
