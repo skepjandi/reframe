@@ -13,6 +13,7 @@ QtObject {
         slots()
         globalKeys()
         phoneSheet()
+        phoneBounds()
         gallery()
     }
 
@@ -175,6 +176,39 @@ QtObject {
         t.settle()
         t.clear()
         t.setClass("desktop")
+    }
+    function phoneBounds() {
+        var sizes = [[320, 667], [360, 800], [393, 852], [430, 932], [852, 393]]
+        for (var i = 0; i < sizes.length; i++) {
+            t.setClass("phone")
+            var s = shell(sizes[i][0], sizes[i][1])
+            t.eq(s.layoutClass, "phone", "phone class at " + sizes[i][0] + "x" + sizes[i][1])
+            var bad = overflow(s, sizes[i][0], sizes[i][1])
+            t.same(bad, [], "phone " + sizes[i][0] + "x" + sizes[i][1]
+                        + ": every control is inside the window: " + bad.join("; "))
+            t.clear()
+        }
+        t.setClass("desktop")
+    }
+    // Visible items whose rectangle leaves the window, skipping clipped subtrees: content that
+    // scrolls in a Flickable may extend past the viewport; the viewport itself may not.
+    function overflow(item, w, h) {
+        var bad = []
+        function walk(it) {
+            if (!it.visible || !(it.width > 0) || !(it.height > 0))
+                return
+            var p = it.mapToItem(null, 0, 0)
+            if (p.x < -1 || p.y < -1 || p.x + it.width > w + 1 || p.y + it.height > h + 1)
+                bad.push(String(it).split("(")[0] + (it.name ? " [" + it.name + "]" : "")
+                         + " at " + Math.round(p.x) + "," + Math.round(p.y)
+                         + " " + Math.round(it.width) + "x" + Math.round(it.height))
+            if (it.clip)
+                return
+            for (var i = 0; i < it.children.length; i++)
+                walk(it.children[i])
+        }
+        walk(item)
+        return bad
     }
 
     function gallery() {

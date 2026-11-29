@@ -42,52 +42,63 @@ FocusScope {
         event.accepted = true
     }
 
-    Grid {
-        id: flow
-        columns: root.horizontal ? root.model.length : 1
-        spacing: Theme.space1
-        Repeater {
-            model: root.model
-            delegate: Interactive {
-                id: tool
-                required property int index
-                required property var modelData
-                readonly property bool on: root.current === modelData.id
-                name: modelData.label
-                tip: root.collapsed ? modelData.label : ""
-                selected: on
-                activeFocusOnTab: false
-                keyActivates: false
-                width: root.horizontal ? Math.max(root._cell + Theme.space2, 64) : root.width
-                height: root.horizontal ? root.height - Theme.space2 : (root.collapsed ? root._cell : root._cell + Theme.space3)
-                Accessible.checkable: true
-                Accessible.checked: on
-                onActivated: {
-                    root.forceActiveFocus()
-                    root.choose(tool.index)
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    radius: Theme.radiusSmall
-                    color: tool.on ? Theme.accentSoft : tool.stateLayer
-                }
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 2
-                    Icon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        name: tool.modelData.icon
-                        color: tool.on ? Theme.accent : Theme.text
+    // The horizontal strip scrolls: nine 64 px cells are wider than a phone screen, and a Grid
+    // larger than its rail simply drew past the window edge.
+    Flickable {
+        id: strip
+        anchors.fill: parent
+        clip: root.horizontal
+        interactive: root.horizontal
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: root.horizontal ? Math.max(width, flow.implicitWidth) : width
+        contentHeight: root.horizontal ? height : Math.max(height, flow.implicitHeight)
+        Grid {
+            id: flow
+            columns: root.horizontal ? root.model.length : 1
+            spacing: Theme.space1
+            Repeater {
+                model: root.model
+                delegate: Interactive {
+                    id: tool
+                    required property int index
+                    required property var modelData
+                    readonly property bool on: root.current === modelData.id
+                    name: modelData.label
+                    tip: root.collapsed ? modelData.label : ""
+                    selected: on
+                    activeFocusOnTab: false
+                    keyActivates: false
+                    width: root.horizontal ? Math.max(root._cell + Theme.space2, 64) : root.width
+                    height: root.horizontal ? root.height - Theme.space2 : (root.collapsed ? root._cell : root._cell + Theme.space3)
+                    Accessible.checkable: true
+                    Accessible.checked: on
+                    onActivated: {
+                        root.forceActiveFocus()
+                        root.choose(tool.index)
                     }
-                    Txt {
-                        visible: !root.collapsed
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: tool.modelData.label
-                        small: true
-                        color: tool.on ? Theme.accent : Theme.muted
-                        width: Math.min(implicitWidth, tool.width - 4)
-                        horizontalAlignment: Text.AlignHCenter
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        radius: Theme.radiusSmall
+                        color: tool.on ? Theme.accentSoft : tool.stateLayer
+                    }
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: tool.modelData.icon
+                            color: tool.on ? Theme.accent : Theme.text
+                        }
+                        Txt {
+                            visible: !root.collapsed
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: tool.modelData.label
+                            small: true
+                            color: tool.on ? Theme.accent : Theme.muted
+                            width: Math.min(implicitWidth, tool.width - 4)
+                            horizontalAlignment: Text.AlignHCenter
+                        }
                     }
                 }
             }

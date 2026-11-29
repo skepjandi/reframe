@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### fix(mobile): keep phone editor controls in bounds
+
+**Area:** `fix(ui)`, `fix(mobile)`
+
+- Fit the player transport and timeline actions to phone widths; make the tool rail horizontally scrollable.
+- Cover 320–430 px portrait layouts, landscape, and the complete editing session at 393 px.
+
 ### feat: logo and app icon
 
 **Area:** `feat(ui)`, `feat(mobile)`, `feat(build)`, `docs(repo)`
