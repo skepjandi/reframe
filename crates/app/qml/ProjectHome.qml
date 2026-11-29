@@ -1,0 +1,172 @@
+import QtQuick
+
+// The phone's start page: the brand, one New project action and the recent projects as cards.
+// Everything on this page is local; there is no account or sign-in. It grows by the safe areas.
+// Properties: recent ([{path, name, exists}]), resumeName (the project still open in the editor,
+// "" for none) and resumeUnsaved. Signals: resumeRequested(), newRequested(), openRequested(),
+// recentOpened(path).
+Item {
+    id: root
+    property var recent: []
+    property string resumeName: ""
+    property bool resumeUnsaved: false
+    signal resumeRequested
+    signal newRequested
+    signal openRequested
+    signal recentOpened(string path)
+
+    readonly property real _gutter: Theme.space4
+    readonly property real _cardWidth: Math.floor((width - 2 * _gutter - Theme.gap) / 2)
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Projects"
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.ground
+    }
+    Flickable {
+        id: scroller
+        anchors.fill: parent
+        anchors.topMargin: SafeArea.margins.top
+        contentWidth: width
+        contentHeight: column.height + SafeArea.margins.bottom + Theme.space5
+        clip: true
+        Column {
+            id: column
+            x: root._gutter
+            width: parent.width - 2 * root._gutter
+            spacing: Theme.space4
+
+            Item {
+                width: parent.width
+                height: Theme.controlHeight + Theme.space4
+                Row {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.space2
+                    BrandMark { size: Theme.iconSizeLarge + Theme.space1; anchors.verticalCenter: parent.verticalCenter }
+                    Txt {
+                        text: "reframe"
+                        font.pixelSize: Theme.fontSizeLarge
+                        font.weight: Font.DemiBold
+                        anchors.verticalCenter: parent.verticalCenter
+                        Accessible.ignored: true
+                    }
+                }
+                IconBtn {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "folder-open"
+                    name: "Open a project folder"
+                    onActivated: root.openRequested()
+                }
+            }
+
+            ActionRow {
+                visible: root.resumeName !== ""
+                width: parent.width
+                icon: "pencil"
+                title: "Continue editing"
+                subtitle: root.resumeName + (root.resumeUnsaved ? " \u00B7 unsaved changes" : "")
+                name: "Continue editing " + root.resumeName
+                onActivated: root.resumeRequested()
+            }
+            Btn {
+                width: parent.width
+                implicitHeight: Theme.rowTall
+                text: "New project"
+                icon: "plus"
+                variant: "primary"
+                onActivated: root.newRequested()
+            }
+            Txt {
+                width: parent.width
+                text: "Edits stay on this device. No account, no watermark."
+                muted: true
+                small: true
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+
+            Txt {
+                visible: root.recent.length > 0
+                text: "Recent projects"
+                font.weight: Font.DemiBold
+                font.pixelSize: Theme.fontSizeTitle
+                Accessible.role: Accessible.Heading
+            }
+            Flow {
+                width: parent.width
+                spacing: Theme.gap
+                visible: root.recent.length > 0
+                Repeater {
+                    model: root.recent
+                    delegate: Interactive {
+                        id: card
+                        required property var modelData
+                        readonly property bool present: modelData.exists !== false
+                        width: root._cardWidth
+                        height: root._cardWidth * 0.62 + Theme.rowTall
+                        enabled: present
+                        name: modelData.name + (present ? "" : " (folder missing)")
+                        Accessible.role: Accessible.Button
+                        onActivated: root.recentOpened(modelData.path)
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusSheet
+                            color: Theme.raised
+                            border.width: Theme.borderWidth
+                            border.color: Theme.border
+                        }
+                        Rectangle {
+                            id: thumb
+                            x: Theme.space1
+                            y: Theme.space1
+                            width: parent.width - 2 * Theme.space1
+                            height: parent.height - Theme.rowTall - Theme.space1
+                            radius: Theme.radiusSheet - Theme.space1
+                            color: Theme.field
+                            Icon {
+                                anchors.centerIn: parent
+                                name: card.present ? "clapperboard" : "circle-exclamation-point"
+                                size: Theme.iconSizeLarge
+                                color: card.present ? Theme.muted : Theme.danger
+                            }
+                        }
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: Theme.space3
+                            anchors.top: thumb.bottom
+                            anchors.topMargin: Theme.space2
+                            Txt {
+                                width: parent.width
+                                text: card.modelData.name
+                                font.weight: Font.Medium
+                            }
+                            Txt {
+                                width: parent.width
+                                text: card.present ? "On this device" : "Folder missing"
+                                small: true
+                                color: card.present ? Theme.muted : Theme.danger
+                            }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusSheet
+                            color: card.stateLayer
+                        }
+                    }
+                }
+            }
+            EmptyState {
+                visible: root.recent.length === 0
+                width: parent.width
+                height: implicitHeight + Theme.space6
+                icon: "clapperboard"
+                title: "No projects yet"
+                hint: "Create one to start cutting. Your projects are listed here."
+            }
+        }
+    }
+}

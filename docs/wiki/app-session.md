@@ -455,11 +455,11 @@ The session is tested without a window, because it has no Qt in it:
 
 `main.qml` instantiates `Editor`, parses its snapshots and routes these interactions through `invoke` or the transport invokables:
 
-- Project: new scratch project, open folder, save/save-as, recent-project opening, undo/redo.
-- Media: import through the file dialog, asset posters, add selected media by double-click/button.
+- Project: new scratch project (on a phone with a canvas shape from `aspect_presets`), open folder, save/save-as, recent-project opening, undo/redo.
+- Media: import through the file dialog, asset posters, add selected media by double-click/button (a tap on a phone).
 - Player: preview provider, play/pause, seek and frame stepping.
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
-- Tools: filter/effect pickers, add text/audio, add an imported asset as a sticker, apply a transition-in, caption import/export/removal; export starts from a path and shows progress/cancel.
+- Tools: filter picker with intensity, effect and transition pickers, add text (optionally in a text preset), add audio, extract audio, add an imported asset as a sticker, apply a transition-in, duplicate, caption import/export/removal. Export on desktop starts from a file dialog path; on a touch device the export sheet picks resolution (`short_side`), frame rate and preset, writes to the Movies folder (`start_export` creates the folder when missing) and shows progress, cancel and the outcome.
 
-Still not wired: drag-and-drop from media into a timeline position; waveform rendering; transform/mask overlays; canvas/aspect/background controls; transition-out, animation and chroma/mask editing; effect parameter editing; caption cue editing; export presets/resolution/frame-rate selection; track lock/mute controls. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.
+Still not wired: drag-and-drop from media into a timeline position; waveform rendering; transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; caption cue editing; track lock/mute controls. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.

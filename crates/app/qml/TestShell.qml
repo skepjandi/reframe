@@ -2,7 +2,7 @@ import QtQuick
 import org.reframe.app
 
 // The editor chrome across the three layout classes: arrangement, resizing between classes, slots,
-// global keys, the bottom sheet on phones, accessibility and touch sizes.
+// global keys, the phone's docked panel, toolbar, sheets and start page, accessibility and touch sizes.
 QtObject {
     property var t
     readonly property real tps: Format.ticksPerSecond
@@ -12,8 +12,13 @@ QtObject {
         resizing()
         slots()
         globalKeys()
-        phoneSheet()
+        phonePanel()
+        phoneToolbar()
+        phoneBack()
         phoneBounds()
+        phoneSheets()
+        phoneHome()
+        phoneControls()
         renameProject()
         stageStates()
         gallery()
@@ -26,8 +31,10 @@ QtObject {
             + ' duration: 7056000000; property var log: [];'
             + ' onExportRequested: log.push("export"); onUndoRequested: log.push("undo"); onRedoRequested: log.push("redo");'
             + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
+            + ' onDuplicateRequested: log.push("duplicate"); onBackRequested: log.push("back");'
             + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
-        s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A" }] },
+        s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
+        s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
         t.settle()
         return s
@@ -168,20 +175,227 @@ QtObject {
         return found
     }
 
-    function phoneSheet() {
+    // A tool on the phone opens its panel under the timeline: the player and the clips stay on screen.
+    function phonePanel() {
         t.setClass("phone")
         var s = shell(420, 820)
+        t.check(!s.toolPanel.opened, "the panel starts closed")
         var rail = findByName(s, "Media")
         t.check(rail !== null, "phone toolbar has Media")
         t.tap(t.at(rail))
-        t.settle()
-        var n = names(s)
-        t.check(n.length > 0, "sheet opens without error")
-        t.key(Qt.Key_Escape)
-        t.settle()
+        t.pause()
+        t.check(s.toolPanel.opened, "tapping a tool opens its panel")
+        var pl = rectOf(s.player), tl = rectOf(s.timeline), panel = rectOf(s.toolPanel)
+        t.check(pl.height >= 120, "the player stays visible above the panel: " + pl.height)
+        t.check(tl.height >= Theme.rulerHeight + Theme.trackHeight, "the timeline stays visible: " + tl.height)
+        t.check(panel.y >= tl.y + tl.height - 2, "the panel sits below the timeline")
+        t.near(panel.y + panel.height, 820, 2, "the panel reaches the bottom of the window")
+        t.check(findByName(s, "Tools") === null || !findByName(s, "Tools").visible, "the toolbar gives way to the panel")
+        var done = findByName(s, "Done")
+        t.check(done !== null, "the panel has a Done button")
+        t.tap(t.at(done))
+        t.pause()
+        t.check(!s.toolPanel.opened, "Done closes the panel")
+        t.check(findByName(s, "Tools") !== null, "the toolbar is back")
         t.clear()
         t.setClass("desktop")
     }
+
+    // The phone's bottom toolbar follows the selection: tools when nothing is selected, the clip's
+    // actions and tools when one is.
+    function phoneToolbar() {
+        t.setClass("phone")
+        var s = shell(420, 820)
+        t.check(findByName(s, "Media") !== null && findByName(s, "Text") !== null, "no selection: the tools")
+        t.check(findByName(s, "Split") === null, "no selection: no clip actions")
+        s.timeline.select(["A"])
+        t.settle()
+        t.same(s.clipTools.map(function (e) { return e.id }),
+               ["back", "split", "adjust", "speed", "volume", "filters", "effects", "transitions", "duplicate", "delete"],
+               "a selected video clip offers every clip action and tool")
+        ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
+            t.check(findByName(s, name) !== null, "the toolbar shows " + name)
+        })
+        s.log = []
+        s.pickPhoneTool("duplicate")
+        t.same(s.log, ["duplicate"], "Duplicate reaches the host")
+        s.log = []
+        s.pickPhoneTool("delete")
+        t.same(s.log, [["delete", ["A"]]], "Delete removes the selection")
+        t.tap(t.at(findByName(s, "Adjust")))
+        t.pause()
+        t.check(s.toolPanel.opened && s.tool === "adjust", "a clip tool opens its panel")
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        var strip = findByName(s, "Tools")
+        t.tap(t.at(strip, Theme.toolRailWidth / 2, strip.height / 2))
+        t.same(s.timeline.selection, [], "the back tile clears the selection")
+        t.check(names(s).indexOf("Split") < 0, "the tools are back")
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // The back key closes an open panel first, then leaves for the projects.
+    function phoneBack() {
+        t.setClass("phone")
+        var s = shell(420, 820)
+        s.forceActiveFocus()
+        s.toolPanel.open()
+        t.pause()
+        t.key(Qt.Key_Back)
+        t.pause()
+        t.check(!s.toolPanel.opened, "Back closes the panel")
+        t.same(s.log, [], "Back does not leave while a panel was open")
+        t.key(Qt.Key_Back)
+        t.same(s.log, ["back"], "Back leaves for the projects")
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // Menus are action sheets, dialogs dock to the bottom edge, pickers open as sheets.
+    function phoneSheets() {
+        t.setClass("phone")
+        var menu = t.make('PopupMenu { name: "Project"; model: [{label: "Save", icon: "save"}, {label: "Off", enabled: false}, {label: "Delete", danger: true}]; property var log: []; onTriggered: (i, e) => log.push(e.label) }')
+        menu.popupAt(10, 10)
+        t.pause()
+        t.check(menu.opened && menu.modal, "a phone menu is a modal sheet")
+        t.near(menu.width, t.width, 1, "the action sheet spans the window")
+        t.near(menu.y + menu.height, t.height, 1, "the action sheet is docked to the bottom edge")
+        t.check(menu.rowHeight >= Theme.hitMinTouch, "action sheet rows are touch sized: " + menu.rowHeight)
+        t.tap(Qt.point(t.width / 2, menu.y + menu.height - Theme.rowTall / 2 - Theme.space2))
+        t.pause()
+        t.same(menu.log, ["Delete"], "tapping a sheet row triggers it")
+        t.check(!menu.opened, "the sheet closes after a choice")
+        t.clear()
+
+        var dd = t.make('Dropdown { model: ["A", "B", "C"]; current: 0; x: 20; y: 20; width: 200; name: "Pick" }')
+        t.tap(t.at(dd))
+        t.pause()
+        var picker = null
+        for (var i = 0; i < dd.data.length; i++)
+            if (dd.data[i].sheet !== undefined)
+                picker = dd.data[i]
+        t.check(picker !== null && picker.opened && picker.y + picker.height >= t.height - 1, "a dropdown opens as a sheet at the bottom")
+        t.key(Qt.Key_Escape)
+        t.clear()
+
+        var md = t.make('Modal { title: "Rename"; acceptText: "Save"; property var log: []; onAccepted: log.push("ok"); onRejected: log.push("no") }')
+        md.open()
+        t.pause()
+        t.near(md.y + md.height, t.height, 1, "a phone dialog is docked to the bottom edge")
+        t.near(md.width, t.width, 1, "a phone dialog spans the window")
+        var accept = findByName(md.contentItem, "Save")
+        var cancel = findByName(md.contentItem, "Cancel")
+        t.check(accept !== null && cancel !== null && Math.abs(accept.width - cancel.width) < 1, "the dialog buttons share the width")
+        t.tap(t.at(accept))
+        t.pause()
+        t.same(md.log, ["ok"], "the dialog accepts by touch")
+        t.clear()
+
+        var sheet = t.make('NewProjectSheet { property var made: null; onCreated: (w, h) => made = [w, h]; presets: [{id: "vertical9x16", label: "9:16", ratio_w: 9, ratio_h: 16, width: 1080, height: 1920}, {id: "landscape16x9", label: "16:9", ratio_w: 16, ratio_h: 9, width: 1920, height: 1080}] }')
+        sheet.open()
+        t.pause()
+        t.eq(sheet.current, 0, "a new project starts on 9:16")
+        t.tap(t.at(findByName(sheet.contentItem, "Canvas 16:9")))
+        t.eq(sheet.current, 1, "tapping a shape selects it")
+        t.tap(t.at(findByName(sheet.contentItem, "Create project")))
+        t.pause()
+        t.same(sheet.made, [1920, 1080], "Create reports the chosen canvas")
+        t.clear()
+
+        var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: o => started = o; onCancelRequested: cancels++;'
+            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60];'
+            + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
+        ex.open()
+        t.pause()
+        t.eq(ex.resolutionIndex, 1, "export defaults to the canvas resolution")
+        t.eq(ex.rateIndex, 1, "export defaults to the canvas frame rate")
+        t.tap(t.at(findByName(ex.contentItem, "Export video")))
+        t.pause()
+        t.same([ex.started.preset, ex.started.short_side, ex.started.fps_num, ex.started.fps_den],
+               ["mp4_h264", 1080, 30, 1], "Export reports the choices")
+        ex.status = { state: "running", fraction: 0.4, output: "", error: "" }
+        t.pause()
+        t.check(ex.running && findByName(ex.contentItem, "Cancel export") !== null, "a running export shows Cancel")
+        t.tap(t.at(findByName(ex.contentItem, "Cancel export")))
+        t.eq(ex.cancels, 1, "Cancel reaches the host")
+        ex.status = { state: "finished", fraction: 1, output: "/m/out.mp4", error: "" }
+        t.pause()
+        t.check(ex.showFinished && findByName(ex.contentItem, "Done") !== null, "a finished export shows its outcome")
+        t.tap(t.at(findByName(ex.contentItem, "Done")))
+        t.pause()
+        t.check(!ex.opened, "Done closes the export sheet")
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // The start page lists the projects and starts a new one.
+    function phoneHome() {
+        t.setClass("phone")
+        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true}, {path: "/p/b", name: "Old draft", exists: false}];'
+            + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]) }')
+        t.settle()
+        t.tap(t.at(findByName(h, "New project")))
+        t.tap(t.at(findByName(h, "Open a project folder")))
+        t.tap(t.at(findByName(h, "Summer trip")))
+        t.same(h.log, ["new", "open", ["open", "/p/a"]], "the start page reports its actions")
+        t.check(findByName(h, "Continue editing Draft") === null, "no resume entry without an open project")
+        h.resumeName = "Draft"
+        h.resumeUnsaved = true
+        h.resumeRequested.connect(function () { h.log.push("resume") })
+        t.settle()
+        h.log = []
+        t.tap(t.at(findByName(h, "Continue editing Draft")))
+        t.same(h.log, ["resume"], "an open project can be resumed from the start page")
+        h.resumeName = ""
+        t.settle()
+        var missing = findByName(h, "Old draft (folder missing)")
+        t.check(missing !== null && !missing.enabled, "a project whose folder is gone cannot be opened")
+        var small = JSON.parse(t.drv.a11yScan()).filter(function (e) { return e.enabled && (e.width < 44 || e.height < 44) })
+        t.same(small.map(function (e) { return e.name }), [], "start page: every control is at least 44 px")
+        h.recent = []
+        t.settle()
+        t.check(findByName(h, "Summer trip") === null, "an empty list shows its empty state")
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // The touch-only controls: sliders, option tiles, the media pool and the inspector.
+    function phoneControls() {
+        t.setClass("phone")
+        var sl = t.make('StackedSlider { x: 10; y: 10; width: 300; label: "Opacity"; from: 0; to: 1; step: 0.01; defaultValue: 1; value: 1; property var log: []; onMoved: v => log.push(v) }')
+        t.settle()
+        t.check(sl.height >= 2 * Theme.hitMinTouch - 1, "a touch slider has a full-size track: " + sl.height)
+        t.tap(Qt.point(sl.mapToItem(null, 0, 0).x + sl.width / 2, sl.mapToItem(null, 0, 0).y + sl.height - Theme.controlHeight / 2))
+        t.check(sl.log.length > 0 && Math.abs(sl.log[sl.log.length - 1] - 0.5) < 0.06, "tapping the track sets the value: " + JSON.stringify(sl.log))
+        t.clear()
+
+        var grid = t.make('OptionGrid { x: 0; y: 0; width: 360; height: 300; noneLabel: "None"; current: "b"; property var log: []; model: [{id: "a", name: "Alpha"}, {id: "b", name: "Beta"}]; onPicked: id => log.push(id); onCleared: log.push("none") }')
+        t.settle()
+        t.tap(t.at(findByName(grid, "Alpha")))
+        t.tap(t.at(findByName(grid, "None")))
+        t.same(grid.log, ["a", "none"], "option tiles report their choice")
+        t.clear()
+
+        var media = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; property var log: []; assets: [{id: 7, name: "clip.mp4", kind: "video", duration: 7056000000, missing: false, poster: ""}]; onAssetAdded: id => log.push(id); onImportRequested: log.push("import") }')
+        t.settle()
+        var cell = findByName(media, "clip.mp4")
+        t.check(cell !== null && cell.addable, "phone media cells are marked as addable")
+        t.tap(t.at(cell))
+        t.same(media.log, ["7"], "a tap adds the clip")
+        t.clear()
+
+        var insp = t.make('InspectorPanel { x: 0; y: 0; width: 360; height: 400; focusSection: "speed"; property var log: []; onPropertyEdited: (p, v) => log.push([p, v]);'
+            + ' inspector: ({ clip: 1, sections: [{id: "opacity", label: "Opacity", properties: [{path: "opacity", label: "Opacity", type: "number", value: 1, default: 1, min: 0, max: 1, step: 0.01, options: [], keyframable: false, keyframed: false, key_here: false}]},'
+            + ' {id: "speed", label: "Speed", properties: [{path: "speed", label: "Speed", type: "number", value: 1, default: 1, min: 0.01, max: 100, step: 0.01, options: [], keyframable: false, keyframed: false, key_here: false}]}] }) }')
+        t.pause(400)
+        t.check(findByName(insp, "Opacity") === null, "a focused tool shows only its section")
+        t.tap(t.at(findByName(insp, "2x")))
+        t.same(insp.log, [["speed", 2]], "the speed tool offers preset rates")
+        t.clear()
+        t.setClass("desktop")
+    }
+
     function phoneBounds() {
         var sizes = [[320, 667], [360, 800], [393, 852], [430, 932], [852, 393]]
         for (var i = 0; i < sizes.length; i++) {

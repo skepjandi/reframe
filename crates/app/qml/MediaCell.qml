@@ -2,7 +2,7 @@ import QtQuick
 
 // A media-pool cell: thumbnail (image url or a placeholder icon by kind), name, duration badge and
 // state. Properties: source (image url), kind ("video" | "image" | "audio"), title, duration
-// (ticks), selected, loading, missing. Signals: activated() (select), opened() (double-click or
+// (ticks), selected, loading, missing, addable (draws a plus: a tap adds it to the timeline). Signals: activated() (select), opened() (double-click or
 // Enter), dragStarted() (the cell was dragged; the host starts a drop onto the timeline).
 Interactive {
     id: root
@@ -12,6 +12,7 @@ Interactive {
     property real duration: 0
     property bool loading: false
     property bool missing: false
+    property bool addable: false
     signal opened
     signal dragStarted
     signal dragDropped(real x, real y)
@@ -71,6 +72,22 @@ Interactive {
                 text: Format.duration(root.duration)
                 mono: true
                 small: true
+            }
+        }
+        Rectangle {  // add affordance
+            visible: root.addable && !root.missing
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.space1
+            width: Theme.iconSize + Theme.borderWidth
+            height: width
+            radius: width / 2
+            color: Theme.scrim
+            Icon {
+                anchors.centerIn: parent
+                name: "plus"
+                size: Theme.iconSizeSmall
+                color: Theme.text
             }
         }
         Rectangle {  // selected check

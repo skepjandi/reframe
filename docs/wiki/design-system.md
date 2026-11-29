@@ -24,7 +24,7 @@
 |-------|---------|--------|
 | Desktop | width ≥ 1100 px and a fine pointer | Tool rail and panel left, player centre, details right, timeline below ([Qt Shell](./qt-shell.md#window-layout)) |
 | Compact desktop / tablet landscape | 800 to 1099 px | Details become a tab beside the media panel; player and timeline keep their heights |
-| Phone portrait | width < 800 px | Player on top, timeline below, a bottom toolbar of the selected clip's tools; panels open as sheets (CapCut's own mobile pattern) |
+| Phone portrait | width < 800 px, or touch-primary below 1100 px | The phone's own chrome: top bar, edge-to-edge player with a transport row, flat timeline, and a bottom toolbar that follows the selection (tools, or the selected clip's actions and tools). A tool opens its panel docked under the timeline; menus are action sheets, dialogs and pickers are bottom sheets. A project list is the start page. Wider than tall it becomes two columns |
 
 The switch is on window width and input type, never OS. Track height, row height and font size step up in the touch classes (tokens in DESIGN.md). Elevation is colour steps — `ground`, `panel`, `raised`, `overlay` — with 1 px borders and a modal scrim; there are no drop shadows.
 
@@ -63,13 +63,15 @@ The reusable components below are implemented and exercised with fixture data by
 | Buttons and toggles | `Btn` (primary, default, ghost, destructive), `IconBtn`, `Toggle`, `Check` (with mixed state), `RadioGroup`, `Segmented`, `Chip`, `Badge` | Built |
 | Inputs | `Field`, `NumberField` (drag-scrub, type, step), `ParamSlider` (value field, reset, keyframe slot), `Dropdown`, `ColorSwatch`, `ColorPicker` (HSV plane, hue, alpha, hex, swatches), `KeyframeDiamond`, `CurveEditor` (bezier and speed curves with draggable handles), `ColorWheel`, `CurvesPanel` | Built |
 | Navigation and structure | `TabStrip`, `Tabs`, `ToolRail` (vertical; horizontal and scrolling on phone; collapsed), `Panel`, `Section`, `SplitPane` (remembered sizes in `LayoutStore`, keyboard resize), `ScrollArea` with `ThemedScrollBar`, `EmptyState`, `DashedOutline` (drop targets), `SlotHost` | Built |
-| Overlays | `PopupMenu`, `ContextMenu`, `Dropdown` menu, `Tip` (tooltip), `Modal` (dialog), `BottomSheet`, `Toast`/`ToastHost`, `ShortcutSheet`, `ShortcutHint` | Built |
+| Overlays | `PopupMenu` (an action sheet on a phone), `ContextMenu`, `Dropdown` menu, `Tip` (tooltip), `Modal` (a bottom-docked dialog on a phone), `BottomSheet` (optionally fitted to its body), `Toast`/`ToastHost`, `ShortcutSheet`, `ShortcutHint` | Built |
+| Phone shell | `PhoneTopBar`, `PhoneTransport`, `DockedPanel`, `ProjectHome`, `NewProjectSheet`, `ExportSheet` (choose, running, finished and failed states) | Built |
+| Touch patterns | `ActionRow`, `OptionGrid` (filters, effects, transitions, text styles), `StackedSlider`, `MediaCell` with `addable`; the panels `MediaPanel`, `InspectorPanel`, `LookPanel`, `TextPanel`, `AudioPanel`, `StickerPanel`, `CaptionPanel` | Built |
 | Progress | `Progress` and `ProgressRing`, determinate and indeterminate, with cancel | Built |
 | Media | `MediaCell` (thumbnail, kind, duration, loading, missing), `WaveformView`, `Timecode`, `Scrubber`, `PlayerFrame` (frame, safe areas, transport, empty stage with an import action) | Built |
 | Timeline | `TimelineView` (tracks, `ClipItem`, `Ruler`, `Playhead`, `SnapGuide`, `MarkerFlag`, `TrackHeader`, marquee, move, trim, split, zoom, scroll, snapping, culling) | Built |
 | Player overlays | `TransformOverlay` (move, scale, rotate, crop), `MaskOverlay` (rect, circle, linear, mirror, heart, star; feather, roundness), `OverlayHandle`, `GeometryMath` | Built |
 | Forms | `ExportForm` (resolution, frame rate, codec, container, bitrate, audio), `ModelRow` (model manager) | Built UI components; not connected to session |
-| Shell | `EditorShell` (desktop/tablet/phone arrangements, toolbar, shortcut sheet), `main.qml` | Partially wired: media import/add, basic inspector, player, transport, timeline actions, recent projects and simple export; see [App Session](./app-session.md#current-qml-wiring) |
+| Shell | `EditorShell` (desktop/tablet/phone arrangements, selection-aware phone toolbar, shortcut sheet), `main.qml` | Partially wired: media import/add, basic inspector, player, transport, timeline actions, recent projects and simple export; see [App Session](./app-session.md#current-qml-wiring) |
 
 ## Layout classes (measured by the self-test)
 
@@ -77,9 +79,9 @@ The reusable components below are implemented and exercised with fixture data by
 |-------|-----------------|-------|--------|-------|
 | Desktop | width >= 1100 and not touch-primary | 44 px | 176 px | tool rail and media panel left, details right, timeline below |
 | Tablet | 800 to 1099, not touch-primary | 44 px | 176 px | details become a tab beside media; timeline below the player |
-| Phone | width < 800 or touch-primary | 56 px | 48 px | player on top, timeline below, bottom toolbar; panels are bottom sheets; zoom buttons hidden (pinch) |
+| Phone | width < 800 or touch-primary | 56 px | 48 px | top bar, player and transport, timeline, selection-aware toolbar or docked panel; zoom buttons and the timeline action row hidden (undo and redo are in the transport, split and delete in the toolbar, snapping and fit in the project sheet; pinch zooms) |
 
-The scripted component test resizes the shell through 960, 420, 1280, 799, 800 and 1100 px using fixture data. The live `--selftest-e2e` additionally switches the real editor between phone and desktop with a selected clip, checks that selection survives, and scans every visible focusable phone control for an accessible name and 44 px minimum hit target.
+The scripted component test resizes the shell through 960, 420, 1280, 799, 800 and 1100 px using fixture data, and drives the phone shell by touch: the docked panel, the selection-aware toolbar, the Back key, action sheets, bottom-docked dialogs, the New project and Export sheets, the start page and the touch controls. The live `--selftest-e2e` additionally switches the real editor between phone and desktop with a selected clip, checks that selection survives, and scans every visible focusable phone control for an accessible name and 44 px minimum hit target.
 
 ## Accessibility coverage
 

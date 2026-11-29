@@ -523,21 +523,21 @@ FocusScope {
         // the intentional empty state: a dashed drop target, not a bare lane
         Item {
             id: emptyHint
-            objectName: "Drag media here"
+            objectName: Theme.phone ? "Add media here" : "Drag media here"
             visible: root.empty
             enabled: false
             anchors.centerIn: parent
             width: Math.min(parent.width - Theme.space5, Theme.space6 * 10 + Theme.space4)
             height: Theme.trackHeight + Theme.space4
             Accessible.role: Accessible.Grouping
-            Accessible.name: "Drag media here"
+            Accessible.name: Theme.phone ? "Add media here" : "Drag media here"
             DashedOutline { anchors.fill: parent; stroke: Theme.outline }
             Row {
                 anchors.centerIn: parent
                 spacing: Theme.space2
                 Icon { name: "film"; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
                 Txt {
-                    text: "Drag media here"
+                    text: Theme.phone ? "Add media to start" : "Drag media here"
                     font.weight: Font.Medium
                     anchors.verticalCenter: parent.verticalCenter
                 }

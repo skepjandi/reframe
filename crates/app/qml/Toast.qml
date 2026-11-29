@@ -7,11 +7,13 @@ Rectangle {
     property string text: ""
     property string kind: "info"
     property string actionText: ""
+    // the widest this toast may be: a phone's width minus margins
+    property real maxWidth: 480
     signal action
     signal dismissed
 
-    implicitWidth: Math.min(480, row.implicitWidth + 2 * Theme.space3)
-    implicitHeight: Theme.controlHeight + Theme.space2
+    implicitWidth: Math.min(maxWidth, row.implicitWidth + 2 * Theme.space3)
+    implicitHeight: Math.max(Theme.controlHeight + Theme.space2, row.implicitHeight + 2 * Theme.space2)
     radius: Theme.radius
     color: Theme.overlay
     border.width: Theme.borderWidth
@@ -30,7 +32,10 @@ Rectangle {
         }
         Txt {
             text: root.text
-            width: Math.min(implicitWidth, 320)
+            wrapMode: Text.WordWrap
+            maximumLineCount: 3
+            width: Math.min(implicitWidth, root.maxWidth - 2 * Theme.space3 - 2 * Theme.space2 - Theme.iconSize
+                            - Theme.controlHeight - (root.actionText !== "" ? Theme.hitMinTouch * 2 : 0))
             anchors.verticalCenter: parent.verticalCenter
         }
         Btn {

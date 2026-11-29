@@ -1,21 +1,29 @@
 import QtQuick
 import QtQuick.Controls
 
-// A sheet that rises from the bottom edge (phone panels: media, details, export). Properties:
-// title, heightFraction (of the window, default 0.6), body (default property). Signal: dismissed().
+// A sheet that rises from the bottom edge (phone: new project, export). Properties:
+// title, heightFraction (of the window, default 0.6), autoHeight (fit the body, at most 90% of the
+// window), body (default property). Signal: dismissed().
 // Dragging the grip down more than a quarter of the sheet, Esc, or the scrim closes it; the slide
 // is 160 ms ease-out and instant under reduced motion.
 Popup {
     id: root
     property string title: ""
     property real heightFraction: 0.6
+    property bool autoHeight: false
     default property alias body: bodyArea.data
+    readonly property real safeBottom: Overlay.overlay ? Overlay.overlay.SafeArea.margins.bottom : 0
+    // the body's own implicit height (not its children's extent, which follows the sheet's height)
+    readonly property real _bodyHeight: bodyArea.children.length > 0 ? bodyArea.children[0].implicitHeight : 0
     signal dismissed
 
     parent: Overlay.overlay
     x: 0
     width: Overlay.overlay ? Overlay.overlay.width : 0
-    height: Overlay.overlay ? Math.round(Overlay.overlay.height * heightFraction) : 0
+    height: !Overlay.overlay ? 0
+            : (autoHeight ? Math.min(Math.round(Overlay.overlay.height * 0.9),
+                                     header.height + _bodyHeight + safeBottom + Theme.space3)
+                          : Math.round(Overlay.overlay.height * heightFraction))
     y: Overlay.overlay ? Overlay.overlay.height - height : 0
     modal: true
     focus: true
@@ -35,7 +43,7 @@ Popup {
     Overlay.modal: Rectangle { color: Theme.scrim }
     background: Rectangle {
         color: Theme.overlay
-        radius: Theme.radius
+        radius: Theme.radiusSheet
         border.width: Theme.borderWidth
         border.color: Theme.border
         Rectangle {  // square the bottom corners
@@ -68,7 +76,17 @@ Popup {
                 x: Theme.space4
                 y: Theme.sheetHandleHeight
                 height: Theme.controlHeight
-                width: parent.width - 2 * Theme.space4
+                width: parent.width - 2 * Theme.space4 - Theme.controlHeight
+                Accessible.role: Accessible.Heading
+            }
+            IconBtn {
+                visible: root.title !== ""
+                icon: "x"
+                name: "Close " + root.title
+                round: true
+                x: parent.width - width - Theme.space2
+                y: Theme.sheetHandleHeight
+                onActivated: root.close()
             }
             DragHandler {
                 id: drag
@@ -82,6 +100,7 @@ Popup {
             id: bodyArea
             anchors.top: header.bottom
             anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.safeBottom
             width: parent.width
             clip: true
         }

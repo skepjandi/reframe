@@ -8,6 +8,19 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### feat(ui): a phone-native editor: start page, selection-aware toolbar, docked panels, sheets
+
+**Area:** `feat(ui)`, `feat(mobile)`, `fix(ui)`, `docs(repo)`
+
+- **The phone is its own layout, not the desktop squeezed.** The app opens on a project list (`ProjectHome`). The editor has a top bar (back, name over the canvas summary, overflow, Export), an edge-to-edge player with one transport row (time, play, undo, redo) and a flat timeline. The bottom toolbar follows the selection: tools when nothing is selected, the clip's Split, Adjust, Speed, Volume, Filters, Effects, Transitions, Duplicate and Delete when one is. A tool's panel is docked under the timeline so the player and the clip stay visible; the Back key closes it, then leaves for the projects. Wider than tall, the phone turns to two columns. Safe areas are respected (`SafeArea`).
+- **Every popup was reworked for touch.** Menus are action sheets, dialogs dock to the bottom edge with equal-width buttons, dropdowns open as sheets, and New project (canvas shapes from the registry) and Export (resolution, frame rate, format; running, finished and failed states; no file dialog) are bottom sheets. Filters, effects, transitions and text styles are tile grids; numbers are full-width sliders; speed has preset rates; the Speed and Volume tools open only their own section.
+- **Fixed: toasts showed no text.** The toast delegate redeclared `text` as a required property, which shadowed the toast's own and left every toast empty with an info icon. Toasts now read through `model`, wrap long messages and fit a phone's width.
+- **Unsaved work is protected.** Going back to the start page keeps the open project (a Continue editing entry resumes it), and New project, Open and recent-project opening now ask Save first / Discard / Cancel when the open project has unsaved changes. The live end-to-end session asserts that Cancel changes nothing and Discard continues.
+- **Fixed:** the empty timeline said "Drag media here" on a phone; `Section` no longer reports binding loops; `start_export` creates a missing output folder.
+- **Tokens:** `radiusSheet` 16, `rowTall` 56 and `toolbarHeight` 64 are in `DESIGN.md` and `Theme.qml`.
+- **Tests:** the scripted UI session drives the phone shell by touch (docked panel, toolbar, Back key, action sheets, docked dialogs, New project and Export sheets, the start page, sliders, tiles, the media pool, the inspector); the phone editing session still passes at 393 px.
+- **Not verified:** on a physical phone or in the emulator/simulator (this machine ran the offscreen suite and a Qt Quick preview only); safe-area insets (zero off-device); the Movies folder as the export destination on iOS and Android; keyboard avoidance for the rename sheet; screen-reader speech.
+
 ### fix(mobile): keep phone editor controls in bounds
 
 **Area:** `fix(ui)`, `fix(mobile)`
