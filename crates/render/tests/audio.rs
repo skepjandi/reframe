@@ -110,6 +110,34 @@ fn pan_is_constant_power() {
 }
 
 #[test]
+fn pan_keyframes_animate_constant_power_panning() {
+    let source = Audio::from_interleaved(48_000, 2, vec![0.25; 96_000]).unwrap();
+    let (mut fx, clip) = one_clip(&source, 10);
+    let track = KeyframeTrack::new(vec![
+        Keyframe {
+            time: Ticks::ZERO,
+            value: -1.0,
+            interpolation: Interpolation::Linear,
+        },
+        Keyframe {
+            time: at(10),
+            value: 1.0,
+            interpolation: Interpolation::Linear,
+        },
+    ])
+    .unwrap();
+    fx.clip_mut(clip).keyframes.insert(PropertyPath::Pan, track);
+    let output = full(&fx, 10);
+    let frame = |index: usize| &output.samples()[index * 2..index * 2 + 2];
+    assert!((frame(0)[0] - 0.25 * std::f32::consts::SQRT_2).abs() < 0.002);
+    assert!(frame(0)[1].abs() < 1e-6);
+    assert!((frame(24_000)[0] - 0.25).abs() < 0.002);
+    assert!((frame(24_000)[1] - 0.25).abs() < 0.002);
+    assert!(frame(47_999)[0].abs() < 0.002);
+    assert!((frame(47_999)[1] - 0.25 * std::f32::consts::SQRT_2).abs() < 0.002);
+}
+
+#[test]
 fn fades_ramp_the_gain() {
     let (mut fx, c) = one_clip(&dc(48_000, 48_000, 0.5), 10);
     fx.clip_mut(c).audio.fade_in = secs(0.4);
@@ -508,4 +536,52 @@ fn garbage_audio_is_a_media_error() {
         matches!(e, RenderError::Media { asset, .. } if asset == a.0),
         "{e:?}"
     );
+}
+#[test]
+fn noise_reduction_flag_improves_snr_through_the_render_audio_path() {
+    let rate = 48_000;
+    let mut samples = Vec::with_capacity(rate * 2);
+    let mut clean = Vec::with_capacity(rate);
+    for i in 0..rate {
+        let t = i as f32 / rate as f32;
+        let voice = if (0.2..0.8).contains(&t) {
+            0.2 * (std::f32::consts::TAU * 440.0 * t).sin()
+        } else {
+            0.0
+        };
+        let noise = 0.04
+            * ((std::f32::consts::TAU * 1700.0 * t).sin()
+                + 0.7 * (std::f32::consts::TAU * 2300.0 * t).sin());
+        clean.push(voice);
+        samples.extend([voice + noise, voice + noise]);
+    }
+    let source = Audio::from_interleaved(rate as u32, 2, samples).unwrap();
+    let (mut fx, clip) = one_clip(&source, 10);
+    let untreated = mono(&full(&fx, 10));
+    fx.clip_mut(clip).audio.noise_reduction = true;
+    let treated = mono(&full(&fx, 10));
+    let signal_error_energy = |output: &[f32]| {
+        let mut signal = 0.0;
+        let mut error = 0.0;
+        for i in 9_600..38_400 {
+            signal += f64::from(clean[i]).powi(2);
+            error += f64::from(output[i] - clean[i]).powi(2);
+        }
+        (signal, error)
+    };
+    let snr = |output: &[f32]| {
+        let (signal, error) = signal_error_energy(output);
+        10.0 * (signal / error).log10()
+    };
+    assert!(snr(&treated) > snr(&untreated) + 1.0);
+}
+
+#[test]
+fn enhance_voice_flag_changes_audio_in_the_render_path() {
+    let source = sine(48_000, 2, 48_000, 440.0, 0.1);
+    let (mut fx, clip) = one_clip(&source, 10);
+    let untreated = full(&fx, 10);
+    fx.clip_mut(clip).audio.enhance_voice = true;
+    let treated = full(&fx, 10);
+    assert_ne!(treated.samples(), untreated.samples());
 }

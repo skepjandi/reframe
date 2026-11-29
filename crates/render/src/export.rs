@@ -35,6 +35,8 @@ pub const GIF_MAX_FPS: u32 = 15;
 pub enum Preset {
     /// H.264 in MP4 with AAC.
     Mp4H264,
+    /// H.264 in MOV with AAC.
+    MovH264,
     /// HEVC in MP4 with AAC (hardware encoders only).
     Mp4Hevc,
     /// VP9 in WebM with Opus.
@@ -52,8 +54,9 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 11] = [
+    pub const ALL: [Preset; 12] = [
         Preset::Mp4H264,
+        Preset::MovH264,
         Preset::Mp4Hevc,
         Preset::WebmVp9,
         Preset::WebmAv1,
@@ -69,6 +72,7 @@ impl Preset {
     pub fn name(self) -> &'static str {
         match self {
             Preset::Mp4H264 => "mp4-h264",
+            Preset::MovH264 => "mov-h264",
             Preset::Mp4Hevc => "mp4-hevc",
             Preset::WebmVp9 => "webm-vp9",
             Preset::WebmAv1 => "webm-av1",
@@ -90,6 +94,7 @@ impl Preset {
     pub fn extension(self) -> &'static str {
         match self {
             Preset::Mp4H264 | Preset::Mp4Hevc => "mp4",
+            Preset::MovH264 => "mov",
             Preset::WebmVp9 | Preset::WebmAv1 => "webm",
             Preset::MkvFfv1 => "mkv",
             Preset::Mp3 => "mp3",
@@ -106,6 +111,7 @@ impl Preset {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
             "mp4" => Some(Preset::Mp4H264),
+            "mov" => Some(Preset::MovH264),
             "webm" => Some(Preset::WebmVp9),
             "mkv" => Some(Preset::MkvFfv1),
             other => Preset::ALL.into_iter().find(|p| p.extension() == other),
@@ -197,6 +203,12 @@ impl ExportRequest {
             })
         };
         let kind = match preset {
+            Preset::MovH264 => video(
+                VideoCodec::H264,
+                Container::Mov,
+                RateControl::Crf(23),
+                AudioCodec::Aac,
+            ),
             Preset::Mp4H264 => video(
                 VideoCodec::H264,
                 Container::Mp4,
@@ -630,6 +642,7 @@ mod tests {
         let at = |s: &str| Preset::from_extension(Path::new(s));
         assert_eq!(at("a.mp4"), Some(Preset::Mp4H264));
         assert_eq!(at("a.MP4"), Some(Preset::Mp4H264));
+        assert_eq!(at("a.mov"), Some(Preset::MovH264));
         assert_eq!(at("a.webm"), Some(Preset::WebmVp9));
         assert_eq!(at("a.mkv"), Some(Preset::MkvFfv1));
         assert_eq!(at("a.gif"), Some(Preset::Gif));
@@ -653,6 +666,9 @@ mod tests {
             let ok = match (p, r.kind) {
                 (Preset::Mp4H264, ExportKind::Video(v)) => {
                     v.codec == VideoCodec::H264 && v.container == Container::Mp4
+                }
+                (Preset::MovH264, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::H264 && v.container == Container::Mov
                 }
                 (Preset::Mp4Hevc, ExportKind::Video(v)) => v.codec == VideoCodec::Hevc,
                 (Preset::WebmVp9, ExportKind::Video(v)) => {

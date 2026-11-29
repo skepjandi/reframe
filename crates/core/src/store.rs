@@ -196,6 +196,77 @@ fn acquire_lock(folder: &Path) -> Result<File, StoreError> {
 }
 
 impl ProjectStore {
+    /// Lists immediate child directories containing a regular `project.json`, sorted by path.
+    pub fn list_projects(directory: &Path) -> Result<Vec<PathBuf>, StoreError> {
+        let mut projects = Vec::new();
+        for entry in fs::read_dir(directory).map_err(io_error(directory.display().to_string()))? {
+            let entry = entry.map_err(io_error(directory.display().to_string()))?;
+            if entry
+                .file_type()
+                .map_err(io_error(entry.path().display().to_string()))?
+                .is_dir()
+                && fs::symlink_metadata(entry.path().join(PROJECT_FILE))
+                    .is_ok_and(|metadata| metadata.file_type().is_file())
+            {
+                projects.push(entry.path());
+            }
+        }
+        projects.sort();
+        Ok(projects)
+    }
+
+    /// Duplicates a validated project and its present media through a sibling staging folder.
+    pub fn duplicate_project(source: &Path, target: &Path) -> Result<(), StoreError> {
+        if target.exists() {
+            return Err(StoreError::AlreadyExists(target.to_path_buf()));
+        }
+        let (source_store, _) = Self::open(source)?;
+        if source_store.pending.is_some() {
+            return Err(StoreError::RecoveryPending);
+        }
+        let mut staging_name = target.as_os_str().to_os_string();
+        staging_name.push(format!(".part-{}", std::process::id()));
+        let staging = PathBuf::from(staging_name);
+        fs::create_dir(&staging).map_err(io_error(staging.display().to_string()))?;
+        let result = (|| {
+            let mut duplicate = Self::create(&staging, source_store.project.clone())?;
+            for asset in &source_store.project.assets {
+                if let Some(source_file) = source_store.resolve_media(&asset.path)? {
+                    let relative = Path::new(&asset.path);
+                    let destination = staging.join(relative);
+                    if let Some(parent) = destination.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(io_error(parent.display().to_string()))?;
+                    }
+                    fs::copy(&source_file, &destination)
+                        .map_err(io_error(destination.display().to_string()))?;
+                }
+            }
+            duplicate.save()?;
+            drop(duplicate);
+            drop(source_store);
+            fs::rename(&staging, target).map_err(io_error(target.display().to_string()))
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        result
+    }
+
+    /// Deletes a project folder only after validating it and acquiring its exclusive project lock.
+    pub fn delete_project(folder: &Path) -> Result<(), StoreError> {
+        let metadata =
+            fs::symlink_metadata(folder).map_err(io_error(folder.display().to_string()))?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(StoreError::NotAProject(folder.to_path_buf()));
+        }
+        let (store, _) = Self::open(folder)?;
+        let root = store.root.clone();
+        fs::remove_dir_all(&root).map_err(io_error(root.display().to_string()))?;
+        drop(store);
+        Ok(())
+    }
+
     /// Create a new project folder holding `project`.
     pub fn create(folder: &Path, project: Project) -> Result<ProjectStore, StoreError> {
         project.validate()?;

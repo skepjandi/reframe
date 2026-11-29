@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use reframe_ai::AiError;
 use reframe_audio::AudioError;
 use reframe_core::project::ProjectError;
 use reframe_core::speed::SpeedError;
@@ -81,6 +82,8 @@ pub enum RenderError {
     Speed(#[from] SpeedError),
     #[error(transparent)]
     Project(#[from] ProjectError),
+    #[error(transparent)]
+    Ai(#[from] AiError),
     /// An encoder or muxer failure from the export path.
     #[error(transparent)]
     Export(MediaError),

@@ -60,8 +60,10 @@ Clip {
   lut          asset id (kind lut)?
   transition_in / transition_out   { kind, duration, ease }?
   animation_in / animation_out / animation_loop   { id, duration }?
-  audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, enhance_voice,
-                 vocal_isolation, loudness_normalize, voice_effect?, extracted_from? }
+  audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
+                 enhance_voice, vocal_isolation, loudness_normalize, voice_effect?, extracted_from? }
+
+`noise_reduction` selects deterministic spectral gating, `hum_removal` applies detected mains-frequency notch filters, and `enhance_voice` selects the model-free voice cleanup chain during render/export. `vocal_isolation` is reserved in the v2 format but has no implementation; older projects default these flags to false.
 }
 ```
 
@@ -178,6 +180,7 @@ Compound clips' inner clips are edited by ungrouping first.
 - After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
 - Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
 - `import_media(path)` copies a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; created with `create_new`, so races cannot overwrite), caps its size (default 64 GiB, `StoreLimits`), infers the asset kind from the extension and applies `import_asset`. The source is never modified and undo never deletes user media.
+- `ProjectStore::list_projects(directory)` returns immediate valid project folders; `duplicate_project(source, target)` validates and copies present media through a sibling staging folder before atomic rename; `delete_project(folder)` validates and acquires the project lock before removal.
 
 ## CLI
 
@@ -189,6 +192,9 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
+| `reframe projects list <directory>` | list direct child project folders |
+| `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
+| `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |
 | `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
 
 Errors exit with code 2 and a message on stderr.

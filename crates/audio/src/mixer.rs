@@ -150,6 +150,8 @@ pub struct AudioSource {
     /// `(pan + 1) pi/4`, so centre is unity and the sides are +3 dB / silent. Applied to the
     /// first two master channels; ignored on a mono master.
     pub pan: f32,
+    /// `(time since clip start, pan)`, linearly interpolated and clamped to the clip.
+    pub pan_keyframes: Vec<(Ticks, f32)>,
     pub mute: bool,
     pub fade_in: Fade,
     pub fade_out: Fade,
@@ -170,6 +172,7 @@ impl AudioSource {
             duration: None,
             gain_db: 0.0,
             pan: 0.0,
+            pan_keyframes: Vec::new(),
             mute: false,
             fade_in: Fade::NONE,
             fade_out: Fade::NONE,
@@ -221,6 +224,8 @@ struct Prepared {
     fade_out: FadeCurve,
     keyframes: Vec<(f64, f32)>,
     interp: Interp,
+    pan_keyframes: Vec<(f64, f32)>,
+    base_pan: f32,
 }
 
 impl Prepared {
@@ -248,6 +253,28 @@ impl Prepared {
             };
         }
         g
+    }
+    #[inline]
+    fn pan_gains(&self, l: i64) -> Option<(f32, f32)> {
+        if self.pan_keyframes.is_empty() {
+            return None;
+        }
+        let lf = l as f64;
+        let idx = self.pan_keyframes.partition_point(|k| k.0 <= lf);
+        let pan = if idx == 0 {
+            self.base_pan
+        } else if idx == self.pan_keyframes.len() {
+            self.pan_keyframes[idx - 1].1
+        } else {
+            let (t0, v0) = self.pan_keyframes[idx - 1];
+            let (t1, v1) = self.pan_keyframes[idx];
+            self.interp.apply(v0, v1, ((lf - t0) / (t1 - t0)) as f32)
+        };
+        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        Some((
+            std::f32::consts::SQRT_2 * angle.cos(),
+            std::f32::consts::SQRT_2 * angle.sin(),
+        ))
     }
 }
 
@@ -429,7 +456,8 @@ fn prepare(cfg: &MixConfig, master_ticks: i64, src: &AudioSource) -> Result<Prep
         })?;
     let oc = usize::from(cfg.channels);
     let ic = usize::from(src_ch);
-    if oc >= 2 && src.pan != 0.0 {
+    let dynamic_pan = !src.pan_keyframes.is_empty();
+    if oc >= 2 && src.pan != 0.0 && !dynamic_pan {
         let angle = (src.pan + 1.0) * std::f32::consts::FRAC_PI_4;
         let (l, r) = (
             std::f32::consts::SQRT_2 * angle.cos(),
@@ -473,6 +501,12 @@ fn prepare(cfg: &MixConfig, master_ticks: i64, src: &AudioSource) -> Result<Prep
         keyframes.push((t.0 as f64 / master_ticks as f64, g));
     }
     keyframes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut pan_keyframes = Vec::with_capacity(src.pan_keyframes.len());
+    for &(t, pan) in &src.pan_keyframes {
+        check_range("pan_keyframes", pan, -1.0, 1.0)?;
+        pan_keyframes.push((t.0 as f64 / master_ticks as f64, pan));
+    }
+    pan_keyframes.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(Prepared {
         provider: Arc::clone(&src.provider),
         src_ch: ic,
@@ -489,6 +523,8 @@ fn prepare(cfg: &MixConfig, master_ticks: i64, src: &AudioSource) -> Result<Prep
         fade_out: src.fade_out.curve,
         keyframes,
         interp: src.keyframe_interp,
+        pan_keyframes,
+        base_pan: src.pan,
     })
 }
 
@@ -539,6 +575,7 @@ fn render_source(p: &Prepared, scratch: &mut [f32], block_start: i64, out: &mut 
                 }
             }
             let g = p.envelope(lf);
+            let pan = p.pan_gains(lf);
             let o = ((p.start + lf - block_start) as usize) * oc;
             for c in 0..oc {
                 let row = &p.matrix[c * sc..(c + 1) * sc];
@@ -546,6 +583,11 @@ fn render_source(p: &Prepared, scratch: &mut [f32], block_start: i64, out: &mut 
                 for (m, v) in row.iter().zip(&frame[..sc]) {
                     acc += m * v;
                 }
+                let acc = match (c, pan) {
+                    (0, Some((left, _))) => acc * left,
+                    (1, Some((_, right))) => acc * right,
+                    _ => acc,
+                };
                 out[o + c] += acc * g;
             }
         }

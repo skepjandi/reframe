@@ -14,9 +14,9 @@
 
 | Status | Rows |
 |--------|------|
-| Implemented | 39 |
+| Implemented | 40 |
 | Backend-only | 16 |
-| Partial | 8 |
+| Partial | 7 |
 | Blocked | 6 |
 | Not started | 11 |
 | **Total audited** | **80** |
@@ -72,7 +72,7 @@
 | Compound clip / grouping | M | 3 | Nested timeline clip kind; flatten on export | **Implemented** — ops `create_compound`/`ungroup`; the renderer recurses into the nested timeline; `crates/core/tests/ops_compose.rs`, `crates/render/tests/graph.rs` |
 | Proxy mode and lower preview resolution | R | 2 | Proxy generation job in `media`; preview scale in `engine` | **Backend-only** — proxy generation in `crates/media/src/proxy.rs` (`crates/media/tests/proxy.rs`) and `RenderOptions {use_proxies, preview_scale}`; CLI `frame --scale` covers preview scale, but no front end or command generates proxies |
 | Hardware-acceleration toggle | R | 2 | Setting that selects hardware or software codec paths | **Implemented** — `media` `HwPolicy` (Auto/Off/Required): `h264_videotoolbox`/`hevc_videotoolbox` on macOS, `libopenh264` software otherwise (`crates/media/src/encode.rs`); CLI `export --software`; `crates/media/tests/export.rs`. Hardware verified on macOS only |
-| Projects list, rename, duplicate, delete, autosave and recovery | M | 2 | Project folders; autosave journal ([Project Format](./project-format.md#history-and-autosave)) | **Partial** — autosave journal, `reframe recover` and the `rename_project` op exist (`crates/core/src/journal.rs`, `store.rs`; `crates/core/tests/store.rs`); project list, duplicate and delete are not built anywhere |
+| Projects list, rename, duplicate, delete, autosave and recovery | M | 2 | Project folders; autosave journal ([Project Format](./project-format.md#history-and-autosave)) | **Implemented** — `ProjectStore::list_projects`, `duplicate_project` and `delete_project` provide safe folder management; CLI `projects list|duplicate|delete`, rename via `rename_project`, journal autosave and `reframe recover` are tested (`crates/core/tests/store.rs`, `crates/cli/tests/cli.rs`) |
 | Screen recorder, voice-over recorder, camera capture | M | 5 | Platform shims (ScreenCaptureKit, Media Projection, ReplayKit, etc.) `[INFERENCE]` | **Partial** — voice-over `Recorder` exists with `cpal` input behind the `device` feature and is tested against a fake backend (`crates/audio/src/playback/recorder.rs`, `crates/audio/tests/pipeline.rs`); screen and camera capture shims are not started |
 | Teleprompter | M | 6 | Scrolling text panel over the camera preview | **Not started** |
 
@@ -132,7 +132,7 @@
 | Waveforms on the timeline | M | 2 | Peaks computed once, cached | **Backend-only** — peak pyramid (`crates/audio/src/peaks.rs`) and cached `track_waveforms` under `cache/waveforms/` (`crates/render/src/timeline_media.rs`); `crates/render/tests/timeline.rs`; no UI draws them |
 | Voice-over recording | M | 5 | Platform capture via `cpal` where supported | **Backend-only** — `Recorder` with `cpal` input behind the `device` feature (`crates/audio/src/playback/recorder.rs`, `device.rs`); `crates/audio/tests/pipeline.rs` (`record_normalize_and_draw_a_voice_over`); no UI or CLI |
 | **Loudness normalization** | R | 3 | EBU R128 measurement and gain | **Implemented** — BS.1770-4/R128 in-house measurement (`crates/audio/src/loudness.rs`); per-clip flag plus CLI `export --normalize` (`crates/render/src/audio.rs`); `crates/render/tests/audio.rs` (`loudness_normalize_targets_minus_14_lufs`) |
-| **Noise reduction** and **Enhance voice** (hum, echo, pops, mouth clicks) | R | 4 | RNN-based denoiser; dereverb model if one is permissive | **Partial** — model-free chains exist and are tested (noise, hum removal, de-click, de-reverb, voice enhance: `crates/ai/src/audio.rs`); the RNNoise path is optional and off by default over weights-licence provenance (`crates/neural/src/denoise.rs`, notice in `crates/neural/models.toml`); the `noise_reduction`/`enhance_voice` clip flags are not applied by the render path |
+| **Noise reduction** and **Enhance voice** (hum, echo, pops, mouth clicks) | R | 4 | RNN-based denoiser; dereverb model if one is permissive | **Partial** — deterministic model-free spectral gating and voice-enhance DSP are applied by `reframe-render` for the corresponding clip flags, with an end-to-end SNR test. RNNoise remains opt-in pending weights provenance; no dereverb model or separate hum-removal flag is wired |
 | **Vocal isolation** (keep or remove vocals) | R | 4 | Source-separation model; heavy on mobile | **Not started** — the `AudioProps.vocal_isolation` flag exists, but `crates/render/src/audio.rs` explicitly does not apply it; no separation model or code |
 | Voice changer / voice effects | M | 4 | Pitch and formant shift DSP plus presets | **Implemented** — 7 presets (chipmunk, deep, robot, echo, telephone, megaphone, cave) in `crates/audio/src/voice.rs`, applied from `AudioProps.voice_effect` on export; `crates/render/tests/audio.rs` (`voice_effects_change_the_sound_and_unknown_ones_fail`) |
 | Beat detection and beat sync (markers on beats, auto cut to music) | M | 4 | Onset/tempo detection; marker generation | **Backend-only** — onset/tempo/beat detection with refined beat times (`crates/ai/src/beat.rs`, tested inline); markers can be placed by ops, but no front end runs detection |
@@ -157,7 +157,7 @@
 |---------|-----|-------|-----|--------|
 | Resolution up to 4K (2K/4K "conditional" on device, source, plan) | R | 2 | Hardware encode where present; no plan gate | **Implemented** — no resolution cap; CLI `export --size` (`crates/render/src/export.rs`); `crates/render/tests/export.rs` (`another_resolution_resizes_the_full_scale_frame`) |
 | Frame rate up to 60 fps | R | 2 | Exact `FrameRate` | **Implemented** — exact `FrameRate`, CLI `export --fps`; `crates/render/tests/export.rs` (`another_frame_rate_samples_the_timeline_at_that_rate`) |
-| MP4 and MOV; codec and bitrate choice (H.264, HEVC) | R | 2 | `media` mux/encode; codec licensing note in [Media Engine](./media-engine.md#codecs-and-patents) | **Partial** — 11 CLI presets cover MP4 (H.264/HEVC), WebM (VP9/AV1), MKV (FFV1) (`crates/render/src/export.rs`); MOV muxes and encodes at the `media` layer (`crates/media/tests/export.rs`) but has no preset or CLI path; bitrate/CRF choice exists as `media::RateControl` but not as a CLI flag; HEVC is hardware-only (software HEVC encoders are GPL — roadmap decision log) |
+| MP4 and MOV; codec and bitrate choice (H.264, HEVC) | R | 2 | `media` mux/encode; codec licensing note in [Media Engine](./media-engine.md#codecs-and-patents) | **Partial** — 12 CLI presets include MP4 H.264/HEVC and MOV H.264 (`mov-h264`), WebM VP9/AV1, MKV FFV1, plus audio and GIF (`crates/render/src/export.rs`); bitrate/CRF choice exists as `media::RateControl` but not as a CLI flag; HEVC is hardware-only (software HEVC encoders are GPL — roadmap decision log) |
 | Export audio only: MP3, WAV, FLAC | R | 2 | FFmpeg encoders (LGPL set) | **Implemented** — MP3, WAV, FLAC plus M4A and Ogg presets (`crates/render/src/export.rs`); `crates/media/tests/audio.rs`, `crates/cli/tests/render.rs` |
 | Cover frame and title before export | R | 2 | Metadata and a cover-frame picker | **Partial** — `title` metadata is written by the encoder (`crates/media/src/encode.rs`); cover-frame picking is not built |
 | Export GIF | M | 3 | Palette-quantized encoder | **Implemented** — palette-quantized, dithered GIF encoder (`crates/media/src/gif.rs`), CLI preset `gif`; `crates/media/tests/gif.rs`, `crates/render/tests/export.rs` |

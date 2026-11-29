@@ -254,6 +254,21 @@ pub fn effect_params(
     params
 }
 
+/// Scales the built-in effect parameters expressed in canvas pixels for preview resolution.
+pub fn scale_pixel_effect_params(def: &EffectDef, params: &mut Params, scale: f64) {
+    let names: &[&str] = match def.id {
+        "gaussian_blur" | "box_blur" | "sharpen" | "tilt_shift" | "bloom" | "glow" => &["radius"],
+        "motion_blur" => &["length"],
+
+        _ => &[],
+    };
+    for name in names {
+        if let Some(spec) = def.params.iter().find(|p| p.name == *name) {
+            params.set(name, params.get(name).unwrap_or(spec.default) * scale);
+        }
+    }
+}
+
 const ELLIPSE_POINTS: usize = 128;
 
 fn rotate_about(p: [f64; 2], c: [f64; 2], deg: f64) -> [f64; 2] {
@@ -261,13 +276,71 @@ fn rotate_about(p: [f64; 2], c: [f64; 2], deg: f64) -> [f64; 2] {
     let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
     [c[0] + dx * k - dy * s, c[1] + dx * s + dy * k]
 }
+fn rounded_rectangle(hw: f64, hh: f64, radius: f64) -> Vec<[f64; 2]> {
+    if radius <= 0.0 {
+        return vec![[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+    }
+    let radius = radius.min(hw).min(hh);
+    let corners = [
+        ([hw - radius, -hh + radius], -std::f64::consts::FRAC_PI_2),
+        ([hw - radius, hh - radius], 0.0),
+        ([-hw + radius, hh - radius], std::f64::consts::FRAC_PI_2),
+        ([-hw + radius, -hh + radius], std::f64::consts::PI),
+    ];
+    corners
+        .into_iter()
+        .flat_map(|(center, start)| {
+            (0..=8).map(move |step| {
+                let angle = start + step as f64 * std::f64::consts::FRAC_PI_2 / 8.0;
+                [
+                    center[0] + radius * angle.cos(),
+                    center[1] + radius * angle.sin(),
+                ]
+            })
+        })
+        .collect()
+}
+
+fn heart_points(center: [f64; 2], size: f64, rotation: f64) -> Vec<[f64; 2]> {
+    const STEPS: usize = 128;
+    let raw: Vec<[f64; 2]> = (0..STEPS)
+        .map(|i| {
+            let t = i as f64 / STEPS as f64 * std::f64::consts::TAU;
+            [
+                16.0 * t.sin().powi(3),
+                -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos()),
+            ]
+        })
+        .collect();
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for point in &raw {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
+    }
+    let extent = (max[0] - min[0]).max(max[1] - min[1]);
+    let midpoint = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+    let scale = size / extent;
+    raw.into_iter()
+        .map(|point| {
+            rotate_about(
+                [
+                    center[0] + (point[0] - midpoint[0]) * scale,
+                    center[1] + (point[1] - midpoint[1]) * scale,
+                ],
+                center,
+                rotation,
+            )
+        })
+        .collect()
+}
 
 /// The engine mask for a core mask over a `w` x `h` picture. Core units are clip-normalized
 /// (0..1 spans the picture, sizes are fractions, feather and expansion are percent of the
 /// shorter side); the engine wants pixels for the latter two.
 ///
-/// Rotation is honoured by every shape except `Heart` (drawn upright). A rotated `Rectangle`
-/// is drawn with square corners.
+/// Rotation is honoured by all mask shapes; rounded rectangle corners are retained after rotation.
 pub fn mask_spec(mask: &Mask, w: u32, h: u32) -> MaskSpec {
     let (wf, hf) = (f64::from(w), f64::from(h));
     let short = wf.min(hf);
@@ -311,8 +384,8 @@ pub fn mask_spec(mask: &Mask, w: u32, h: u32) -> MaskSpec {
             half_size: [(mask.width / 2.0) as f32, (mask.height / 2.0) as f32],
             corner_radius: (corner_radius * hw.min(hh) / short) as f32,
         },
-        CoreShape::Rectangle { .. } => polygon(
-            [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
+        CoreShape::Rectangle { corner_radius } => polygon(
+            rounded_rectangle(hw, hh, corner_radius * hw.min(hh))
                 .into_iter()
                 .map(|d| {
                     rotate_about(
@@ -323,10 +396,15 @@ pub fn mask_spec(mask: &Mask, w: u32, h: u32) -> MaskSpec {
                 })
                 .collect(),
         ),
-        CoreShape::Heart => MaskShape::Heart {
+        CoreShape::Heart if upright => MaskShape::Heart {
             center,
             size: ((mask.width * wf).max(mask.height * hf) / short) as f32,
         },
+        CoreShape::Heart => polygon(heart_points(
+            centre_px,
+            (mask.width * wf).max(mask.height * hf) / 2.0,
+            mask.rotation,
+        )),
         CoreShape::Star {
             points,
             inner_ratio,
@@ -563,7 +641,7 @@ mod tests {
         m.rotation = 90.0;
         match mask_spec(&m, 100, 50).shape {
             MaskShape::Polygon { points, .. } => {
-                assert_eq!(points.len(), 4);
+                assert!(points.len() > 4);
                 let xs: Vec<f32> = points.iter().map(|p| p[0]).collect();
                 assert!(xs.iter().all(|x| (0.3..=0.7).contains(x)), "{xs:?}");
             }
@@ -581,6 +659,16 @@ mod tests {
                 size: 0.8
             }
         );
+
+        let mut rotated_heart = mask(CoreShape::Heart);
+        rotated_heart.rotation = 30.0;
+        match mask_spec(&rotated_heart, 100, 50).shape {
+            MaskShape::Polygon { points, .. } => {
+                assert_eq!(points.len(), 128);
+                assert_ne!(points[0], points[32]);
+            }
+            other => panic!("{other:?}"),
+        }
         let mut m = mask(CoreShape::Star {
             points: 5,
             inner_ratio: 0.4,
@@ -771,5 +859,16 @@ mod tests {
         assert_eq!((e.crop.left, e.anchor), (0.25, [0.5, 0.0]));
         assert_eq!(e.fit, FitMode::Fill);
         assert!(e.validate().is_ok());
+    }
+
+    #[test]
+    fn pixel_effect_parameters_scale_with_preview_size() {
+        let def = effects::get("gaussian_blur").unwrap();
+        let mut params = Params::new();
+        scale_pixel_effect_params(def, &mut params, 0.5);
+        assert_eq!(params.get("radius"), Some(2.0));
+        params.set("radius", 12.0);
+        scale_pixel_effect_params(def, &mut params, 0.25);
+        assert_eq!(params.get("radius"), Some(3.0));
     }
 }

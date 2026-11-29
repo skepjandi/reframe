@@ -347,3 +347,32 @@ fn info_reports_missing_media_migrations_and_recoverable_edits() {
         "{info}"
     );
 }
+
+#[test]
+fn projects_commands_list_duplicate_and_delete_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("source");
+    let target = tmp.path().join("copy");
+    assert!(reframe(&["new", source.to_str().unwrap()]).status.success());
+
+    let duplicate = reframe(&[
+        "projects",
+        "duplicate",
+        source.to_str().unwrap(),
+        target.to_str().unwrap(),
+    ]);
+    assert!(duplicate.status.success(), "{}", stderr(&duplicate));
+    assert!(target.join("project.json").is_file());
+
+    let listed = reframe(&["projects", "list", tmp.path().to_str().unwrap()]);
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    let listed = stdout(&listed);
+    assert!(
+        listed.contains("copy") && listed.contains("source"),
+        "{listed}"
+    );
+
+    let deleted = reframe(&["projects", "delete", target.to_str().unwrap()]);
+    assert!(deleted.status.success(), "{}", stderr(&deleted));
+    assert!(!target.exists());
+}

@@ -21,6 +21,7 @@ pub struct AudioProps {
     pub fade_out: Ticks,
     pub noise_reduction: bool,
     pub enhance_voice: bool,
+    pub hum_removal: bool,
     pub vocal_isolation: bool,
     pub loudness_normalize: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,6 +41,7 @@ impl Default for AudioProps {
             fade_out: Ticks::ZERO,
             noise_reduction: false,
             enhance_voice: false,
+            hum_removal: false,
             vocal_isolation: false,
             loudness_normalize: false,
             voice_effect: None,
