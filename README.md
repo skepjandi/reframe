@@ -1,3 +1,5 @@
+<p align="center"><img src="crates/app/assets/brand/icon-256.png" width="128" alt="Reframe"></p>
+
 # Reframe
 
 A local-first video editor with CapCut's feature set, for **iOS, Android, macOS, Windows and Linux**. One Rust core under one Qt 6 Quick (QML) interface. Everything runs on your device: no account, no cloud, no analytics, no watermark. **Private and proprietary for now; it will be open sourced later** (licence not yet chosen).

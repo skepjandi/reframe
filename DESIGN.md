@@ -37,11 +37,30 @@ Contrast, computed from the hex values (WCAG relative luminance), not judged by 
 
 Scale: `radius` 8, `radiusSmall` 5, `pad` 12, `gap` 8, `row` 32, `trackHeight` 44 (phone: 56, for touch), font 13 px (phone 15), small 11 px.
 
+## Brand
+
+The mark is three clips on a timeline cut by a playhead: the editor's own surface, drawn as one shape. Clips are `text`, the playhead is `accent`; it is the one place the accent is used as identity rather than as an action (the timeline's own playhead stays `playhead`). Made here, with provenance in `crates/app/assets/brand/README.md`.
+
+| Version | Use |
+|---------|-----|
+| Full colour (`reframe-mark.svg`) | Dark grounds: `ground`, `panel`, `field`, the player stage |
+| Small-size cut (`reframe-mark-small.svg`) | 32 px and below: clips and playhead are heavier. The in-app `BrandMark` switches at 32 px |
+| Favicon cut (`reframe-favicon.svg`) | 16, 32, 48 and 64 px: drawn on a 16 px grid so no edge is blurred |
+| One colour black (`#0f1012`) | Light grounds and the lime ground. Lime on white is 1.3:1, so the full-colour mark is never put on a light ground |
+| One colour white | Photos and dark grounds that carry no accent |
+
+- **Wordmark:** `reframe`, lowercase, Instrument Sans SemiBold, as live text; the mark sits to its left, its three rows spanning roughly the wordmark's ascender-to-baseline height. Lockups: horizontal (default), stacked (mark above, centred), symbol only (app icon, favicon, small spaces).
+- **Clear space:** a quarter of the mark's height on every side. **Minimum size:** 16 px (favicon cut), 24 px for the in-app mark, 8 mm in print.
+- **App icon:** the small-size cut at 69% of the width on a `ground` square, full bleed with no alpha (iOS applies its own corner mask). Android uses the same mark as an adaptive icon over a `ground` background, inside the 66 dp safe zone.
+- **Misuse:** no recolouring of the playhead, no second accent, no gradient, glow or shadow, no rotation, no outline, no stretching, no placing the full-colour mark on a light or lime ground.
+
+Contrast, computed like the tokens above: mark clips on `ground` 15.96:1, playhead on `ground` 14.51:1, black version on lime 14.51:1.
+
 ## Never
 
 - Inter, Roboto, Arial or system-ui as a chosen face; Space Grotesk, Geist, Satoshi.
 - Emoji or Unicode symbols as icons. Icons are vendored Lucide SVGs.
-- A second accent color, an accent gradient, or accent used as decoration.
+- A second accent color, an accent gradient, or accent used as decoration (the brand mark is the one identity use of the accent).
 - Anything that looks tappable and is not.
 - Motion that runs when reduced motion is on, or that delays an edit's feedback.
 - CapCut's, TikTok's or ByteDance's names, logos, icons, effects, fonts or sound assets.
