@@ -7,6 +7,8 @@ Interactive {
     property color value: Theme.accent
 
     name: "Color " + Format.hex(value)
+    Accessible.role: Accessible.Button
+    Accessible.name: name
     implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact
     implicitHeight: implicitWidth
 

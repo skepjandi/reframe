@@ -66,6 +66,7 @@ FocusScope {
     signal seekRequested(real ticks)
     signal stepFramesRequested(int frames)
     signal importRequested
+    signal toolPicked(string id)
     signal renameRequested(string name)
 
     function toolLabel(id) {
@@ -191,42 +192,19 @@ FocusScope {
         BrandMark { size: Theme.iconSize + Theme.space1 }
         Txt { text: "Reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
 
-        // the project name: an editable affordance, quiet until hovered
-        Interactive {
+        // The project name is an editable, quiet ghost button.
+        Btn {
             id: nameButton
+            text: root.projectName
+            icon: "pencil"
             name: "Rename project"
             tip: "Rename project"
+            variant: "ghost"
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
-            implicitHeight: Theme.controlHeight
             onActivated: {
                 renameField.text = root.projectName
                 renameDialog.open()
-            }
-            Rectangle {
-                anchors.fill: parent
-                radius: Theme.radiusSmall
-                color: nameButton.stateLayer
-            }
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.space2
-                spacing: Theme.space1
-                width: parent.width - Theme.space4
-                Txt {
-                    text: root.projectName
-                    elide: Text.ElideMiddle
-                    width: parent.width - pencil.width - parent.spacing
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Icon {
-                    id: pencil
-                    name: "pencil"
-                    size: Theme.iconSizeSmall
-                    color: Theme.muted
-                    anchors.verticalCenter: parent.verticalCenter
-                }
             }
         }
 

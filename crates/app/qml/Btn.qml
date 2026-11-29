@@ -10,7 +10,9 @@ Interactive {
     property string icon: ""
     property string variant: "secondary"
 
-    name: text
+    name: root.text
+    Accessible.role: Accessible.Button
+    Accessible.name: root.name !== "" ? root.name : root.text
     implicitWidth: Math.max(Theme.controlHeight, content.implicitWidth + 2 * Theme.pad)
 
     readonly property bool _primary: variant === "primary" && enabled

@@ -146,7 +146,7 @@ QtObject {
         s.canExport = true
         var rail = findByName(s, "Text")
         t.click(t.at(rail))
-        t.same(s.log, [["tool", "text"]], "picking a tool")
+        t.same(s.log, [["tool", "text"]], "picking a tool emits its selected id")
         t.eq(s.tool, "text", "tool is current")
         s.toasts.show("Saved", "success", "")
         t.settle()
@@ -158,7 +158,10 @@ QtObject {
         var found = null
         function walk(it) {
             if (found) return
-            if (it.name === name && it.visible && it.width > 0) { found = it; return }
+            if ((it.name === name || it.objectName === name) && it.visible && it.width > 0) {
+                found = it
+                return
+            }
             for (var i = 0; i < it.children.length; i++) walk(it.children[i])
         }
         walk(root)
@@ -236,12 +239,14 @@ QtObject {
         var s = shell(1280, 800)
         t.check(!s.stageEmpty, "the fixture shell has content")
         t.check(findByName(s, "Import media") === null, "no empty state while the stage has content")
+        t.check(findByName(s, "Drag media here") === null, "no empty-timeline hint while clips exist")
         t.check(!s.timeline.empty, "the timeline has clips")
         s.stageEmpty = true
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [] },
                     { id: "a1", kind: "audio", name: "Music", clips: [] }]
         t.settle()
         t.check(findByName(s, "Import media") !== null, "the empty stage shows an import action")
+        t.check(findByName(s, "Drag media here") !== null, "empty timeline shows the drag hint")
         t.check(s.timeline.empty, "the timeline is empty without clips")
         var importBtn = findByName(s, "Import media")
         t.click(t.at(importBtn))

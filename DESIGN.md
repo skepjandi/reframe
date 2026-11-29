@@ -30,7 +30,8 @@ The locked visual system for the app. `crates/app/qml/Theme.qml` is the code for
 | `accent` | `#c8f046` | Primary action, selection, snap guides, focus ring |
 | `textOnAccent` | `#10120a` | Text on the accent |
 | `playhead` | `#ff5d4a` | Playhead and nothing else |
-| `danger` / `success` | `#ff6b6b` / `#7ed39a` | Errors / confirmations |
+| `danger` | `#ff6b6b` | Errors |
+| `success` | `#7ed39a` | Confirmations |
 | `clipVideo` | `#3a4766` | Video and image clips |
 | `clipOverlay` | `#5b3f66` | Overlay, text and sticker clips |
 | `clipAudio` | `#2c5a52` | Audio clips |
@@ -53,13 +54,12 @@ Text pairs (minimum 4.5:1) and boundary pairs (minimum 3:1). The numbers are exa
 | `text` | `clipAudio` | 6.54 |
 | `muted` | `panel` | 5.22 |
 | `muted` | `raised` | 4.85 |
-| `muted` | `overlay` | 4.94 |
+| `muted` | `overlay` | 4.52 |
 | `muted` | `field` | 5.41 |
 | `accent` | `ground` | 14.51 |
 | `accent` | `panel` | 13.66 |
 | `accent` | `overlay` | 11.82 |
 | `accent` | `field` | 14.16 |
-| `textOnAccent` | `accent` | 14.38 |
 | `playhead` | `field` | 6.12 |
 | `playhead` | `panel` | 5.90 |
 | `danger` | `panel` | 6.46 |
