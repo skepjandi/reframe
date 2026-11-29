@@ -149,3 +149,4 @@ crates/app/qml/IconSet.qml
 xcuserdata/
 .gradle/
 local.properties
+/vendor/vendor
