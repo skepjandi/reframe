@@ -18,7 +18,7 @@ my-video.reframe/
 
 Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *copies* into `media/`.
 
-CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `recover` (see [CLI](#cli)).
+CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `smart`, `recover` (see [CLI](#cli)).
 
 ## Time
 
@@ -197,6 +197,8 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
+| `reframe smart <folder> beats <asset>` / `silence <asset>` / `autocut <asset>` | analyze imported audio or video and add beat, silence-boundary or scene-cut markers |
+| `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |
 | `reframe projects list <directory>` | list direct child project folders |
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |

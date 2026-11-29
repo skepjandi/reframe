@@ -68,8 +68,9 @@ Frame `i` of an export is `render_frame(project, range.start + frame_start(i))` 
 |---------|------|
 | `reframe render <folder> --time <secs\|Nf> --out frame.png [--scale 0.5]` | one frame as PNG (`1.5` and `1.5s` are seconds, `42f` is frame 42) |
 | `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--software] [--progress]` | export; the extension picks the preset (`mp4`, `mov`, `webm`, `mkv`, `gif`, `wav`, ...) unless `--preset` is given |
+| `reframe smart <folder> <analysis> …` | offline audio/video analysis and validated, undoable project edits; see [AI crate](./ai-crate.md) |
 
-Both read `project.json` directly (no lock, nothing written to the project) and exit with code 2 and a message naming the asset on failure. They are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need the vendored FFmpeg; the default build and its tests are unchanged.
+`render` and `export` read `project.json` directly and do not modify the project. `smart` opens a locked `ProjectStore`, validates each operation, journals it, and saves the result. All three are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need vendored FFmpeg; the default build and its tests are unchanged.
 
 ## Tests
 

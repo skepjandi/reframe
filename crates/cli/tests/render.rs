@@ -63,6 +63,38 @@ fn write_wav(path: &Path, seconds: u32) {
     out.extend_from_slice(&data);
     std::fs::write(path, out).unwrap();
 }
+fn write_click_wav(path: &Path) {
+    let rate = 16_000u32;
+    let frames = rate * 4;
+    let mut data = Vec::new();
+    for i in 0..frames {
+        let phase = (i % (rate / 2)) as f32 / rate as f32;
+        let v = if phase < 0.025 {
+            ((phase * 1_000.0 * std::f32::consts::TAU).sin()
+                * (-phase * 80.0).exp()
+                * 0.9
+                * 32767.0) as i16
+        } else {
+            0
+        };
+        data.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    std::fs::write(path, out).unwrap();
+}
 
 /// A 64x48 10 fps project with one 8-frame still (asset 2) and a 1 s tone on an audio
 /// track.
@@ -344,4 +376,58 @@ fn an_empty_project_cannot_be_exported_but_renders_the_background() {
             .status
             .success()
     );
+}
+
+#[test]
+fn smart_beats_add_markers_from_generated_click_track() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project(&tmp, false);
+    let click = tmp.path().join("clicks.wav");
+    write_click_wav(&click);
+    let f = folder.to_str().unwrap();
+    let imported = reframe(&["import", f, click.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", text(&imported.stderr));
+    let asset_id = text(&imported.stdout)
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_owned();
+
+    let result = reframe(&["smart", f, "beats", &asset_id]);
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert!(text(&result.stdout).contains("beats:"));
+    let value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(folder.join("project.json")).unwrap()).unwrap();
+    let markers = value["markers"].as_array().unwrap();
+    assert!(markers.len() >= 4, "{markers:?}");
+    let times: Vec<_> = markers.iter().filter_map(|m| m["time"].as_i64()).collect();
+    assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[test]
+fn smart_rejects_bad_parameters_unknown_clips_and_missing_media() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project(&tmp, false);
+    let f = folder.to_str().unwrap();
+    let invalid = reframe(&["smart", f, "silence", "2", "--min-seconds", "NaN"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(text(&invalid.stderr).contains("finite and non-negative"));
+
+    let unknown = reframe(&["smart", f, "stabilize", "999"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(text(&unknown.stderr).contains("unknown clip 999"));
+
+    let click = tmp.path().join("missing.wav");
+    write_click_wav(&click);
+    let imported = reframe(&["import", f, click.to_str().unwrap()]);
+    assert!(imported.status.success());
+    let asset_id = text(&imported.stdout)
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_owned();
+    std::fs::remove_file(folder.join("media").join("missing.wav")).unwrap();
+    let missing = reframe(&["smart", f, "beats", &asset_id]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(text(&missing.stderr).contains("missing media"));
 }
