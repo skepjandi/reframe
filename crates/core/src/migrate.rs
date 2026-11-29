@@ -3,6 +3,10 @@
 //!
 //! * v1 -> v2: a clip's `asset` becomes `kind: {"type": "media", "asset": ...}`; everything new in
 //!   v2 (transform, effects, markers, captions, ...) has a default.
+//! * v2 -> v3: version stamp only. Everything v3 adds is optional with a default and is skipped
+//!   when empty: clip `stabilization`, `deflicker`, `slowmo` and `cutout`, and the caption style's
+//!   `highlight_color` and `highlight_words`. The bump exists because the model rejects unknown
+//!   fields, so a v2 build must refuse a file that uses them instead of misreading it.
 
 use serde_json::{Value, json};
 
@@ -24,6 +28,9 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     if version == 1 {
         v1_to_v2(value);
     }
+    if version <= 2 {
+        v2_to_v3(value);
+    }
     Ok(())
 }
 
@@ -39,6 +46,10 @@ fn v1_to_v2(value: &mut Value) {
         }
     }
     value["format_version"] = json!(2);
+}
+
+fn v2_to_v3(value: &mut Value) {
+    value["format_version"] = json!(3);
 }
 
 fn upgrade_track(track: &mut Value) {
@@ -62,6 +73,7 @@ mod tests {
     use crate::time::Ticks;
 
     const V1: &str = include_str!("../tests/fixtures/project_v1.json");
+    const V2: &str = include_str!("../tests/fixtures/project_v2.json");
 
     #[test]
     fn v1_fixture_loads_and_keeps_every_clip() {
@@ -80,10 +92,10 @@ mod tests {
     }
 
     #[test]
-    fn v1_resaves_as_v2_and_round_trips() {
+    fn v1_resaves_as_current_and_round_trips() {
         let project = Project::from_json(V1).unwrap();
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 2"));
+        assert!(json.contains("\"format_version\": 3"));
         assert!(!json.contains("\"asset\": 2,\n"));
         let again = Project::from_json(&json).unwrap();
         assert_eq!(again, project);
@@ -121,5 +133,18 @@ mod tests {
         ] {
             assert!(Project::from_json(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn v2_fixture_loads_unchanged_and_resaves_as_v3() {
+        let project = Project::from_json(V2).unwrap();
+        assert_eq!(project.format_version, 3);
+        assert_eq!(project.clip_count(), 4);
+        assert_eq!(project.assets.len(), 2);
+        // The v1 chain and the direct v2 file describe the same project.
+        assert_eq!(project, Project::from_json(V1).unwrap());
+        let json = project.to_json().unwrap();
+        assert!(json.contains("\"format_version\": 3"));
+        assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
     }
 }

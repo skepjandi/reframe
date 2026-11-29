@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Implemented** in `crates/core` (`reframe-core`): the v2 model, the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v3 model (older files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,7 +8,7 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below (format_version 2)
+├── project.json        # the model below (format_version 3)
 ├── media/              # imported sources; the only place assets may live
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
@@ -24,10 +24,10 @@ CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `re
 
 All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
 
-## Model (format version 2)
+## Model (format version 3)
 
 ```
-Project   { format_version: 2, name, canvas, assets[], timeline, markers[], captions, next_id }
+Project   { format_version: 3, name, canvas, assets[], timeline, markers[], captions, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
@@ -68,7 +68,7 @@ Clip {
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are additive v2 fields with defaults; old v2 files omit them. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; v1 and v2 files omit them. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -87,7 +87,7 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 ### Captions
 
-`Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, highlight_color?, highlight_words[], bold, italic, underline, align }`. `highlight_words` is an optional list of cue word strings emphasized by the renderer; both new style fields default for existing v2 files. At most 100,000 cues of 2,000 characters.
+`Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, highlight_color?, highlight_words[], bold, italic, underline, align }`. `highlight_words` is an optional list of cue word strings emphasized by the renderer; both new style fields default for existing files. At most 100,000 cues of 2,000 characters.
 
 `caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. ASS `\b1`/`\b0` spans round-trip as `highlight_words`; SRT, VTT and LRC cannot represent emphasis and deterministically drop highlight metadata. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
 
@@ -119,7 +119,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 ### Migration
 
-`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. A checked-in v1 fixture (`crates/core/tests/fixtures/project_v1.json`) is loaded, kept clip for clip, re-saved as v2 and checked for idempotence. Files newer than this build are refused, never guessed.
+`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** a version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. The bump exists because the model rejects unknown fields: a v2 build refuses a v3 file instead of misreading it. Checked-in v1 and v2 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v3 and checked for idempotence; the v1 chain and the v2 file describe the same project. Files newer than this build are refused, never guessed.
 
 ## Operations
 

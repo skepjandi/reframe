@@ -28,7 +28,7 @@ fn valid_json() -> String {
 fn the_v1_fixture_migrates_and_resaves_byte_stably() {
     let v1 = include_str!("fixtures/project_v1.json");
     let project = Project::from_json(v1).unwrap();
-    assert_eq!(project.format_version, 2);
+    assert_eq!(project.format_version, 3);
     assert!(project.clip_count() > 0, "no clip is dropped");
     let saved = project.to_json().unwrap();
     let again = Project::from_json(&saved).unwrap();
