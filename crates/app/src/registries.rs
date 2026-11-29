@@ -90,6 +90,7 @@ pub fn aspect_label(preset: AspectPreset) -> String {
 fn export_label(preset: Preset) -> &'static str {
     match preset {
         Preset::Mp4H264 => "MP4 (H.264)",
+        Preset::MovH264 => "MOV (H.264)",
         Preset::Mp4Hevc => "MP4 (HEVC)",
         Preset::WebmVp9 => "WebM (VP9)",
         Preset::WebmAv1 => "WebM (AV1)",
@@ -289,7 +290,7 @@ mod tests {
         assert_eq!(r.blend_modes[0], "normal");
         assert_eq!(r.voice_presets.len(), 7);
         assert_eq!(r.aspect_presets.len(), 8);
-        assert_eq!(r.export_presets.len(), 11);
+        assert_eq!(r.export_presets.len(), Preset::ALL.len());
         assert_eq!(r.adjustments.len(), 12);
         assert!(r.text_presets.iter().any(|p| p.animation.is_some()));
         assert_eq!(r.text_animations.effects.len(), 7);
