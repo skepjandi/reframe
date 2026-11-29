@@ -123,6 +123,10 @@ Thumbs.db
 *.deb
 *.rpm
 *.app.tar.gz
+*.pkg
+*.ipa
+*.aab
+*.apk
 /release/
 
 # Test output

@@ -26,12 +26,12 @@ xcrun simctl bootstatus "$UDID" -b >/dev/null
 cleanup() { [ "${KEEP_SIM:-0}" = 1 ] || [ "$was_booted" = Booted ] || xcrun simctl shutdown "$UDID" || true; }
 trap cleanup EXIT
 
-xcrun simctl uninstall "$UDID" org.reframe.app >/dev/null 2>&1 || true
+xcrun simctl uninstall "$UDID" surf.reframe >/dev/null 2>&1 || true
 xcrun simctl install "$UDID" "$APP"
 LOG="$(mktemp)"
 # --console attaches the app's stdout/stderr and returns when the app exits; the exit code is the app's.
 set +e
-perl -e 'alarm 120; exec @ARGV' xcrun simctl launch --console "$UDID" org.reframe.app --selftest >"$LOG" 2>&1
+perl -e 'alarm 120; exec @ARGV' xcrun simctl launch --console "$UDID" surf.reframe --selftest >"$LOG" 2>&1
 code=$?
 set -e
 echo "ios-run-selftest: simulator $UDID, exit code $code"
@@ -44,12 +44,12 @@ echo "ios-run-selftest: PASS (main.qml loaded and quit cleanly)"
 if [ -n "${E2E_FIXTURE:-}" ]; then
   [ -f "$E2E_FIXTURE" ] || { echo "ios-run-selftest: E2E_FIXTURE not a file: $E2E_FIXTURE" >&2; exit 2; }
   # The app is sandboxed: the fixture, the project it creates and its export all live in its data container.
-  DATA="$(xcrun simctl get_app_container "$UDID" org.reframe.app data)"
+  DATA="$(xcrun simctl get_app_container "$UDID" surf.reframe data)"
   mkdir -p "$DATA/Documents"
   cp -f "$E2E_FIXTURE" "$DATA/Documents/e2e-media.mp4"
   ELOG="$(mktemp)"
   set +e
-  perl -e 'alarm 300; exec @ARGV' xcrun simctl launch --console "$UDID" org.reframe.app \
+  perl -e 'alarm 300; exec @ARGV' xcrun simctl launch --console "$UDID" surf.reframe \
     --selftest-e2e \
     --e2e-media="$DATA/Documents/e2e-media.mp4" \
     --e2e-project="$DATA/Documents/e2e-project" \

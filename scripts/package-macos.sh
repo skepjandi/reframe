@@ -45,7 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Reframe</string>
   <key>CFBundleDisplayName</key><string>Reframe</string>
-  <key>CFBundleIdentifier</key><string>org.reframe.app</string>
+  <key>CFBundleIdentifier</key><string>surf.reframe</string>
   <key>CFBundleExecutable</key><string>reframe-app</string>
   <key>CFBundleIconFile</key><string>Reframe</string>
   <key>CFBundlePackageType</key><string>APPL</string>

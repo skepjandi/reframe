@@ -12,7 +12,7 @@ source scripts/qt-env.sh
 ADB="$ANDROID_SDK_ROOT/platform-tools/adb"
 EMU="$ANDROID_SDK_ROOT/emulator/emulator"
 APK=android/build/apk/build/outputs/apk/debug/apk-debug.apk
-PKG=org.reframe.app
+PKG=surf.reframe
 [ -f "$APK" ] || { echo "android-run-selftest: missing $APK; run scripts/android-build.sh first" >&2; exit 2; }
 
 started_emulator=0
