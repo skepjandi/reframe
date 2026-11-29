@@ -43,6 +43,7 @@ moc_*.h
 mocs_compilation*.cpp
 qrc_*.cpp
 ui_*.h
+!crates/app/cpp/ui_driver.h
 *_autogen/
 *.qmlc
 *.jsc

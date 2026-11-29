@@ -173,6 +173,59 @@ fn build_lib(
     }
 }
 
+/// Keeps pkg-config's package names canonical for `rusty_ffmpeg`, while retaining suffixed
+/// linker flags in `Libs` and `Libs.private`.
+fn normalize_ffmpeg_pkg_config(prefix: &Path) -> Result<(), XtaskError> {
+    let dir = prefix.join("lib").join("pkgconfig");
+    let entries = std::fs::read_dir(&dir).map_err(|source| XtaskError::Io {
+        path: dir.clone(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| XtaskError::Io {
+            path: dir.clone(),
+            source,
+        })?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(canonical) = name.strip_suffix("-reframe.pc") else {
+            continue;
+        };
+        if !canonical.starts_with("libav") && !canonical.starts_with("libsw") {
+            continue;
+        }
+        let contents = std::fs::read_to_string(&path).map_err(|source| XtaskError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let normalized = contents
+            .lines()
+            .map(|line| {
+                let Some((key, value)) = line.split_once(':') else {
+                    return line.to_owned();
+                };
+                if ["Name", "Requires", "Requires.private", "Conflicts"].contains(&key) {
+                    format!("{key}:{}", value.replace("-reframe", ""))
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let output = dir.join(format!("{canonical}.pc"));
+        std::fs::write(&output, normalized).map_err(|source| XtaskError::Io {
+            path: output,
+            source,
+        })?;
+        std::fs::remove_file(&path).map_err(|source| XtaskError::Io { path, source })?;
+    }
+    Ok(())
+}
+
 /// Builds every pinned library, then FFmpeg, then verifies the result is LGPL-clean.
 pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskError> {
     let manifest = Manifest::parse(manifest_text)?;
@@ -189,6 +242,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             manifest.ffmpeg.version,
             layout.prefix.display()
         );
+        normalize_ffmpeg_pkg_config(&layout.prefix)?;
         return crate::verify::verify_prefix(&layout.prefix).map(|_| ());
     }
     let _ = std::fs::remove_dir_all(&layout.prefix);
@@ -226,6 +280,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         .args(["-j", &options.jobs.to_string()]))?;
     run(Command::new("make").current_dir(&dir).arg("install"))?;
 
+    normalize_ffmpeg_pkg_config(&layout.prefix)?;
     crate::verify::verify_prefix(&layout.prefix)?;
     std::fs::write(&stamp_path, want).map_err(|source| XtaskError::Io {
         path: stamp_path,
@@ -270,6 +325,7 @@ mod tests {
         let args =
             ffmpeg_configure_args(&manifest(), "aarch64-apple-darwin", Path::new("/p")).unwrap();
         assert_eq!(args[0], "--prefix=/p");
+        assert!(args.contains(&"--build-suffix=-reframe".to_owned()));
         for must in [
             "--disable-gpl",
             "--disable-nonfree",
@@ -288,6 +344,23 @@ mod tests {
         );
         for lib in &manifest().lib {
             assert!(args.contains(&lib.ffmpeg_flag));
+        }
+    }
+
+    #[test]
+    fn every_supported_platform_uses_the_suffix() {
+        for target in [
+            "aarch64-apple-darwin",
+            "aarch64-apple-ios",
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-linux-android",
+        ] {
+            let args = ffmpeg_configure_args(&manifest(), target, Path::new("/p")).unwrap();
+            assert!(
+                args.iter().any(|arg| arg == "--build-suffix=-reframe"),
+                "{target}"
+            );
         }
     }
 
@@ -362,5 +435,28 @@ mod tests {
         extract(&dir.path().join("a.tar"), &dir.path().join("out")).unwrap();
         assert!(dir.path().join("out/pkg/f").is_file());
         assert!(extract(&dir.path().join("missing.tar"), &dir.path().join("out2")).is_err());
+    }
+
+    #[test]
+    fn pkg_config_packages_stay_canonical_but_link_suffixed_libs() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkgconfig = dir.path().join("lib/pkgconfig");
+        std::fs::create_dir_all(&pkgconfig).unwrap();
+        std::fs::write(
+            pkgconfig.join("libavcodec-reframe.pc"),
+            "Name: libavcodec-reframe\nRequires.private: libswresample-reframe >= 7\nLibs: -lavcodec-reframe\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pkgconfig.join("libswresample-reframe.pc"),
+            "Name: libswresample-reframe\nLibs: -lswresample-reframe\n",
+        )
+        .unwrap();
+        normalize_ffmpeg_pkg_config(dir.path()).unwrap();
+        assert!(!pkgconfig.join("libavcodec-reframe.pc").exists());
+        let codec = std::fs::read_to_string(pkgconfig.join("libavcodec.pc")).unwrap();
+        assert!(codec.contains("Name: libavcodec\n"));
+        assert!(codec.contains("Requires.private: libswresample >= 7\n"));
+        assert!(codec.contains("Libs: -lavcodec-reframe\n"));
     }
 }

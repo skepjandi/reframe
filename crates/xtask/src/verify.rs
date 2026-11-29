@@ -122,6 +122,9 @@ pub fn verify_prefix(prefix: &Path) -> Result<Vec<String>, XtaskError> {
             if !is_avutil || entry.path().is_symlink() {
                 continue;
             }
+            if !name.contains("-reframe") {
+                violations.push(format!("{name}: missing required -reframe build suffix"));
+            }
             let bytes = std::fs::read(entry.path()).map_err(|source| XtaskError::Io {
                 path: entry.path(),
                 source,
@@ -248,20 +251,38 @@ mod tests {
         let lib = dir.path().join("lib");
         std::fs::create_dir(&lib).unwrap();
         std::fs::write(
-            lib.join("libavutil.60.dylib"),
+            lib.join("libavutil-reframe.60.dylib"),
             library("LGPL version 2.1 or later", CLEAN_CONF),
         )
         .unwrap();
         std::fs::write(lib.join("libavutil.a"), b"ignored GPL version 2 or later").unwrap();
-        assert_eq!(verify_prefix(dir.path()).unwrap(), ["libavutil.60.dylib"]);
+        assert_eq!(
+            verify_prefix(dir.path()).unwrap(),
+            ["libavutil-reframe.60.dylib"]
+        );
+        let unsuffixed = lib.join("libavutil.60.dylib");
         std::fs::write(
-            lib.join("libavutil.60.dylib"),
+            &unsuffixed,
+            library("LGPL version 2.1 or later", CLEAN_CONF),
+        )
+        .unwrap();
+        assert!(matches!(
+            verify_prefix(dir.path()),
+            Err(XtaskError::NotLgpl(v))
+                if v.iter().any(|message| message.contains("missing required -reframe"))
+        ));
+        std::fs::remove_file(unsuffixed).unwrap();
+        std::fs::write(
+            lib.join("libavutil-reframe.60.dylib"),
             library("GPL version 2 or later", "--enable-gpl"),
         )
         .unwrap();
         match verify_prefix(dir.path()) {
             Err(XtaskError::NotLgpl(v)) => {
-                assert!(v.iter().all(|m| m.starts_with("libavutil.60.dylib")))
+                assert!(
+                    v.iter()
+                        .all(|m| m.starts_with("libavutil-reframe.60.dylib"))
+                )
             }
             other => panic!("{other:?}"),
         }

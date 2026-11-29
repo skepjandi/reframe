@@ -37,6 +37,8 @@ scripts/package-macos.sh              # macdeployqt bundle, GPL plug-in removal,
 scripts/check-qt-licenses.sh <dir|apk> # fails on any GPL-only Qt module name; scripts/tests/test-check-qt-licenses.sh tests it
 ```
 
+The shared FFmpeg build uses the `-reframe` library suffix (for example, `libavcodec-reframe.so`) on mobile targets too, to keep its libraries distinct from system FFmpeg libraries.
+
 ## Verified
 
 | Check | Target | Result | Evidence |

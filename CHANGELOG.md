@@ -8,6 +8,12 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### fix(media): uniquely name the vendored FFmpeg libraries
+
+**Area:** `fix(media)`, `fix(build)`, `docs(wiki)`
+
+- FFmpeg is built with `--build-suffix=-reframe`, preventing a Qt/Homebrew linker search path from substituting GPL system libraries for the pinned LGPL build. The media test binary checks linked `libav*` names on macOS and Linux.
+
 ### feat: media, engine, fx, audio, ai, core v2
 
 **Area:** `feat(core)`, `feat(media)`, `feat(engine)`, `feat(fx)`, `feat(audio)`, `feat(ai)`, `docs(wiki)`

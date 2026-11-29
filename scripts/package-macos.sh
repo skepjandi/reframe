@@ -22,6 +22,15 @@ export MACOSX_DEPLOYMENT_TARGET=12.0
 export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
 cargo build --release --locked -p reframe-app
 BIN="${CARGO_TARGET_DIR:-target}/release/reframe-app"
+# The FFmpeg libraries must be the vendored, uniquely named LGPL build, never a Homebrew FFmpeg.
+if otool -L "$BIN" | grep -E 'libav' | grep -v -- '-reframe' ; then
+  echo "package-macos: linked FFmpeg library is missing the -reframe suffix" >&2
+  exit 1
+fi
+if otool -L "$BIN" | grep -E '/opt/homebrew/opt/ffmpeg' ; then
+  echo "package-macos: linked Homebrew FFmpeg" >&2
+  exit 1
+fi
 
 APP=dist/Reframe.app
 rm -rf "$APP"

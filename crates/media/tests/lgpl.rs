@@ -11,6 +11,48 @@ fn info(license: &str, configuration: &str) -> BuildInfo {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn linked_ffmpeg_libraries_use_the_vendored_suffix() {
+    use std::process::Command;
+
+    let executable = std::env::current_exe().unwrap();
+    let output = if cfg!(target_os = "macos") {
+        Command::new("otool").args(["-L"]).arg(&executable).output()
+    } else {
+        Command::new("ldd").arg(&executable).output()
+    }
+    .unwrap_or_else(|error| panic!("could not inspect linked libraries: {error}"));
+    assert!(output.status.success(), "library inspection failed");
+    let listing = String::from_utf8(output.stdout).unwrap();
+    let ffmpeg: Vec<_> = listing
+        .lines()
+        .filter(|line| line.contains("libav"))
+        .collect();
+    assert!(
+        !ffmpeg.is_empty(),
+        "no linked libav libraries found:\n{listing}"
+    );
+    for line in ffmpeg {
+        assert!(
+            line.contains("-reframe"),
+            "FFmpeg dependency lacks the -reframe suffix: {line}"
+        );
+        assert!(
+            !line.contains("/opt/homebrew/opt/ffmpeg"),
+            "linked a Homebrew FFmpeg library: {line}"
+        );
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn linked_ffmpeg_library_name_check_is_skipped() {
+    println!(
+        "SKIP: linked FFmpeg library-name inspection is supported only on macOS and Linux ({}).",
+        std::env::consts::OS
+    );
+}
 #[test]
 fn the_linked_ffmpeg_is_lgpl_only() {
     assert_lgpl_build().expect("the vendored FFmpeg must be LGPL-only");

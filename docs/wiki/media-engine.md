@@ -26,6 +26,8 @@ Source time for a clip at timeline time `t`: `source = trim_in + (t - start) × 
 
 Same policy as OpenCut's `crates/media` (a pinned `ffmpeg.json` with source hashes and prebuilt *LGPL shared* builds, built with programs and network disabled; *read* in a 2026-10 analysis) and as the sibling project:
 
+Distinct library names: common configure flags use `--build-suffix=-reframe`, so a competing `-L` path cannot substitute a system FFmpeg (`libavcodec-reframe`, etc.).
+
 1. **One FFmpeg build, LGPL, shared-linked, from a pinned manifest with checksums.** `cargo xtask ffmpeg` fetches, verifies and builds it from `vendor/ffmpeg.toml`; `--verify` and a test fail on any GPL or non-free flag. Never a GPL build, never `--enable-gpl`/`--enable-nonfree`, so no `libx264`/`libx265` ([Dependencies](./dependencies.md#banned)).
 2. **No network protocols, no programs** compiled in.
 3. **Mobile exception under review:** LGPL shared linking on iOS carries the same re-linking question as Qt ([Qt Shell](./qt-shell.md#the-ios-problem)); decided by the Phase 0 spike and licensing decision.

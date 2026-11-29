@@ -2035,6 +2035,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "reframe-core",
+ "reframe-media",
  "serde",
  "serde_json",
 ]

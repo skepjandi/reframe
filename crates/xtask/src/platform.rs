@@ -5,6 +5,7 @@ use crate::error::XtaskError;
 
 /// Switches common to every target: LGPL only, shared, no programs, no network, no host
 /// autodetection (so a stray Homebrew library can never be linked).
+/// `--build-suffix` separates this pinned LGPL build from system FFmpeg installations.
 pub const COMMON: &[&str] = &[
     "--enable-shared",
     "--disable-static",
@@ -17,6 +18,7 @@ pub const COMMON: &[&str] = &[
     "--disable-autodetect",
     "--enable-pic",
     "--enable-zlib",
+    "--build-suffix=-reframe",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn common_flags_are_lgpl_only() {
+    fn common_flags_are_lgpl_only_and_namespaced() {
         for must in [
             "--disable-gpl",
             "--disable-nonfree",
@@ -98,6 +100,7 @@ mod tests {
             "--disable-network",
             "--disable-doc",
             "--enable-shared",
+            "--build-suffix=-reframe",
         ] {
             assert!(COMMON.contains(&must), "{must}");
         }
