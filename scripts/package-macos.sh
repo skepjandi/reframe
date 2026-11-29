@@ -36,6 +36,7 @@ APP=dist/Reframe.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/reframe-app"
+cp crates/app/assets/brand/Reframe.icns "$APP/Contents/Resources/Reframe.icns"
 VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -46,6 +47,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Reframe</string>
   <key>CFBundleIdentifier</key><string>org.reframe.app</string>
   <key>CFBundleExecutable</key><string>reframe-app</string>
+  <key>CFBundleIconFile</key><string>Reframe</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>

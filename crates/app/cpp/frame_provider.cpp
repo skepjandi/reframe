@@ -1,6 +1,8 @@
 #include "frame_provider.h"
 
 #include <QByteArray>
+#include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQuickImageProvider>
@@ -57,6 +59,10 @@ extern "C" void reframe_register_image_providers(void* engine) {
     // The engine takes ownership of the providers.
     e->addImageProvider(QStringLiteral("frames"), new ReframeImageProvider(QStringLiteral("frames")));
     e->addImageProvider(QStringLiteral("thumbs"), new ReframeImageProvider(QStringLiteral("thumbs")));
+}
+
+extern "C" void reframe_set_window_icon() {
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/org/reframe/app/assets/brand/icon-256.png")));
 }
 
 extern "C" int reframe_provider_request(const char* provider, const char* id, uint32_t* width,

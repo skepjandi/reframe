@@ -14,6 +14,12 @@ find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 qt_standard_project_setup()
 
 qt_add_executable(Reframe MACOSX_BUNDLE main.mm)
+# The app icon: a 1024 px opaque PNG in the asset catalog (brand sources: crates/app/assets/brand).
+set(REFRAME_ASSET_CATALOG "${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets")
+target_sources(Reframe PRIVATE "${REFRAME_ASSET_CATALOG}")
+set_source_files_properties("${REFRAME_ASSET_CATALOG}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+set_target_properties(Reframe PROPERTIES
+    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
 set_target_properties(Reframe PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER org.reframe.app
     MACOSX_BUNDLE_BUNDLE_NAME Reframe
