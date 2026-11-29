@@ -565,6 +565,7 @@ fn validate_clip(
     }
     validate_timing_props(clip)?;
     validate_visual_props(ctx, clip)?;
+    validate_smart_props(clip)?;
     validate_effects(ctx, clip)?;
     validate_keyframes(clip)
 }
@@ -603,6 +604,34 @@ fn validate_timing_props(clip: &Clip) -> Result<(), ProjectError> {
         field(id, check(l.duration <= d, "animation"))?;
     }
     field(id, clip.audio.validate(d))
+}
+
+fn validate_smart_props(clip: &Clip) -> Result<(), ProjectError> {
+    let media = matches!(&clip.kind, ClipKind::Media { .. });
+    field(
+        clip.id,
+        check(
+            clip.stabilization
+                .as_ref()
+                .is_none_or(crate::clip::Stabilization::validate)
+                && (clip.stabilization.is_none() || media),
+            "stabilization",
+        ),
+    )?;
+    field(
+        clip.id,
+        check(
+            clip.deflicker
+                .as_ref()
+                .is_none_or(crate::clip::Deflicker::validate)
+                && (clip.deflicker.is_none() || media),
+            "deflicker",
+        ),
+    )?;
+    field(
+        clip.id,
+        check((!clip.slowmo && !clip.cutout) || media, "smart_processing"),
+    )
 }
 
 fn validate_visual_props(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError> {

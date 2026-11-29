@@ -293,17 +293,7 @@ impl Renderer {
         if clip.speed.reverse {
             audio = reversed(&audio)?;
         }
-        let target = frames_for(options.sample_rate, clip.duration)?;
-        let mut varispeed = 1.0_f32;
-        if span != clip.duration {
-            let rate = span.0 as f64 / clip.duration.0 as f64;
-            if (0.25..=4.0).contains(&rate) {
-                audio = time_stretch(&audio, rate)?;
-                audio = fit_length(audio, target)?;
-            } else {
-                varispeed = rate as f32;
-            }
-        }
+        let (mut audio, varispeed) = audio_time_map(audio, clip, &map, span, options)?;
         if let Some(id) = &clip.audio.voice_effect {
             audio = apply_voice(&audio, voice(clip.id.0, id)?)?;
         }

@@ -30,7 +30,7 @@ pub mod visual;
 
 pub use apply::{apply, apply_with};
 pub use canvas::{AspectPreset, Background, Canvas};
-pub use clip::{Clip, ClipKind};
+pub use clip::{Clip, ClipKind, Deflicker, Stabilization, StabilizeSample};
 pub use color::Rgba;
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{

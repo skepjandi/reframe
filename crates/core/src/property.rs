@@ -64,6 +64,10 @@ pub enum PropertyPath {
     ScaleX,
     ScaleY,
     Rotation,
+    CropLeft,
+    CropTop,
+    CropRight,
+    CropBottom,
     /// Audio gain in dB.
     Volume,
     Pan,
@@ -91,6 +95,10 @@ impl PropertyPath {
             PropertyPath::PositionX | PropertyPath::PositionY => (-100_000.0, 100_000.0),
             PropertyPath::ScaleX | PropertyPath::ScaleY => (0.01, 100.0),
             PropertyPath::Rotation => (-3600.0, 3600.0),
+            PropertyPath::CropLeft
+            | PropertyPath::CropTop
+            | PropertyPath::CropRight
+            | PropertyPath::CropBottom => (0.0, 0.99),
             PropertyPath::Volume => (crate::audio::MIN_GAIN_DB, crate::audio::MAX_GAIN_DB),
             PropertyPath::Pan => (-1.0, 1.0),
             PropertyPath::Adjustment(param) => param.range(),
@@ -109,6 +117,10 @@ impl fmt::Display for PropertyPath {
             PropertyPath::ScaleX => f.write_str("transform.scale_x"),
             PropertyPath::ScaleY => f.write_str("transform.scale_y"),
             PropertyPath::Rotation => f.write_str("transform.rotation"),
+            PropertyPath::CropLeft => f.write_str("transform.crop.left"),
+            PropertyPath::CropTop => f.write_str("transform.crop.top"),
+            PropertyPath::CropRight => f.write_str("transform.crop.right"),
+            PropertyPath::CropBottom => f.write_str("transform.crop.bottom"),
             PropertyPath::Volume => f.write_str("audio.volume"),
             PropertyPath::Pan => f.write_str("audio.pan"),
             PropertyPath::Adjustment(param) => write!(f, "adjust.{}", param.name()),
@@ -130,6 +142,10 @@ impl FromStr for PropertyPath {
             "transform.scale_x" => PropertyPath::ScaleX,
             "transform.scale_y" => PropertyPath::ScaleY,
             "transform.rotation" => PropertyPath::Rotation,
+            "transform.crop.left" => PropertyPath::CropLeft,
+            "transform.crop.top" => PropertyPath::CropTop,
+            "transform.crop.right" => PropertyPath::CropRight,
+            "transform.crop.bottom" => PropertyPath::CropBottom,
             "audio.volume" => PropertyPath::Volume,
             "audio.pan" => PropertyPath::Pan,
             _ => {
@@ -184,6 +200,10 @@ mod tests {
             PropertyPath::ScaleX,
             PropertyPath::ScaleY,
             PropertyPath::Rotation,
+            PropertyPath::CropLeft,
+            PropertyPath::CropTop,
+            PropertyPath::CropRight,
+            PropertyPath::CropBottom,
             PropertyPath::Volume,
             PropertyPath::Pan,
             PropertyPath::Effect {

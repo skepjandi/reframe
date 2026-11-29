@@ -333,6 +333,13 @@ pub enum Operation {
         clip: Id,
         audio: crate::audio::AudioProps,
     },
+    SetSmartProcessing {
+        clip: Id,
+        stabilization: Option<crate::clip::Stabilization>,
+        deflicker: Option<crate::clip::Deflicker>,
+        slowmo: bool,
+        cutout: bool,
+    },
     /// Copy a video clip's sound to an audio-track clip and mute the original.
     ExtractAudio {
         clip: Id,

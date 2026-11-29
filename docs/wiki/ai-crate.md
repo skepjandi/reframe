@@ -23,7 +23,7 @@ Crate: `reframe-ai` (`reframe_ai`). Modules are grouped by feature:
 
 Inputs and parameters are validated; errors are `AiError`. The audio cleanup functions preserve the input sample rate, channels and length. No algorithm modifies its source frame or audio.
 
-`reframe-render` applies `audio::remove_hum`, `audio::reduce_noise` and `audio::enhance_voice` when a clip sets `audio.hum_removal`, `audio.noise_reduction` or `audio.enhance_voice`; all use deterministic model-free defaults. The neural RNNoise backend remains opt-in and is not required by rendering.
+`reframe-render` applies audio cleanup flags and the per-clip stabilization correction path, deflicker gains, and slow-motion flow interpolation data in the shared preview/export graph. CLI analysis commands that populate these paths are not yet wired.
 
 ## Algorithms and measured test results
 

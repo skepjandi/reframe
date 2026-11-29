@@ -65,6 +65,10 @@ pub fn resolve(clip: &Clip, rel: Ticks) -> Resolved {
     transform.scale_x = at(PropertyPath::ScaleX, transform.scale_x);
     transform.scale_y = at(PropertyPath::ScaleY, transform.scale_y);
     transform.rotation = at(PropertyPath::Rotation, transform.rotation);
+    transform.crop.left = at(PropertyPath::CropLeft, transform.crop.left);
+    transform.crop.top = at(PropertyPath::CropTop, transform.crop.top);
+    transform.crop.right = at(PropertyPath::CropRight, transform.crop.right);
+    transform.crop.bottom = at(PropertyPath::CropBottom, transform.crop.bottom);
     let mut adjustments = clip.adjustments.clone();
     for param in AdjustmentParam::ALL {
         let value = at(PropertyPath::Adjustment(param), adjustments.get(param));

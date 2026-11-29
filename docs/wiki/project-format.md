@@ -62,9 +62,13 @@ Clip {
   animation_in / animation_out / animation_loop   { id, duration }?
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
                  enhance_voice, vocal_isolation, loudness_normalize, voice_effect?, extracted_from? }
-
-`noise_reduction` selects deterministic spectral gating, `hum_removal` applies detected mains-frequency notch filters, and `enhance_voice` selects the model-free voice cleanup chain during render/export. `vocal_isolation` is reserved in the v2 format but has no implementation; older projects default these flags to false.
+  stabilization { samples: [{translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded per-frame correction path)
+  deflicker     { gains[] }? (bounded per-frame linear gain path)
+  slowmo        bool (optical-flow interpolation only when source speed < 1)
+  cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
 }
+
+`stabilization`, `deflicker`, `slowmo` and `cutout` are additive v2 fields with defaults; old v2 files omit them. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -77,7 +81,7 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
 
-**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation`, `audio.volume`, `audio.pan`, `adjustment.<param>`, `effect.<uid>.<param>`, `mask.<param>`. `slice` and `shifted` re-base tracks for splits and trims.
+**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjustment.<param>`, `effect.<uid>.<param>`, `mask.<param>`. `slice` and `shifted` re-base tracks for splits and trims.
 
 **Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
 
@@ -158,6 +162,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_canvas` / `set_background` / `rename_project` | | |
 | `set_audio_props` | `clip`, `audio` | |
+| `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
 | `import_captions` | `cues`, `replace?` | |
