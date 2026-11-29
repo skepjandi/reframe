@@ -14,15 +14,19 @@ Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'
 | [CapCut Parity](./capcut-parity.md) | The feature matrix we are matching: every feature, its phase, how we build it, what we deliberately do not copy |
 | [Architecture](./architecture.md) | Crates, trust zones, threads, data flow, the "core is UI-agnostic" rule, platforms |
 | [Qt Shell](./qt-shell.md) | Why Qt, QML / `Editor` object / `EditorState` layers, desktop and touch layouts, **Qt licensing and the iOS problem**, mobile build status |
+| [App Session](./app-session.md) | The `crates/app` editor session: `EditorState` and the `Editor` object, every action, the published JSON, workers, and the current QML wiring state |
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
+| [Mobile Build](./mobile-build.md) | Android and iOS build and self-test status, packaging scripts, evidence tables |
 | [Project Format](./project-format.md) | The project folder, the timeline model, operations, history and autosave |
 | [AI Features](./ai-features.md) | On-device captions, cutout, denoise, stabilization, tracking and the rest: models, licences, platform limits |
 | [Media Crate](./media-crate.md) | The vendored LGPL FFmpeg build, bindings decision, probe/decode/encode/GIF API, test evidence |
 | [Engine Crate](./engine-crate.md) | CPU reference compositor: transform, 17 blend modes, masks, chroma key, 34 transitions, benchmark |
 | [FX Crate](./fx-crate.md) | Colour grading, LUTs, 35 filters, 39 effects, text rendering and animation; generated id tables |
 | [Audio Crate](./audio-crate.md) | Mixer, resampling, loudness, time-stretch, DSP, playback clock, recorder |
+| [Render Crate](./render-crate.md) | The integration crate: frame graph, smart processing, audio plan, thumbnails, export |
 | [Model Research](./model-research.md) | Verified licences, sizes and runtimes for on-device neural models; what is legally gated |
 | [Classical AI Crate](./ai-crate.md) | Implemented model-free scene, beat, VAD, tracking, stabilization, flow/interpolation, auto-reframe, audio cleanup, colour, deflicker, upscaling and planners |
+| [Neural Crate](./neural-crate.md) | The on-device model runtime: Whisper transcription, Silero VAD, U2-Net-P matte, optional RNNoise, the model store |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |
