@@ -1,9 +1,26 @@
 //! Reframe editor: a Qt Quick window over the Rust core. The binary is a thin `main` over
 //! [`run`]; the code lives in this library so tests link the generated Qt glue.
 
+pub mod actions;
 pub mod app_args;
+pub mod audio_engine;
+pub mod dispatch;
 pub mod editor;
+pub mod error;
+pub mod events;
+pub mod export_job;
+pub mod media;
+pub mod preview;
+pub mod props;
+pub mod providers;
+pub mod recent;
+pub mod registries;
+pub mod schema;
+pub mod selection;
+pub mod smart;
+pub mod snapshots;
 pub mod state;
+pub mod text;
 pub mod ui_driver;
 
 use cxx_qt_lib::{QFont, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
@@ -11,6 +28,11 @@ use cxx_qt_lib::{QFont, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 const QML_ROOT: &str = "qrc:/qt/qml/org/reframe/app/qml/";
 /// The family `Theme.fontFamily` names (registered from the bundled files by `Theme.qml`).
 const UI_FONT_FAMILY: &str = "Instrument Sans";
+
+unsafe extern "C" {
+    /// Defined in `cpp/frame_provider.cpp`.
+    fn reframe_register_image_providers(engine: *mut core::ffi::c_void);
+}
 
 /// Which window the process opens, chosen from the command line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +105,10 @@ where
         app.set_application_font(&font);
     }
     let mut engine = QQmlApplicationEngine::new();
+    // The preview and thumbnail providers must exist before any QML asks for `image://frames/..`.
+    // SAFETY: the pointer is the live engine owned by `engine` for the whole call; the C++ side
+    // only calls `addImageProvider` on it.
+    unsafe { reframe_register_image_providers(engine.as_mut_ptr().cast()) };
     if let Some(mut engine) = engine.as_mut() {
         engine
             .as_mut()

@@ -1,0 +1,458 @@
+//! The JSON shapes the editor publishes to QML. They are plain serde structs so the docs
+//! (`docs/wiki/app-session.md`), the Rust side and the tests share one definition; the tests
+//! deserialize every published string back into these types.
+//!
+//! Conventions: ids and times are integers (`Ticks` are 1/705,600,000 s); a time is never
+//! converted to seconds for arithmetic in QML: pixel geometry (`x`, `width`, `playhead_x`) is
+//! computed in Rust from the zoom (`pps`, pixels per second).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+// ---------------------------------------------------------------- project
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectJson {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps_num: u32,
+    pub fps_den: u32,
+    pub fps: f64,
+    /// `"9:16"`, `"16:9"`... or `"custom"`.
+    pub aspect: String,
+    /// Project length in ticks.
+    pub duration: i64,
+    pub clip_count: usize,
+    pub asset_count: usize,
+    pub marker_count: usize,
+    pub cue_count: usize,
+    pub magnet: bool,
+    /// The project's background as stored in the project file.
+    pub background: Value,
+    /// The folder the project lives in; `None` for an unsaved scratch project.
+    pub folder: Option<String>,
+    /// There are edits that are not in `project.json` yet.
+    pub dirty: bool,
+    /// Bumps on every change of the project; QML can use it as a cache key.
+    pub revision: u64,
+    /// Edits from a crashed session wait for `recover_project` or `discard_recovery`.
+    pub recovery_pending: usize,
+    pub missing_media: Vec<MissingMediaJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MissingMediaJson {
+    pub asset: u64,
+    pub path: String,
+}
+
+// ---------------------------------------------------------------- timeline
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimelineJson {
+    /// Zoom in pixels per second.
+    pub pps: f64,
+    pub playhead: i64,
+    pub playhead_x: f64,
+    pub duration: i64,
+    pub duration_x: f64,
+    pub snapping: bool,
+    pub magnet: bool,
+    pub playing: bool,
+    pub loop_enabled: bool,
+    pub loop_start: i64,
+    pub loop_end: i64,
+    /// Overlay tracks top to bottom, then the main track, then audio tracks.
+    pub tracks: Vec<TrackJson>,
+    pub markers: Vec<MarkerJson>,
+    pub captions: Vec<CueJson>,
+    pub selection: SelectionJson,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackJson {
+    pub id: u64,
+    /// `"overlay"`, `"main"` or `"audio"`.
+    pub kind: String,
+    /// Position within its group.
+    pub index: usize,
+    pub selected: bool,
+    pub clips: Vec<ClipJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClipJson {
+    pub id: u64,
+    pub track: u64,
+    /// `"video"`, `"image"`, `"audio"`, `"text"`, `"sticker"`, `"effect"`, `"compound"`, `"freeze"`.
+    pub kind: String,
+    pub name: String,
+    pub asset: Option<u64>,
+    pub start: i64,
+    pub duration: i64,
+    pub end: i64,
+    pub trim_in: i64,
+    pub x: f64,
+    pub width: f64,
+    pub speed: f64,
+    pub reversed: bool,
+    pub selected: bool,
+    pub muted: bool,
+    pub has_audio: bool,
+    pub missing: bool,
+    pub effect_count: usize,
+    pub has_keyframes: bool,
+    pub transition_in: Option<TransitionJson>,
+    pub transition_out: Option<TransitionJson>,
+    /// `image://thumbs/clip/<id>/<count>/<height>/<revision>`: a strip of `thumb_count` pictures.
+    pub thumb: Option<String>,
+    pub thumb_count: usize,
+    /// Peaks for this clip are available through `waveform` (see the wiki).
+    pub waveform: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransitionJson {
+    pub kind: String,
+    pub duration: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarkerJson {
+    pub id: u64,
+    pub time: i64,
+    pub x: f64,
+    pub label: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CueJson {
+    pub id: u64,
+    pub start: i64,
+    pub end: i64,
+    pub x: f64,
+    pub width: f64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SelectionJson {
+    pub clips: Vec<u64>,
+    pub primary: Option<u64>,
+    pub track: Option<u64>,
+}
+
+// ---------------------------------------------------------------- inspector
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InspectorJson {
+    /// The inspected clip (the last one selected); `None` when nothing is selected.
+    pub clip: Option<u64>,
+    /// How many clips are selected.
+    pub count: usize,
+    pub kind: String,
+    pub name: String,
+    pub start: i64,
+    pub duration: i64,
+    /// The playhead relative to the clip's start, when it is inside the clip (keyframes use it).
+    pub playhead_in_clip: Option<i64>,
+    pub sections: Vec<SectionJson>,
+    pub effects: Vec<EffectInstanceJson>,
+    pub filter: Option<AppliedJson>,
+    pub transition_in: Option<AppliedJson>,
+    pub transition_out: Option<AppliedJson>,
+    pub animation_in: Option<AppliedJson>,
+    pub animation_out: Option<AppliedJson>,
+    pub animation_loop: Option<AppliedJson>,
+    pub mask: Option<MaskJson>,
+    pub chroma_key: bool,
+    pub keyframes: Vec<KeyframeLaneJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SectionJson {
+    /// `"transform"`, `"crop"`, `"opacity"`, `"blend"`, `"speed"`, `"adjust"`, `"audio"`,
+    /// `"mask"`, `"chroma"`, `"filter"`, `"text"`, `"transition_in"`...
+    pub id: String,
+    pub label: String,
+    pub properties: Vec<PropertyJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PropertyJson {
+    /// The path `set_property` takes, e.g. `transform.scale_x`, `adjust.contrast`.
+    pub path: String,
+    pub label: String,
+    /// `"number"`, `"seconds"`, `"bool"`, `"choice"`, `"color"`, `"text"`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub value: Value,
+    pub default: Value,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub unit: Option<String>,
+    pub options: Vec<String>,
+    /// Can be animated with keyframes.
+    pub keyframable: bool,
+    pub keyframed: bool,
+    /// A keyframe exists exactly at the playhead.
+    pub key_here: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EffectInstanceJson {
+    pub uid: u64,
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub properties: Vec<PropertyJson>,
+}
+
+/// A filter, transition or animation that is applied, with its strength or length.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppliedJson {
+    pub id: String,
+    /// Filter intensity (0..1) or a length in ticks, depending on what it is.
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaskJson {
+    pub shape: String,
+    pub invert: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyframeLaneJson {
+    pub path: String,
+    pub keys: Vec<KeyJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyJson {
+    /// Relative to the clip's start.
+    pub time: i64,
+    pub value: f64,
+    pub interpolation: String,
+}
+
+// ---------------------------------------------------------------- assets
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssetsJson {
+    pub assets: Vec<AssetJson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssetJson {
+    pub id: u64,
+    /// `"video"`, `"audio"`, `"image"` or `"lut"`.
+    pub kind: String,
+    pub name: String,
+    pub path: String,
+    pub duration: i64,
+    pub width: u32,
+    pub height: u32,
+    pub fps: Option<f64>,
+    pub has_video: bool,
+    pub has_audio: bool,
+    pub missing: bool,
+    pub error: Option<String>,
+    /// How many clips use it.
+    pub uses: usize,
+    /// `image://thumbs/asset/<id>` once the background worker made the poster.
+    pub poster: Option<String>,
+    /// Peak count of the asset waveform once made (read them with `asset_waveform`).
+    pub waveform_buckets: usize,
+}
+
+// ---------------------------------------------------------------- history
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryJson {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+    pub undo_count: usize,
+    pub redo_count: usize,
+}
+
+// ---------------------------------------------------------------- export
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportJson {
+    /// `"idle"`, `"running"`, `"finished"`, `"failed"` or `"cancelled"`.
+    pub state: String,
+    pub done: u64,
+    pub total: u64,
+    pub fraction: f64,
+    pub output: Option<String>,
+    pub error: Option<String>,
+}
+
+// ---------------------------------------------------------------- registries
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegistriesJson {
+    pub filters: Vec<FilterEntry>,
+    pub effects: Vec<EffectEntry>,
+    pub transitions: Vec<TransitionEntry>,
+    pub animations_in_out: Vec<String>,
+    pub animations_loop: Vec<String>,
+    pub blend_modes: Vec<String>,
+    pub text_presets: Vec<TextPresetEntry>,
+    pub text_animations: TextAnimationsEntry,
+    pub voice_presets: Vec<VoiceEntry>,
+    pub aspect_presets: Vec<AspectEntry>,
+    pub export_presets: Vec<ExportPresetEntry>,
+    pub export_resolutions: Vec<u32>,
+    pub export_frame_rates: Vec<f64>,
+    pub adjustments: Vec<AdjustmentEntry>,
+    pub mask_shapes: Vec<String>,
+    pub interpolations: Vec<String>,
+    pub caption_formats: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FilterEntry {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EffectEntry {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub params: Vec<ParamEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParamEntry {
+    pub name: String,
+    /// `"float"`, `"int"`, `"bool"`, `"angle"` or `"seed"`.
+    pub kind: String,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransitionEntry {
+    pub id: String,
+    pub name: String,
+    /// The length a new transition of this kind gets, in ticks.
+    pub default_duration: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextPresetEntry {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    /// The character animation the preset includes (an id for `char_animation`).
+    pub animation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextAnimationsEntry {
+    pub effects: Vec<String>,
+    pub units: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceEntry {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AspectEntry {
+    /// The id `set_aspect` takes, e.g. `vertical9x16`.
+    pub id: String,
+    pub label: String,
+    pub ratio_w: u32,
+    pub ratio_h: u32,
+    /// The canvas for a 1920-pixel long side.
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportPresetEntry {
+    pub id: String,
+    pub label: String,
+    pub extension: String,
+    /// `"video"`, `"audio"` or `"gif"`.
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AdjustmentEntry {
+    pub path: String,
+    pub label: String,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+}
+
+// ---------------------------------------------------------------- action results
+
+/// What every action returns to QML (as JSON).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActionResult {
+    pub ok: bool,
+    /// The error message when `ok` is false.
+    pub error: Option<String>,
+    /// Ids the action created (clips, tracks, assets, markers, effects).
+    pub created: Vec<u64>,
+    /// Anything else an action reports (a count, a path, a list).
+    pub data: Value,
+}
+
+impl ActionResult {
+    pub fn ok(created: Vec<u64>, data: Value) -> ActionResult {
+        ActionResult {
+            ok: true,
+            error: None,
+            created,
+            data,
+        }
+    }
+
+    pub fn err(message: impl Into<String>) -> ActionResult {
+        ActionResult {
+            ok: false,
+            error: Some(message.into()),
+            created: Vec::new(),
+            data: Value::Null,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self)
+            .unwrap_or_else(|_| "{\"ok\":false,\"error\":\"unserializable result\"}".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_results_round_trip() {
+        let ok = ActionResult::ok(vec![1, 2], serde_json::json!({"n": 3}));
+        let back: ActionResult = serde_json::from_str(&ok.to_json()).unwrap();
+        assert_eq!(back, ok);
+        let err = ActionResult::err("nope");
+        let back: ActionResult = serde_json::from_str(&err.to_json()).unwrap();
+        assert!(!back.ok);
+        assert_eq!(back.error.as_deref(), Some("nope"));
+        assert_eq!(back.data, Value::Null);
+    }
+}

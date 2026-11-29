@@ -1,6 +1,6 @@
 # Qt Shell
 
-> **Status: Skeleton implemented on macOS.** `crates/app` builds a Qt Quick window with `cxx-qt` 0.10.0 and Qt 6.12.0 (Homebrew) on macOS arm64, and an offscreen test loads it with no QML warnings. Windows and Linux are **not built** here; Android (emulator) and iOS (simulator) build and pass `--selftest` ([Mobile Build](./mobile-build.md)). Facts marked *read* come from pages fetched on 2026-11-28; API claims from memory are `[INFERENCE]`. The reasoning behind the stack is shared with the sibling project OpenDesigner, whose desktop shell uses the same pattern.
+> **Status: Implemented on macOS.** `crates/app` builds a Qt Quick window with `cxx-qt` 0.10.0 and Qt 6.12.0 (Homebrew) on macOS arm64, and an offscreen test loads it with no QML warnings. Windows and Linux are **not built** here; Android (emulator) and iOS (simulator) build and pass `--selftest` ([Mobile Build](./mobile-build.md)). Facts marked *read* come from pages fetched on 2026-11-28; API claims from memory are `[INFERENCE]`. The reasoning behind the stack is shared with the sibling project OpenDesigner, whose desktop shell uses the same pattern. The editor session behind the window — the `Editor` QObject, its JSON snapshots and every action — is documented in [App Session](./app-session.md).
 
 ## Why Qt
 
@@ -24,11 +24,13 @@ Costs, stated plainly:
 | Layer | Where | Rule |
 |-------|-------|------|
 | QML | `crates/app/qml/` | Window, panels, gestures, theme. Reads JSON the editor publishes and calls its invokables. No project logic, no parsing beyond reading that JSON |
-| The editor object | `crates/app/src/editor.rs` | `Editor` is a `QObject` with properties (JSON strings and flags) and invokables. Every action calls `EditorState`, reports a rejection as a message, republishes the snapshot |
-| `EditorState` | `crates/app/src/state.rs` | The editor's state and actions without Qt, unit-tested without a window |
+| The editor object | `crates/app/src/editor.rs` | `Editor` is a `QObject` whose properties are the JSON snapshots the session publishes (`project`, `timeline`, `inspector`, `assets`, `history`, `registries`, `exportStatus`, `recent`, plus `previewUrl`, `playing`, `playhead` and the last error `message`). One invokable, `invoke(action, argsJson)`, runs every action; a few hot paths (`undo`, `redo`, `play`, `pause`, `togglePlay`, `seek`) have their own. Worker threads (preview, media, export) wake it through a notifier; a 16 ms ticker runs only while playing |
+| `EditorState` | `crates/app/src/state.rs` | The editor's session and actions without Qt (project store, history, selection, playhead, zoom, workers), unit-tested without a window |
 | Rust crates | `crates/core`, later `engine`, `media`, `audio`, `ai` | Never depend on Qt |
 
 Two cxx-qt/QML pitfalls from the sibling project: a QML property named `onFoo` is parsed as a signal handler, and an invokable `setX` collides with the generated setter of a property `x`. Multi-word properties need an explicit `cxx_name` to be camelCase in QML.
+
+The whole session API — every property, invokable, action name, argument and JSON field — is documented in [App Session](./app-session.md); QML never does time arithmetic, so all geometry arrives pre-computed in the snapshots.
 
 ## Window layout
 
@@ -49,7 +51,7 @@ Desktop (the familiar editor layout; the arrangement is functional convention sh
 └──────────────────────────────────────────────────────────────┘
 ```
 
-The shell skeleton implements this frame with the Media, Player, Details and Timeline panels (`qml/main.qml`, `qml/Panel.qml`) and an empty-project canvas shaped by the project's aspect ratio.
+The shell implements this frame with a full component library (`qml/main.qml`, `qml/EditorShell.qml` and the panels, timeline, pickers and export form under `qml/`); the scripted UI self-test exercises every component. Binding those components to the `Editor`'s published JSON is the next stage ([App Session](./app-session.md#next-stage-wiring-qml-to-this-api)).
 
 Phone (portrait): the player on top, the timeline below it, a **bottom toolbar** of the selected clip's tools that opens as a sheet; media pool and details open as full-height sheets. Tablet and landscape phones use the desktop layout with narrower side panels. The layout switches on window width and pointer type, not on OS, so a small desktop window and a tablet behave the same.
 
@@ -57,11 +59,11 @@ Touch targets are at least 48 dp (Android) and 44 pt (iOS) `[INFERENCE]` from th
 
 ## Timeline rendering
 
-The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, snapping, drag and pinch-zoom at 60 fps. Options: delegates in a `ListView`/`Repeater` (simple, slow past a few hundred items), a custom `QQuickItem` with scene-graph nodes (fast, more C++/Rust glue), or drawing clips as one batched texture. The Phase 0 timeline spike decides; whichever wins, clip geometry is computed in Rust from `Ticks` and pixels-per-second so QML never does time arithmetic.
+The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, snapping, drag and pinch-zoom at 60 fps. Options: delegates in a `ListView`/`Repeater` (simple, slow past a few hundred items), a custom `QQuickItem` with scene-graph nodes (fast, more C++/Rust glue), or drawing clips as one batched texture. Whichever wins, clip geometry is computed in Rust from `Ticks` and pixels-per-second and published in the timeline JSON (`x`, `width`, `playhead_x`), so QML never does time arithmetic ([App Session](./app-session.md#published-json)).
 
 ## Preview surface
 
-How engine frames reach Qt Quick is a Phase 0 spike with three candidates, detailed in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
+Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provider.cpp` calling into `preview.rs`): the session publishes `previewUrl` as `image://frames/<generation>`, and clip thumbnails and asset posters come from the same bridge (`image://thumbs/…`). Details in [App Session](./app-session.md#preview-pipeline); the design options considered are in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
 
 ## Qt version and modules
 
@@ -110,4 +112,4 @@ See [Design System](./design-system.md). Icons are vendored vector SVGs drawn th
 
 ## Testing
 
-The editor's logic is unit-tested in `state.rs` without Qt. `crates/app/tests/selftest.rs` runs the real binary offscreen (`QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`) with `--selftest`, which loads `qml/main.qml`, then `Qt.quit()`s; the test fails on a non-zero exit, any `qml:` warning or any `Error` in the log. That is how mistakes in QML are caught: there is no `qmllint` step because it cannot resolve the module registered by `cxx-qt-build` and would add noise (sibling project's finding). Gestures need a scripted session driven from QML as the sibling project does; that arrives with the first interactive panels.
+The editor's logic is unit-tested without Qt across the session modules ([App Session](./app-session.md#testing)). `crates/app/tests/selftest.rs` runs the real binary offscreen (`QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`) with `--selftest`, which loads `qml/main.qml`, then `Qt.quit()`s; the test fails on a non-zero exit, any `qml:` warning or any `Error` in the log. A second test runs the scripted UI session (`--selftest-ui`, `UiSelfTest.qml` driven by the `UiDriver` event synthesizer): every component, the three layout classes, synthesized mouse, touch, wheel and key input, accessibility, contrast, fonts, icons and timeline numbers; it fails on any `UITEST FAIL` line. That is how mistakes in QML are caught: there is no `qmllint` step because it cannot resolve the module registered by `cxx-qt-build` and would add noise (sibling project's finding).

@@ -1,0 +1,1185 @@
+//! Clip properties by path. The inspector lists them (`sections`), `set_property` changes them,
+//! and both come from this one table so they cannot disagree. A path names a value the way the
+//! project file does: `opacity`, `transform.scale_x`, `adjust.contrast`, `audio.volume`,
+//! `mask.feather`, `effect.<uid>.<param>`, `text.size`...
+//!
+//! Durations are exchanged in **seconds** (`type: "seconds"`) so QML never converts ticks;
+//! colours are `#RRGGBB[AA]` strings.
+
+use std::collections::BTreeMap;
+use std::str::FromStr;
+
+use reframe_core::color::Rgba;
+use reframe_core::effects::ParamValue;
+use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::property::{MaskParam, PropertyPath};
+use reframe_core::rational::Rational;
+use reframe_core::visual::{AdjustmentParam, Filter, Mask, MaskShape, Transition};
+use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, TICKS_PER_SECOND, Ticks};
+use reframe_fx::effects::{self, ParamKind};
+use serde_json::{Value, json};
+
+use crate::error::{AppError, Result};
+use crate::registries::{blend_name, humanize, voice_ids};
+use crate::schema::{PropertyJson, SectionJson};
+use reframe_core::visual::BlendMode;
+
+const SPEED_STEPS: i64 = 100;
+
+pub fn ticks_to_secs(t: Ticks) -> f64 {
+    t.0 as f64 / TICKS_PER_SECOND as f64
+}
+
+/// Seconds to ticks, rounded to the nearest tick; negative, NaN and absurd values are refused.
+pub fn secs_to_ticks(secs: f64) -> Result<Ticks> {
+    if !secs.is_finite() || !(0.0..=1.0e7).contains(&secs) {
+        return Err(AppError::invalid(format!(
+            "{secs} seconds is not a usable duration"
+        )));
+    }
+    Ok(Ticks((secs * TICKS_PER_SECOND as f64).round() as i64))
+}
+
+fn number(path: &str, value: &Value) -> Result<f64> {
+    value
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| AppError::invalid(format!("{path} needs a number")))
+}
+
+fn boolean(path: &str, value: &Value) -> Result<bool> {
+    value
+        .as_bool()
+        .ok_or_else(|| AppError::invalid(format!("{path} needs true or false")))
+}
+
+fn string<'a>(path: &str, value: &'a Value) -> Result<&'a str> {
+    value
+        .as_str()
+        .ok_or_else(|| AppError::invalid(format!("{path} needs text")))
+}
+
+fn color(path: &str, value: &Value) -> Result<Rgba> {
+    Rgba::from_str(string(path, value)?).map_err(|e| AppError::invalid(e.to_string()))
+}
+
+fn unknown(path: &str) -> AppError {
+    AppError::missing(format!("{path:?} is not a property of this clip"))
+}
+
+/// True when the path can carry keyframes.
+pub fn keyframable(path: &str) -> bool {
+    PropertyPath::from_str(path).is_ok()
+}
+
+/// Which audio the clip's media has: video assets carry sound unless the asset is image-only.
+fn is_audio_clip(project: &Project, clip: &Clip) -> bool {
+    clip.asset()
+        .and_then(|a| project.asset(a))
+        .is_some_and(|a| a.kind == AssetKind::Audio)
+}
+
+fn is_text(clip: &Clip) -> bool {
+    matches!(clip.kind, ClipKind::Text(_))
+}
+
+// ------------------------------------------------------------------ reading
+
+/// The current value of `path` on `clip`, sampled from the keyframes at `at` (clip-relative)
+/// when the property is animated.
+pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
+    if let Some(at) = at
+        && let Ok(parsed) = PropertyPath::from_str(path)
+        && let Some(track) = clip.keyframes.get(&parsed)
+        && let Some(v) = track.sample(at)
+    {
+        return Ok(json!(v));
+    }
+    let audio = &clip.audio;
+    let t = &clip.transform;
+    Ok(match path {
+        "opacity" => json!(clip.opacity),
+        "blend" => json!(blend_name(clip.blend)),
+        "transform.position_x" => json!(t.position_x),
+        "transform.position_y" => json!(t.position_y),
+        "transform.scale_x" => json!(t.scale_x),
+        "transform.scale_y" => json!(t.scale_y),
+        "transform.rotation" => json!(t.rotation),
+        "transform.anchor_x" => json!(t.anchor_x),
+        "transform.anchor_y" => json!(t.anchor_y),
+        "transform.flip_h" => json!(t.flip_h),
+        "transform.flip_v" => json!(t.flip_v),
+        "crop.left" => json!(t.crop.left),
+        "crop.top" => json!(t.crop.top),
+        "crop.right" => json!(t.crop.right),
+        "crop.bottom" => json!(t.crop.bottom),
+        "speed" => json!(clip.speed.rate.to_f64()),
+        "reverse" => json!(clip.speed.reverse),
+        "audio.volume" => json!(audio.gain_db),
+        "audio.pan" => json!(audio.pan),
+        "audio.mute" => json!(audio.mute),
+        "audio.fade_in" => json!(ticks_to_secs(audio.fade_in)),
+        "audio.fade_out" => json!(ticks_to_secs(audio.fade_out)),
+        "audio.noise_reduction" => json!(audio.noise_reduction),
+        "audio.enhance_voice" => json!(audio.enhance_voice),
+        "audio.vocal_isolation" => json!(audio.vocal_isolation),
+        "audio.loudness_normalize" => json!(audio.loudness_normalize),
+        "audio.voice_effect" => json!(audio.voice_effect.as_deref().unwrap_or("none")),
+        _ => return get_nested(clip, path),
+    })
+}
+
+fn get_nested(clip: &Clip, path: &str) -> Result<Value> {
+    if let Some(name) = path.strip_prefix("adjust.") {
+        let param = AdjustmentParam::from_name(name).ok_or_else(|| unknown(path))?;
+        return Ok(json!(clip.adjustments.get(param)));
+    }
+    if let Some(name) = path.strip_prefix("mask.") {
+        let mask = clip.mask.as_ref().ok_or_else(|| unknown(path))?;
+        return Ok(match name {
+            "center_x" => json!(mask.center_x),
+            "center_y" => json!(mask.center_y),
+            "width" => json!(mask.width),
+            "height" => json!(mask.height),
+            "rotation" => json!(mask.rotation),
+            "feather" => json!(mask.feather),
+            "expansion" => json!(mask.expansion),
+            "invert" => json!(mask.invert),
+            "shape" => json!(mask_shape_name(&mask.shape)),
+            _ => return Err(unknown(path)),
+        });
+    }
+    if let Some(name) = path.strip_prefix("chroma.") {
+        let key = clip.chroma_key.as_ref().ok_or_else(|| unknown(path))?;
+        return Ok(match name {
+            "intensity" => json!(key.intensity),
+            "shadow" => json!(key.shadow),
+            "color" => json!(key.color.to_string()),
+            _ => return Err(unknown(path)),
+        });
+    }
+    if path == "filter.intensity" {
+        return clip
+            .filter
+            .as_ref()
+            .map(|f| json!(f.intensity))
+            .ok_or_else(|| unknown(path));
+    }
+    if let Some(duration) = timed(clip, path) {
+        return Ok(json!(ticks_to_secs(duration)));
+    }
+    if let Some(rest) = path.strip_prefix("effect.") {
+        return get_effect(clip, path, rest);
+    }
+    if let Some(name) = path.strip_prefix("text.") {
+        return get_text(clip, path, name);
+    }
+    Err(unknown(path))
+}
+
+/// The length of the transition or animation a `*.duration` path names.
+fn timed(clip: &Clip, path: &str) -> Option<Ticks> {
+    match path {
+        "transition_in.duration" => clip.transition_in.as_ref().map(|t| t.duration),
+        "transition_out.duration" => clip.transition_out.as_ref().map(|t| t.duration),
+        "animation_in.duration" => clip.animation_in.as_ref().map(|t| t.duration),
+        "animation_out.duration" => clip.animation_out.as_ref().map(|t| t.duration),
+        "animation_loop.duration" => clip.animation_loop.as_ref().map(|t| t.duration),
+        _ => None,
+    }
+}
+
+pub fn mask_shape_name(shape: &MaskShape) -> &'static str {
+    match shape {
+        MaskShape::Linear => "linear",
+        MaskShape::Mirror => "mirror",
+        MaskShape::Circle => "circle",
+        MaskShape::Rectangle { .. } => "rectangle",
+        MaskShape::Heart => "heart",
+        MaskShape::Star { .. } => "star",
+        MaskShape::Path { .. } => "path",
+    }
+}
+
+/// A fresh mask shape by name, with the shape's own defaults.
+pub fn mask_shape_from_name(name: &str) -> Result<MaskShape> {
+    Ok(match name {
+        "linear" => MaskShape::Linear,
+        "mirror" => MaskShape::Mirror,
+        "circle" => MaskShape::Circle,
+        "rectangle" => MaskShape::Rectangle { corner_radius: 0.0 },
+        "heart" => MaskShape::Heart,
+        "star" => MaskShape::Star {
+            points: 5,
+            inner_ratio: 0.5,
+        },
+        other => {
+            return Err(AppError::missing(format!(
+                "there is no mask shape {other:?}"
+            )));
+        }
+    })
+}
+
+fn effect_param_value(clip: &Clip, uid: u64, param: &str) -> Option<ParamValue> {
+    let instance = clip.effects.iter().find(|e| e.uid.0 == uid)?;
+    if let Some(v) = instance.params.get(param) {
+        return Some(v.clone());
+    }
+    let spec = effects::get(&instance.id)?
+        .params
+        .iter()
+        .find(|p| p.name == param)?;
+    Some(default_param(spec.kind, spec.default))
+}
+
+fn default_param(kind: ParamKind, default: f64) -> ParamValue {
+    match kind {
+        ParamKind::Int | ParamKind::Seed => ParamValue::Int(default as i64),
+        ParamKind::Bool => ParamValue::Bool(default != 0.0),
+        ParamKind::Float | ParamKind::Angle => ParamValue::Float(default),
+    }
+}
+
+fn param_json(value: &ParamValue) -> Value {
+    match value {
+        ParamValue::Float(v) => json!(v),
+        ParamValue::Int(v) => json!(v),
+        ParamValue::Bool(v) => json!(v),
+        ParamValue::Color(c) => json!(c),
+        ParamValue::Text(t) => json!(t),
+    }
+}
+
+fn split_effect(rest: &str) -> Option<(u64, &str)> {
+    let (uid, param) = rest.split_once('.')?;
+    Some((uid.parse().ok()?, param))
+}
+
+fn get_effect(clip: &Clip, path: &str, rest: &str) -> Result<Value> {
+    let (uid, param) = split_effect(rest).ok_or_else(|| unknown(path))?;
+    let instance = clip
+        .effects
+        .iter()
+        .find(|e| e.uid.0 == uid)
+        .ok_or_else(|| unknown(path))?;
+    if param == "enabled" {
+        return Ok(json!(instance.enabled));
+    }
+    effect_param_value(clip, uid, param)
+        .map(|v| param_json(&v))
+        .ok_or_else(|| unknown(path))
+}
+
+fn get_text(clip: &Clip, path: &str, name: &str) -> Result<Value> {
+    let ClipKind::Text(text) = &clip.kind else {
+        return Err(unknown(path));
+    };
+    Ok(match name {
+        "text" => json!(text.text),
+        "font_family" => json!(text.font_family),
+        "size" => json!(text.size),
+        "color" => json!(text.color.to_string()),
+        "bold" => json!(text.bold),
+        "italic" => json!(text.italic),
+        "underline" => json!(text.underline),
+        "align" => json!(match text.align {
+            reframe_core::text::Align::Left => "left",
+            reframe_core::text::Align::Center => "center",
+            reframe_core::text::Align::Right => "right",
+        }),
+        "letter_spacing" => json!(text.letter_spacing),
+        "line_spacing" => json!(text.line_spacing),
+        "stroke_width" => json!(text.stroke.map_or(0.0, |s| s.width)),
+        "stroke_color" => json!(text.stroke.map_or(Rgba::BLACK, |s| s.color).to_string()),
+        "shadow_blur" => json!(text.shadow.map_or(0.0, |s| s.blur)),
+        "shadow_dx" => json!(text.shadow.map_or(0.0, |s| s.dx)),
+        "shadow_dy" => json!(text.shadow.map_or(0.0, |s| s.dy)),
+        "shadow_color" => json!(text.shadow.map_or(Rgba::BLACK, |s| s.color).to_string()),
+        "background_color" => json!(
+            text.background
+                .map_or(Rgba::new(0, 0, 0, 160), |b| b.color)
+                .to_string()
+        ),
+        "background_padding" => json!(text.background.map_or(0.0, |b| b.padding)),
+        "background_radius" => json!(text.background.map_or(0.0, |b| b.corner_radius)),
+        _ => return Err(unknown(path)),
+    })
+}
+
+// ------------------------------------------------------------------ writing
+
+/// The operation that sets `path` of `clip_id` to `value` as a static (unanimated) value.
+pub fn set_operation(
+    project: &Project,
+    clip_id: Id,
+    path: &str,
+    value: &Value,
+) -> Result<Operation> {
+    let clip = project
+        .timeline
+        .clip(clip_id)
+        .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip_id.0)))?;
+    let c = clip_id;
+    let t = clip.transform;
+    let mut audio = clip.audio.clone();
+    Ok(match path {
+        "opacity" => Operation::SetOpacity {
+            clip: c,
+            opacity: number(path, value)?,
+        },
+        "blend" => Operation::SetBlend {
+            clip: c,
+            blend: serde_json::from_value::<BlendMode>(value.clone())
+                .map_err(|_| AppError::invalid(format!("{value} is not a blend mode")))?,
+        },
+        p if p.starts_with("transform.") => {
+            let mut t = t;
+            match p {
+                "transform.position_x" => t.position_x = number(p, value)?,
+                "transform.position_y" => t.position_y = number(p, value)?,
+                "transform.scale_x" => t.scale_x = number(p, value)?,
+                "transform.scale_y" => t.scale_y = number(p, value)?,
+                "transform.rotation" => t.rotation = number(p, value)?,
+                "transform.anchor_x" => t.anchor_x = number(p, value)?,
+                "transform.anchor_y" => t.anchor_y = number(p, value)?,
+                "transform.flip_h" => t.flip_h = boolean(p, value)?,
+                "transform.flip_v" => t.flip_v = boolean(p, value)?,
+                _ => return Err(unknown(p)),
+            }
+            Operation::SetTransform {
+                clip: c,
+                transform: t,
+            }
+        }
+        p if p.starts_with("crop.") => {
+            let mut crop = t.crop;
+            match p {
+                "crop.left" => crop.left = number(p, value)?,
+                "crop.top" => crop.top = number(p, value)?,
+                "crop.right" => crop.right = number(p, value)?,
+                "crop.bottom" => crop.bottom = number(p, value)?,
+                _ => return Err(unknown(p)),
+            }
+            Operation::SetCrop { clip: c, crop }
+        }
+        "speed" => {
+            let rate = number(path, value)?;
+            let scaled = (rate * SPEED_STEPS as f64).round();
+            if !(1.0..=1.0e9).contains(&scaled) {
+                return Err(AppError::invalid(format!("{rate} is not a usable speed")));
+            }
+            Operation::SetSpeed {
+                clip: c,
+                rate: Rational::new(scaled as i64, SPEED_STEPS)
+                    .map_err(|e| AppError::invalid(e.to_string()))?,
+            }
+        }
+        "reverse" => Operation::Reverse {
+            clip: c,
+            reverse: boolean(path, value)?,
+        },
+        p if p.starts_with("adjust.") => {
+            let param =
+                AdjustmentParam::from_name(&p["adjust.".len()..]).ok_or_else(|| unknown(p))?;
+            let mut adjustments = clip.adjustments.clone();
+            adjustments.set(param, number(p, value)?);
+            Operation::SetAdjustment {
+                clip: c,
+                adjustments,
+            }
+        }
+        p if p.starts_with("audio.") => {
+            match p {
+                "audio.volume" => audio.gain_db = number(p, value)?,
+                "audio.pan" => audio.pan = number(p, value)?,
+                "audio.mute" => audio.mute = boolean(p, value)?,
+                "audio.fade_in" => audio.fade_in = secs_to_ticks(number(p, value)?)?,
+                "audio.fade_out" => audio.fade_out = secs_to_ticks(number(p, value)?)?,
+                "audio.noise_reduction" => audio.noise_reduction = boolean(p, value)?,
+                "audio.enhance_voice" => audio.enhance_voice = boolean(p, value)?,
+                "audio.vocal_isolation" => audio.vocal_isolation = boolean(p, value)?,
+                "audio.loudness_normalize" => audio.loudness_normalize = boolean(p, value)?,
+                "audio.voice_effect" => {
+                    let id = string(p, value)?;
+                    audio.voice_effect = if id == "none" || id.is_empty() {
+                        None
+                    } else if voice_ids().contains(&id) {
+                        Some(id.to_owned())
+                    } else {
+                        return Err(AppError::missing(format!(
+                            "there is no voice preset {id:?}"
+                        )));
+                    };
+                }
+                _ => return Err(unknown(p)),
+            }
+            Operation::SetAudioProps { clip: c, audio }
+        }
+        p if p.starts_with("mask.") => set_mask(clip, p, value)?,
+        p if p.starts_with("chroma.") => {
+            let mut key = clip.chroma_key.ok_or_else(|| unknown(p))?;
+            match p {
+                "chroma.intensity" => key.intensity = number(p, value)?,
+                "chroma.shadow" => key.shadow = number(p, value)?,
+                "chroma.color" => key.color = color(p, value)?,
+                _ => return Err(unknown(p)),
+            }
+            Operation::SetChromaKey {
+                clip: c,
+                chroma_key: Some(key),
+            }
+        }
+        "filter.intensity" => {
+            let filter = clip.filter.as_ref().ok_or_else(|| unknown(path))?;
+            Operation::SetFilter {
+                clip: c,
+                filter: Some(Filter {
+                    id: filter.id.clone(),
+                    intensity: number(path, value)?,
+                }),
+            }
+        }
+        "transition_in.duration" | "transition_out.duration" => {
+            let (edge, current) = if path.starts_with("transition_in") {
+                (Edge::Head, clip.transition_in.as_ref())
+            } else {
+                (Edge::Tail, clip.transition_out.as_ref())
+            };
+            let current = current.ok_or_else(|| unknown(path))?;
+            Operation::SetTransition {
+                clip: c,
+                edge,
+                transition: Some(Transition {
+                    kind: current.kind.clone(),
+                    duration: secs_to_ticks(number(path, value)?)?,
+                    ease: current.ease,
+                }),
+            }
+        }
+        "animation_in.duration" | "animation_out.duration" | "animation_loop.duration" => {
+            let (slot, current) = match path {
+                "animation_in.duration" => (AnimationSlot::In, clip.animation_in.as_ref()),
+                "animation_out.duration" => (AnimationSlot::Out, clip.animation_out.as_ref()),
+                _ => (AnimationSlot::Loop, clip.animation_loop.as_ref()),
+            };
+            let current = current.ok_or_else(|| unknown(path))?;
+            Operation::SetAnimation {
+                clip: c,
+                slot,
+                animation: Some(reframe_core::visual::Animation {
+                    id: current.id.clone(),
+                    duration: secs_to_ticks(number(path, value)?)?,
+                }),
+            }
+        }
+        p if p.starts_with("effect.") => set_effect(clip, p, value)?,
+        p if p.starts_with("text.") => set_text(clip, p, value)?,
+        _ => return Err(unknown(path)),
+    })
+}
+
+fn set_mask(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
+    let mut mask: Mask = clip.mask.clone().ok_or_else(|| {
+        AppError::state("the clip has no mask; add one with the set_mask action first")
+    })?;
+    match path {
+        "mask.center_x" => mask.center_x = number(path, value)?,
+        "mask.center_y" => mask.center_y = number(path, value)?,
+        "mask.width" => mask.width = number(path, value)?,
+        "mask.height" => mask.height = number(path, value)?,
+        "mask.rotation" => mask.rotation = number(path, value)?,
+        "mask.feather" => mask.feather = number(path, value)?,
+        "mask.expansion" => mask.expansion = number(path, value)?,
+        "mask.invert" => mask.invert = boolean(path, value)?,
+        "mask.shape" => mask.shape = mask_shape_from_name(string(path, value)?)?,
+        _ => return Err(unknown(path)),
+    }
+    Ok(Operation::SetMask {
+        clip: clip.id,
+        mask: Some(mask),
+    })
+}
+
+fn set_effect(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
+    let (uid, param) = split_effect(&path["effect.".len()..]).ok_or_else(|| unknown(path))?;
+    let instance = clip
+        .effects
+        .iter()
+        .find(|e| e.uid.0 == uid)
+        .ok_or_else(|| unknown(path))?;
+    if param == "enabled" {
+        return Ok(Operation::UpdateEffect {
+            clip: clip.id,
+            uid: instance.uid,
+            params: None,
+            enabled: Some(boolean(path, value)?),
+        });
+    }
+    let current = effect_param_value(clip, uid, param).ok_or_else(|| unknown(path))?;
+    let new = match current {
+        ParamValue::Float(_) => ParamValue::Float(number(path, value)?),
+        ParamValue::Int(_) => {
+            let v = number(path, value)?;
+            if v.fract() != 0.0 {
+                return Err(AppError::invalid(format!("{path} needs a whole number")));
+            }
+            ParamValue::Int(v as i64)
+        }
+        ParamValue::Bool(_) => ParamValue::Bool(boolean(path, value)?),
+        ParamValue::Text(_) => ParamValue::Text(string(path, value)?.to_owned()),
+        ParamValue::Color(_) => {
+            let rgba = color(path, value)?;
+            ParamValue::Color([
+                f64::from(rgba.r) / 255.0,
+                f64::from(rgba.g) / 255.0,
+                f64::from(rgba.b) / 255.0,
+                f64::from(rgba.a) / 255.0,
+            ])
+        }
+    };
+    let mut params = BTreeMap::new();
+    params.insert(param.to_owned(), new);
+    Ok(Operation::UpdateEffect {
+        clip: clip.id,
+        uid: instance.uid,
+        params: Some(params),
+        enabled: None,
+    })
+}
+
+fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
+    let ClipKind::Text(text) = &clip.kind else {
+        return Err(unknown(path));
+    };
+    let mut t = (**text).clone();
+    let name = &path["text.".len()..];
+    let stroke = t.stroke.unwrap_or(reframe_core::text::Stroke {
+        color: Rgba::BLACK,
+        width: 0.0,
+    });
+    let shadow = t.shadow.unwrap_or(reframe_core::text::Shadow {
+        color: Rgba::BLACK,
+        dx: 0.0,
+        dy: 0.0,
+        blur: 0.0,
+    });
+    let boxed = t.background.unwrap_or(reframe_core::text::TextBox {
+        color: Rgba::new(0, 0, 0, 160),
+        padding: 0.0,
+        corner_radius: 0.0,
+    });
+    match name {
+        "text" => t.text = string(path, value)?.to_owned(),
+        "font_family" => t.font_family = string(path, value)?.to_owned(),
+        "size" => t.size = number(path, value)?,
+        "color" => t.color = color(path, value)?,
+        "bold" => t.bold = boolean(path, value)?,
+        "italic" => t.italic = boolean(path, value)?,
+        "underline" => t.underline = boolean(path, value)?,
+        "align" => {
+            t.align = match string(path, value)? {
+                "left" => reframe_core::text::Align::Left,
+                "center" => reframe_core::text::Align::Center,
+                "right" => reframe_core::text::Align::Right,
+                other => return Err(AppError::invalid(format!("{other:?} is not an alignment"))),
+            }
+        }
+        "letter_spacing" => t.letter_spacing = number(path, value)?,
+        "line_spacing" => t.line_spacing = number(path, value)?,
+        "stroke_width" => {
+            let width = number(path, value)?;
+            t.stroke = (width != 0.0).then_some(reframe_core::text::Stroke { width, ..stroke });
+        }
+        "stroke_color" => {
+            t.stroke = Some(reframe_core::text::Stroke {
+                color: color(path, value)?,
+                ..stroke
+            });
+        }
+        "shadow_blur" | "shadow_dx" | "shadow_dy" => {
+            let v = number(path, value)?;
+            let mut s = shadow;
+            match name {
+                "shadow_blur" => s.blur = v,
+                "shadow_dx" => s.dx = v,
+                _ => s.dy = v,
+            }
+            t.shadow = Some(s);
+        }
+        "shadow_color" => {
+            t.shadow = Some(reframe_core::text::Shadow {
+                color: color(path, value)?,
+                ..shadow
+            });
+        }
+        "background_color" => {
+            t.background = Some(reframe_core::text::TextBox {
+                color: color(path, value)?,
+                ..boxed
+            });
+        }
+        "background_padding" => {
+            t.background = Some(reframe_core::text::TextBox {
+                padding: number(path, value)?,
+                ..boxed
+            });
+        }
+        "background_radius" => {
+            t.background = Some(reframe_core::text::TextBox {
+                corner_radius: number(path, value)?,
+                ..boxed
+            });
+        }
+        _ => return Err(unknown(path)),
+    }
+    Ok(Operation::UpdateText {
+        clip: clip.id,
+        content: t,
+    })
+}
+
+// ------------------------------------------------------------------ inspector listing
+
+struct Def {
+    path: String,
+    label: String,
+    kind: &'static str,
+    default: Value,
+    min: Option<f64>,
+    max: Option<f64>,
+    step: Option<f64>,
+    unit: Option<&'static str>,
+    options: Vec<String>,
+}
+
+fn def(path: &str, label: &str, kind: &'static str, default: Value) -> Def {
+    Def {
+        path: path.to_owned(),
+        label: label.to_owned(),
+        kind,
+        default,
+        min: None,
+        max: None,
+        step: None,
+        unit: None,
+        options: Vec::new(),
+    }
+}
+
+fn num(
+    path: &str,
+    label: &str,
+    range: (f64, f64),
+    step: f64,
+    default: f64,
+    unit: Option<&'static str>,
+) -> Def {
+    Def {
+        min: Some(range.0),
+        max: Some(range.1),
+        step: Some(step),
+        unit,
+        ..def(path, label, "number", json!(default))
+    }
+}
+
+fn secs(path: &str, label: &str, max: f64, default: f64) -> Def {
+    Def {
+        min: Some(0.0),
+        max: Some(max),
+        step: Some(0.01),
+        unit: Some("s"),
+        ..def(path, label, "seconds", json!(default))
+    }
+}
+
+fn flag(path: &str, label: &str, default: bool) -> Def {
+    def(path, label, "bool", json!(default))
+}
+
+fn choice(path: &str, label: &str, options: Vec<String>, default: &str) -> Def {
+    Def {
+        options,
+        ..def(path, label, "choice", json!(default))
+    }
+}
+
+fn section(id: &str, label: &str, defs: Vec<Def>) -> (String, String, Vec<Def>) {
+    (id.to_owned(), label.to_owned(), defs)
+}
+
+fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
+    let mut out = Vec::new();
+    let audio_only = is_audio_clip(project, clip);
+    let range = |p: PropertyPath| p.range();
+    if !audio_only {
+        out.push(section(
+            "transform",
+            "Transform",
+            vec![
+                num(
+                    "transform.position_x",
+                    "Position X",
+                    range(PropertyPath::PositionX),
+                    1.0,
+                    0.0,
+                    Some("px"),
+                ),
+                num(
+                    "transform.position_y",
+                    "Position Y",
+                    range(PropertyPath::PositionY),
+                    1.0,
+                    0.0,
+                    Some("px"),
+                ),
+                num(
+                    "transform.scale_x",
+                    "Scale X",
+                    range(PropertyPath::ScaleX),
+                    0.01,
+                    1.0,
+                    None,
+                ),
+                num(
+                    "transform.scale_y",
+                    "Scale Y",
+                    range(PropertyPath::ScaleY),
+                    0.01,
+                    1.0,
+                    None,
+                ),
+                num(
+                    "transform.rotation",
+                    "Rotation",
+                    range(PropertyPath::Rotation),
+                    1.0,
+                    0.0,
+                    Some("deg"),
+                ),
+                num(
+                    "transform.anchor_x",
+                    "Anchor X",
+                    (0.0, 1.0),
+                    0.01,
+                    0.5,
+                    None,
+                ),
+                num(
+                    "transform.anchor_y",
+                    "Anchor Y",
+                    (0.0, 1.0),
+                    0.01,
+                    0.5,
+                    None,
+                ),
+                flag("transform.flip_h", "Flip horizontally", false),
+                flag("transform.flip_v", "Flip vertically", false),
+            ],
+        ));
+        out.push(section(
+            "crop",
+            "Crop",
+            ["left", "top", "right", "bottom"]
+                .into_iter()
+                .map(|s| {
+                    num(
+                        &format!("crop.{s}"),
+                        &humanize(s),
+                        (0.0, 0.99),
+                        0.01,
+                        0.0,
+                        None,
+                    )
+                })
+                .collect(),
+        ));
+        out.push(section(
+            "opacity",
+            "Opacity",
+            vec![num("opacity", "Opacity", (0.0, 1.0), 0.01, 1.0, None)],
+        ));
+        out.push(section(
+            "blend",
+            "Blend",
+            vec![choice(
+                "blend",
+                "Blend mode",
+                BlendMode::ALL.into_iter().map(blend_name).collect(),
+                "normal",
+            )],
+        ));
+        out.push(section(
+            "adjust",
+            "Adjust",
+            AdjustmentParam::ALL
+                .into_iter()
+                .map(|p| {
+                    num(
+                        &format!("adjust.{}", p.name()),
+                        &humanize(p.name()),
+                        p.range(),
+                        1.0,
+                        0.0,
+                        None,
+                    )
+                })
+                .collect(),
+        ));
+    }
+    if matches!(
+        clip.kind,
+        ClipKind::Media { .. } | ClipKind::Freeze { .. } | ClipKind::Compound { .. }
+    ) {
+        let speed = vec![
+            num("speed", "Speed", (0.01, 100.0), 0.01, 1.0, Some("x")),
+            flag("reverse", "Reverse", false),
+        ];
+        out.push(section("speed", "Speed", speed));
+    }
+    if !matches!(
+        clip.kind,
+        ClipKind::Text(_) | ClipKind::Sticker { .. } | ClipKind::Effect
+    ) && !matches!(clip.kind, ClipKind::Freeze { .. })
+    {
+        let fade_max = ticks_to_secs(clip.duration);
+        out.push(section(
+            "audio",
+            "Audio",
+            vec![
+                num(
+                    "audio.volume",
+                    "Volume",
+                    range(PropertyPath::Volume),
+                    0.1,
+                    0.0,
+                    Some("dB"),
+                ),
+                num(
+                    "audio.pan",
+                    "Pan",
+                    range(PropertyPath::Pan),
+                    0.01,
+                    0.0,
+                    None,
+                ),
+                flag("audio.mute", "Mute", false),
+                secs("audio.fade_in", "Fade in", fade_max, 0.0),
+                secs("audio.fade_out", "Fade out", fade_max, 0.0),
+                flag("audio.noise_reduction", "Noise reduction", false),
+                flag("audio.enhance_voice", "Enhance voice", false),
+                flag("audio.vocal_isolation", "Vocal isolation", false),
+                flag("audio.loudness_normalize", "Normalize loudness", false),
+                choice(
+                    "audio.voice_effect",
+                    "Voice effect",
+                    std::iter::once("none".to_owned())
+                        .chain(voice_ids().into_iter().map(str::to_owned))
+                        .collect(),
+                    "none",
+                ),
+            ],
+        ));
+    }
+    if clip.mask.is_some() {
+        let mut defs: Vec<Def> = MaskParam::ALL
+            .into_iter()
+            .map(|p| {
+                let default = match p {
+                    MaskParam::CenterX | MaskParam::CenterY => 0.5,
+                    MaskParam::Width | MaskParam::Height => 1.0,
+                    _ => 0.0,
+                };
+                num(
+                    &format!("mask.{}", p.name()),
+                    &humanize(p.name()),
+                    p.range(),
+                    0.01,
+                    default,
+                    None,
+                )
+            })
+            .collect();
+        defs.push(flag("mask.invert", "Invert", false));
+        out.push(section("mask", "Mask", defs));
+    }
+    if clip.chroma_key.is_some() {
+        out.push(section(
+            "chroma",
+            "Chroma key",
+            vec![
+                num(
+                    "chroma.intensity",
+                    "Intensity",
+                    (0.0, 100.0),
+                    1.0,
+                    0.0,
+                    None,
+                ),
+                num("chroma.shadow", "Shadow", (0.0, 100.0), 1.0, 0.0, None),
+                def("chroma.color", "Key color", "color", json!("#00FF00FF")),
+            ],
+        ));
+    }
+    if clip.filter.is_some() {
+        out.push(section(
+            "filter",
+            "Filter",
+            vec![num(
+                "filter.intensity",
+                "Intensity",
+                (0.0, 1.0),
+                0.01,
+                1.0,
+                None,
+            )],
+        ));
+    }
+    if is_text(clip) {
+        out.push(section("text", "Text", text_defs()));
+    }
+    out
+}
+
+fn text_defs() -> Vec<Def> {
+    vec![
+        def("text.text", "Text", "text", json!("")),
+        def("text.font_family", "Font", "text", json!("sans-serif")),
+        num("text.size", "Size", (1.0, 4000.0), 1.0, 64.0, Some("px")),
+        def("text.color", "Color", "color", json!("#FFFFFFFF")),
+        flag("text.bold", "Bold", false),
+        flag("text.italic", "Italic", false),
+        flag("text.underline", "Underline", false),
+        choice(
+            "text.align",
+            "Align",
+            ["left", "center", "right"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            "center",
+        ),
+        num(
+            "text.letter_spacing",
+            "Letter spacing",
+            (-1000.0, 1000.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        num(
+            "text.line_spacing",
+            "Line spacing",
+            (0.1, 10.0),
+            0.05,
+            1.0,
+            None,
+        ),
+        num(
+            "text.stroke_width",
+            "Outline",
+            (0.0, 500.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        def(
+            "text.stroke_color",
+            "Outline color",
+            "color",
+            json!("#000000FF"),
+        ),
+        num(
+            "text.shadow_blur",
+            "Shadow blur",
+            (0.0, 500.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        num(
+            "text.shadow_dx",
+            "Shadow X",
+            (-2000.0, 2000.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        num(
+            "text.shadow_dy",
+            "Shadow Y",
+            (-2000.0, 2000.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        def(
+            "text.shadow_color",
+            "Shadow color",
+            "color",
+            json!("#000000FF"),
+        ),
+        def(
+            "text.background_color",
+            "Box color",
+            "color",
+            json!("#000000A0"),
+        ),
+        num(
+            "text.background_padding",
+            "Box padding",
+            (0.0, 1000.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+        num(
+            "text.background_radius",
+            "Box radius",
+            (0.0, 1000.0),
+            0.5,
+            0.0,
+            Some("px"),
+        ),
+    ]
+}
+
+fn finish(clip: &Clip, defs: Vec<Def>, at: Option<Ticks>) -> Vec<PropertyJson> {
+    defs.into_iter()
+        .map(|d| {
+            let parsed = PropertyPath::from_str(&d.path).ok();
+            let keyframed = parsed
+                .as_ref()
+                .is_some_and(|p| clip.keyframes.contains_key(p));
+            let key_here = at.is_some_and(|at| {
+                parsed
+                    .as_ref()
+                    .and_then(|p| clip.keyframes.get(p))
+                    .is_some_and(|t| t.keys().iter().any(|k| k.time == at))
+            });
+            let value = get(clip, &d.path, at).unwrap_or_else(|_| d.default.clone());
+            PropertyJson {
+                keyframable: parsed.is_some(),
+                keyframed,
+                key_here,
+                value,
+                path: d.path,
+                label: d.label,
+                kind: d.kind.to_owned(),
+                default: d.default,
+                min: d.min,
+                max: d.max,
+                step: d.step,
+                unit: d.unit.map(str::to_owned),
+                options: d.options,
+            }
+        })
+        .collect()
+}
+
+/// The effect instances of the clip with their parameters from the effect registry.
+pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::EffectInstanceJson> {
+    clip.effects
+        .iter()
+        .map(|instance| {
+            let spec = effects::get(&instance.id);
+            let defs = spec
+                .map(|s| {
+                    s.params
+                        .iter()
+                        .map(|p| {
+                            let path = format!("effect.{}.{}", instance.uid.0, p.name);
+                            match p.kind {
+                                ParamKind::Bool => flag(&path, &humanize(p.name), p.default != 0.0),
+                                ParamKind::Int | ParamKind::Seed => Def {
+                                    step: Some(1.0),
+                                    ..num(
+                                        &path,
+                                        &humanize(p.name),
+                                        (p.min, p.max),
+                                        1.0,
+                                        p.default,
+                                        None,
+                                    )
+                                },
+                                ParamKind::Angle => num(
+                                    &path,
+                                    &humanize(p.name),
+                                    (p.min, p.max),
+                                    1.0,
+                                    p.default,
+                                    Some("deg"),
+                                ),
+                                ParamKind::Float => num(
+                                    &path,
+                                    &humanize(p.name),
+                                    (p.min, p.max),
+                                    (p.max - p.min) / 100.0,
+                                    p.default,
+                                    None,
+                                ),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            crate::schema::EffectInstanceJson {
+                uid: instance.uid.0,
+                id: instance.id.clone(),
+                name: spec.map_or_else(|| instance.id.clone(), |s| s.name.to_owned()),
+                enabled: instance.enabled,
+                properties: finish(clip, defs, at),
+            }
+        })
+        .collect()
+}
+
+/// The inspector sections of a clip, values filled in. `at` is the playhead relative to the
+/// clip when the playhead is inside it.
+pub fn sections(project: &Project, clip: &Clip, at: Option<Ticks>) -> Vec<SectionJson> {
+    defs_for(project, clip)
+        .into_iter()
+        .map(|(id, label, defs)| SectionJson {
+            id,
+            label,
+            properties: finish(clip, defs, at),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seconds_to_ticks_is_exact_and_guarded() {
+        assert_eq!(secs_to_ticks(1.0).unwrap(), Ticks(TICKS_PER_SECOND));
+        assert_eq!(secs_to_ticks(0.0).unwrap(), Ticks::ZERO);
+        for bad in [-0.1, f64::NAN, f64::INFINITY, 1.0e9] {
+            assert!(secs_to_ticks(bad).is_err());
+        }
+        assert_eq!(ticks_to_secs(Ticks(TICKS_PER_SECOND / 2)), 0.5);
+    }
+
+    #[test]
+    fn keyframable_paths() {
+        assert!(keyframable("opacity"));
+        assert!(keyframable("audio.volume"));
+        assert!(keyframable("adjust.contrast"));
+        assert!(keyframable("mask.feather"));
+        assert!(keyframable("effect.4.radius"));
+        assert!(!keyframable("blend"));
+        assert!(!keyframable("mask.invert"));
+        assert!(!keyframable("text.size"));
+    }
+
+    #[test]
+    fn mask_shapes_round_trip_by_name() {
+        for name in ["linear", "mirror", "circle", "rectangle", "heart", "star"] {
+            assert_eq!(mask_shape_name(&mask_shape_from_name(name).unwrap()), name);
+        }
+        assert!(mask_shape_from_name("blob").is_err());
+        assert_eq!(mask_shape_name(&MaskShape::Path { points: vec![] }), "path");
+    }
+}

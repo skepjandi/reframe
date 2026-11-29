@@ -1,58 +1,220 @@
-//! The editor's state and actions without Qt, so they are unit-tested without a window. The
-//! `Editor` QObject forwards to this and publishes the snapshot; QML never touches the project.
+//! The editor session, without Qt. `EditorState` owns the open project (a `ProjectStore` with its
+//! lock and autosave journal, or an in-memory scratch project), the selection, the playhead and
+//! the audio clock, the preview and background workers and the export job. The `Editor` QObject
+//! forwards QML calls here and publishes the JSON snapshots; nothing in this crate's QML-facing
+//! layer touches a project any other way.
+//!
+//! Every project change goes through [`EditorState::apply`], which runs the operation through
+//! the history (so it is undoable and journaled), prunes the selection, refreshes the cached
+//! facts and asks the preview for a new picture.
 
-use reframe_core::{Canvas, FrameRate, Project, ProjectError};
-use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-pub struct EditorState {
+use reframe_core::history::{GestureId, History, HistoryLimits, Step};
+use reframe_core::store::{ProjectStore, RecoveryReport};
+use reframe_core::{
+    Applied, Asset, Canvas, FrameRate, Id, Operation, Project, TICKS_PER_SECOND, Ticks,
+};
+use reframe_render::{RenderOptions, Renderer};
+
+use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
+use crate::error::{AppError, Result};
+use crate::events::{Event, Events};
+use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
+use crate::preview::{FrameProvider, MediaContext, ProviderHub};
+use crate::recent::{self, RecentProject};
+use crate::selection::{SelectMode, Selection};
+
+/// Zoom limits in pixels per second.
+pub const MIN_PPS: f64 = 1.0;
+pub const MAX_PPS: f64 = 4000.0;
+pub const DEFAULT_PPS: f64 = 80.0;
+/// A drag snaps to an edge this many screen pixels away.
+pub const SNAP_PIXELS: f64 = 8.0;
+pub const DEFAULT_PREVIEW_SCALE: f64 = 0.5;
+
+/// The project the session edits: a folder on disk, or scratch memory until the user picks one.
+struct Scratch {
     project: Project,
+    history: History,
+    dirty: bool,
 }
 
-#[derive(Serialize)]
-struct Snapshot<'a> {
-    name: &'a str,
-    width: u32,
-    height: u32,
-    fps: f64,
-    duration_secs: f64,
-    main_clips: usize,
-    overlay_tracks: usize,
-    audio_tracks: usize,
+enum Doc {
+    Memory(Box<Scratch>),
+    Stored(Box<ProjectStore>),
 }
 
-impl EditorState {
-    /// A new empty 1080x1920 (vertical) project at 30 fps, the shape most short-form video has.
-    pub fn new() -> EditorState {
-        EditorState {
-            project: Project::untitled(),
+impl Doc {
+    fn scratch(project: Project) -> Doc {
+        Doc::Memory(Box::new(Scratch {
+            project,
+            history: History::new(HistoryLimits::default()),
+            dirty: false,
+        }))
+    }
+
+    fn project(&self) -> &Project {
+        match self {
+            Doc::Memory(s) => &s.project,
+            Doc::Stored(store) => store.project(),
         }
     }
 
-    pub fn new_project(
-        &mut self,
-        name: &str,
-        width: u32,
-        height: u32,
-        fps: FrameRate,
-    ) -> Result<(), ProjectError> {
-        self.project = Project::new(name, Canvas::new(width, height, fps))?;
-        Ok(())
+    fn history(&self) -> &History {
+        match self {
+            Doc::Memory(s) => &s.history,
+            Doc::Stored(store) => store.history(),
+        }
     }
 
-    pub fn snapshot_json(&self) -> String {
-        let project = &self.project;
-        let snapshot = Snapshot {
-            name: &project.name,
-            width: project.canvas.width,
-            height: project.canvas.height,
-            fps: project.canvas.frame_rate.as_f64(),
-            duration_secs: project.duration().as_secs_f64(),
-            main_clips: project.timeline.main.clips.len(),
-            overlay_tracks: project.timeline.overlay.len(),
-            audio_tracks: project.timeline.audio.len(),
-        };
-        serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_owned())
+    fn folder(&self) -> Option<&Path> {
+        match self {
+            Doc::Memory(_) => None,
+            Doc::Stored(store) => Some(store.folder()),
+        }
     }
+
+    fn is_dirty(&self) -> bool {
+        match self {
+            Doc::Memory(s) => s.dirty,
+            Doc::Stored(store) => store.is_dirty(),
+        }
+    }
+
+    fn apply(&mut self, op: Operation, gesture: Option<GestureId>) -> Result<Applied> {
+        match self {
+            Doc::Memory(s) => {
+                let applied = s.history.apply(&mut s.project, op, gesture)?;
+                if !applied.changes.is_empty() {
+                    s.dirty = true;
+                }
+                Ok(applied)
+            }
+            Doc::Stored(store) => Ok(store.apply(op, gesture)?),
+        }
+    }
+
+    fn undo(&mut self) -> Result<Option<Step>> {
+        match self {
+            Doc::Memory(s) => {
+                let step = s.history.undo(&mut s.project)?;
+                s.dirty |= step.is_some();
+                Ok(step)
+            }
+            Doc::Stored(store) => Ok(store.undo()?),
+        }
+    }
+
+    fn redo(&mut self) -> Result<Option<Step>> {
+        match self {
+            Doc::Memory(s) => {
+                let step = s.history.redo(&mut s.project)?;
+                s.dirty |= step.is_some();
+                Ok(step)
+            }
+            Doc::Stored(store) => Ok(store.redo()?),
+        }
+    }
+}
+
+/// Which published snapshots changed since the last [`EditorState::take_changed`]; the QObject
+/// republishes exactly those.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Changed {
+    pub project: bool,
+    pub timeline: bool,
+    pub inspector: bool,
+    pub assets: bool,
+    pub history: bool,
+    pub preview: bool,
+    pub export: bool,
+    /// Only the playhead moved (playback); the timeline structure is unchanged.
+    pub playhead: bool,
+}
+
+impl Changed {
+    pub fn any(self) -> bool {
+        self != Changed::default()
+    }
+
+    fn all() -> Changed {
+        Changed {
+            project: true,
+            timeline: true,
+            inspector: true,
+            assets: true,
+            history: true,
+            preview: true,
+            export: true,
+            playhead: true,
+        }
+    }
+}
+
+/// What `open_project` found.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OpenSummary {
+    /// Assets whose file is not in `media/`.
+    pub missing_media: Vec<(Id, String)>,
+    /// The format version the file had, if it was older and was upgraded in memory.
+    pub migrated_from: Option<u32>,
+    /// Journal operations from a crashed session waiting for `recover_project`.
+    pub recoverable_ops: usize,
+    pub journal_damaged: bool,
+}
+
+/// How a run of keyed edits coalesces into one undo step.
+#[derive(Default)]
+struct Gestures {
+    next: u64,
+    /// Explicitly begun gesture (a slider being dragged).
+    active: Option<u64>,
+    /// The key of the last keyed edit and the gesture it used.
+    keyed: Option<(String, u64)>,
+}
+
+impl Gestures {
+    fn fresh(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+}
+
+pub struct EditorState {
+    doc: Doc,
+    config_dir: Option<PathBuf>,
+    pub(crate) selection: Selection,
+    pub(crate) pps: f64,
+    pub(crate) snapping: bool,
+    pub(crate) playhead: Ticks,
+    pub(crate) playing: bool,
+    pub(crate) loop_enabled: bool,
+    pub(crate) loop_range: Option<(Ticks, Ticks)>,
+    preview_scale: f64,
+    pub(crate) revision: u64,
+    gestures: Gestures,
+    pub(crate) assets: AssetCache,
+    pub(crate) worker: MediaWorker,
+    events: Events,
+    preview: FrameProvider,
+    pub(crate) audio: AudioEngine,
+    export: Option<ExportJob>,
+    pub(crate) export_status: ExportStatus,
+    context: Arc<Mutex<MediaContext>>,
+    snapshot: Option<(u64, Arc<Project>)>,
+    recovery_pending: usize,
+    missing_media: Vec<(Id, String)>,
+    changed: Changed,
+    last_preview_frame: Option<(i64, u64)>,
+    last_error: Option<String>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Default for EditorState {
@@ -61,37 +223,1583 @@ impl Default for EditorState {
     }
 }
 
+impl EditorState {
+    /// A scratch 1080x1920 (vertical) 30 fps project in memory. Playback uses the real audio
+    /// device when one opens.
+    pub fn new() -> EditorState {
+        EditorState::with_audio(default_factory())
+    }
+
+    /// Like [`EditorState::new`] with a chosen audio output (tests pass a `NullBackend`).
+    pub fn with_audio(factory: BackendFactory) -> EditorState {
+        let events = Events::new();
+        let worker = MediaWorker::start(events.sink());
+        let preview = FrameProvider::start(events.sink());
+        let context = Arc::new(Mutex::new(MediaContext::default()));
+        let mut state = EditorState {
+            doc: Doc::scratch(Project::untitled()),
+            config_dir: None,
+            selection: Selection::default(),
+            pps: DEFAULT_PPS,
+            snapping: true,
+            playhead: Ticks::ZERO,
+            playing: false,
+            loop_enabled: false,
+            loop_range: None,
+            preview_scale: DEFAULT_PREVIEW_SCALE,
+            revision: 0,
+            gestures: Gestures::default(),
+            assets: AssetCache::default(),
+            worker,
+            events,
+            preview,
+            audio: AudioEngine::new(factory),
+            export: None,
+            export_status: ExportStatus::idle(),
+            context,
+            snapshot: None,
+            recovery_pending: 0,
+            missing_media: Vec::new(),
+            changed: Changed::all(),
+            last_preview_frame: None,
+            last_error: None,
+        };
+        state.sync_context();
+        state
+    }
+
+    pub fn set_audio_backend(&mut self, factory: BackendFactory) {
+        self.audio.set_factory(factory);
+        self.playing = false;
+    }
+
+    /// Where the recent-projects list lives (the app's config directory). Without one the list
+    /// is empty and nothing is written.
+    pub fn set_config_dir(&mut self, dir: Option<PathBuf>) {
+        self.config_dir = dir;
+    }
+
+    // ------------------------------------------------------------ read access
+
+    pub fn project(&self) -> &Project {
+        self.doc.project()
+    }
+
+    pub fn history(&self) -> &History {
+        self.doc.history()
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.doc.folder()
+    }
+
+    /// The folder media is resolved against (`.` for a scratch project, which has no media).
+    pub fn root(&self) -> PathBuf {
+        self.doc
+            .folder()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.doc.is_dirty()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn recovery_pending(&self) -> usize {
+        self.recovery_pending
+    }
+
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    pub fn playhead(&self) -> Ticks {
+        self.playhead
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    pub fn pps(&self) -> f64 {
+        self.pps
+    }
+
+    pub fn snapping(&self) -> bool {
+        self.snapping
+    }
+
+    pub fn asset_info(&self, id: Id) -> Option<&AssetInfo> {
+        self.assets.get(id)
+    }
+
+    pub fn missing_media(&self) -> &[(Id, String)] {
+        &self.missing_media
+    }
+
+    pub fn duration(&self) -> Ticks {
+        self.project().duration()
+    }
+
+    /// The message of the last failed action, cleared by the next successful one.
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    pub(crate) fn set_error(&mut self, error: Option<String>) {
+        self.last_error = error;
+    }
+
+    pub fn preview(&self) -> &FrameProvider {
+        &self.preview
+    }
+
+    /// The image-provider hub QML's `image://` URLs resolve through.
+    pub fn provider_hub(&self) -> ProviderHub {
+        ProviderHub::new(self.preview.reader(), Arc::clone(&self.context))
+    }
+
+    /// Worker threads call this whenever an event is queued; the QObject uses it to schedule a
+    /// `poll` on the GUI thread.
+    pub fn set_notifier(&self, notifier: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.events.set_notifier(notifier);
+    }
+
+    /// An `Arc` of the current project, cached per revision (handed to workers).
+    pub fn project_arc(&mut self) -> Arc<Project> {
+        if let Some((revision, project)) = &self.snapshot
+            && *revision == self.revision
+        {
+            return Arc::clone(project);
+        }
+        let project = Arc::new(self.project().clone());
+        self.snapshot = Some((self.revision, Arc::clone(&project)));
+        project
+    }
+
+    fn sync_context(&mut self) {
+        let project = self.project_arc();
+        let root = self.root();
+        let mut ctx = lock(&self.context);
+        ctx.root = root;
+        ctx.project = Some(project);
+        ctx.analyses = self.worker.results();
+    }
+
+    pub fn take_changed(&mut self) -> Changed {
+        std::mem::take(&mut self.changed)
+    }
+
+    // ------------------------------------------------------------ project lifecycle
+
+    fn reset_session(&mut self) {
+        self.pause_playback();
+        self.audio.invalidate();
+        self.selection.reset();
+        self.playhead = Ticks::ZERO;
+        self.loop_enabled = false;
+        self.loop_range = None;
+        self.assets.clear();
+        self.worker.clear();
+        self.gestures = Gestures {
+            next: self.gestures.next,
+            ..Gestures::default()
+        };
+        self.recovery_pending = 0;
+        self.missing_media.clear();
+        self.last_preview_frame = None;
+        self.revision += 1;
+        self.changed = Changed::all();
+    }
+
+    fn remember(&mut self) {
+        if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
+            let name = self.doc.project().name.clone();
+            if let Err(error) = recent::touch(dir, folder, &name) {
+                self.last_error = Some(error.to_string());
+            }
+        }
+    }
+
+    /// Starts a new empty project. With a `folder` it is created there (a `project.json`, a
+    /// `media/` folder, the lock); without one it is a scratch project in memory. On failure the
+    /// current project stays open.
+    pub fn new_project(
+        &mut self,
+        name: &str,
+        width: u32,
+        height: u32,
+        fps: FrameRate,
+        folder: Option<&Path>,
+    ) -> Result<()> {
+        let project = Project::new(name, Canvas::new(width, height, fps))?;
+        let doc = match folder {
+            Some(folder) => Doc::Stored(Box::new(ProjectStore::create(folder, project)?)),
+            None => Doc::scratch(project),
+        };
+        self.doc = doc;
+        self.reset_session();
+        self.sync_context();
+        self.remember();
+        self.request_preview();
+        Ok(())
+    }
+
+    /// Opens the project in `folder`. Missing media is reported, never dropped; edits from a
+    /// crashed session are reported and wait for [`EditorState::recover_project`].
+    pub fn open_project(&mut self, folder: &Path) -> Result<OpenSummary> {
+        if let Some(current) = self.doc.folder()
+            && same_folder(current, folder)
+        {
+            return Err(AppError::state("that project is already open"));
+        }
+        let (store, report) = ProjectStore::open(folder)?;
+        self.doc = Doc::Stored(Box::new(store));
+        self.reset_session();
+        self.recovery_pending = report.recoverable_ops;
+        self.missing_media = report
+            .missing_media
+            .iter()
+            .map(|m| (m.asset, m.path.clone()))
+            .collect();
+        self.refresh_assets();
+        self.sync_context();
+        self.remember();
+        self.request_preview();
+        Ok(OpenSummary {
+            missing_media: self.missing_media.clone(),
+            migrated_from: report.migrated_from,
+            recoverable_ops: report.recoverable_ops,
+            journal_damaged: report.journal_damaged,
+        })
+    }
+
+    /// Writes `project.json` atomically and starts a fresh autosave journal.
+    pub fn save_project(&mut self) -> Result<()> {
+        match &mut self.doc {
+            Doc::Stored(store) => {
+                store.save()?;
+                self.changed.project = true;
+                Ok(())
+            }
+            Doc::Memory(_) => Err(AppError::state(
+                "this project has no folder yet; use save_project_as",
+            )),
+        }
+    }
+
+    /// Gives a scratch project a folder and saves it there.
+    pub fn save_project_as(&mut self, folder: &Path) -> Result<()> {
+        let Doc::Memory(scratch) = &self.doc else {
+            return Err(AppError::state("the project already has a folder"));
+        };
+        let store = ProjectStore::create(folder, scratch.project.clone())?;
+        self.doc = Doc::Stored(Box::new(store));
+        self.sync_context();
+        self.remember();
+        self.changed.project = true;
+        Ok(())
+    }
+
+    /// Replays the journal of a crashed session.
+    pub fn recover_project(&mut self) -> Result<RecoveryReport> {
+        let Doc::Stored(store) = &mut self.doc else {
+            return Err(AppError::state("there is nothing to recover"));
+        };
+        let report = store.recover()?;
+        self.recovery_pending = 0;
+        self.after_project_replaced();
+        Ok(report)
+    }
+
+    /// Throws the journal of a crashed session away.
+    pub fn discard_recovery(&mut self) -> Result<()> {
+        let Doc::Stored(store) = &mut self.doc else {
+            return Err(AppError::state("there is nothing to discard"));
+        };
+        store.discard_recovery()?;
+        self.recovery_pending = 0;
+        self.changed.project = true;
+        Ok(())
+    }
+
+    /// The recent projects, most recent first (empty without a config directory).
+    pub fn recent_projects(&self) -> Vec<RecentProject> {
+        self.config_dir
+            .as_deref()
+            .map(recent::load)
+            .unwrap_or_default()
+    }
+
+    pub fn forget_recent(&mut self, folder: &Path) -> Result<Vec<RecentProject>> {
+        match &self.config_dir {
+            Some(dir) => recent::forget(dir, folder),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    // ------------------------------------------------------------ editing
+
+    /// Starts a gesture: every edit until [`EditorState::end_gesture`] merges into one undo step.
+    pub fn begin_gesture(&mut self) -> u64 {
+        let id = self.gestures.fresh();
+        self.gestures.active = Some(id);
+        self.gestures.keyed = None;
+        id
+    }
+
+    pub fn end_gesture(&mut self) {
+        self.gestures.active = None;
+        self.gestures.keyed = None;
+    }
+
+    fn gesture_for(&mut self, key: Option<&str>) -> Option<GestureId> {
+        if let Some(id) = self.gestures.active {
+            return Some(id);
+        }
+        let Some(key) = key else {
+            self.gestures.keyed = None;
+            return None;
+        };
+        if let Some((last, id)) = &self.gestures.keyed
+            && last == key
+        {
+            return Some(*id);
+        }
+        let id = self.gestures.fresh();
+        self.gestures.keyed = Some((key.to_owned(), id));
+        Some(id)
+    }
+
+    /// Applies one operation as its own undo step.
+    pub fn apply(&mut self, op: Operation) -> Result<Applied> {
+        self.apply_with(op, None)
+    }
+
+    /// Applies an operation that merges with the previous edit when both carry the same
+    /// `key` (e.g. `"text:12"` while typing). Inside an explicit gesture the gesture wins.
+    pub fn apply_keyed(&mut self, op: Operation, key: &str) -> Result<Applied> {
+        self.apply_with(op, Some(key))
+    }
+
+    fn apply_with(&mut self, op: Operation, key: Option<&str>) -> Result<Applied> {
+        let gesture = self.gesture_for(key);
+        let applied = self.doc.apply(op, gesture)?;
+        if !applied.changes.is_empty() {
+            self.after_project_replaced();
+        }
+        Ok(applied)
+    }
+
+    pub fn undo(&mut self) -> Result<bool> {
+        self.end_gesture();
+        let step = self.doc.undo()?;
+        if step.is_some() {
+            self.after_project_replaced();
+        }
+        Ok(step.is_some())
+    }
+
+    pub fn redo(&mut self) -> Result<bool> {
+        self.end_gesture();
+        let step = self.doc.redo()?;
+        if step.is_some() {
+            self.after_project_replaced();
+        }
+        Ok(step.is_some())
+    }
+
+    /// Imports files through the project store (copy into `media/`, register the asset), probes
+    /// them and queues posters and waveforms. Returns what was created and what failed; one bad
+    /// file never stops the others.
+    pub fn import_media(&mut self, paths: &[PathBuf]) -> Result<ImportReport> {
+        let Doc::Stored(store) = &mut self.doc else {
+            return Err(AppError::state(
+                "save the project to a folder before importing media",
+            ));
+        };
+        let mut report = ImportReport::default();
+        for path in paths {
+            match store.import_media(path) {
+                Ok(applied) => report.imported.extend(applied.created),
+                Err(error) => report.failed.push((path.clone(), error.to_string())),
+            }
+        }
+        if !report.imported.is_empty() {
+            self.after_project_replaced();
+            let root = self.root();
+            for id in &report.imported {
+                if let Some(asset) = self.project().asset(*id).cloned() {
+                    self.worker
+                        .queue(asset.id, asset.kind, root.join(&asset.path));
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    /// Runs after anything replaced or edited the project: new revision, pruned selection,
+    /// probed assets, published snapshots, a new preview picture and fresh audio if playing.
+    fn after_project_replaced(&mut self) {
+        self.revision += 1;
+        self.selection.prune(self.doc.project());
+        let duration = self.doc.project().duration();
+        if self.playhead > duration {
+            self.playhead = duration;
+        }
+        if let Some((start, end)) = self.loop_range
+            && (start >= duration || end > duration)
+        {
+            self.loop_range = None;
+            self.loop_enabled = false;
+        }
+        self.refresh_assets();
+        self.sync_context();
+        self.changed.project = true;
+        self.changed.timeline = true;
+        self.changed.inspector = true;
+        self.changed.assets = true;
+        self.changed.history = true;
+        self.last_preview_frame = None;
+        self.request_preview();
+        if self.playing {
+            self.resume_audio();
+        } else {
+            self.audio.invalidate();
+        }
+    }
+
+    fn refresh_assets(&mut self) {
+        let root = self.root();
+        let assets: Vec<Asset> = self.doc.project().assets.clone();
+        self.assets.sync(&root, &assets);
+        // A file that appeared since (relinked media) clears its missing flag on re-probe.
+        let stale: Vec<Id> = assets
+            .iter()
+            .filter(|a| {
+                self.assets.get(a.id).is_some_and(|i| i.missing) && root.join(&a.path).is_file()
+            })
+            .map(|a| a.id)
+            .collect();
+        for id in stale {
+            if let Some(asset) = assets.iter().find(|a| a.id == id) {
+                self.assets.insert(probe_asset(&root, asset));
+            }
+        }
+        self.missing_media = assets
+            .iter()
+            .filter(|a| self.assets.get(a.id).is_some_and(|i| i.missing))
+            .map(|a| (a.id, a.path.clone()))
+            .collect();
+    }
+
+    // ------------------------------------------------------------ selection
+
+    pub fn select(&mut self, ids: &[Id], mode: SelectMode) {
+        let project = self.doc.project();
+        self.selection.select(project, ids, mode);
+        self.changed.timeline = true;
+        self.changed.inspector = true;
+    }
+
+    pub fn select_track(&mut self, track: Option<Id>) -> Result<()> {
+        if !self.selection.select_track(self.doc.project(), track) {
+            return Err(AppError::missing("that track does not exist"));
+        }
+        self.changed.timeline = true;
+        Ok(())
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
+        self.changed.timeline = true;
+        self.changed.inspector = true;
+    }
+
+    pub fn select_all(&mut self) {
+        let ids: Vec<Id> = self
+            .doc
+            .project()
+            .timeline
+            .tracks()
+            .flat_map(|(t, _)| t.clips.iter().map(|c| c.id))
+            .collect();
+        self.select(&ids, SelectMode::Replace);
+    }
+
+    // ------------------------------------------------------------ playhead and transport
+
+    fn clamp_time(&self, t: Ticks) -> Ticks {
+        Ticks(t.0.clamp(0, self.duration().0))
+    }
+
+    /// Moves the playhead (clamped to the timeline) and, while playing, the audio clock.
+    pub fn seek(&mut self, t: Ticks) -> Result<()> {
+        let t = self.clamp_time(t);
+        self.playhead = t;
+        self.audio.seek(t)?;
+        self.changed.timeline = true;
+        self.changed.playhead = true;
+        self.changed.inspector = true;
+        self.request_preview();
+        Ok(())
+    }
+
+    /// Steps by whole frames of the project's frame rate: exact, never float time.
+    pub fn step_frames(&mut self, frames: i64) -> Result<()> {
+        let rate = self.project().canvas.frame_rate;
+        let index = rate.frame_index(self.playhead);
+        let target = index
+            .checked_add(frames)
+            .ok_or_else(|| AppError::invalid("that is too many frames"))?;
+        let t = if target < 0 {
+            Ticks::ZERO
+        } else {
+            rate.frame_start(target)?
+        };
+        self.seek(t)
+    }
+
+    /// Moves the playhead to a frame number.
+    pub fn seek_frame(&mut self, frame: i64) -> Result<()> {
+        let rate = self.project().canvas.frame_rate;
+        let t = if frame < 0 {
+            Ticks::ZERO
+        } else {
+            rate.frame_start(frame)?
+        };
+        self.seek(t)
+    }
+
+    /// Jumps to the previous (`forward == false`) or next clip edge or marker.
+    pub fn jump_to_edge(&mut self, forward: bool) -> Result<()> {
+        let mut targets = reframe_core::snap::edge_targets(&self.project().timeline, &[]);
+        targets.extend(self.project().marker_times());
+        targets.sort();
+        targets.dedup();
+        let here = self.playhead;
+        let target = if forward {
+            targets.into_iter().find(|t| *t > here)
+        } else {
+            targets.into_iter().rev().find(|t| *t < here)
+        };
+        match target {
+            Some(t) => self.seek(t),
+            None if forward => self.seek(self.duration()),
+            None => self.seek(Ticks::ZERO),
+        }
+    }
+
+    pub fn set_snapping(&mut self, on: bool) {
+        self.snapping = on;
+        self.changed.timeline = true;
+    }
+
+    /// Sets the zoom in pixels per second (clamped to [`MIN_PPS`], [`MAX_PPS`]).
+    pub fn set_zoom(&mut self, pps: f64) -> Result<()> {
+        if !pps.is_finite() || pps <= 0.0 {
+            return Err(AppError::invalid(format!("{pps} is not a zoom")));
+        }
+        self.pps = pps.clamp(MIN_PPS, MAX_PPS);
+        self.changed.timeline = true;
+        Ok(())
+    }
+
+    /// Multiplies the zoom by `factor` (> 1 zooms in).
+    pub fn zoom_by(&mut self, factor: f64) -> Result<()> {
+        if !factor.is_finite() || factor <= 0.0 {
+            return Err(AppError::invalid(format!("{factor} is not a zoom factor")));
+        }
+        self.set_zoom(self.pps * factor)
+    }
+
+    /// Zooms so the whole project fits `width_px` pixels.
+    pub fn zoom_to_fit(&mut self, width_px: f64) -> Result<()> {
+        if !width_px.is_finite() || width_px <= 0.0 {
+            return Err(AppError::invalid(format!("{width_px} is not a width")));
+        }
+        let secs = self.duration().as_secs_f64();
+        if secs <= 0.0 {
+            return self.set_zoom(DEFAULT_PPS);
+        }
+        self.set_zoom(width_px / secs)
+    }
+
+    /// The snap tolerance at the current zoom.
+    pub fn snap_tolerance(&self) -> Ticks {
+        Ticks(((SNAP_PIXELS / self.pps) * TICKS_PER_SECOND as f64) as i64)
+    }
+
+    /// Times a drag snaps to besides clip edges: the playhead and markers.
+    pub(crate) fn snap_extras(&self) -> Vec<Ticks> {
+        let mut extra = self.project().marker_times();
+        extra.push(self.playhead);
+        extra
+    }
+
+    /// `t` pulled to a nearby clip edge, marker or the playhead when snapping is on.
+    pub fn snapped(&self, t: Ticks, exclude: &[Id]) -> Ticks {
+        if !self.snapping {
+            return t;
+        }
+        reframe_core::snap::snap(
+            &self.project().timeline,
+            t,
+            self.snap_tolerance(),
+            &self.snap_extras(),
+            exclude,
+        )
+        .unwrap_or(t)
+    }
+
+    pub fn set_loop(&mut self, enabled: bool, range: Option<(Ticks, Ticks)>) -> Result<()> {
+        let duration = self.duration();
+        let range = if enabled {
+            let range = match range {
+                Some(r) => r,
+                None => self.default_loop_range(),
+            };
+            if range.0 < Ticks::ZERO || range.1 <= range.0 || range.1 > duration {
+                return Err(AppError::invalid(
+                    "the loop must start at or after 0, end after it starts and stay inside the project",
+                ));
+            }
+            Some(range)
+        } else {
+            self.loop_range
+        };
+        self.loop_enabled = enabled;
+        self.loop_range = range;
+        self.audio.set_loop(if enabled {
+            range.map(|(a, b)| a..b)
+        } else {
+            None
+        })?;
+        self.changed.timeline = true;
+        Ok(())
+    }
+
+    /// The span of the selected clips, or the whole project.
+    fn default_loop_range(&self) -> (Ticks, Ticks) {
+        let project = self.project();
+        let spans: Vec<(Ticks, Ticks)> = self
+            .selection
+            .clips()
+            .iter()
+            .filter_map(|id| project.timeline.clip(*id))
+            .filter_map(|c| c.end().ok().map(|e| (c.start, e)))
+            .collect();
+        match (
+            spans.iter().map(|s| s.0).min(),
+            spans.iter().map(|s| s.1).max(),
+        ) {
+            (Some(a), Some(b)) => (a, b),
+            _ => (Ticks::ZERO, project.duration()),
+        }
+    }
+
+    fn ensure_audio(&mut self) -> Result<()> {
+        if self.audio.is_current(self.revision) {
+            return Ok(());
+        }
+        let project = self.project_arc();
+        let duration = project.duration();
+        let renderer = Renderer::new(self.root(), RenderOptions::default())?;
+        let mix = renderer.audio_mix(&project, Ticks::ZERO..duration)?;
+        let looping = if self.loop_enabled {
+            self.loop_range.map(|(a, b)| a..b)
+        } else {
+            None
+        };
+        self.audio.build(self.revision, mix, self.playhead, looping)
+    }
+
+    pub fn play(&mut self) -> Result<()> {
+        if self.playing {
+            return Ok(());
+        }
+        let duration = self.duration();
+        if duration <= Ticks::ZERO {
+            return Err(AppError::state(
+                "the timeline is empty, there is nothing to play",
+            ));
+        }
+        if self.playhead >= duration && !self.loop_enabled {
+            self.playhead = Ticks::ZERO;
+        }
+        self.ensure_audio()?;
+        self.audio.seek(self.playhead)?;
+        self.audio.play()?;
+        self.playing = true;
+        self.changed.timeline = true;
+        Ok(())
+    }
+
+    fn pause_playback(&mut self) {
+        self.audio.pause();
+        self.playing = false;
+    }
+
+    pub fn pause(&mut self) {
+        if self.playing {
+            self.follow_audio_clock();
+        }
+        self.pause_playback();
+        self.changed.timeline = true;
+        self.changed.inspector = true;
+    }
+
+    pub fn toggle_play(&mut self) -> Result<()> {
+        if self.playing {
+            self.pause();
+            Ok(())
+        } else {
+            self.play()
+        }
+    }
+
+    /// Rebuilds the audio after an edit during playback and carries on from where it was.
+    fn resume_audio(&mut self) {
+        let at = self.audio.position().unwrap_or(self.playhead);
+        self.playhead = self.clamp_time(at);
+        self.audio.invalidate();
+        let result = self.ensure_audio().and_then(|()| self.audio.play());
+        if let Err(error) = result {
+            self.playing = false;
+            self.last_error = Some(error.to_string());
+        }
+    }
+
+    // ------------------------------------------------------------ preview
+
+    pub fn preview_scale(&self) -> f64 {
+        self.preview_scale
+    }
+
+    pub fn set_preview_scale(&mut self, scale: f64) -> Result<()> {
+        if !scale.is_finite() || !(0.05..=1.0).contains(&scale) {
+            return Err(AppError::invalid(format!(
+                "the preview scale must be 0.05 to 1, got {scale}"
+            )));
+        }
+        self.preview_scale = scale;
+        self.last_preview_frame = None;
+        self.request_preview();
+        Ok(())
+    }
+
+    /// Asks the preview worker for the picture at the playhead; returns its generation.
+    pub fn request_preview(&mut self) -> Option<u64> {
+        let project = self.project_arc();
+        let result = self
+            .preview
+            .request(project, self.root(), self.playhead, self.preview_scale);
+        match result {
+            Ok(generation) => {
+                let frame = self.project().canvas.frame_rate.frame_index(self.playhead);
+                self.last_preview_frame = Some((frame, self.revision));
+                Some(generation)
+            }
+            Err(error) => {
+                self.last_error = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ export
+
+    pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
+        if self.export_status.state == ExportState::Running {
+            return Err(AppError::state("an export is already running"));
+        }
+        let project = self.project().clone();
+        let request = build_request(settings, &project)?;
+        let sink = self.events.sink();
+        let job = ExportJob::start(self.root(), project, request, sink)?;
+        self.export = Some(job);
+        self.export_status = ExportStatus {
+            state: ExportState::Running,
+            done: 0,
+            total: 0,
+            output: Some(settings.output.display().to_string()),
+            error: None,
+        };
+        self.changed.export = true;
+        Ok(())
+    }
+
+    pub fn cancel_export(&mut self) -> Result<()> {
+        match (&self.export, self.export_status.state) {
+            (Some(job), ExportState::Running) => {
+                job.cancel();
+                Ok(())
+            }
+            _ => Err(AppError::state("no export is running")),
+        }
+    }
+
+    // ------------------------------------------------------------ events
+
+    /// Handles everything the workers reported and advances the playhead from the audio clock.
+    /// The QObject calls this whenever the notifier fires and on a timer while playing.
+    pub fn poll(&mut self) -> Changed {
+        for event in self.events.drain() {
+            self.handle(event);
+        }
+        if self.playing {
+            self.follow_audio_clock();
+        }
+        self.take_changed()
+    }
+
+    /// Blocks until the next worker event arrived and was handled (tests and shutdown).
+    pub fn wait_for_event(&mut self, timeout: Duration) -> bool {
+        match self.events.wait(timeout) {
+            Some(event) => {
+                self.handle(event);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::PreviewReady(_) => self.changed.preview = true,
+            Event::MediaReady(_) => self.changed.assets = true,
+            Event::MediaFailed(id, message) => {
+                self.changed.assets = true;
+                self.last_error = Some(format!("asset {}: {message}", id.0));
+            }
+            Event::ExportProgress { done, total } => {
+                if self.export_status.state == ExportState::Running {
+                    self.export_status.done = done;
+                    self.export_status.total = total;
+                    self.changed.export = true;
+                }
+            }
+            Event::ExportFinished { result } => {
+                if let Some(mut job) = self.export.take() {
+                    job.join();
+                }
+                match result {
+                    Ok(path) => {
+                        self.export_status.state = ExportState::Finished;
+                        self.export_status.output = Some(path);
+                        self.export_status.done = self.export_status.total;
+                    }
+                    Err(message) if message == "cancelled" => {
+                        self.export_status.state = ExportState::Cancelled;
+                    }
+                    Err(message) => {
+                        self.export_status.state = ExportState::Failed;
+                        self.export_status.error = Some(message);
+                    }
+                }
+                self.changed.export = true;
+            }
+        }
+    }
+
+    fn follow_audio_clock(&mut self) {
+        let duration = self.duration();
+        if let Some(position) = self.audio.position() {
+            let position = Ticks(position.0.clamp(0, duration.0));
+            if position != self.playhead {
+                self.playhead = position;
+                self.changed.playhead = true;
+                let frame = self.project().canvas.frame_rate.frame_index(position);
+                if self.last_preview_frame != Some((frame, self.revision)) {
+                    self.request_preview();
+                }
+            }
+        }
+        if self.audio.finished() && !self.loop_enabled {
+            self.pause_playback();
+            self.playhead = duration;
+            self.changed.timeline = true;
+            self.changed.inspector = true;
+            self.request_preview();
+        }
+    }
+
+    /// The export worker's latest word.
+    pub fn export_status(&self) -> &ExportStatus {
+        &self.export_status
+    }
+}
+
+/// What an import did.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ImportReport {
+    pub imported: Vec<Id>,
+    /// Source path and why it was refused.
+    pub failed: Vec<(PathBuf, String)>,
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::*;
+    //! Every public method and error path of [`EditorState`], hermetically: audio runs on the
+    //! silent real-time clock ([`crate::audio_engine::silent_factory`]), projects live in
+    //! `tempfile` folders, and edits use real core operations (`RenameProject`, `AddTrack`,
+    //! `AddClip`, `AddMarker`, `ImportAsset`), so no media file, audio device or window is
+    //! involved. `Effect` clips on overlay tracks stand in for media clips: they need no asset.
+    //!
+    //! Covered: defaults; new/open/save/save-as and their error paths; missing media and crash
+    //! recovery; the recent list; history (undo/redo, gestures, keyed coalescing); selection and
+    //! pruning; playhead, stepping, edges and playback; snapping; zoom; loop ranges; preview
+    //! scale and the published frame; export start/cancel/status through the event queue;
+    //! `poll`/`wait_for_event`; `last_error` clearing on the next successful action.
 
-    #[test]
-    fn a_fresh_editor_has_an_empty_vertical_project() {
-        let state = EditorState::new();
-        let snapshot: serde_json::Value = serde_json::from_str(&state.snapshot_json()).unwrap();
-        assert_eq!(snapshot["name"], "Untitled");
-        assert_eq!(snapshot["width"], 1080);
-        assert_eq!(snapshot["height"], 1920);
-        assert_eq!(snapshot["fps"], 30.0);
-        assert_eq!(snapshot["main_clips"], 0);
+    use reframe_core::store::{AUTOSAVE_DIR, JOURNAL_FILE, MEDIA_DIR, PROJECT_FILE, StoreError};
+    use reframe_core::{AssetKind, ClipKind, Rgba, TrackKind};
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::audio_engine::silent_factory;
+
+    fn sec(s: i64) -> Ticks {
+        Ticks::from_secs(s).unwrap()
+    }
+
+    fn rename(name: &str) -> Operation {
+        Operation::RenameProject {
+            name: name.to_owned(),
+        }
+    }
+
+    /// An [`EditorState`] on the silent clock; no audio device is ever opened.
+    fn session() -> EditorState {
+        EditorState::with_audio(silent_factory())
+    }
+
+    /// `new_project` as a 1080x1920 30 fps project, into `folder` or scratch.
+    fn new_in(state: &mut EditorState, name: &str, folder: Option<&Path>) -> Result<()> {
+        state.new_project(name, 1080, 1920, FrameRate::FPS_30, folder)
+    }
+
+    /// Adds an overlay track holding one `Effect` clip per `(start, duration)` span; returns
+    /// the track and clip ids.
+    fn overlay_clips(state: &mut EditorState, spans: &[(Ticks, Ticks)]) -> (Id, Vec<Id>) {
+        let track = state
+            .apply(Operation::AddTrack {
+                kind: TrackKind::Overlay,
+                index: None,
+            })
+            .unwrap()
+            .created[0];
+        let mut clips = Vec::new();
+        for &(start, duration) in spans {
+            let clip = state
+                .apply(Operation::AddClip {
+                    track,
+                    kind: ClipKind::Effect,
+                    start,
+                    duration,
+                    trim_in: Ticks::ZERO,
+                })
+                .unwrap()
+                .created[0];
+            clips.push(clip);
+        }
+        (track, clips)
+    }
+
+    /// A saved project plus one unsaved, journaled edit: a session that crashed.
+    fn crashed(folder: &Path) {
+        let mut state = session();
+        new_in(&mut state, "Crashed", Some(folder)).unwrap();
+        state.apply(rename("After the crash")).unwrap();
     }
 
     #[test]
-    fn new_project_rejects_a_bad_canvas_and_keeps_the_old_project() {
+    fn new_is_a_clean_scratch_session() {
         let mut state = EditorState::new();
+        assert_eq!(state.project().name, "Untitled");
+        assert_eq!(state.project().canvas.width, 1080);
+        assert_eq!(state.project().canvas.height, 1920);
+        assert!(state.folder().is_none());
+        assert_eq!(state.root(), PathBuf::from("."));
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        assert_eq!(state.pps(), DEFAULT_PPS);
+        assert!(state.snapping());
+        assert_eq!(state.preview_scale(), DEFAULT_PREVIEW_SCALE);
+        assert_eq!(state.revision(), 0);
+        assert_eq!(state.recovery_pending(), 0);
+        assert!(state.selection().is_empty());
+        assert!(state.missing_media().is_empty());
+        assert!(!state.is_playing());
+        assert!(!state.is_dirty());
+        assert!(state.last_error().is_none());
+        assert!(state.take_changed().any());
+        assert!(!state.take_changed().any());
+        assert_eq!(EditorState::default().pps(), DEFAULT_PPS);
+    }
+
+    #[test]
+    fn new_project_saves_the_folder_and_refuses_occupied_ones() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("proj");
+        let mut state = session();
+        new_in(&mut state, "Movie", Some(folder.as_path())).unwrap();
+        assert_eq!(state.folder(), Some(folder.as_path()));
+        assert_eq!(state.root(), folder);
+        assert!(folder.join(PROJECT_FILE).is_file());
+        assert!(folder.join(MEDIA_DIR).is_dir());
+        assert!(folder.join(AUTOSAVE_DIR).is_dir());
+        assert!(!state.is_dirty()); // created and saved in one step
+        state.apply(rename("Renamed")).unwrap();
+        assert!(state.is_dirty());
+        state.save_project().unwrap();
+        assert!(!state.is_dirty());
+        // the occupied folder is refused and the current project stays open
+        let error = new_in(&mut state, "Dup", Some(folder.as_path())).unwrap_err();
+        assert!(matches!(
+            error,
+            AppError::Store(StoreError::AlreadyExists(_))
+        ));
+        assert_eq!(state.folder(), Some(folder.as_path()));
+        assert_eq!(state.project().name, "Renamed");
+        // without a folder the project is scratch
+        new_in(&mut state, "Scratch", None).unwrap();
+        assert!(state.folder().is_none());
+        assert_eq!(state.root(), PathBuf::from("."));
+        assert_eq!(state.project().name, "Scratch");
+    }
+
+    #[test]
+    fn save_as_gives_a_scratch_project_a_folder_once() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("saved");
+        let mut state = session();
+        // a scratch project cannot be saved in place
+        let error = state.save_project().unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("save_project_as"));
+        state.save_project_as(&folder).unwrap();
+        assert_eq!(state.folder(), Some(folder.as_path()));
+        assert!(folder.join(PROJECT_FILE).is_file());
+        assert!(!state.is_dirty()); // saved on creation
+        // a project with a folder cannot be saved-as again
+        let error = state.save_project_as(&folder).unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("already has a folder"));
+        // in-place save works now and clears the dirty flag
+        state.apply(rename("Edited")).unwrap();
+        assert!(state.is_dirty());
+        state.save_project().unwrap();
+        assert!(!state.is_dirty());
+    }
+
+    #[test]
+    fn open_refuses_the_open_folder_and_non_projects() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("proj");
+        let mut state = session();
+        new_in(&mut state, "Movie", Some(folder.as_path())).unwrap();
+        let error = state.open_project(&folder).unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("already open"));
+        let error = state.open_project(&dir.path().join("missing")).unwrap_err();
+        assert!(matches!(error, AppError::Store(StoreError::NotAProject(_))));
+        // the failed opens left the current project open
+        assert_eq!(state.folder(), Some(folder.as_path()));
+    }
+
+    #[test]
+    fn open_reports_media_whose_file_is_absent() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("proj");
+        let mut first = session();
+        new_in(&mut first, "Broken", Some(folder.as_path())).unwrap();
+        // ImportAsset registers a file that should be in media/ but is not there
+        let asset = first
+            .apply(Operation::ImportAsset {
+                kind: AssetKind::Image,
+                path: "media/gone.png".to_owned(),
+            })
+            .unwrap()
+            .created[0];
+        first.save_project().unwrap();
+        drop(first);
+        let mut second = session();
+        let summary = second.open_project(&folder).unwrap();
+        assert_eq!(
+            summary.missing_media,
+            vec![(asset, "media/gone.png".to_owned())]
+        );
+        assert_eq!(
+            second.missing_media(),
+            [(asset, "media/gone.png".to_owned())].as_slice()
+        );
+        assert!(second.asset_info(asset).expect("probed").missing);
+        assert_eq!(summary.recoverable_ops, 0);
+        assert_eq!(summary.migrated_from, None);
+        assert!(!summary.journal_damaged);
+    }
+
+    #[test]
+    fn recover_replays_the_journal_and_frees_editing() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("proj");
+        crashed(&folder);
+        let mut state = session();
+        let summary = state.open_project(&folder).unwrap();
+        assert_eq!(summary.recoverable_ops, 1);
+        assert_eq!(state.recovery_pending(), 1);
+        assert_eq!(state.project().name, "Crashed"); // the saved file, not the journal
+        // while the journal waits for a decision, the store refuses edits
+        let error = state.apply(rename("Nope")).unwrap_err();
+        assert!(matches!(
+            error,
+            AppError::Store(StoreError::RecoveryPending)
+        ));
+        let report = state.recover_project().unwrap();
+        assert_eq!(report.applied, 1);
+        assert!(!report.stopped_early);
+        assert_eq!(state.recovery_pending(), 0);
+        assert_eq!(state.project().name, "After the crash");
+        assert!(state.is_dirty());
+        // with the journal replayed, editing works again
+        state.apply(rename("Edited")).unwrap();
+        assert_eq!(state.project().name, "Edited");
+    }
+
+    #[test]
+    fn discard_recovery_throws_the_journal_away() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("proj");
+        crashed(&folder);
+        let mut state = session();
+        let summary = state.open_project(&folder).unwrap();
+        assert_eq!(summary.recoverable_ops, 1);
+        assert_eq!(state.recovery_pending(), 1);
+        state.discard_recovery().unwrap();
+        assert_eq!(state.recovery_pending(), 0);
+        assert_eq!(state.project().name, "Crashed"); // the saved project is kept
+        assert!(!folder.join(AUTOSAVE_DIR).join(JOURNAL_FILE).exists());
+        // the journal is gone, so editing works straight away
+        state.apply(rename("Kept")).unwrap();
+        assert_eq!(state.project().name, "Kept");
+    }
+
+    #[test]
+    fn recovery_of_a_scratch_project_is_a_typed_error() {
+        let mut state = session();
+        let error = state.recover_project().unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("nothing to recover"));
+        let error = state.discard_recovery().unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("nothing to discard"));
+    }
+
+    #[test]
+    fn the_recent_list_needs_a_config_directory() {
+        let config = tempdir().unwrap();
+        let store = tempdir().unwrap();
+        let a = store.path().join("a");
+        let b = store.path().join("b");
+        let mut state = session();
+        // without a config directory the list is empty and forgetting is a no-op
+        assert!(state.recent_projects().is_empty());
+        assert!(state.forget_recent(&a).unwrap().is_empty());
+        state.set_config_dir(Some(config.path().to_path_buf()));
+        new_in(&mut state, "Alpha", Some(a.as_path())).unwrap();
+        new_in(&mut state, "Beta", Some(b.as_path())).unwrap();
+        let list = state.recent_projects();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].path, b); // most recent first
+        assert_eq!(list[0].name, "Beta");
+        // opening touches the list too
+        state.open_project(&a).unwrap();
+        assert_eq!(state.recent_projects()[0].path, a);
+        // forgetting an unknown folder changes nothing
+        assert_eq!(
+            state
+                .forget_recent(&store.path().join("nope"))
+                .unwrap()
+                .len(),
+            2
+        );
+        // forgetting a known one removes it
+        let list = state.forget_recent(&a).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].path, b);
+    }
+
+    #[test]
+    fn undo_and_redo_restore_the_project_exactly() {
+        let mut state = session();
+        assert!(!state.undo().unwrap()); // empty history: Ok(false), no error
+        assert!(!state.redo().unwrap());
+        let before = state.project().to_json().unwrap();
+        let revision = state.revision();
+        overlay_clips(&mut state, &[(Ticks::ZERO, sec(1))]);
+        state.apply(rename("Named")).unwrap();
+        assert!(state.is_dirty());
+        assert!(state.revision() > revision);
+        assert_eq!(state.history().undo_len(), 3);
+        while state.undo().unwrap() {}
+        assert_eq!(state.project().to_json().unwrap(), before);
+        assert!(!state.undo().unwrap());
+        // redo reapplies the same steps in order
+        assert!(state.redo().unwrap());
+        assert_eq!(state.history().redo_len(), 2);
+        while state.redo().unwrap() {}
+        assert_eq!(state.project().name, "Named");
+        assert_eq!(state.project().clip_count(), 1);
+        assert!(!state.redo().unwrap());
+    }
+
+    #[test]
+    fn a_gesture_merges_its_edits_into_one_undo_step() {
+        let mut state = session();
+        state.begin_gesture();
+        state.apply(rename("One")).unwrap();
+        state.apply(rename("Two")).unwrap();
+        state.end_gesture();
+        assert_eq!(state.history().undo_len(), 1);
+        assert!(state.undo().unwrap());
+        assert_eq!(state.project().name, "Untitled"); // before the whole gesture
+        assert!(!state.undo().unwrap());
+    }
+
+    #[test]
+    fn keyed_edits_coalesce_until_the_key_or_gesture_changes() {
+        let mut state = session();
+        state.apply_keyed(rename("A"), "name").unwrap();
+        state.apply_keyed(rename("B"), "name").unwrap();
+        assert_eq!(state.history().undo_len(), 1); // the same key merged
+        state.apply_keyed(rename("C"), "other").unwrap();
+        assert_eq!(state.history().undo_len(), 2); // a new key is a new step
+        state.end_gesture();
+        state.apply_keyed(rename("D"), "other").unwrap();
+        assert_eq!(state.history().undo_len(), 3); // the ended gesture broke the run
+        while state.undo().unwrap() {}
+        assert_eq!(state.project().name, "Untitled");
+    }
+
+    #[test]
+    fn selection_modes_unknown_ids_and_pruning_after_delete() {
+        let mut state = session();
+        let spans = [(Ticks::ZERO, sec(1)), (sec(2), sec(1))];
+        let (track, clips) = overlay_clips(&mut state, &spans);
+        let (first, second) = (clips[0], clips[1]);
+        state.select(&[first], SelectMode::Replace);
+        assert_eq!(state.selection().clips(), [first]);
+        assert_eq!(state.selection().primary(), Some(first));
+        state.select(&[second], SelectMode::Add);
+        assert_eq!(state.selection().clips(), [first, second]);
+        state.select(&[first], SelectMode::Toggle);
+        assert_eq!(state.selection().clips(), [second]);
+        // ids that do not exist are ignored
+        state.select(&[Id(999)], SelectMode::Add);
+        assert_eq!(state.selection().clips(), [second]);
+        // the track can be selected, unknown ones are a typed error, None clears
+        state.select_track(Some(track)).unwrap();
+        assert_eq!(state.selection().track(), Some(track));
+        assert!(matches!(
+            state.select_track(Some(Id(999))),
+            Err(AppError::NotFound(_))
+        ));
+        state.select_track(None).unwrap();
+        assert_eq!(state.selection().track(), None);
+        // deleting a selected clip prunes it from the selection
+        state.select(&[second], SelectMode::Replace);
+        state
+            .apply(Operation::DeleteClip {
+                clip: second,
+                ripple: false,
+            })
+            .unwrap();
+        assert!(state.selection().clips().is_empty());
+        state.clear_selection();
+        assert!(state.selection().clips().is_empty());
+    }
+
+    #[test]
+    fn select_all_takes_every_clip_on_every_track() {
+        let mut state = session();
+        let (_, clips_a) = overlay_clips(&mut state, &[(Ticks::ZERO, sec(1))]);
+        let (_, clips_b) = overlay_clips(&mut state, &[(sec(2), sec(1))]);
+        state.select_all();
+        let clips = state.selection().clips();
+        assert_eq!(clips.len(), 2);
+        assert!(clips.contains(&clips_a[0]));
+        assert!(clips.contains(&clips_b[0]));
+    }
+
+    #[test]
+    fn seek_and_step_frames_are_exact_and_clamped() {
+        let mut state = session();
+        overlay_clips(&mut state, &[(Ticks::ZERO, sec(3))]);
+        let per_frame = FrameRate::FPS_30.ticks_per_frame();
+        // stepping is exact at 30 fps
+        state.step_frames(10).unwrap();
+        assert_eq!(state.playhead(), Ticks(10 * per_frame.0));
+        state.step_frames(-10).unwrap();
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        state.step_frames(-5).unwrap(); // before the start clamps to zero
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        // a step that cannot name a frame is a typed error
+        assert!(matches!(
+            state.step_frames(i64::MAX),
+            Err(AppError::Time(_))
+        ));
+        // seeking clamps to the timeline
+        state.seek(sec(-1)).unwrap();
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        state.seek(sec(30)).unwrap();
+        assert_eq!(state.playhead(), sec(3));
+        state.seek(sec(1)).unwrap();
+        assert_eq!(state.playhead(), sec(1));
+        // frame addressing
+        state.seek_frame(-3).unwrap();
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        state.seek_frame(2).unwrap();
+        assert_eq!(state.playhead(), Ticks(2 * per_frame.0));
+    }
+
+    #[test]
+    fn jump_to_edge_walks_clip_edges_and_markers() {
+        let mut state = session();
+        overlay_clips(&mut state, &[(sec(1), sec(2))]); // edges at 1s and 3s
+        let mid = Ticks(sec(2).0 + TICKS_PER_SECOND / 2); // a marker at 2.5s
+        state
+            .apply(Operation::AddMarker {
+                time: mid,
+                label: "mid".to_owned(),
+                color: Rgba::GREEN,
+            })
+            .unwrap();
+        assert_eq!(state.duration(), sec(3));
+        state.jump_to_edge(true).unwrap();
+        assert_eq!(state.playhead(), sec(1));
+        state.jump_to_edge(true).unwrap();
+        assert_eq!(state.playhead(), mid);
+        state.jump_to_edge(true).unwrap();
+        assert_eq!(state.playhead(), sec(3));
+        state.jump_to_edge(true).unwrap(); // nothing later: the end of the timeline
+        assert_eq!(state.playhead(), sec(3));
+        state.jump_to_edge(false).unwrap();
+        assert_eq!(state.playhead(), mid);
+        state.jump_to_edge(false).unwrap();
+        assert_eq!(state.playhead(), sec(1));
+        state.jump_to_edge(false).unwrap();
+        assert_eq!(state.playhead(), Ticks::ZERO);
+        state.jump_to_edge(false).unwrap(); // nothing earlier: the start
+        assert_eq!(state.playhead(), Ticks::ZERO);
+    }
+
+    #[test]
+    fn playback_needs_a_timeline_and_pauses_from_the_clock() {
+        let mut state = session();
+        let error = state.play().unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("nothing to play"));
+        overlay_clips(&mut state, &[(Ticks::ZERO, sec(3))]);
+        state.play().unwrap();
+        assert!(state.is_playing());
+        // pause follows the audio clock: on the silent real-time clock the playhead is at or
+        // just past where playback started, and never outside the timeline
+        let started = state.playhead();
+        state.pause();
+        assert!(!state.is_playing());
+        assert!(state.playhead() >= started);
+        assert!(state.playhead() <= sec(3));
+        // toggle both ways
+        state.toggle_play().unwrap();
+        assert!(state.is_playing());
+        state.toggle_play().unwrap();
+        assert!(!state.is_playing());
+    }
+
+    #[test]
+    fn snapping_pulls_to_edges_within_the_tolerance() {
+        let mut state = session();
+        let (_, clips) = overlay_clips(&mut state, &[(sec(1), sec(2))]);
+        let clip = clips[0];
+        let tolerance = Ticks(((SNAP_PIXELS / DEFAULT_PPS) * TICKS_PER_SECOND as f64) as i64);
+        assert_eq!(state.snap_tolerance(), tolerance);
+        let near = Ticks(sec(1).0 - tolerance.0 / 2);
+        assert_eq!(state.snapped(near, &[]), sec(1)); // pulled to the clip's start
+        let far = Ticks(sec(1).0 - 2 * tolerance.0);
+        assert_eq!(state.snapped(far, &[]), far); // too far: identity
+        // excluding the clip ignores its edges
+        assert_eq!(state.snapped(near, &[clip]), near);
+        // so does turning snapping off
+        state.set_snapping(false);
+        assert!(!state.snapping());
+        assert_eq!(state.snapped(near, &[]), near);
+        // the tolerance follows the zoom
+        state.set_zoom(DEFAULT_PPS * 2.0).unwrap();
+        assert_eq!(state.snap_tolerance(), Ticks(tolerance.0 / 2));
+    }
+
+    #[test]
+    fn zoom_clamps_and_rejects_impossible_values() {
+        let mut state = session();
+        assert_eq!(state.pps(), DEFAULT_PPS);
+        state.set_zoom(0.5).unwrap();
+        assert_eq!(state.pps(), MIN_PPS);
+        state.set_zoom(MAX_PPS * 10.0).unwrap();
+        assert_eq!(state.pps(), MAX_PPS);
+        for bad in [f64::NAN, 0.0, -80.0, f64::INFINITY] {
+            assert!(matches!(state.set_zoom(bad), Err(AppError::Invalid(_))));
+            assert!(matches!(state.zoom_by(bad), Err(AppError::Invalid(_))));
+        }
+        state.set_zoom(100.0).unwrap();
+        state.zoom_by(2.0).unwrap();
+        assert_eq!(state.pps(), 200.0);
+        // an empty project fits at the default zoom whatever the width
+        state.zoom_to_fit(500.0).unwrap();
+        assert_eq!(state.pps(), DEFAULT_PPS);
+        for bad in [-500.0, 0.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(state.zoom_to_fit(bad), Err(AppError::Invalid(_))));
+        }
+        // a 3-second timeline in 300 pixels is 100 pixels per second
+        overlay_clips(&mut state, &[(Ticks::ZERO, sec(3))]);
+        state.zoom_to_fit(300.0).unwrap();
+        assert_eq!(state.pps(), 100.0);
+    }
+
+    #[test]
+    fn loop_ranges_validate_and_survive_being_switched_off() {
+        // an empty timeline has no loopable range at all
+        let mut empty = session();
+        assert!(matches!(
+            empty.set_loop(true, None),
+            Err(AppError::Invalid(_))
+        ));
+
+        let mut state = session();
+        let (_, clips) = overlay_clips(&mut state, &[(sec(1), sec(2)), (sec(4), sec(1))]);
+        // the default range is the span of the selection
+        state.select(&[clips[0]], SelectMode::Replace);
+        state.set_loop(true, None).unwrap();
+        assert!(state.loop_enabled);
+        assert_eq!(state.loop_range, Some((sec(1), sec(3))));
+        // an explicit range is validated against the timeline (duration is 5s)
+        state.set_loop(true, Some((sec(4), sec(5)))).unwrap();
+        for bad in [(sec(5), sec(5)), (Ticks(-1), sec(1)), (sec(4), sec(6))] {
+            assert!(matches!(
+                state.set_loop(true, Some(bad)),
+                Err(AppError::Invalid(_))
+            ));
+        }
+        // switching off keeps the stored range
+        state.set_loop(false, None).unwrap();
+        assert!(!state.loop_enabled);
+        assert_eq!(state.loop_range, Some((sec(4), sec(5))));
+        // and switching back on validates again
+        state.set_loop(true, Some((sec(4), sec(5)))).unwrap();
+        assert!(state.loop_enabled);
+    }
+
+    #[test]
+    fn preview_scale_bounds_and_rejections() {
+        let mut state = session();
+        assert_eq!(state.preview_scale(), DEFAULT_PREVIEW_SCALE);
+        state.set_preview_scale(0.05).unwrap();
+        assert_eq!(state.preview_scale(), 0.05);
+        state.set_preview_scale(1.0).unwrap();
+        assert_eq!(state.preview_scale(), 1.0);
+        for bad in [0.0, 0.04, 1.01, 2.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                state.set_preview_scale(bad),
+                Err(AppError::Invalid(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn preview_requests_publish_and_poll_reports_them() {
+        let mut state = session();
+        state.take_changed();
+        // nothing pending: a short wait times out
+        assert!(!state.wait_for_event(Duration::from_millis(20)));
+        let generation = state.request_preview().unwrap();
+        assert!(state.wait_for_event(Duration::from_secs(5)));
+        let changed = state.poll();
+        assert!(changed.preview);
+        assert!(!changed.project);
+        // the picture is published under the same generation
+        let published = state
+            .preview()
+            .wait_for(generation, Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(published.generation, generation);
+        assert_eq!(published.time, Ticks::ZERO);
+        assert!(published.frame.is_ok());
+    }
+
+    #[test]
+    fn export_of_an_empty_project_fails_through_the_event_queue() {
+        let mut state = session();
+        let out = tempdir().unwrap();
+        let settings = ExportSettings::new(out.path().join("movie.mp4"));
+        // nothing is running yet
+        assert!(matches!(state.cancel_export(), Err(AppError::State(_))));
+        // the empty project builds a request; the export itself refuses the empty range
+        state.start_export(&settings).unwrap();
+        assert_eq!(state.export_status().state, ExportState::Running);
+        // while the running job has not been collected, a second start is refused
+        let error = state.start_export(&settings).unwrap_err();
+        assert!(matches!(error, AppError::State(_)));
+        assert!(error.to_string().contains("already running"));
+        // the worker reports the failure
+        assert!(state.wait_for_event(Duration::from_secs(5)));
+        assert_eq!(state.export_status().state, ExportState::Failed);
         assert!(
             state
-                .new_project("Wide", 1081, 1920, FrameRate::FPS_24)
-                .is_err()
+                .export_status()
+                .error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("invalid export request")),
+            "{:?}",
+            state.export_status().error
         );
-        let snapshot: serde_json::Value = serde_json::from_str(&state.snapshot_json()).unwrap();
-        assert_eq!(snapshot["name"], "Untitled");
-
-        state
-            .new_project("Wide", 1920, 1080, FrameRate::FPS_24)
-            .unwrap();
-        let snapshot: serde_json::Value = serde_json::from_str(&state.snapshot_json()).unwrap();
-        assert_eq!(snapshot["name"], "Wide");
-        assert_eq!(snapshot["fps"], 24.0);
+        // with the job collected there is nothing to cancel
+        assert!(matches!(state.cancel_export(), Err(AppError::State(_))));
+        // a settings error never starts a job at all
+        let bad = ExportSettings::new(out.path().join("movie.xyz"));
+        assert!(matches!(
+            state.start_export(&bad),
+            Err(AppError::Invalid(_))
+        ));
     }
+
+    #[test]
+    fn last_error_is_set_by_failures_and_cleared_by_successes() {
+        let mut state = session();
+        assert!(state.last_error().is_none());
+        // a failed action records its message
+        let result = state.invoke("save_project", &serde_json::Value::Null);
+        assert!(!result.ok);
+        assert!(
+            state
+                .last_error()
+                .expect("recorded")
+                .contains("save_project_as")
+        );
+        // the next successful action clears it
+        let result = state.invoke("undo", &serde_json::Value::Null);
+        assert!(result.ok);
+        assert!(state.last_error().is_none());
+    }
+
+    // Importing and probing real media files, playing through a real audio device, and a full
+    // crash-recovery replay with damaged journals need FFmpeg or a device; the integration tests
+    // and the core store tests cover them, so they are deliberately absent here.
 }

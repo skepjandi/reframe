@@ -1,5 +1,14 @@
-//! The one QObject QML talks to. It forwards every action to `EditorState` (Qt-free, tested on its
-//! own) and publishes the resulting snapshot as properties. No project logic lives here.
+//! The one QObject QML talks to. It forwards every call to `EditorState` (Qt-free, tested on its
+//! own) and publishes the JSON snapshots as properties; no project logic lives here.
+//!
+//! * Properties are JSON strings (`project`, `timeline`, `inspector`, `assets`, `history`,
+//!   `registries`, `exportStatus`, `recent`), the legacy `snapshot`, the last error `message`,
+//!   `previewUrl` (`image://frames/<generation>`), `playing` and `playhead` (ticks).
+//! * `invoke(action, argsJson)` runs any action by name and returns `{ok, error, created, data}`
+//!   as JSON; a few hot paths also have their own invokables (`undo`, `redo`, `play`, `pause`,
+//!   `togglePlay`, `seek`).
+//! * Worker threads (preview, media, export) wake the object through its notifier; a 16 ms ticker
+//!   runs only while playing and reads the audio clock.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -13,8 +22,57 @@ pub mod qobject {
         #[qml_element]
         #[qproperty(QString, snapshot)]
         #[qproperty(QString, message)]
+        #[qproperty(QString, project)]
+        #[qproperty(QString, timeline)]
+        #[qproperty(QString, inspector)]
+        #[qproperty(QString, assets)]
+        #[qproperty(QString, history)]
+        #[qproperty(QString, registries)]
+        #[qproperty(QString, export_status, cxx_name = "exportStatus")]
+        #[qproperty(QString, recent)]
+        #[qproperty(QString, preview_url, cxx_name = "previewUrl")]
+        #[qproperty(bool, playing)]
+        #[qproperty(i64, playhead)]
         type Editor = super::EditorRust;
 
+        /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
+        #[qinvokable]
+        fn invoke(self: Pin<&mut Self>, action: &QString, args: &QString) -> QString;
+
+        /// Handles worker events and the audio clock, then republishes what changed.
+        #[qinvokable]
+        fn poll(self: Pin<&mut Self>);
+
+        /// Republishes every snapshot.
+        #[qinvokable]
+        fn refresh(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn undo(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn redo(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn play(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn pause(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "togglePlay"]
+        fn toggle_play(self: Pin<&mut Self>);
+
+        /// Moves the playhead to `time` ticks.
+        #[qinvokable]
+        fn seek(self: Pin<&mut Self>, time: i64);
+
+        /// Where the recent-projects list is kept (the app's config directory).
+        #[qinvokable]
+        #[cxx_name = "setConfigDir"]
+        fn set_config_dir(self: Pin<&mut Self>, dir: &QString);
+
+        /// Starts a scratch project (kept for the first shell skeleton).
         #[qinvokable]
         #[cxx_name = "newProject"]
         fn new_project(
@@ -26,20 +84,43 @@ pub mod qobject {
             fps_den: i32,
         );
     }
+
+    impl cxx_qt::Threading for Editor {}
+    impl cxx_qt::Initialize for Editor {}
 }
 
 use core::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use cxx_qt::CxxQtType;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use reframe_core::FrameRate;
+use reframe_core::{FrameRate, Ticks};
 
-use crate::state::EditorState;
+use crate::providers;
+use crate::state::{Changed, EditorState};
+
+/// How often the playhead is read while playing (about 60 Hz).
+const TICK: Duration = Duration::from_millis(16);
 
 pub struct EditorRust {
     state: EditorState,
     snapshot: QString,
     message: QString,
+    project: QString,
+    timeline: QString,
+    inspector: QString,
+    assets: QString,
+    history: QString,
+    registries: QString,
+    export_status: QString,
+    recent: QString,
+    preview_url: QString,
+    playing: bool,
+    playhead: i64,
+    /// Tells the ticker thread whether to wake the GUI thread.
+    ticking: Arc<AtomicBool>,
 }
 
 impl Default for EditorRust {
@@ -48,40 +129,203 @@ impl Default for EditorRust {
         EditorRust {
             snapshot: QString::from(&state.snapshot_json()),
             message: QString::default(),
+            project: QString::from(&state.project_json()),
+            timeline: QString::from(&state.timeline_json()),
+            inspector: QString::from(&state.inspector_json()),
+            assets: QString::from(&state.assets_json()),
+            history: QString::from(&state.history_json()),
+            registries: QString::from(state.registries_json()),
+            export_status: QString::from(&state.export_json()),
+            recent: QString::from(&state.recent_json()),
+            preview_url: QString::default(),
+            playing: false,
+            playhead: 0,
+            ticking: Arc::new(AtomicBool::new(false)),
             state,
         }
     }
 }
 
+impl cxx_qt::Initialize for qobject::Editor {
+    fn initialize(mut self: Pin<&mut Self>) {
+        let notify = self.qt_thread();
+        {
+            let state = &mut self.as_mut().rust_mut().state;
+            state.set_notifier(Some(Arc::new(move || {
+                let _ = notify.queue(|editor| editor.poll());
+            })));
+            providers::set_active_hub(Some(state.provider_hub()));
+            if let Some(dir) = std::env::var_os("REFRAME_CONFIG_DIR") {
+                state.set_config_dir(Some(dir.into()));
+            }
+        }
+        let ticking = Arc::clone(&self.rust().ticking);
+        let tick = self.qt_thread();
+        // The ticker ends when the object is destroyed (`queue` then fails).
+        let _ = std::thread::Builder::new()
+            .name("reframe-tick".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(TICK);
+                    if ticking.load(Ordering::Relaxed)
+                        && tick.queue(|editor| editor.poll()).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        self.refresh();
+    }
+}
+
 impl qobject::Editor {
+    /// Publishes the snapshots named in `changed`, plus the playback fields and the error.
+    fn publish(mut self: Pin<&mut Self>, changed: Changed) {
+        if changed.project {
+            let json = self.rust().state.project_json();
+            self.as_mut().set_project(QString::from(&json));
+            let legacy = self.rust().state.snapshot_json();
+            self.as_mut().set_snapshot(QString::from(&legacy));
+            let recent = self.rust().state.recent_json();
+            self.as_mut().set_recent(QString::from(&recent));
+        }
+        if changed.timeline {
+            let json = self.rust().state.timeline_json();
+            self.as_mut().set_timeline(QString::from(&json));
+        }
+        if changed.inspector {
+            let json = self.rust().state.inspector_json();
+            self.as_mut().set_inspector(QString::from(&json));
+        }
+        if changed.assets {
+            let json = self.rust().state.assets_json();
+            self.as_mut().set_assets(QString::from(&json));
+        }
+        if changed.history {
+            let json = self.rust().state.history_json();
+            self.as_mut().set_history(QString::from(&json));
+        }
+        if changed.export {
+            let json = self.rust().state.export_json();
+            self.as_mut().set_export_status(QString::from(&json));
+        }
+        if changed.preview
+            && let Some(frame) = self.rust().state.preview().latest()
+        {
+            self.as_mut().set_preview_url(QString::from(&format!(
+                "image://frames/{}",
+                frame.generation
+            )));
+        }
+        let (playing, playhead, error) = {
+            let state = &self.rust().state;
+            (
+                state.is_playing(),
+                state.playhead().0,
+                state.last_error().unwrap_or_default().to_owned(),
+            )
+        };
+        self.rust().ticking.store(playing, Ordering::Relaxed);
+        self.as_mut().set_playing(playing);
+        self.as_mut().set_playhead(playhead);
+        self.as_mut().set_message(QString::from(&error));
+    }
+
+    fn run_state<R>(mut self: Pin<&mut Self>, f: impl FnOnce(&mut EditorState) -> R) -> R {
+        let result = f(&mut self.as_mut().rust_mut().state);
+        let changed = self.as_mut().rust_mut().state.poll();
+        self.publish(changed);
+        result
+    }
+
+    fn run_simple(
+        self: Pin<&mut Self>,
+        f: impl FnOnce(&mut EditorState) -> crate::error::Result<()>,
+    ) {
+        self.run_state(|state| {
+            let result = f(state);
+            state.set_error(result.err().map(|e| e.to_string()));
+        });
+    }
+
+    pub fn invoke(self: Pin<&mut Self>, action: &QString, args: &QString) -> QString {
+        let (action, args) = (action.to_string(), args.to_string());
+        let result = self.run_state(|state| state.invoke_json(&action, &args));
+        QString::from(&result)
+    }
+
+    pub fn poll(self: Pin<&mut Self>) {
+        self.run_state(|_| ());
+    }
+
+    pub fn refresh(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().state.poll();
+        let registries = QString::from(self.rust().state.registries_json());
+        self.as_mut().set_registries(registries);
+        self.publish(all_changed());
+    }
+
+    pub fn undo(self: Pin<&mut Self>) {
+        self.run_simple(|s| s.undo().map(|_| ()));
+    }
+
+    pub fn redo(self: Pin<&mut Self>) {
+        self.run_simple(|s| s.redo().map(|_| ()));
+    }
+
+    pub fn play(self: Pin<&mut Self>) {
+        self.run_simple(EditorState::play);
+    }
+
+    pub fn pause(self: Pin<&mut Self>) {
+        self.run_simple(|s| {
+            s.pause();
+            Ok(())
+        });
+    }
+
+    pub fn toggle_play(self: Pin<&mut Self>) {
+        self.run_simple(EditorState::toggle_play);
+    }
+
+    pub fn seek(self: Pin<&mut Self>, time: i64) {
+        self.run_simple(|s| s.seek(Ticks(time)));
+    }
+
+    pub fn set_config_dir(self: Pin<&mut Self>, dir: &QString) {
+        let dir = dir.to_string();
+        self.run_state(|state| {
+            state.set_config_dir((!dir.is_empty()).then(|| dir.into()));
+        });
+    }
+
     pub fn new_project(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         name: &QString,
         width: i32,
         height: i32,
         fps_num: i32,
         fps_den: i32,
     ) {
-        let result = create(
-            &mut self.as_mut().rust_mut().state,
-            &name.to_string(),
-            [width, height, fps_num, fps_den],
-        );
-        match result {
-            Ok(()) => {
-                let json = self.as_mut().rust_mut().state.snapshot_json();
-                self.as_mut().set_snapshot(QString::from(&json));
-                self.as_mut().set_message(QString::default());
-            }
-            Err(error) => self.as_mut().set_message(QString::from(&error)),
-        }
+        let name = name.to_string();
+        let numbers = [width, height, fps_num, fps_den].map(|n| u32::try_from(n).unwrap_or(0));
+        self.run_simple(|state| {
+            let [w, h, num, den] = numbers;
+            let rate = FrameRate::new(num, den)?;
+            state.new_project(&name, w, h, rate, None)
+        });
     }
 }
 
-fn create(state: &mut EditorState, name: &str, numbers: [i32; 4]) -> Result<(), String> {
-    let [width, height, fps_num, fps_den] = numbers.map(|n| u32::try_from(n).unwrap_or(0));
-    let rate = FrameRate::new(fps_num, fps_den).map_err(|e| e.to_string())?;
-    state
-        .new_project(name, width, height, rate)
-        .map_err(|e| e.to_string())
+fn all_changed() -> Changed {
+    Changed {
+        project: true,
+        timeline: true,
+        inspector: true,
+        assets: true,
+        history: true,
+        preview: true,
+        export: true,
+        playhead: true,
+    }
 }
