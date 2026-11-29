@@ -178,12 +178,27 @@ fn the_editor_completes_an_offscreen_editing_session() {
 
     let mut decoder = VideoDecoder::open(&export_path, DecodeOptions::default()).unwrap();
     let duration = decoder.duration();
-    assert!(duration.0 > 0 && duration.0 <= 2 * 705_600_000);
+    // The export runs to the end of the last clip on any track (the text overlay may outlast
+    // the trimmed video); it must match the project's own duration to within one frame.
+    let project_end: i64 = std::iter::once(&project["timeline"]["main"])
+        .chain(project["timeline"]["overlay"].as_array().unwrap().iter())
+        .flat_map(|track| track["clips"].as_array().unwrap())
+        .map(|clip| clip["start"].as_i64().unwrap() + clip["duration"].as_i64().unwrap())
+        .max()
+        .unwrap();
+    let frame = FrameRate::FPS_30.ticks_per_frame().0;
+    assert!(
+        (duration.0 - project_end).abs() <= frame,
+        "export is {} ticks, project ends at {project_end}",
+        duration.0
+    );
     assert_eq!(decoder.output_size(), (96, 64));
     assert!(std::fs::metadata(&export_path).unwrap().len() > 0);
     let pixel = decoder.frame_at(Ticks(0)).unwrap().pixel(4, 4).unwrap();
+    // The session applied the registry's first filter (mono) to the first clip, so the red
+    // source (200, 24, 16) must come out as its Rec.709 luma, 0.2126 R + 0.7152 G + 0.0722 B = 61.
     assert!(
-        pixel[0] > pixel[1] && pixel[0] > pixel[2],
+        pixel[..3].iter().all(|c| c.abs_diff(61) <= 3) && pixel[3] == 255,
         "unexpected first pixel: {pixel:?}"
     );
 }
