@@ -50,6 +50,7 @@ QtObject {
         'WaveformView { width: 120; height: 40; peaks: [0.1, 0.5, 1] }',
         'ExportForm { width: 320 }',
         'ModelRow { title: "Whisper small"; detail: "466 MB, MIT"; width: 360 }',
+        'PlayerFrame { width: 480; height: 360; aspect: 1.7778; stageEmpty: true }',
         'ModelRow { title: "Whisper small"; status: "installed"; width: 360 }',
         'ModelRow { title: "Whisper small"; status: "downloading"; progress: 0.3; width: 360 }',
         'ModelRow { title: "Whisper small"; status: "error"; message: "Disk full"; width: 360 }',
@@ -132,6 +133,17 @@ QtObject {
         t.click(t.at(btn))
         t.eq(btn.log.length, 4, "disabled Btn ignores clicks")
         t.eq(btn.opacity, Theme.disabledOpacity, "disabled Btn is dimmed")
+        t.clear()
+
+        var lime = t.make('Btn { text: "Go"; variant: "primary"; x: 20; y: 20; width: 120; height: 32 }')
+        t.settle()
+        var pc = t.at(lime, lime.width - 6, lime.height / 2)
+        var raw = t.drv.pixel(pc.x, pc.y)
+        t.check(((raw >> 16) & 255) > 150 && ((raw >> 8) & 255) > 180, "an enabled primary is the accent fill")
+        lime.enabled = false
+        t.settle()
+        raw = t.drv.pixel(pc.x, pc.y)
+        t.check(((raw >> 8) & 255) < 120, "a disabled primary loses the accent and reads neutral")
         t.clear()
 
         var ib = t.make('IconBtn { icon: "magnet"; name: "Snap"; checkable: true; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')

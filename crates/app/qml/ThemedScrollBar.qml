@@ -14,7 +14,7 @@ ScrollBar {
     contentItem: Rectangle {
         implicitWidth: root.horizontal ? 24 : (Theme.touch ? 6 : 4)
         implicitHeight: root.horizontal ? (Theme.touch ? 6 : 4) : 24
-        radius: 3
+        radius: Math.min(width, height) / 2
         color: root.pressed ? Theme.accent : (root.hovered ? Theme.muted : Theme.outline)
         opacity: root.policy === ScrollBar.AlwaysOn || root.size < 1 ? 1 : 0
     }

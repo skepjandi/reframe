@@ -11,6 +11,7 @@ FocusScope {
     property bool clearable: false
     property bool invalid: false
     property bool password: false
+    property bool mono: false
     property string name: ""
     readonly property bool hovered: hover.hovered
     signal edited(string text)
@@ -59,8 +60,8 @@ FocusScope {
         color: Theme.text
         selectionColor: Theme.accent
         selectedTextColor: Theme.textOnAccent
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+        font.family: root.mono ? Theme.monoFamily : Theme.fontFamily
+        font.pixelSize: root.mono ? Theme.fontSizeMono : Theme.fontSize
         echoMode: root.password ? TextInput.Password : TextInput.Normal
         clip: true
         selectByMouse: true

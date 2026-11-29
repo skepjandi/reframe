@@ -279,6 +279,12 @@ FocusScope {
                         WaveformView { width: 160; height: 40; peaks: [0.2, 0.8, 0.5, 1, 0.3, 0.6, 0.9, 0.4] }
                     }
                 }
+                TimelineView {
+                    width: 360
+                    height: 160
+                    tracks: []
+                    Accessible.name: "Empty timeline"
+                }
             }
 
             GallerySection {

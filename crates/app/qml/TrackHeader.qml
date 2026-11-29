@@ -32,7 +32,7 @@ Rectangle {
         width: 3
         height: parent.height - Theme.space2
         anchors.verticalCenter: parent.verticalCenter
-        radius: 1
+        radius: Math.min(width, height) / 2
         color: root.isAudio ? Theme.clipAudio : (root.kind === "video" ? Theme.clipVideo : Theme.clipOverlay)
     }
 
@@ -85,7 +85,7 @@ Rectangle {
             onToggled: v => root.switched("solo", v)
         }
     }
-    readonly property real switchSize: Theme.touch ? Theme.hitMinTouch : 28
+    readonly property real switchSize: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact
 
     // compact layout
     IconBtn {

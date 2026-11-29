@@ -14,8 +14,8 @@
 
 1. **Familiar structure, original surface.** The panel arrangement (tool rail and media, player, details, timeline) is how video editors work and what CapCut users expect; our colors, type, shapes and assets are our own ([CapCut Parity](./capcut-parity.md#what-one-to-one-means)).
 2. **The timeline is the hero** ([DESIGN.md](../../DESIGN.md#direction)).
-3. **Every control reachable by touch, keyboard and pointer.** Touch targets 48 dp or larger on phones; every desktop action has a shortcut and a menu path.
-4. **State is visible.** Selected, hovered, focused, disabled, dragging and snapping each have a distinct look; focus rings are the accent and appear instantly.
+3. **Every control reachable by touch, keyboard and pointer.** Every control is 44 dp or larger on phones; every desktop action has a shortcut and a menu path.
+4. **State is visible.** Selected (the filled tile), hovered (state layer), focused (accent ring), disabled (no accent, dimmed), dragging and snapping each have a distinct look; a disabled primary reads as a neutral button, never dim lime.
 5. **Never block the edit.** Heavy work (proxies, captions, export) shows progress in place and can be canceled; the UI stays at 60 fps.
 
 ## Adaptive layouts
@@ -26,7 +26,7 @@
 | Compact desktop / tablet landscape | 800 to 1099 px | Details become a tab beside the media panel; player and timeline keep their heights |
 | Phone portrait | width < 800 px | Player on top, timeline below, a bottom toolbar of the selected clip's tools; panels open as sheets (CapCut's own mobile pattern) |
 
-The switch is on window width and input type, never OS. Track height, row height and font size step up in the touch classes (tokens in DESIGN.md).
+The switch is on window width and input type, never OS. Track height, row height and font size step up in the touch classes (tokens in DESIGN.md). Elevation is colour steps — `ground`, `panel`, `raised`, `overlay` — with 1 px borders and a modal scrim; there are no drop shadows.
 
 ## Typography
 
@@ -62,10 +62,10 @@ The reusable components below are implemented and exercised with fixture data by
 | Foundation | `Theme` (every token, breakpoints, per-class sizes, reduced motion), `LayoutClass`, `Format` (timecode, hex, WCAG contrast), `Txt`, `Icon`/`Icons`/`IconData`, `BrandMark`, `FocusRing`, `Interactive` (hover, pressed, focus, disabled, selected, dragging; click, tap, Space, Enter), `PointerPad` | Built |
 | Buttons and toggles | `Btn` (primary, default, ghost, destructive), `IconBtn`, `Toggle`, `Check` (with mixed state), `RadioGroup`, `Segmented`, `Chip`, `Badge` | Built |
 | Inputs | `Field`, `NumberField` (drag-scrub, type, step), `ParamSlider` (value field, reset, keyframe slot), `Dropdown`, `ColorSwatch`, `ColorPicker` (HSV plane, hue, alpha, hex, swatches), `KeyframeDiamond`, `CurveEditor` (bezier and speed curves with draggable handles), `ColorWheel`, `CurvesPanel` | Built |
-| Navigation and structure | `TabStrip`, `Tabs`, `ToolRail` (vertical, horizontal, collapsed), `Panel`, `Section`, `SplitPane` (remembered sizes in `LayoutStore`, keyboard resize), `ScrollArea` with `ThemedScrollBar`, `EmptyState`, `SlotHost` | Built |
+| Navigation and structure | `TabStrip`, `Tabs`, `ToolRail` (vertical; horizontal and scrolling on phone; collapsed), `Panel`, `Section`, `SplitPane` (remembered sizes in `LayoutStore`, keyboard resize), `ScrollArea` with `ThemedScrollBar`, `EmptyState`, `DashedOutline` (drop targets), `SlotHost` | Built |
 | Overlays | `PopupMenu`, `ContextMenu`, `Dropdown` menu, `Tip` (tooltip), `Modal` (dialog), `BottomSheet`, `Toast`/`ToastHost`, `ShortcutSheet`, `ShortcutHint` | Built |
 | Progress | `Progress` and `ProgressRing`, determinate and indeterminate, with cancel | Built |
-| Media | `MediaCell` (thumbnail, kind, duration, loading, missing), `WaveformView`, `Timecode`, `Scrubber`, `PlayerFrame` (frame, safe areas, transport) | Built |
+| Media | `MediaCell` (thumbnail, kind, duration, loading, missing), `WaveformView`, `Timecode`, `Scrubber`, `PlayerFrame` (frame, safe areas, transport, empty stage with an import action) | Built |
 | Timeline | `TimelineView` (tracks, `ClipItem`, `Ruler`, `Playhead`, `SnapGuide`, `MarkerFlag`, `TrackHeader`, marquee, move, trim, split, zoom, scroll, snapping, culling) | Built |
 | Player overlays | `TransformOverlay` (move, scale, rotate, crop), `MaskOverlay` (rect, circle, linear, mirror, heart, star; feather, roundness), `OverlayHandle`, `GeometryMath` | Built |
 | Forms | `ExportForm` (resolution, frame rate, codec, container, bitrate, audio), `ModelRow` (model manager) | Built UI components; not connected to session |
@@ -95,6 +95,8 @@ Visual output is not test evidence ([AGENTS.md](../../AGENTS.md#testing)). `carg
 1. `--selftest`: the editor window loads and quits; any QML warning or error fails it.
 2. `--selftest-ui` (`qml/UiSelfTest.qml` and `Test*.qml`): fixture-driven component, timeline, and three-layout checks with synthesized mouse, touch, wheel and keyboard input; fails on any `UITEST FAIL` or Qt warning.
 3. `--selftest-e2e` runs a generated-media editing/export session in the live window, with synthesized input, project JSON assertions and export decode checks.
-4. A grep test that no QML file except `Theme.qml` (and the self-test fixtures) contains a hex colour.
+4. A grep test that no QML file except `Theme.qml` (and the self-test fixtures) contains a hex colour, a literal radius, a literal font size, or a raw control size from the DESIGN.md scales (`BrandMark.qml` draws the brand master in 256-unit proportions and is exempt).
+5. `design_doc_tokens_match_the_theme_and_pass_contrast`: parses `DESIGN.md` and `Theme.qml`, asserts every documented token hex equals the theme's and every documented contrast pair recomputes (WCAG 2.1) to the documented ratio — text pairs at least 4.5:1, boundary pairs 3:1 — so the docs and the code cannot drift.
+6. `buttons_come_from_the_one_family`: the button family files exist, name themselves for accessibility and are built on `Interactive`/`FocusScope`; the composition files (`EditorShell.qml`, `main.qml`) never build an inline `Interactive` control. The scripted session additionally instantiates every family member in the phone class and asserts a name and a 44 px minimum hit area, and samples pixels to prove an enabled primary is the accent fill and a disabled primary is not.
 
 Input is synthesized with Qt Test's helpers (`QTest::mouse*`, `QTest::QTouchEventSequence`) from `cpp/ui_driver.cpp`, so handlers see real press positions, button state and timestamps. **Licence check:** Qt Test is `LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` (SPDX header of `qtestmouse.h`, Qt 6.12); it is linked dynamically under the LGPL-3.0 option, the same terms as the other Qt modules, so nothing GPL-only is shipped. The driver is the only code that uses it.

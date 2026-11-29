@@ -14,16 +14,18 @@ QtObject {
         globalKeys()
         phoneSheet()
         phoneBounds()
+        renameProject()
+        stageStates()
         gallery()
     }
-
     function shell(w, h) {
         t.width = w
         LayoutClass.windowWidth = w
         t.settle()
-        var s = t.make('EditorShell { x: 0; y: 0; width: ' + w + '; height: ' + h + '; projectName: "Holiday cut"; canExport: true; canUndo: true; aspect: 0.5625;'
+        var s = t.make('EditorShell { x: 0; y: 0; width: ' + w + '; height: ' + h + '; projectName: "Holiday cut"; canExport: true; canUndo: true; aspect: 0.5625; stageEmpty: false;'
             + ' duration: 7056000000; property var log: [];'
             + ' onExportRequested: log.push("export"); onUndoRequested: log.push("undo"); onRedoRequested: log.push("redo");'
+            + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
             + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
@@ -209,6 +211,42 @@ QtObject {
         }
         walk(item)
         return bad
+    }
+
+    function renameProject() {
+        t.setClass("desktop")
+        var s = shell(1280, 800)
+        var affordance = findByName(s, "Rename project")
+        t.check(affordance !== null, "the project name is an editable affordance")
+        t.click(t.at(affordance))
+        t.pause()
+        var n = names(s)
+        t.check(n.indexOf("Project name") >= 0, "the rename dialog opens")
+        t.check(n.indexOf("Rename") >= 0, "the rename dialog names its action")
+        t.key(Qt.Key_End, 0, "")
+        t.key(Qt.Key_2, 0, "2")
+        t.key(Qt.Key_Return)
+        t.settle()
+        t.same(s.log, [["rename", "Holiday cut2"]], "renaming reaches the host with the typed name")
+        t.clear()
+    }
+
+    function stageStates() {
+        t.setClass("desktop")
+        var s = shell(1280, 800)
+        t.check(!s.stageEmpty, "the fixture shell has content")
+        t.check(findByName(s, "Import media") === null, "no empty state while the stage has content")
+        t.check(!s.timeline.empty, "the timeline has clips")
+        s.stageEmpty = true
+        s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [] },
+                    { id: "a1", kind: "audio", name: "Music", clips: [] }]
+        t.settle()
+        t.check(findByName(s, "Import media") !== null, "the empty stage shows an import action")
+        t.check(s.timeline.empty, "the timeline is empty without clips")
+        var importBtn = findByName(s, "Import media")
+        t.click(t.at(importBtn))
+        t.same(s.log, ["import"], "the stage Import button triggers the import action")
+        t.clear()
     }
 
     function gallery() {

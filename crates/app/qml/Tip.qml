@@ -28,7 +28,7 @@ Popup {
     }
 
     background: Rectangle {
-        color: Theme.raised
+        color: Theme.overlay
         radius: Theme.radiusSmall
         border.width: Theme.borderWidth
         border.color: Theme.border

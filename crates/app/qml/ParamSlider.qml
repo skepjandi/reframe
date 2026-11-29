@@ -88,7 +88,7 @@ FocusScope {
         Rectangle {
             id: rail
             height: 4
-            radius: 2
+            radius: Math.min(width, height) / 2
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -103,7 +103,7 @@ FocusScope {
             x: a
             width: b - a
             height: 4
-            radius: 2
+            radius: Math.min(width, height) / 2
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.accent
         }

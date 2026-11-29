@@ -21,7 +21,7 @@ Item {
         anchors.top: parent.top
         width: root.headWidth
         height: root.headHeight
-        radius: 3
+        radius: Math.min(width, height) / 2
         color: Theme.playhead
     }
 }
