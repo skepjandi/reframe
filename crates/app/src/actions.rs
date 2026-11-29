@@ -921,4 +921,22 @@ mod tests {
         assert_eq!(secs(1.0), Ticks(TICKS_PER_SECOND));
         assert_eq!(secs(0.5), Ticks(TICKS_PER_SECOND / 2));
     }
+
+    #[test]
+    fn rejected_action_keeps_project_unchanged_and_error_typed() {
+        let mut state = EditorState::with_audio(crate::audio_engine::silent_factory());
+        let before = state.project().clone();
+
+        let error = state
+            .add_track(TrackKind::Main, None)
+            .expect_err("the main track is permanent");
+        assert!(matches!(error, AppError::Invalid(_)));
+        assert_eq!(*state.project(), before);
+
+        let error = state
+            .set_aspect("not-an-aspect", None)
+            .expect_err("unknown aspect");
+        assert!(matches!(error, AppError::NotFound(_)));
+        assert_eq!(*state.project(), before);
+    }
 }
