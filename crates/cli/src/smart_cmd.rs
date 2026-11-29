@@ -15,7 +15,9 @@ use reframe_core::{
     keyframe::Interpolation,
     property::PropertyPath,
     rational::Rational,
+    speed::TimeMap,
     store::{ProjectStore, StoreError},
+    time::TICKS_PER_SECOND,
     time::Ticks,
 };
 use reframe_frame::{Audio, Frame};
@@ -80,11 +82,13 @@ fn asset_for_clip(c: &Clip) -> Result<u64, String> {
     }
 }
 
-fn video_frames(
+/// Every frame of a video asset, at the asset's own frame rate from time zero.
+/// Scene detection runs over whole assets this way and reports asset times.
+fn asset_frames(
     store: &ProjectStore,
-    c: &Clip,
+    asset: u64,
 ) -> Result<(Vec<Frame>, reframe_core::FrameRate, f64, f64), String> {
-    let path = media_path(store, asset_for_clip(c)?, AssetKind::Video)?;
+    let path = media_path(store, asset, AssetKind::Video)?;
     let mut decoder = VideoDecoder::open(
         path,
         DecodeOptions {
@@ -95,7 +99,7 @@ fn video_frames(
     .map_err(|e| e.to_string())?;
     let end = decoder.duration();
     if end.0 <= 0 {
-        return Err(format!("clip {:?} has no video frames", c.id));
+        return Err(format!("video asset {asset} has no video frames"));
     }
     // At 640 px maximum side, cap retained RGBA analysis frames to 512 MiB.
     let frame_rate = decoder
@@ -129,6 +133,82 @@ fn video_frames(
         f64::from(decoder.info().width) / f64::from(width),
         f64::from(decoder.info().height) / f64::from(height),
     ))
+}
+
+/// The source time the compositor decodes for clip-relative timeline time `rel`: the
+/// renderer's `query_time`, including the reverse step.
+fn shown_source_time(c: &Clip, map: &TimeMap, rel: Ticks) -> Result<Ticks, String> {
+    let t = match map.source_time(rel) {
+        Ok(t) => t,
+        Err(_) => map.source_time(c.duration).map_err(|e| e.to_string())?,
+    };
+    Ok(if c.speed.reverse {
+        Ticks(t.0.saturating_sub(TICKS_PER_SECOND / 1000))
+    } else {
+        t
+    })
+}
+
+/// The frames this clip shows, one per clip-relative timeline frame at the project's
+/// frame rate, decoded through the clip's time map (trim, speed, reverse and source
+/// frame rate included). Stabilization and deflicker data is indexed exactly this way
+/// by the compositor, and reframe keyframe times are clip-relative timeline times.
+fn clip_frames(
+    store: &ProjectStore,
+    c: &Clip,
+) -> Result<(Vec<Frame>, reframe_core::FrameRate, f64, f64), String> {
+    let path = media_path(store, asset_for_clip(c)?, AssetKind::Video)?;
+    let mut decoder = VideoDecoder::open(
+        path,
+        DecodeOptions {
+            max_dimension: Some(640),
+            ..DecodeOptions::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let rate = store.project().canvas.frame_rate;
+    let step = rate.ticks_per_frame();
+    if c.duration.0 <= 0 {
+        return Err(format!("clip {:?} has no visible frames", c.id));
+    }
+    let map = c.time_map().map_err(|e| e.to_string())?;
+    let count = usize::try_from((c.duration.0 + step.0 - 1) / step.0)
+        .map_err(|_| "video frame count is out of range".to_owned())?;
+    let (width, height) = decoder.output_size();
+    let pixels = u64::from(width) * u64::from(height);
+    if count == 0 || count > 1_000_000 || (count as u64).saturating_mul(pixels) > 134_217_728 {
+        return Err(format!(
+            "video has too many frames for bounded smart analysis ({count})"
+        ));
+    }
+    let frames = (0..count)
+        .map(|i| {
+            let rel = Ticks(
+                i64::try_from(i)
+                    .map_err(|_| "frame index overflow")?
+                    .checked_mul(step.0)
+                    .ok_or("frame timestamp overflow")?,
+            );
+            let time = shown_source_time(c, &map, rel)?;
+            decoder.frame_at(time).map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok((
+        frames,
+        rate,
+        f64::from(decoder.info().width) / f64::from(width),
+        f64::from(decoder.info().height) / f64::from(height),
+    ))
+}
+
+/// The first frame this clip shows (not necessarily the asset's first frame).
+fn clip_first_frame(store: &ProjectStore, c: &Clip) -> Result<Frame, String> {
+    let path = media_path(store, asset_for_clip(c)?, AssetKind::Video)?;
+    let mut decoder =
+        VideoDecoder::open(path, DecodeOptions::default()).map_err(|e| e.to_string())?;
+    let map = c.time_map().map_err(|e| e.to_string())?;
+    let time = shown_source_time(c, &map, Ticks::ZERO)?;
+    decoder.frame_at(time).map_err(|e| e.to_string())
 }
 
 fn video_frame(store: &ProjectStore, asset_id: u64) -> Result<Frame, String> {
@@ -216,35 +296,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
             format!("silence: {} boundary markers", count)
         }
         SmartCommand::AutoCut { asset } => {
-            let c = Clip {
-                id: Id(0),
-                kind: ClipKind::Media { asset: Id(asset) },
-                start: Ticks::ZERO,
-                duration: Ticks(1),
-                trim_in: Ticks::ZERO,
-                speed: Default::default(),
-                transform: Default::default(),
-                opacity: 1.0,
-                blend: Default::default(),
-                keyframes: Default::default(),
-                effects: Vec::new(),
-                mask: None,
-                chroma_key: None,
-                adjustments: Default::default(),
-                filter: None,
-                lut: None,
-                transition_in: None,
-                transition_out: None,
-                animation_in: None,
-                animation_out: None,
-                animation_loop: None,
-                audio: Default::default(),
-                stabilization: None,
-                deflicker: None,
-                slowmo: false,
-                cutout: false,
-            };
-            let (frames, rate, _, _) = video_frames(&store, &c)?;
+            let (frames, rate, _, _) = asset_frames(&store, asset)?;
             let cuts =
                 detect_scenes(&frames, rate, &SceneConfig::default()).map_err(|e| e.to_string())?;
             let times = cuts
@@ -255,7 +307,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
         }
         SmartCommand::Stabilize { clip: id } => {
             let c = clip(&store, id)?;
-            let (frames, _, scale_x, scale_y) = video_frames(&store, &c)?;
+            let (frames, _, scale_x, scale_y) = clip_frames(&store, &c)?;
             let plan = plan_stabilization(&frames, &StabilizeConfig::default())
                 .map_err(|e| e.to_string())?;
             let stabilization = Some(Stabilization {
@@ -292,7 +344,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
         }
         SmartCommand::Deflicker { clip: id } => {
             let c = clip(&store, id)?;
-            let (frames, _, _, _) = video_frames(&store, &c)?;
+            let (frames, _, _, _) = clip_frames(&store, &c)?;
             let plan =
                 plan_deflicker(&frames, &DeflickerConfig::default()).map_err(|e| e.to_string())?;
             let deflicker = Some(Deflicker {
@@ -315,7 +367,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
         }
         SmartCommand::Reframe { clip: id, aspect } => {
             let c = clip(&store, id)?;
-            let (frames, rate, _, _) = video_frames(&store, &c)?;
+            let (frames, rate, _, _) = clip_frames(&store, &c)?;
             let config = ReframeConfig {
                 target_aspect: aspect,
                 ..ReframeConfig::default()
@@ -392,7 +444,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
             reference,
         } => {
             let c = clip(&store, id)?;
-            let source = video_frame(&store, asset_for_clip(&c)?)?;
+            let source = clip_first_frame(&store, &c)?;
             let target = video_frame(&store, reference)?;
             let params = reinhard_params(&source, &target, 4.0).map_err(|e| e.to_string())?;
             let mut adjustments = c.adjustments;

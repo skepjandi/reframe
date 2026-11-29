@@ -376,3 +376,122 @@ fn projects_commands_list_duplicate_and_delete_folders() {
     assert!(deleted.status.success(), "{}", stderr(&deleted));
     assert!(!target.exists());
 }
+
+/// CRC-32 (IEEE 802.3), as the autosave journal records it.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn journal_line(json: &str) -> String {
+    format!("{:08x} {json}\n", crc32(json.as_bytes()))
+}
+
+#[test]
+fn recover_reports_damaged_and_stuck_journals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let p = folder.to_str().unwrap();
+
+    // A crash mid-write leaves a partial final record: recovery keeps the whole ops.
+    {
+        let (mut store, _) = reframe_core::store::ProjectStore::open(&folder).unwrap();
+        store
+            .apply(
+                reframe_core::Operation::RenameProject {
+                    name: "Recovered".into(),
+                },
+                None,
+            )
+            .unwrap();
+    }
+    let journal = folder.join("autosave").join("journal.log");
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&journal)
+        .unwrap();
+    file.write_all(b"partial record without a newline").unwrap();
+    drop(file);
+    let out = reframe(&["recover", p]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("recovered 1 operation(s)"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains("the journal's last record was damaged and skipped"),
+        "{}",
+        stdout(&out)
+    );
+
+    // A journal whose operation no longer applies replays nothing and says why.
+    let stale = tmp.path().join("stale");
+    assert!(reframe(&["new", stale.to_str().unwrap()]).status.success());
+    let base = crc32(&std::fs::read(stale.join("project.json")).unwrap());
+    let records = format!(
+        "{}{}",
+        journal_line(&format!("{{\"record\":\"header\",\"base_crc\":{base}}}")),
+        journal_line("{\"record\":\"op\",\"op\":{\"op\":\"delete_clip\",\"clip\":999}}")
+    );
+    std::fs::create_dir_all(stale.join("autosave")).unwrap();
+    std::fs::write(stale.join("autosave").join("journal.log"), records).unwrap();
+    let out = reframe(&["recover", stale.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("recovered 0 operation(s)"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains("replay stopped at an operation that no longer applies"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn oversize_files_are_refused_before_they_are_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let p = folder.to_str().unwrap();
+    let before = std::fs::read(folder.join("project.json")).unwrap();
+
+    let big_ops = tmp.path().join("big-ops.json");
+    std::fs::File::create(&big_ops)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let out = reframe(&["ops", "apply", p, big_ops.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("file is too large"),
+        "{}",
+        stderr(&out)
+    );
+
+    let big_captions = tmp.path().join("big.srt");
+    std::fs::File::create(&big_captions)
+        .unwrap()
+        .set_len(32 * 1024 * 1024 + 1)
+        .unwrap();
+    let out = reframe(&["captions", "import", p, big_captions.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("file is too large"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(std::fs::read(folder.join("project.json")).unwrap(), before);
+}

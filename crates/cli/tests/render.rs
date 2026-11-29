@@ -128,7 +128,9 @@ fn rendered_luma(folder: &Path, start: i64, count: usize) -> Vec<f64> {
             let frame = renderer.render_frame(&project, time).unwrap();
             frame
                 .data()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|p| {
                     0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
                 })
@@ -540,4 +542,59 @@ fn smart_rejects_bad_parameters_unknown_clips_and_missing_media() {
     let missing = reframe(&["smart", f, "beats", &asset_id]);
     assert_eq!(missing.status.code(), Some(2));
     assert!(text(&missing.stderr).contains("missing media"));
+}
+
+#[test]
+fn render_rejects_oversized_projects_and_half_open_ranges_export() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Over the format's size limit: refused before the file is read.
+    let huge = tmp.path().join("huge");
+    std::fs::create_dir_all(&huge).unwrap();
+    std::fs::File::create(huge.join("project.json"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let out = reframe(&[
+        "render",
+        huge.to_str().unwrap(),
+        "--time",
+        "0",
+        "--out",
+        tmp.path().join("never.png").to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("file is too large"),
+        "{}",
+        text(&out.stderr)
+    );
+
+    // A start without an end runs to the end of the timeline; an end without a
+    // start runs from zero.
+    let folder = project(&tmp, true);
+    let f = folder.to_str().unwrap();
+    let full = tmp.path().join("full.wav");
+    assert!(
+        reframe(&["export", f, "--out", full.to_str().unwrap()])
+            .status
+            .success()
+    );
+    let full_len = std::fs::metadata(&full).unwrap().len();
+    for (flag, value) in [("--start", "4f"), ("--end", "4f")] {
+        let out = tmp
+            .path()
+            .join(format!("{}.wav", flag.trim_start_matches('-')));
+        assert!(
+            reframe(&["export", f, "--out", out.to_str().unwrap(), flag, value])
+                .status
+                .success(),
+            "{}",
+            flag
+        );
+        let len = std::fs::metadata(&out).unwrap().len();
+        assert!(
+            len < full_len && len > 44,
+            "{flag} export wrote {len} bytes against {full_len}"
+        );
+    }
 }
