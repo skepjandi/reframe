@@ -56,6 +56,8 @@ mkdir -p "$OUT/libs/$ABI"
 cp "$SO" "$OUT/libs/$ABI/libreframe_mobile_$ABI.so"
 
 PLATFORM_PLUGIN="$KIT/plugins/platforms/libplugins_platforms_qtforandroid_$ABI.so"
+VERSION_NAME="${VERSION_NAME:-$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')}"
+VERSION_CODE="${VERSION_CODE:-1}"
 jq -n \
   --arg kit "$KIT" --arg host "$HOST_KIT" --arg sdk "$ANDROID_SDK_ROOT" --arg ndk "$ANDROID_NDK_ROOT" \
   --arg ndkhost "$NDK_HOST" --arg abi "$ABI" --arg triple "$RUST_TARGET" --arg plugin "$PLATFORM_PLUGIN" \
@@ -79,9 +81,22 @@ jq -n \
     "android-package-source-directory": $pkg,
     "android-min-sdk-version": ($api | tostring), "android-target-sdk-version": "35",
     zstdCompression: false, "stdcpp-path": $stdcpp
-  }' > "$OUT/deployment-settings.json"
+  }' | jq --arg name "$VERSION_NAME" --argjson code "$VERSION_CODE" \
+    '. + {"android-version-name": $name, "android-version-code": $code}' > "$OUT/deployment-settings.json"
 
 # Gradle downloads its distribution and Android Gradle Plugin on first use (dev-time network only).
+# AAB=1 (scripts/release.sh): signed release bundle with the upload keystore from the environment.
+if [ "${AAB:-0}" = 1 ]; then
+  : "${REFRAME_KEYSTORE:?}" "${REFRAME_KEY_ALIAS:?}" "${REFRAME_KEYSTORE_PASS:?}"
+  "$HOST_KIT/bin/androiddeployqt" --output "$OUT" --input "$OUT/deployment-settings.json" \
+    --android-platform android-36 --aab --release \
+    --sign "$REFRAME_KEYSTORE" "$REFRAME_KEY_ALIAS" --storepass "$REFRAME_KEYSTORE_PASS"
+  AAB_FILE="$(find "$OUT/build/outputs/bundle/release" -name '*.aab' | head -n 1)"
+  [ -n "$AAB_FILE" ] || { echo "android-build: no AAB produced" >&2; exit 1; }
+  scripts/check-qt-licenses.sh "$AAB_FILE"
+  echo "android-build: PASS $AAB_FILE ($(du -h "$AAB_FILE" | cut -f1))"
+  exit 0
+fi
 "$HOST_KIT/bin/androiddeployqt" --output "$OUT" --input "$OUT/deployment-settings.json" \
   --android-platform android-36 --gradle
 

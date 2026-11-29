@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### feat(build): `scripts/release.sh` writes store packages to `release/<version>-<build>/`
+
+**Area:** `feat(build)`, `docs(wiki)`
+
+- Mac App Store `.pkg` and Play `.aab` go to the gitignored `release/` folder, as in OpenMedia; nothing is uploaded. `ios` exits with the blocker list. Version and build number (`BUILD_NUMBER`, default commit count) now reach `CFBundleVersion` and the Android `versionCode`/`versionName`; the macOS Info.plist gains `LSApplicationCategoryType`.
+- UNVERIFIED: needs the owner's certificates, profile and keystore. See [Store Release](docs/wiki/store-release.md).
+
 ### feat(mobile): store identity `surf.reframe` and a store-release guide
 
 **Area:** `feat(mobile)`, `docs(wiki)`, `docs(repo)`
