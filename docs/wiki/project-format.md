@@ -87,9 +87,9 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 ### Captions
 
-`Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, bold, italic, underline, align }`. At most 100,000 cues of 2,000 characters.
+`Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, highlight_color?, highlight_words[], bold, italic, underline, align }`. `highlight_words` is an optional list of cue word strings emphasized by the renderer; both new style fields default for existing v2 files. At most 100,000 cues of 2,000 characters.
 
-`caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
+`caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. ASS `\b1`/`\b0` spans round-trip as `highlight_words`; SRT, VTT and LRC cannot represent emphasis and deterministically drop highlight metadata. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
 
 ### Templates
 

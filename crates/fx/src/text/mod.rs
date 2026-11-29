@@ -306,7 +306,18 @@ impl TextEngine {
     }
 
     pub fn render(&mut self, style: &TextStyle, text: &str) -> Result<RenderedText, FxError> {
-        self.render_inner(style, text, None)
+        self.render_inner(style, text, None, None)
+    }
+
+    /// Renders text with words in `highlight_words` overlaid in `highlight_color`.
+    pub fn render_highlighted(
+        &mut self,
+        style: &TextStyle,
+        text: &str,
+        highlight_words: &[String],
+        highlight_color: [u8; 4],
+    ) -> Result<RenderedText, FxError> {
+        self.render_inner(style, text, None, Some((highlight_words, highlight_color)))
     }
 
     /// Renders with per-element animation at `progress` (`0.0..=1.0`). The canvas is padded for
@@ -320,7 +331,7 @@ impl TextEngine {
     ) -> Result<RenderedText, FxError> {
         animation.validate()?;
         check_range("progress", f64::from(progress), 0.0, 1.0)?;
-        self.render_inner(style, text, Some((animation, progress)))
+        self.render_inner(style, text, Some((animation, progress)), None)
     }
 
     fn layout(&mut self, style: &TextStyle, text: &str) -> Result<Layout, FxError> {
@@ -440,6 +451,7 @@ impl TextEngine {
         style: &TextStyle,
         text: &str,
         anim: Option<(&TextAnimation, f32)>,
+        highlight: Option<(&[String], [u8; 4])>,
     ) -> Result<RenderedText, FxError> {
         style.validate()?;
         check_text(text)?;
@@ -495,8 +507,24 @@ impl TextEngine {
         let (w, h) = (cw as usize, ch as usize);
         let origin = ((-x0) as i32, (-y0) as i32);
 
-        // Fill mask.
         let mut fill = Mask::new(w, h);
+        let highlighted_words: Vec<usize> = highlight
+            .map(|(words, _)| {
+                text.split_whitespace()
+                    .enumerate()
+                    .filter(|(_, word)| {
+                        let normalized = word.trim_matches(|c: char| !c.is_alphanumeric());
+                        words.iter().any(|highlight| {
+                            highlight
+                                .trim_matches(|c: char| !c.is_alphanumeric())
+                                .eq_ignore_ascii_case(normalized)
+                        })
+                    })
+                    .map(|(index, _)| index)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut highlighted_fill = (!highlighted_words.is_empty()).then(|| Mask::new(w, h));
         let counts = (
             lay.char_anchor.len(),
             lay.word_anchor.len(),
@@ -527,6 +555,11 @@ impl TextEngine {
                 slant,
             };
             fill.blit(&it.bm, origin, &t);
+            if highlighted_words.contains(&it.word_i)
+                && let Some(highlights) = highlighted_fill.as_mut()
+            {
+                highlights.blit(&it.bm, origin, &t);
+            }
         }
         let ink = fill.bounds(0.0).map(|(a, b, c, d)| Rect {
             x: a as i32,
@@ -565,6 +598,9 @@ impl TextEngine {
             over(&mut canvas, mask, *color);
         }
         over(&mut canvas, &fill, style.color);
+        if let (Some((_, color)), Some(mask)) = (highlight, highlighted_fill.as_ref()) {
+            over(&mut canvas, mask, color);
+        }
 
         let data: Vec<u8> = canvas.iter().flat_map(|&p| unpremultiply(p)).collect();
         let frame = Frame::from_rgba(w as u32, h as u32, data)?;
@@ -724,6 +760,16 @@ pub fn render_text(style: &TextStyle, text: &str) -> Result<Frame, FxError> {
 /// Like [`render_text`] but also reports layout, text box and ink bounds.
 pub fn render_text_detailed(style: &TextStyle, text: &str) -> Result<RenderedText, FxError> {
     shared().render(style, text)
+}
+
+/// Like [`render_text_detailed`] but overlays exact word matches with `highlight_color`.
+pub fn render_text_highlighted(
+    style: &TextStyle,
+    text: &str,
+    highlight_words: &[String],
+    highlight_color: [u8; 4],
+) -> Result<RenderedText, FxError> {
+    shared().render_highlighted(style, text, highlight_words, highlight_color)
 }
 
 /// Measured layout size with the shared bundled-font engine.

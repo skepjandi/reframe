@@ -4,7 +4,7 @@
 
 use reframe_core::TICKS_PER_SECOND;
 use reframe_core::Ticks;
-use reframe_core::caption::{Cue, MAX_CUE_CHARS, MAX_WORDS_PER_CUE, Word};
+use reframe_core::caption::{CaptionStyle, Cue, MAX_CUE_CHARS, MAX_WORDS_PER_CUE, Word};
 use reframe_frame::Audio;
 
 use crate::error::{NeuralError, Result};
@@ -196,9 +196,13 @@ pub fn transcribe_audio(
     Ok(out)
 }
 
-/// Converts segments to cues: text trimmed, empty/non-speech dropped, zero-length segments
-/// widened to `min_duration`, words clamped into the cue, every cue passes [`Cue::validate`].
-pub fn to_captions(segments: &[Segment], language: Option<&str>) -> Vec<Cue> {
+/// Converts segments to cues, optionally emphasizing words matching `keywords` without regard to
+/// case. Text is trimmed, empty/non-speech dropped, zero-length segments widened, and words clamped.
+pub fn to_captions(
+    segments: &[Segment],
+    language: Option<&str>,
+    keywords: Option<&[&str]>,
+) -> Vec<Cue> {
     let min_duration = Ticks(TICKS_PER_SECOND / 10);
     let mut cues: Vec<Cue> = Vec::new();
     for seg in segments {
@@ -229,6 +233,26 @@ pub fn to_captions(segments: &[Segment], language: Option<&str>) -> Vec<Cue> {
             });
             previous = start;
         }
+        if let Some(keywords) = keywords {
+            let highlighted: Vec<String> = if cue.words.is_empty() {
+                text.split_whitespace()
+                    .filter(|word| matches_keyword(word, keywords))
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                cue.words
+                    .iter()
+                    .filter(|word| matches_keyword(&word.text, keywords))
+                    .map(|word| word.text.clone())
+                    .collect()
+            };
+            if !highlighted.is_empty() {
+                cue.style = Some(CaptionStyle {
+                    highlight_words: highlighted,
+                    ..CaptionStyle::default()
+                });
+            }
+        }
         cue.language = language.filter(|l| valid_language(l)).map(str::to_owned);
         cues.push(cue);
     }
@@ -240,6 +264,15 @@ fn valid_language(code: &str) -> bool {
     (1..=35).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+
+fn matches_keyword(word: &str, keywords: &[&str]) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+    !word.is_empty()
+        && keywords.iter().any(|keyword| {
+            let keyword = keyword.trim_matches(|c: char| !c.is_alphanumeric());
+            !keyword.is_empty() && word.eq_ignore_ascii_case(keyword)
+        })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,7 +596,7 @@ mod tests {
             seg(3 * SEC, 3 * SEC, "zero length"),
             seg(i64::MAX, i64::MAX, "at the end of time"),
         ];
-        let cues = to_captions(&segments, Some("en"));
+        let cues = to_captions(&segments, Some("en"), None);
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[0].text, "Hello world");
         assert_eq!(cues[0].language.as_deref(), Some("en"));
@@ -575,12 +608,39 @@ mod tests {
             assert_eq!(c.validate(), Ok(()));
         }
         assert!(
-            to_captions(&segments, Some("not a code!"))[0]
+            to_captions(&segments, Some("not a code!"), None)[0]
                 .language
                 .is_none()
         );
-        assert!(to_captions(&segments, None)[0].language.is_none());
-        assert!(to_captions(&[], None).is_empty());
+        assert!(to_captions(&segments, None, None)[0].language.is_none());
+        assert!(to_captions(&[], None, None).is_empty());
+    }
+
+    #[test]
+    fn keywords_mark_matching_words_for_caption_highlight() {
+        let mut segment = seg(0, SEC, "Hello, world!");
+        segment.words = vec![
+            Word {
+                start: Ticks(0),
+                end: Ticks(SEC / 2),
+                text: "Hello,".to_owned(),
+            },
+            Word {
+                start: Ticks(SEC / 2),
+                end: Ticks(SEC),
+                text: "world!".to_owned(),
+            },
+        ];
+        let cues = to_captions(&[segment], Some("en"), Some(&["WORLD"]));
+        assert_eq!(
+            cues[0].style.as_ref().unwrap().highlight_words,
+            vec!["world!"]
+        );
+        let unaligned = to_captions(&[seg(0, SEC, "Say WORLD!")], None, Some(&["world"]));
+        assert_eq!(
+            unaligned[0].style.as_ref().unwrap().highlight_words,
+            vec!["WORLD!"]
+        );
     }
 
     #[test]
@@ -602,7 +662,7 @@ mod tests {
                 words: many,
             },
         ];
-        let cues = to_captions(&segments, None);
+        let cues = to_captions(&segments, None, None);
         assert_eq!(cues[0].start, Ticks(SEC));
         assert_eq!(cues[0].text.chars().count(), MAX_CUE_CHARS);
         assert_eq!(cues[0].words.len(), MAX_WORDS_PER_CUE);
@@ -627,7 +687,7 @@ mod tests {
                 start: Ticks(s), end: Ticks(e), text: t,
                 words: w.into_iter().map(|(a, b, t)| Word { start: Ticks(a), end: Ticks(b), text: t }).collect(),
             }).collect();
-            for cue in to_captions(&segments, Some("en")) {
+            for cue in to_captions(&segments, Some("en"), None) {
                 prop_assert_eq!(cue.validate(), Ok(()));
             }
         }

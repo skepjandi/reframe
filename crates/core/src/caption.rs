@@ -29,6 +29,10 @@ pub struct CaptionStyle {
     pub color: Rgba,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline_color: Option<Rgba>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight_color: Option<Rgba>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub highlight_words: Vec<String>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -42,6 +46,8 @@ impl Default for CaptionStyle {
             size: 48.0,
             color: Rgba::WHITE,
             outline_color: None,
+            highlight_color: None,
+            highlight_words: Vec::new(),
             bold: false,
             italic: false,
             underline: false,
@@ -57,7 +63,14 @@ impl CaptionStyle {
             (1..=100).contains(&family) && !self.font_family.contains('\0'),
             "caption.font_family",
         )?;
-        check(in_range(self.size, 1.0, 4000.0), "caption.size")
+        check(in_range(self.size, 1.0, 4000.0), "caption.size")?;
+        check(self.highlight_words.len() <= MAX_WORDS_PER_CUE, "caption.highlight_words")?;
+        check(
+            self.highlight_words
+                .iter()
+                .all(|word| !word.is_empty() && word.chars().count() <= 200),
+            "caption.highlight_words",
+        )
     }
 }
 
@@ -255,5 +268,16 @@ mod tests {
         let json = serde_json::to_string(&c).unwrap();
         assert!(!json.contains("words") && !json.contains("style"));
         assert!(serde_json::from_str::<Cue>(r#"{"start":0,"end":5,"text":"x","zzz":1}"#).is_err());
+    }
+
+    #[test]
+    fn style_highlight_fields_default_and_validate() {
+        let old: CaptionStyle = serde_json::from_str("{}").unwrap();
+        assert!(old.highlight_words.is_empty() && old.highlight_color.is_none());
+        let bad = CaptionStyle {
+            highlight_words: vec![String::new()],
+            ..CaptionStyle::default()
+        };
+        assert_eq!(bad.validate(), Err("caption.highlight_words"));
     }
 }

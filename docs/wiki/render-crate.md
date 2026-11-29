@@ -43,11 +43,16 @@ Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path 
 6. **Animation presets** (`anim.rs`): in/out `fade`, `slide_left|right|up|down`, `zoom`, `grow`, `spin`; loop `pulse`, `sway`, `float`, `spin`, `shake`, `blink`. They are pure functions of progress that displace position, scale, rotation and opacity; in-animations are exactly neutral from their duration on and out-animations until `duration - animation.duration`.
 7. **Text**: core's `TextContent` becomes an fx `TextStyle` (`sans-serif` is the bundled font, bold is weight 700, `letter_spacing` is pixels, wrapping at 90% of the canvas width). A character animation id is an effect name (`typewriter fade bounce slide pop wave glitch`) optionally prefixed `char_`, `word_` or `line_`; it plays over the clip's first second and `stagger` becomes that fraction of the window.
 
+
+Active project caption cues are drawn above the frame at their timeline times. `CaptionStyle.highlight_words` are rendered in `highlight_color` (default yellow); other words retain the caption's ordinary color. Preview and export both use this same frame path.
+
 Caches: a per-file decoder cache, a 256 MiB least-recently-used picture cache keyed by file and source tick, parsed LUTs, decoded images and rendered text. `cache_stats()` reports them.
 
 ## Audio
 
 `audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally apply mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and voice-enhance chain (`enhance_voice`); reverse; for a variable speed curve, integrate the clip's `TimeMap` and WSOLA-stretch 250 ms regions at their local rate to the exact timeline length; constant rates keep the existing whole-span pitch-preserving stretch or varispeed path. Voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain, keyframed constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Vocal isolation remains unavailable. Cutout requires the non-default `neural` feature and an injected `CutoutResolver`.
+
+`AudioDecoder::decode` receives only each clip's requested source interval (trim plus consumed span), not the entire media file. However, `audio_plan` still materializes and retains the whole prepared clip buffer per source; it does not yet stream bounded blocks, so long clips can consume substantial memory. The one-second export mix blocks bound only the output mix buffer.
 
 ## Export
 

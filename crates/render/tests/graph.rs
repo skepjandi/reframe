@@ -39,6 +39,30 @@ fn decoder(fx: &Fixture, name: &str) -> VideoDecoder {
     .unwrap()
 }
 
+
+#[test]
+fn caption_keywords_render_in_highlight_color_only_while_cue_is_active() {
+    let mut fx = Fixture::sized(320, 180);
+    let mut cue = reframe_core::caption::Cue::new(Ticks::ZERO, at(10), "hello world");
+    cue.id = fx.project.alloc_id();
+    cue.style = Some(reframe_core::caption::CaptionStyle {
+        highlight_color: Some(Rgba {
+            r: 255,
+            g: 220,
+            b: 0,
+            a: 255,
+        }),
+        highlight_words: vec!["world".to_owned()],
+        ..Default::default()
+    });
+    fx.project.captions.cues.push(cue);
+    fx.check();
+    let frame = fx.renderer().render_frame(&fx.project, at(0)).unwrap();
+    assert!(frame.data().chunks_exact(4).any(|p| p[0] > p[1] && p[1] > p[2]));
+    assert!(frame.data().chunks_exact(4).any(|p| p == [255, 255, 255, 255]));
+    let after = fx.renderer().render_frame(&fx.project, at(11)).unwrap();
+    assert!(after.data().chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+}
 #[test]
 fn deflicker_gains_are_applied_per_project_frame() {
     let mut fx = Fixture::new();
