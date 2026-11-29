@@ -701,3 +701,36 @@ fn undo_and_redo_are_journaled_so_recovery_matches() {
     store.recover().unwrap();
     assert_eq!(store.project().to_json().unwrap(), expected);
 }
+
+#[test]
+fn projects_can_be_listed_duplicated_and_deleted() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("project");
+    let media = write_media(dir.path(), "source.wav", b"generated audio bytes");
+    {
+        let mut store = ProjectStore::create(&folder, Project::untitled()).unwrap();
+        store.import_media(&media).unwrap();
+        store.save().unwrap();
+    }
+    let duplicate = dir.path().join("copy");
+    ProjectStore::duplicate_project(&folder, &duplicate).unwrap();
+    assert_eq!(
+        ProjectStore::list_projects(dir.path()).unwrap(),
+        vec![duplicate.clone(), folder.clone()]
+    );
+    let (copy, _) = ProjectStore::open(&duplicate).unwrap();
+    let asset = &copy.project().assets[0];
+    let copied_media = duplicate.join(&asset.path);
+    assert_eq!(fs::read(copied_media).unwrap(), b"generated audio bytes");
+    drop(copy);
+    assert!(matches!(
+        ProjectStore::duplicate_project(&folder, &duplicate),
+        Err(StoreError::AlreadyExists(_))
+    ));
+    ProjectStore::delete_project(&duplicate).unwrap();
+    assert!(!duplicate.exists());
+    assert_eq!(
+        ProjectStore::list_projects(dir.path()).unwrap(),
+        vec![folder]
+    );
+}

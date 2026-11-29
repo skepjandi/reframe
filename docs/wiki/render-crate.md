@@ -17,10 +17,10 @@ renderer.clip_thumbnails(&project, clip, count, height) -> Result<Vec<Frame>>   
 renderer.track_waveforms(&project, track, buckets) -> Result<Vec<ClipWaveform>>    // cached in cache/waveforms
 
 export(project_root, &project, &ExportRequest, &mut progress, &CancelToken) -> Result<ExportSummary>
-ExportRequest::from_preset(Preset, output)      // mp4-h264 mp4-hevc webm-vp9 webm-av1 mkv-ffv1 mp3 wav flac m4a ogg gif
+ExportRequest::from_preset(Preset, output)      // mp4-h264 mov-h264 mp4-hevc webm-vp9 webm-av1 mkv-ffv1 mp3 wav flac m4a ogg gif
 ```
 
-`RenderOptions::default()` is full scale, original media, hardware decode where available; `RenderOptions::exact()` forces software decode, which is what makes frames reproducible across machines (and what the tests use). `preview_scale` (0.05 to 1) renders a smaller canvas of the same composition: position, text size, stroke, shadow and mask feather scale with it. Effect parameters given in pixels (blur radius and the like) are **not** scaled, so an effect that depends on absolute pixels looks slightly different in a reduced preview `[known limitation]`. `use_proxies` decodes `cache/proxies/<asset id>.mp4` when that file exists.
+`RenderOptions::default()` is full scale, original media, hardware decode where available; `RenderOptions::exact()` forces software decode, which is what makes frames reproducible across machines (and what the tests use). `preview_scale` (0.05 to 1) renders a smaller canvas of the same composition: position, text size, stroke, shadow, mask feather, and the built-in pixel radii for Gaussian/box blur, sharpen, tilt shift, bloom and glow (plus motion-blur length) scale with it. `use_proxies` decodes `cache/proxies/<asset id>.mp4` when that file exists.
 
 Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path }`, a decode failure `Media { asset, path, source }`, a path that resolves outside the project folder (a symlink, or a hostile `project.json`) `PathEscape`; unknown effect, filter, transition, animation, voice and text-animation ids are typed; engine, fx and audio errors pass through. Nothing panics on input; `tests/props.rs` throws NaN, infinities, `i64` extremes and random shapes at it.
 
@@ -34,7 +34,7 @@ Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path 
    3. **Filter** at its intensity.
    4. **Adjustments, HSL, curves and LUT** as one fx `Look`. Core sliders are `-100..100`; fx wants `-1..1`, so each maps as slider / 100, except exposure (slider / 20: 100 is five stops) and HSL hue (slider * 1.8: 100 is 180 degrees).
    5. **Effects** in list order, each with its keyframed parameters sampled at the clip-relative time (clamped to the parameter's range, rounded for whole-number kinds, colours expanded to `<name>_r/_g/_b` when the effect declares them). Effect time is clip-relative, so an effect's own animation restarts with every clip.
-   6. **Mask**, in clip-normalized coordinates (0..1 spans the picture; sizes are fractions; feather and expansion are percentages of the shorter side). It multiplies the picture's alpha, so it moves with the clip. Every shape honours rotation except the heart, which is drawn upright; a rotated rectangle has square corners.
+   6. **Mask**, in clip-normalized coordinates (0..1 spans the picture; sizes are fractions; feather and expansion are percentages of the shorter side). It multiplies the picture's alpha, so it moves with the clip. Every shape honours rotation, including hearts and rounded rectangles.
    7. **Transform**: anchor, crop, flip, scale, rotation, position (canvas pixels), after the animation presets nudge the keyframed values; media is fitted into the canvas first (letterbox), text and stickers are placed at their pixel size.
    8. **Composite** onto the canvas with the clip's blend mode and keyframed opacity.
 4. **Transitions** blend the canvas without the clip into the canvas with it over the first (in) or last (out) `duration` of the clip, eased with core's easing curves. At a cut with a touching neighbour on the same track, the neighbour stands in for the missing side: the previous clip continues past its end during the in-transition (holding its last picture if its source ends), and the next clip is shown from its first picture during the out-transition.
@@ -46,7 +46,7 @@ Caches: a per-file decoder cache, a 256 MiB least-recently-used picture cache ke
 
 ## Audio
 
-`audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; reverse; pitch-preserving time-stretch by `span / duration` (0.25x to 4x; other rates play as varispeed; a speed curve contributes its average rate); voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain (dB or the keyframed `audio.volume` curve, sampled every 10 ms between keys), constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Pan keyframes are not animated (the value at the clip start is used), and `noise_reduction`, `enhance_voice` and `vocal_isolation` need the AI models and are not applied here `[known limitations]`.
+`audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally apply mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and voice-enhance chain (`enhance_voice`); reverse; pitch-preserving time-stretch by `span / duration` (0.25x to 4x; other rates play as varispeed; a speed curve contributes its average rate); voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain (dB or the keyframed `audio.volume` curve, sampled every 10 ms between keys), keyframed constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Vocal isolation and U2-Net-P cutout remain unavailable: the project has no cutout model/path field or resolver, and the neural runtime is kept optional to preserve model-free offline builds.
 
 ## Export
 
@@ -61,7 +61,7 @@ Frame `i` of an export is `render_frame(project, range.start + frame_start(i))` 
 | Command | Does |
 |---------|------|
 | `reframe render <folder> --time <secs\|Nf> --out frame.png [--scale 0.5]` | one frame as PNG (`1.5` and `1.5s` are seconds, `42f` is frame 42) |
-| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--software] [--progress]` | export; the extension picks the preset (`mp4`, `webm`, `mkv`, `gif`, `wav`, ...) unless `--preset` is given |
+| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--software] [--progress]` | export; the extension picks the preset (`mp4`, `mov`, `webm`, `mkv`, `gif`, `wav`, ...) unless `--preset` is given |
 
 Both read `project.json` directly (no lock, nothing written to the project) and exit with code 2 and a message naming the asset on failure. They are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need the vendored FFmpeg; the default build and its tests are unchanged.
 
@@ -89,8 +89,6 @@ No new third-party crate in `reframe-render`: it uses the workspace crates plus 
 ## Known limitations
 
 - Decoding and compositing are CPU-only and sequential per frame; export speed is bounded by the CPU compositor ([Engine crate](./engine-crate.md#benchmark)). Only macOS arm64 has been run.
-- Preview scale does not scale pixel-valued effect parameters; effect parameters of kind colour or text that an effect does not declare as `<name>_r/_g/_b` numbers are ignored.
-- Audio: pan keyframes are not animated; a speed curve plays at its average rate; clip audio is decoded whole before mixing (a one-hour clip holds about 1.4 GB of 48 kHz stereo `f32`); noise reduction, voice enhancement and vocal isolation are not applied.
-- Rotated hearts are drawn upright and rotated rectangle masks have square corners.
+- Effect parameters are pixel-scaled for the built-in effects listed above; colour values expand only when the effect declares matching RGB parameters, and text parameters are ignored.
 - A transition at a cut extends the neighbour past its trim by playing its source on (or holding its last picture), the way a handle would; trims are not shortened to make room.
 - Hardware decode (`HwPolicy::Auto`) can differ from software decode by rounding, so exact preview/export equality is only guaranteed with the same policy on both sides.

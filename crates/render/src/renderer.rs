@@ -445,7 +445,7 @@ impl Renderer {
                 clip: clip.id.0,
                 id: effect.id.clone(),
             })?;
-            let params = convert::effect_params(def, &effect.params, |name| {
+            let mut params = convert::effect_params(def, &effect.params, |name| {
                 clip.value_at(
                     &reframe_core::property::PropertyPath::Effect {
                         uid: effect.uid,
@@ -454,6 +454,7 @@ impl Renderer {
                     rel,
                 )
             });
+            convert::scale_pixel_effect_params(def, &mut params, self.options.preview_scale);
             frame = Arc::new(def.apply(&frame, &params, &Context::at(rel.as_secs_f64()))?);
         }
         Ok(frame)

@@ -75,7 +75,7 @@ enum Command {
         /// The file to write; its extension picks the preset unless `--preset` is given.
         #[arg(long)]
         out: PathBuf,
-        /// mp4-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg or gif.
+        /// mp4-h264, mov-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg or gif.
         #[arg(long, value_parser = render_cmd::parse_preset)]
         preset: Option<reframe_render::Preset>,
         /// Output size as WIDTHxHEIGHT (default: the canvas).
@@ -99,6 +99,11 @@ enum Command {
         /// Print progress to stderr.
         #[arg(long)]
         progress: bool,
+    },
+    /// List, duplicate or delete project folders.
+    Projects {
+        #[command(subcommand)]
+        command: ProjectsCommand,
     },
     /// Replay or discard the autosave journal of a crashed session.
     Recover {
@@ -147,6 +152,16 @@ enum CaptionsCommand {
         #[command(flatten)]
         format: FormatArg,
     },
+}
+
+#[derive(Subcommand)]
+enum ProjectsCommand {
+    /// List projects directly inside a directory.
+    List { directory: PathBuf },
+    /// Duplicate a project folder and its media.
+    Duplicate { source: PathBuf, target: PathBuf },
+    /// Delete a validated project folder.
+    Delete { folder: PathBuf },
 }
 
 fn main() -> ExitCode {
@@ -224,6 +239,27 @@ fn run(command: Command) -> Result<(), String> {
             },
         ),
         Command::Recover { folder, discard } => recover(&folder, discard),
+        Command::Projects { command } => match command {
+            ProjectsCommand::List { directory } => {
+                let projects = ProjectStore::list_projects(&directory)
+                    .map_err(|e| store_error(&directory, e))?;
+                for project in projects {
+                    println!("{}", project.display());
+                }
+                Ok(())
+            }
+            ProjectsCommand::Duplicate { source, target } => {
+                ProjectStore::duplicate_project(&source, &target)
+                    .map_err(|e| store_error(&source, e))?;
+                println!("duplicated {} to {}", source.display(), target.display());
+                Ok(())
+            }
+            ProjectsCommand::Delete { folder } => {
+                ProjectStore::delete_project(&folder).map_err(|e| store_error(&folder, e))?;
+                println!("deleted {}", folder.display());
+                Ok(())
+            }
+        },
     }
 }
 

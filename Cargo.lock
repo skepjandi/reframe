@@ -2160,6 +2160,7 @@ dependencies = [
  "png",
  "proptest",
  "rayon",
+ "reframe-ai",
  "reframe-audio",
  "reframe-core",
  "reframe-engine",

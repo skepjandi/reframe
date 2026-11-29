@@ -18,6 +18,7 @@ reframe-frame = { path = "../frame" }
 reframe-engine = { path = "../engine" }
 reframe-fx = { path = "../fx" }
 reframe-audio = { path = "../audio" }
+reframe-ai = { path = "../ai" }
 reframe-media = { path = "../media" }
 thiserror.workspace = true
 

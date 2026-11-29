@@ -15,12 +15,15 @@
 //! 6. the mixer applies gain (dB, or the keyframed `audio.volume` curve), constant-power pan,
 //!    linear fades, mute, and the soft limiter.
 //!
-//! `noise_reduction`, `enhance_voice` and `vocal_isolation` need the AI models and are not
-//! applied here.
+//! `noise_reduction` and `enhance_voice` invoke deterministic, model-free cleanup from `reframe-ai`;
+//! vocal isolation remains unavailable without a permissive model.
 
 use std::ops::Range;
 use std::sync::Arc;
 
+use reframe_ai::audio::{
+    HumConfig, NoiseReductionConfig, VoiceEnhanceConfig, enhance_voice, reduce_noise, remove_hum,
+};
 use reframe_audio::fade::{Fade, FadeCurve, Interp};
 use reframe_audio::loudness::normalize_to;
 use reframe_audio::mixer::{AudioSource, MixConfig, mix};
@@ -184,9 +187,25 @@ impl Renderer {
         src.start = clip.start;
         src.duration = Some(clip.duration);
         src.speed = speed;
-        src.pan = clip
-            .value_at(&PropertyPath::Pan, Ticks::ZERO)
-            .unwrap_or(props.pan) as f32;
+        src.pan = props.pan as f32;
+        if let Some(track) = clip.keyframes.get(&PropertyPath::Pan)
+            && !track.is_empty()
+        {
+            let first = track.first_time().unwrap_or(Ticks::ZERO);
+            let last = track.last_time().unwrap_or(Ticks::ZERO);
+            let mut times: Vec<Ticks> = track.keys().iter().map(|k| k.time).collect();
+            let steps = ((last.0 - first.0) / VOLUME_STEP.0).max(0) as usize;
+            if steps <= MAX_VOLUME_POINTS {
+                times.extend((1..steps).map(|i| Ticks(first.0 + i as i64 * VOLUME_STEP.0)));
+            }
+            times.sort();
+            times.dedup();
+            src.pan_keyframes = times
+                .into_iter()
+                .filter_map(|t| track.sample(t).map(|pan| (t, pan as f32)))
+                .collect();
+            src.keyframe_interp = Interp::Linear;
+        }
         src.fade_in = Fade::new(props.fade_in, FadeCurve::Linear);
         src.fade_out = Fade::new(props.fade_out, FadeCurve::Linear);
         match clip.keyframes.get(&PropertyPath::Volume) {
@@ -262,6 +281,15 @@ impl Renderer {
             }
         };
         let mut audio = raw;
+        if clip.audio.hum_removal {
+            audio = remove_hum(&audio, &HumConfig::default())?;
+        }
+        if clip.audio.noise_reduction {
+            audio = reduce_noise(&audio, None, &NoiseReductionConfig::default())?;
+        }
+        if clip.audio.enhance_voice {
+            audio = enhance_voice(&audio, &VoiceEnhanceConfig::default())?;
+        }
         if clip.speed.reverse {
             audio = reversed(&audio)?;
         }
