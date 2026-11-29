@@ -51,6 +51,7 @@ QtObject {
     // ---- scale (8 px grid) -------------------------------------------------------------------
     readonly property int radius: 8
     readonly property int radiusSmall: 5
+    readonly property int radiusSheet: 16               // phone sheets, cards and the docked panel
     readonly property int pad: 12
     readonly property int gap: 8
     readonly property int space1: 4
@@ -67,6 +68,8 @@ QtObject {
     readonly property int row: 32
     readonly property int controlProminent: 40
     readonly property int hitMinTouch: 44
+    readonly property int rowTall: 56                  // phone list rows, sheet rows, toolbar cells
+    readonly property int toolbarHeight: 64             // the phone's bottom toolbar
     readonly property int controlHeight: touch ? hitMinTouch : row
     readonly property int trackHeight: touch ? 56 : 44
     readonly property int iconSize: touch ? 24 : 20

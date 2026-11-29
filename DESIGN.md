@@ -72,8 +72,8 @@ Text pairs (minimum 4.5:1) and boundary pairs (minimum 3:1). The numbers are exa
 | Scale | Values | Rule |
 |-------|--------|------|
 | Elevation | `ground` → `panel` → `raised` → `overlay` | One step per context change (window, panel content, card on panel, floating over everything). Floating surfaces also get a 1 px `border` and, when modal, the scrim. Never two steps at once; never a shadow |
-| Control height | 28 / 32 / 40 / 44 px | 32 is the desktop control (`row`), 44 the phone control height and the touch floor the self-test asserts; 28 for compact in-row controls (chips, color swatches, track switches) on desktop; 40 for the one prominent control on a surface (the play button). Every control is ≥ 44 px in the touch classes |
-| Radius | 8 / 5 / pill | 8 for panels, sheets, menus and dialogs; 5 for controls, clips and thumbnails; pill (`height / 2`) for chips, badges, switches and scrub tracks. No other radii |
+| Control height | 28 / 32 / 40 / 44 px, rows 56, toolbar 64 | 32 is the desktop control (`row`), 44 the phone control height and the touch floor the self-test asserts; 28 for compact in-row controls (chips, color swatches, track switches) on desktop; 40 for the one prominent control on a surface. Every control is ≥ 44 px in the touch classes. `rowTall` (56) is the phone list row, action-sheet row and toolbar cell; `toolbarHeight` (64) is the phone's bottom toolbar |
+| Radius | 16 / 8 / 5 / pill | 16 for phone sheets, the docked panel and cards; 8 for desktop panels, menus and dialogs; 5 for controls, clips and thumbnails; pill (`height / 2`) for chips, badges, switches, round buttons and scrub tracks. No other radii |
 | Icon size | 16 / 20 / 24 px | 16 inline in dense rows, 20 the desktop default, 24 on touch and in empty states |
 | Type | display 20 / title 15 / body 13 (phone 15) / label 11 / timecode mono 12 (phone 14) | Instrument Sans; display and title SemiBold, label Medium, body Regular. Every duration, timecode and numeric field is JetBrains Mono with tabular figures. One `display` per surface at most |
 | Spacing | 4 / 8 / 12 / 16 / 24 / 32 | 8 px grid; 4 only for tight icon-to-label gaps |
@@ -94,12 +94,14 @@ Text pairs (minimum 4.5:1) and boundary pairs (minimum 3:1). The numbers are exa
 One family, everywhere.
 
 - **Buttons.** `primary` (accent fill, `textOnAccent`; one per surface at most), `secondary` (raised fill, 1 px `outline`, the default), `ghost` (no fill), `destructive` (raised fill, danger border and text), and the icon button (transparent, state layers only). Every button carries the states above and an accessible name; icon-only buttons also carry a tooltip.
-- **Top bar.** Brand mark and wordmark, the project name as an editable affordance, the one primary Export action at the right, and every secondary project action in an overflow menu. No bare icon rows.
+- **Top bar.** Brand mark and wordmark, the project name as an editable affordance, the one primary Export action at the right, and every secondary project action in an overflow menu. No bare icon rows. On a phone: back to the projects, the name over the canvas summary, the overflow and Export, with the status-bar safe area above.
 - **Player stage.** Pure black, aspect-fit. With no media it is an intentional empty state: icon, one-line prompt and an `Import media` primary button wired to the import action.
 - **Transport.** One cohesive cluster: mono timecode (current large, total muted), frame-step buttons either side of the play button — the prominent control on the row.
 - **Timeline.** The hero. Track headers on one rhythm: kind icon, name, then lock / mute-or-hide / solo (one switch on phone). Clips: 5 px radius, type color, title row, thumbnails or waveform where the data exists, accent selection outline, trim handles that read as handles (rounded grips, wider on touch). Ruler with tabular mono numerals. The playhead is the only red-orange. An empty timeline shows a dashed drop outline and `Drag media here`, never a bare lane.
-- **Tool rail.** Vertical on desktop/tablet; on phone a horizontally scrolling rail of ≥ 44 px icon+label cells. Selected cells use the filled tile.
-- **Sheets and menus.** Phone panels rise from the bottom with a grab handle; menus, dialogs and tooltips float on `overlay`. One radius, one border rule, one scrim.
+- **Tool rail.** Vertical on desktop/tablet; on phone a horizontally scrolling toolbar of 56 px icon-over-label cells that follows the selection: the tools when nothing is selected, the clip's actions and tools when one is (a leading back cell returns to the tools). Selected cells use the filled tile.
+- **Phone panels.** A tool's panel is docked under the timeline, never a modal sheet over it, so the player and the clip stay visible; a title row ends in a confirm button. Pickers are grids of tiles, numbers are full-width sliders with the value beside the label, switches are whole-row controls, and a list entry is a 56 px row with an icon tile.
+- **Sheets and menus.** On a phone menus are action sheets, dialogs dock to the bottom edge with equal-width buttons, and New project and Export are bottom sheets (grab handle, title, close button, safe area below). On desktop menus, dialogs and tooltips float on `overlay`. One border rule, one scrim.
+- **Start page.** The phone opens on the project list: the brand, one primary New project action, recent projects as cards. Nothing asks for an account.
 - **Inspector.** Sections with one header style; each row is a muted label left, value right, numbers in the mono face.
 - **Empty states.** Icon on a raised disc, one title, one hint, at most one action. Every empty surface has one; nothing is a dead rectangle.
 

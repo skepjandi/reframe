@@ -243,6 +243,31 @@ FocusScope {
             }
 
             GallerySection {
+                title: "Touch patterns"
+                Column {
+                    width: 320
+                    spacing: Theme.space1
+                    ActionRow { width: parent.width; icon: "captions"; title: "Import captions"; subtitle: "SRT, VTT, LRC or ASS file" }
+                    ActionRow { width: parent.width; icon: "trash"; title: "Remove all captions"; danger: true; chevron: false }
+                    ActionRow { width: parent.width; icon: "volume-2"; title: "Extract audio"; subtitle: "Select a clip first"; enabled: false }
+                    StackedSlider { width: parent.width; label: "Opacity"; from: 0; to: 1; value: 0.6; defaultValue: 1
+                                    keyframeable: true }
+                }
+                OptionGrid { width: 320; height: 190; name: "Filter tiles"; noneLabel: "None"; current: "b"; icon: "blend"
+                             model: [{ id: "a", name: "Vivid" }, { id: "b", name: "Noir" }, { id: "c", name: "Warm" }] }
+                MediaCell { title: "tap to add.mp4"; addable: true; duration: 12 * Format.ticksPerSecond }
+                Btn { text: "New project sheet"; onActivated: newProject.open() }
+                Btn { text: "Export sheet"; onActivated: exportSheet.open() }
+                NewProjectSheet { id: newProject
+                    presets: [{ id: "v", label: "9:16", ratio_w: 9, ratio_h: 16, width: 1080, height: 1920 },
+                              { id: "h", label: "16:9", ratio_w: 16, ratio_h: 9, width: 1920, height: 1080 },
+                              { id: "s", label: "1:1", ratio_w: 1, ratio_h: 1, width: 1920, height: 1920 }] }
+                ExportSheet { id: exportSheet
+                    presets: [{ id: "mp4_h264", label: "MP4 (H.264)", extension: "mp4", kind: "video" }]
+                    resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60] }
+            }
+
+            GallerySection {
                 title: "Media pool"
                 MediaCell { title: "beach.mp4"; duration: 12 * Format.ticksPerSecond }
                 MediaCell { title: "selected.mp4"; selected: true; duration: 65 * Format.ticksPerSecond }

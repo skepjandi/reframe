@@ -1016,6 +1016,14 @@ impl EditorState {
         if self.export_status.state == ExportState::Running {
             return Err(AppError::state("an export is already running"));
         }
+        if let Some(parent) = settings
+            .output
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AppError::io(parent.display().to_string(), e))?;
+        }
         let project = self.project().clone();
         let request = build_request(settings, &project)?;
         let sink = self.events.sink();

@@ -11,6 +11,8 @@ import QtQuick.Layouts
 //   Read-only: stageRect (the fitted frame inside this item, in this item's coordinates).
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
 //   fullscreenToggled(bool), safeAreasToggled(bool), importRequested().
+// `compact` (the phone) drops the scrub bar and the transport: the host shows its own transport, the
+// timeline is the scrub surface, and the stage runs edge to edge.
 FocusScope {
     id: root
     property real aspect: 16 / 9
@@ -23,6 +25,7 @@ FocusScope {
     property bool fullscreen: false
     property bool stageEmpty: true
     property string name: "Player"
+    property bool compact: false
     default property alias stage: canvas.data
     readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
     signal playToggled(bool playing)
@@ -61,7 +64,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: Theme.stage
-            radius: Theme.radiusSmall
+            radius: root.compact ? 0 : Theme.radiusSmall
             clip: true
             Item {
                 id: canvas
@@ -112,6 +115,7 @@ FocusScope {
         }
 
         Scrubber {
+            visible: !root.compact
             Layout.fillWidth: true
             value: root.position
             duration: root.duration
@@ -122,6 +126,7 @@ FocusScope {
         }
 
         RowLayout {
+            visible: !root.compact
             Layout.fillWidth: true
             spacing: Theme.space1
             Timecode {

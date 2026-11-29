@@ -1,0 +1,124 @@
+import QtQuick
+import QtQuick.Layouts
+
+// The media pool: import, the project's assets and (off the phone) the recent projects.
+// Desktop and tablet: tap selects, double tap or "Add selected" adds, dragging onto the timeline
+// drops. Phone: a tap adds the clip at the playhead, and the pool is a three-column grid.
+// Properties: assets, selectedId, recent, exportStatus, canSaveAs.
+// Signals: importRequested(), saveAsRequested(), assetSelected(id), assetAdded(id),
+//   assetDropped(id, x, y), recentOpened(path), exportCancelRequested().
+ColumnLayout {
+    id: root
+    property var assets: []
+    property string selectedId: ""
+    property var recent: []
+    property var exportStatus: ({ state: "idle", fraction: 0 })
+    property bool canSaveAs: false
+    signal importRequested
+    signal saveAsRequested
+    signal assetSelected(string id)
+    signal assetAdded(string id)
+    signal assetDropped(string id, real x, real y)
+    signal recentOpened(string path)
+    signal exportCancelRequested
+
+    spacing: Theme.space2
+
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !Theme.phone || root.assets.length > 0
+        Btn {
+            Layout.fillWidth: Theme.phone
+            text: Theme.phone ? "Import from device" : "Import media"
+            icon: "plus"
+            name: "Import media"
+            onActivated: root.importRequested()
+        }
+        Btn {
+            visible: !Theme.phone
+            text: "Save as"
+            icon: "save"
+            name: "Save project as"
+            enabled: root.canSaveAs
+            onActivated: root.saveAsRequested()
+        }
+    }
+    Progress {
+        visible: root.exportStatus.state === "running"
+        Layout.fillWidth: true
+        value: root.exportStatus.fraction
+        label: "Exporting"
+        cancellable: true
+        onCanceled: root.exportCancelRequested()
+    }
+    Txt {
+        visible: !Theme.phone && root.recent.length > 0
+        text: "Recent projects"
+        small: true
+        muted: true
+    }
+    Repeater {
+        model: Theme.phone ? [] : root.recent
+        delegate: Btn {
+            required property var modelData
+            Layout.fillWidth: true
+            visible: modelData.exists
+            text: modelData.name
+            name: "Open recent project " + modelData.name
+            onActivated: root.recentOpened(modelData.path)
+        }
+    }
+    GridView {
+        id: mediaGrid
+        objectName: "media-grid"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.assets.length > 0
+        readonly property int columns: Theme.phone ? 3 : Math.max(1, Math.floor(width / (Theme.touch ? 144 : 128)))
+        cellWidth: Math.floor(width / columns)
+        cellHeight: Theme.phone ? cellWidth + Theme.controlCompact + Theme.space1 : (Theme.touch ? 120 : 104)
+        model: root.assets
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        Accessible.name: "Media assets"
+        delegate: MediaCell {
+            required property var modelData
+            width: GridView.view.cellWidth - Theme.space1
+            height: GridView.view.cellHeight - Theme.space1
+            selected: !Theme.phone && String(modelData.id) === root.selectedId
+            addable: Theme.phone
+            source: modelData.poster || ""
+            kind: modelData.kind
+            title: modelData.name
+            duration: modelData.duration
+            missing: modelData.missing
+            onActivated: Theme.phone ? root.assetAdded(String(modelData.id)) : root.assetSelected(String(modelData.id))
+            onOpened: root.assetAdded(String(modelData.id))
+            onDragStarted: root.assetSelected(String(modelData.id))
+            onDragDropped: (x, y) => root.assetDropped(String(modelData.id), x, y)
+        }
+    }
+    EmptyState {
+        visible: root.assets.length === 0
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        icon: "film"
+        title: "No media yet"
+        hint: "Import videos, photos or audio from this device."
+        Btn {
+            text: "Import media"
+            icon: "plus"
+            variant: "primary"
+            name: "Import media from empty state"
+            onActivated: root.importRequested()
+        }
+    }
+    Btn {
+        visible: !Theme.phone
+        text: "Add selected to timeline"
+        icon: "plus"
+        name: "Add selected media to timeline"
+        enabled: root.selectedId !== ""
+        onActivated: root.assetAdded(root.selectedId)
+    }
+}

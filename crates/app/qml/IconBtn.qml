@@ -1,7 +1,7 @@
 import QtQuick
 
 // An icon-only button. `name` (accessible name) is required and doubles as the tooltip.
-// Properties: icon, checkable, checked, size, iconColor. Signals: activated(), toggled(bool).
+// Properties: icon, checkable, checked, size, iconColor, round, filled. Signals: activated(), toggled(bool).
 // Checked/selected is the filled tile: a soft accent fill under an accent icon.
 Interactive {
     id: root
@@ -10,6 +10,9 @@ Interactive {
     property bool checked: false
     property real size: Theme.controlHeight
     property color iconColor: Theme.text
+    // round: a pill-shaped tile; filled: a raised, outlined tile (the phone's play button)
+    property bool round: false
+    property bool filled: false
     signal toggled(bool checked)
 
     tip: name
@@ -27,8 +30,15 @@ Interactive {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.radiusSmall
-        color: root.selected ? Theme.selectedFill : root.stateLayer
+        radius: root.round ? height / 2 : Theme.radiusSmall
+        color: root.selected ? Theme.selectedFill : (root.filled ? Theme.raised : Theme.transparent)
+        border.width: root.filled ? Theme.borderWidth : 0
+        border.color: Theme.outline
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: root.round ? height / 2 : Theme.radiusSmall
+        color: root.stateLayer
     }
     Icon {
         anchors.centerIn: parent

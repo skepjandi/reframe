@@ -6,17 +6,24 @@ import QtQuick.Layouts
 // arranged for the layout class of the window (LayoutClass, from the width):
 //   desktop  tool rail | tool panel | player | details over the timeline
 //   tablet   collapsed rail | tabbed panel (tool, details) | player over the timeline
-//   phone    player over the timeline, a bottom toolbar of tools; panels open as bottom sheets
+//   phone    its own chrome (top bar, edge-to-edge player, transport, timeline) over a bottom toolbar
+//            that follows the selection: the tools when nothing is selected, the clip's actions and
+//            tools when a clip is. A tool opens its panel docked under the timeline, so the player
+//            and the clip stay visible. The phone turns to two columns when it is wider than tall.
 // The host supplies `toolSlots`, `mediaSlot`, `detailsSlot` and `stageSlot`.
 // Properties: projectName, canExport/canUndo/canRedo, tracks, markers, selection, playhead, duration,
 //   pixelsPerSecond, snapping, fpsNum, fpsDen, playing, aspect, tool, tools; `timeline` and `player`
-//   expose the views, `sheet` the phone's bottom panel, `toasts` the toast host.
+//   expose the views, `toolPanel` the phone's docked panel, `toasts` the toast host.
 // Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
-//   stepFramesRequested(frames), toolPicked(id), renameRequested(name). Global keys: Space play,
-//   Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet.
+//   stepFramesRequested(frames), toolPicked(id), renameRequested(name), duplicateRequested(),
+//   backRequested() (the phone's way back to the projects). Global keys: Space play,
+//   Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet; the phone's Back key closes the panel,
+//   then leaves for the projects.
 FocusScope {
     id: root
     property string projectName: "Untitled"
+    // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
+    property string canvasSummary: ""
     property bool canExport: false
     property bool canSaveAs: false
     property bool canUndo: false
@@ -52,8 +59,17 @@ FocusScope {
     property alias timeline: timelineView
     property alias player: playerFrame
     property alias toasts: toastHost
-    property alias sheet: panelSheet
+    property alias toolPanel: dockedPanel
     readonly property bool hasSelection: timelineView.selection.length > 0
+    // the first selected clip (the phone's toolbar adapts to its kind), or null
+    readonly property var selectedClip: {
+        if (!hasSelection)
+            return null
+        var hit = TimelineMath.find(tracks, timelineView.selection[0])
+        return hit ? hit.clip : null
+    }
+    readonly property bool landscape: width > height
+    readonly property real _safeBottom: SafeArea.margins.bottom
     readonly property string layoutClass: LayoutClass.name
     signal newRequested
     signal openRequested
@@ -68,16 +84,67 @@ FocusScope {
     signal importRequested
     signal toolPicked(string id)
     signal renameRequested(string name)
+    signal duplicateRequested
+    signal backRequested
 
+    // the actions and tools of the selected clip, by its kind (the phone's toolbar when a clip is
+    // selected); the first entry steps back to the tools
+    readonly property var clipTools: {
+        var kind = selectedClip ? selectedClip.kind : "video"
+        var audio = kind === "audio"
+        var picture = kind !== "audio"
+        var media = kind === "video" || kind === "audio" || kind === "image"
+        var list = [{ id: "back", icon: "chevron-left", label: "Tools" },
+                    { id: "split", icon: "scissors", label: "Split" }]
+        if (!audio)
+            list.push({ id: "adjust", icon: "sliders-horizontal", label: "Adjust" })
+        if (media)
+            list.push({ id: "speed", icon: "gauge", label: "Speed" })
+        if (kind === "video" || audio)
+            list.push({ id: "volume", icon: "volume-2", label: "Volume" })
+        if (picture) {
+            list.push({ id: "filters", icon: "blend", label: "Filters" })
+            list.push({ id: "effects", icon: "sparkles", label: "Effects" })
+            list.push({ id: "transitions", icon: "split", label: "Transitions" })
+        }
+        list.push({ id: "duplicate", icon: "copy", label: "Duplicate" })
+        list.push({ id: "delete", icon: "trash", label: "Delete" })
+        return list
+    }
     function toolLabel(id) {
-        for (var i = 0; i < tools.length; i++)
-            if (tools[i].id === id)
-                return tools[i].label
+        var all = tools.concat(clipTools)
+        for (var i = 0; i < all.length; i++)
+            if (all[i].id === id)
+                return all[i].label
         return ""
     }
-    function openSheet() {
-        if (Theme.phone)
-            panelSheet.open()
+    function pickPhoneTool(id) {
+        if (id === "back") {
+            timelineView.select([])
+        } else if (id === "split") {
+            timelineView.splitAt(timelineView.playhead)
+        } else if (id === "delete") {
+            timelineView.deleteRequested(timelineView.selection.slice())
+        } else if (id === "duplicate") {
+            root.duplicateRequested()
+        } else {
+            root.tool = id
+            root.toolPicked(id)
+            dockedPanel.open()
+        }
+    }
+    function projectMenuPicked(id) {
+        if (id === "new") root.newRequested()
+        else if (id === "open") root.openRequested()
+        else if (id === "save") root.saveRequested()
+        else if (id === "saveas") root.saveAsRequested()
+        else if (id === "snap") timelineView.snapping = !timelineView.snapping
+        else if (id === "fit") timelineView.zoomToFit()
+        else if (id === "shortcuts") shortcuts.open()
+    }
+    function openRename() {
+        renameField.text = root.projectName
+        renameDialog.open()
     }
 
     Binding {
@@ -92,6 +159,8 @@ FocusScope {
         else if (event.key === Qt.Key_Z && cmd && (event.modifiers & Qt.ShiftModifier)) root.redoRequested()
         else if (event.key === Qt.Key_Z && cmd) root.undoRequested()
         else if (event.key === Qt.Key_E && cmd) root.exportRequested()
+        else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
+        else if (event.key === Qt.Key_Back && Theme.phone) root.backRequested()
         else if (event.key === Qt.Key_Question || (event.key === Qt.Key_Slash && (event.modifiers & Qt.ShiftModifier))) shortcuts.open()
         else return
         event.accepted = true
@@ -115,6 +184,7 @@ FocusScope {
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
         stageEmpty: root.stageEmpty
+        compact: Theme.phone
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
@@ -130,17 +200,24 @@ FocusScope {
         implicitHeight: Theme.trackHeight * 4 + Theme.rulerHeight + Theme.controlHeight + Theme.space4
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radius
+            radius: Theme.phone ? 0 : Theme.radius
             color: Theme.panel
-            border.width: Theme.borderWidth
+            border.width: Theme.phone ? 0 : Theme.borderWidth
             border.color: Theme.border
+        }
+        Rectangle {  // the phone's timeline is a flat band: one rule above it
+            visible: Theme.phone
+            width: parent.width
+            height: Theme.borderWidth
+            color: Theme.border
         }
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Theme.space1
+            anchors.margins: Theme.phone ? 0 : Theme.space1
             spacing: 0
             RowLayout {
                 id: timelineTools
+                visible: !Theme.phone
                 Layout.fillWidth: true
                 spacing: Theme.space1
                 // Six 44 px controls plus a divider fit within the phone timeline action row.
@@ -184,6 +261,7 @@ FocusScope {
     // ---- top bar ----------------------------------------------------------------------------------
     RowLayout {
         id: topBar
+        visible: !Theme.phone
         x: Theme.space2
         y: Theme.space2
         width: parent.width - 2 * Theme.space2
@@ -202,10 +280,7 @@ FocusScope {
             variant: "ghost"
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
-            onActivated: {
-                renameField.text = root.projectName
-                renameDialog.open()
-            }
+            onActivated: root.openRename()
         }
 
         IconBtn {
@@ -227,6 +302,7 @@ FocusScope {
     // The pieces are parented into whichever arrangement is current, so each exists once.
     Item {
         id: body
+        visible: !Theme.phone
         x: Theme.space2
         y: topBar.y + topBar.height + Theme.space2
         width: parent.width - 2 * Theme.space2
@@ -331,64 +407,139 @@ FocusScope {
                 SplitView.minimumHeight: timelineBox.implicitHeight * 0.6
             }
         }
+    }
 
-        // phone
+    // ---- phone arrangement ----------------------------------------------------------------------------
+    // Top bar, then the player with its transport, then the timeline over the toolbar or the docked
+    // panel. In landscape the player takes the left half and the editing column the right.
+    GridLayout {
+        id: phoneLayout
+        visible: Theme.phone
+        anchors.fill: parent
+        anchors.leftMargin: root.SafeArea.margins.left
+        anchors.rightMargin: root.SafeArea.margins.right
+        columns: root.landscape ? 2 : 1
+        rowSpacing: 0
+        columnSpacing: 0
+
+        PhoneTopBar {
+            Layout.fillWidth: true
+            Layout.columnSpan: root.landscape ? 2 : 1
+            projectName: root.projectName
+            summary: root.canvasSummary
+            canExport: root.canExport
+            onBackRequested: root.backRequested()
+            onRenameRequested: root.openRename()
+            onMoreRequested: projectActions.openAt(null)
+            onExportRequested: root.exportRequested()
+        }
         ColumnLayout {
-            id: phoneColumn
-            visible: Theme.phone
-            anchors.fill: parent
-            spacing: Theme.space2
+            id: playerBox
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: root.landscape ? Math.round(phoneLayout.width * 0.46) : -1
+            spacing: 0
             Item {
                 id: phonePlayerHost
                 Layout.fillWidth: true
-                Layout.preferredHeight: phoneColumn.height * 0.46
-            }
-            Item {
-                id: phoneTimelineHost
-                Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: Theme.rowTall
             }
-            ToolRail {
-                id: bottomRail
-                horizontal: true
-                model: root.tools
-                current: root.tool
-                name: "Tools"
+            PhoneTransport {
                 Layout.fillWidth: true
-                Layout.preferredHeight: implicitHeight
-                onPicked: id => { root.tool = id; root.toolPicked(id); root.openSheet() }
+                position: root.playhead
+                duration: root.duration
+                fpsNum: root.fpsNum
+                fpsDen: root.fpsDen
+                playing: root.playing
+                canUndo: root.canUndo
+                canRedo: root.canRedo
+                onPlayToggled: p => root.playToggled(p)
+                onUndoRequested: root.undoRequested()
+                onRedoRequested: root.redoRequested()
             }
         }
-    }
-
-    BottomSheet {
-        id: panelSheet
-        title: root.hasSelection ? "Details" : root.toolLabel(root.tool)
-        heightFraction: 0.6
-        SlotHost {
-            slot: root.hasSelection ? root.detailsSlot : root.toolPanelSlot
-            emptyTitle: root.toolLabel(root.tool)
-            emptyHint: "Import media to begin"
+        ColumnLayout {
+            id: editBox
+            Layout.fillWidth: true
+            Layout.fillHeight: root.landscape
+            Layout.preferredWidth: root.landscape ? Math.round(phoneLayout.width * 0.54) : -1
+            Layout.preferredHeight: root.landscape ? -1 : phoneTimelineHost.preferredHeight + bottomArea.Layout.preferredHeight
+            spacing: 0
+            Item {
+                id: phoneTimelineHost
+                // rows of tracks shown: a panel below leaves two, the toolbar up to four
+                readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
+                readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
+                property real preferredHeight: wanted
+                Behavior on preferredHeight { NumberAnimation { duration: Theme.durationMed; easing.type: Theme.easing } }
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: Theme.rulerHeight + timelineView.trackPitch
+            }
+            Item {
+                id: bottomArea
+                readonly property real toolbarArea: Theme.toolbarHeight + root._safeBottom
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(toolbarArea, dockedPanel.height)
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.panel
+                    Rectangle {
+                        width: parent.width
+                        height: Theme.borderWidth
+                        color: Theme.border
+                    }
+                }
+                ToolRail {
+                    id: bottomRail
+                    visible: !dockedPanel.opened
+                    horizontal: true
+                    sticky: false
+                    model: root.hasSelection ? root.clipTools : root.tools
+                    current: ""
+                    name: "Tools"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.topMargin: Theme.borderWidth
+                    height: implicitHeight
+                    onPicked: id => root.pickPhoneTool(id)
+                }
+                DockedPanel {
+                    id: dockedPanel
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    panelHeight: root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
+                    title: root.toolLabel(root.tool)
+                    SlotHost {
+                        slot: root.toolPanelSlot
+                        emptyTitle: root.toolLabel(root.tool)
+                        emptyHint: "Import media to begin"
+                    }
+                }
+            }
         }
     }
     ShortcutSheet { id: shortcuts }
     PopupMenu {
         id: projectActions
-        name: "More actions"
-        model: [
-            { label: "New project", icon: "folder-plus" },
-            { label: "Open project", icon: "folder-open" },
-            { label: "Save project", icon: "save" },
-            { label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
-            { label: "Keyboard shortcuts", icon: "keyboard" }
+        name: Theme.phone ? "Project" : "More actions"
+        model: Theme.phone ? [
+            { id: "save", label: "Save project", icon: "save" },
+            { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
+            { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },
+            { id: "fit", label: "Fit timeline to screen", icon: "scan-line" },
+            { id: "new", label: "New project", icon: "folder-plus" }
+        ] : [
+            { id: "new", label: "New project", icon: "folder-plus" },
+            { id: "open", label: "Open project", icon: "folder-open" },
+            { id: "save", label: "Save project", icon: "save" },
+            { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
+            { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }
         ]
-        onTriggered: index => {
-            if (index === 0) root.newRequested()
-            else if (index === 1) root.openRequested()
-            else if (index === 2) root.saveRequested()
-            else if (index === 3) root.saveAsRequested()
-            else shortcuts.open()
-        }
+        onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {
         id: renameDialog
@@ -412,5 +563,6 @@ FocusScope {
     ToastHost {
         id: toastHost
         anchors.fill: parent
+        bottomInset: Theme.phone ? Theme.toolbarHeight + root._safeBottom : 0
     }
 }

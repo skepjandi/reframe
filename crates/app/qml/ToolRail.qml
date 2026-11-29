@@ -6,7 +6,8 @@ import QtQuick.Controls
 // The horizontal rail scrolls: a phone carries more tools than its width. The selected tool is
 // the filled tile (soft accent fill, accent icon and label), the one selection indicator used by
 // every tab and rail.
-// Properties: collapsed (icons only; the vertical rail only), horizontal.
+// Properties: collapsed (icons only; the vertical rail only), horizontal, sticky (false: a pick
+// emits `picked` but leaves `current` to the host, for rails that mix actions with panels).
 // Signals: picked(string id), collapseToggled(bool). Up/Down (Left/Right when horizontal) move.
 FocusScope {
     id: root
@@ -14,15 +15,18 @@ FocusScope {
     property string current: ""
     property bool collapsed: false
     property bool horizontal: false
+    property bool sticky: true
     property string name: "Tools"
     signal picked(string id)
     signal collapseToggled(bool collapsed)
 
     // one cell's height: the touch floor on phone, the desktop control plus its label elsewhere
-    readonly property real _cell: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
+    // (the horizontal phone toolbar uses a taller cell: icon over label, easy to hit with a thumb)
+    readonly property real _cell: horizontal && Theme.phone ? Theme.rowTall
+            : (Theme.touch ? Theme.hitMinTouch : Theme.controlProminent)
     readonly property real _cellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
     implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
-    implicitHeight: horizontal ? _cell + Theme.space4 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
+    implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
     Accessible.role: Accessible.ToolBar
     Accessible.name: name
@@ -36,7 +40,8 @@ FocusScope {
     function choose(i) {
         if (i < 0 || i >= model.length)
             return
-        current = model[i].id
+        if (sticky)
+            current = model[i].id
         picked(model[i].id)
     }
     Keys.onPressed: event => {
@@ -63,6 +68,7 @@ FocusScope {
         }
         Grid {
             id: flow
+            y: root.horizontal ? Theme.space1 : 0
             columns: root.horizontal ? root.model.length : 1
             spacing: Theme.space1
             Repeater {
