@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Store packages into the gitignored release/<version>-<build>/ folder:
+# Store packages into the gitignored releases/<version>-<build>/ folder:
 #   scripts/release.sh [macos|android|ios ...]     (default: macos android)
-#     release/<version>-<build>/macos/Reframe-MacAppStore.pkg
-#     release/<version>-<build>/android/Reframe.aab
-#     release/<version>-<build>/ios/Reframe.ipa     (not implemented: see docs/wiki/store-release.md#blockers)
+#     releases/<version>-<build>/macos/Reframe-MacAppStore.pkg
+#     releases/<version>-<build>/android/Reframe.aab
+#     releases/<version>-<build>/ios/Reframe.ipa     (not implemented: see docs/wiki/store-release.md#blockers)
 # Packages stay on this machine: nothing is uploaded, and none is ever attached to a GitHub Release.
 # <version> is crates/app/Cargo.toml's version; <build> is BUILD_NUMBER, default the commit count of HEAD
 # (strictly increasing on main), used as CFBundleVersion and Android versionCode.
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
 export BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
-OUT="release/$VERSION-$BUILD_NUMBER"
+OUT="releases/$VERSION-$BUILD_NUMBER"
 platforms=("$@")
 [ "${#platforms[@]}" -gt 0 ] || platforms=(macos android)
 

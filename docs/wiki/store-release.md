@@ -20,14 +20,14 @@ Both IDs are permanent once published. They are set in `ios/CMakeLists.txt`, `an
 - **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). Building an `.ipa` for TestFlight or the store before that is not allowed.
 - Every shipped bundle passes `scripts/check-qt-licenses.sh` and the FFmpeg checks (invariants 7 and 11).
 
-## The `release/` folder
+## The `releases/` folder
 
-`scripts/release.sh [macos] [android] [ios]` writes store packages to `release/<version>-<build>/<platform>/`, a gitignored folder on the build machine (default platforms: macos and android). `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, and becomes `CFBundleVersion` and the Android `versionCode`.
+`scripts/release.sh [macos] [android] [ios]` writes store packages to `releases/<version>-<build>/<platform>/`, a gitignored folder on the build machine (default platforms: macos and android). `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, and becomes `CFBundleVersion` and the Android `versionCode`.
 
 ```
-release/0.1.0-482/macos/Reframe-MacAppStore.pkg
-release/0.1.0-482/android/Reframe.aab
-release/0.1.0-482/ios/Reframe.ipa      # not implemented, see Blockers
+releases/0.1.0-482/macos/Reframe-MacAppStore.pkg
+releases/0.1.0-482/android/Reframe.aab
+releases/0.1.0-482/ios/Reframe.ipa      # not implemented, see Blockers
 ```
 
 The script uploads nothing. Signing inputs come from the [environment](#environment) (`MAS_PROFILE` is the path of the Mac App Store provisioning profile, and `DEVELOPMENT_TEAM` the team ID). The macOS and Android paths are written but UNVERIFIED; `ios` exits with the blocker list.
