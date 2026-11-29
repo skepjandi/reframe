@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The tool rail: a vertical (desktop/tablet) or horizontal (phone bottom toolbar) list of tools.
 // `model` is an array of {id, icon, label}; `current` the active tool id ("" for none).
@@ -19,7 +20,7 @@ FocusScope {
 
     // one cell's height: the touch floor on phone, the desktop control plus its label elsewhere
     readonly property real _cell: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
-    readonly property real _cellWidth: Math.max(_cell + Theme.space2, Theme.toolRailWidth - Theme.space2)
+    readonly property real _cellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
     implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
     implicitHeight: horizontal ? _cell + Theme.space4 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
@@ -52,11 +53,14 @@ FocusScope {
     Flickable {
         id: strip
         anchors.fill: parent
-        clip: root.horizontal
-        interactive: root.horizontal
+        clip: true
+        interactive: root.horizontal || contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: root.horizontal ? Math.max(width, flow.implicitWidth) : width
         contentHeight: root.horizontal ? height : Math.max(height, flow.implicitHeight)
+        ScrollBar.vertical: ThemedScrollBar {
+            visible: !root.horizontal && strip.contentHeight > strip.height
+        }
         Grid {
             id: flow
             columns: root.horizontal ? root.model.length : 1

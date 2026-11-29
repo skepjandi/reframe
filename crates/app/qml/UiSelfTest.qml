@@ -44,8 +44,12 @@ ApplicationWindow {
 
     // ---- helpers ----------------------------------------------------------------------------------
     function make(code, parent) {
-        var obj = Qt.createQmlObject("import QtQuick\nimport QtQuick.Controls\nimport org.reframe.app\n" + code, parent || stageItem, "selftest")
-        return obj
+        try {
+            return Qt.createQmlObject("import QtQuick\nimport QtQuick.Controls\nimport org.reframe.app\n" + code,
+                                      parent || stageItem, "selftest")
+        } catch (e) {
+            throw new Error("failed to create test QML `" + code.slice(0, 180) + "`: " + e)
+        }
     }
     // a Component built from source (a Component cannot be the root of a QML document)
     function component(code, parent) {

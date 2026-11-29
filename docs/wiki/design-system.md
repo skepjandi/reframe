@@ -1,6 +1,6 @@
 # Design System
 
-> **Status: Implemented (UI kit), partially wired (editor).** The tokens and component library are in `crates/app/qml/`; `main.qml` now connects the core editor workflow to session snapshots and actions. The component self-test uses fixture data and does not prove end-to-end editing in the live window. Several tool panels and advanced editor controls remain unwired; see [App Session](./app-session.md#current-qml-wiring).
+> **Status: Implemented (UI kit), partially wired (editor).** The tokenized component library is in `crates/app/qml/`; `main.qml` connects the basic editor workflow to session snapshots and actions. `--selftest-ui` exercises fixture-based components, while the separate `--selftest-e2e` drives a basic live editing and export session; neither implies every advanced tool panel is wired. See [App Session](./app-session.md#current-qml-wiring) for current coverage and gaps.
 
 ## How the design skills are used
 

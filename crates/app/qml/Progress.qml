@@ -71,7 +71,7 @@ Item {
         visible: root.cancellable
         icon: "x"
         name: "Cancel"
-        size: Theme.controlHeight - 4
+        size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         width: visible ? size : 0
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter

@@ -155,14 +155,14 @@ FocusScope {
         anchors.right: resetBtn.left
         anchors.rightMargin: Theme.space1
         anchors.verticalCenter: parent.verticalCenter
-        height: Theme.controlHeight - 4
+        height: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         onEdited: v => root.setValue(v)
     }
     IconBtn {
         id: resetBtn
         icon: "rotate-ccw"
         name: "Reset " + root.label
-        size: Theme.controlHeight - 4
+        size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         opacity: root.changed ? 1 : 0
         enabled: root.changed
         activeFocusOnTab: root.changed

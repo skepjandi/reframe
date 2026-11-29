@@ -18,7 +18,7 @@ Interactive {
     property real _scrubStart: 0
     signal edited(real value)
 
-    implicitWidth: 72
+    implicitWidth: Theme.touch ? 88 : 72
     keyActivates: false
     Accessible.role: Accessible.EditableText
     Accessible.focusable: true

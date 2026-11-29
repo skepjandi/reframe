@@ -210,12 +210,18 @@ fn run_editor_session(window_width: Option<u32>) {
 }
 
 #[test]
-fn the_editor_completes_an_offscreen_editing_session() {
-    run_editor_session(None);
+fn the_editor_completes_a_desktop_layout_editing_session() {
+    run_editor_session(Some(1280));
 }
 
-/// The same editing session in the phone layout (393 px, the iPhone 16 class): the media panel is
-/// a bottom sheet there and the whole flow must complete without the controls leaving the window.
+/// The same end-to-end editing flow at the tablet breakpoint, where panel and player rearrange.
+#[test]
+fn the_editor_completes_a_tablet_layout_editing_session() {
+    run_editor_session(Some(834));
+}
+
+/// The same editing session in the phone layout (393 px): the media panel is a bottom sheet there
+/// and the whole flow must complete without the controls leaving the window.
 #[test]
 fn the_editor_completes_a_phone_layout_editing_session() {
     run_editor_session(Some(393));
@@ -270,7 +276,8 @@ fn only_the_theme_holds_radii_and_control_sizes() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let fixture = name.starts_with("Test") || name == "UiSelfTest.qml" || name == "ComponentGallery.qml";
+        let fixture =
+            name.starts_with("Test") || name == "UiSelfTest.qml" || name == "ComponentGallery.qml";
         if path.extension().is_none_or(|ext| ext != "qml")
             || name == "Theme.qml"
             || name == "BrandMark.qml"
@@ -281,16 +288,18 @@ fn only_the_theme_holds_radii_and_control_sizes() {
         for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             for property in ["radius", "font.pixelSize", "font.pointSize"] {
-                if let Some(at) = find_property(code, property) {
-                    if code[at..].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
-                        offenders.push(format!(
-                            "{}:{}: literal {} value: {}",
-                            path.display(),
-                            number + 1,
-                            property,
-                            line.trim()
-                        ));
-                    }
+                if let Some(at) = find_property(code, property)
+                    && code[at..]
+                        .trim_start()
+                        .starts_with(|c: char| c.is_ascii_digit())
+                {
+                    offenders.push(format!(
+                        "{}:{}: literal {} value: {}",
+                        path.display(),
+                        number + 1,
+                        property,
+                        line.trim()
+                    ));
                 }
             }
             for property in ["height", "width", "implicitHeight", "implicitWidth", "size"] {
@@ -326,8 +335,8 @@ fn only_the_theme_holds_radii_and_control_sizes() {
 fn find_property(code: &str, property: &str) -> Option<usize> {
     let needle = format!("{property}:");
     let mut from = 0;
-    while let Some(at) = code[from..].find(&needle) {
-        at += from;
+    while let Some(relative_at) = code[from..].find(&needle) {
+        let at = from + relative_at;
         let boundary = code[..at]
             .chars()
             .next_back()
@@ -367,17 +376,27 @@ fn design_doc_tokens_match_the_theme_and_pass_contrast() {
         let Some((name, digits)) = after.split_once(": \"#") else {
             continue;
         };
-        let digits: String = digits.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+        let digits: String = digits
+            .chars()
+            .take_while(|c| c.is_ascii_hexdigit())
+            .collect();
         if digits.len() == 6 {
-            theme_tokens.push((name.trim().to_string(), u32::from_str_radix(&digits, 16).unwrap()));
+            theme_tokens.push((
+                name.trim().to_string(),
+                u32::from_str_radix(&digits, 16).unwrap(),
+            ));
         }
     }
-    assert!(theme_tokens.len() >= 17, "Theme.qml parsed {} colour tokens", theme_tokens.len());
+    assert!(
+        theme_tokens.len() >= 17,
+        "Theme.qml parsed {} colour tokens",
+        theme_tokens.len()
+    );
     let token = |name: &str| {
         theme_tokens
             .iter()
             .find(|(token, _)| token == name)
- .map(|(_, hex)| *hex)
+            .map(|(_, hex)| *hex)
             .unwrap_or_else(|| panic!("Theme.qml has no colour token {name}"))
     };
 
@@ -385,13 +404,23 @@ fn design_doc_tokens_match_the_theme_and_pass_contrast() {
     for line in design.lines() {
         let rest = line.trim().strip_prefix('|').map(str::trim).unwrap_or("");
         let mut cells = rest.split('|').map(str::trim);
-        let Some(name) = cells.next().unwrap_or("").strip_prefix('`').and_then(|n| n.strip_suffix('`')) else {
+        let Some(name) = cells
+            .next()
+            .unwrap_or("")
+            .strip_prefix('`')
+            .and_then(|n| n.strip_suffix('`'))
+        else {
             continue;
         };
         if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
             continue;
         }
-        let Some(hex) = cells.next().unwrap_or("").strip_prefix('`').and_then(|h| h.strip_prefix('#')) else {
+        let Some(hex) = cells
+            .next()
+            .unwrap_or("")
+            .strip_prefix('`')
+            .and_then(|h| h.strip_prefix('#'))
+        else {
             continue;
         };
         if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -454,7 +483,11 @@ fn contrast(a: u32, b: u32) -> f64 {
 fn luminance(hex: u32) -> f64 {
     let channel = |shift: u32| {
         let v = ((hex >> shift) & 0xff) as f64 / 255.0;
-        if v <= 0.039_28 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     };
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
 }
@@ -466,10 +499,27 @@ fn luminance(hex: u32) -> f64 {
 fn buttons_come_from_the_one_family() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
     let family = [
-        "Btn", "IconBtn", "Toggle", "Check", "RadioGroup", "Segmented", "Chip", "ToolRail",
-        "TabStrip", "MarkerFlag", "MediaCell", "KeyframeDiamond", "NumberField", "ColorSwatch",
+        "Btn",
+        "IconBtn",
+        "Toggle",
+        "Check",
+        "RadioGroup",
+        "Segmented",
+        "Chip",
+        "ToolRail",
+        "TabStrip",
+        "MarkerFlag",
+        "MediaCell",
+        "KeyframeDiamond",
+        "NumberField",
+        "ColorSwatch",
     ];
+    let component_tests = std::fs::read_to_string(dir.join("TestComponents.qml")).unwrap();
     for member in family {
+        assert!(
+            component_tests.contains(&format!("{member} {{")),
+            "{member} is registered but not instantiated by the all-layout accessibility and hit-target test"
+        );
         let path = dir.join(format!("{member}.qml"));
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|_| panic!("the button family is missing {member}.qml"));
