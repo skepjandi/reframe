@@ -295,7 +295,7 @@ impl qobject::Editor {
     pub fn set_config_dir(self: Pin<&mut Self>, dir: &QString) {
         let dir = dir.to_string();
         self.run_state(|state| {
-            state.set_config_dir((!dir.is_empty()).then(|| dir.into()));
+            state.set_config_dir((!dir.is_empty()).then(|| crate::dispatch::path_from_url(&dir)));
         });
     }
 
