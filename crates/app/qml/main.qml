@@ -26,7 +26,6 @@ ApplicationWindow {
     readonly property var recentData: JSON.parse(backend.recent)
     property string captionFormat: "srt"
     property string mediaSelection: ""
-    property var e2eMediaGrid: null
 
     function act(action, args) {
         return JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
@@ -63,6 +62,10 @@ ApplicationWindow {
     property var e2eDriver: null
     property int e2eStage: 0
     property int e2eWait: 0
+    // the window width the session runs at (--e2e-width; the desktop default) and the layout
+    // class that width has, so a layout check can restore it
+    property int e2eWidth: 1280
+    property string e2eClass: ""
     function e2eArg(name) {
         var prefix = "--e2e-" + name + "="
         for (var i = 0; i < Qt.application.arguments.length; i++)
@@ -93,6 +96,24 @@ ApplicationWindow {
         e2eDriver.mouse(1, target.x, target.y, 1, 0)
         e2eDriver.settle()
     }
+    // The media grid of whichever arrangement is on screen: the panel component is instantiated
+    // once per arrangement host, so a stored id would name a hidden copy in the other class.
+    function e2eVisibleGrid() {
+        var found = null
+        function walk(it) {
+            if (found || !it.visible)
+                return
+            if (it.objectName === "media-grid") {
+                found = it
+                return
+            }
+            for (var i = 0; i < it.children.length; i++)
+                walk(it.children[i])
+        }
+        var rootItem = Theme.phone && shell.sheet.opened ? shell.sheet.contentItem : contentItem
+        walk(rootItem)
+        return found
+    }
     function e2eKey(key, modifiers, text) {
         e2eDriver.key(0, key, modifiers, text)
         e2eDriver.key(1, key, modifiers, text)
@@ -117,6 +138,11 @@ ApplicationWindow {
         e2eDriver.wait(50)
         if (LayoutClass.name !== "desktop")
             return e2eFail("desktop layout did not activate at " + win.width + " px: " + LayoutClass.name)
+        win.width = e2eWidth
+        e2eDriver.wait(50)
+        if (LayoutClass.name !== e2eClass)
+            return e2eFail("the " + e2eClass + " layout did not come back at " + win.width + " px: "
+                           + LayoutClass.name)
         var actual = timelineData.selection.clips.map(function (id) { return String(id) })
         if (actual.length !== selection.length || actual[0] !== selection[0])
             return e2eFail("selection did not survive layout changes")
@@ -130,6 +156,13 @@ ApplicationWindow {
         var media = e2eArg("media")
         if (folder === "" || media === "" || e2eArg("output") === "")
             return e2eFail("missing --e2e-project, --e2e-media or --e2e-output")
+        var width = Number(e2eArg("width"))
+        if (width > 0) {
+            e2eWidth = width
+            win.width = width
+            e2eDriver.settle()
+        }
+        e2eClass = LayoutClass.name
         e2eAction("new_project", { name: "UI editing test", width: 96, height: 64 })
         e2eDriver.report("E2E project created")
         e2eAction("save_project_as", { folder: folder })
@@ -153,12 +186,25 @@ ApplicationWindow {
         if (++e2eWait > 1200)
             return e2eFail("timed out at stage " + e2eStage)
         if (e2eStage === 1 && assetData.assets.length > 0 && assetData.assets[0].has_video) {
-            var assetCell = e2eMediaGrid ? e2eMediaGrid.itemAtIndex(0) : null
+            var grid = e2eVisibleGrid()
+            var assetCell = grid ? grid.itemAtIndex(0) : null
+            // the phone keeps panels in a bottom sheet: open it the way tapping a tool does,
+            // or the cell is hidden and the drag never reaches it
+            if (Theme.phone && !assetCell && !shell.sheet.opened) {
+                shell.sheet.open()
+                e2eDriver.wait(250)
+                grid = e2eVisibleGrid()
+                assetCell = grid ? grid.itemAtIndex(0) : null
+            }
             if (!assetCell)
                 return
             var target = shell.timeline.mapToItem(null, shell.timeline.width / 2,
                                                   shell.timeline.height / 2)
             e2eDrag(assetCell, target)
+            if (Theme.phone) {
+                shell.sheet.close()
+                e2eDriver.settle()
+            }
             e2eDriver.report("E2E dragged imported media to the timeline")
             e2eStage = 2
             e2eWait = 0
@@ -350,6 +396,7 @@ ApplicationWindow {
             }
             GridView {
                 id: mediaGrid
+                objectName: "media-grid"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 cellWidth: Theme.touch ? 144 : 128
@@ -357,7 +404,6 @@ ApplicationWindow {
                 model: assetData.assets
                 clip: true
                 Accessible.name: "Media assets"
-                Component.onCompleted: win.e2eMediaGrid = mediaGrid
                 delegate: MediaCell {
                     required property var modelData
                     width: GridView.view.cellWidth - Theme.space1

@@ -111,7 +111,12 @@ FocusScope {
                 fpsDen: root.fpsDen
                 Layout.rightMargin: Theme.space1
             }
+            // the phone keeps only the frame stepper and play: the full row's implicit minimum
+            // (two timecodes and seven buttons) is wider than a phone screen, and a layout child
+            // never shrinks below its implicit width, so the row would push the stage and the
+            // scrub bar off the window
             Txt {
+                visible: !Theme.phone
                 text: "/ " + Format.timecode(root.duration, root.fpsNum, root.fpsDen)
                 mono: true
                 muted: true
@@ -119,7 +124,7 @@ FocusScope {
                 Accessible.ignored: true
             }
             Item { Layout.fillWidth: true }
-            IconBtn { icon: "skip-back"; name: "Go to start"; onActivated: root.seekRequested(0) }
+            IconBtn { icon: "skip-back"; name: "Go to start"; visible: !Theme.phone; onActivated: root.seekRequested(0) }
             IconBtn { icon: "step-back"; name: "Previous frame"; onActivated: root.stepRequested(-1) }
             Btn {
                 icon: root.playing ? "pause" : "play"
@@ -131,11 +136,12 @@ FocusScope {
                 onActivated: root.playToggled(!root.playing)
             }
             IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }
-            IconBtn { icon: "skip-forward"; name: "Go to end"; onActivated: root.seekRequested(root.duration) }
-            Item { Layout.fillWidth: true }
+            IconBtn { icon: "skip-forward"; name: "Go to end"; visible: !Theme.phone; onActivated: root.seekRequested(root.duration) }
+            Item { visible: !Theme.phone; Layout.fillWidth: true }
             IconBtn {
                 icon: "frame"
                 name: "Safe areas"
+                visible: !Theme.phone
                 checkable: true
                 checked: root.showSafeAreas
                 onToggled: v => { root.showSafeAreas = v; root.safeAreasToggled(v) }
@@ -143,6 +149,7 @@ FocusScope {
             IconBtn {
                 icon: root.fullscreen ? "minimize" : "maximize"
                 name: root.fullscreen ? "Exit full screen" : "Full screen"
+                visible: !Theme.phone
                 onActivated: { root.fullscreen = !root.fullscreen; root.fullscreenToggled(root.fullscreen) }
             }
         }

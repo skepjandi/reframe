@@ -96,8 +96,9 @@ fn the_scripted_ui_session_passes() {
 }
 
 /// Runs the real editor UI against a locally encoded fixture, then decodes the exported result.
-#[test]
-fn the_editor_completes_an_offscreen_editing_session() {
+/// `window_width` runs the whole session at that width instead of the desktop default, exercising
+/// the phone layout when it is phone-class.
+fn run_editor_session(window_width: Option<u32>) {
     let dir = tempfile::tempdir().unwrap();
     let media_path = dir.path().join("fixture.mp4");
     let project_path = dir.path().join("project.reframe");
@@ -112,14 +113,19 @@ fn the_editor_completes_an_offscreen_editing_session() {
     }
     encoder.finish().unwrap();
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_reframe-app"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_reframe-app"));
+    command
         .arg("--selftest-e2e")
         .arg(format!("--e2e-media={}", media_path.display()))
         .arg(format!("--e2e-project={}", project_path.display()))
         .arg(format!("--e2e-output={}", export_path.display()))
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("QT_QUICK_BACKEND", "software")
-        .env("QML_NO_TOUCH_COMPRESSION", "1")
+        .env("QML_NO_TOUCH_COMPRESSION", "1");
+    if let Some(width) = window_width {
+        command.arg(format!("--e2e-width={width}"));
+    }
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -134,7 +140,7 @@ fn the_editor_completes_an_offscreen_editing_session() {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            panic!("the editing session did not finish in time:\n{log}");
+            panic!("the editing session at width {window_width:?} did not finish in time:\n{log}");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -201,6 +207,18 @@ fn the_editor_completes_an_offscreen_editing_session() {
         pixel[..3].iter().all(|c| c.abs_diff(61) <= 3) && pixel[3] == 255,
         "unexpected first pixel: {pixel:?}"
     );
+}
+
+#[test]
+fn the_editor_completes_an_offscreen_editing_session() {
+    run_editor_session(None);
+}
+
+/// The same editing session in the phone layout (393 px, the iPhone 16 class): the media panel is
+/// a bottom sheet there and the whole flow must complete without the controls leaving the window.
+#[test]
+fn the_editor_completes_a_phone_layout_editing_session() {
+    run_editor_session(Some(393));
 }
 
 /// Colours live in `Theme.qml` only: no other component may carry a hex colour literal.

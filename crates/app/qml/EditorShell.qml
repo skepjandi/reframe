@@ -10,7 +10,7 @@ import QtQuick.Layouts
 // The host supplies `toolSlots`, `mediaSlot`, `detailsSlot` and `stageSlot`.
 // Properties: projectName, canExport/canUndo/canRedo, tracks, markers, selection, playhead, duration,
 //   pixelsPerSecond, snapping, fpsNum, fpsDen, playing, aspect, tool, tools; `timeline` and `player`
-//   expose the views for the host.
+//   expose the views, `sheet` the phone's bottom panel, `toasts` the toast host.
 // Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
 //   stepFramesRequested(frames), toolPicked(id). Global keys: Space play, Ctrl+Z / Ctrl+Shift+Z,
 //   Ctrl+E export, ? shortcut sheet.
@@ -51,6 +51,7 @@ FocusScope {
     property alias timeline: timelineView
     property alias player: playerFrame
     property alias toasts: toastHost
+    property alias sheet: panelSheet
     readonly property bool hasSelection: timelineView.selection.length > 0
     readonly property string layoutClass: LayoutClass.name
     signal newRequested
@@ -134,23 +135,27 @@ FocusScope {
             anchors.margins: Theme.space1
             spacing: 0
             RowLayout {
+                id: timelineTools
                 Layout.fillWidth: true
                 spacing: Theme.space1
-                IconBtn { icon: "undo-2"; name: "Undo"; enabled: root.canUndo; onActivated: root.undoRequested() }
-                IconBtn { icon: "redo-2"; name: "Redo"; enabled: root.canRedo; onActivated: root.redoRequested() }
-                IconBtn { icon: "scissors"; name: "Split at playhead"; onActivated: timelineView.splitAt(timelineView.playhead) }
+                // six 48 px buttons do not fit a 320 px window; 44 is the touch floor
+                readonly property int toolSize: Theme.phone ? Theme.hitMinTouch : Theme.controlHeight
+                IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: "Undo"; enabled: root.canUndo; onActivated: root.undoRequested() }
+                IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: "Redo"; enabled: root.canRedo; onActivated: root.redoRequested() }
+                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: "Split at playhead"; onActivated: timelineView.splitAt(timelineView.playhead) }
                 IconBtn {
+                    size: timelineTools.toolSize
                     icon: "trash"
                     name: "Delete selection"
                     enabled: root.hasSelection
                     onActivated: timelineView.deleteRequested(timelineView.selection.slice())
                 }
-                IconBtn { icon: "magnet"; name: "Snapping"; checkable: true; checked: timelineView.snapping
+                IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: "Snapping"; checkable: true; checked: timelineView.snapping
                           onToggled: v => timelineView.snapping = v }
                 Item { Layout.fillWidth: true }
                 IconBtn { icon: "minus"; name: "Zoom out"; visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
                 IconBtn { icon: "plus"; name: "Zoom in"; visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
-                IconBtn { icon: "scan-line"; name: "Fit timeline"; onActivated: timelineView.zoomToFit() }
+                IconBtn { size: timelineTools.toolSize; icon: "scan-line"; name: "Fit timeline"; onActivated: timelineView.zoomToFit() }
             }
             TimelineView {
                 id: timelineView
