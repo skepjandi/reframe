@@ -487,7 +487,11 @@ mod tests {
         wait_for(&events, &Event::MediaReady(Id(11)));
         let analysis = worker.analysis(Id(11)).expect("analysis");
         let poster = analysis.poster.expect("poster");
-        assert_eq!(poster.height(), POSTER_HEIGHT);
+        assert_eq!(
+            poster.height(),
+            64,
+            "posters are never upscaled past the 64 px source"
+        );
         let peaks = analysis.peaks.expect("waveform");
         assert_eq!(peaks.len(), ASSET_WAVEFORM_BUCKETS);
         assert!(peaks.iter().any(|p| p.max > 0.3));

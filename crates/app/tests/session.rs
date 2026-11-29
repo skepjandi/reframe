@@ -586,6 +586,7 @@ fn undo_all_restores_the_original() {
     stored_project(&mut state, "Undo", &folder);
     let (_, clip) = import_video_clip(&mut state, tmp.path(), 5);
     let before = state.snapshot_json();
+    let baseline: HistoryJson = serde_json::from_str(&state.history_json()).unwrap();
     assert_eq!(state.project().clip_count(), 1);
     assert_eq!(state.project().markers.len(), 0);
 
@@ -624,15 +625,16 @@ fn undo_all_restores_the_original() {
     assert_eq!(state.project().clip_count(), 3);
     assert_eq!(state.project().markers.len(), 1);
 
-    // Undo until history says there is nothing left: exactly the five edits.
-    let mut undone = 0;
-    while state.undo().unwrap() {
-        undone += 1;
+    // Each of the five edits is exactly one history step; undoing them (and only them, the
+    // import before them stays) restores the project.
+    let edited: HistoryJson = serde_json::from_str(&state.history_json()).unwrap();
+    assert_eq!(edited.undo_count - baseline.undo_count, 5);
+    for _ in 0..5 {
+        assert!(state.undo().unwrap());
     }
-    assert_eq!(undone, 5);
     let history: HistoryJson = serde_json::from_str(&state.history_json()).unwrap();
-    assert!(!history.can_undo);
-    assert!(history.can_redo, "the edits are redoable again");
+    assert_eq!(history.undo_count, baseline.undo_count);
+    assert_eq!(history.redo_count, 5, "the edits are redoable again");
 
     assert_eq!(
         state.snapshot_json(),
@@ -655,7 +657,7 @@ fn playhead_and_snapping() {
 
     let mut state = new_state();
     stored_project(&mut state, "Snapping", &folder);
-    import_video_clip(&mut state, tmp.path(), 5);
+    import_video_clip(&mut state, tmp.path(), 12);
 
     // seek and step_frames are exact frame arithmetic, never float seconds.
     state.seek_frame(7).unwrap();
