@@ -25,6 +25,9 @@ cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+reframe-media = { path = "../media" }
+
 [build-dependencies]
 cxx-qt-build = "=0.10.0"
 
