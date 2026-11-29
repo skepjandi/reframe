@@ -12,8 +12,9 @@
 //!   ignored, a cue ends where the next begins and the last lasts [`LRC_LAST_CUE_SECONDS`].
 //!   Precision is centiseconds.
 //! * ASS: the `[Events]` section's `Dialogue:` lines through its `Format:` line; override blocks
-//!   `{...}` are removed except `\k`/`\kf`/`\ko` karaoke durations, which become word timings;
-//!   `\N`/`\n` are line breaks. The writer emits a single `Default` style.
+//!   are removed except `\k`/`\kf`/`\ko` karaoke durations, which become word timings, and
+//!   `\b1`/`\b0` spans, which become `highlight_words`. SRT, VTT and LRC deterministically drop
+//!   emphasis because those formats cannot express inline overrides; `\N`/`\n` are line breaks.
 
 use std::fmt::Write as _;
 
@@ -458,18 +459,21 @@ fn parse_ass_time(text: &str) -> Option<Ticks> {
         .map(Ticks)
 }
 
-/// Strip override blocks, converting karaoke tags to word timings. Returns the text and words.
-fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>) {
+/// Strip override blocks, converting karaoke tags to word timings and bold spans to highlights.
+fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>, Vec<String>) {
     let mut text = String::new();
     let mut words: Vec<Word> = Vec::new();
+    let mut highlights = Vec::new();
     let mut cursor = start;
-    // (duration, byte offset in `text` where the syllable begins)
-    let mut pending: Option<(Ticks, usize)> = None;
+    let mut pending: Option<(Ticks, usize, bool)> = None;
+    let mut highlighted = false;
+    let mut highlight_start: Option<usize> = None;
     let flush = |text: &str,
-                 pending: &mut Option<(Ticks, usize)>,
+                 pending: &mut Option<(Ticks, usize, bool)>,
                  cursor: &mut Ticks,
-                 words: &mut Vec<Word>| {
-        if let Some((duration, begin)) = pending.take() {
+                 words: &mut Vec<Word>,
+                 highlights: &mut Vec<String>| {
+        if let Some((duration, begin, emphasize)) = pending.take() {
             let syllable = text.get(begin..).unwrap_or("").trim();
             let end = Ticks(cursor.0.saturating_add(duration.0));
             if !syllable.is_empty() {
@@ -478,6 +482,9 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>) {
                     end,
                     text: syllable.to_owned(),
                 });
+                if emphasize {
+                    highlights.push(syllable.to_owned());
+                }
             }
             *cursor = end;
         }
@@ -492,14 +499,30 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>) {
             };
             for tag in after[..close].split('\\').skip(1) {
                 let tag = tag.trim();
+                if tag == "b1" {
+                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    highlighted = true;
+                    highlight_start = Some(text.len());
+                } else if tag == "b0" {
+                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    if let Some(begin) = highlight_start.take() {
+                        highlights.extend(
+                            text.get(begin..)
+                                .unwrap_or("")
+                                .split_whitespace()
+                                .map(str::to_owned),
+                        );
+                    }
+                    highlighted = false;
+                }
                 let value = ["kf", "ko", "k", "K"]
                     .iter()
                     .find_map(|p| tag.strip_prefix(p));
                 if let Some(value) = value
                     && let Some(cs) = digits(value.trim(), 6)
                 {
-                    flush(&text, &mut pending, &mut cursor, &mut words);
-                    pending = Some((Ticks(cs * TICKS_PER_CS), text.len()));
+                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    pending = Some((Ticks(cs * TICKS_PER_CS), text.len(), highlighted));
                 }
             }
             rest = &after[close + 1..];
@@ -520,8 +543,18 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>) {
             rest = chars.as_str();
         }
     }
-    flush(&text, &mut pending, &mut cursor, &mut words);
-    (text.trim().to_owned(), words)
+    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+    if let Some(begin) = highlight_start {
+        highlights.extend(
+            text.get(begin..)
+                .unwrap_or("")
+                .split_whitespace()
+                .map(str::to_owned),
+        );
+    }
+    highlights.sort();
+    highlights.dedup();
+    (text.trim().to_owned(), words, highlights)
 }
 
 fn parse_ass(text: &str) -> Result<Captions, CaptionIoError> {
@@ -564,14 +597,19 @@ fn parse_ass(text: &str) -> Result<Captions, CaptionIoError> {
             }
             let raw_text =
                 field("text").ok_or_else(|| syntax(number, "Format has no Text column"))?;
-            let (cleaned, mut words) = ass_text(raw_text, start);
+            let (cleaned, mut words, highlights) = ass_text(raw_text, start);
             if cleaned.is_empty() {
                 continue;
             }
-            // Keep only word timings that stay inside the cue (hostile files).
             words.retain(|w| w.end <= end && w.start >= start);
             let mut cue = Cue::new(start, end, &cleaned);
             cue.words = words;
+            if !highlights.is_empty() {
+                cue.style = Some(crate::caption::CaptionStyle {
+                    highlight_words: highlights,
+                    ..crate::caption::CaptionStyle::default()
+                });
+            }
             cue.speaker = field("name")
                 .map(str::trim)
                 .filter(|n| !n.is_empty())
@@ -613,7 +651,24 @@ fn write_ass(captions: &Captions) -> String {
     for cue in &captions.cues {
         let speaker = cue.speaker.as_deref().unwrap_or("").replace(',', " ");
         let body = if cue.words.is_empty() {
-            ass_escape(&cue.text)
+            let mut body = String::new();
+            for part in cue.text.split_inclusive(char::is_whitespace) {
+                let word = part.trim_matches(char::is_whitespace);
+                let emphasized = cue.style.as_ref().is_some_and(|style| {
+                    style
+                        .highlight_words
+                        .iter()
+                        .any(|highlight| highlight.eq_ignore_ascii_case(word))
+                });
+                if emphasized {
+                    body.push_str("{\\b1}");
+                }
+                body.push_str(&ass_escape(part));
+                if emphasized {
+                    body.push_str("{\\b0}");
+                }
+            }
+            body
         } else {
             let mut body = String::new();
             let mut cursor = cue.start;
@@ -622,8 +677,20 @@ fn write_ass(captions: &Captions) -> String {
                 if gap > 0 {
                     let _ = write!(body, "{{\\k{gap}}}");
                 }
+                let emphasized = cue.style.as_ref().is_some_and(|style| {
+                    style
+                        .highlight_words
+                        .iter()
+                        .any(|highlight| highlight.eq_ignore_ascii_case(&word.text))
+                });
+                if emphasized {
+                    body.push_str("{\\b1}");
+                }
                 let len = to_units(Ticks((word.end.0 - word.start.0).max(0)), TICKS_PER_CS);
                 let _ = write!(body, "{{\\k{len}}}{} ", ass_escape(&word.text));
+                if emphasized {
+                    body.push_str("{\\b0}");
+                }
                 cursor = word.end;
             }
             body.trim_end().to_owned()
@@ -863,6 +930,48 @@ mod tests {
         assert_eq!(again.cues[0].words.len(), 3);
         assert_eq!(again.cues[0].start, first.start);
         assert_eq!(again.cues[0].speaker.as_deref(), Some("Bob"));
+    }
+
+    #[test]
+    fn ass_inline_bold_highlights_round_trip() {
+        let source = "[Events]\nFormat: Start, End, Text\nDialogue: 0:00:00.00,0:00:01.00,{\\b1}{\\k50}world{\\b0}{\\k50} off\n";
+        let parsed = parse(CaptionFormat::Ass, source).unwrap();
+        assert_eq!(
+            parsed.cues[0].style.as_ref().unwrap().highlight_words,
+            vec!["world"]
+        );
+        let again = parse(CaptionFormat::Ass, &write(CaptionFormat::Ass, &parsed)).unwrap();
+        assert_eq!(
+            again.cues[0].style.as_ref().unwrap().highlight_words,
+            vec!["world"]
+        );
+        let mut plain = cue(0, 1000, "say hello");
+        plain.style = Some(crate::caption::CaptionStyle {
+            highlight_words: vec!["hello".into()],
+            ..crate::caption::CaptionStyle::default()
+        });
+        let no_timings = captions(vec![plain]);
+        let parsed = parse(CaptionFormat::Ass, &write(CaptionFormat::Ass, &no_timings)).unwrap();
+        assert_eq!(
+            parsed.cues[0].style.as_ref().unwrap().highlight_words,
+            vec!["hello"]
+        );
+    }
+
+    #[test]
+    fn non_ass_formats_drop_highlight_metadata() {
+        let mut cue = cue(0, 1000, "hello");
+        cue.style = Some(crate::caption::CaptionStyle {
+            highlight_words: vec!["hello".into()],
+            ..crate::caption::CaptionStyle::default()
+        });
+        let original = captions(vec![cue]);
+        for format in [CaptionFormat::Srt, CaptionFormat::Vtt, CaptionFormat::Lrc] {
+            let text = write(format, &original);
+            let round_trip = parse(format, &text).unwrap();
+            assert_eq!(round_trip.cues[0].text, "hello");
+            assert!(round_trip.cues[0].style.is_none());
+        }
     }
 
     #[test]

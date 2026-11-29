@@ -9,7 +9,7 @@
 | `models` | `Manifest` (parsed from `crates/neural/models.toml`), `ModelEntry`, `Notice`, `ModelStore::{open, open_with, status, verify, path, install_from_file, remove, list, attributions}`, `ModelStatus::{Missing, Installed, Corrupt}`. |
 | `resample` | `downmix_mono`, `resample` (Hann-windowed sinc, any rate pair), `to_mono_16k`. |
 | `vad` | `VoiceActivity` trait, `spans_from_probabilities` (hysteresis, min speech/silence, padding, merge), `VadConfig`, `SpeechSpan` (`Ticks`). |
-| `transcribe` | `Transcriber` trait, `Segment`/`Word` (`Ticks`), `transcribe_audio` (VAD gating, window planning, timestamp offsetting), `words_from_tokens`, `to_captions` (segments to `reframe_core::caption::Cue`, always passes `Cue::validate`). |
+| `transcribe` | `Transcriber` trait, `Segment`/`Word` (`Ticks`), `transcribe_audio` (VAD gating, window planning, timestamp offsetting), `words_from_tokens`, `to_captions(segments, language, keywords)` (segments to validated cues; optional case-insensitive keywords populate `CaptionStyle.highlight_words`). |
 | `whisper` (feature `whisper`, default) | `WhisperTranscriber` (whisper.cpp via `whisper-rs`), `SileroVad` (Silero v6.2 through whisper.cpp's built-in VAD). |
 | `matte` | `Matte` trait, `U2NetpMatte` (tract), `preprocess`, `postprocess`, `Alpha`, `apply_alpha`, `refine`, `TemporalSmoother`. |
 | `denoise` | `Denoise` trait, `RnnoiseDenoise` (nnnoiseless). Off by default: nothing constructs it unless the caller opts in. |

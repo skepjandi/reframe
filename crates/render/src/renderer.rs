@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use reframe_ai::interp::{InterpConfig, interpolate_frame};
+use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::Background as CoreBackground;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
@@ -43,6 +44,7 @@ use reframe_engine::{
 use reframe_frame::Frame;
 use reframe_fx::effects::{self, Context};
 use reframe_fx::filters;
+use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
 
 use crate::anim::{self, Delta, Slot};
 use crate::convert;
@@ -138,7 +140,86 @@ fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result
             }
         }
     }
+
     Ok(out)
+}
+fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64) -> Result<()> {
+    let default_style;
+    let settings = match cue.style.as_ref() {
+        Some(style) => style,
+        None => {
+            default_style = CaptionStyle::default();
+            &default_style
+        }
+    };
+    let color = settings.color;
+    let font = if settings.font_family == "sans-serif" {
+        FontSource::Bundled
+    } else {
+        FontSource::Family(settings.font_family.clone())
+    };
+    let style = TextStyle {
+        font,
+        size: (settings.size * scale).clamp(1.0, 1024.0) as f32,
+        weight: if settings.bold { 700 } else { 400 },
+        italic: settings.italic,
+        color: [color.r, color.g, color.b, color.a],
+        stroke: settings.outline_color.map(|c| Stroke {
+            color: [c.r, c.g, c.b, c.a],
+            width: (2.0 * scale).clamp(0.0, 64.0) as f32,
+        }),
+        align: match settings.align {
+            reframe_core::text::Align::Left => TextAlign::Left,
+            reframe_core::text::Align::Center => TextAlign::Center,
+            reframe_core::text::Align::Right => TextAlign::Right,
+        },
+        underline: settings.underline,
+        max_width: Some((canvas.width() as f32 * 0.9).max(1.0)),
+        ..TextStyle::default()
+    };
+    let highlight = settings.highlight_color.unwrap_or(reframe_core::Rgba {
+        r: 255,
+        g: 220,
+        b: 0,
+        a: 255,
+    });
+    let overlay = render_text_highlighted(
+        &style,
+        &cue.text,
+        &settings.highlight_words,
+        [highlight.r, highlight.g, highlight.b, highlight.a],
+    )?
+    .frame;
+    let x0 = canvas.width().saturating_sub(overlay.width()) / 2;
+    let y0 = canvas
+        .height()
+        .saturating_sub(overlay.height())
+        .saturating_sub((32.0 * scale).round() as u32);
+    for y in 0..overlay.height().min(canvas.height().saturating_sub(y0)) {
+        for x in 0..overlay.width().min(canvas.width().saturating_sub(x0)) {
+            let src_start = ((y * overlay.width() + x) * 4) as usize;
+            let src = &overlay.data()[src_start..src_start + 4];
+            if src[3] == 0 {
+                continue;
+            }
+            let dst_start = ((y + y0) * canvas.width() + x + x0) as usize * 4;
+            let dst = &mut canvas.data_mut()[dst_start..dst_start + 4];
+            let sa = u32::from(src[3]);
+            let da = u32::from(dst[3]);
+            let out_a = sa + (da * (255 - sa) + 127) / 255;
+            for c in 0..3 {
+                let premultiplied = u32::from(src[c]) * sa
+                    + (u32::from(dst[c]) * da * (255 - sa) + 127) / 255;
+                dst[c] = if out_a == 0 {
+                    0
+                } else {
+                    ((premultiplied + out_a / 2) / out_a).min(255) as u8
+                };
+            }
+            dst[3] = out_a.min(255) as u8;
+        }
+    }
+    Ok(())
 }
 
 fn gain_frame(frame: &Frame, gain: f64) -> Result<Frame> {
@@ -226,7 +307,7 @@ impl Renderer {
         *lock(&self.state) = State::new();
     }
 
-    /// The picture of `project` at timeline time `t`.
+    /// The picture of `project` at timeline time `t`, including any active caption cues.
     pub fn render_frame(&self, project: &Project, t: Ticks) -> Result<Frame> {
         if t < Ticks::ZERO {
             return Err(RenderError::NegativeTime(t.0));
@@ -234,7 +315,16 @@ impl Renderer {
         let (w, h) = self.canvas_size(project);
         let ctx = Ctx { project, w, h };
         let canvas = self.background(&ctx, t)?;
-        self.render_timeline(&ctx, &project.timeline, t, canvas, 0)
+        let mut frame = self.render_timeline(&ctx, &project.timeline, t, canvas, 0)?;
+        for cue in project
+            .captions
+            .cues
+            .iter()
+            .filter(|cue| cue.start <= t && t < cue.end)
+        {
+            draw_caption(&mut frame, cue, self.options.preview_scale)?;
+        }
+        Ok(frame)
     }
 
     /// The frame to show while the audio clock reads `clock`: the frame whose slot contains it,

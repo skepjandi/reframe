@@ -86,7 +86,7 @@ fn whisper_transcribes_synthesised_speech_with_vad_gating() {
         segments[0].start.as_secs_f64() > 1.0,
         "timestamps are on the clip timeline: {segments:?}"
     );
-    let cues = to_captions(&segments, Some("en"));
+    let cues = to_captions(&segments, Some("en"), None);
     assert!(!cues.is_empty());
     for cue in &cues {
         assert_eq!(cue.validate(), Ok(()));
