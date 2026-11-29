@@ -5,10 +5,15 @@ import org.reframe.app
 QtObject {
     property var t
 
+    readonly property Image _windowIcon: Image { source: "../assets/brand/icon-256.png" }
+    readonly property BrandMark _markSmall: BrandMark { size: 24 }
+    readonly property BrandMark _markLarge: BrandMark { size: 128 }
+
     function run() {
         tokens()
         fonts()
         icons()
+        brand()
         classes()
         format()
         timelineMath()
@@ -90,6 +95,15 @@ QtObject {
                         "chevron-left", "x", "check", "info", "share-2", "keyboard", "skip-back", "step-forward"]
         for (var r = 0; r < required.length; r++)
             t.check(Icons.has(required[r]), "required icon " + required[r])
+    }
+
+    function brand() {
+        t.eq(_windowIcon.status, Image.Ready, "the window icon is compiled into the module")
+        t.eq(_windowIcon.implicitWidth, 256, "the window icon is 256 px wide")
+        t.check(_markSmall.compact && !_markLarge.compact, "the mark uses the small-size cut at 32 px and below")
+        t.eq(_markSmall.clips.length, 4, "the mark has four clips")
+        t.check(_markLarge.playhead[0] > _markLarge.clips[0][0] + _markLarge.clips[0][2],
+                "the playhead clears the end of the first clip")
     }
 
     function classes() {

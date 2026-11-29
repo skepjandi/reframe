@@ -16,6 +16,9 @@ const FONTS: &[&str] = &[
     "assets/fonts/JetBrainsMono-Bold.ttf",
 ];
 
+/// The window icon (set in `lib.rs`); the rest of the brand assets are for the platform packages.
+const BRAND: &[&str] = &["assets/brand/icon-256.png"];
+
 /// Every `qml/*.qml` file. Capitalised names become component types; a file containing
 /// `pragma Singleton` is registered as a singleton. New components need no edit here.
 fn qml_files() -> Vec<QmlFile> {
@@ -42,7 +45,8 @@ fn qml_files() -> Vec<QmlFile> {
 
 fn main() {
     let module = QmlModule::new("org.reframe.app").qml_files(qml_files());
-    let mut builder = CxxQtBuilder::new_qml_module(module).qrc_resources(FONTS.iter().copied());
+    let mut builder = CxxQtBuilder::new_qml_module(module)
+        .qrc_resources(FONTS.iter().chain(BRAND.iter()).copied());
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }

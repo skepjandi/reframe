@@ -32,6 +32,8 @@ const UI_FONT_FAMILY: &str = "Instrument Sans";
 unsafe extern "C" {
     /// Defined in `cpp/frame_provider.cpp`.
     fn reframe_register_image_providers(engine: *mut core::ffi::c_void);
+    /// Defined in `cpp/frame_provider.cpp`: the Reframe icon for windows, the dock and the taskbar.
+    fn reframe_set_window_icon();
 }
 
 /// Which window the process opens, chosen from the command line.
@@ -99,6 +101,9 @@ where
     QQuickStyle::set_style(&QString::from("Basic"));
     // The shipped sans is the application font, so nothing falls back to the platform's default
     // ("Sans Serif" does not exist on every platform and Qt warns when it has to resolve it).
+    // SAFETY: takes no arguments and only calls `QGuiApplication::setWindowIcon`, which needs the
+    // application constructed above.
+    unsafe { reframe_set_window_icon() };
     if let Some(app) = app.as_mut() {
         let mut font = QFont::default();
         font.set_family(&QString::from(UI_FONT_FAMILY));

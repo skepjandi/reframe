@@ -178,7 +178,7 @@ FocusScope {
         width: parent.width - 2 * Theme.space2
         height: Theme.controlHeight
         spacing: Theme.space2
-        Icon { name: "clapperboard"; color: Theme.accent }
+        BrandMark { size: Theme.iconSize + Theme.space1 }
         Txt { text: "Reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
         Txt {
             visible: !Theme.phone

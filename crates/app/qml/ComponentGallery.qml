@@ -110,6 +110,16 @@ FocusScope {
             }
 
             GallerySection {
+                title: "Brand mark"
+                note: "Drawn from theme tokens; the small-size cut applies at 32 px and below."
+                BrandMark { size: 128 }
+                BrandMark { size: 64 }
+                BrandMark { size: 32 }
+                BrandMark { size: 24 }
+                BrandMark { size: 16 }
+            }
+
+            GallerySection {
                 title: "Icons"
                 note: Icons.names.length + " vendored Lucide icons (ISC), tinted from theme tokens."
                 Repeater {
