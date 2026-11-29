@@ -7,21 +7,26 @@ import QtQuick.Layouts
 //   desktop  tool rail | tool panel | player | details over the timeline
 //   tablet   collapsed rail | tabbed panel (tool, details) | player over the timeline
 //   phone    player over the timeline, a bottom toolbar of tools; panels open as bottom sheets
-// The integration wave fills the slots (Components): `toolSlots` maps a tool id to its panel,
-// `mediaSlot` is the fallback panel, `detailsSlot` the selected-clip details, `stageSlot` is drawn in the player.
-// Properties: projectName, canExport, tracks, markers, playhead, duration, fpsNum, fpsDen, playing,
-//   aspect, tool, tools ([{id, icon, label}]); `timeline` and `player` expose the views for the host.
-// Signals: exportRequested(), undoRequested(), redoRequested(), playToggled(bool), seekRequested(ticks),
-//   toolPicked(id). Global keys: Space play, Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet.
+// The host supplies `toolSlots`, `mediaSlot`, `detailsSlot` and `stageSlot`.
+// Properties: projectName, canExport/canUndo/canRedo, tracks, markers, selection, playhead, duration,
+//   pixelsPerSecond, snapping, fpsNum, fpsDen, playing, aspect, tool, tools; `timeline` and `player`
+//   expose the views for the host.
+// Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
+//   stepFramesRequested(frames), toolPicked(id). Global keys: Space play, Ctrl+Z / Ctrl+Shift+Z,
+//   Ctrl+E export, ? shortcut sheet.
 FocusScope {
     id: root
     property string projectName: "Untitled"
     property bool canExport: false
+    property bool canSaveAs: false
     property bool canUndo: false
     property bool canRedo: false
     property var tracks: []
     property var markers: []
     property real playhead: 0
+    property real pixelsPerSecond: 80
+    property bool snapping: true
+    property var selection: []
     property real duration: 0
     property int fpsNum: 30
     property int fpsDen: 1
@@ -48,11 +53,16 @@ FocusScope {
     property alias toasts: toastHost
     readonly property bool hasSelection: timelineView.selection.length > 0
     readonly property string layoutClass: LayoutClass.name
+    signal newRequested
+    signal openRequested
+    signal saveRequested
+    signal saveAsRequested
     signal exportRequested
     signal undoRequested
     signal redoRequested
     signal playToggled(bool playing)
     signal seekRequested(real ticks)
+    signal stepFramesRequested(int frames)
     signal toolPicked(string id)
 
     function toolLabel(id) {
@@ -102,8 +112,7 @@ FocusScope {
         fpsDen: root.fpsDen
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
-        onStepRequested: n => root.seekRequested(Math.max(0, root.playhead
-                + n * Format.ticksPerFrame(root.fpsNum, root.fpsDen)))
+        onStepRequested: n => root.stepFramesRequested(n)
         Loader { anchors.fill: parent; sourceComponent: root.stageSlot }
     }
 
@@ -153,6 +162,9 @@ FocusScope {
                 duration: root.duration
                 fpsNum: root.fpsNum
                 fpsDen: root.fpsDen
+                pixelsPerSecond: root.pixelsPerSecond
+                snapping: root.snapping
+                selection: root.selection
                 onSeekRequested: t => root.seekRequested(t)
             }
         }
@@ -175,6 +187,12 @@ FocusScope {
             Layout.fillWidth: true
             Accessible.name: "Project " + root.projectName
         }
+        IconBtn { icon: "folder-plus"; name: "New project"; visible: !Theme.phone; onActivated: root.newRequested() }
+        IconBtn { icon: "folder-open"; name: "Open project"; visible: !Theme.phone; onActivated: root.openRequested() }
+        IconBtn { icon: "save"; name: "Save project"; visible: !Theme.phone; onActivated: root.saveRequested() }
+        IconBtn { icon: "file-text"; name: "Save project as"; visible: !Theme.phone; enabled: root.canSaveAs; onActivated: root.saveAsRequested() }
+        IconBtn { id: projectActionsButton; icon: "menu"; name: "Project actions"; visible: Theme.phone
+                  onActivated: projectActions.openAt(projectActionsButton) }
         Item { visible: Theme.phone; Layout.fillWidth: true }
         IconBtn { icon: "keyboard"; name: "Keyboard shortcuts"; visible: !Theme.touch; onActivated: shortcuts.open() }
         Btn {
@@ -335,6 +353,22 @@ FocusScope {
         }
     }
     ShortcutSheet { id: shortcuts }
+    PopupMenu {
+        id: projectActions
+        name: "Project actions"
+        model: [
+            { label: "New project", icon: "folder-plus" },
+            { label: "Open project", icon: "folder-open" },
+            { label: "Save project", icon: "save" },
+            { label: "Save project as", icon: "file-text", enabled: root.canSaveAs }
+        ]
+        onTriggered: index => {
+            if (index === 0) root.newRequested()
+            else if (index === 1) root.openRequested()
+            else if (index === 2) root.saveRequested()
+            else if (index === 3) root.saveAsRequested()
+        }
+    }
     ToastHost {
         id: toastHost
         anchors.fill: parent
