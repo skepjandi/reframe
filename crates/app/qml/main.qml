@@ -139,7 +139,17 @@ ApplicationWindow {
         e2eStage = 1
         e2eTimer.start()
     }
+    // settle() pumps the event loop, so the 50 ms timer can re-enter here mid-gesture; nested
+    // calls would re-run the same stage's drag and recurse until the JS stack overflows, so one
+    // step runs at a time.
+    property bool e2eAdvancing: false
     function advanceE2e() {
+        if (e2eAdvancing)
+            return
+        e2eAdvancing = true
+        try { advanceE2eStep() } finally { e2eAdvancing = false }
+    }
+    function advanceE2eStep() {
         if (++e2eWait > 1200)
             return e2eFail("timed out at stage " + e2eStage)
         if (e2eStage === 1 && assetData.assets.length > 0 && assetData.assets[0].has_video) {

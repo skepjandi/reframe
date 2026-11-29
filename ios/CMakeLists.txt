@@ -10,7 +10,7 @@ if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")
 endif()
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
 qt_standard_project_setup()
 
 qt_add_executable(Reframe MACOSX_BUNDLE main.mm)
@@ -30,10 +30,42 @@ set_target_properties(Reframe PROPERTIES
     XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH YES)
 
 # force_load: the archive's static initialisers (cxx-qt registration, QML resources) are referenced by
-# nothing the linker can see.
+# nothing the linker can see. Qt6::Test is pulled in by cxx-qt-lib's `qt_full` feature (the UI
+# selftest's synthesized input lives in QtTest).
 target_link_libraries(Reframe PRIVATE
     -Wl,-force_load,${REFRAME_RUST_LIB}
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+
+# Apple frameworks the Rust archive references (a Rust staticlib keeps no link directives, so
+# they must be named here): cpal's iOS backend opens CoreAudio/AudioToolbox devices and follows
+# AVAudioSession interruptions/route changes.
+target_link_libraries(Reframe PRIVATE
+    "-Wl,-framework,CoreAudio" "-Wl,-framework,AudioToolbox" "-Wl,-framework,AVFoundation")
+
+# The vendored LGPL FFmpeg (shared dylibs with the -reframe suffix, built by
+# `cargo xtask ffmpeg --target <sdk triple>`). Cargo cannot pass it to the final link (a Rust
+# staticlib keeps no link directives), so CMake links the dylibs by their install names and the
+# app resolves them at runtime from <app>/Frameworks: scripts/ios-build.sh copies them there
+# (invariant 7: FFmpeg is shared-linked, never folded into the executable), and the rpath makes
+# the @rpath install names resolve. scripts/check-ffmpeg-bundle.sh asserts all of it on the
+# finished bundle.
+set(REFRAME_FFMPEG_PREFIX "" CACHE PATH "vendor/ffmpeg/<target> prefix with the LGPL FFmpeg dylibs")
+if(REFRAME_FFMPEG_PREFIX)
+    if(NOT EXISTS "${REFRAME_FFMPEG_PREFIX}/lib/pkgconfig/libavcodec.pc")
+        message(FATAL_ERROR "REFRAME_FFMPEG_PREFIX has no FFmpeg build; run cargo xtask ffmpeg --target")
+    endif()
+    # The real versioned files only; the unsuffixed names are symlinks.
+    file(GLOB REFRAME_FFMPEG_DYLIBS "${REFRAME_FFMPEG_PREFIX}/lib/lib*-reframe.*.dylib")
+    list(FILTER REFRAME_FFMPEG_DYLIBS INCLUDE REGEX "-reframe\\.[0-9]+\\.dylib$")
+    list(FILTER REFRAME_FFMPEG_DYLIBS EXCLUDE REGEX "\\.[0-9]+\\.[0-9]+\\.[0-9]+\\.dylib$")
+    if(NOT REFRAME_FFMPEG_DYLIBS)
+        message(FATAL_ERROR "no libav*-reframe dylibs in ${REFRAME_FFMPEG_PREFIX}/lib")
+    endif()
+    # The names are symlinks to the real files; their install names (@rpath/…N.dylib) are what
+    # the executable records, and scripts/ios-build.sh ships those names in <app>/Frameworks.
+    target_link_libraries(Reframe PRIVATE ${REFRAME_FFMPEG_DYLIBS})
+    target_link_options(Reframe PRIVATE "LINKER:-rpath,@executable_path/Frameworks")
+endif()
 # qmlimportscanner reads the shell's QML to learn which static QML plug-ins (QtQuick, Controls, ...) to link.
 set_target_properties(Reframe PROPERTIES QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${CMAKE_CURRENT_LIST_DIR}/../crates/app/qml")
 qt_import_plugins(Reframe INCLUDE_BY_TYPE platforms Qt::QIOSIntegrationPlugin)

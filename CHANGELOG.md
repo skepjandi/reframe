@@ -16,6 +16,10 @@ All notable changes to Reframe are documented here.
 - **App.** The editor's top bar draws the mark (`BrandMark`) and the window icon is set; the macOS bundle gets `Reframe.icns`, Android gets launcher and adaptive icons, iOS an app icon asset catalog.
 - **Not verified:** Android and iOS icons on a device or simulator; the Windows executable icon and a Linux desktop entry are not done.
 
+### feat(mobile): iOS simulator build links the vendored FFmpeg
+
+`cargo xtask ffmpeg` cross-builds the LGPL FFmpeg and codec libraries for the iOS simulator as shared `-reframe` dylibs embedded in the app; `ios-build.sh` builds the full editor app and `ios-run-selftest.sh` passes (main.qml loads). Fixes `Theme.qml` reading a Qt accessibility style hint that iOS lacks. The in-simulator editor session still fails (QML stack overflow in the phone layout); not verified beyond the load test.
+
 ### feat: media, engine, fx, audio, ai, core v2
 
 **Area:** `feat(core)`, `feat(media)`, `feat(engine)`, `feat(fx)`, `feat(audio)`, `feat(ai)`, `docs(wiki)`

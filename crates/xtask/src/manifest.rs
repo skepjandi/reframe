@@ -52,6 +52,7 @@ pub struct Lib {
     pub url: String,
     pub sha256: String,
     pub license: String,
+    /// Directory the archive extracts to.
     pub dir: String,
     pub build: BuildKind,
     #[serde(default)]
@@ -59,6 +60,17 @@ pub struct Lib {
     /// The FFmpeg `configure` switch that links this library.
     pub ffmpeg_flag: String,
     pub why: String,
+    /// Cross targets the library is not built for, each with the reason (its `ffmpeg_flag` is
+    /// dropped for those builds). Empty while every library cross-builds.
+    #[serde(default)]
+    pub skip: std::collections::BTreeMap<String, String>,
+}
+
+impl Lib {
+    /// `Some(reason)` when `target` is in the skip list.
+    pub fn skipped_on(&self, target: &str) -> Option<String> {
+        self.skip.get(target).cloned()
+    }
 }
 
 impl Manifest {
@@ -99,6 +111,17 @@ impl Manifest {
             }
             if lib.why.trim().is_empty() {
                 return Err(bad(format!("{}: why must say what it is for", lib.name)));
+            }
+        }
+
+        for lib in &self.lib {
+            for target in lib.skip.keys() {
+                if !crate::platform::is_supported_cross_target(target) {
+                    return Err(bad(format!(
+                        "{}: skip target {target} is not a cross-buildable target",
+                        lib.name
+                    )));
+                }
             }
         }
         Ok(())
@@ -211,6 +234,20 @@ why = "Opus encode"
                 .map_or(String::new(), |t| format!("\n[[lib]]{t}"))
         );
         assert!(err(&dup).contains("duplicate"));
+    }
+
+    #[test]
+    fn skip_lists_accept_only_cross_targets_and_carry_their_reason() {
+        let with_skip =
+            |target: &str| format!("{GOOD}\n[lib.skip]\n\"{target}\" = \"needs meson here\"\n");
+        let manifest = Manifest::parse(&with_skip("x86_64-apple-ios")).unwrap();
+        let lib = manifest.lib.first().unwrap();
+        assert_eq!(
+            lib.skipped_on("x86_64-apple-ios").as_deref(),
+            Some("needs meson here")
+        );
+        assert!(lib.skipped_on("aarch64-apple-darwin").is_none());
+        assert!(Manifest::parse(&with_skip("aarch64-linux-android")).is_err());
     }
 
     #[test]

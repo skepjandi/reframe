@@ -61,8 +61,15 @@ The shared FFmpeg build uses the `-reframe` library suffix (for example, `libavc
 
 Not covered: Developer ID signing and notarisation (the owner's Apple credentials).
 
+## iOS simulator FFmpeg
+
+`reframe-app` links `reframe-media`, so the iOS app needs the pinned LGPL FFmpeg for the target. `cargo xtask ffmpeg --target x86_64-apple-ios` cross-builds it (Xcode clang, simulator SDK, `-mios-simulator-version-min=16.0`, nasm for x86 asm) as **shared** libraries with the `-reframe` suffix, codec libraries (opus, lame, libvpx, libaom, openh264) folded in as static PIC archives, about 12 minutes. Install names are rewritten to `@rpath/libav*-reframe.N.dylib`; `scripts/ios-build.sh` embeds the 7 dylibs in `Reframe.app/Frameworks`, and `scripts/check-ffmpeg-bundle.sh` fails the build unless they are present, referenced through `@rpath`, and nothing points at Homebrew. `rusty_ffmpeg` is cross-built with `FFMPEG_PKG_CONFIG_PATH`, `PKG_CONFIG_ALLOW_CROSS=1`, `FFMPEG_LINK_MODE=dynamic` and a simulator `-isysroot` for bindgen; these are exported by `ios-build.sh` only, so the macOS build is unchanged. Qt itself is still static on iOS, so the simulator app is a **development build, not a distributable one** (see the licensing decision above). `aarch64-apple-ios` and `aarch64-apple-ios-sim` configure but have not been built.
+
+`ios-run-selftest.sh` loads `main.qml` in the simulator. Setting `E2E_FIXTURE=<h264 mp4>` also runs the app's editor session there; that phase currently **fails** (see Not verified).
+
 ## Not verified
 
+- **Editor session in the iOS simulator** (`E2E_FIXTURE=… scripts/ios-run-selftest.sh`): import and FFmpeg decode work, but the scripted drag does not land a clip and QML logs `RangeError: Maximum call stack size exceeded` (IconBtn, Tip, main.qml) in the phone layout; the phone layout also overflows the screen width. Open.
 - **iOS device** builds (`TARGET=device scripts/ios-build.sh`): need the owner's development team and provisioning profile. Nothing is faked; the target branch of the script is untested. iOS **App Store** distribution stays blocked by the licensing decision in [Qt Shell](./qt-shell.md#the-ios-problem). The simulator build links Qt statically, which is exactly the LGPL concern described there; it is a development build only.
 - **arm64 iOS simulator**: impossible with Qt's official kit (see below), so only x86_64 on an iOS 18 runtime. iOS 26 simulators are arm64-only and refused the app (`Failed to find matching arch for input file`).
 - **Android on a physical device or x86_64 emulator**, release APK/AAB signing, Play Store rules.
