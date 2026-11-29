@@ -64,7 +64,10 @@ impl CaptionStyle {
             "caption.font_family",
         )?;
         check(in_range(self.size, 1.0, 4000.0), "caption.size")?;
-        check(self.highlight_words.len() <= MAX_WORDS_PER_CUE, "caption.highlight_words")?;
+        check(
+            self.highlight_words.len() <= MAX_WORDS_PER_CUE,
+            "caption.highlight_words",
+        )?;
         check(
             self.highlight_words
                 .iter()

@@ -500,11 +500,23 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>, Vec<String>) {
             for tag in after[..close].split('\\').skip(1) {
                 let tag = tag.trim();
                 if tag == "b1" {
-                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    flush(
+                        &text,
+                        &mut pending,
+                        &mut cursor,
+                        &mut words,
+                        &mut highlights,
+                    );
                     highlighted = true;
                     highlight_start = Some(text.len());
                 } else if tag == "b0" {
-                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    flush(
+                        &text,
+                        &mut pending,
+                        &mut cursor,
+                        &mut words,
+                        &mut highlights,
+                    );
                     if let Some(begin) = highlight_start.take() {
                         highlights.extend(
                             text.get(begin..)
@@ -521,7 +533,13 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>, Vec<String>) {
                 if let Some(value) = value
                     && let Some(cs) = digits(value.trim(), 6)
                 {
-                    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+                    flush(
+                        &text,
+                        &mut pending,
+                        &mut cursor,
+                        &mut words,
+                        &mut highlights,
+                    );
                     pending = Some((Ticks(cs * TICKS_PER_CS), text.len(), highlighted));
                 }
             }
@@ -543,7 +561,13 @@ fn ass_text(raw: &str, start: Ticks) -> (String, Vec<Word>, Vec<String>) {
             rest = chars.as_str();
         }
     }
-    flush(&text, &mut pending, &mut cursor, &mut words, &mut highlights);
+    flush(
+        &text,
+        &mut pending,
+        &mut cursor,
+        &mut words,
+        &mut highlights,
+    );
     if let Some(begin) = highlight_start {
         highlights.extend(
             text.get(begin..)

@@ -39,7 +39,6 @@ fn decoder(fx: &Fixture, name: &str) -> VideoDecoder {
     .unwrap()
 }
 
-
 #[test]
 fn caption_keywords_render_in_highlight_color_only_while_cue_is_active() {
     let mut fx = Fixture::sized(320, 180);
@@ -58,8 +57,18 @@ fn caption_keywords_render_in_highlight_color_only_while_cue_is_active() {
     fx.project.captions.cues.push(cue);
     fx.check();
     let frame = fx.renderer().render_frame(&fx.project, at(0)).unwrap();
-    assert!(frame.data().chunks_exact(4).any(|p| p[0] > p[1] && p[1] > p[2]));
-    assert!(frame.data().chunks_exact(4).any(|p| p == [255, 255, 255, 255]));
+    assert!(
+        frame
+            .data()
+            .chunks_exact(4)
+            .any(|p| p[0] > p[1] && p[1] > p[2])
+    );
+    assert!(
+        frame
+            .data()
+            .chunks_exact(4)
+            .any(|p| p == [255, 255, 255, 255])
+    );
     let after = fx.renderer().render_frame(&fx.project, at(11)).unwrap();
     assert!(after.data().chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
 }

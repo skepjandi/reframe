@@ -1052,15 +1052,14 @@ fn animation_inputs_are_validated() {
 fn keyword_highlight_changes_only_highlighted_word_pixels() {
     let style = base(52.0);
     let normal = render_text_detailed(&style, "One Two").unwrap().frame;
-    let highlighted = render_text_highlighted(
-        &style,
-        "One Two",
-        &["Two".to_owned()],
-        [255, 32, 16, 255],
-    )
-    .unwrap()
-    .frame;
-    assert_eq!((normal.width(), normal.height()), (highlighted.width(), highlighted.height()));
+    let highlighted =
+        render_text_highlighted(&style, "One Two", &["Two".to_owned()], [255, 32, 16, 255])
+            .unwrap()
+            .frame;
+    assert_eq!(
+        (normal.width(), normal.height()),
+        (highlighted.width(), highlighted.height())
+    );
     let first_word_end = measure_text(&style, "One ").unwrap().width.ceil() as u32;
     for y in 0..normal.height() {
         for x in 0..normal.width() {

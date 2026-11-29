@@ -33,8 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use reframe_ai::interp::{InterpConfig, interpolate_frame};
-use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::Background as CoreBackground;
+use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
 use reframe_core::time::Ticks;
@@ -208,13 +208,11 @@ fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64) -> Result<()> {
             let da = u32::from(dst[3]);
             let out_a = sa + (da * (255 - sa) + 127) / 255;
             for c in 0..3 {
-                let premultiplied = u32::from(src[c]) * sa
-                    + (u32::from(dst[c]) * da * (255 - sa) + 127) / 255;
-                dst[c] = if out_a == 0 {
-                    0
-                } else {
-                    ((premultiplied + out_a / 2) / out_a).min(255) as u8
-                };
+                let premultiplied =
+                    u32::from(src[c]) * sa + (u32::from(dst[c]) * da * (255 - sa) + 127) / 255;
+                dst[c] = (premultiplied + out_a / 2)
+                    .checked_div(out_a)
+                    .map_or(0, |v| v.min(255) as u8);
             }
             dst[3] = out_a.min(255) as u8;
         }

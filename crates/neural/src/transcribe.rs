@@ -264,7 +264,6 @@ fn valid_language(code: &str) -> bool {
     (1..=35).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-
 fn matches_keyword(word: &str, keywords: &[&str]) -> bool {
     let word = word.trim_matches(|c: char| !c.is_alphanumeric());
     !word.is_empty()
