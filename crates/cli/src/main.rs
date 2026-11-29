@@ -184,6 +184,7 @@ enum SmartCommand {
         min_seconds: f64,
     },
     /// Detect scene changes in a video asset and add cut markers.
+    #[command(name = "autocut")]
     AutoCut { asset: u64 },
     /// Estimate stabilization and store its path on a clip.
     Stabilize { clip: u64 },
