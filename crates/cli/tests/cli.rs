@@ -117,7 +117,7 @@ fn import_then_ops_apply_builds_a_timeline() {
     assert!(info.contains("clips:    3"), "{info}");
     assert!(info.contains("markers:  1"), "{info}");
     assert!(info.contains("duration: 8.000 s"), "{info}");
-    assert!(info.contains("format:   v2"), "{info}");
+    assert!(info.contains("format:   v3"), "{info}");
     assert!(!folder.join("project.json.part").exists());
 }
 

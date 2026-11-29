@@ -1,0 +1,86 @@
+{
+  "format_version": 2,
+  "name": "Trip",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "frame_rate": {
+      "num": 30000,
+      "den": 1001
+    }
+  },
+  "assets": [
+    {
+      "id": 2,
+      "kind": "video",
+      "path": "media/beach.mp4"
+    },
+    {
+      "id": 3,
+      "kind": "audio",
+      "path": "media/waves.wav"
+    }
+  ],
+  "timeline": {
+    "overlay": [
+      {
+        "id": 4,
+        "clips": [
+          {
+            "id": 5,
+            "start": 705600000,
+            "duration": 1411200000,
+            "trim_in": 0,
+            "kind": {
+              "type": "media",
+              "asset": 2
+            }
+          }
+        ]
+      }
+    ],
+    "main": {
+      "id": 1,
+      "clips": [
+        {
+          "id": 6,
+          "start": 0,
+          "duration": 705600000,
+          "trim_in": 0,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          }
+        },
+        {
+          "id": 7,
+          "start": 2116800000,
+          "duration": 705600000,
+          "trim_in": 705600000,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          }
+        }
+      ]
+    },
+    "audio": [
+      {
+        "id": 8,
+        "clips": [
+          {
+            "id": 9,
+            "start": 0,
+            "duration": 2822400000,
+            "trim_in": 0,
+            "kind": {
+              "type": "media",
+              "asset": 3
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "next_id": 10
+}

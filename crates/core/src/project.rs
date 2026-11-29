@@ -23,7 +23,7 @@ use crate::speed::SpeedError;
 use crate::time::{FrameRate, Ticks, TimeError};
 use crate::visual::{FieldResult, check};
 
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
