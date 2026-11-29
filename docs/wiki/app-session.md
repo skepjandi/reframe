@@ -1,6 +1,6 @@
 # App session (`crates/app`)
 
-> **Status: Implemented.** Everything in this page exists in `crates/app` on this branch and is covered by tests; nothing here is planned or speculative. The audience is the stage that wires QML to this API: every property, invokable, action name, argument and JSON field below is copied from the code, in the same spelling QML sees. The shell around it is described in [Qt Shell](./qt-shell.md); the render calls the session makes are in [Render crate](./render-crate.md).
+> **Status: Implemented session API; QML integration is partial.** The properties, actions and JSON formats below describe the Rust session and are covered by its tests. `main.qml` connects the basic media, inspector, player, timeline and project workflows; it does not yet expose every action or publish all controls. Current live wiring and known gaps are listed at the end.
 
 ## Overview
 
@@ -449,14 +449,17 @@ The session is tested without a window, because it has no Qt in it:
 - `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
 - Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
 - The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
-- The window side is `crates/app/tests/selftest.rs`: `--selftest` loads the real `main.qml` offscreen and fails on any QML warning; `--selftest-ui` runs the scripted UI session (`UiSelfTest.qml` plus the `UiDriver` event synthesizer) and fails on any `UITEST FAIL` line; a third test enforces that colours live only in `Theme.qml`.
+- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and adds media with synthesized mouse input, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exercises undo/redo, exports, and checks the saved project and decoded output.
 
-## Next stage: wiring QML to this API
+## Current QML wiring
 
-The QML component library (timeline, player, panels, pickers, export form — all of `crates/app/qml/`) exists and is exercised by the scripted UI self-test with fixture data; `main.qml` is the only file that instantiates the `Editor`, and it binds just the legacy `snapshot`. What remains, all on the QML side:
+`main.qml` instantiates `Editor`, parses its snapshots and routes these interactions through `invoke` or the transport invokables:
 
-1. Bind the panels to the published properties (`JSON.parse` each string; use `revision` as a cache key where useful) and place clips/markers/captions from the `x`/`width` values, not from time.
-2. Route every interaction through `invoke(action, argsJson)` — passing ids and ticks as strings when they could exceed 2^53 — and show `message`/`ok`+`error` rejections in the toast. Bracket drags with `begin_gesture`/`end_gesture` so one drag is one undo step.
-3. Use the transport hot-path invokables (`play`, `pause`, `togglePlay`, `seek`, `undo`, `redo`) where they exist.
-4. Point `Image` sources at `previewUrl`, the clip `thumb` URLs and asset posters; the providers are already registered.
-5. Call `setConfigDir` on startup (or set `REFRAME_CONFIG_DIR`) so the recent list works, and drive the export dialog from `registries` + `exportStatus`.
+- Project: new scratch project, open folder, save/save-as, recent-project opening, undo/redo.
+- Media: import through the file dialog, asset posters, add selected media by double-click/button.
+- Player: preview provider, play/pause, seek and frame stepping.
+- Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust.
+- Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
+- Tools: filter/effect pickers, add text/audio, add an imported asset as a sticker, apply a transition-in, caption import/export/removal; export starts from a path and shows progress/cancel.
+
+Still not wired: drag-and-drop from media into a timeline position; waveform rendering; transform/mask overlays; canvas/aspect/background controls; transition-out, animation and chroma/mask editing; effect parameter editing; caption cue editing; export presets/resolution/frame-rate selection; track lock/mute controls. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.

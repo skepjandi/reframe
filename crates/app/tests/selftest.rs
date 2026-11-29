@@ -1,5 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use reframe_core::time::{FrameRate, Ticks};
+use reframe_frame::Frame;
+use reframe_media::{
+    Container, DecodeOptions, Encoder, ExportSettings, HwPolicy, VideoCodec, VideoDecoder,
+};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -87,6 +92,99 @@ fn the_scripted_ui_session_passes() {
     assert!(
         stdout.contains("UITEST RESULT passed="),
         "no result line:\n{stdout}"
+    );
+}
+
+/// Runs the real editor UI against a locally encoded fixture, then decodes the exported result.
+#[test]
+fn the_editor_completes_an_offscreen_editing_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let media_path = dir.path().join("fixture.mp4");
+    let project_path = dir.path().join("project.reframe");
+    let export_path = dir.path().join("edited.mp4");
+    let mut settings =
+        ExportSettings::new(96, 64, FrameRate::FPS_30, VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Off;
+    let mut encoder = Encoder::create(&media_path, &settings).unwrap();
+    let frame = Frame::filled(96, 64, [200, 24, 16, 255]).unwrap();
+    for index in 0..60i64 {
+        encoder.push_video(&frame, index).unwrap();
+    }
+    encoder.finish().unwrap();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_reframe-app"))
+        .arg("--selftest-e2e")
+        .arg(format!("--e2e-media={}", media_path.display()))
+        .arg(format!("--e2e-project={}", project_path.display()))
+        .arg(format!("--e2e-output={}", export_path.display()))
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .env("QT_QUICK_BACKEND", "software")
+        .env("QML_NO_TOUCH_COMPRESSION", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            let log = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            panic!("the editing session did not finish in time:\n{log}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "exit {:?}\n{log}", output.status);
+    assert!(
+        log.contains("UITEST E2E PASS"),
+        "missing E2E pass marker:\n{log}"
+    );
+    assert!(!log.contains("qml:"), "QML warning in E2E session:\n{log}");
+
+    let project: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(project_path.join("project.json")).unwrap()).unwrap();
+    assert_eq!(project["assets"].as_array().unwrap().len(), 1);
+    let main_clips = project["timeline"]["main"]["clips"].as_array().unwrap();
+    assert!(main_clips.len() >= 2);
+    assert!(main_clips.iter().any(|clip| !clip["filter"].is_null()));
+    let edited_duration: i64 = main_clips
+        .iter()
+        .map(|clip| clip["duration"].as_i64().unwrap())
+        .sum();
+    assert!(edited_duration < 2 * 705_600_000, "trim was not persisted");
+    let overlay_tracks = project["timeline"]["overlay"].as_array().unwrap();
+    let text_clips: Vec<_> = overlay_tracks
+        .iter()
+        .flat_map(|track| track["clips"].as_array().unwrap())
+        .filter(|clip| clip["kind"]["type"] == "text")
+        .collect();
+    assert!(!text_clips.is_empty(), "text clip was not persisted");
+    assert!(
+        text_clips
+            .iter()
+            .any(|clip| !clip["keyframes"].as_object().unwrap().is_empty()),
+        "keyframe was not persisted"
+    );
+
+    let mut decoder = VideoDecoder::open(&export_path, DecodeOptions::default()).unwrap();
+    let duration = decoder.duration();
+    assert!(duration.0 > 0 && duration.0 <= 2 * 705_600_000);
+    assert_eq!(decoder.output_size(), (96, 64));
+    assert!(std::fs::metadata(&export_path).unwrap().len() > 0);
+    let pixel = decoder.frame_at(Ticks(0)).unwrap().pixel(4, 4).unwrap();
+    assert!(
+        pixel[0] > pixel[1] && pixel[0] > pixel[2],
+        "unexpected first pixel: {pixel:?}"
     );
 }
 

@@ -1,6 +1,6 @@
 # Design System
 
-> **Status: Implemented (UI kit).** The tokens and direction are locked in [`DESIGN.md`](../../DESIGN.md) and coded in `crates/app/qml/Theme.qml`; the component library, editor shell, gallery and scripted self-test below are built and pass. The direction was chosen provisionally on 2026-11-28 without a user interview; **the owner's `frontend-design` checkpoint may still change it**, and changes go to `DESIGN.md` first. No token changed during implementation.
+> **Status: Implemented (UI kit), partially wired (editor).** The tokens and component library are in `crates/app/qml/`; `main.qml` now connects the core editor workflow to session snapshots and actions. The component self-test uses fixture data and does not prove end-to-end editing in the live window. Several tool panels and advanced editor controls remain unwired; see [App Session](./app-session.md#current-qml-wiring).
 
 ## How the design skills are used
 
@@ -49,9 +49,9 @@ UI face **Instrument Sans** (Regular, Medium, SemiBold, Bold); timecode and nume
 - Color is never the only cue: clip type is also shown by icon and label, errors by icon and text.
 - IME and right-to-left text in text fields and in video text (Phase 7 pass).
 
-## Component inventory (planned)
+## Component inventory
 
-All components are in `crates/app/qml/` (one file each, header comment documents properties, signals, keys). Every one is covered by the scripted self-test (instantiated, driven with synthesized mouse, touch and keyboard where it takes input, asserted by value) and shown in the gallery (`reframe-app --gallery`, every component in every state and layout class). Status **Built** means implemented and passing the self-test; **Slot** means the shell provides the place and the feature wave supplies the content.
+The reusable components below are implemented and exercised with fixture data by the scripted UI test. That coverage does not imply the live editor session is wired to every component or feature; wiring status is recorded separately.
 
 | Area | Components | Status |
 |------|-----------|--------|
@@ -64,8 +64,8 @@ All components are in `crates/app/qml/` (one file each, header comment documents
 | Media | `MediaCell` (thumbnail, kind, duration, loading, missing), `WaveformView`, `Timecode`, `Scrubber`, `PlayerFrame` (frame, safe areas, transport) | Built |
 | Timeline | `TimelineView` (tracks, `ClipItem`, `Ruler`, `Playhead`, `SnapGuide`, `MarkerFlag`, `TrackHeader`, marquee, move, trim, split, zoom, scroll, snapping, culling) | Built |
 | Player overlays | `TransformOverlay` (move, scale, rotate, crop), `MaskOverlay` (rect, circle, linear, mirror, heart, star; feather, roundness), `OverlayHandle`, `GeometryMath` | Built |
-| Forms | `ExportForm` (resolution, frame rate, codec, container, bitrate, audio), `ModelRow` (model manager) | Built, wired to nothing until the engine lands |
-| Shell | `EditorShell` (top bar, tool rail, media/details/player/timeline arrangements for the three classes, shortcut sheet, global keys), `main.qml`, `ComponentGallery` | Built; media, tool and details panels are **Slots** the feature waves fill |
+| Forms | `ExportForm` (resolution, frame rate, codec, container, bitrate, audio), `ModelRow` (model manager) | Built UI components; not connected to session |
+| Shell | `EditorShell` (desktop/tablet/phone arrangements, toolbar, shortcut sheet), `main.qml` | Partially wired: media import/add, basic inspector, player, transport, timeline actions, recent projects and simple export; see [App Session](./app-session.md#current-qml-wiring) |
 
 ## Layout classes (measured by the self-test)
 
@@ -75,12 +75,11 @@ All components are in `crates/app/qml/` (one file each, header comment documents
 | Tablet | 800 to 1099, not touch-primary | 44 px | 176 px | details become a tab beside media; timeline below the player |
 | Phone | width < 800 or touch-primary | 56 px | 48 px | player on top, timeline below, bottom toolbar; panels are bottom sheets; zoom buttons hidden (pinch) |
 
-The self-test resizes one live shell through 960, 420, 1280, 799, 800 and 1100 px and asserts the class, that the timeline and player stay inside the window, and that selection and tracks survive every change.
+The scripted component test resizes the shell through 960, 420, 1280, 799, 800 and 1100 px using fixture data. The live `--selftest-e2e` additionally switches the real editor between phone and desktop with a selected clip, checks that selection survives, and scans every visible focusable phone control for an accessible name and 44 px minimum hit target.
 
-## Accessibility results
+## Accessibility coverage
 
-Asserted in the self-test, per layout class: every focusable control has an `Accessible.name`; every enabled control in the touch class is at least 44 px in both dimensions (token `hitMinTouch`; controls are 48 px by default); Tab traversal reaches every control; focus is shown only for keyboard focus; popups and dialogs name their role; Esc closes popups; the timeline exposes tracks and clips; token contrast is computed from `Theme` and compared with DESIGN.md (body text, muted text, accent on ground, text on accent, danger, every clip colour). Reduced motion sets every duration to 0 from one token. Not covered by an automated test: screen-reader speech output on each OS and right-to-left layout; both stay in the Phase 7 pass.
-
+The fixture self-test checks reusable components; the live editor end-to-end test scans focusable controls in the phone layout for accessible names and 44 px minimum dimensions. Screen-reader speech output on each OS and right-to-left layout remain manual/uncovered.
 ## Measured timeline performance
 
 Offscreen software renderer on an Apple M-series laptop, debug build (the CI-relevant worst case): building a `TimelineView` with **500 clips** on 6 tracks takes about 35 ms with only the clips near the viewport instantiated (66 of 500, one lane-width either side); one scroll step including a rendered frame costs 10 ms; one zoom step 55 ms. The test budget is 4 s for the build and asserts that fewer than 150 clip items exist.
@@ -90,7 +89,8 @@ Offscreen software renderer on an Apple M-series laptop, debug build (the CI-rel
 Visual output is not test evidence ([AGENTS.md](../../AGENTS.md#testing)). `cargo test -p reframe-app` runs, offscreen (`QT_QPA_PLATFORM=offscreen`, software renderer, no display, no network):
 
 1. `--selftest`: the editor window loads and quits; any QML warning or error fails it.
-2. `--selftest-ui` (`qml/UiSelfTest.qml` and the `Test*.qml` groups): the scripted session, 549 assertions at the last run, 0 failures. Foundation (formats, timeline maths, tokens, contrast, fonts, icons), every component, the timeline (exact emitted tick values for moves, trims, splits, marquee, snapping, zoom, keys, touch), the shell in all three layout classes, and the gallery loading. The process prints one `UITEST` line per failure and exits non-zero on any failure or any Qt warning.
-3. A grep test that no QML file except `Theme.qml` (and the self-test fixtures) contains a hex colour.
+2. `--selftest-ui` (`qml/UiSelfTest.qml` and `Test*.qml`): fixture-driven component, timeline, and three-layout checks with synthesized mouse, touch, wheel and keyboard input; fails on any `UITEST FAIL` or Qt warning.
+3. `--selftest-e2e` runs a generated-media editing/export session in the live window, with synthesized input, project JSON assertions and export decode checks.
+4. A grep test that no QML file except `Theme.qml` (and the self-test fixtures) contains a hex colour.
 
 Input is synthesized with Qt Test's helpers (`QTest::mouse*`, `QTest::QTouchEventSequence`) from `cpp/ui_driver.cpp`, so handlers see real press positions, button state and timestamps. **Licence check:** Qt Test is `LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` (SPDX header of `qtestmouse.h`, Qt 6.12); it is linked dynamically under the LGPL-3.0 option, the same terms as the other Qt modules, so nothing GPL-only is shipped. The driver is the only code that uses it.
