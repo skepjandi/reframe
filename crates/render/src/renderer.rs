@@ -32,6 +32,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use reframe_ai::interp::{InterpConfig, interpolate_frame};
 use reframe_core::Background as CoreBackground;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
@@ -72,6 +73,12 @@ pub struct CacheStats {
     pub misses: u64,
     /// Open video decoders.
     pub decoders: usize,
+}
+
+#[cfg(feature = "neural")]
+pub trait CutoutResolver: Send + Sync {
+    fn matte(&self, clip: u64, frame: &Frame)
+    -> crate::error::Result<reframe_neural::matte::Alpha>;
 }
 
 /// Turns a project into pictures. Holds the decoder and picture caches, so keep one per open
@@ -132,6 +139,35 @@ fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result
         }
     }
     Ok(out)
+}
+
+fn gain_frame(frame: &Frame, gain: f64) -> Result<Frame> {
+    let mut data = frame.data().to_vec();
+    for pixel in data.chunks_exact_mut(4) {
+        for channel in &mut pixel[..3] {
+            *channel = (f64::from(*channel) * gain).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+}
+
+#[cfg(feature = "neural")]
+fn cutout_frame(resolver: &dyn CutoutResolver, clip: u64, frame: &Frame) -> Result<Frame> {
+    let alpha = resolver.matte(clip, frame)?;
+    if (alpha.width(), alpha.height()) != (frame.width(), frame.height()) {
+        return Err(RenderError::CutoutSize {
+            clip,
+            width: frame.width(),
+            height: frame.height(),
+            mask_width: alpha.width(),
+            mask_height: alpha.height(),
+        });
+    }
+    let mut data = frame.data().to_vec();
+    for (pixel, mask) in data.chunks_exact_mut(4).zip(alpha.data()) {
+        pixel[3] = ((u16::from(pixel[3]) * u16::from(*mask) + 127) / 255) as u8;
+    }
+    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
 }
 
 impl Renderer {
@@ -348,6 +384,17 @@ impl Renderer {
         neighbour: bool,
     ) -> Result<()> {
         let mut res = convert::resolve(clip, rel_vis);
+        let frame_index =
+            (rel_vis.0 / ctx.project.canvas.frame_rate.ticks_per_frame().0).max(0) as usize;
+        if let Some(stabilization) = &clip.stabilization
+            && let Some(sample) = stabilization.samples.get(frame_index)
+        {
+            res.transform.position_x += sample.translate_x;
+            res.transform.position_y += sample.translate_y;
+            res.transform.rotation += sample.rotation.to_degrees();
+            res.transform.scale_x *= sample.scale * stabilization.zoom;
+            res.transform.scale_y *= sample.scale * stabilization.zoom;
+        }
         let delta = self.animation_delta(clip, rel_vis, neighbour)?;
         res.opacity = (res.opacity * delta.opacity).clamp(0.0, 1.0);
         res.transform.position_x += delta.dx * f64::from(ctx.project.canvas.width);

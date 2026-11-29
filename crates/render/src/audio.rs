@@ -140,6 +140,70 @@ fn voice(clip: u64, id: &str) -> Result<VoicePreset> {
     })
 }
 
+/// Stretches short regions at the rate integrated by the clip's time map.
+fn stretch_curve(
+    audio: &Audio,
+    clip: &Clip,
+    map: &reframe_core::speed::TimeMap,
+    options: MixOptions,
+) -> Result<Audio> {
+    const SEGMENT: i64 = TICKS_PER_SECOND / 4;
+    let channels = usize::from(audio.channels());
+    let target_frames = frames_for(options.sample_rate, clip.duration)?;
+    let mut output = Vec::with_capacity(target_frames.saturating_mul(channels));
+    let mut timeline_start = Ticks::ZERO;
+    while timeline_start < clip.duration {
+        let timeline_end = Ticks(
+            timeline_start
+                .0
+                .saturating_add(SEGMENT)
+                .min(clip.duration.0),
+        );
+        let source_start = map.consumed(timeline_start)?;
+        let source_end = map.consumed(timeline_end)?;
+        let first = source_start.to_samples_floor(options.sample_rate)?.max(0) as usize;
+        let last = source_end.to_samples_floor(options.sample_rate)?.max(0) as usize;
+        let input_start = first.min(audio.frames());
+        let input_end = last.min(audio.frames()).max(input_start);
+        let samples = audio.samples()[input_start * channels..input_end * channels].to_vec();
+        let input = Audio::from_interleaved(options.sample_rate, options.channels, samples)?;
+        let output_start = timeline_start.to_samples_floor(options.sample_rate)?.max(0) as usize;
+        let output_end = timeline_end.to_samples_floor(options.sample_rate)?.max(0) as usize;
+        let count = output_end.saturating_sub(output_start);
+        let rate =
+            (source_end.0 - source_start.0) as f64 / (timeline_end.0 - timeline_start.0) as f64;
+        let stretched = if count == 0 || input.frames() == 0 {
+            Audio::silence(options.sample_rate, options.channels, count)?
+        } else {
+            fit_length(time_stretch(&input, rate)?, count)?
+        };
+        output.extend_from_slice(stretched.samples());
+        timeline_start = timeline_end;
+    }
+    let mut result = Audio::from_interleaved(options.sample_rate, options.channels, output)?;
+    result = fit_length(result, target_frames)?;
+    Ok(result)
+}
+
+fn audio_time_map(
+    audio: Audio,
+    clip: &Clip,
+    map: &reframe_core::speed::TimeMap,
+    span: Ticks,
+    options: MixOptions,
+) -> Result<(Audio, f32)> {
+    if clip.speed.curve.is_some() {
+        return Ok((stretch_curve(&audio, clip, map, options)?, 1.0));
+    }
+    let target = frames_for(options.sample_rate, clip.duration)?;
+    let rate = span.0 as f64 / clip.duration.0 as f64;
+    if (0.25..=4.0).contains(&rate) {
+        Ok((fit_length(time_stretch(&audio, rate)?, target)?, 1.0))
+    } else {
+        Ok((audio, rate as f32))
+    }
+}
+
 impl Renderer {
     /// Prepares every sounding clip of `project` for mixing.
     pub fn audio_plan(&self, project: &Project, options: MixOptions) -> Result<AudioPlan> {
