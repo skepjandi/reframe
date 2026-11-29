@@ -80,6 +80,8 @@ pub struct Renderer {
     pub(crate) root: PathBuf,
     pub(crate) options: RenderOptions,
     pub(crate) state: Mutex<State>,
+    #[cfg(feature = "neural")]
+    cutout_resolver: Option<Arc<dyn CutoutResolver>>,
 }
 
 pub(crate) struct Ctx<'a> {
@@ -140,7 +142,20 @@ impl Renderer {
             root: project_root.into(),
             options,
             state: Mutex::new(State::new()),
+            #[cfg(feature = "neural")]
+            cutout_resolver: None,
         })
+    }
+
+    #[cfg(feature = "neural")]
+    pub fn with_cutout_resolver(
+        project_root: impl Into<PathBuf>,
+        options: RenderOptions,
+        resolver: Arc<dyn CutoutResolver>,
+    ) -> Result<Renderer> {
+        let mut renderer = Self::new(project_root, options)?;
+        renderer.cutout_resolver = Some(resolver);
+        Ok(renderer)
     }
 
     pub fn root(&self) -> &Path {
@@ -353,6 +368,23 @@ impl Renderer {
             return Ok(());
         };
         let mut frame = source.frame;
+        if clip.cutout {
+            #[cfg(feature = "neural")]
+            {
+                let resolver = self
+                    .cutout_resolver
+                    .as_deref()
+                    .ok_or(RenderError::CutoutUnavailable(clip.id.0))?;
+                frame = Arc::new(cutout_frame(resolver, clip.id.0, &frame)?);
+            }
+            #[cfg(not(feature = "neural"))]
+            return Err(RenderError::CutoutUnavailable(clip.id.0));
+        }
+        if let Some(gains) = &clip.deflicker
+            && let Some(gain) = gains.gains.get(frame_index)
+        {
+            frame = Arc::new(gain_frame(&frame, *gain)?);
+        }
         if let Some(key) = &clip.chroma_key {
             frame = Arc::new(reframe_engine::chroma_key(
                 &frame,
@@ -477,7 +509,6 @@ impl Renderer {
             t
         })
     }
-
     fn decode(
         &self,
         ctx: &Ctx<'_>,
@@ -505,6 +536,44 @@ impl Renderer {
         }
     }
 
+    fn slowmo_frame(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        asset: reframe_core::project::Id,
+        rel: Ticks,
+    ) -> Result<Option<Arc<Frame>>> {
+        if !clip.slowmo || clip.speed.reverse {
+            return Ok(None);
+        }
+        let step = ctx.project.canvas.frame_rate.ticks_per_frame();
+        let map = clip.time_map()?;
+        let next = Ticks(rel.0.saturating_add(step.0));
+        if map.consumed(next)?.0.saturating_sub(map.consumed(rel)?.0) >= step.0 {
+            return Ok(None);
+        }
+        let source_time = map.source_time(rel)?;
+        let frame_index = source_time.0.div_euclid(step.0);
+        let start = Ticks(frame_index * step.0);
+        let end = start.checked_add(step)?;
+        let progress = ((source_time.0 - start.0) as f64 / step.0 as f64) as f32;
+        if progress <= 0.0 {
+            return Ok(self.decode(ctx, clip, asset, start)?);
+        }
+        let Some(first) = self.decode(ctx, clip, asset, start)? else {
+            return Ok(None);
+        };
+        let Some(second) = self.decode(ctx, clip, asset, end)? else {
+            return Ok(Some(first));
+        };
+        Ok(Some(Arc::new(interpolate_frame(
+            &first,
+            &second,
+            progress,
+            &InterpConfig::default(),
+        )?)))
+    }
+
     /// The raw picture of a clip at `rel_src`, `None` when the clip has nothing to draw.
     fn source(
         &self,
@@ -518,7 +587,10 @@ impl Renderer {
         match &clip.kind {
             ClipKind::Media { asset } => {
                 let t = self.query_time(clip, rel_src)?;
-                Ok(placed(self.decode(ctx, clip, *asset, t)?, false))
+                let frame = self
+                    .slowmo_frame(ctx, clip, *asset, rel_src)?
+                    .or(self.decode(ctx, clip, *asset, t)?);
+                Ok(placed(frame, false))
             }
             ClipKind::Freeze { asset, source_time } => {
                 Ok(placed(self.decode(ctx, clip, *asset, *source_time)?, false))

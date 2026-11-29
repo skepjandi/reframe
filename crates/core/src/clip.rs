@@ -41,6 +41,57 @@ pub enum ClipKind {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StabilizeSample {
+    pub translate_x: f64,
+    pub translate_y: f64,
+    pub rotation: f64,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stabilization {
+    pub samples: Vec<StabilizeSample>,
+    pub zoom: f64,
+}
+
+impl Stabilization {
+    pub fn validate(&self) -> bool {
+        (1..=1_000_000).contains(&self.samples.len())
+            && self.zoom.is_finite()
+            && (1.0..=10.0).contains(&self.zoom)
+            && self.samples.iter().all(|s| {
+                s.translate_x.is_finite()
+                    && s.translate_y.is_finite()
+                    && s.rotation.is_finite()
+                    && s.scale.is_finite()
+                    && (0.1..=10.0).contains(&s.scale)
+            })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deflicker {
+    pub gains: Vec<f64>,
+}
+
+impl Deflicker {
+    pub fn validate(&self) -> bool {
+        (1..=1_000_000).contains(&self.gains.len())
+            && self
+                .gains
+                .iter()
+                .all(|gain| gain.is_finite() && (0.0..=16.0).contains(gain))
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -96,6 +147,14 @@ pub struct Clip {
     pub animation_loop: Option<Animation>,
     #[serde(default, skip_serializing_if = "AudioProps::is_default")]
     pub audio: AudioProps,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilization: Option<Stabilization>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflicker: Option<Deflicker>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slowmo: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cutout: bool,
 }
 
 impl Clip {
@@ -123,6 +182,10 @@ impl Clip {
             animation_out: None,
             animation_loop: None,
             audio: AudioProps::default(),
+            stabilization: None,
+            deflicker: None,
+            slowmo: false,
+            cutout: false,
         }
     }
 
@@ -173,6 +236,10 @@ impl Clip {
             PropertyPath::ScaleX => self.transform.scale_x,
             PropertyPath::ScaleY => self.transform.scale_y,
             PropertyPath::Rotation => self.transform.rotation,
+            PropertyPath::CropLeft => self.transform.crop.left,
+            PropertyPath::CropTop => self.transform.crop.top,
+            PropertyPath::CropRight => self.transform.crop.right,
+            PropertyPath::CropBottom => self.transform.crop.bottom,
             PropertyPath::Volume => self.audio.gain_db,
             PropertyPath::Pan => self.audio.pan,
             PropertyPath::Adjustment(param) => self.adjustments.get(*param),

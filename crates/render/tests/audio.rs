@@ -15,7 +15,7 @@ use reframe_core::keyframe::{Interpolation, Keyframe, KeyframeTrack};
 use reframe_core::project::Id;
 use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
-use reframe_core::speed::Speed;
+use reframe_core::speed::{Speed, SpeedCurve, SpeedPoint};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Audio;
 use reframe_render::{MixOptions, RenderError};

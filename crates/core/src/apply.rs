@@ -401,6 +401,18 @@ impl Run {
             }
 
             O::SetAudioProps { clip, audio } => with_clip(p, *clip, |c| c.audio = audio.clone()),
+            O::SetSmartProcessing {
+                clip,
+                stabilization,
+                deflicker,
+                slowmo,
+                cutout,
+            } => with_clip(p, *clip, |c| {
+                c.stabilization.clone_from(stabilization);
+                c.deflicker.clone_from(deflicker);
+                c.slowmo = *slowmo;
+                c.cutout = *cutout;
+            }),
             O::ExtractAudio { clip, track } => self.extract_audio(p, *clip, *track),
 
             O::CreateCompound { clips } => self.create_compound(p, clips),

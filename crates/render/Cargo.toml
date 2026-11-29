@@ -11,8 +11,11 @@ publish.workspace = true
 
 [lib]
 name = "reframe_render"
+[features]
+neural = ["dep:reframe-neural"]
 
 [dependencies]
+reframe-neural = { path = "../neural", optional = true }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-engine = { path = "../engine" }

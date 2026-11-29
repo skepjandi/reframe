@@ -27,5 +27,7 @@ pub use export::{
     AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport, export,
 };
 pub use options::RenderOptions;
+#[cfg(feature = "neural")]
+pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, RenderedFrame, Renderer};
 pub use timeline_media::ClipWaveform;
