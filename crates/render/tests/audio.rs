@@ -68,6 +68,29 @@ fn an_untouched_clip_plays_back_unchanged() {
 }
 
 #[test]
+fn speed_curve_audio_uses_integrated_time_map_and_keeps_pitch() {
+    let src = sine(48_000, 2, 144_000, 440.0, 0.4);
+    let (mut fx, clip) = one_clip(&src, 20);
+    fx.clip_mut(clip).speed.curve = Some(SpeedCurve {
+        points: vec![
+            SpeedPoint::new(Ticks::ZERO, Rational::ONE),
+            SpeedPoint::new(secs(1.0), Rational::ONE),
+            SpeedPoint::new(secs(2.0), Rational::new(2, 1).unwrap()),
+        ],
+    });
+    fx.check();
+    let out = full(&fx, 20);
+    assert_eq!(out.frames(), 96_000);
+    for (start, end) in [(8_000, 40_000), (56_000, 88_000)] {
+        let segment = Audio::from_interleaved(48_000, 1, mono(&out)[start..end].to_vec()).unwrap();
+        assert!(
+            (dominant_frequency(segment.samples(), 48_000).unwrap() - 440.0).abs() < 8.0,
+            "pitch changed in output samples {start}..{end}"
+        );
+    }
+}
+
+#[test]
 fn gain_is_in_decibels() {
     let src = sine(48_000, 2, 48_000, 440.0, 0.5);
     let (mut fx, c) = one_clip(&src, 10);

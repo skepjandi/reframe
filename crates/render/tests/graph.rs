@@ -39,6 +39,79 @@ fn decoder(fx: &Fixture, name: &str) -> VideoDecoder {
     .unwrap()
 }
 
+#[test]
+fn deflicker_gains_are_applied_per_project_frame() {
+    let mut fx = Fixture::new();
+    let asset = fx.video_with("gain.mkv", W, H, 2, |_| {
+        Frame::filled(W, H, [100, 80, 60, 255]).unwrap()
+    });
+    let clip = fx.main_clip(asset, 0, 2, 0);
+    fx.project.timeline.main.clips[0].deflicker = Some(reframe_core::Deflicker {
+        gains: vec![0.5, 1.0],
+    });
+    fx.check();
+    let renderer = fx.renderer();
+    let first = renderer.render_frame(&fx.project, at(0)).unwrap();
+    let second = renderer.render_frame(&fx.project, at(1)).unwrap();
+    assert_eq!(px(&first, 32, 24), [50, 40, 30, 255]);
+    assert_eq!(px(&second, 32, 24), [100, 80, 60, 255]);
+    assert_eq!(fx.project.timeline.main.clips[0].id, clip);
+}
+
+#[test]
+fn slowmo_interpolates_between_source_frames() {
+    let mut fx = Fixture::new();
+    let asset = fx.video_with("slowmo.mkv", W, H, 3, |index| {
+        let value = 20 + index as u8 * 80;
+        Frame::filled(W, H, [value, value, value, 255]).unwrap()
+    });
+    let clip = fx.main_clip(asset, 0, 4, 0);
+    fx.project.timeline.main.clips[0].speed = Speed::constant(Rational::new(1, 2).unwrap());
+    fx.project.timeline.main.clips[0].slowmo = true;
+    fx.check();
+    let frame = fx.renderer().render_frame(&fx.project, at(1)).unwrap();
+    assert_eq!(px(&frame, 32, 24), [60, 60, 60, 255]);
+    assert_eq!(fx.project.timeline.main.clips[0].id, clip);
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn injected_cutout_resolver_controls_model_alpha() {
+    use reframe_neural::matte::Alpha;
+    use reframe_render::{CutoutResolver, RenderOptions};
+    use std::sync::Arc;
+
+    struct TransparentMatte;
+    impl CutoutResolver for TransparentMatte {
+        fn matte(&self, _clip: u64, frame: &Frame) -> reframe_render::Result<Alpha> {
+            Ok(Alpha::new(
+                frame.width(),
+                frame.height(),
+                vec![0; (frame.width() * frame.height()) as usize],
+            )
+            .unwrap())
+        }
+    }
+
+    let mut fx = Fixture::new();
+    fx.project.canvas.background = CanvasBackground::Solid(Rgba::new(200, 10, 20, 255));
+    let asset = fx.video_with("cutout.mkv", W, H, 1, |_| {
+        Frame::filled(W, H, [10, 200, 30, 255]).unwrap()
+    });
+    let clip = fx.main_clip(asset, 0, 1, 0);
+    fx.project.timeline.main.clips[0].cutout = true;
+    fx.check();
+    let renderer = Renderer::with_cutout_resolver(
+        fx.root(),
+        RenderOptions::exact(),
+        Arc::new(TransparentMatte),
+    )
+    .unwrap();
+    let frame = renderer.render_frame(&fx.project, at(0)).unwrap();
+    assert_eq!(px(&frame, 32, 24), [200, 10, 20, 255]);
+    assert_eq!(fx.project.timeline.main.clips[0].id, clip);
+}
+
 /// A project with one full-frame still colour `palette(n)` on the main track.
 fn still(n: u32, frames: i64) -> (Fixture, reframe_core::Id) {
     let mut fx = Fixture::new();

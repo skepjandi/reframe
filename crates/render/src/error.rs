@@ -84,6 +84,18 @@ pub enum RenderError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     Ai(#[from] AiError),
+    #[error("clip {0} requests cutout but no neural cutout resolver was supplied")]
+    CutoutUnavailable(u64),
+    #[error(
+        "clip {clip} received a cutout mask of {mask_width}x{mask_height}, expected {width}x{height}"
+    )]
+    CutoutSize {
+        clip: u64,
+        width: u32,
+        height: u32,
+        mask_width: u32,
+        mask_height: u32,
+    },
     /// An encoder or muxer failure from the export path.
     #[error(transparent)]
     Export(MediaError),

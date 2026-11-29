@@ -16,7 +16,68 @@ use reframe_core::visual::{
     Adjustments, Animation, BlendMode, ChromaKey, CropRect, Filter, Mask, MaskShape, Transform,
     Transition,
 };
-use reframe_core::{ClipKind, OpError, Operation, Rgba, Ticks, apply_with};
+use reframe_core::{
+    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, StabilizeSample, Ticks,
+    apply_with,
+};
+
+#[test]
+fn smart_processing_is_validated_undoable_and_reported() {
+    let mut f = fixture();
+    let before = clip(&f.project, f.a);
+    let stabilization = Stabilization {
+        samples: vec![StabilizeSample {
+            translate_x: 2.0,
+            translate_y: -1.0,
+            rotation: 0.1,
+            scale: 1.02,
+        }],
+        zoom: 1.05,
+    };
+    let deflicker = Deflicker {
+        gains: vec![0.9, 1.1],
+    };
+    let applied = ok(
+        &mut f.project,
+        Operation::SetSmartProcessing {
+            clip: f.a,
+            stabilization: Some(stabilization.clone()),
+            deflicker: Some(deflicker.clone()),
+            slowmo: true,
+            cutout: true,
+        },
+    );
+    assert_eq!(applied.changes.clips, vec![f.a]);
+    assert_eq!(clip(&f.project, f.a).stabilization, Some(stabilization));
+    assert_eq!(clip(&f.project, f.a).deflicker, Some(deflicker));
+    assert!(clip(&f.project, f.a).slowmo);
+    assert!(clip(&f.project, f.a).cutout);
+    ok(&mut f.project, applied.inverse);
+    assert_eq!(clip(&f.project, f.a), before);
+
+    let invalid = Stabilization {
+        samples: vec![StabilizeSample {
+            translate_x: f64::NAN,
+            translate_y: 0.0,
+            rotation: 0.0,
+            scale: 1.0,
+        }],
+        zoom: 1.0,
+    };
+    assert!(matches!(
+        fails(
+            &mut f.project,
+            Operation::SetSmartProcessing {
+                clip: f.a,
+                stabilization: Some(invalid),
+                deflicker: None,
+                slowmo: false,
+                cutout: false,
+            },
+        ),
+        OpError::Project(ProjectError::InvalidField { .. })
+    ));
+}
 
 #[test]
 fn visual_setters_round_trip_and_reject_bad_values() {
