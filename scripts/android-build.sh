@@ -38,11 +38,26 @@ export CXX_aarch64_linux_android="aarch64-linux-android${ANDROID_API_LEVEL}-clan
 export AR_aarch64_linux_android=llvm-ar
 export CARGO_ENCODED_RUSTFLAGS="-L${SHIM}"
 
+# The vendored LGPL FFmpeg for Android arm64 (`cargo xtask ffmpeg --target aarch64-linux-android`).
+# These stay OUT of the global .cargo/config.toml (which points at the macOS build).
+FFMPEG_PREFIX="$PWD/vendor/ffmpeg/$RUST_TARGET"
+[ -f "$FFMPEG_PREFIX/lib/pkgconfig/libavcodec.pc" ] || {
+  echo "android-build: no FFmpeg build for $RUST_TARGET at $FFMPEG_PREFIX" >&2
+  echo "android-build: run: cargo xtask ffmpeg --target $RUST_TARGET" >&2
+  exit 1
+}
+export FFMPEG_PKG_CONFIG_PATH="$FFMPEG_PREFIX/lib/pkgconfig"
+export PKG_CONFIG_ALLOW_CROSS=1
+export FFMPEG_LINK_MODE=dynamic
+export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/$NDK_HOST/sysroot --target=aarch64-linux-android${ANDROID_API_LEVEL}"
+# androiddeployqt packs these next to the app library; Android resolves DT_NEEDED by SONAME there.
+FFMPEG_LIBS="$(ls "$FFMPEG_PREFIX"/lib/lib*-reframe.so | paste -sd, -)"
+
 cargo_profile_args=()
 profile_dir=debug
 if [ "$PROFILE" = release ]; then cargo_profile_args=(--release); profile_dir=release; fi
 cargo build --locked -p reframe-mobile --target "$RUST_TARGET" "${cargo_profile_args[@]}"
-SO="target/$RUST_TARGET/$profile_dir/libreframe_mobile.so"
+SO="${CARGO_TARGET_DIR:-target}/$RUST_TARGET/$profile_dir/libreframe_mobile.so"
 
 if "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED | grep -qE 'libQt6[A-Za-z0-9]*\.so\]'; then
   echo "android-build: $SO has an unsuffixed Qt NEEDED entry; it would not load on a device" >&2; exit 1
@@ -81,8 +96,8 @@ jq -n \
     "android-package-source-directory": $pkg,
     "android-min-sdk-version": ($api | tostring), "android-target-sdk-version": "35",
     zstdCompression: false, "stdcpp-path": $stdcpp
-  }' | jq --arg name "$VERSION_NAME" --argjson code "$VERSION_CODE" \
-    '. + {"android-version-name": $name, "android-version-code": $code}' > "$OUT/deployment-settings.json"
+  }' | jq --arg name "$VERSION_NAME" --arg code "$VERSION_CODE" --arg extra "$FFMPEG_LIBS" \
+    '. + {"android-version-name": $name, "android-version-code": $code, "android-extra-libs": $extra}' > "$OUT/deployment-settings.json"
 
 # Gradle downloads its distribution and Android Gradle Plugin on first use (dev-time network only).
 # AAB=1 (scripts/release.sh): signed release bundle with the upload keystore from the environment.

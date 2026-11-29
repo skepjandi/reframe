@@ -247,7 +247,7 @@ why = "Opus encode"
             Some("needs meson here")
         );
         assert!(lib.skipped_on("aarch64-apple-darwin").is_none());
-        assert!(Manifest::parse(&with_skip("aarch64-linux-android")).is_err());
+        assert!(Manifest::parse(&with_skip("x86_64-pc-windows-msvc")).is_err());
     }
 
     #[test]

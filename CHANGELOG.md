@@ -8,6 +8,15 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### fix(build): Android FFmpeg cross-build, iOS FFmpeg signed in the archive, all three store packages build
+
+**Area:** `fix(build)`, `feat(mobile)`, `docs(wiki)`
+
+- `cargo xtask ffmpeg --target aarch64-linux-android` (NDK clang and `llvm-*` binutils; the five codec libraries are skipped, see the roadmap decision log). `android-build.sh` links it, ships the seven `lib*-reframe.so` via `android-extra-libs`, writes the version name and code, and supports `AAB=1` for a signed release bundle.
+- The Android manifest no longer lets `androiddeployqt` add INTERNET, ACCESS_NETWORK_STATE and WRITE_EXTERNAL_STORAGE (local-first).
+- iOS: the FFmpeg dylibs are embedded by the Xcode target (`XCODE_EMBED_FRAMEWORKS`, signed on copy) instead of copied after the build, which would break an archive's signature; version and build number come from `REFRAME_VERSION`/`REFRAME_BUILD`; `ARCHIVE=1 TARGET=device scripts/ios-build.sh` archives and exports the `.ipa`.
+- `scripts/release.sh` builds `Reframe.pkg` (Mac App Store, via a wrapped `.xcarchive` and `xcodebuild -exportArchive`), `Reframe.ipa` and `Reframe.aab` into `releases/`. Verified on macOS 26 arm64; nothing was run on a device or uploaded.
+
 ### feat(build): `scripts/release.sh` writes store packages to `releases/<version>-<build>/`
 
 **Area:** `feat(build)`, `docs(wiki)`

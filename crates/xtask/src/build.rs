@@ -99,8 +99,9 @@ pub fn ffmpeg_configure_args(
         Some(x) => {
             args.push(format!("--cc={}", x.cc));
             args.push(format!("--cxx={}", x.cxx));
-            args.push(format!("--extra-cflags={} {include}", x.apple_flags));
-            args.push(format!("--extra-ldflags={} {libdir}", x.apple_flags));
+            args.push(format!("--extra-cflags={} {include}", x.cross_flags));
+            args.push(format!("--extra-ldflags={} {libdir}", x.cross_flags));
+            args.extend(x.configure_extra.iter().cloned());
         }
     }
     Ok(args)
@@ -328,11 +329,40 @@ impl Toolchain {
         })
     }
 
-    /// The toolchain for `target`: the host's, or Xcode's for a cross-buildable iOS triple.
-    /// Anything else is refused before any download.
+    /// Resolves the NDK for Android arm64: `ANDROID_NDK_ROOT`, and its LLVM toolchain's `bin`
+    /// (compiler wrappers named after the API level, `llvm-ar` and friends) in front of `PATH`.
+    fn resolve_android() -> Result<Toolchain, XtaskError> {
+        let ndk = std::env::var("ANDROID_NDK_ROOT").map_err(|_| {
+            XtaskError::CrossBuild("ANDROID_NDK_ROOT is not set (see scripts/qt-env.sh)".to_owned())
+        })?;
+        let bin = format!("{ndk}/toolchains/llvm/prebuilt/darwin-x86_64/bin");
+        let clang = format!(
+            "{bin}/aarch64-linux-android{}-clang",
+            platform::ANDROID_API_LEVEL
+        );
+        if !Path::new(&clang).is_file() {
+            return Err(XtaskError::CrossBuild(format!(
+                "no NDK compiler at {clang}"
+            )));
+        }
+        let path = format!("{bin}:{}", std::env::var("PATH").unwrap_or_default());
+        Ok(Toolchain {
+            cross: Some(platform::cross_spec(
+                platform::ANDROID_TARGET,
+                &clang,
+                &ndk,
+            )?),
+            path,
+        })
+    }
+
+    /// The toolchain for `target`: the host's, Xcode's for a cross-buildable iOS triple, or the
+    /// NDK's for Android arm64. Anything else is refused before any download.
     fn for_target(target: &str) -> Result<Toolchain, XtaskError> {
         if target == host_triple()? {
             Ok(Toolchain::host())
+        } else if target == platform::ANDROID_TARGET {
+            Toolchain::resolve_android()
         } else if platform::is_supported_cross_target(target) {
             Toolchain::resolve(target)
         } else {
@@ -455,7 +485,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             manifest.ffmpeg.version,
             layout.prefix.display()
         );
-        if toolchain.cross.is_some() {
+        if platform::os_of(&options.target)? == platform::Os::Ios {
             install_names_to_rpath(&layout.prefix)?;
         }
         normalize_ffmpeg_pkg_config(&layout.prefix)?;
@@ -506,7 +536,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         .env("PATH", &toolchain.path)
         .arg("install"))?;
 
-    if toolchain.cross.is_some() {
+    if platform::os_of(&options.target)? == platform::Os::Ios {
         install_names_to_rpath(&layout.prefix)?;
     }
     normalize_ffmpeg_pkg_config(&layout.prefix)?;
@@ -756,7 +786,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let options = BuildOptions {
             repo_root: dir.path().to_path_buf(),
-            target: "aarch64-linux-android".to_owned(),
+            target: "x86_64-pc-windows-msvc".to_owned(),
             jobs: 1,
             force: false,
         };

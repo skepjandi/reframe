@@ -25,6 +25,9 @@ args = ["--disable-shared", "--enable-static", "--disable-doc", "--disable-extra
 ffmpeg_flag = "--enable-libopus"
 why = "Opus encode (FFmpeg only decodes Opus natively); the patent-light default audio codec"
 
+[lib.skip]
+"aarch64-linux-android" = "not cross-built for the NDK yet; Android uses FFmpeg native codecs and MediaCodec"
+
 [[lib]]
 name = "lame"
 version = "3.100"
@@ -36,6 +39,9 @@ build = "autotools"
 args = ["--disable-shared", "--enable-static", "--disable-frontend", "--disable-decoder", "--with-pic"]
 ffmpeg_flag = "--enable-libmp3lame"
 why = "MP3 export (CapCut's audio-only MP3); FFmpeg has no native MP3 encoder"
+
+[lib.skip]
+"aarch64-linux-android" = "not cross-built for the NDK yet; Android uses FFmpeg native codecs and MediaCodec"
 
 [[lib]]
 name = "libvpx"
@@ -49,6 +55,9 @@ args = ["--disable-shared", "--enable-static", "--disable-examples", "--disable-
 ffmpeg_flag = "--enable-libvpx"
 why = "VP9/VP8 encode for WebM export"
 
+[lib.skip]
+"aarch64-linux-android" = "not cross-built for the NDK yet; Android uses FFmpeg native codecs and MediaCodec"
+
 [[lib]]
 name = "libaom"
 version = "3.13.1"
@@ -61,6 +70,9 @@ args = ["-DBUILD_SHARED_LIBS=0", "-DENABLE_DOCS=0", "-DENABLE_EXAMPLES=0", "-DEN
 ffmpeg_flag = "--enable-libaom"
 why = "AV1 software encode and decode (FFmpeg's native AV1 decoder is hardware-only)"
 
+[lib.skip]
+"aarch64-linux-android" = "not cross-built for the NDK yet; Android uses FFmpeg native codecs and MediaCodec"
+
 [[lib]]
 name = "openh264"
 version = "2.7.0"
@@ -72,3 +84,6 @@ build = "make"
 args = ["install-static"]
 ffmpeg_flag = "--enable-libopenh264"
 why = "Software H.264 encode when no hardware encoder exists (patent licence caveat in docs/wiki/media-crate.md)"
+
+[lib.skip]
+"aarch64-linux-android" = "not cross-built for the NDK yet; Android uses FFmpeg native codecs and MediaCodec"

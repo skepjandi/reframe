@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Store packages into the gitignored releases/<version>-<build>/ folder:
-#   scripts/release.sh [macos|android|ios ...]     (default: macos android)
-#     releases/<version>-<build>/macos/Reframe-MacAppStore.pkg
-#     releases/<version>-<build>/android/Reframe.aab
-#     releases/<version>-<build>/ios/Reframe.ipa     (not implemented: see docs/wiki/store-release.md#blockers)
+#   scripts/release.sh [macos|ios|android ...]     (default: all three)
+#     releases/<version>-<build>/macos/Reframe.pkg      Mac App Store installer
+#     releases/<version>-<build>/ios/Reframe.ipa        App Store (local build only until the iOS licensing decision)
+#     releases/<version>-<build>/android/Reframe.aab    Play bundle
 # Packages stay on this machine: nothing is uploaded, and none is ever attached to a GitHub Release.
 # <version> is crates/app/Cargo.toml's version; <build> is BUILD_NUMBER, default the commit count of HEAD
 # (strictly increasing on main), used as CFBundleVersion and Android versionCode.
-# Signing inputs come from the environment, never from the repo: see docs/wiki/store-release.md#environment.
-# UNVERIFIED end to end: needs the owner's certificates, profile and keystore.
+# Inputs come from the environment, never from the repo: DEVELOPMENT_TEAM (Apple team ID, macos and ios),
+# REFRAME_KEYSTORE, REFRAME_KEY_ALIAS, REFRAME_KEYSTORE_PASS (android). Apple signing uses the distribution
+# certificates in the login keychain and Xcode's automatic provisioning (-allowProvisioningUpdates).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,33 +17,63 @@ VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | se
 export BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
 OUT="releases/$VERSION-$BUILD_NUMBER"
 platforms=("$@")
-[ "${#platforms[@]}" -gt 0 ] || platforms=(macos android)
+[ "${#platforms[@]}" -gt 0 ] || platforms=(macos ios android)
 
 need() { for v in "$@"; do [ -n "${!v:-}" ] || { echo "release: $v is not set" >&2; exit 1; }; done; }
 
 release_macos() {
-  need APP_SIGN_IDENTITY PKG_SIGN_IDENTITY MAS_PROFILE
-  [ -f "$MAS_PROFILE" ] || { echo "release: MAS_PROFILE is not a file: $MAS_PROFILE" >&2; exit 1; }
+  need DEVELOPMENT_TEAM
   scripts/package-macos.sh
-  local app=dist/Reframe.app ent
-  ent="$(mktemp)"; trap 'rm -f "$ent"' RETURN
-  cat > "$ent" <<PLIST
+  local auth=(); [ -z "${ASC_KEY_PATH:-}" ] || auth=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+  local app=dist/Reframe.app work=dist/macos-export
+  # The App Sandbox entitlements go on the archived app; Xcode adds the application and team
+  # identifiers from the profile and re-signs everything with the distribution certificate on export.
+  cat > dist/Reframe.entitlements <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>com.apple.security.app-sandbox</key><true/>
   <key>com.apple.security.files.user-selected.read-write</key><true/>
-  <key>com.apple.application-identifier</key><string>${DEVELOPMENT_TEAM:?DEVELOPMENT_TEAM is not set}.surf.reframe</string>
-  <key>com.apple.developer.team-identifier</key><string>${DEVELOPMENT_TEAM}</string>
 </dict></plist>
 PLIST
-  cp "$MAS_PROFILE" "$app/Contents/embedded.provisionprofile"
-  find "$app" -type f \( -name '*.dylib' -o -perm -111 \) -not -path '*/Contents/MacOS/*' \
-    -exec codesign --force --options runtime --timestamp --sign "$APP_SIGN_IDENTITY" {} +
-  codesign --force --options runtime --timestamp --entitlements "$ent" --sign "$APP_SIGN_IDENTITY" "$app"
-  codesign --verify --deep --strict "$app"
+  codesign --force --deep --sign - --entitlements dist/Reframe.entitlements "$app"
+  rm -rf "$work"; mkdir -p "$work/Reframe.xcarchive/Products/Applications"
+  cp -R "$app" "$work/Reframe.xcarchive/Products/Applications/"
+  cat > "$work/Reframe.xcarchive/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>ArchiveVersion</key><integer>2</integer>
+  <key>Name</key><string>Reframe</string>
+  <key>SchemeName</key><string>Reframe</string>
+  <key>ApplicationProperties</key><dict>
+    <key>ApplicationPath</key><string>Applications/Reframe.app</string>
+    <key>CFBundleIdentifier</key><string>surf.reframe</string>
+    <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+    <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+    <key>Team</key><string>${DEVELOPMENT_TEAM}</string>
+  </dict>
+</dict></plist>
+PLIST
+  local signing_xml='<key>signingStyle</key><string>automatic</string>'
+  if [ -n "${MAS_PROFILE_NAME:-}" ]; then
+    # Manual signing with a Mac App Store profile for surf.reframe installed from the developer portal.
+    signing_xml="<key>signingStyle</key><string>manual</string><key>signingCertificate</key><string>Mac App Distribution</string><key>installerSigningCertificate</key><string>Mac Installer Distribution</string><key>provisioningProfiles</key><dict><key>surf.reframe</key><string>${MAS_PROFILE_NAME}</string></dict>"
+  fi
+  cat > "$work/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>teamID</key><string>${DEVELOPMENT_TEAM}</string>
+  ${signing_xml}
+  <key>destination</key><string>export</string>
+</dict></plist>
+PLIST
+  xcodebuild -exportArchive -archivePath "$work/Reframe.xcarchive" -exportOptionsPlist "$work/ExportOptions.plist" \
+    -exportPath "$work/out" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"}
   mkdir -p "$OUT/macos"
-  productbuild --component "$app" /Applications --sign "$PKG_SIGN_IDENTITY" "$OUT/macos/Reframe-MacAppStore.pkg"
+  cp "$(find "$work/out" -name '*.pkg' | head -n 1)" "$OUT/macos/Reframe.pkg"
 }
 
 release_android() {
@@ -53,8 +84,10 @@ release_android() {
 }
 
 release_ios() {
-  echo "release: ios is not implemented: App Store licensing decision, Release device build and signed FFmpeg embedding are open (docs/wiki/store-release.md#blockers)" >&2
-  exit 1
+  need DEVELOPMENT_TEAM
+  TARGET=device ARCHIVE=1 scripts/ios-build.sh
+  mkdir -p "$OUT/ios"
+  cp "$(find ios/build/ipa -name '*.ipa' | head -n 1)" "$OUT/ios/Reframe.ipa"
 }
 
 for p in "${platforms[@]}"; do
