@@ -855,4 +855,116 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), before);
     }
+    #[test]
+    fn args_read_typed_values_and_reject_invalid_shapes() {
+        let value = json!({
+            "text": "name",
+            "nullable": null,
+            "number": 1.25,
+            "too_large": u64::from(u32::MAX) + 1,
+            "integer": -4,
+            "enabled": true,
+            "id": "18446744073709551615",
+            "ids": [1, "2"],
+            "ticks": "-3",
+            "color": "#123456",
+            "path": "file:///tmp/a%20b"
+        });
+        let args = Args(value.as_object().unwrap());
+        assert_eq!(args.get("nullable"), None);
+        assert_eq!(args.str("text").unwrap(), "name");
+        assert_eq!(args.opt_str("nullable").unwrap(), None);
+        assert!(args.opt_str("number").is_err());
+        assert!(args.req("missing").is_err());
+        assert_eq!(args.f64("number").unwrap(), 1.25);
+        assert_eq!(args.opt_f64("missing").unwrap(), None);
+        assert!(args.opt_f64("text").is_err());
+        assert_eq!(args.i64("integer").unwrap(), -4);
+        assert!(args.i64("number").is_err());
+        assert!(args.u32("integer").is_err());
+        assert!(args.u32("too_large").is_err());
+        assert_eq!(args.opt_u32("missing").unwrap(), None);
+        assert!(args.flag("missing", true).unwrap());
+        assert!(args.flag("text", false).is_err());
+        assert_eq!(args.id("id").unwrap(), Id(u64::MAX));
+        assert_eq!(args.opt_id("nullable").unwrap(), None);
+        assert_eq!(args.ids("ids").unwrap(), Some(vec![Id(1), Id(2)]));
+        assert_eq!(args.ids("nullable").unwrap(), None);
+        assert!(args.ids("text").is_err());
+        assert_eq!(args.ticks("ticks").unwrap(), Ticks(-3));
+        assert_eq!(args.opt_ticks("nullable").unwrap(), None);
+        assert_eq!(
+            args.color("color").unwrap(),
+            Some(Rgba::from_str("#123456").unwrap())
+        );
+        assert_eq!(args.color("nullable").unwrap(), None);
+        assert_eq!(args.path("path").unwrap(), PathBuf::from("/tmp/a b"));
+
+        for invalid in [json!(null), json!(false), json!("NaN")] {
+            let value = json!({ "number": invalid });
+            let args = Args(value.as_object().unwrap());
+            assert!(args.f64("number").is_err());
+        }
+    }
+
+    #[test]
+    fn edge_slot_interpolation_and_effect_parameters_are_typed() {
+        let value = json!({ "edge": "head", "slot": "loop", "interpolation": "ease_in" });
+        let args = Args(value.as_object().unwrap());
+        assert_eq!(edge(&args).unwrap(), Edge::Head);
+        assert_eq!(slot(&args).unwrap(), AnimationSlot::Loop);
+        assert!(matches!(
+            interpolation(&args).unwrap(),
+            Some(Interpolation::EaseIn)
+        ));
+
+        let value = json!({ "edge": "tail", "slot": "out", "interpolation": { "cubic": { "x1": 0.1, "y1": 0.2, "x2": 0.8, "y2": 0.9 } } });
+        let args = Args(value.as_object().unwrap());
+        assert_eq!(edge(&args).unwrap(), Edge::Tail);
+        assert_eq!(slot(&args).unwrap(), AnimationSlot::Out);
+        assert!(interpolation(&args).unwrap().is_some());
+
+        for value in [
+            json!({ "edge": "middle", "slot": "out" }),
+            json!({ "edge": "head", "slot": "middle" }),
+            json!({ "edge": "head", "slot": "out", "interpolation": "spline" }),
+            json!({ "edge": "head", "slot": "out", "interpolation": null }),
+        ] {
+            let args = Args(value.as_object().unwrap());
+            if args.str("edge").unwrap() != "head" {
+                assert!(edge(&args).is_err());
+            }
+            if args.str("slot").unwrap() == "middle" {
+                assert!(slot(&args).is_err());
+            }
+            if args.get("interpolation").is_some() {
+                assert!(interpolation(&args).is_err());
+            }
+        }
+
+        assert_eq!(
+            interpolation(&Args(json!({"interpolation": null}).as_object().unwrap())).unwrap(),
+            None
+        );
+        assert!(matches!(
+            param_value("gaussian_blur", "radius", &json!(3.5)).unwrap(),
+            ParamValue::Float(3.5)
+        ));
+        assert!(matches!(
+            param_value("box_blur", "radius", &json!(3)).unwrap(),
+            ParamValue::Int(3)
+        ));
+        assert!(matches!(
+            param_value("wave", "vertical", &json!(true)).unwrap(),
+            ParamValue::Bool(true)
+        ));
+        assert!(matches!(
+            param_value("glitch", "seed", &json!(9)).unwrap(),
+            ParamValue::Int(9)
+        ));
+        assert!(param_value("box_blur", "radius", &json!(3.5)).is_err());
+        assert!(param_value("wave", "vertical", &json!("yes")).is_err());
+        assert!(param_value("missing", "any", &json!(1)).is_err());
+        assert!(param_value("gaussian_blur", "missing", &json!(1)).is_err());
+    }
 }
