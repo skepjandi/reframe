@@ -20,18 +20,30 @@ Both IDs are permanent once published. They are set in `ios/CMakeLists.txt`, `an
 - **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). Building an `.ipa` for TestFlight or the store before that is not allowed.
 - Every shipped bundle passes `scripts/check-qt-licenses.sh` and the FFmpeg checks (invariants 7 and 11).
 
+## The `releases/` folder
+
+`scripts/release.sh [macos] [android] [ios]` writes store packages to `releases/<version>-<build>/<platform>/`, a gitignored folder on the build machine (default platforms: macos and android). `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, and becomes `CFBundleVersion` and the Android `versionCode`.
+
+```
+releases/0.1.0-482/macos/Reframe-MacAppStore.pkg
+releases/0.1.0-482/android/Reframe.aab
+releases/0.1.0-482/ios/Reframe.ipa      # not implemented, see Blockers
+```
+
+The script uploads nothing. Signing inputs come from the [environment](#environment) (`MAS_PROFILE` is the path of the Mac App Store provisioning profile, and `DEVELOPMENT_TEAM` the team ID). The macOS and Android paths are written but UNVERIFIED; `ios` exits with the blocker list.
+
 ## Blockers
 
-Nothing below the `.app` build is runnable until these exist. Each is code or configuration that must land and be verified first.
+The `.ipa` cannot be built until the iOS blockers below are resolved; the macOS and Android packages are implemented in `scripts/release.sh` but unverified. Each blocker is code or configuration that must land and be verified.
 
 | # | Blocker | Affects |
 |---|---------|---------|
 | 1 | **iOS licensing decision** ([roadmap risk 1](./roadmap.md#risks)). No iOS build goes to the store before it. | `.ipa` |
 | 2 | **iOS release build.** `scripts/ios-build.sh` builds Debug for the simulator only; it has no Release device path, and the device branch is untested. | `.ipa` |
 | 3 | **FFmpeg embedded and signed during the build.** `ios-build.sh` copies the seven `libav*-reframe` dylibs into `Frameworks/` after `xcodebuild`. For an archive that is too late: changing the bundle afterwards invalidates its code signature. The copy must be a build step of the Xcode target (CMake `POST_BUILD` or an embed phase) so Xcode signs the dylibs and the app together during `archive`. Then `scripts/check-ffmpeg-bundle.sh` runs on the exported app. | `.ipa` |
-| 4 | **Version numbers.** `ios/CMakeLists.txt` hardcodes `MACOSX_BUNDLE_SHORT_VERSION_STRING 0.0.1` and `MACOSX_BUNDLE_BUNDLE_VERSION 1`. `android-build.sh` sets no `android-version-code` or `android-version-name`, so Qt's defaults apply. `package-macos.sh` writes the Cargo version into both `CFBundleShortVersionString` and `CFBundleVersion`, which is not an increasing build number. All three must take the marketing version from `crates/app/Cargo.toml` and an increasing integer build number from a parameter. | all |
-| 5 | **Android release path.** `android-build.sh` always runs `androiddeployqt --gradle` (debug APK). `PROFILE=release` only changes the Rust profile. No `--aab`, no signing, no upload keystore wiring. | `.aab` |
-| 6 | **Mac App Store metadata.** The `Info.plist` that `package-macos.sh` writes has no `LSApplicationCategoryType` (required) and no usage-description strings; there is no entitlements file, no embedded provisioning profile and no sandbox test. | `.pkg` |
+| 4 | **iOS version numbers.** `ios/CMakeLists.txt` hardcodes `MACOSX_BUNDLE_SHORT_VERSION_STRING 0.0.1` and `MACOSX_BUNDLE_BUNDLE_VERSION 1`; it must take the Cargo version and `BUILD_NUMBER`. (macOS and Android already do, via `release.sh`; unverified.) | `.ipa` |
+| 5 | **Android release path unverified.** `android-build.sh` with `AAB=1` runs `androiddeployqt --aab --release --sign`; never run, since it needs the upload keystore. | `.aab` |
+| 6 | **Mac App Store metadata unverified.** `package-macos.sh` now writes `LSApplicationCategoryType` and `release.sh` writes the sandbox entitlements and embeds the profile; no usage-description strings yet, and none of it has been run. | `.pkg` |
 | 7 | **Privacy manifest and usage strings** for iOS and macOS (photo library, microphone). None exist. | `.ipa`, `.pkg` |
 | 8 | **Mac App Store sandbox.** The dynamically linked Qt bundle has not been run inside the App Sandbox; plug-in and FFmpeg dylib loading under sandbox are untested. | `.pkg` |
 
@@ -46,12 +58,13 @@ Set once per shell; none of these values belong in a file in the repo.
 | `PKG_SIGN_IDENTITY` | `3rd Party Mac Developer Installer: <name> (<team id>)` certificate |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` | App Store Connect API key (`.p8`), for uploads |
 | `REFRAME_KEYSTORE`, `REFRAME_KEY_ALIAS`, `REFRAME_KEYSTORE_PASS` | Android upload keystore, its alias and password |
+| `MAS_PROFILE`, `BUILD_NUMBER` | Path of the Mac App Store provisioning profile; optional build number (default: commit count of `HEAD`) |
 
-Version numbers (target; blocker 4): the marketing version is `crates/app/Cargo.toml` `version` (`CFBundleShortVersionString`, Android `versionName`), and the build number (`CFBundleVersion`, Android `versionCode`) is an integer that strictly increases on every upload to the same store record, for example the CI run number. **Today only the macOS script reads the Cargo version; iOS is fixed at 0.0.1 build 1 and Android at Qt's defaults.**
+Version numbers: the marketing version is `crates/app/Cargo.toml` `version` (`CFBundleShortVersionString`, Android `versionName`), and the build number (`CFBundleVersion`, Android `versionCode`) is `BUILD_NUMBER`, an integer that strictly increases on every upload to the same store record. **macOS and Android take both from `release.sh`; iOS is still fixed at 0.0.1 build 1 (blocker 4).**
 
 ## macOS: `.pkg` for the Mac App Store
 
-**Steps 2 to 6 are not runnable: blockers 6, 7 and 8.** Step 1 is the only verified step. Prerequisites: Xcode, the Qt 6.9.3 macOS kit (`scripts/install-qt.sh`), an App Store Connect record for `surf.reframe`, and two certificates (Apple Distribution, Mac Installer Distribution) plus a Mac App Store provisioning profile for `surf.reframe`.
+**Not verified: blockers 6, 7 and 8.** `scripts/release.sh macos` performs these steps. Only step 1 has been run. Prerequisites: Xcode, the Qt 6.9.3 macOS kit (`scripts/install-qt.sh`), an App Store Connect record for `surf.reframe`, and two certificates (Apple Distribution, Mac Installer Distribution) plus a Mac App Store provisioning profile for `surf.reframe`.
 
 1. Build the bundle: `scripts/package-macos.sh` produces `dist/Reframe.app` (release, `macdeployqt`, GPL plug-in removal, licence scan, ad-hoc signature, relocation check, `--selftest`). This part is verified.
 2. Embed the profile: `cp <profile>.provisionprofile dist/Reframe.app/Contents/embedded.provisionprofile`.
@@ -104,7 +117,7 @@ Prerequisites: Xcode, the Qt 6.9.3 iOS kit, the vendored FFmpeg for `aarch64-app
 
 ## Android: `.aab`
 
-**Not runnable: blockers 4 and 5.** The procedure below is the target once they are resolved.
+**Not verified: blocker 5.** `scripts/release.sh android` performs these steps.
 
 Prerequisites: the Android SDK and NDK from [Mobile Build](./mobile-build.md#versions), JDK 17, a Play Console app for `surf.reframe` with Play App Signing on, and an **upload keystore** created once and kept outside the repository:
 
