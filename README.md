@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/core-Rust-orange.svg" alt="Rust">
   <img src="https://img.shields.io/badge/UI-Qt%206%20Quick-41cd52.svg" alt="Qt 6 Quick">
   <img src="https://img.shields.io/badge/platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platforms">
-  <img src="https://img.shields.io/badge/source-available%2C%20all%20rights%20reserved-lightgrey.svg" alt="Source available, all rights reserved">
+  <img src="https://img.shields.io/badge/license-MPL--2.0-brightgreen.svg" alt="MPL-2.0 licence">
 </p>
 
 ---
@@ -49,4 +49,4 @@ Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.m
 
 ## License
 
-The source is public; all rights are reserved until an open-source licence is chosen ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.
+Reframe is open source under the [Mozilla Public License 2.0](LICENSE); third-party notices are in [NOTICE.md](NOTICE.md). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.

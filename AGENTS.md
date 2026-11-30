@@ -2,7 +2,7 @@
 
 > Rules for AI coding agents working in this repository.
 
-Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **public** on GitHub; the source is readable by anyone, **all rights are reserved for now** and the open-source licence is not chosen yet ([LICENSE](LICENSE)). Everything you commit is world-readable and permanent.
+Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **public** and open source under the **Mozilla Public License 2.0** ([LICENSE](LICENSE)). Everything you commit is world-readable and permanent.
 
 ## Read the Wiki First
 
@@ -83,7 +83,7 @@ cargo test -p reframe-app   # unit tests, plus the offscreen load of the real wi
 
 - **Popular.** Widely used in its ecosystem (high download count, many dependents, an established upstream such as the Rust project, Qt, KDAB, Mozilla, Microsoft, or a foundation). A package nobody else uses is a package nobody else audits.
 - **Actively maintained.** A release or substantive commit within the last 12 months, issues and security reports answered, more than one maintainer or an organization behind it. Archived, abandoned, or single-maintainer-and-quiet projects are out.
-- **License-compatible.** Permissive (MIT, Apache-2.0, BSD, ISC, Zlib), MPL-2.0, or LGPL linked dynamically; each must also permit closed-source distribution now and a later open-source licence. No GPL/AGPL-only code, and no non-commercial or research-only licence on code or on a model. `cargo deny` enforces the allowlist.
+- **License-compatible.** Permissive (MIT, Apache-2.0, BSD, ISC, Zlib), MPL-2.0, or LGPL linked dynamically; each must also be compatible with distributing Reframe under MPL-2.0 and through the app stores. No GPL/AGPL-only code, and no non-commercial or research-only licence on code or on a model. `cargo deny` enforces the allowlist.
 - **Worth its weight.** Small purpose-built crates for a few lines of code, and transitive trees that dwarf the feature, are written in-house instead.
 - **Pinned and audited.** Lockfiles committed; exact versions for pre-1.0 and FFI-heavy dependencies; `cargo deny` (advisories, licenses, sources) and Dependabot on.
 
