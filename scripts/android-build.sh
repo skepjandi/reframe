@@ -70,6 +70,9 @@ rm -rf android/build
 mkdir -p "$OUT/libs/$ABI"
 cp "$SO" "$OUT/libs/$ABI/libreframe_mobile_$ABI.so"
 
+# The imageformats plug-ins go in android-extra-plugins below: Qt Quick decodes the SVG icon set through
+# qsvg (plus libQt6Svg, which androiddeployqt does not pull in for extra plug-ins), and without them
+# every icon fails with "Unsupported image format".
 PLATFORM_PLUGIN="$KIT/plugins/platforms/libplugins_platforms_qtforandroid_$ABI.so"
 VERSION_NAME="${VERSION_NAME:-$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')}"
 VERSION_CODE="${VERSION_CODE:-1}"
@@ -96,8 +99,8 @@ jq -n \
     "android-package-source-directory": $pkg,
     "android-min-sdk-version": ($api | tostring), "android-target-sdk-version": "35",
     zstdCompression: false, "stdcpp-path": $stdcpp
-  }' | jq --arg name "$VERSION_NAME" --arg code "$VERSION_CODE" --arg extra "$FFMPEG_LIBS" \
-    '. + {"android-version-name": $name, "android-version-code": $code, "android-extra-libs": $extra}' > "$OUT/deployment-settings.json"
+  }' | jq --arg name "$VERSION_NAME" --arg code "$VERSION_CODE" --arg extra "$FFMPEG_LIBS,$KIT/lib/libQt6Svg_$ABI.so" --arg plugins "$KIT/plugins/imageformats" \
+    '. + {"android-extra-plugins": $plugins, "android-version-name": $name, "android-version-code": $code, "android-extra-libs": $extra}' > "$OUT/deployment-settings.json"
 
 # Gradle downloads its distribution and Android Gradle Plugin on first use (dev-time network only).
 # AAB=1 (scripts/release.sh): signed release bundle with the upload keystore from the environment.

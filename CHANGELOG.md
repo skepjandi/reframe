@@ -12,8 +12,9 @@ All notable changes to Reframe are documented here.
 
 **Area:** `fix(build)`, `feat(mobile)`, `docs(wiki)`
 
-- `cargo xtask ffmpeg --target aarch64-linux-android` (NDK clang and `llvm-*` binutils; the five codec libraries are skipped, see the roadmap decision log). `android-build.sh` links it, ships the seven `lib*-reframe.so` via `android-extra-libs`, writes the version name and code, and supports `AAB=1` for a signed release bundle.
+- `cargo xtask ffmpeg --target aarch64-linux-android` (NDK clang and `llvm-*` binutils) builds FFmpeg with all five codec libraries (opus, lame, libvpx, libaom, openh264), so every export preset exists on Android. `android-build.sh` links it, ships the seven `lib*-reframe.so`, the `qsvg` image plug-in and `libQt6Svg` (without them every SVG icon failed to decode), writes the version name and code, and supports `AAB=1` for a signed release bundle. `android-run-selftest.sh` gains an `E2E_FIXTURE` mode that exports each codec preset on the emulator; the app takes `--e2e-preset`.
 - The Android manifest no longer lets `androiddeployqt` add INTERNET, ACCESS_NETWORK_STATE and WRITE_EXTERNAL_STORAGE (local-first).
+- iOS links the `qsvg` image plug-in (the icon set is SVG data URLs; the static Qt build only links plug-ins that are named). Linked into the binary; not run on a device or simulator.
 - iOS: the FFmpeg dylibs are embedded by the Xcode target (`XCODE_EMBED_FRAMEWORKS`, signed on copy) instead of copied after the build, which would break an archive's signature; version and build number come from `REFRAME_VERSION`/`REFRAME_BUILD`; `ARCHIVE=1 TARGET=device scripts/ios-build.sh` archives and exports the `.ipa`.
 - `scripts/release.sh` builds `Reframe.pkg` (Mac App Store, via a wrapped `.xcarchive` and `xcodebuild -exportArchive`), `Reframe.ipa` and `Reframe.aab` into `releases/`. Verified on macOS 26 arm64; nothing was run on a device or uploaded.
 

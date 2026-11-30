@@ -158,8 +158,15 @@ ApplicationWindow {
             e2eFail(action + ": " + result.error)
         return result
     }
+    // Android has no stdout to read, so the scripted session also reports through the Qt log there
+    // (logcat); on desktop stdout is the channel and a `qml:` line would count as a QML warning.
+    function e2eLogForAndroid(line) {
+        if (Qt.platform.os === "android")
+            console.info("UITEST " + line)
+    }
     function e2eFail(message) {
         e2eStage = -1
+        e2eLogForAndroid("FAIL editor e2e: " + message)
         if (e2eDriver)
             e2eDriver.report("FAIL editor e2e: " + message)
         e2eTimer.stop()
@@ -258,10 +265,10 @@ ApplicationWindow {
             return e2eFail("missing --e2e-project, --e2e-media or --e2e-output")
         var width = Number(e2eArg("width"))
         if (width > 0) {
-            e2eWidth = width
             win.width = width
             e2eDriver.settle()
         }
+        e2eWidth = win.width
         e2eClass = LayoutClass.name
         e2eAction("new_project", { name: "UI editing test", width: 96, height: 64 })
         e2eDriver.report("E2E project created")
@@ -354,7 +361,10 @@ ApplicationWindow {
                 return
             e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
             e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
-            e2eAction("start_export", { output: e2eArg("output") })
+            var exportArgs = { output: e2eArg("output") }
+            if (e2eArg("preset") !== "")
+                exportArgs.preset = e2eArg("preset")
+            e2eAction("start_export", exportArgs)
             e2eStage = 4
             e2eWait = 0
             e2eTimer.start()
@@ -365,6 +375,7 @@ ApplicationWindow {
             var log = e2eDriver.log()
             if (log !== "")
                 return e2eFail("Qt logged warnings:\n" + log)
+            e2eLogForAndroid("E2E PASS")
             e2eDriver.report("E2E PASS")
             Qt.callLater(Qt.quit)
         } else if (exportData.state === "failed") {

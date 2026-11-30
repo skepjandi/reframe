@@ -12,7 +12,7 @@ if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")
 endif()
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Test)
 qt_standard_project_setup()
 
 qt_add_executable(Reframe MACOSX_BUNDLE main.mm)
@@ -83,5 +83,6 @@ if(REFRAME_FFMPEG_PREFIX)
 endif()
 # qmlimportscanner reads the shell's QML to learn which static QML plug-ins (QtQuick, Controls, ...) to link.
 set_target_properties(Reframe PROPERTIES QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${CMAKE_CURRENT_LIST_DIR}/../crates/app/qml")
-qt_import_plugins(Reframe INCLUDE_BY_TYPE platforms Qt::QIOSIntegrationPlugin)
+# The icon set is SVG data URLs: Qt Quick needs the qsvg image plug-in, which static Qt links only when named.
+qt_import_plugins(Reframe INCLUDE_BY_TYPE platforms Qt::QIOSIntegrationPlugin INCLUDE Qt6::QSvgPlugin)
 qt_import_qml_plugins(Reframe)

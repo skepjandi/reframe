@@ -299,6 +299,7 @@ impl Toolchain {
         command.env("PATH", &self.path);
         if let Some(x) = &self.cross {
             command.env("CC", &x.cc).env("CXX", &x.cxx);
+            command.envs(x.extra_env.iter().map(|(k, v)| (k, v)));
         }
     }
 

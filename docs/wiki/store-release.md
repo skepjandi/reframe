@@ -50,7 +50,7 @@ Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17,
 
 ## Android: `.aab`
 
-**PASS** on 2026-11-30: `scripts/release.sh android` produced `releases/0.0.1-51/android/Reframe.aab` (42 MB). It runs `PROFILE=release AAB=1 scripts/android-build.sh`:
+**PASS** on 2026-11-30: `scripts/release.sh android` produced `releases/0.0.1-51/android/Reframe.aab`. It runs `PROFILE=release AAB=1 scripts/android-build.sh`:
 
 1. Builds the vendored LGPL FFmpeg's pkg-config files into the Rust build (`FFMPEG_PKG_CONFIG_PATH`, dynamic) and `libreframe_mobile.so` for `aarch64-linux-android`.
 2. Writes `deployment-settings.json` with the version name and code and the seven `lib*-reframe.so` FFmpeg libraries as `android-extra-libs`; Android resolves them by their unversioned SONAME next to the app library.
@@ -65,7 +65,7 @@ keytool -genkeypair -v -keystore "$REFRAME_KEYSTORE" -alias "$REFRAME_KEY_ALIAS"
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Back it up: Play registers it at the first upload. Only `arm64-v8a` is built. The Android FFmpeg has no external codec libraries (see [Media Crate](./media-crate.md) and the roadmap decision log): it uses FFmpeg's native codecs and MediaCodec, so MP3, Opus, VP9, AV1 and software H.264 encode are not available on Android yet. Not run on a device or emulator.
+Back it up: Play registers it at the first upload. Only `arm64-v8a` is built. The Android FFmpeg carries all five external codec libraries (opus, lame, libvpx, libaom, openh264), so every export preset is available. **Emulator check (2026-11-30, `Medium_Phone` arm64):** `E2E_FIXTURE=<h264 mp4> scripts/android-run-selftest.sh` ran the editor session (import, edit, export) once per preset and probed each output: MP4/H.264, WebM/VP9, WebM/AV1, MP3 and Ogg/Opus all exported and decode as the expected codec. It runs the debug APK, not the signed `.aab`; not run on a physical device. The app also needs the `qsvg` image plug-in and `libQt6Svg` in the package (`android-extra-plugins`/`android-extra-libs`), otherwise every SVG icon fails to decode.
 
 ## iOS: `.ipa`
 

@@ -147,6 +147,8 @@ pub struct CrossSpec {
     pub cross_flags: String,
     /// FFmpeg `configure` switches naming the target's binutils (the host's cannot read ELF).
     pub configure_extra: Vec<String>,
+    /// Environment for every library build (the NDK has `llvm-ar`, not `aarch64-linux-android-ar`).
+    pub extra_env: Vec<(String, String)>,
 }
 
 fn android_cross_spec(clang: &str, ndk: &str) -> CrossSpec {
@@ -171,10 +173,21 @@ fn android_cross_spec(clang: &str, ndk: &str) -> CrossSpec {
             format!("TARGET=android-{ANDROID_API_LEVEL}"),
         ],
         cross_flags: String::new(),
+        // Bionic keeps libm separate; the static openh264 (C++) needs it in FFmpeg's link tests.
         configure_extra: ["ar", "nm", "ranlib", "strip"]
             .iter()
             .map(|tool| format!("--{tool}={bin}/llvm-{tool}"))
+            .chain(std::iter::once("--extra-libs=-lm".to_owned()))
             .collect(),
+        extra_env: [
+            ("AR", "ar"),
+            ("NM", "nm"),
+            ("RANLIB", "ranlib"),
+            ("STRIP", "strip"),
+        ]
+        .iter()
+        .map(|(var, tool)| ((*var).to_owned(), format!("{bin}/llvm-{tool}")))
+        .collect(),
     }
 }
 
@@ -223,6 +236,7 @@ pub fn cross_spec(triple: &str, clang: &str, sdk: &str) -> Result<CrossSpec, Xta
         ],
         cross_flags,
         configure_extra: Vec::new(),
+        extra_env: Vec::new(),
     })
 }
 
