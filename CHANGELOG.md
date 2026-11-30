@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### fix(build): macOS `.pkg` readable by non-root users (ITMS-90255)
+
+**Area:** `fix(build)`, `docs(wiki)`
+
+- Transporter rejected the first `.pkg` because every file in it was mode 600/700 (the build shell's `umask` was 077). `release.sh` and `package-macos.sh` now set `umask 022`, normalise modes with `chmod`, clear extended attributes and copy with `cp -RX`; the rebuilt package records 644/755.
+- `docs/wiki/store-release.md` records the other Transporter findings for the iOS build: 90725 is a future-SDK warning, 90426 (SwiftSupport) is not understood and needs the validator log.
+
 ### fix(build): Android FFmpeg cross-build, iOS FFmpeg signed in the archive, all three store packages build
 
 **Area:** `fix(build)`, `feat(mobile)`, `docs(wiki)`

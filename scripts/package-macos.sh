@@ -5,6 +5,10 @@
 # Qt: $REFRAME_QT_KITS/macos (aqtinstall, scripts/install-qt.sh) if present, else Homebrew's `qt`.
 # Not covered: Developer ID signing and notarisation (need the owner's Apple credentials).
 set -euo pipefail
+# The Mac App Store installer runs as root and checks the code signature as the user, so every file in
+# the bundle must be readable by group and others. A restrictive shell umask (077) once produced a
+# package whose 4,427 entries were all 600/700 and were rejected (ITMS-90255).
+umask 022
 cd "$(dirname "$0")/.."
 source scripts/qt-env.sh
 
@@ -69,6 +73,10 @@ rm -rf "$APP/Contents/PlugIns/sqldrivers"
 scripts/check-qt-licenses.sh --delete "$APP"
 
 # Deleting files invalidates the signature macdeployqt applied: sign again ad hoc and verify.
+# First normalise what the packaging step would otherwise record: modes readable by everyone, and no
+# extended attributes (they become AppleDouble `._*` files inside the installer).
+chmod -R u+rwX,go+rX "$APP"
+xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

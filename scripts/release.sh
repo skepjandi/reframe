@@ -11,6 +11,7 @@
 # REFRAME_KEYSTORE, REFRAME_KEY_ALIAS, REFRAME_KEYSTORE_PASS (android). Apple signing uses the distribution
 # certificates in the login keychain and Xcode's automatic provisioning (-allowProvisioningUpdates).
 set -euo pipefail
+umask 022   # the .pkg must be readable by non-root users (ITMS-90255); see scripts/package-macos.sh
 cd "$(dirname "$0")/.."
 
 VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
@@ -38,7 +39,7 @@ release_macos() {
 PLIST
   codesign --force --deep --sign - --entitlements dist/Reframe.entitlements "$app"
   rm -rf "$work"; mkdir -p "$work/Reframe.xcarchive/Products/Applications"
-  cp -R "$app" "$work/Reframe.xcarchive/Products/Applications/"
+  cp -RX "$app" "$work/Reframe.xcarchive/Products/Applications/"
   cat > "$work/Reframe.xcarchive/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
