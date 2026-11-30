@@ -1,6 +1,6 @@
 # Development Guide
 
-> **Status: Implemented for what exists.** Everything below was run on macOS arm64 (Apple Silicon) with Rust 1.98 and Qt 6.12.0 from Homebrew. Windows, Linux, Android and iOS builds are **not verified**. There is no CMake project and no hand-written C++: Cargo builds the whole app and `cxx-qt-build` generates and compiles the Qt glue.
+> **Status: Implemented for what exists.** The editor was run on macOS arm64 (Apple Silicon) with Rust 1.98 and Qt 6.12.0 from Homebrew. Windows and Linux desktop builds are produced by `.github/workflows/release.yml`; Android and iOS build through `scripts/android-build.sh` and `scripts/ios-build.sh` ([Mobile Build](./mobile-build.md)). Only macOS has had interactive editing sessions. There is no CMake project and no hand-written C++: Cargo builds the whole app and `cxx-qt-build` generates and compiles the Qt glue.
 
 ## Prerequisites
 
@@ -16,6 +16,19 @@ The `app` crate is a workspace member but **not** a default member, so `cargo bu
 
 ```bash
 export QMAKE="$(brew --prefix qt)/bin/qmake"     # macOS with Homebrew; any Qt 6 qmake elsewhere
+```
+
+`reframe-app` also links `reframe-media`, which needs the pinned LGPL FFmpeg in `vendor/ffmpeg/<target>/`. It is not downloaded prebuilt: build it once per target (it compiles FFmpeg and five codec libraries, so allow a while) before the first `cargo run -p reframe-app`:
+
+```bash
+cargo xtask ffmpeg          # host target; --target <triple> for another
+cargo xtask ffmpeg --verify # check the libraries are LGPL and `-reframe` suffixed
+```
+
+The build needs a C toolchain, `make`, `cmake`, `pkg-config`, `nasm`, `curl`, `tar` and libclang; the Linux job in `.github/workflows/release.yml` lists the exact Ubuntu packages. `.cargo/config.toml` points `FFMPEG_PKG_CONFIG_PATH` at the Apple Silicon macOS build (`vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig`). On any other host or target, export it yourself first; Cargo does not override an existing value, and the packaging scripts set it for their own target:
+
+```bash
+export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig"   # Linux x86_64 example
 ```
 
 ## Commands
@@ -58,14 +71,28 @@ reframe/
 ├── AGENTS.md  CHANGELOG.md  README.md  CONTRIBUTING.md  SECURITY.md  DESIGN.md  LICENSE
 ├── Cargo.toml  Cargo.lock  deny.toml  clippy.toml  rustfmt.toml  rust-toolchain.toml
 ├── crates/
-│   ├── core/        # Ticks, FrameRate, Project model, validation (library name reframe_core)
+│   ├── core/        # Ticks, FrameRate, Project model, operations, history, validation (library name reframe_core)
+│   ├── frame/       # shared pixel and audio buffer types
+│   ├── engine/      # CPU reference compositor
+│   ├── fx/          # colour grading, filters, effects, text
+│   ├── audio/       # mixer, loudness, DSP, playback and capture
+│   ├── media/       # decode, encode, probe, proxies on the vendored LGPL FFmpeg
+│   ├── render/      # project + time -> frame, and export: one path for preview and export
+│   ├── ai/          # classical smart features and edit planners
+│   ├── neural/      # on-device inference: model store, VAD, Whisper, matting, denoise
 │   ├── cli/         # the `reframe` command
-│   └── app/         # the Qt Quick editor: src/{editor,state}.rs, qml/, tests/
+│   ├── app/         # the Qt Quick editor: src/{editor,state}.rs, qml/, tests/
+│   ├── mobile/      # Android and iOS entry points
+│   └── xtask/       # `cargo xtask ffmpeg`: the pinned LGPL FFmpeg build
+├── android/  ios/   # mobile packaging
+├── assets/  vendor/ # fonts; FFmpeg manifest (vendor/ffmpeg.toml) and its build output
+├── scripts/         # packaging, Qt and model setup, store release
+├── .githooks/       # pre-commit (install with scripts/install-hooks.sh)
 ├── docs/wiki/       # this wiki
 └── .github/         # CI, wiki sync, templates, Dependabot
 ```
 
-Planned: `crates/{media,engine,audio,ai,xtask}`, `platform/{ios,android,macos,windows,linux}/`, `assets/` (fonts, icons, bundled effects with provenance).
+Crate-level detail lives in the per-crate wiki pages listed in the [index](./index.md).
 
 ## Conventions
 

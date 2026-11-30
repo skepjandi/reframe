@@ -31,12 +31,14 @@ Windows and Linux builds (x86_64) are on the [latest release](https://github.com
 
 ## Build
 
-Rust 1.90+; the app also needs Qt 6 (see the [development guide](docs/wiki/development-guide.md)).
+Rust 1.90+. The editor also needs Qt 6 and the pinned LGPL FFmpeg, which you build once with `cargo xtask ffmpeg` (see the [development guide](docs/wiki/development-guide.md) for prerequisites and non-macOS setup).
 
 ```bash
-cargo test                                      # core and CLI, no Qt
+cargo test                                      # core and CLI, no Qt, no FFmpeg
+cargo xtask ffmpeg                              # once per target: builds the pinned LGPL FFmpeg
 export QMAKE="$(brew --prefix qt)/bin/qmake"    # macOS with Homebrew
 cargo run -p reframe-app                        # the editor
+scripts/install-hooks.sh                        # once per clone: the pre-commit checks
 ```
 
 Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.md). They ship only through the stores, never as GitHub Release files.

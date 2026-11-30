@@ -59,7 +59,7 @@ cargo clippy -p reframe-app --all-targets -- -D warnings
 cargo test -p reframe-app   # unit tests, plus the offscreen load of the real window
 ```
 
-- **Never push failing checks.** The commands above are the contract; CI runs the same.
+- **Never push failing checks.** The commands above are the contract; the pre-commit hook runs them, GitHub CI runs only formatting and `cargo deny`.
 - New module → tests beside the code (`#[cfg(test)]` in Rust); integration tests in each crate's `tests/`. The shell's logic lives in `app/src/state.rs` (no Qt) and is tested there; `crates/app/tests/selftest.rs` loads the real window offscreen. QML holds presentation only.
 - **The compositor is tested against golden images** compared programmatically (per-pixel tolerance), the project format against round-trip and hostile-file fixtures, and time against exact-tick tables. Preview and export frames for the same time must be equal.
 - Mock the network. Never put a real key, token or personal media in a fixture; fixtures are generated or redistributable.
