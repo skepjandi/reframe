@@ -14,13 +14,14 @@ the rights it needs to ship your contribution, including through app stores.
 Reframe repository (a pull request, patch or issue attachment), and everything it is derived from that you
 include. "You" is the person submitting, and, if you submit on behalf of an employer, that employer.
 
-**2. Copyright licence.** You grant the Owner and recipients of Reframe a perpetual, worldwide,
-non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display,
-publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence
-terms**, including the Mozilla Public License 2.0 and the terms of app stores such as the Apple App Store,
-Mac App Store and Google Play.
+**2. Copyright licence.** You grant the Owner a perpetual, worldwide, non-exclusive, royalty-free,
+irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform,
+sublicense and distribute your Contribution and derivative works, **under any licence terms**, including the
+terms of app stores such as the Apple App Store, Mac App Store and Google Play. Everyone else who receives
+Reframe gets your Contribution only under the licence it is distributed under (currently the Mozilla Public
+License 2.0); this section gives them no right to relicense it.
 
-**3. Patent licence.** You grant a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent
+**3. Patent licence.** You grant the Owner and everyone who receives Reframe a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent
 licence to make, use, sell, offer to sell, import and otherwise transfer the Contribution, for the patent
 claims you can license that are infringed by the Contribution alone or in combination with Reframe.
 
