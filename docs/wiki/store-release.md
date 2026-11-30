@@ -28,12 +28,12 @@ export REFRAME_KEYSTORE=<path to upload keystore> REFRAME_KEY_ALIAS=<alias> REFR
 scripts/release.sh [macos] [ios] [android]        # default: all three
 ```
 
-Output goes to the gitignored `releases/<version>-<build>/<platform>/`. `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, which strictly increases on `main`. It becomes `CFBundleVersion` (iOS, macOS) and the Android `versionCode`; the version becomes `CFBundleShortVersionString` and `versionName`.
+Output goes to the gitignored `releases/<version>-<build>/<platform>/`. `<version>` is `crates/app/Cargo.toml`'s version. **`<build>` is allocated on every run by `scripts/build-number.sh`**: `max(seconds since 2026-01-01 UTC, last allocated + 1)` (for example `28785593`), with the last allocated number kept in `$REFRAME_STATE_DIR/build-number` (default `~/.reframe`, outside every worktree) under an atomic `mkdir` lock and a write-then-rename. Both stores reject a repeated or lower number (Play's `versionCode` must increase across all releases regardless of `versionName`). What this guarantees, for everything that shares one state directory on a filesystem with atomic `mkdir`: two runs in the same second get different numbers; a clock that steps backwards cannot lower the number; concurrent runs from different worktrees never collide; a failed allocation stops the release. **The lock fails closed.** Only the process that created it ever removes it (on exit, or on INT, TERM or HUP); a lock that outlives its owner (SIGKILL, power loss) is **never taken over automatically**, because process ids mean nothing across hosts and two waiters cannot both safely steal one. The next run waits `REFRAME_LOCK_WAIT` seconds (default 30) and then stops, printing the owner recorded in the lock (`pid … on <host> since …`); a person removes `build-number.lock` after checking that no allocator is running on any host sharing the state directory. What it does **not** guarantee: machines or CI runners with separate state directories are not coordinated (they share only the clock as a seed), so for more than one build machine point `REFRAME_STATE_DIR` at one shared store or allocate from a single coordinator; a network filesystem whose `mkdir` is not atomic is unsupported; and a number is consumed even if the build then fails (gaps are fine). A clock before 2026-01-01 is refused, and the number must stay under Android's `versionCode` limit of 2,100,000,000 (about 2092 at the clock rate). `scripts/tests/test-build-number.sh` (49 assertions, repeated runs stable) covers same-second allocation, clock rollback, override validation, persistence, limits, 12 concurrent waiters against a dead-pid, live-pid and other-host lock (all fail closed, lock and owner record untouched, nothing allocated), 20 concurrent allocations after manual removal, a live holder with a waiting allocator, INT, TERM and HUP releasing the lock, SIGKILL leaving it, and 40 concurrent allocations. It becomes `CFBundleVersion` (iOS, macOS) and the Android `versionCode`; the version becomes `CFBundleShortVersionString` and `versionName`. The first Play upload fixes the floor, so a number must never be lowered afterwards.
 
 ```
-releases/0.0.1-51/macos/Reframe.pkg
-releases/0.0.1-51/ios/Reframe.ipa
-releases/0.0.1-51/android/Reframe.aab
+releases/1.0.0-28785593/macos/Reframe.pkg
+releases/1.0.0-28785593/ios/Reframe.ipa
+releases/1.0.0-28785593/android/Reframe.aab
 ```
 
 The script uploads nothing. Run it from a worktree (`AGENTS.md`); set `CARGO_TARGET_DIR` to a shared directory if disk is tight.
@@ -44,7 +44,8 @@ The script uploads nothing. Run it from a worktree (`AGENTS.md`); set `CARGO_TAR
 | `IOS_PROFILE_NAME`, `MAS_PROFILE_NAME` | Optional: names of the App Store profiles for `surf.reframe` installed from the developer portal; switches export to manual signing. Unset: automatic signing (needs Xcode signed into the developer account) |
 | `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | Optional: App Store Connect API key, so Xcode can create profiles without a signed-in account |
 | `REFRAME_KEYSTORE`, `REFRAME_KEY_ALIAS`, `REFRAME_KEYSTORE_PASS` | Android upload keystore, its alias and password |
-| `BUILD_NUMBER` | Optional build number |
+| `REFRAME_BUILD_NUMBER` | Deliberate override of the allocated build number: an integer strictly greater than the last allocated one (rejected otherwise), which becomes the new floor. A bare `BUILD_NUMBER` in the environment is **ignored**: a stale one in a shell once stamped a build with the wrong number |
+| `REFRAME_STATE_DIR` | Where the allocator keeps its state (default `~/.reframe`); share it to coordinate several build machines |
 
 Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17, Xcode), and the vendored FFmpeg for each target (`cargo xtask ffmpeg --target aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-linux-android`).
 

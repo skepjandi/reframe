@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.21)
 project(ReframeIos LANGUAGES CXX OBJCXX)
 
 set(REFRAME_RUST_LIB "" CACHE FILEPATH "libreframe_mobile.a for the target SDK")
-set(REFRAME_VERSION "0.0.1" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
+set(REFRAME_VERSION "1.0.0" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
 set(REFRAME_BUILD "1" CACHE STRING "CFBundleVersion: an integer that increases on every store upload")
 if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")

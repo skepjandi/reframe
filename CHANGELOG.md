@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### chore(repo): version 1.0.0
+
+**Area:** `chore(repo)`, `feat(mobile)`
+
+- `[workspace.package] version` is now `1.0.0` (every crate inherits it; `Cargo.lock` refreshed). The store builds take it as `CFBundleShortVersionString` and the Android `versionName`: `scripts/release.sh` reads it from `crates/app/Cargo.toml`.
+- `scripts/release.sh` takes the build number from the new `scripts/build-number.sh` on every run: `max(clock seconds since 2026-01-01 UTC, last + 1)`, persisted in `~/.reframe` (`REFRAME_STATE_DIR`) under an atomic `mkdir` lock, so it never repeats or decreases within one state directory (same second, clock step back, concurrent worktrees) and a failed allocation aborts the release. **The lock fails closed:** it is removed only by its creator and never stolen from a dead owner (a PID check races between waiters and is meaningless across hosts); a stale lock stops the next run with the recorded owner and needs a manual removal. Cross-machine uniqueness needs a shared state directory or one allocator; this is stated, not assumed. An ambient `BUILD_NUMBER` is ignored; `REFRAME_BUILD_NUMBER` must exceed the floor. `scripts/tests/test-build-number.sh` has same-second, clock-rollback, override, limit, fail-closed stale-lock (12 concurrent waiters), signal-cleanup and 40-way concurrency tests; the shipped build `28785593` is recorded as the floor.
+
 ### fix(build): iOS FFmpeg shipped as frameworks, not bare dylibs
 
 **Area:** `fix(build)`, `docs(wiki)`

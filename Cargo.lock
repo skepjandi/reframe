@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-ai"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "proptest",
  "rayon",
@@ -2028,7 +2028,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-app"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-audio"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "proptest",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-cli"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "png",
@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-core"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-engine"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "proptest",
  "rayon",
@@ -2099,14 +2099,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-frame"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "reframe-fx"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "cosmic-text",
  "proptest",
@@ -2117,7 +2117,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-media"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "gif",
  "image",
@@ -2132,14 +2132,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-mobile"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "reframe-app",
 ]
 
 [[package]]
 name = "reframe-neural"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "nnnoiseless",
  "proptest",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-render"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "png",
  "proptest",
@@ -2175,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-xtask"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "serde",
