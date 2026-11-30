@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/core-Rust-orange.svg" alt="Rust">
   <img src="https://img.shields.io/badge/UI-Qt%206%20Quick-41cd52.svg" alt="Qt 6 Quick">
   <img src="https://img.shields.io/badge/platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platforms">
-  <img src="https://img.shields.io/badge/license-proprietary-red.svg" alt="Proprietary">
+  <img src="https://img.shields.io/badge/source-available%2C%20all%20rights%20reserved-lightgrey.svg" alt="Source available, all rights reserved">
 </p>
 
 ---
@@ -24,6 +24,10 @@
 - **One core, one UI.** Rust for the logic, Qt Quick on all five platforms.
 
 > **Status: early.** The core, CLI and editor session are built; see the [roadmap](docs/wiki/roadmap.md) and the [feature checklist](docs/wiki/feature-checklist.md).
+
+## Download
+
+Windows and Linux builds (x86_64) are on the [latest release](https://github.com/skepjandi/reframe/releases/latest): `Reframe-windows-x86_64.zip` and `Reframe-linux-x86_64.AppImage`, with `SHA256SUMS.txt`. macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play (coming soon); they are never GitHub downloads.
 
 ## Build
 
@@ -43,4 +47,4 @@ Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.m
 
 ## License
 
-Proprietary, all rights reserved until open sourced ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.
+The source is public; all rights are reserved until an open-source licence is chosen ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.

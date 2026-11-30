@@ -18,6 +18,14 @@ All notable changes to Reframe are documented here.
 - Verified on an Android API 37 arm64 emulator (`-gpu host`): the system photo picker opened from the app, two chosen items (a video and a photo) were staged, answered over JNI and imported into a saved project. The iOS simulator app compiles and links (`reframe_pick_media` resolves, PhotosUI linked) but could not be run: no iOS 18 runtime is installed for Qt's x86_64 simulator build. Nothing was run on a physical phone.
 - `scripts/android-run-selftest.sh` launches `.ReframeActivity`. On the API 37 emulator with `-gpu swiftshader_indirect` the app, with or without this change, never finishes drawing its first frame and `--selftest` does not exit; `-gpu host` runs it.
 
+### docs(repo): the repository is public; GitHub Releases carry Windows and Linux builds only
+
+**Area:** `docs(repo)`, `chore(repo)`
+
+- The repository is public (all rights reserved, licence not chosen). `AGENTS.md`, `LICENSE`, `README.md`, `CONTRIBUTING.md`, `deny.toml` and the wiki no longer say it is private.
+- `AGENTS.md` gains a Releases section: never create a GitHub Release for macOS, iOS or Android and never attach their binaries (store-only); Releases carry the Windows and Linux builds, checksums and notes, created by `.github/workflows/release.yml`.
+- `docs/wiki/store-release.md` documents the desktop release files; `README.md` links the latest release.
+
 ### chore(repo): version 1.0.0
 
 **Area:** `chore(repo)`, `feat(mobile)`

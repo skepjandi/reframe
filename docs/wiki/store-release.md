@@ -15,7 +15,7 @@ Both IDs are permanent once published. They are set in `ios/CMakeLists.txt`, `an
 
 ## Rules
 
-- **Executables for macOS, iOS and Android are never attached to a GitHub Release** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`). They are distributed through the App Store, the Mac App Store and Google Play only. The repository ignores them.
+- **Executables for macOS, iOS and Android are never attached to a GitHub Release** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`), and no GitHub Release is ever created for those platforms. They are distributed through the App Store, the Mac App Store and Google Play only. The repository ignores them. GitHub Releases carry the Windows and Linux builds only ([Desktop releases](#desktop-releases-github)).
 - **Signing material is never committed**: certificates, `.p12`, provisioning profiles, keystores, API keys. They reach the scripts through the environment variables below.
 - **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). `scripts/release.sh ios` builds an `.ipa` locally; do not upload it to App Store Connect before the decision.
 - Every shipped bundle passes `scripts/check-qt-licenses.sh` and, on Apple platforms, `scripts/check-ffmpeg-bundle.sh` (invariants 7 and 11).
@@ -95,6 +95,20 @@ The privacy manifest and the usage-description strings (photo library, microphon
 **PASS 2026-11-30:** `releases/0.0.1-51/macos/Reframe.pkg` (66 MB) exported with automatic signing and is signed by `3rd Party Mac Developer Installer` for the team. `MAS_PROFILE_NAME` selects a manually installed profile instead. **Transporter rejected build 51 with ITMS-90255, "files only readable by the root user":** all 4,427 entries in the installer were mode 600/700, because the build shell's `umask` was 077. `release.sh` and `package-macos.sh` now set `umask 022`, `chmod -R u+rwX,go+rX` the bundle and clear extended attributes. **Rebuilt as `releases/0.0.1-52/macos/Reframe.pkg`; its Bom now records 644/755 for every entry (checked with `lsbom -p fm`).** Not re-delivered, so whether Apple accepts it is unverified. The package still contains 2,213 AppleDouble `._*` entries, because macOS adds a protected `com.apple.provenance` attribute to every file this build writes and `xattr -cr` cannot remove it; build 51 had them too and only the permission error was reported, so `[INFERENCE]` they are not blocking. **Not verified:** installing the `.pkg`, and the app running inside the App Sandbox (plug-in and FFmpeg dylib loading under sandbox are untested). `package-macos.sh` writes `LSApplicationCategoryType` and takes `CFBundleVersion` from `BUILD_NUMBER`. Usage-description strings are missing, as on iOS.
 
 Upload (not done by any script): Transporter, or `xcrun altool --upload-app -f <file> -t ios|macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
+
+## Desktop releases (GitHub)
+
+Windows and Linux are the only platforms published as GitHub Release files. `.github/workflows/release.yml` builds them on GitHub-hosted runners and publishes them when a tag `v<version>` is pushed (the tag must equal the workspace version in `Cargo.toml`); a pull request touching the packaging builds both packages as workflow artifacts without publishing.
+
+| File | Built by | Contents |
+|------|----------|----------|
+| `Reframe-linux-x86_64.AppImage` | `scripts/package-linux.sh` (Ubuntu 22.04, Qt 6.8.3) | `linuxdeploy` and its Qt plug-in (pinned by SHA-256), the vendored LGPL FFmpeg, offscreen `--selftest` run from the AppDir before packing |
+| `Reframe-windows-x86_64.zip` | `scripts/package-windows.sh` (Windows Server 2022, MSVC, Qt 6.8.3) | `windeployqt`, the vendored LGPL FFmpeg DLLs built with MinGW-w64 under MSYS2 (UCRT64), `--selftest` run from the unpacked folder |
+| `SHA256SUMS.txt` | the `publish` job | checksums of the two files |
+
+The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build (needs the owner's certificate), a Windows installer, Linux arm64, and any run of either package on a real machine.
+
+Release steps: bump the version (own PR), merge, then `git tag v<version> && git push origin v<version>` from `main`.
 
 ## Store listing checklist
 

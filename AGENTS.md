@@ -2,7 +2,7 @@
 
 > Rules for AI coding agents working in this repository.
 
-Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **private and proprietary now and will be open sourced later** ([LICENSE](LICENSE)); write everything as if it will be public.
+Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **public** on GitHub; the source is readable by anyone, **all rights are reserved for now** and the open-source licence is not chosen yet ([LICENSE](LICENSE)). Everything you commit is world-readable and permanent.
 
 ## Read the Wiki First
 
@@ -81,7 +81,7 @@ cargo test -p reframe-app   # unit tests, plus the offscreen load of the real wi
 
 - **Popular.** Widely used in its ecosystem (high download count, many dependents, an established upstream such as the Rust project, Qt, KDAB, Mozilla, Microsoft, or a foundation). A package nobody else uses is a package nobody else audits.
 - **Actively maintained.** A release or substantive commit within the last 12 months, issues and security reports answered, more than one maintainer or an organization behind it. Archived, abandoned, or single-maintainer-and-quiet projects are out.
-- **License-compatible.** Permissive (MIT, Apache-2.0, BSD, ISC, Zlib), MPL-2.0, or LGPL linked dynamically; each must also permit closed-source distribution now and the open-source release later. No GPL/AGPL-only code, and no non-commercial or research-only licence on code or on a model. `cargo deny` enforces the allowlist.
+- **License-compatible.** Permissive (MIT, Apache-2.0, BSD, ISC, Zlib), MPL-2.0, or LGPL linked dynamically; each must also permit closed-source distribution now and a later open-source licence. No GPL/AGPL-only code, and no non-commercial or research-only licence on code or on a model. `cargo deny` enforces the allowlist.
 - **Worth its weight.** Small purpose-built crates for a few lines of code, and transitive trees that dwarf the feature, are written in-house instead.
 - **Pinned and audited.** Lockfiles committed; exact versions for pre-1.0 and FFI-heavy dependencies; `cargo deny` (advisories, licenses, sources) and Dependabot on.
 
@@ -122,8 +122,14 @@ If uncertain about impact — **stop and ask**.
 - **Never commit or push directly to `main`.** Every change goes through a branch and a pull request.
 - Atomic commits, imperative mood, conventional-commit prefixes (`feat(core):`, `fix(engine):`, `docs(wiki):`). Scopes: `core`, `engine`, `media`, `audio`, `ai`, `ui`, `app`, `timeline`, `cli`, `mobile`, `build`, `repo`.
 - No `target/`, `.DS_Store`, `.env`, build artifacts, signing material, model files or captured personal media.
-- **Never attach executables for macOS, iOS or Android to a GitHub Release or commit them**: no `.app`, `.pkg`, `.dmg`, `.ipa`, `.aab` or `.apk`. They ship only through the App Store, the Mac App Store and Google Play ([Store Release](docs/wiki/store-release.md)). Releases may carry source, checksums and notes only.
+- **Never commit executables or packages for macOS, iOS or Android**: no `.app`, `.pkg`, `.dmg`, `.ipa`, `.aab` or `.apk` ([Releases](#releases-github)).
 - Branch per feature, rebase before merging.
+
+## Releases (GitHub)
+
+- **NEVER create a GitHub Release for macOS, iOS or Android, and never attach or commit their executables or packages** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`, simulator builds, TestFlight or Play bundles). Those platforms ship only through the Mac App Store, the App Store and Google Play ([Store Release](docs/wiki/store-release.md)). A GitHub Release must not offer a download for them; it may say they are store-only.
+- GitHub Releases carry **Windows and Linux builds only** (`Reframe-windows-x86_64.zip`, `Reframe-linux-x86_64.AppImage`), `SHA256SUMS.txt` and notes. `.github/workflows/release.yml` creates them when a `v<version>` tag matching the workspace version is pushed ([Store Release](docs/wiki/store-release.md#desktop-releases-github)); never upload a locally built binary by hand.
+- The landing page (`reframe-landing`) links Windows and Linux to those stable asset names and shows macOS, iOS and Android as store-only. Renaming a release asset breaks the page.
 
 ## Wiki documentation
 
@@ -146,4 +152,4 @@ Architecture-level changes (new crate, new operation family, new platform path, 
 - `.env` is gitignored; use `.env.example` for templates.
 - Fixtures and sample projects must contain only media the project may redistribute; scrub personal content (faces, names, handles, messages, location metadata) from anything captured.
 - Check `git diff` before committing.
-- **Treat the repository as public (it will be open sourced).** It is private today, but its whole history will become world-readable and permanent when it is published. Everything committed, every PR body, issue, changelog entry and doc must be safe to publish. Never include passwords, tokens, keys, certificates, store-console credentials, or personal data (emails, home-directory usernames, private company names). Reference secrets by variable name only. Write docs and scripts so a stranger can follow them: no machine-specific paths except documented defaults. Do not paste third-party proprietary code or assets into the repository.
+- **The repository is public.** Its whole history is world-readable and permanent. Everything committed, every PR body, issue, changelog entry and doc must be safe to publish. Never include passwords, tokens, keys, certificates, store-console credentials, or personal data (emails, home-directory usernames, private company names). Reference secrets by variable name only. Write docs and scripts so a stranger can follow them: no machine-specific paths except documented defaults. Do not paste third-party proprietary code or assets into the repository.
