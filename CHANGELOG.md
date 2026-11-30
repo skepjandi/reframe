@@ -14,6 +14,13 @@ All notable changes to reframe are documented here.
 
 - New `CLA.md` (draft, needs legal review), `LICENSING.md`, a CLA checkbox in the PR template, and CONTRIBUTING and README links. MPL-2.0 stays the public licence; the GPL-only bans stay.
 
+### feat(audio): classical vocal modes and automatic ducking
+
+**Area:** `feat(audio)`, `feat(core)`, `feat(app)`, `feat(cli)`, `docs(wiki)`
+
+- Added per-clip auto-ducking under detected speech, with validated depth, attack and release controls, shared by preview and export. The existing `ops apply` path accepts the `set_audio_props` operation; the app exposes the settings through undoable `set_property`.
+- Added classical mid/side vocal isolate/remove modes. These are intentionally limited to center-panned content and are not learned source separation. Projects migrate from format v3 to v4.
+
 ### chore(repo): license the source under MPL-2.0
 
 **Area:** `chore(repo)`, `docs(repo)`

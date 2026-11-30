@@ -15,8 +15,8 @@
 //! 6. the mixer applies gain (dB, or the keyframed `audio.volume` curve), constant-power pan,
 //!    linear fades, mute, and the soft limiter.
 //!
-//! `noise_reduction` and `enhance_voice` invoke deterministic, model-free cleanup from `reframe-ai`;
-//! vocal isolation remains unavailable without a permissive model.
+//! `noise_reduction` and `enhance_voice` invoke deterministic, model-free cleanup from `reframe-ai`.
+//! Vocal modes use classical center-channel mid/side extraction, not learned source separation.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -24,12 +24,16 @@ use std::sync::Arc;
 use reframe_ai::audio::{
     HumConfig, NoiseReductionConfig, VoiceEnhanceConfig, enhance_voice, reduce_noise, remove_hum,
 };
+use reframe_ai::vad::{VadConfig, detect_speech};
+use reframe_audio::dsp::dynamics::{AutoDuckParams, duck_ranges};
 use reframe_audio::fade::{Fade, FadeCurve, Interp};
 use reframe_audio::loudness::normalize_to;
 use reframe_audio::mixer::{AudioSource, MixConfig, mix};
 use reframe_audio::stretch::time_stretch;
+use reframe_audio::vocals::{isolate_vocals, remove_vocals};
 use reframe_audio::voice::{VoicePreset, apply_voice};
 use reframe_audio::{AudioError, units::db_to_lin};
+use reframe_core::audio::VocalIsolation;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline};
 use reframe_core::property::PropertyPath;
@@ -204,6 +208,103 @@ fn audio_time_map(
     }
 }
 
+struct PreparedAudio<'a> {
+    clip: &'a Clip,
+    audio: Audio,
+    speed: f32,
+}
+
+/// Detects speech once per prepared clip, unions all other clips' speech for each ducked clip,
+/// and bakes the resulting envelope into that clip's buffer. This common plan is used by both
+/// preview and export.
+fn duck_under_speech(prepared: &mut [PreparedAudio<'_>], sample_rate: u32) -> Result<()> {
+    if !prepared.iter().any(|p| p.clip.audio.duck.is_some()) {
+        return Ok(());
+    }
+    let config = VadConfig::default();
+    let mut speech: Vec<Vec<Range<Ticks>>> = Vec::with_capacity(prepared.len());
+    for item in prepared.iter() {
+        let spans = if item.audio.frames() == 0 {
+            Vec::new()
+        } else {
+            detect_speech(&item.audio, &config)?
+                .into_iter()
+                .map(|s| {
+                    let speed = f64::from(item.speed);
+                    let start = item
+                        .clip
+                        .start
+                        .0
+                        .saturating_add((s.range.start.0 as f64 / speed).round() as i64);
+                    let end = item
+                        .clip
+                        .start
+                        .0
+                        .saturating_add((s.range.end.0 as f64 / speed).round() as i64);
+                    Ticks(start)..Ticks(end)
+                })
+                .collect()
+        };
+        speech.push(spans);
+    }
+    for (i, item) in prepared.iter_mut().enumerate() {
+        let Some(duck) = item.clip.audio.duck else {
+            continue;
+        };
+        let clip = item.clip;
+        let clip_end = clip.start.checked_add(clip.duration)?;
+        let mut ranges = Vec::new();
+        for (other, spans) in speech.iter().enumerate() {
+            if i == other {
+                continue;
+            }
+            for span in spans {
+                let start = span.start.max(clip.start);
+                let end = span.end.min(clip_end);
+                if start < end {
+                    let a = timeline_offset_frames(
+                        Ticks(start.0.saturating_sub(clip.start.0)),
+                        item.speed,
+                        sample_rate,
+                    )?;
+                    let b = timeline_offset_frames(
+                        Ticks(end.0.saturating_sub(clip.start.0)),
+                        item.speed,
+                        sample_rate,
+                    )?;
+                    ranges.push(a..b);
+                }
+            }
+        }
+        if ranges.is_empty() {
+            continue;
+        }
+        let attack = timeline_offset_frames(duck.attack, item.speed, sample_rate)?;
+        let release = timeline_offset_frames(duck.release, item.speed, sample_rate)?;
+        item.audio = duck_ranges(
+            &item.audio,
+            &ranges,
+            AutoDuckParams {
+                floor: db_to_lin(-(duck.amount_db as f32)),
+                attack_frames: attack,
+                release_frames: release,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn timeline_offset_frames(offset: Ticks, speed: f32, sample_rate: u32) -> Result<usize> {
+    if (speed - 1.0).abs() < f32::EPSILON {
+        Ok(offset.to_samples_floor(sample_rate)?.max(0) as usize)
+    } else {
+        let frames = (offset.0 as f64 * f64::from(speed) * f64::from(sample_rate)
+            / TICKS_PER_SECOND as f64)
+            .round();
+        Ok(frames.clamp(0.0, usize::MAX as f64) as usize)
+    }
+}
+
 impl Renderer {
     /// Prepares every sounding clip of `project` for mixing.
     pub fn audio_plan(&self, project: &Project, options: MixOptions) -> Result<AudioPlan> {
@@ -231,20 +332,24 @@ impl Renderer {
         if depth > MAX_NESTING {
             return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
         }
+        let mut prepared = Vec::new();
         for (track, _) in timeline.tracks() {
             for clip in &track.clips {
                 if clip.audio.mute {
                     continue;
                 }
-                let Some((buffer, speed)) = self.clip_audio(project, clip, options, depth)? else {
+                let Some((audio, speed)) = self.clip_audio(project, clip, options, depth)? else {
                     continue;
                 };
-                out.push(self.source_for(clip, buffer, speed)?);
+                prepared.push(PreparedAudio { clip, audio, speed });
             }
+        }
+        duck_under_speech(&mut prepared, options.sample_rate)?;
+        for item in prepared {
+            out.push(self.source_for(item.clip, item.audio, item.speed)?);
         }
         Ok(())
     }
-
     fn source_for(&self, clip: &Clip, buffer: Audio, speed: f32) -> Result<AudioSource> {
         let props = &clip.audio;
         let mut src = AudioSource::new(Arc::new(buffer));
@@ -353,6 +458,11 @@ impl Renderer {
         }
         if clip.audio.enhance_voice {
             audio = enhance_voice(&audio, &VoiceEnhanceConfig::default())?;
+        }
+        match clip.audio.vocal_isolation {
+            VocalIsolation::Off => {}
+            VocalIsolation::Isolate => audio = isolate_vocals(&audio)?,
+            VocalIsolation::Remove => audio = remove_vocals(&audio)?,
         }
         if clip.speed.reverse {
             audio = reversed(&audio)?;

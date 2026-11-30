@@ -13,9 +13,10 @@ use std::path::Path;
 
 use common::*;
 use reframe_core::Rgba;
+use reframe_core::audio::Duck;
 use reframe_core::canvas::Background as CanvasBackground;
 use reframe_core::clip::ClipKind;
-use reframe_core::time::Ticks;
+use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{
     AudioDecoder, CancelToken, DecodeOptions, HwPolicy, ImageSource, VideoDecoder, probe,
@@ -429,6 +430,64 @@ fn audio_only_exports_match_the_mix() {
         let d = probe(&out).unwrap().duration.as_secs_f64();
         assert!((d - 1.0).abs() < 0.15, "{preset:?}: {d}");
     }
+}
+
+#[test]
+fn auto_duck_audio_export_matches_preview_mix() {
+    let rate = 48_000_u32;
+    let frames = rate as usize * 2;
+    let music = sine(rate, 2, frames, 440.0, 0.3);
+    let mut voice_samples = vec![0.0_f32; frames * 2];
+    for frame in rate as usize / 4..rate as usize {
+        let sample = 0.5 * (std::f32::consts::TAU * 1000.0 * frame as f32 / rate as f32).sin();
+        voice_samples[frame * 2] = sample;
+        voice_samples[frame * 2 + 1] = sample;
+    }
+    let voice = Audio::from_interleaved(rate, 2, voice_samples).unwrap();
+    let mut fx = Fixture::new();
+    let music_asset = fx.audio_file("music.wav", &music);
+    let voice_asset = fx.audio_file("voice.wav", &voice);
+    let music_track = fx.audio_track();
+    let voice_track = fx.audio_track();
+    let music_clip = fx.clip(
+        music_track,
+        ClipKind::Media { asset: music_asset },
+        0,
+        20,
+        0,
+    );
+    fx.clip(
+        voice_track,
+        ClipKind::Media { asset: voice_asset },
+        0,
+        20,
+        0,
+    );
+    fx.clip_mut(music_clip).audio.duck = Some(Duck {
+        amount_db: 15.0,
+        attack: Ticks(TICKS_PER_SECOND / 100),
+        release: Ticks(TICKS_PER_SECOND / 4),
+    });
+    fx.check();
+
+    let preview = fx
+        .renderer()
+        .audio_mix(&fx.project, Ticks::ZERO..at(20))
+        .unwrap();
+    let out = fx.root().join("ducked.wav");
+    run(&fx, &request(Preset::Wav, &out)).unwrap();
+    let exported = AudioDecoder::open(&out)
+        .unwrap()
+        .decode(Ticks::ZERO..at(20), rate, 2)
+        .unwrap();
+    assert_eq!(exported.frames(), preview.frames());
+    let max_error = exported
+        .samples()
+        .iter()
+        .zip(preview.samples())
+        .map(|(actual, expected)| (actual - expected).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(max_error < 1e-3, "preview/export max error {max_error}");
 }
 
 #[test]

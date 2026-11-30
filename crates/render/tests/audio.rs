@@ -10,6 +10,7 @@ mod common;
 
 use common::*;
 use reframe_audio::fft::dominant_frequency;
+use reframe_core::audio::{Duck, VocalIsolation};
 use reframe_core::clip::ClipKind;
 use reframe_core::keyframe::{Interpolation, Keyframe, KeyframeTrack};
 use reframe_core::project::Id;
@@ -113,7 +114,7 @@ fn pan_is_constant_power() {
     fx.clip_mut(c).audio.pan = -1.0;
     let out = full(&fx, 10);
     let (mut l, mut r) = (0.0_f32, 0.0_f32);
-    for f in out.samples().chunks_exact(2) {
+    for f in out.samples().as_chunks::<2>().0 {
         l = l.max(f[0].abs());
         r = r.max(f[1].abs());
     }
@@ -126,7 +127,9 @@ fn pan_is_constant_power() {
     let out = full(&fx, 10);
     let l = out
         .samples()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|f| f[0].abs())
         .fold(0.0, f32::max);
     assert!(l < 1e-6);
@@ -607,4 +610,108 @@ fn enhance_voice_flag_changes_audio_in_the_render_path() {
     fx.clip_mut(clip).audio.enhance_voice = true;
     let treated = full(&fx, 10);
     assert_ne!(treated.samples(), untreated.samples());
+}
+
+fn tone_component(audio: &Audio, hz: f32, start: usize, end: usize) -> f32 {
+    let samples = audio.samples();
+    let mut sum = 0.0_f64;
+    for frame in start..end {
+        let phase =
+            std::f64::consts::TAU * f64::from(hz) * frame as f64 / f64::from(audio.sample_rate());
+        sum += f64::from(samples[frame * usize::from(audio.channels())]) * phase.sin();
+    }
+    (2.0 * sum / (end - start) as f64) as f32
+}
+
+#[test]
+fn auto_duck_attenuates_music_under_detected_speech_and_recovers() {
+    let rate = 48_000_u32;
+    let frames = rate as usize * 4;
+    let music = sine(rate, 2, frames, 440.0, 0.3);
+    let mut speech = vec![0.0_f32; frames * 2];
+    for frame in rate as usize / 2..rate as usize * 3 / 2 {
+        let sample = 0.5 * (std::f32::consts::TAU * 1000.0 * frame as f32 / rate as f32).sin();
+        speech[2 * frame] = sample;
+        speech[2 * frame + 1] = sample;
+    }
+    let speech = Audio::from_interleaved(rate, 2, speech).unwrap();
+    let mut fx = Fixture::new();
+    let music_asset = fx.audio_file("music.wav", &music);
+    let speech_asset = fx.audio_file("speech.wav", &speech);
+    let music_track = fx.audio_track();
+    let speech_track = fx.audio_track();
+    let music_clip = fx.clip(
+        music_track,
+        ClipKind::Media { asset: music_asset },
+        0,
+        40,
+        0,
+    );
+    fx.clip(
+        speech_track,
+        ClipKind::Media {
+            asset: speech_asset,
+        },
+        0,
+        40,
+        0,
+    );
+    fx.clip_mut(music_clip).audio.duck = Some(Duck {
+        amount_db: 12.0,
+        attack: Ticks(TICKS_PER_SECOND / 50),
+        release: Ticks(TICKS_PER_SECOND / 2),
+    });
+    fx.check();
+    let out = fx
+        .renderer()
+        .audio_mix(&fx.project, Ticks::ZERO..secs(4.0))
+        .unwrap();
+    let during = tone_component(&out, 440.0, 48_000 * 3 / 4, 48_000 * 5 / 4);
+    let recovered = tone_component(&out, 440.0, 48_000 * 3, 48_000 * 4);
+    let expected = 0.3 * 10.0_f32.powf(-12.0 / 20.0);
+    assert!((during - expected).abs() < 0.01, "{during} != {expected}");
+    assert!((recovered - 0.3).abs() < 0.01, "{recovered} != 0.3");
+}
+
+#[test]
+fn render_vocal_modes_keep_center_or_sides() {
+    let rate = 48_000_u32;
+    let frames = rate as usize;
+    let mut samples = Vec::with_capacity(frames * 2);
+    for frame in 0..frames {
+        let t = frame as f32 / rate as f32;
+        let center = 0.25 * (std::f32::consts::TAU * 440.0 * t).sin();
+        let side = 0.15 * (std::f32::consts::TAU * 220.0 * t).sin();
+        samples.push(center + side);
+        samples.push(center - side);
+    }
+    let source = Audio::from_interleaved(rate, 2, samples).unwrap();
+    let (mut fx, clip) = one_clip(&source, 10);
+    fx.clip_mut(clip).audio.vocal_isolation = VocalIsolation::Remove;
+    let preview = fx
+        .renderer()
+        .audio_mix(&fx.project, Ticks::ZERO..at(10))
+        .unwrap();
+    assert!(
+        preview
+            .samples()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|f| (f[0] + f[1]).abs() < 1e-5)
+    );
+
+    fx.clip_mut(clip).audio.vocal_isolation = VocalIsolation::Isolate;
+    let isolated = fx
+        .renderer()
+        .audio_mix(&fx.project, Ticks::ZERO..at(10))
+        .unwrap();
+    assert!(
+        isolated
+            .samples()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|f| (f[0] - f[1]).abs() < 1e-5)
+    );
 }

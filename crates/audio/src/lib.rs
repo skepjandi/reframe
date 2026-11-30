@@ -14,6 +14,7 @@ pub mod playback;
 pub mod resample;
 pub mod stretch;
 pub mod units;
+pub mod vocals;
 pub mod voice;
 
 pub use error::{AudioError, Result};
