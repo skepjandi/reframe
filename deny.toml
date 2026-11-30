@@ -10,7 +10,7 @@ ignore = ["RUSTSEC-2026-0192"]
 
 [licenses]
 version = 2
-# Permissive licenses and MPL-2.0 only; each must be compatible with distributing Reframe under MPL-2.0
+# Permissive licenses and MPL-2.0 only; each must be compatible with distributing Reframe under GPL-3.0
 # and through the app stores. No GPL/AGPL (AGENTS.md invariant 11).
 # Exceptions (WTFPL for ffmpeg-next, Unlicense for whisper-rs, rc crates) are added only with a
 # decision-log entry in docs/wiki/roadmap.md.
@@ -38,7 +38,7 @@ allow = ["Unlicense"]
 name = "whisper-rs-sys"
 allow = ["Unlicense"]
 
-# Our own crates are MPL-2.0 (LICENSE) and `publish = false`
+# Our own crates are GPL-3.0-only (LICENSE) and `publish = false`
 # marks them private, so only third-party dependencies are checked against the allowlist.
 [licenses.private]
 ignore = true

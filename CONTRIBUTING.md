@@ -26,4 +26,4 @@ Prerequisites and platform notes are in the [development guide](docs/wiki/develo
 
 ## License
 
-Reframe is licensed under the [Mozilla Public License 2.0](LICENSE). By opening a pull request you agree that your contribution is licensed under the same terms (inbound = outbound) and that you have the right to contribute it. There is no separate contributor agreement, so the project cannot relicense contributed code without its authors' consent.
+Reframe is licensed under the [GNU General Public License v3.0](LICENSE). By opening a pull request you agree that your contribution is licensed under the same terms and that you have the right to contribute it. There is no separate contributor agreement, so the project cannot relicense contributed code (for example to add a store-distribution exception) without its authors' consent.

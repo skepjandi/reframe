@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### chore(repo): license the source under GPL-3.0
+
+**Area:** `chore(repo)`, `docs(repo)`
+
+- `LICENSE` is now the GNU GPL v3 and every crate uses `license = "GPL-3.0-only"` (was MPL-2.0). README, CONTRIBUTING, AGENTS.md, `NOTICE.md`, `deny.toml` and the wiki say so.
+- The GPL-only dependency and Qt-module bans stay as policy until relaxed per tool in the decision log.
+
 ### chore(repo): license the source under MPL-2.0
 
 **Area:** `chore(repo)`, `docs(repo)`
