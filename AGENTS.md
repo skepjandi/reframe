@@ -43,6 +43,8 @@ git worktree add -b <type>/<scope>-<slug> .worktrees/<scope>-<slug> origin/main
 
 ## Testing
 
+**Heavy checks run locally, in the pre-commit hook; GitHub CI only runs the cheap ones** (formatting and `cargo deny`). Run `scripts/install-hooks.sh` once per clone: `.githooks/pre-commit` then runs fmt, clippy, tests and deny on every commit that touches Rust or manifests, and the Qt shell checks when `crates/app` changed and `QMAKE` is set. A green GitHub run is therefore not proof the code builds or passes tests; the hook is. Do not add clippy, test or build jobs to `ci.yml`.
+
 All checks must pass before pushing:
 
 ```bash

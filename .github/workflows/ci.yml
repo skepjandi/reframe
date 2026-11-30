@@ -1,5 +1,9 @@
 name: CI
 
+# Deliberately small. Clippy, tests and the Qt editor checks are heavy and run in the pre-commit hook
+# (.githooks/pre-commit, installed with scripts/install-hooks.sh). Windows and Linux packages are built by
+# release.yml. Keep this file to checks that take seconds.
+
 on:
   pull_request:
   push:
@@ -13,161 +17,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Everything that needs no Qt: the default workspace members (core, cli).
-  rust:
-    name: Rust (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  fmt:
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      - uses: swatinem/rust-cache@v2
+          components: rustfmt
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
-
-  # The Qt Quick editor. macOS has been run by hand. The Linux and Windows jobs below have not been
-  # run: until a run of them is green they are unverified (each is a separate job, so a failure in
-  # one does not hide the others).
-  app-macos:
-    name: Editor (macOS, Qt 6)
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
-      - run: brew install qt
-      - name: FFmpeg cache
-        id: ffmpeg-cache
-        uses: actions/cache@v5
-        with:
-          path: vendor/ffmpeg/aarch64-apple-darwin
-          key: ffmpeg-macos-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
-      - name: Build the pinned LGPL FFmpeg
-        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        run: cargo xtask ffmpeg --jobs "$(sysctl -n hw.ncpu)"
-      - name: Lint and test the editor
-        run: |
-          export QMAKE="$(brew --prefix qt)/bin/qmake"
-          cargo clippy -p reframe-app --all-targets --locked -- -D warnings
-          cargo test -p reframe-app --locked
-
-  # Qt 6 from the distribution (Ubuntu 24.04 ships 6.4). The window is drawn offscreen with the
-  # software renderer, so no display or GPU is needed.
-  app-linux:
-    name: Editor (Linux, Qt 6)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      QMAKE: /usr/lib/qt6/bin/qmake6
-      QT_QPA_PLATFORM: offscreen
-      QT_QUICK_BACKEND: software
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
-      - name: Install Qt 6
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config lld \
-            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
-            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-            qml6-module-qtquick-dialogs qml6-module-qtquick-window qml6-module-qtquick-templates \
-            qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel \
-            qml6-module-qt-labs-platform qml6-module-qtcore \
-            libgl1-mesa-dev libxkbcommon-dev libfontconfig1 fonts-dejavu-core \
-            nasm yasm cmake curl libclang-dev libva-dev libasound2-dev
-      - name: FFmpeg cache
-        id: ffmpeg-cache
-        uses: actions/cache@v5
-        with:
-          path: vendor/ffmpeg/x86_64-unknown-linux-gnu
-          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
-      - name: Build the pinned LGPL FFmpeg
-        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        run: cargo xtask ffmpeg --jobs "$(nproc)"
-      - name: Lint and test the editor
-        run: |
-          export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig"
-          export LD_LIBRARY_PATH="$PWD/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib"
-          cargo clippy -p reframe-app --all-targets --locked -- -D warnings
-          cargo test -p reframe-app --locked
-
-  # Qt 6.8 (the current LTS line) from the official installers through install-qt-action, which
-  # puts Qt's bin on PATH and sets QT_ROOT_DIR and QML2_IMPORT_PATH. The build links only the
-  # modules in crates/app/build.rs (Qt Quick, plus what cxx-qt-lib's qt_full needs from qtbase
-  # and qtdeclarative), all LGPL.
-  app-windows:
-    name: Editor (Windows, Qt 6)
-    runs-on: windows-2022
-    timeout-minutes: 90
-    env:
-      QT_QPA_PLATFORM: offscreen
-      QT_QUICK_BACKEND: software
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
-      - name: Install Qt 6
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: 6.8.3
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          cache: true
-      - name: Build the xtask
-        run: cargo build --release --locked -p reframe-xtask
-      - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            make diffutils perl tar xz curl
-            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-yasm
-            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
-      - name: FFmpeg cache
-        id: ffmpeg-cache
-        uses: actions/cache@v5
-        with:
-          path: vendor/ffmpeg/x86_64-pc-windows-msvc
-          key: ffmpeg-windows-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
-      - name: Build the pinned LGPL FFmpeg
-        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        shell: msys2 {0}
-        timeout-minutes: 120
-        env:
-          CMAKE_GENERATOR: MSYS Makefiles
-        run: |
-          export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
-          target/release/xtask.exe ffmpeg --target x86_64-pc-windows-msvc --jobs "$(nproc)"
-      - name: Lint and test the editor
-        shell: bash
-        env:
-          LIBCLANG_PATH: C:\Program Files\LLVM\bin
-        run: |
-          export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
-          export FFMPEG_PREFIX="$PWD/vendor/ffmpeg/x86_64-pc-windows-msvc"
-          source scripts/windows-ffmpeg-env.sh
-          export PATH="$FFMPEG_PREFIX/bin:$PATH"
-          cargo clippy -p reframe-app --all-targets --locked -- -D warnings
-          cargo test -p reframe-app --locked
 
   deny:
     name: cargo deny

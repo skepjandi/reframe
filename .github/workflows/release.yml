@@ -4,19 +4,12 @@ name: Release
 # they ship through the Mac App Store, the App Store and Google Play (AGENTS.md, docs/wiki/store-release.md).
 #
 # Push a tag `v<version>` (the version in the workspace Cargo.toml) to build both desktop packages and
-# publish them on a GitHub Release. Pull requests that touch the packaging build the same packages and
-# keep them as workflow artifacts without publishing anything.
+# publish them on a GitHub Release. Run it by hand (Actions > Release > Run workflow, pick the branch) to
+# build both packages as workflow artifacts without publishing anything.
 
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "scripts/package-linux.sh"
-      - "scripts/package-windows.sh"
-      - "crates/xtask/**"
-      - "vendor/ffmpeg.toml"
   workflow_dispatch:
 
 permissions:
