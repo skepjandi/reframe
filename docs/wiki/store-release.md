@@ -81,6 +81,12 @@ Back it up: Play registers it at the first upload. Only `arm64-v8a` is built. Th
 
 The privacy manifest and the usage-description strings (photo library, microphone) must be present before App Review; none exist yet.
 
+**Transporter result for build 51 (reported by the owner, 2026-11-30; the delivery log was not available to read):**
+
+- **90725, "built with the iOS 26.5 SDK … from April 2027 must be built with the iOS 27 SDK":** a warning about a future deadline, not a rejection. OpenMedia's `.ipa`, built with the identical Xcode (26.5, 17F42, SDK 23F73), shows the same "delivered with warning". The fix is Xcode 27 when it ships.
+- **90426, "Invalid Swift Support: the SwiftSupport folder is missing":** **not understood.** The app has no Swift: no `libswift*` load commands in the executable or the seven FFmpeg dylibs, no `__swift*` sections, and no `libswift` strings. OpenMedia's accepted `.ipa` has no `SwiftSupport` folder either. Candidate causes not yet tested: the loose `Frameworks/*.dylib` files (OpenMedia has no `Frameworks/` at all), or something in the build metadata. The exact validator output is needed (Transporter's "Log…" or `altool --validate-app`) before changing anything.
+- Also seen while looking: the executable links `/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit`, a macOS-style path that is not a public iOS framework, and its `LC_RPATH` includes the absolute build path `…/vendor/ffmpeg/aarch64-apple-ios/lib`. Neither is confirmed to fail validation; both should be removed before any submission.
+
 ## macOS: `.pkg` for the Mac App Store
 
 `scripts/release.sh macos`:
@@ -89,7 +95,7 @@ The privacy manifest and the usage-description strings (photo library, microphon
 2. Signs the app ad hoc with the App Sandbox entitlements (user-selected read-write files only; no network), wraps it in a minimal `.xcarchive`, and runs `xcodebuild -exportArchive` with `method` = `app-store-connect`. Xcode adds the application and team identifiers from the profile and re-signs everything with the distribution certificate and the installer certificate.
 3. Copies the `.pkg` to `releases/<version>-<build>/macos/Reframe.pkg`.
 
-**PASS 2026-11-30:** `releases/0.0.1-51/macos/Reframe.pkg` (66 MB) exported with automatic signing and is signed by `3rd Party Mac Developer Installer` for the team. `MAS_PROFILE_NAME` selects a manually installed profile instead. **Not verified:** installing the `.pkg`, and the app running inside the App Sandbox (plug-in and FFmpeg dylib loading under sandbox are untested). `package-macos.sh` writes `LSApplicationCategoryType` and takes `CFBundleVersion` from `BUILD_NUMBER`. Usage-description strings are missing, as on iOS. `pkgutil --check-signature` labels the signature "Apple (Development)"; whether App Store Connect accepts the package is not verified (Transporter validation is the test).
+**PASS 2026-11-30:** `releases/0.0.1-51/macos/Reframe.pkg` (66 MB) exported with automatic signing and is signed by `3rd Party Mac Developer Installer` for the team. `MAS_PROFILE_NAME` selects a manually installed profile instead. **Transporter rejected build 51 with ITMS-90255, "files only readable by the root user":** all 4,427 entries in the installer were mode 600/700, because the build shell's `umask` was 077. `release.sh` and `package-macos.sh` now set `umask 022`, `chmod -R u+rwX,go+rX` the bundle and clear extended attributes. **Rebuilt as `releases/0.0.1-52/macos/Reframe.pkg`; its Bom now records 644/755 for every entry (checked with `lsbom -p fm`).** Not re-delivered, so whether Apple accepts it is unverified. The package still contains 2,213 AppleDouble `._*` entries, because macOS adds a protected `com.apple.provenance` attribute to every file this build writes and `xattr -cr` cannot remove it; build 51 had them too and only the permission error was reported, so `[INFERENCE]` they are not blocking. **Not verified:** installing the `.pkg`, and the app running inside the App Sandbox (plug-in and FFmpeg dylib loading under sandbox are untested). `package-macos.sh` writes `LSApplicationCategoryType` and takes `CFBundleVersion` from `BUILD_NUMBER`. Usage-description strings are missing, as on iOS.
 
 Upload (not done by any script): Transporter, or `xcrun altool --upload-app -f <file> -t ios|macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
 
