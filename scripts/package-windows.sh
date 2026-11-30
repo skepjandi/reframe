@@ -34,11 +34,15 @@ fi
 "$QT_BIN/windeployqt.exe" --release --qmldir crates/app/qml --no-translations --no-system-d3d-compiler \
   --no-opengl-sw "$(cygpath -w "$APP/reframe-app.exe")"
 rm -rf "$APP/sqldrivers"
+# windeployqt ships only the windows platform plug-in. The selftest below draws offscreen, and a missing
+# platform plug-in opens a blocking message box on Windows instead of exiting (a CI run hung for 46 minutes).
+mkdir -p "$APP/platforms"
+cp "$(dirname "$QMAKE")/../plugins/platforms/qoffscreen.dll" "$APP/platforms/"
 scripts/check-qt-licenses.sh --delete "$APP"
 
 # Run from the folder with the build machine's Qt and FFmpeg off PATH.
 env -i SYSTEMROOT="$SYSTEMROOT" PATH="/c/Windows/System32" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  "$APP/reframe-app.exe" --selftest
+  timeout 180 "$APP/reframe-app.exe" --selftest
 
 (cd dist && 7z a -tzip -mx=9 "$OUT" Reframe > /dev/null)
 (cd dist && sha256sum "$OUT")

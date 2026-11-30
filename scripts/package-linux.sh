@@ -66,7 +66,7 @@ chmod -R u+rwX,go+rX "$APPDIR"
 
 # The bundle must run with the build machine's Qt and FFmpeg hidden.
 env -i HOME="$HOME" PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  "$APPDIR/usr/bin/reframe-app" --selftest
+  timeout 180 "$APPDIR/usr/bin/reframe-app" --selftest
 
 ARCH=x86_64 linuxdeploy-x86_64.AppImage --appdir "$APPDIR" --output appimage
 mv Reframe*.AppImage "dist/$OUT"
