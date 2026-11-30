@@ -41,8 +41,9 @@ cp "$(dirname "$QMAKE")/../plugins/platforms/qoffscreen.dll" "$APP/platforms/"
 scripts/check-qt-licenses.sh --delete "$APP"
 
 # Run from the folder with the build machine's Qt and FFmpeg off PATH.
-env -i SYSTEMROOT="$SYSTEMROOT" PATH="/c/Windows/System32" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  timeout 180 "$APP/reframe-app.exe" --selftest
+# /usr/bin/timeout is GNU's; a bare `timeout` finds Windows' own TIMEOUT.EXE (different syntax) once PATH is scrubbed.
+/usr/bin/timeout 180 env -i SYSTEMROOT="$SYSTEMROOT" PATH="/c/Windows/System32" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  "$APP/reframe-app.exe" --selftest
 
 (cd dist && 7z a -tzip -mx=9 "$OUT" Reframe > /dev/null)
 (cd dist && sha256sum "$OUT")
