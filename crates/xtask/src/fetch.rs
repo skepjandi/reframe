@@ -76,6 +76,10 @@ pub fn fetch(
                 "--show-error",
                 "--retry",
                 "3",
+                "--connect-timeout",
+                "30",
+                "--max-time",
+                "900",
                 "--output",
             ])
             .arg(&part)

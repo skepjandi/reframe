@@ -107,10 +107,14 @@ jobs:
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
+        timeout-minutes: 120
         env:
           CMAKE_GENERATOR: MSYS Makefiles
         run: |
           export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
+          echo "tools: $(command -v curl tar make gcc cmake nasm rustc)"
+          timeout 120 curl --fail --location --silent --show-error --connect-timeout 30 -o /tmp/opus.tgz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+          timeout 120 tar -tf "$(cygpath -m /tmp/opus.tgz)" | head -2
           target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)" || {
             tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
             exit 1
