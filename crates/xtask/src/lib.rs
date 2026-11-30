@@ -7,7 +7,7 @@ pub mod manifest;
 pub mod platform;
 pub mod verify;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 
@@ -45,7 +45,18 @@ pub enum Command {
 
 pub fn repo_root() -> PathBuf {
     let raw = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    raw.canonicalize().unwrap_or(raw)
+    raw.canonicalize()
+        .map(|path| without_verbatim_prefix(&path))
+        .unwrap_or(raw)
+}
+
+/// Windows canonicalizes to `\\?\D:\...`, which MSYS2 tools and `tar` cannot read.
+fn without_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
 }
 
 pub fn default_jobs(env_value: Option<&str>) -> usize {
@@ -103,6 +114,22 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_verbatim_prefix_is_dropped_only_before_a_drive() {
+        assert_eq!(
+            without_verbatim_prefix(Path::new(r"\\?\D:\a\reframe")),
+            Path::new(r"D:\a\reframe")
+        );
+        assert_eq!(
+            without_verbatim_prefix(Path::new(r"\\?\UNC\host\share")),
+            Path::new(r"\\?\UNC\host\share")
+        );
+        assert_eq!(
+            without_verbatim_prefix(Path::new("/r/reframe")),
+            Path::new("/r/reframe")
+        );
+    }
 
     #[test]
     fn jobs_default_and_parse() {

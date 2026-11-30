@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Heavy checks run here, on your machine, before every commit. GitHub CI only runs the cheap ones
+# (formatting and dependency policy); see .github/workflows/ci.yml.
+# Install once per clone: scripts/install-hooks.sh. Skip in an emergency: git commit --no-verify.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+staged() { git diff --cached --name-only --diff-filter=ACMR | grep -E "$1" >/dev/null; }
+
+if ! staged '\.(rs|toml)$|^Cargo\.lock$|^deny\.toml$'; then
+  echo "pre-commit: no Rust or manifest changes, skipping cargo checks"
+  exit 0
+fi
+
+echo "pre-commit: cargo fmt"
+cargo fmt --all --check
+echo "pre-commit: cargo clippy (workspace default members)"
+cargo clippy --all-targets --locked -- -D warnings
+echo "pre-commit: cargo test (workspace default members)"
+cargo test --locked
+
+if command -v cargo-deny >/dev/null 2>&1; then
+  echo "pre-commit: cargo deny"
+  cargo deny check
+else
+  echo "pre-commit: cargo-deny not installed, skipping (CI runs it)"
+fi
+
+# The Qt shell needs Qt 6 and the vendored FFmpeg; only when the shell changed and QMAKE is set.
+if staged '^crates/app/'; then
+  if [ -n "${QMAKE:-}" ]; then
+    echo "pre-commit: reframe-app clippy and tests"
+    cargo clippy -p reframe-app --all-targets --locked -- -D warnings
+    cargo test -p reframe-app --locked
+  else
+    echo "pre-commit: crates/app changed but QMAKE is not set; run the reframe-app checks by hand (AGENTS.md)"
+  fi
+fi

@@ -1,0 +1,188 @@
+name: Release
+
+# Linux and Windows builds only. macOS, iOS and Android are NEVER built, attached or published here:
+# they ship through the Mac App Store, the App Store and Google Play (AGENTS.md, docs/wiki/store-release.md).
+#
+# Push a tag `v<version>` (the version in the workspace Cargo.toml) to build both desktop packages and
+# publish them on a GitHub Release. Run it by hand (Actions > Release > Run workflow, pick the branch) to
+# build both packages as workflow artifacts without publishing anything.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: 6.8.3
+
+jobs:
+  linux:
+    name: Linux x86_64 (AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config nasm yasm cmake curl file patchelf xz-utils zlib1g-dev \
+            libclang-dev libva-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdbus-1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2-dev
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@v5
+        with:
+          path: vendor/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: cargo xtask ffmpeg --jobs "$(nproc)"
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
+      - name: Package
+        run: |
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          scripts/package-linux.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/Reframe-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: Windows x86_64 (zip)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build the xtask
+        run: cargo build --release --locked -p reframe-xtask
+      - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils perl tar xz curl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@v5
+        with:
+          path: vendor/ffmpeg/x86_64-pc-windows-msvc
+          key: ffmpeg-windows-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        timeout-minutes: 120
+        env:
+          CMAKE_GENERATOR: MSYS Makefiles
+        run: |
+          export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
+          echo "tools: $(command -v curl tar make gcc cmake nasm rustc)"
+          target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)" || {
+            tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
+            exit 1
+          }
+          # The DLLs link the MinGW runtime (libwinpthread and friends) dynamically: ship what they need.
+          cd "vendor/ffmpeg/$TARGET/bin"
+          for dll in *.dll; do
+            ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
+          done | sort -u | xargs -r -I{} cp -v {} .
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Package
+        shell: bash
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        run: |
+          export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
+          scripts/package-windows.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/Reframe-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Check the tag matches the workspace version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${version}" >&2
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - name: Checksums
+        working-directory: artifacts
+        run: |
+          ls -l
+          sha256sum Reframe-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only these files: Linux and Windows packages plus checksums. Never a macOS, iOS or Android binary.
+          cat > notes.md <<NOTES
+          Reframe ${VERSION}, desktop builds for **Windows** and **Linux** (x86_64).
+
+          - Windows: unzip \`Reframe-windows-x86_64.zip\` and run \`reframe-app.exe\`.
+          - Linux: \`chmod +x Reframe-linux-x86_64.AppImage && ./Reframe-linux-x86_64.AppImage\`.
+          - Verify downloads with \`SHA256SUMS.txt\`.
+
+          macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play, not as downloads here.
+          Reframe is early software. Everything runs on your device: no account, no analytics, no watermark.
+          NOTES
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Reframe ${VERSION}" \
+            --notes-file notes.md \
+            --verify-tag \
+            artifacts/Reframe-linux-x86_64.AppImage \
+            artifacts/Reframe-windows-x86_64.zip \
+            artifacts/SHA256SUMS.txt

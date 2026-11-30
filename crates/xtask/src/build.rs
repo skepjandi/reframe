@@ -31,6 +31,38 @@ impl Layout {
     }
 }
 
+/// A host tool resolved the way the build scripts resolve it. On Windows `CreateProcess` finds Windows'
+/// own `tar.exe` and `curl.exe` before the MSYS2 ones on `PATH`, so the call goes through MSYS2's `sh`,
+/// which searches only its own `PATH`.
+pub(crate) fn host_tool(name: &str) -> Command {
+    if cfg!(windows) {
+        let mut command = Command::new("sh");
+        command.args(["-c", r#"exec "$0" "$@""#, name]);
+        command
+    } else {
+        Command::new(name)
+    }
+}
+
+/// A path as the build tools expect it. On Windows the tools run under MSYS2 and read `\\` in an
+/// argument as an escape, so every path handed to `configure`, `make` or `cmake` uses `/`.
+pub(crate) fn tool_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// A `configure` script launched from `dir`. Windows cannot execute a shebang script directly.
+fn configure_command(dir: &Path) -> Command {
+    let mut command = if cfg!(windows) {
+        let mut sh = Command::new("sh");
+        sh.arg("./configure");
+        sh
+    } else {
+        Command::new("./configure")
+    };
+    command.current_dir(dir);
+    command
+}
+
 pub fn run(command: &mut Command) -> Result<(), XtaskError> {
     let text = format!("{command:?}");
     let status = command
@@ -79,7 +111,7 @@ pub fn ffmpeg_configure_args(
     prefix: &Path,
     cross: Option<&platform::CrossSpec>,
 ) -> Result<Vec<String>, XtaskError> {
-    let mut args = vec![format!("--prefix={}", prefix.display())];
+    let mut args = vec![format!("--prefix={}", tool_path(prefix))];
     args.extend(platform::COMMON.iter().map(|s| (*s).to_owned()));
     args.extend(platform::platform_flags(target)?);
     args.extend(
@@ -89,8 +121,8 @@ pub fn ffmpeg_configure_args(
             .filter(|l| l.skipped_on(target).is_none())
             .map(|l| l.ffmpeg_flag.clone()),
     );
-    let include = format!("-I{}", prefix.join("include").display());
-    let libdir = format!("-L{}", prefix.join("lib").display());
+    let include = format!("-I{}", tool_path(&prefix.join("include")));
+    let libdir = format!("-L{}", tool_path(&prefix.join("lib")));
     match cross {
         None => {
             args.push(format!("--extra-cflags={include}"));
@@ -111,9 +143,9 @@ pub fn ffmpeg_configure_args(
 /// part of it, so moving the checkout does not force a rebuild.
 fn stamp(manifest_text: &str, args: &[String], prefix: &Path) -> Result<String, XtaskError> {
     let mut input = manifest_text.as_bytes().to_vec();
-    let prefix = prefix.to_string_lossy();
+    let prefix = tool_path(prefix);
     for arg in args {
-        input.extend(arg.replace(prefix.as_ref(), "<prefix>").as_bytes());
+        input.extend(arg.replace(prefix.as_str(), "<prefix>").as_bytes());
         input.push(b'\n');
     }
     fetch::sha256_hex(&input[..]).map_err(|source| XtaskError::Io {
@@ -127,11 +159,16 @@ fn extract(archive: &Path, into: &Path) -> Result<(), XtaskError> {
         path: into.to_path_buf(),
         source,
     })?;
-    run(Command::new("tar")
+    let mut tar = host_tool("tar");
+    if cfg!(windows) {
+        // GNU tar reads the `D:` of `D:/a/b` as a remote host name.
+        tar.arg("--force-local");
+    }
+    run(tar
         .arg("-xf")
-        .arg(archive)
+        .arg(tool_path(archive))
         .arg("-C")
-        .arg(into))
+        .arg(tool_path(into)))
 }
 
 fn build_lib(
@@ -149,10 +186,9 @@ fn build_lib(
     };
     match lib.build {
         BuildKind::Autotools => {
-            let mut configure = Command::new("./configure");
+            let mut configure = configure_command(src);
             configure
-                .current_dir(src)
-                .arg(format!("--prefix={}", prefix.display()))
+                .arg(format!("--prefix={}", tool_path(prefix)))
                 .args(&lib.args)
                 .args(autotools_cross_args(lib, toolchain.cross.as_ref()));
             with_env(&mut configure);
@@ -173,7 +209,7 @@ fn build_lib(
                 .arg(src)
                 .arg("-B")
                 .arg(&build)
-                .arg(format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display()))
+                .arg(format!("-DCMAKE_INSTALL_PREFIX={}", tool_path(prefix)))
                 .arg("-DCMAKE_INSTALL_LIBDIR=lib")
                 .arg("-DCMAKE_BUILD_TYPE=Release")
                 .args(&lib.args)
@@ -200,7 +236,7 @@ fn build_lib(
             let mut make = Command::new("make");
             make.current_dir(src)
                 .args(["-j", &jobs])
-                .arg(format!("PREFIX={}", prefix.display()))
+                .arg(format!("PREFIX={}", tool_path(prefix)))
                 .args(&lib.args)
                 .args(
                     toolchain
@@ -213,6 +249,22 @@ fn build_lib(
             run(&mut make)
         }
     }
+}
+
+/// The distribution's pkg-config search path. FFmpeg's Linux hardware back ends (VA-API, the NVIDIA
+/// codec headers) are found through it, since the pinned build otherwise sees only its own prefix.
+fn system_pkg_config_path() -> String {
+    Command::new("pkg-config")
+        .args(["--variable=pc_path", "pkg-config"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| {
+            "/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig".to_owned()
+        })
 }
 
 /// Cross additions to an autotools `configure`. libvpx is not autotools: it takes a `--target`
@@ -566,7 +618,12 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
     let _ = std::fs::remove_dir_all(&layout.prefix);
     let _ = std::fs::remove_dir_all(&layout.work);
     let pkg_path = layout.prefix.join("lib").join("pkgconfig");
-    let pkg_path = pkg_path.to_string_lossy().into_owned();
+    let pkg_path = tool_path(&pkg_path);
+    let ffmpeg_pkg_libdir = if platform::os_of(&options.target)? == platform::Os::Linux {
+        format!("{pkg_path}:{}", system_pkg_config_path())
+    } else {
+        pkg_path.clone()
+    };
 
     for lib in &manifest.lib {
         if let Some(reason) = lib.skipped_on(&options.target) {
@@ -591,11 +648,10 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
     let archive = fetch::fetch("ffmpeg", &src.url, &src.sha256, &layout.downloads)?;
     extract(&archive, &layout.work)?;
     let dir = layout.work.join(&src.dir);
-    let mut configure = Command::new("./configure");
+    let mut configure = configure_command(&dir);
     configure
-        .current_dir(&dir)
         .args(&args)
-        .env("PKG_CONFIG_LIBDIR", &pkg_path)
+        .env("PKG_CONFIG_LIBDIR", &ffmpeg_pkg_libdir)
         .env("PKG_CONFIG_PATH", &pkg_path);
     toolchain.apply_env(&mut configure);
     run(&mut configure)?;
@@ -848,6 +904,15 @@ mod tests {
             run(&mut Command::new("definitely-not-a-program-xyz")),
             Err(XtaskError::CommandStart { .. })
         ));
+    }
+
+    #[test]
+    fn tool_paths_use_forward_slashes() {
+        assert_eq!(
+            tool_path(Path::new("D:\\a\\reframe\\vendor")),
+            "D:/a/reframe/vendor"
+        );
+        assert_eq!(tool_path(Path::new("/r/vendor")), "/r/vendor");
     }
 
     #[test]

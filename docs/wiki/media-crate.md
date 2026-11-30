@@ -27,7 +27,7 @@ cargo xtask ffmpeg --target x86_64-apple-ios --jobs 3 --force   # iOS simulator:
 | openh264 | 2.7.0 | BSD-2-Clause | Software H.264 encode when no hardware encoder exists |
 
   **Skipped on purpose:** dav1d (BSD-2, needs Meson; libaom already decodes AV1), SVT-AV1 (libaom already encodes AV1; SVT is faster and can be added later), libx264 and libx265 (GPL), fdk-aac (non-free). AAC uses FFmpeg's native encoder.
-- **Hardware flags per target** (`crates/xtask/src/platform.rs`, covered by unit tests): macOS `videotoolbox` + `audiotoolbox`; iOS the same with cross-compile switches; Windows `d3d11va`, `dxva2`, `mediafoundation`; Linux `vaapi`, `ffnvcodec`, `nvdec`, `nvenc`; Android `mediacodec` + `jni`. Only the macOS build has been run.
+- **Hardware flags per target** (`crates/xtask/src/platform.rs`, covered by unit tests): macOS `videotoolbox` + `audiotoolbox`; iOS the same with cross-compile switches; Windows `d3d11va`, `dxva2`, `mediafoundation`; Linux `vaapi` (the NVIDIA `ffnvcodec`/`nvdec`/`nvenc` switches are off: FFmpeg 9.1 needs newer `nv-codec-headers` than Ubuntu 22.04 ships); Android `mediacodec` + `jni`. Only the macOS build has been run.
 - **Licensing notes.** libmp3lame is LGPL and is statically linked into the shared libavcodec; shipping the build means shipping the LGPL texts and the relinking path (the shared FFmpeg already requires that). openh264 built from source carries no Cisco patent grant (Cisco's grant covers its own binaries); H.264/HEVC/AAC patent exposure is the unresolved Phase 0 question in [Media Engine](./media-engine.md#codecs-and-patents), and on Apple platforms the OS hardware encoders are the default path.
 
 ## Bindings decision
