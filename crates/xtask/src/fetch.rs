@@ -68,7 +68,7 @@ pub fn fetch(
     })?;
     let part = cache.join(format!("{file_name}.part"));
     crate::build::run(
-        std::process::Command::new("curl")
+        crate::build::host_tool("curl")
             .args([
                 "--fail",
                 "--location",
@@ -82,7 +82,7 @@ pub fn fetch(
                 "900",
                 "--output",
             ])
-            .arg(&part)
+            .arg(crate::build::tool_path(&part))
             .arg(url),
     )?;
     if let Err(e) = verify_sha256(name, &part, sha256) {

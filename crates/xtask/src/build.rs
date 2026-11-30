@@ -31,9 +31,22 @@ impl Layout {
     }
 }
 
+/// A host tool resolved the way the build scripts resolve it. On Windows `CreateProcess` finds Windows'
+/// own `tar.exe` and `curl.exe` before the MSYS2 ones on `PATH`, so the call goes through MSYS2's `sh`,
+/// which searches only its own `PATH`.
+pub(crate) fn host_tool(name: &str) -> Command {
+    if cfg!(windows) {
+        let mut command = Command::new("sh");
+        command.args(["-c", r#"exec "$0" "$@""#, name]);
+        command
+    } else {
+        Command::new(name)
+    }
+}
+
 /// A path as the build tools expect it. On Windows the tools run under MSYS2 and read `\\` in an
 /// argument as an escape, so every path handed to `configure`, `make` or `cmake` uses `/`.
-fn tool_path(path: &Path) -> String {
+pub(crate) fn tool_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
@@ -146,11 +159,16 @@ fn extract(archive: &Path, into: &Path) -> Result<(), XtaskError> {
         path: into.to_path_buf(),
         source,
     })?;
-    run(Command::new("tar")
+    let mut tar = host_tool("tar");
+    if cfg!(windows) {
+        // GNU tar reads the `D:` of `D:/a/b` as a remote host name.
+        tar.arg("--force-local");
+    }
+    run(tar
         .arg("-xf")
-        .arg(archive)
+        .arg(tool_path(archive))
         .arg("-C")
-        .arg(into))
+        .arg(tool_path(into)))
 }
 
 fn build_lib(
