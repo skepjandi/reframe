@@ -72,13 +72,7 @@ pub fn platform_flags(triple: &str) -> Result<Vec<String>, XtaskError> {
             "--enable-mediafoundation",
             "--pkg-config-flags=--static",
         ],
-        Os::Linux => vec![
-            "--enable-vaapi",
-            "--enable-ffnvcodec",
-            "--enable-nvdec",
-            "--enable-nvenc",
-            "--pkg-config-flags=--static",
-        ],
+        Os::Linux => vec!["--enable-vaapi", "--pkg-config-flags=--static"],
         Os::Android => vec![
             "--enable-cross-compile",
             "--target-os=android",
@@ -285,6 +279,7 @@ mod tests {
         assert!(has("x86_64-pc-windows-msvc", "--enable-d3d11va"));
         assert!(has("x86_64-pc-windows-gnu", "--enable-mediafoundation"));
         assert!(has("x86_64-unknown-linux-gnu", "--enable-vaapi"));
+        assert!(!has("x86_64-unknown-linux-gnu", "--enable-nvenc"));
         assert!(has("aarch64-linux-android", "--enable-mediacodec"));
         assert!(has("aarch64-linux-android", "--target-os=android"));
     }
