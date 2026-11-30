@@ -1,0 +1,165 @@
+package surf.reframe;
+
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.webkit.MimeTypeMap;
+
+import org.qtproject.qt.android.bindings.QtActivity;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * The Qt activity plus the Import pickers (crates/app/src/media_picker.rs): the system photo picker
+ * for the gallery and the document picker for files. Neither needs a permission. A picked item is a
+ * content URI, not a file, so each one is copied into the cache directory and reported by path;
+ * the editor's {@code import_media} action then validates and copies it into the project.
+ */
+public class ReframeActivity extends QtActivity {
+    private static final int REQUEST_PICK = 0x5246;
+    private static final int KIND_FILES = 1;
+    private static final String STAGING_DIRECTORY = "reframe-imports";
+
+    /** Registered from C++ (cpp/media_picker_android.cpp); always answers, also on cancel. */
+    private static native void nativePicked(String[] paths, int failed);
+
+    /** Called through JNI from the Qt thread. {@code kind}: 0 gallery, 1 files. */
+    public void pickMedia(final int kind) {
+        runOnUiThread(() -> {
+            deleteRecursively(new File(getCacheDir(), STAGING_DIRECTORY));
+            try {
+                startActivityForResult(pickerIntent(kind), REQUEST_PICK);
+            } catch (ActivityNotFoundException e) {
+                answer(new String[0], 0);
+            }
+        });
+    }
+
+    private static Intent pickerIntent(int kind) {
+        if (kind != KIND_FILES && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES);
+            photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit());
+            return photos;
+        }
+        Intent documents = new Intent(kind == KIND_FILES ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+        documents.addCategory(Intent.CATEGORY_OPENABLE);
+        documents.setType("*/*");
+        documents.putExtra(Intent.EXTRA_MIME_TYPES, kind == KIND_FILES
+                ? new String[] {"video/*", "image/*", "audio/*"}
+                : new String[] {"video/*", "image/*"});
+        documents.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        return documents;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQUEST_PICK) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        final List<Uri> uris = new ArrayList<>();
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    uris.add(clip.getItemAt(i).getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        new Thread(() -> stage(uris), "reframe-import").start();
+    }
+
+    private void stage(List<Uri> uris) {
+        File batch = new File(new File(getCacheDir(), STAGING_DIRECTORY), UUID.randomUUID().toString());
+        List<String> paths = new ArrayList<>();
+        int failed = 0;
+        for (int i = 0; i < uris.size(); i++) {
+            try {
+                paths.add(copy(uris.get(i), new File(batch, Integer.toString(i))).getAbsolutePath());
+            } catch (IOException | SecurityException e) {
+                failed++;
+            }
+        }
+        answer(paths.toArray(new String[0]), failed);
+    }
+
+    private File copy(Uri uri, File directory) throws IOException {
+        if (!directory.mkdirs()) {
+            throw new IOException("cannot create " + directory);
+        }
+        File target = new File(directory, displayName(uri));
+        boolean copied = false;
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(target)) {
+            if (in == null) {
+                throw new IOException("cannot open " + uri);
+            }
+            byte[] buffer = new byte[256 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            copied = true;
+        } finally {
+            if (!copied) {
+                target.delete();
+            }
+        }
+        return target;
+    }
+
+    /** The provider's file name, made safe as one path segment, with an extension (import needs one). */
+    private String displayName(Uri uri) {
+        String name = null;
+        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                name = cursor.getString(0);
+            }
+        } catch (RuntimeException e) {
+            name = null;
+        }
+        name = (name == null ? "" : name.replaceAll("[/\\\\\\p{Cntrl}]", "_")).trim();
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            name = "media";
+        }
+        if (name.indexOf('.') <= 0) {
+            String extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(getContentResolver().getType(uri));
+            if (extension != null) {
+                name = name + "." + extension;
+            }
+        }
+        return name;
+    }
+
+    private static void answer(String[] paths, int failed) {
+        try {
+            nativePicked(paths, failed);
+        } catch (UnsatisfiedLinkError notLoaded) {
+            // The picker outlived the process that asked for it; nobody is waiting for the answer.
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        file.delete();
+    }
+}

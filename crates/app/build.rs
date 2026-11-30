@@ -50,6 +50,10 @@ fn main() {
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }
+    // The Android Import pickers' JNI glue; the iOS one is `ios/media_picker.mm`, linked by CMake.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android") {
+        builder = builder.cpp_file("cpp/media_picker_android.cpp");
+    }
     builder
         .files(["src/editor.rs", "src/app_args.rs", "src/ui_driver.rs"])
         .cpp_file("cpp/ui_driver.cpp")

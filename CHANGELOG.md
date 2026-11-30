@@ -8,6 +8,16 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### feat(app): import from the photo library and gallery on iOS and Android
+
+**Area:** `feat(app)`, `feat(mobile)`, `docs(wiki)`
+
+- On a phone, Import opens a sheet with **Photos & videos** and **Files**; desktop still opens the file dialog. iOS uses `PHPickerViewController` (no photo-library permission), Android the system photo picker (`ACTION_PICK_IMAGES`, `ACTION_GET_CONTENT` before Android 13). Chosen items are copied to the app's temporary directory and imported through `import_media`.
+- Android Files now goes through `ACTION_OPEN_DOCUMENT` and a cache copy: Qt's `FileDialog` returned `content://` URLs that `import_media` cannot open. `AndroidManifest.xml` launches `surf.reframe.ReframeActivity` (a `QtActivity` subclass) to receive the picker result.
+- Choosing files before the project has a folder now waits for the folder dialog and imports those files, instead of asking again.
+- Verified on an Android API 37 arm64 emulator (`-gpu host`): the system photo picker opened from the app, two chosen items (a video and a photo) were staged, answered over JNI and imported into a saved project. The iOS simulator app compiles and links (`reframe_pick_media` resolves, PhotosUI linked) but could not be run: no iOS 18 runtime is installed for Qt's x86_64 simulator build. Nothing was run on a physical phone.
+- `scripts/android-run-selftest.sh` launches `.ReframeActivity`. On the API 37 emulator with `-gpu swiftshader_indirect` the app, with or without this change, never finishes drawing its first frame and `--selftest` does not exit; `-gpu host` runs it.
+
 ### chore(repo): version 1.0.0
 
 **Area:** `chore(repo)`, `feat(mobile)`
