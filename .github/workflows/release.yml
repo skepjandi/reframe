@@ -86,15 +86,15 @@ jobs:
       - uses: swatinem/rust-cache@v2
       - name: Build the xtask
         run: cargo build --release --locked -p reframe-xtask
-      - name: MSYS2 (MinGW-w64 toolchain for the FFmpeg build)
+      - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             make diffutils perl tar xz curl
-            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-yasm
-            mingw-w64-x86_64-cmake mingw-w64-x86_64-pkgconf mingw-w64-x86_64-zlib
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
       - name: FFmpeg cache
         id: ffmpeg-cache
         uses: actions/cache@v5
@@ -112,7 +112,7 @@ jobs:
           # The DLLs link the MinGW runtime (libwinpthread and friends) dynamically: ship what they need.
           cd "vendor/ffmpeg/$TARGET/bin"
           for dll in *.dll; do
-            ldd "$dll" | awk '/\/mingw64\/bin\//{print $3}'
+            ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
           done | sort -u | xargs -r -I{} cp -v {} .
       - name: Qt
         uses: jurplel/install-qt-action@v4
