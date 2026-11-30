@@ -4,19 +4,28 @@
 #   number = max(seconds since 2026-01-01 UTC, last allocated + 1)
 #
 # The last allocated number is kept in $REFRAME_STATE_DIR/build-number (default ~/.reframe), outside every
-# worktree, and updated under an atomic `mkdir` lock with a write-then-rename, so:
+# worktree, and updated under an atomic `mkdir` lock with a write-then-rename, so, for everything that shares
+# one state directory on a filesystem with atomic mkdir:
 #   - two allocations in the same second differ (the second is last + 1);
 #   - a clock that jumps backwards cannot lower the number (last + 1 wins);
-#   - concurrent allocations, from any worktree on this machine, never return the same number.
+#   - concurrent allocations, from any worktree, never return the same number.
 # REFRAME_BUILD_NUMBER overrides the clock but is validated against the same floor: it must be an integer
 # strictly greater than the last allocated number, and it becomes the new floor. A number is consumed even
 # if the build that asked for it fails (gaps are fine; repeats and decreases are not).
 #
+# The lock FAILS CLOSED. It is only ever removed by the process that created it (on exit or on INT, TERM and
+# HUP). A lock that outlives its owner (SIGKILL, power loss) is never taken over automatically: process ids
+# mean nothing across hosts and two waiters cannot both safely "steal" one. The next run waits
+# REFRAME_LOCK_WAIT seconds (default 30), then stops with the owner recorded in the lock, and a person removes
+# it after checking that no allocator is running on any host that shares the state directory.
+#
 # Scope of the guarantee: uniqueness and monotonicity hold for everything that shares one state directory.
 # Two machines with separate state directories only share the clock as a seed; to guarantee uniqueness across
-# machines or CI runners, point REFRAME_STATE_DIR at one shared store (or have one coordinator allocate).
+# machines or CI runners, point REFRAME_STATE_DIR at one shared store (or have one coordinator allocate). A
+# network filesystem whose mkdir is not atomic is not supported.
 #
-# Test hooks: REFRAME_BUILD_CLOCK (a Unix time in seconds) replaces `date`.
+# Test hooks: REFRAME_BUILD_CLOCK (a Unix time in seconds) replaces `date`; REFRAME_BUILD_TEST_HOLD (seconds)
+# keeps the lock held inside the critical section.
 set -euo pipefail
 
 EPOCH_2026=1767225600
@@ -30,22 +39,25 @@ is_integer() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
 mkdir -p "$STATE_DIR"
 
+WAIT="${REFRAME_LOCK_WAIT:-30}"
+is_integer "$WAIT" || fail "REFRAME_LOCK_WAIT must be an integer number of seconds: '$WAIT'"
 acquired=0
-for _ in $(seq 1 300); do
-  if mkdir "$LOCK" 2>/dev/null; then
-    echo "$$" > "$LOCK/pid"
+for _ in $(seq 1 $(( WAIT * 10 + 1 ))); do
+  if mkdir "$LOCK" 2> /dev/null; then
     acquired=1
     break
   fi
-  holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -rf "$LOCK"   # the process that held it died; take over
-    continue
-  fi
   sleep 0.1
 done
-[ "$acquired" = 1 ] || fail "could not take the lock $LOCK (held by pid $(cat "$LOCK/pid" 2>/dev/null || echo unknown))"
+if [ "$acquired" != 1 ]; then
+  fail "could not take the lock $LOCK within ${WAIT}s. Owner recorded in it: $(cat "$LOCK/owner" 2> /dev/null || echo unknown). It is never removed automatically: if that process is gone on every host sharing $STATE_DIR, remove the directory by hand and run again"
+fi
+# Only now is the lock ours, so only now may a trap remove it.
 trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+echo "pid $$ on $(hostname) since $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOCK/owner"
 
 last=0
 if [ -f "$STATE" ]; then
@@ -71,6 +83,11 @@ fi
 
 [ "$next" -le "$LIMIT" ] || fail "$next exceeds Android's versionCode limit of $LIMIT"
 [ "$next" -gt 0 ] || fail "$next is not a positive build number (is the clock before 2026-01-01?)"
+
+if [ -n "${REFRAME_BUILD_TEST_HOLD:-}" ]; then   # test hook: stay inside the critical section
+  sleep "$REFRAME_BUILD_TEST_HOLD" &
+  wait $!
+fi
 
 tmp="$STATE.$$.tmp"
 echo "$next" > "$tmp"

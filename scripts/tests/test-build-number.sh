@@ -59,13 +59,75 @@ if alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH - 10)) 2> /dev/null; then bad "a cloc
 echo "not-a-number" > "$d/build-number"
 if alloc "$d" 2> /dev/null; then bad "a corrupt state file must be rejected"; else pass "a corrupt state file is rejected"; fi
 
-# A lock left by a dead process is taken over; a live holder is waited for, then reported.
+# A lock is never taken over. Whatever the recorded owner (dead pid, a pid that is alive here, another host),
+# every waiter fails closed with the lock-specific message, nothing is allocated and the lock is left in place.
+lock_fails_closed() {   # $1 label, $2 owner text
+  local d; d="$(fresh)"
+  mkdir "$d/build-number.lock"; echo "$2" > "$d/build-number.lock/owner"
+  echo 700 > "$d/build-number"
+  local i ok=1
+  for i in $(seq 1 12); do
+    ( env REFRAME_STATE_DIR="$d" REFRAME_LOCK_WAIT=1 REFRAME_BUILD_CLOCK=$((EPOCH + 9999)) "$SCRIPT" > "$d/out.$i" 2> "$d/err.$i" ; echo $? > "$d/rc.$i" ) &
+  done
+  wait
+  for i in $(seq 1 12); do
+    [ "$(cat "$d/rc.$i")" != 0 ] || ok=0
+    [ ! -s "$d/out.$i" ] || ok=0
+    grep -q "could not take the lock" "$d/err.$i" || ok=0
+    grep -q "never removed automatically" "$d/err.$i" || ok=0
+  done
+  [ "$ok" = 1 ] && pass "$1: 12 concurrent waiters all fail closed with the lock message" || bad "$1: waiters must fail closed"
+  [ -d "$d/build-number.lock" ] && pass "$1: the lock directory is left in place" || bad "$1: the lock must not be removed"
+  [ "$(cat "$d/build-number.lock/owner")" = "$2" ] && pass "$1: the owner record is untouched" || bad "$1: the lock must not be rewritten"
+  expect_eq "$1: nothing was allocated" "$(cat "$d/build-number")" 700
+  LOCKDIR="$d"
+}
+lock_fails_closed "stale lock (owner pid dead)" "pid 999999 on $(hostname) since 2026-01-01T00:00:00Z"
+lock_fails_closed "lock owned by a pid that is alive here" "pid $$ on $(hostname) since 2026-01-01T00:00:00Z"
+lock_fails_closed "lock owned by another host" "pid 1 on some-other-host since 2026-01-01T00:00:00Z"
+# After a person removes the stale lock, concurrent allocation works again.
+rmdir "$LOCKDIR/build-number.lock" 2> /dev/null || rm -rf "$LOCKDIR/build-number.lock"
+for i in $(seq 1 20); do
+  ( alloc "$LOCKDIR" REFRAME_BUILD_CLOCK=$((EPOCH + 100)) > "$LOCKDIR/after.$i" ) &
+done
+wait
+expect_eq "after manual removal: 20 concurrent allocations are distinct and consecutive" \
+  "$(cat "$LOCKDIR"/after.* | sort -n | tr '\n' ' ')" "$(seq 701 720 | tr '\n' ' ')"
+
+# A live holder: a second allocator waits, then gets the next number; with no wait it fails with the lock message.
 d="$(fresh)"
-mkdir "$d/build-number.lock"; echo 999999 > "$d/build-number.lock/pid"
-expect_eq "stale lock (dead pid) is taken over" "$(alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH + 20)))" 20
-d="$(fresh)"
-mkdir "$d/build-number.lock"; echo $$ > "$d/build-number.lock/pid"
-if timeout 60 env REFRAME_STATE_DIR="$d" REFRAME_BUILD_CLOCK=$((EPOCH + 20)) "$SCRIPT" 2> /dev/null; then bad "a lock held by a live process must block"; else pass "a lock held by a live process is not stolen"; fi
+( alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) REFRAME_BUILD_TEST_HOLD=2 > "$d/a.out" ) &
+holder=$!
+for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+err="$(alloc "$d" REFRAME_LOCK_WAIT=0 REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) 2>&1 >/dev/null)"
+case "$err" in *"could not take the lock"*) pass "a live holder blocks a no-wait allocator with the lock message" ;; *) bad "no-wait allocator must report the lock (got: $err)" ;; esac
+b="$(alloc "$d" REFRAME_LOCK_WAIT=20 REFRAME_BUILD_CLOCK=$((EPOCH + 3000)))"
+wait "$holder"
+expect_eq "the holder allocated the clock number" "$(cat "$d/a.out")" 3000
+expect_eq "the waiter got the next number after the holder released" "$b" 3001
+[ ! -d "$d/build-number.lock" ] && pass "the lock is released after a successful allocation" || bad "the lock must be released"
+
+# The owner removes its own lock when terminated by INT, TERM or HUP, without allocating; SIGKILL leaves it (fail closed).
+# Job control (`set -m`) is needed so the background child does not start with SIGINT ignored, as a
+# non-interactive shell would otherwise leave it; a foreground Ctrl-C reaches the script normally.
+set -m
+for sig in TERM INT HUP; do
+  d="$(fresh)"; echo 50 > "$d/build-number"
+  env REFRAME_STATE_DIR="$d" REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) REFRAME_BUILD_TEST_HOLD=30 "$SCRIPT" > /dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+  kill -s "$sig" "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
+  [ ! -d "$d/build-number.lock" ] && pass "SIG$sig releases the lock" || bad "SIG$sig must release the lock"
+  expect_eq "SIG$sig does not allocate" "$(cat "$d/build-number")" 50
+done
+set +m
+d="$(fresh)"; echo 50 > "$d/build-number"
+env REFRAME_STATE_DIR="$d" REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) REFRAME_BUILD_TEST_HOLD=30 "$SCRIPT" > /dev/null 2>&1 &
+pid=$!
+for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+kill -9 "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
+[ -d "$d/build-number.lock" ] && pass "SIGKILL leaves the lock behind" || bad "SIGKILL cannot run cleanup (test assumption)"
+if alloc "$d" REFRAME_LOCK_WAIT=1 REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) 2> /dev/null; then bad "the next run after SIGKILL must fail closed"; else pass "the next run after SIGKILL fails closed instead of stealing the lock"; fi
 
 # Concurrency: 40 simultaneous allocations at the same clock reading are all distinct and consecutive.
 d="$(fresh)"
