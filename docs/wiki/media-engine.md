@@ -4,27 +4,27 @@
 
 ## Time
 
-All positions and durations are `Ticks`, an `i64` count of 1/705,600,000 s ([`reframe_core::time`](../../crates/core/src/time.rs)). A `FrameRate` is an exact `num/den` whose frame is a whole number of ticks; constructing or deserializing one that is not exact fails, so every frame boundary and every audio sample (48 kHz = 14,700 ticks, 44.1 kHz = 16,000 ticks) is an integer. This is what OpenCut classic does in spirit (it uses 120,000 ticks per second, an `i64` in a `MediaTime` type with rational frame rates; *read* in a 2026-10 analysis), with a base that is also sample-exact for 44.1 kHz.
+All positions and durations are `Ticks`, an `i64` count of 1/705,600,000 s ([`reframe_core::time`](../../crates/core/src/time.rs)). A `FrameRate` is an exact `num/den` whose frame is a whole number of ticks; constructing or deserializing one that is not exact fails, so every frame boundary and every audio sample (48 kHz = 14,700 ticks, 44.1 kHz = 16,000 ticks) is an integer.
 
 Source time for a clip at timeline time `t`: `source = trim_in + (t - start) × rate`, with `rate` the clip's speed (constant, or integrated from a speed curve). A clip outside `[start, start + duration)` is skipped. The frame shown at `t` is `frame_index(t)` of the project's `FrameRate`.
 
 ## Frame graph
 
-**Implemented** in `crates/render` ([Render Crate](./render-crate.md)): `Renderer::render_frame(&Project, Ticks) -> Frame` builds, for a time `t`, the background and then each track from the main track upward. Each active clip becomes a picture (a decoded source, text, a sticker or a nested timeline, taken at the source time of its speed map), goes through chroma key, filter, adjustments, LUT, effects and mask, is placed by its keyframed transform and composited with its blend mode and opacity; transitions blend neighbours and animation presets nudge the transform. OpenCut classic does the same (a scene builder turning the scene into render nodes, then resolving each with the arithmetic above; *read*). **Preview and export call the same function:** `export` calls `render_frame` for every frame at full scale, and a test decodes a lossless export and compares every frame with the preview. A preview is the same graph at `RenderOptions::preview_scale` and possibly with proxy sources. Golden-image tests compare frames programmatically ([Development Guide](./development-guide.md#testing)).
+**Implemented** in `crates/render` ([Render Crate](./render-crate.md)): `Renderer::render_frame(&Project, Ticks) -> Frame` builds, for a time `t`, the background and then each track from the main track upward. Each active clip becomes a picture (a decoded source, text, a sticker or a nested timeline, taken at the source time of its speed map), goes through chroma key, filter, adjustments, LUT, effects and mask, is placed by its keyframed transform and composited with its blend mode and opacity; transitions blend neighbours and animation presets nudge the transform. **Preview and export call the same function:** `export` calls `render_frame` for every frame at full scale, and a test decodes a lossless export and compares every frame with the preview. A preview is the same graph at `RenderOptions::preview_scale` and possibly with proxy sources. Golden-image tests compare frames programmatically ([Development Guide](./development-guide.md#testing)).
 
 ## Decode
 
 `media` owns demuxing and decoding. **Implemented** (`reframe_media`, see [Media Crate](./media-crate.md)): `probe(path)`, `VideoDecoder::open(path, DecodeOptions).frame_at(Ticks)` and `.frames(range)`, `thumbnail_strip`, `ImageSource`, `AudioDecoder::decode(range, rate, channels)`, `waveform_peaks`, `generate_proxy`. The rules, and whether each holds today:
 
 - **Seek-accurate.** Done: seek to the preceding keyframe, decode forward to the target, cache decoded pictures by presentation interval (128 MiB). Verified at every frame boundary for H.264, VP9, AV1 and FFV1, NTSC rates and variable frame rate.
-- **Stale work is dropped.** Not in `media`: a `VideoDecoder` is a synchronous, single-owner object. The generation counter belongs to the engine's decode thread that owns it (the pattern OpenCut classic uses so a stale decode cannot overwrite a newer one; *read*).
+- **Stale work is dropped.** Not in `media`: a `VideoDecoder` is a synchronous, single-owner object. The generation counter belongs to the engine's decode thread that owns it, so a stale decode cannot overwrite a newer one.
 - **Hardware first.** Done for macOS (VideoToolbox decode and encode, `HwPolicy::{Auto, Off, Required}` with automatic software fallback; a test proves both paths decode correctly). Media Foundation / D3D11VA, VAAPI and MediaCodec have configure flags and device selection but are untested. Hardware frames are currently downloaded and converted on the CPU; keeping them on the GPU is the engine slice's decision.
 - **Proxies.** Done: `generate_proxy` writes an all-intra, low-resolution H.264 MP4 with progress and cancel; the graph's choice between source and proxy is the engine's job.
 - **A platform-native backend is allowed.** The `media` API is the contract, not FFmpeg; an AVFoundation or MediaCodec backend can implement the same functions.
 
 ### FFmpeg policy
 
-Same policy as OpenCut's `crates/media` (a pinned `ffmpeg.json` with source hashes and prebuilt *LGPL shared* builds, built with programs and network disabled; *read* in a 2026-10 analysis) and as the sibling project:
+Same policy as the sibling project.
 
 Distinct library names: common configure flags use `--build-suffix=-reframe`, so a competing `-L` path cannot substitute a system FFmpeg (`libavcodec-reframe`, etc.).
 
@@ -47,7 +47,7 @@ The decision considers the export path too: export must not require a window, wh
 
 ## GPU compositor
 
-`wgpu` (30.0.2, MIT/Apache-2.0, `gfx-rs`; 22M downloads in the last 90 days; *read* on crates.io) targets Metal, Direct3D 12, Vulkan and OpenGL ES, so one WGSL shader set covers all five platforms `[INFERENCE: Android and iOS support from wgpu's documentation, not tested here]`. OpenCut classic's compositor is also `wgpu` (WebGPU with a WebGL2 fallback), with blend modes, a two-pass Gaussian blur, and mask feathering through a jump-flood distance field (*read*), which validates the approach and gives us algorithms to re-derive (not code to copy; the classic repository is MIT and archived, and we write our own).
+`wgpu` (30.0.2, MIT/Apache-2.0, `gfx-rs`; 22M downloads in the last 90 days; *read* on crates.io) targets Metal, Direct3D 12, Vulkan and OpenGL ES, so one WGSL shader set covers all five platforms `[INFERENCE: Android and iOS support from wgpu's documentation, not tested here]`. Blend modes, a two-pass Gaussian blur and mask feathering through a jump-flood distance field are algorithms we write ourselves.
 
 Passes planned: layer composite with blend modes; transform and crop; colour (adjust, HSL, curves, LUT); blur and sharpen; masks (signed distance); chroma key; transitions (two inputs); text; effects as WGSL shaders described by data. **Effects are data plus shader**, never code from a project file ([Security](./security.md)).
 
@@ -83,7 +83,7 @@ The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_fra
 
 (Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback, every software HEVC encoder being GPL. Other rows are `[INFERENCE]` from FFmpeg's and each OS's codec APIs, to be verified per platform.)
 
-Settings mirror CapCut's export panel (*read*): resolution up to 4K, frame rate up to 60 fps, MP4 or MOV, codec, bitrate, cover frame and title, and audio-only export as MP3, WAV or FLAC. Export is exact: it uses the project's `FrameRate`, not a floating rate.
+Export settings: resolution up to 4K, frame rate up to 60 fps, MP4 or MOV, codec, bitrate, cover frame and title, and audio-only export as MP3, WAV or FLAC. Export is exact: it uses the project's `FrameRate`, not a floating rate.
 
 ### Codecs and patents
 
@@ -91,4 +91,4 @@ H.264, HEVC and AAC are patent-encumbered. Using the operating system's hardware
 
 ## Performance
 
-Budgets are in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-parity-audit) and are targets. OpenCut classic's own measured export of a 7 s 720p project in a browser with software GL took about 0.87 s per frame, 26x slower than real time, with the whole file held in memory until the end (a third-party measurement, *read*); this is why Reframe encodes in a native process with hardware codecs and streams to disk.
+Budgets are in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) and are targets. Reframe encodes in a native process with hardware codecs and streams to disk, rather than holding the whole file in memory until the end.

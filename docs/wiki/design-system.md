@@ -12,7 +12,7 @@
 
 ## Principles
 
-1. **Familiar structure, original surface.** The panel arrangement (tool rail and media, player, details, timeline) is how video editors work and what CapCut users expect; our colors, type, shapes and assets are our own ([CapCut Parity](./capcut-parity.md#what-one-to-one-means)).
+1. **Familiar structure, original surface.** The panel arrangement (tool rail and media, player, details, timeline) is how video editors work; our colors, type, shapes and assets are our own ([Feature Checklist](./feature-checklist.md#what-the-checklist-covers)).
 2. **The timeline is the hero** ([DESIGN.md](../../DESIGN.md#direction)).
 3. **Every control reachable by touch, keyboard and pointer.** Every control is 44 dp or larger on phones; every desktop action has a shortcut and a menu path.
 4. **State is visible.** Selected (the filled tile), hovered (state layer), focused (accent ring), disabled (no accent, dimmed), dragging and snapping each have a distinct look; a disabled primary reads as a neutral button, never dim lime.
@@ -48,7 +48,7 @@ The logo is three timeline clips cut by a lime playhead ([DESIGN.md](../../DESIG
 
 - Text contrast at least 4.5:1 (computed; table in [DESIGN.md](../../DESIGN.md#tokens)); UI boundary contrast at least 3:1 for interactive controls; borders are decorative.
 - `Accessible.name` and role on every control and panel; the timeline exposes tracks and clips to screen readers as a list with start and duration.
-- Full keyboard operation on desktop: Space play, arrows step frames, `Ctrl/Cmd+B` split (CapCut's own shortcut, *read*), I/O or `[`/`]` trim to playhead, and a shortcut sheet; user-remappable.
+- Full keyboard operation on desktop: Space play, arrows step frames, `Ctrl/Cmd+B` split, I/O or `[`/`]` trim to playhead, and a shortcut sheet; user-remappable.
 - Scale: text follows the OS text-size setting up to 200% on phones; layouts do not clip.
 - Color is never the only cue: clip type is also shown by icon and label, errors by icon and text.
 - IME and right-to-left text in text fields and in video text (Phase 7 pass).

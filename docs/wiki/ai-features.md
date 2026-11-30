@@ -4,7 +4,7 @@
 
 ## Rules
 
-1. **On-device by default.** CapCut runs most of these in its cloud with credits ([CapCut Parity](./capcut-parity.md#what-one-to-one-means)); we run them on the machine. No media leaves the device ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1).
+1. **On-device by default.** Most of these features are usually cloud services metered by credits; we run them on the machine. No media leaves the device ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1).
 2. **Permissive models only.** A model whose licence forbids commercial use, or requires attribution we cannot show, or is AGPL/GPL, is out, however good. The licence and source URL are stored in the model manifest and shown in the model manager.
 3. **User-initiated, checksummed downloads.** Models are not in the installer except a small default set (store size limits). The model manager downloads one when the user first uses the feature, from a pinned URL with a pinned SHA-256, and says so before it starts. Offline use afterwards.
 4. **One trait.** `ai` exposes each capability behind a trait (`Transcriber`, `Segmenter`, `Denoiser`, …) so a runtime or model can be replaced without touching the UI or `core`.
@@ -28,7 +28,7 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 | Feature | Approach | Candidate models or methods (licences `[INFERENCE]`) | Phone | Phase |
 |---------|----------|------------------------------------------------------|-------|-------|
-| Auto captions | Voice-activity detection, then speech to text with word timestamps | whisper.cpp with Whisper weights (MIT); Silero VAD (MIT). OpenCut classic ships Whisper tiny/small/medium/large-v3-turbo in the browser, `small` by default, 4-bit quantized, 30 s chunks with 5 s stride (*read*) | tiny/base, maybe small | 4 |
+| Auto captions | Voice-activity detection, then speech to text with word timestamps | whisper.cpp with Whisper weights (MIT); Silero VAD (MIT) | tiny/base, maybe small | 4 |
 | Bilingual captions, translation | On-device machine translation | Opus-MT (CC-BY 4.0). **NLLB is non-commercial: out** | small pairs | 4 |
 | Auto lyrics | Vocal isolation, then transcription with timing | Demucs or Open-Unmix (MIT), Whisper | desktop first | 4 |
 | Text to speech | Local TTS | Piper (MIT engine; **each voice has its own licence**), Kokoro (Apache-2.0) | yes | 4 |
@@ -45,11 +45,11 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 | Beat sync, AutoCut | Onset and tempo detection, scene-change detection, speech cues, then proposed cuts | In-house signal processing. **aubio is GPL: out** | yes | 4 |
 | Long video to shorts | Transcript plus scene segmentation, ranked candidate clips | Whisper plus heuristics | desktop first | 4 |
 | Colour match | Statistical transfer | Classical | yes | 4 |
-| Relight, retouch, body effects | Depend on normal/pose/face models | Only if a permissive model exists; otherwise dropped from parity and the row says so | — | 4+ |
+| Relight, retouch, body effects | Depend on normal/pose/face models | Only if a permissive model exists; otherwise dropped from the checklist and the row says so | — | 4+ |
 
 ## Generative<a id="generative"></a>
 
-AI stickers, script-to-video, avatars, AI video and images are generative cloud services in CapCut. We have no server. They exist only as an **optional provider interface** the user configures with their own endpoint and key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it. This is a Phase 6 question and needs a [Security](./security.md#network) update when it lands. (OpenCut lists fal.ai as a sponsor and plans generative sources; neither of its trees called it as of the 2026-10 analysis, *read*.)
+AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user configures with their own endpoint and key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it. This is a Phase 6 question and needs a [Security](./security.md#network) update when it lands.
 
 ## Model manager
 

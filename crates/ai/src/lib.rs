@@ -1,4 +1,4 @@
-//! Classical smart features: everything CapCut calls "smart" that needs no downloaded model.
+//! Classical smart features: the ones that need no downloaded model.
 //!
 //! Inputs are [`reframe_frame::Frame`] sequences and [`reframe_frame::Audio`]; outputs are plain
 //! data (tick times, transforms, parameters) that the project model stores through operations.

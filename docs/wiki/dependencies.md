@@ -19,7 +19,7 @@
 
 | Package | Version | License | Recent | Updated | Role and notes |
 |---------|---------|---------|-------:|---------|----------------|
-| `wgpu` | 30.0.2 | MIT/Apache-2.0 | 22.3M | 2026-11 | GPU compositor (`gfx-rs`). OpenCut classic's compositor also uses `wgpu` |
+| `wgpu` | 30.0.2 | MIT/Apache-2.0 | 22.3M | 2026-11 | GPU compositor (`gfx-rs`) |
 | `ffmpeg-next` + `ffmpeg-sys-next` | 9.1.0 / 9.1.1 | **WTFPL** | 2.7M | 2026-11 | Widest-used FFmpeg binding. Not adopted: WTFPL is outside the `deny.toml` allowlist |
 | `rusty_ffmpeg` | **=0.17.0**+ffmpeg.8.1 | MIT | 189k | 2026-04 | **Chosen** (see [Media Crate](./media-crate.md#bindings-decision)). Raw bindgen bindings (CCExtractor) over the vendored FFmpeg 9.1 headers; the safe wrapper is `media/src/ffi` |
 | `ffmpeg-the-third` | 6.0.0+ffmpeg-9.0 | WTFPL | 67k | 2026-08 | Fork of `ffmpeg-next`; smaller user base |

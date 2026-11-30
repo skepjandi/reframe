@@ -1,6 +1,6 @@
 //! The project model: a canvas, the media it uses, and a timeline of clips.
 //!
-//! The timeline mirrors how CapCut and OpenCut model a scene: exactly one **main** track (the
+//! The timeline is a spine with overlays: exactly one **main** track (the
 //! spine every edit hangs off), any number of **overlay** tracks above it (picture-in-picture,
 //! stickers, text, effects), and any number of **audio** tracks. Every position and length is
 //! integer [`Ticks`].

@@ -28,7 +28,7 @@
 
 ### LUTs
 
-`Lut::parse_cube` accepts Adobe/Resolve `.cube` with `LUT_1D_SIZE` (2..=16384) or `LUT_3D_SIZE` (2..=65), `TITLE`, `DOMAIN_MIN/MAX`, comments. Rejected with a typed `LutError`: files over 32 MiB, invalid UTF-8, unknown keywords, NaN/inf/non-numeric data, wrong row counts, duplicate or missing size, sizes out of range, inverted domains. Sampling is tetrahedral (default) or trilinear; an identity LUT reproduces its input within one 8-bit step.
+`Lut::parse_cube` accepts `.cube` with `LUT_1D_SIZE` (2..=16384) or `LUT_3D_SIZE` (2..=65), `TITLE`, `DOMAIN_MIN/MAX`, comments. Rejected with a typed `LutError`: files over 32 MiB, invalid UTF-8, unknown keywords, NaN/inf/non-numeric data, wrong row counts, duplicate or missing size, sizes out of range, inverted domains. Sampling is tetrahedral (default) or trilinear; an identity LUT reproduces its input within one 8-bit step.
 
 ### Effects
 

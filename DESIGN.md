@@ -132,4 +132,4 @@ Contrast, computed like the token table above: mark clips on `ground` 15.96:1, p
 - A second button style, radius or control size not in the scales above; a disabled control that keeps its accent.
 - Anything that looks like a button and is not; an empty surface with no empty state.
 - Motion that runs when reduced motion is on, or that delays an edit's feedback.
-- CapCut's, TikTok's or ByteDance's names, logos, icons, effects, fonts or sound assets.
+- Names, logos, icons, effects, fonts or sound assets taken from other products.

@@ -3,10 +3,10 @@
 ## Checks
 - [ ] `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo deny check`
 - [ ] Qt shell touched: `cargo clippy -p reframe-app --all-targets -- -D warnings` and `cargo test -p reframe-app`
-- [ ] CHANGELOG.md updated; wiki and the CapCut parity row updated if behavior or architecture changed
+- [ ] CHANGELOG.md updated; wiki and the feature checklist row updated if behavior or architecture changed
 - [ ] New dependency? Popular, well-maintained, license-compatible; evidence below (or decision-log exception)
 - [ ] New Qt module? LGPLv3 only, added to the allowlist
-- [ ] New asset or model? Redistributable, source and licence recorded; nothing copied from CapCut
+- [ ] New asset or model? Redistributable, source and licence recorded; nothing copied from another product
 - [ ] No secrets, tokens or unscrubbed media
 - [ ] Architecture invariants in AGENTS.md respected
 
