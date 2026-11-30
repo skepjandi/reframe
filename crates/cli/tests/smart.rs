@@ -110,6 +110,59 @@ fn add_media_clip(folder: &Path, asset: u64, start: i64, duration: i64, extra: V
         .unwrap()
 }
 
+fn add_text_clip(folder: &Path, start: i64, duration: i64, position_x: f64) -> u64 {
+    let track_ops = folder.with_file_name("tracking-track.json");
+    std::fs::write(
+        &track_ops,
+        json!([{"op":"add_track","kind":"overlay"}]).to_string(),
+    )
+    .unwrap();
+    let out = reframe(&[
+        "ops",
+        "apply",
+        folder.to_str().unwrap(),
+        track_ops.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let overlay_track = project_value(folder)["timeline"]["overlay"][0]["id"]
+        .as_u64()
+        .unwrap();
+    let text_ops = folder.with_file_name("tracking-text.json");
+    std::fs::write(
+        &text_ops,
+        json!([{"op":"add_text","track":overlay_track,
+            "content":{"text":"X","size":10},"start":start,"duration":duration}])
+        .to_string(),
+    )
+    .unwrap();
+    let out = reframe(&[
+        "ops",
+        "apply",
+        folder.to_str().unwrap(),
+        text_ops.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let id = project_value(folder)["timeline"]["overlay"][0]["clips"][0]["id"]
+        .as_u64()
+        .unwrap();
+    let transform_ops = folder.with_file_name("tracking-transform.json");
+    std::fs::write(
+        &transform_ops,
+        json!([{"op":"set_transform","clip":id,
+            "transform":{"position_x":position_x}}])
+        .to_string(),
+    )
+    .unwrap();
+    let out = reframe(&[
+        "ops",
+        "apply",
+        folder.to_str().unwrap(),
+        transform_ops.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    id
+}
+
 fn project_value(folder: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(folder.join("project.json")).unwrap()).unwrap()
 }
@@ -1430,4 +1483,196 @@ fn reframe_refuses_a_crop_path_too_large_to_apply_atomically() {
     let message = fails(&["smart", f, "reframe", &clip.to_string(), "--aspect", "1"]);
     assert!(message.contains("too many crop keyframes"), "{message}");
     assert_eq!(project_bytes(&folder), untouched);
+}
+
+fn moving_checker(path: &Path, frames: u32, visible_until: u32) {
+    write_video(path, 96, 64, frames, |i, x, y| {
+        let cx = 24.0 + 24.0 * f64::from(i) / 29.0;
+        let inside = i < visible_until
+            && f64::from(x) >= cx - 7.0
+            && f64::from(x) < cx + 7.0
+            && (25..39).contains(&y);
+        if inside {
+            let value = if (x + y) % 2 == 0 { 145 } else { 85 };
+            [value, value, value, 255]
+        } else {
+            [20, 20, 20, 255]
+        }
+    });
+}
+
+fn overlay_clip(value: &Value, id: u64) -> &Value {
+    value["timeline"]["overlay"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|track| track["clips"].as_array().unwrap())
+        .find(|clip| clip["id"].as_u64() == Some(id))
+        .unwrap_or_else(|| panic!("overlay clip {id} missing"))
+}
+
+#[test]
+fn smart_track_follows_a_known_path_renders_on_the_subject_and_undoes() {
+    let tmp = TempDir::new().unwrap();
+    let folder = new_project(&tmp, "p", 96, 64);
+    let f = folder.to_str().unwrap();
+    let video = tmp.path().join("moving.mkv");
+    moving_checker(&video, 30, 30);
+    let asset = import(&folder, &video);
+    let target = add_media_clip(&folder, asset, 0, 30 * FRAME, json!({}));
+    // Account for the text raster's left-aligned glyph box when placing its anchor at frame start.
+    let overlay = add_text_clip(&folder, 0, 30 * FRAME, -42.6);
+    let before = normalized(&folder);
+
+    let out = ok(&[
+        "smart",
+        f,
+        "track",
+        &target.to_string(),
+        "--overlay",
+        &overlay.to_string(),
+        "--region",
+        "17,25,14,14",
+    ]);
+    assert!(out.contains("track:"), "{out}");
+    let project = project_value(&folder);
+    let clip = overlay_clip(&project, overlay);
+    let keys = clip["keyframes"]["transform.position_x"]
+        .as_array()
+        .unwrap();
+    assert_eq!(keys.len(), 30, "the tracker must cover every shown frame");
+    for (i, key) in keys.iter().enumerate() {
+        let time = key["time"].as_i64().unwrap();
+        let position = key["value"].as_f64().unwrap();
+        let expected_x = -42.6 + 24.0 * i as f64 / 29.0;
+        assert_eq!(time, i as i64 * FRAME, "frame {i}");
+        assert!(
+            (position - expected_x).abs() < 2.5,
+            "frame {i}: overlay x {position}, expected {expected_x}"
+        );
+    }
+    let frame = render(&folder, 15 * FRAME);
+    let mut sum_x = 0.0;
+    let mut sum_y = 0.0;
+    let mut white = 0usize;
+    for (index, pixel) in frame.data().as_chunks::<4>().0.iter().enumerate() {
+        if pixel[0] > 180 && pixel[1] > 180 && pixel[2] > 180 {
+            sum_x += (index as u32 % 96) as f64;
+            sum_y += (index as u32 / 96) as f64;
+            white += 1;
+        }
+    }
+    assert!(white > 0, "the rendered frame contains no text pixels");
+    let expected_x = 24.0 + 24.0 * 15.0 / 29.0;
+    assert!(
+        (sum_x / white as f64 - expected_x).abs() < 5.0,
+        "rendered text centroid {} misses square at {expected_x}",
+        sum_x / white as f64
+    );
+    assert!(
+        (sum_y / white as f64 - 32.0).abs() < 5.0,
+        "rendered text centroid y {} misses the square",
+        sum_y / white as f64
+    );
+    undo_via_ops(
+        &folder,
+        json!([{"op":"attach_track","clip":overlay,"keys":[]}]),
+        before,
+    );
+}
+
+#[test]
+fn smart_track_truncates_cleanly_when_the_subject_disappears() {
+    let tmp = TempDir::new().unwrap();
+    let folder = new_project(&tmp, "p", 96, 64);
+    let f = folder.to_str().unwrap();
+    let video = tmp.path().join("vanishing.mkv");
+    moving_checker(&video, 30, 12);
+    let asset = import(&folder, &video);
+    let target = add_media_clip(&folder, asset, 0, 30 * FRAME, json!({}));
+    let overlay = add_text_clip(&folder, 0, 30 * FRAME, -24.0);
+    let out = ok(&[
+        "smart",
+        f,
+        "track",
+        &target.to_string(),
+        "--overlay",
+        &overlay.to_string(),
+        "--region",
+        "17,25,14,14",
+    ]);
+    assert!(
+        out.contains("lost at") && out.contains("truncated"),
+        "{out}"
+    );
+    let project = project_value(&folder);
+    let clip = overlay_clip(&project, overlay);
+    let keys = clip["keyframes"]["transform.position_x"]
+        .as_array()
+        .unwrap();
+    assert!(
+        keys.len() <= 12,
+        "track continued beyond the visible subject"
+    );
+    assert!(keys.len() >= 2, "the track was truncated too early");
+    assert!(keys.last().unwrap()["time"].as_i64().unwrap() < 12 * FRAME);
+}
+
+#[test]
+fn smart_track_refuses_hostile_region_overlay_and_time_inputs() {
+    let tmp = TempDir::new().unwrap();
+    let folder = new_project(&tmp, "p", 96, 64);
+    let f = folder.to_str().unwrap();
+    let video = tmp.path().join("moving.mkv");
+    moving_checker(&video, 30, 30);
+    let asset = import(&folder, &video);
+    let target = add_media_clip(&folder, asset, 0, 30 * FRAME, json!({}));
+    let overlay = add_text_clip(&folder, 0, 30 * FRAME, -24.0);
+    let target_s = target.to_string();
+    let overlay_s = overlay.to_string();
+    let bad_region = fails(&[
+        "smart",
+        f,
+        "track",
+        &target_s,
+        "--overlay",
+        &overlay_s,
+        "--region=-1,0,14,14",
+    ]);
+    assert!(bad_region.contains("canvas"), "{bad_region}");
+    let bad_overlay = fails(&[
+        "smart",
+        f,
+        "track",
+        &target_s,
+        "--overlay",
+        &target_s,
+        "--region",
+        "17,25,14,14",
+    ]);
+    assert!(bad_overlay.contains("text or sticker"), "{bad_overlay}");
+    let bad_start = fails(&[
+        "smart",
+        f,
+        "track",
+        &target_s,
+        "--overlay",
+        &overlay_s,
+        "--region",
+        "17,25,14,14",
+        "--start",
+        "99",
+    ]);
+    assert!(bad_start.contains("inside the target clip"), "{bad_start}");
+    let bad_shape = fails(&[
+        "smart",
+        f,
+        "track",
+        &target_s,
+        "--overlay",
+        &overlay_s,
+        "--region",
+        "1,2,3",
+    ]);
+    assert!(bad_shape.contains("four numbers"), "{bad_shape}");
 }

@@ -284,6 +284,56 @@ impl EditorState {
         Ok(outcome)
     }
 
+    /// Tracks a canvas-space region in a video clip and writes transform keys to a text or
+    /// sticker overlay. A lost track is truncated at its last good frame.
+    pub fn attach_track(
+        &mut self,
+        target_id: Id,
+        overlay_id: Id,
+        region: [f64; 4],
+        start: Ticks,
+    ) -> Result<Outcome> {
+        let target = self
+            .project()
+            .timeline
+            .clip(target_id)
+            .cloned()
+            .ok_or_else(|| AppError::missing(format!("clip {} does not exist", target_id.0)))?;
+        let ClipKind::Media { asset } = target.kind else {
+            return Err(AppError::invalid("only a video media clip can be tracked"));
+        };
+        let asset_record = self
+            .project()
+            .assets
+            .iter()
+            .find(|candidate| candidate.id == asset)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
+        if asset_record.kind != AssetKind::Video {
+            return Err(AppError::invalid("only a video media clip can be tracked"));
+        }
+        let media = self.media_path(asset)?;
+        let plan =
+            reframe_render::track::plan_attach_track(&reframe_render::track::TrackRequest {
+                project: self.project(),
+                media: &media,
+                target: target_id,
+                overlay: overlay_id,
+                region,
+                start,
+            })?;
+        let count = plan.keys.len();
+        let lost_at = plan.lost_at;
+        self.apply(Operation::AttachTrack {
+            clip: overlay_id,
+            keys: plan.keys,
+        })?;
+        Ok(Outcome::data(json!({
+            "keyframes": count,
+            "lost_at": lost_at.map(|time| time.0),
+            "truncated": lost_at.is_some()
+        })))
+    }
+
     /// Peaks (`[[min, max], ...]`) of the asset's sound, `buckets` of them.
     pub fn asset_waveform(&self, asset: Id, buckets: usize) -> Result<Outcome> {
         if let Some(peaks) = self.worker.analysis(asset).and_then(|a| a.peaks)

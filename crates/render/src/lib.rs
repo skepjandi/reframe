@@ -19,6 +19,7 @@ pub mod renderer;
 mod source;
 pub mod text;
 pub mod timeline_media;
+pub mod track;
 
 pub use audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP, NORMALIZE_LUFS};
 pub use cache::FrameCache;
