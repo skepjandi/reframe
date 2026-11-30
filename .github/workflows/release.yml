@@ -64,6 +64,9 @@ jobs:
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: cargo xtask ffmpeg --jobs "$(nproc)"
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
       - name: Package
         run: |
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
@@ -108,7 +111,10 @@ jobs:
           CMAKE_GENERATOR: MSYS Makefiles
         run: |
           export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
-          target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)"
+          target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)" || {
+            tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
+            exit 1
+          }
           # The DLLs link the MinGW runtime (libwinpthread and friends) dynamically: ship what they need.
           cd "vendor/ffmpeg/$TARGET/bin"
           for dll in *.dll; do

@@ -70,12 +70,14 @@ pub fn platform_flags(triple: &str) -> Result<Vec<String>, XtaskError> {
             "--enable-d3d11va",
             "--enable-dxva2",
             "--enable-mediafoundation",
+            "--pkg-config-flags=--static",
         ],
         Os::Linux => vec![
             "--enable-vaapi",
             "--enable-ffnvcodec",
             "--enable-nvdec",
             "--enable-nvenc",
+            "--pkg-config-flags=--static",
         ],
         Os::Android => vec![
             "--enable-cross-compile",

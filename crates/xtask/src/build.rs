@@ -146,12 +146,11 @@ fn extract(archive: &Path, into: &Path) -> Result<(), XtaskError> {
         path: into.to_path_buf(),
         source,
     })?;
-    let mut tar = Command::new("tar");
-    if cfg!(windows) {
-        // MSYS2's tar reads `D:` in a path as a remote host name.
-        tar.arg("--force-local");
-    }
-    run(tar.arg("-xf").arg(archive).arg("-C").arg(into))
+    run(Command::new("tar")
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into))
 }
 
 fn build_lib(
