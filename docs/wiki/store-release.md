@@ -28,12 +28,12 @@ export REFRAME_KEYSTORE=<path to upload keystore> REFRAME_KEY_ALIAS=<alias> REFR
 scripts/release.sh [macos] [ios] [android]        # default: all three
 ```
 
-Output goes to the gitignored `releases/<version>-<build>/<platform>/`. `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, which strictly increases on `main`. It becomes `CFBundleVersion` (iOS, macOS) and the Android `versionCode`; the version becomes `CFBundleShortVersionString` and `versionName`.
+Output goes to the gitignored `releases/<version>-<build>/<platform>/`. `<version>` is `crates/app/Cargo.toml`'s version. **`<build>` is generated on every run: the seconds since 2026-01-01 UTC** (for example `28785593`), so it is higher than every earlier build from any machine, including a rebuild of the same commit; both stores reject a repeated or lower number (Play's `versionCode` must increase across all releases regardless of `versionName`). It stays under Android's `versionCode` limit of 2,100,000,000 until 2092. It becomes `CFBundleVersion` (iOS, macOS) and the Android `versionCode`; the version becomes `CFBundleShortVersionString` and `versionName`. The first Play upload fixes the floor, so a number must never be lowered afterwards.
 
 ```
-releases/0.0.1-51/macos/Reframe.pkg
-releases/0.0.1-51/ios/Reframe.ipa
-releases/0.0.1-51/android/Reframe.aab
+releases/1.0.0-28785593/macos/Reframe.pkg
+releases/1.0.0-28785593/ios/Reframe.ipa
+releases/1.0.0-28785593/android/Reframe.aab
 ```
 
 The script uploads nothing. Run it from a worktree (`AGENTS.md`); set `CARGO_TARGET_DIR` to a shared directory if disk is tight.
@@ -44,7 +44,7 @@ The script uploads nothing. Run it from a worktree (`AGENTS.md`); set `CARGO_TAR
 | `IOS_PROFILE_NAME`, `MAS_PROFILE_NAME` | Optional: names of the App Store profiles for `surf.reframe` installed from the developer portal; switches export to manual signing. Unset: automatic signing (needs Xcode signed into the developer account) |
 | `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | Optional: App Store Connect API key, so Xcode can create profiles without a signed-in account |
 | `REFRAME_KEYSTORE`, `REFRAME_KEY_ALIAS`, `REFRAME_KEYSTORE_PASS` | Android upload keystore, its alias and password |
-| `BUILD_NUMBER` | Optional build number |
+| `REFRAME_BUILD_NUMBER` | Deliberate override of the generated build number (an integer). A bare `BUILD_NUMBER` in the environment is **ignored**: a stale one in a shell once stamped a build with the wrong number |
 
 Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17, Xcode), and the vendored FFmpeg for each target (`cargo xtask ffmpeg --target aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-linux-android`).
 

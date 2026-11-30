@@ -5,8 +5,11 @@
 #     releases/<version>-<build>/ios/Reframe.ipa        App Store (local build only until the iOS licensing decision)
 #     releases/<version>-<build>/android/Reframe.aab    Play bundle
 # Packages stay on this machine: nothing is uploaded, and none is ever attached to a GitHub Release.
-# <version> is crates/app/Cargo.toml's version; <build> is BUILD_NUMBER, default the commit count of HEAD
-# (strictly increasing on main), used as CFBundleVersion and Android versionCode.
+# <version> is crates/app/Cargo.toml's version. <build> is generated on every run: the seconds since
+# 2026-01-01 UTC, so it is strictly higher than any earlier build on any machine (stores reject a repeated or
+# lower number) and stays under Android's versionCode limit of 2,100,000,000 until 2092. It is used as
+# CFBundleVersion and Android versionCode. An ambient BUILD_NUMBER is ignored on purpose (a stale one in a
+# shell once stamped a build wrongly); REFRAME_BUILD_NUMBER overrides it deliberately.
 # Inputs come from the environment, never from the repo: DEVELOPMENT_TEAM (Apple team ID, macos and ios),
 # REFRAME_KEYSTORE, REFRAME_KEY_ALIAS, REFRAME_KEYSTORE_PASS (android). Apple signing uses the distribution
 # certificates in the login keychain and Xcode's automatic provisioning (-allowProvisioningUpdates).
@@ -15,7 +18,11 @@ umask 022   # the .pkg must be readable by non-root users (ITMS-90255); see scri
 cd "$(dirname "$0")/.."
 
 VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
-export BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+EPOCH_2026=1767225600
+export BUILD_NUMBER="${REFRAME_BUILD_NUMBER:-$(( $(date -u +%s) - EPOCH_2026 ))}"
+case "$BUILD_NUMBER" in ''|*[!0-9]*) echo "release: build number must be an integer: $BUILD_NUMBER" >&2; exit 1 ;; esac
+[ "$BUILD_NUMBER" -le 2100000000 ] || { echo "release: build number $BUILD_NUMBER exceeds Android's versionCode limit" >&2; exit 1; }
+echo "release: version $VERSION build $BUILD_NUMBER"
 OUT="releases/$VERSION-$BUILD_NUMBER"
 platforms=("$@")
 [ "${#platforms[@]}" -gt 0 ] || platforms=(macos ios android)
