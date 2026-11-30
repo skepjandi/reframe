@@ -2,7 +2,7 @@
 
 > **Status: Research (2026-11-28).** Source: a web-research pass over each project's own repository, model card and crates.io record. Anything not confirmed is marked **UNVERIFIED**; reasoning is marked **[INFERENCE]**. Re-read each licence at adoption time and record it in the PR. Decisions taken from this page are in the [AI Features](./ai-features.md) page and the [roadmap decision log](./roadmap.md#decision-log). Rule: no model ships without a verified permissive licence; everything marked "legally gated" stays off until the owner signs off.
 
-# Reframe on-device model and runtime research (as of 2026-11-28)
+# reframe on-device model and runtime research (as of 2026-11-28)
 
 ## Summary
 

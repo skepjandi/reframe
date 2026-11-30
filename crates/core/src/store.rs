@@ -29,7 +29,7 @@ pub const DEFAULT_MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 pub enum StoreError {
     #[error("{context}: {source}")]
     Io { context: String, source: io::Error },
-    #[error("{0} is not a Reframe project folder (no {PROJECT_FILE})")]
+    #[error("{0} is not a reframe project folder (no {PROJECT_FILE})")]
     NotAProject(PathBuf),
     #[error("a project already exists in {0}")]
     AlreadyExists(PathBuf),

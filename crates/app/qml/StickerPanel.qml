@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Stickers: Reframe ships none (nothing is bundled that it cannot redistribute), so a sticker is an
+// Stickers: reframe ships none (nothing is bundled that it cannot redistribute), so a sticker is an
 // image or clip from the media pool placed on an overlay track.
 // Properties: canAdd (a pool item is chosen). Signals: addRequested(), importRequested().
 ColumnLayout {

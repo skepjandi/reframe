@@ -1,6 +1,6 @@
-<p align="center"><img src="crates/app/assets/brand/icon-256.png" width="128" alt="Reframe"></p>
+<p align="center"><img src="crates/app/assets/brand/icon-256.png" width="128" alt="reframe"></p>
 
-<h1 align="center">Reframe</h1>
+<h1 align="center">reframe</h1>
 
 <p align="center">
   A local-first video editor for iOS, Android, macOS, Windows and Linux.<br>

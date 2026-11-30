@@ -1,4 +1,4 @@
-# Reframe Design
+# reframe Design
 
 The locked visual system for the app. `crates/app/qml/Theme.qml` is the code form of the tokens below; change this file first, then the theme. Rationale, adaptive layouts, accessibility and the component inventory are in [docs/wiki/design-system.md](docs/wiki/design-system.md). Skills that inject design guidance (`frontend-design`, `hallmark`) must treat this file as the primary style source.
 

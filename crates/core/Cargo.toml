@@ -1,6 +1,6 @@
 [package]
 name = "reframe-core"
-description = "Time, project model and validation for Reframe"
+description = "Time, project model and validation for reframe"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

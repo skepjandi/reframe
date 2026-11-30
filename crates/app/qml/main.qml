@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 480
     color: Theme.ground
-    title: project.name + " - Reframe"
+    title: project.name + " - reframe"
 
     Editor { id: backend }
     readonly property var project: JSON.parse(backend.project)
@@ -60,7 +60,7 @@ ApplicationWindow {
             act("select", { clips: [String(pick.id)] })
     }
     function uniqueExportPath(extension) {
-        var name = project.name.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "Reframe export"
+        var name = project.name.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "reframe export"
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + name + "-" + stamp + "." + extension
     }

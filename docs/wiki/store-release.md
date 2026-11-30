@@ -97,7 +97,7 @@ Upload (not done by any script): Transporter, or `xcrun altool --upload-app -f <
 
 ## Store listing checklist
 
-- **Privacy**: both stores ask for a privacy declaration. Reframe collects nothing; the one network use, a user-confirmed model download, is described in [Security](./security.md#network). The Android build declares no network permission, so that download cannot work there until the permission is added deliberately.
+- **Privacy**: both stores ask for a privacy declaration. reframe collects nothing; the one network use, a user-confirmed model download, is described in [Security](./security.md#network). The Android build declares no network permission, so that download cannot work there until the permission is added deliberately.
 - **Export compliance (Apple)**: answer the encryption question yourself; the app implements no encryption of its own.
 - **Play Data safety form**: "no data collected, no data shared".
 - **Content rating, target audience, screenshots** are the owner's, and screenshots are never used as test evidence.

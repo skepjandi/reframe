@@ -12,7 +12,7 @@ ApplicationWindow {
     width: 1280
     height: 800
     color: Theme.ground
-    title: "Reframe UI self-test"
+    title: "reframe UI self-test"
 
     UiDriver { id: driver }
     property int passed: 0

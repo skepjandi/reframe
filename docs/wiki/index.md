@@ -1,10 +1,10 @@
-# Reframe Wiki
+# reframe Wiki
 
 > Project knowledge base for contributors and AI agents. All pages are automatically synced to the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) on every merge to `main`.
 
 **Project status: foundation plus classical AI.** The Cargo workspace, integer-time core (`reframe-core`), headless CLI, Qt shell skeleton, and the model-free classical `reframe-ai` slice exist and are tested. Other features remain design. Pages describe the *intended* design and carry a `Status` banner until the code lands; claims not yet checked are labelled `[INFERENCE]`.
 
-Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
+reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
 
 ## Pages
 

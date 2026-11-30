@@ -91,4 +91,4 @@ H.264, HEVC and AAC are patent-encumbered. Using the operating system's hardware
 
 ## Performance
 
-Budgets are in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) and are targets. Reframe encodes in a native process with hardware codecs and streams to disk, rather than holding the whole file in memory until the end.
+Budgets are in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) and are targets. reframe encodes in a native process with hardware codecs and streams to disk, rather than holding the whole file in memory until the end.

@@ -1,8 +1,8 @@
-# Reframe — Agent Rules
+# reframe — Agent Rules
 
 > Rules for AI coding agents working in this repository.
 
-Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **private and proprietary now and will be open sourced later** ([LICENSE](LICENSE)); write everything as if it will be public.
+reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **private and proprietary now and will be open sourced later** ([LICENSE](LICENSE)); write everything as if it will be public.
 
 ## Read the Wiki First
 

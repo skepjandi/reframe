@@ -73,7 +73,7 @@ Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). CI for 
 
 ## Licensing
 
-Qt's open-source licensing: most modules are available under LGPLv3 or GPLv3; some are **GPLv3 only** under the open-source option. Reframe's own code is currently **proprietary** ([LICENSE](../../LICENSE)); a closed-source app may link LGPLv3 Qt **dynamically** if it meets the LGPL duties below (notice, license text, Qt source offer, user can re-link and run the result). Qt's page also says static linking can pull the application itself under the LGPL, so the dynamic-linking rule is not optional. The later open-source licence must be chosen compatible with this (MPL-2.0 is a candidate, not a decision).
+Qt's open-source licensing: most modules are available under LGPLv3 or GPLv3; some are **GPLv3 only** under the open-source option. reframe's own code is currently **proprietary** ([LICENSE](../../LICENSE)); a closed-source app may link LGPLv3 Qt **dynamically** if it meets the LGPL duties below (notice, license text, Qt source offer, user can re-link and run the result). Qt's page also says static linking can pull the application itself under the LGPL, so the dynamic-linking rule is not optional. The later open-source licence must be chosen compatible with this (MPL-2.0 is a candidate, not a decision).
 
 | Rule | Why |
 |------|-----|
@@ -92,7 +92,7 @@ Qt's current "Obligations of the GPL and LGPL" page (*read* 2026-11-28) says, am
 
 A September 2026 Stack Overflow question describes building Qt 6.10.3 as shared frameworks for iOS and wrapping plug-ins as frameworks, with the licensing side asked separately and **no answers** (*read*). We treat that as unproven.
 
-So: **Android and desktop (direct downloads, Flatpak, and Google Play once its rules are checked against the LGPL in Phase 0) use LGPL Qt dynamically. The Apple App Store is blocked until a decision is made.** Because Reframe is closed source for now, the "static linking pulls the app under the LGPL" risk is a larger problem than it would be for an open project, which makes option 1 the likely answer. Options, in order of cost: (1) a commercial Qt licence for iOS builds only, which leaves everything else on LGPL; (2) distribute iOS outside the App Store where the platform permits it; (3) a native iOS shell (SwiftUI) over the same Rust core, which the UI-agnostic core allows and which gives up "one UI codebase" on iOS. This is a Phase 0 decision ([Roadmap](./roadmap.md#risks) risk 1); none of this page is legal advice.
+So: **Android and desktop (direct downloads, Flatpak, and Google Play once its rules are checked against the LGPL in Phase 0) use LGPL Qt dynamically. The Apple App Store is blocked until a decision is made.** Because reframe is closed source for now, the "static linking pulls the app under the LGPL" risk is a larger problem than it would be for an open project, which makes option 1 the likely answer. Options, in order of cost: (1) a commercial Qt licence for iOS builds only, which leaves everything else on LGPL; (2) distribute iOS outside the App Store where the platform permits it; (3) a native iOS shell (SwiftUI) over the same Rust core, which the UI-agnostic core allows and which gives up "one UI codebase" on iOS. This is a Phase 0 decision ([Roadmap](./roadmap.md#risks) risk 1); none of this page is legal advice.
 
 ## Mobile
 

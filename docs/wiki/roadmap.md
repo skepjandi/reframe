@@ -109,7 +109,7 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 | 5 | **Codec and patent obligations** for H.264, HEVC and AAC | Not researched | Legal review (Phase 0); OS codecs first; openh264 as the software H.264 fallback; AV1 and VP9 as patent-clean options |
 | 6 | **On-device AI on phones.** Model size, speed, heat; many strong models have non-commercial licences | Licence list in [AI Features](./ai-features.md) is `[INFERENCE]` until each is read at adoption | Per-feature feasibility flag; permissive models only; features may be desktop-first |
 | 7 | **Scope.** A full-featured editor is a large team's product | — | Phases, a measured feature checklist, the 20 features most users touch first (Phase 2 and 3) |
-| 8 | **Look-alike and trademark.** Matching capabilities is fine; copying other products' assets, names or trade dress is not | — | Own assets with provenance; no third-party marks; the name "Reframe" needs a trademark search (open question) |
+| 8 | **Look-alike and trademark.** Matching capabilities is fine; copying other products' assets, names or trade dress is not | — | Own assets with provenance; no third-party marks; the name "reframe" needs a trademark search (open question) |
 | 9 | **Pre-1.0 or rc dependencies.** `cxx-qt` 0.10, `ort` 2.0.0-rc | crates.io (read 2026-11-28) | Exact pins, decision-log exceptions with exit plans, behind traits |
 | 10 | **Qt minor-version regressions.** One iOS report: Qt 6.9.3 worked, 6.10.1 showed UI errors | issue #1250 | Pin the Qt minor per platform and bump deliberately |
 
@@ -117,7 +117,7 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 
 - **iOS distribution** (risk 1). Owner decision needed before Phase 5; it may change the licence of the repository's iOS build.
 - **Open-source release.** The repository is proprietary now ([LICENSE](../../LICENSE)) and will be open sourced later. Open: the licence (MPL-2.0 matches the sibling projects and is compatible with dynamically linked LGPL Qt; alternatives not evaluated), when, whether to publish the full history or a squashed start, a contributor agreement before outside contributions, and whether an iOS build's commercial Qt licence affects what can be published (risk 1). Until then every commit must be safe to publish ([AGENTS.md](../../AGENTS.md#data-safety)).
-- **Brand.** "Reframe" is a working name; trademark and store-name search not done.
+- **Brand.** "reframe" is a working name; trademark and store-name search not done.
 - **FFmpeg binding** (Phase 0).
 - **Timeline rendering** in QML (Phase 0).
 - **Sync.** Folder-based; whether an optional user-hosted sync backend ever exists is open.
