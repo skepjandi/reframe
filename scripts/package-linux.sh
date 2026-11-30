@@ -50,6 +50,8 @@ export LD_LIBRARY_PATH="$FFMPEG_PREFIX/lib:$QT_PREFIX/lib${LD_LIBRARY_PATH:+:$LD
 export QML_SOURCES_PATHS="$PWD/crates/app/qml"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 export DEPLOY_PLATFORM_THEMES=0
+# The selftest below draws offscreen with the software renderer; the plug-in deploys only xcb by default.
+export EXTRA_PLATFORM_PLUGINS=libqoffscreen.so
 
 linuxdeploy-x86_64.AppImage --appdir "$APPDIR" \
   --executable "$BIN" \
