@@ -1,6 +1,6 @@
 # Store Release
 
-> **Status: Design. Nothing on this page has been run, and only the macOS `.app` step is a runnable recipe.** The debug builds in [Mobile Build](./mobile-build.md) are verified. The iOS `.ipa` and Android `.aab` paths cannot be run yet: [Blockers](#blockers) lists the missing pieces, and those sections are the target procedure, not instructions to follow today. Related: [Mobile Build](./mobile-build.md), [Qt Shell](./qt-shell.md#the-ios-problem), [Security](./security.md).
+> **Status: all three packages build (2026-11-30, macOS 26 arm64, `scripts/release.sh`): `Reframe.aab` 42 MB, `Reframe.ipa` 29 MB, `Reframe.pkg` 66 MB, version 0.0.1 build 51.** Not run on any device, emulator or sandbox, and nothing was uploaded. Everything marked PASS below was produced by the named script on that machine. Related: [Mobile Build](./mobile-build.md), [Qt Shell](./qt-shell.md#the-ios-problem), [Security](./security.md).
 
 ## Identity
 
@@ -16,135 +16,86 @@ Both IDs are permanent once published. They are set in `ios/CMakeLists.txt`, `an
 ## Rules
 
 - **Executables for macOS, iOS and Android are never attached to a GitHub Release** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`). They are distributed through the App Store, the Mac App Store and Google Play only. The repository ignores them.
-- **Signing material is never committed**: certificates, `.p12`, provisioning profiles, keystores, API keys. Pass them by environment variable name (below). `.gitignore` already covers the file types.
-- **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). Building an `.ipa` for TestFlight or the store before that is not allowed.
-- Every shipped bundle passes `scripts/check-qt-licenses.sh` and the FFmpeg checks (invariants 7 and 11).
+- **Signing material is never committed**: certificates, `.p12`, provisioning profiles, keystores, API keys. They reach the scripts through the environment variables below.
+- **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). `scripts/release.sh ios` builds an `.ipa` locally; do not upload it to App Store Connect before the decision.
+- Every shipped bundle passes `scripts/check-qt-licenses.sh` and, on Apple platforms, `scripts/check-ffmpeg-bundle.sh` (invariants 7 and 11).
 
-## The `releases/` folder
+## Build everything: `scripts/release.sh`
 
-`scripts/release.sh [macos] [android] [ios]` writes store packages to `releases/<version>-<build>/<platform>/`, a gitignored folder on the build machine (default platforms: macos and android). `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, and becomes `CFBundleVersion` and the Android `versionCode`.
-
-```
-releases/0.1.0-482/macos/Reframe-MacAppStore.pkg
-releases/0.1.0-482/android/Reframe.aab
-releases/0.1.0-482/ios/Reframe.ipa      # not implemented, see Blockers
+```sh
+export DEVELOPMENT_TEAM=<apple team id>
+export REFRAME_KEYSTORE=<path to upload keystore> REFRAME_KEY_ALIAS=<alias> REFRAME_KEYSTORE_PASS=<password>
+scripts/release.sh [macos] [ios] [android]        # default: all three
 ```
 
-The script uploads nothing. Signing inputs come from the [environment](#environment) (`MAS_PROFILE` is the path of the Mac App Store provisioning profile, and `DEVELOPMENT_TEAM` the team ID). The macOS and Android paths are written but UNVERIFIED; `ios` exits with the blocker list.
+Output goes to the gitignored `releases/<version>-<build>/<platform>/`. `<version>` is `crates/app/Cargo.toml`'s version; `<build>` is `BUILD_NUMBER`, by default the commit count of `HEAD`, which strictly increases on `main`. It becomes `CFBundleVersion` (iOS, macOS) and the Android `versionCode`; the version becomes `CFBundleShortVersionString` and `versionName`.
 
-## Blockers
+```
+releases/0.0.1-51/macos/Reframe.pkg
+releases/0.0.1-51/ios/Reframe.ipa
+releases/0.0.1-51/android/Reframe.aab
+```
 
-The `.ipa` cannot be built until the iOS blockers below are resolved; the macOS and Android packages are implemented in `scripts/release.sh` but unverified. Each blocker is code or configuration that must land and be verified.
-
-| # | Blocker | Affects |
-|---|---------|---------|
-| 1 | **iOS licensing decision** ([roadmap risk 1](./roadmap.md#risks)). No iOS build goes to the store before it. | `.ipa` |
-| 2 | **iOS release build.** `scripts/ios-build.sh` builds Debug for the simulator only; it has no Release device path, and the device branch is untested. | `.ipa` |
-| 3 | **FFmpeg embedded and signed during the build.** `ios-build.sh` copies the seven `libav*-reframe` dylibs into `Frameworks/` after `xcodebuild`. For an archive that is too late: changing the bundle afterwards invalidates its code signature. The copy must be a build step of the Xcode target (CMake `POST_BUILD` or an embed phase) so Xcode signs the dylibs and the app together during `archive`. Then `scripts/check-ffmpeg-bundle.sh` runs on the exported app. | `.ipa` |
-| 4 | **iOS version numbers.** `ios/CMakeLists.txt` hardcodes `MACOSX_BUNDLE_SHORT_VERSION_STRING 0.0.1` and `MACOSX_BUNDLE_BUNDLE_VERSION 1`; it must take the Cargo version and `BUILD_NUMBER`. (macOS and Android already do, via `release.sh`; unverified.) | `.ipa` |
-| 5 | **Android release path unverified.** `android-build.sh` with `AAB=1` runs `androiddeployqt --aab --release --sign`; never run, since it needs the upload keystore. | `.aab` |
-| 6 | **Mac App Store metadata unverified.** `package-macos.sh` now writes `LSApplicationCategoryType` and `release.sh` writes the sandbox entitlements and embeds the profile; no usage-description strings yet, and none of it has been run. | `.pkg` |
-| 7 | **Privacy manifest and usage strings** for iOS and macOS (photo library, microphone). None exist. | `.ipa`, `.pkg` |
-| 8 | **Mac App Store sandbox.** The dynamically linked Qt bundle has not been run inside the App Sandbox; plug-in and FFmpeg dylib loading under sandbox are untested. | `.pkg` |
-
-## Environment
-
-Set once per shell; none of these values belong in a file in the repo.
+The script uploads nothing. Run it from a worktree (`AGENTS.md`); set `CARGO_TARGET_DIR` to a shared directory if disk is tight.
 
 | Variable | Meaning |
 |----------|---------|
-| `DEVELOPMENT_TEAM` | Apple Team ID |
-| `APP_SIGN_IDENTITY` | `Apple Distribution: <name> (<team id>)` certificate in the login keychain |
-| `PKG_SIGN_IDENTITY` | `3rd Party Mac Developer Installer: <name> (<team id>)` certificate |
-| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` | App Store Connect API key (`.p8`), for uploads |
+| `DEVELOPMENT_TEAM` | Apple team ID (macos, ios) |
+| `IOS_PROFILE_NAME`, `MAS_PROFILE_NAME` | Optional: names of the App Store profiles for `surf.reframe` installed from the developer portal; switches export to manual signing. Unset: automatic signing (needs Xcode signed into the developer account) |
+| `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | Optional: App Store Connect API key, so Xcode can create profiles without a signed-in account |
 | `REFRAME_KEYSTORE`, `REFRAME_KEY_ALIAS`, `REFRAME_KEYSTORE_PASS` | Android upload keystore, its alias and password |
-| `MAS_PROFILE`, `BUILD_NUMBER` | Path of the Mac App Store provisioning profile; optional build number (default: commit count of `HEAD`) |
+| `BUILD_NUMBER` | Optional build number |
 
-Version numbers: the marketing version is `crates/app/Cargo.toml` `version` (`CFBundleShortVersionString`, Android `versionName`), and the build number (`CFBundleVersion`, Android `versionCode`) is `BUILD_NUMBER`, an integer that strictly increases on every upload to the same store record. **macOS and Android take both from `release.sh`; iOS is still fixed at 0.0.1 build 1 (blocker 4).**
-
-## macOS: `.pkg` for the Mac App Store
-
-**Not verified: blockers 6, 7 and 8.** `scripts/release.sh macos` performs these steps. Only step 1 has been run. Prerequisites: Xcode, the Qt 6.9.3 macOS kit (`scripts/install-qt.sh`), an App Store Connect record for `surf.reframe`, and two certificates (Apple Distribution, Mac Installer Distribution) plus a Mac App Store provisioning profile for `surf.reframe`.
-
-1. Build the bundle: `scripts/package-macos.sh` produces `dist/Reframe.app` (release, `macdeployqt`, GPL plug-in removal, licence scan, ad-hoc signature, relocation check, `--selftest`). This part is verified.
-2. Embed the profile: `cp <profile>.provisionprofile dist/Reframe.app/Contents/embedded.provisionprofile`.
-3. Write `dist/Reframe.entitlements` with the App Sandbox on and only what the app needs. Reframe needs user-selected read-write file access and nothing else: no network, no camera or microphone entitlement until a feature uses it.
-   ```xml
-   <key>com.apple.security.app-sandbox</key><true/>
-   <key>com.apple.security.files.user-selected.read-write</key><true/>
-   <key>com.apple.application-identifier</key><string>$DEVELOPMENT_TEAM.surf.reframe</string>
-   <key>com.apple.developer.team-identifier</key><string>$DEVELOPMENT_TEAM</string>
-   ```
-   (Substitute the real values when writing the file; the file is a build output and is not committed.)
-4. Sign inside out, then the bundle, hardened runtime on:
-   ```sh
-   find dist/Reframe.app -type f \( -name '*.dylib' -o -perm -111 \) -not -path '*/MacOS/*' \
-     -exec codesign --force --options runtime --timestamp --sign "$APP_SIGN_IDENTITY" {} +
-   codesign --force --options runtime --timestamp --entitlements dist/Reframe.entitlements \
-     --sign "$APP_SIGN_IDENTITY" dist/Reframe.app
-   codesign --verify --deep --strict dist/Reframe.app
-   ```
-5. Build the installer package:
-   ```sh
-   productbuild --component dist/Reframe.app /Applications \
-     --sign "$PKG_SIGN_IDENTITY" dist/Reframe.pkg
-   ```
-6. Validate and upload with Transporter, or `xcrun altool --validate-app` then `--upload-app -f dist/Reframe.pkg -t macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
-
-Direct distribution outside the store would need a Developer ID signature and `notarytool` instead; it is not planned, and the result would still not go on GitHub Releases.
-
-## iOS: `.ipa`
-
-**Not runnable: blockers 1, 2, 3, 4 and 7.** The procedure below is the target once they are resolved.
-
-Prerequisites: Xcode, the Qt 6.9.3 iOS kit, the vendored FFmpeg for `aarch64-apple-ios` (`cargo xtask ffmpeg --target aarch64-apple-ios`), an App Store Connect record, and an Apple Distribution certificate with an App Store provisioning profile for `surf.reframe` (Xcode automatic signing can create both once `DEVELOPMENT_TEAM` is set).
-
-1. Build the release Rust library: `cargo rustc --release --locked -p reframe-mobile --lib --crate-type staticlib --target aarch64-apple-ios`, and configure CMake (Xcode generator) for `iphoneos` with `REFRAME_RUST_LIB` pointing at it. The Xcode target embeds the FFmpeg dylibs into `Frameworks/` as one of its own build steps (blocker 3), so they are signed with the app.
-2. Archive; this is the only step that signs:
-   ```sh
-   xcodebuild -project ios/build/ReframeIos.xcodeproj -scheme Reframe -configuration Release \
-     -sdk iphoneos -destination 'generic/platform=iOS' -archivePath dist/Reframe.xcarchive \
-     DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" -allowProvisioningUpdates archive
-   ```
-   Nothing may modify `dist/Reframe.xcarchive` after this command.
-3. Export `dist/ExportOptions.plist` (not committed) with `method` = `app-store-connect`, `teamID` = the Team ID, `signingStyle` = `automatic`, then:
-   ```sh
-   xcodebuild -exportArchive -archivePath dist/Reframe.xcarchive \
-     -exportOptionsPlist dist/ExportOptions.plist -exportPath dist/ipa -allowProvisioningUpdates
-   ```
-   The result is `dist/ipa/Reframe.ipa`. Run `scripts/check-ffmpeg-bundle.sh` and `scripts/check-qt-licenses.sh` on the unzipped `.ipa`'s app; they only read it.
-4. Upload: Transporter, or `xcrun altool --upload-app -f dist/ipa/Reframe.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
+Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17, Xcode), and the vendored FFmpeg for each target (`cargo xtask ffmpeg --target aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-linux-android`).
 
 ## Android: `.aab`
 
-**Not verified: blocker 5.** `scripts/release.sh android` performs these steps.
+**PASS** on 2026-11-30: `scripts/release.sh android` produced `releases/0.0.1-51/android/Reframe.aab`. It runs `PROFILE=release AAB=1 scripts/android-build.sh`:
 
-Prerequisites: the Android SDK and NDK from [Mobile Build](./mobile-build.md#versions), JDK 17, a Play Console app for `surf.reframe` with Play App Signing on, and an **upload keystore** created once and kept outside the repository:
+1. Builds the vendored LGPL FFmpeg's pkg-config files into the Rust build (`FFMPEG_PKG_CONFIG_PATH`, dynamic) and `libreframe_mobile.so` for `aarch64-linux-android`.
+2. Writes `deployment-settings.json` with the version name and code and the seven `lib*-reframe.so` FFmpeg libraries as `android-extra-libs`; Android resolves them by their unversioned SONAME next to the app library.
+3. Runs `androiddeployqt --aab --release --sign <keystore> <alias>`, then `scripts/check-qt-licenses.sh` on the bundle.
+
+Checked on the result: the bundle verifies with `jarsigner`, the package is `surf.reframe`, the seven FFmpeg libraries are in `base/lib/arm64-v8a`, and the merged manifest declares **no** INTERNET, ACCESS_NETWORK_STATE or WRITE_EXTERNAL_STORAGE permission. `androiddeployqt` adds those for the Qt modules it deploys unless the permissions marker is missing from `android/package/AndroidManifest.xml`, so the marker is left out on purpose.
+
+The upload key is created once and kept outside the repository:
 
 ```sh
 keytool -genkeypair -v -keystore "$REFRAME_KEYSTORE" -alias "$REFRAME_KEY_ALIAS" \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Losing the upload key is recoverable through Play support; the signing key itself stays with Google.
+Back it up: Play registers it at the first upload. Only `arm64-v8a` is built. The Android FFmpeg carries all five external codec libraries (opus, lame, libvpx, libaom, openh264), so every export preset is available. **Emulator check (2026-11-30, `Medium_Phone` arm64):** `E2E_FIXTURE=<h264 mp4> scripts/android-run-selftest.sh` ran the editor session (import, edit, export) once per preset and probed each output: MP4/H.264, WebM/VP9, WebM/AV1, MP3 and Ogg/Opus all exported and decode as the expected codec, with no fatal signal in the app's process after any of the six launches. It runs the debug APK, not the signed `.aab`; not run on a physical device. The app also needs the `qsvg` image plug-in and `libQt6Svg` in the package (`android-extra-plugins`/`android-extra-libs`), otherwise every SVG icon fails to decode.
 
-1. Build the release library and Gradle project, with `android-version-code` (increasing integer) and `android-version-name` written into `deployment-settings.json` by the script (blockers 4 and 5). Today `scripts/android-build.sh` produces only a debug APK.
-2. Produce the bundle with the same `deployment-settings.json`:
-   ```sh
-   "$REFRAME_QT_KITS/macos/bin/androiddeployqt" --output android/build/apk \
-     --input android/build/apk/deployment-settings.json --android-platform android-36 \
-     --aab --release \
-     --sign "$REFRAME_KEYSTORE" "$REFRAME_KEY_ALIAS" --storepass "$REFRAME_KEYSTORE_PASS"
-   ```
-   The result is `android/build/apk/build/outputs/bundle/release/apk-release.aab`.
-3. Scan it: `scripts/check-qt-licenses.sh <path>.aab`. The script accepts an APK; an AAB is a zip, so unzip it first if the scan rejects it.
-4. Upload the `.aab` in Play Console (Internal testing first). Play requires `targetSdkVersion` 35 or newer for new apps; the build uses 35.
+**Open fault:** on the Android 17 emulator, about 1 launch in 10 to 40 logs a SIGSEGV in a `Jit thread pool` thread of the app's process shortly after the app has quit; the process exit status is still 0 and no backtrace could be captured. It is **not root-caused and not filtered out of the selftest**; details and next steps in [Mobile Build](./mobile-build.md#android-exit-time-fault). Treat it as a release risk until reproduced on a physical device.
 
-Only `arm64-v8a` is built. Play accepts a 64-bit-only bundle; an x86_64 emulator slice is not shipped.
+## iOS: `.ipa`
+
+`scripts/release.sh ios` runs `TARGET=device ARCHIVE=1 scripts/ios-build.sh`:
+
+1. `cargo rustc --release` for `aarch64-apple-ios`, then CMake (Xcode generator) with the Cargo version and `BUILD_NUMBER`.
+2. `xcodebuild archive` (Release, `iphoneos`). The Xcode target embeds the seven FFmpeg dylibs into `Frameworks/` as one of its own build steps (`XCODE_EMBED_FRAMEWORKS` with sign-on-copy), so they are signed together with the app. Nothing may modify the archive afterwards.
+3. `xcodebuild -exportArchive` with `method` = `app-store-connect` to `ios/build/ipa/`, then `codesign --verify`, the licence scan and the FFmpeg bundle check on the unzipped app.
+
+**PASS 2026-11-30:** all three steps. With Xcode signed into the developer account, automatic signing created the App Store profile `iOS Team Store Provisioning Profile: surf.reframe`; `releases/0.0.1-51/ios/Reframe.ipa` (29 MB) has bundle ID `surf.reframe`, version 0.0.1, build 51, all seven FFmpeg dylibs in `Frameworks/`, `codesign --verify --deep --strict`, the licence scan and the FFmpeg bundle check passing. Without a signed-in account, export stops with "No Accounts" / "No profiles for 'surf.reframe'": sign into Xcode, install an App Store profile and set `IOS_PROFILE_NAME`, or pass an App Store Connect API key. Not run on a device; blocked for store submission by the licensing decision.
+
+The privacy manifest and the usage-description strings (photo library, microphone) must be present before App Review; none exist yet.
+
+## macOS: `.pkg` for the Mac App Store
+
+`scripts/release.sh macos`:
+
+1. `scripts/package-macos.sh` builds `dist/Reframe.app` (release, `macdeployqt`, GPL plug-in removal, licence scan, relocation check, bundle `--selftest`). **PASS** 2026-11-30: 185 MB, selftest exit 0.
+2. Signs the app ad hoc with the App Sandbox entitlements (user-selected read-write files only; no network), wraps it in a minimal `.xcarchive`, and runs `xcodebuild -exportArchive` with `method` = `app-store-connect`. Xcode adds the application and team identifiers from the profile and re-signs everything with the distribution certificate and the installer certificate.
+3. Copies the `.pkg` to `releases/<version>-<build>/macos/Reframe.pkg`.
+
+**PASS 2026-11-30:** `releases/0.0.1-51/macos/Reframe.pkg` (66 MB) exported with automatic signing and is signed by `3rd Party Mac Developer Installer` for the team. `MAS_PROFILE_NAME` selects a manually installed profile instead. **Not verified:** installing the `.pkg`, and the app running inside the App Sandbox (plug-in and FFmpeg dylib loading under sandbox are untested). `package-macos.sh` writes `LSApplicationCategoryType` and takes `CFBundleVersion` from `BUILD_NUMBER`. Usage-description strings are missing, as on iOS. `pkgutil --check-signature` labels the signature "Apple (Development)"; whether App Store Connect accepts the package is not verified (Transporter validation is the test).
+
+Upload (not done by any script): Transporter, or `xcrun altool --upload-app -f <file> -t ios|macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
 
 ## Store listing checklist
 
-- **Privacy**: both stores ask for a privacy declaration. Reframe collects nothing and has no INTERNET permission; the one network use, a user-confirmed model download, is described in [Security](./security.md#network).
+- **Privacy**: both stores ask for a privacy declaration. Reframe collects nothing; the one network use, a user-confirmed model download, is described in [Security](./security.md#network). The Android build declares no network permission, so that download cannot work there until the permission is added deliberately.
 - **Export compliance (Apple)**: answer the encryption question yourself; the app implements no encryption of its own.
 - **Play Data safety form**: "no data collected, no data shared".
 - **Content rating, target audience, screenshots** are the owner's, and screenshots are never used as test evidence.

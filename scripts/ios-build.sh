@@ -4,8 +4,9 @@
 # Output: ios/build/Debug-iphonesimulator/Reframe.app
 # Why x86_64: Qt's official iOS kit ships arm64 = device only and x86_64 = simulator only (no arm64
 # simulator slice), so the simulator app must be x86_64 and runs under Rosetta on Apple silicon.
-# Device builds (aarch64-apple-ios) need a development team and provisioning profile that only the
-# owner has: set TARGET=device DEVELOPMENT_TEAM=<id> to try; it is NOT verified here.
+# Device builds (aarch64-apple-ios): TARGET=device DEVELOPMENT_TEAM=<id>. With ARCHIVE=1 (scripts/release.sh
+# ios) it archives a Release build, exports the signed App Store .ipa and checks the unzipped app; that
+# needs an Apple Distribution identity and an App Store profile for surf.reframe (Xcode automatic signing).
 # Prerequisites: scripts/install-qt.sh, Xcode, cmake, rustup target x86_64-apple-ios.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -49,8 +50,12 @@ export FFMPEG_LINK_MODE=dynamic
 export BINDGEN_EXTRA_CLANG_ARGS="-isysroot $(xcrun --sdk "$SDK" --show-sdk-path)"
 
 # Qt for iOS is static: only the staticlib is wanted (the cdylib crate type would fail to link).
-cargo rustc --locked -p reframe-mobile --lib --crate-type staticlib --target "$RUST_TARGET"
-LIB="$PWD/target/$RUST_TARGET/debug/libreframe_mobile.a"
+VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+profile_dir=debug; cargo_release=()
+if [ "${ARCHIVE:-0}" = 1 ]; then profile_dir=release; cargo_release=(--release); fi
+cargo rustc --locked -p reframe-mobile --lib --crate-type staticlib --target "$RUST_TARGET" ${cargo_release[@]+"${cargo_release[@]}"}
+LIB="$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/$RUST_TARGET/$profile_dir/libreframe_mobile.a"
 
 BUILD=ios/build
 rm -rf "$BUILD"
@@ -60,29 +65,55 @@ cmake -S ios -B "$BUILD" -G Xcode \
   -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$SDK" -DCMAKE_OSX_ARCHITECTURES=$ARCH \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
   -DREFRAME_RUST_LIB="$LIB" -DREFRAME_FFMPEG_PREFIX="$FFMPEG_PREFIX" \
+  -DREFRAME_VERSION="$VERSION" -DREFRAME_BUILD="$BUILD_NUMBER" \
   ${DEVELOPMENT_TEAM:+-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM}
+destination="generic/platform=$([ "$TARGET" = simulator ] && echo 'iOS Simulator' || echo iOS)"
+
+if [ "${ARCHIVE:-0}" = 1 ]; then
+  [ "$TARGET" = device ] || { echo "ios-build: ARCHIVE=1 needs TARGET=device" >&2; exit 2; }
+  : "${DEVELOPMENT_TEAM:?ios-build: DEVELOPMENT_TEAM is not set}"
+  auth=(); [ -z "${ASC_KEY_PATH:-}" ] || auth=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+  # Xcode signs the app and its embedded FFmpeg dylibs together here; nothing may touch the archive after.
+  xcodebuild -project "$BUILD/ReframeIos.xcodeproj" -scheme Reframe -configuration Release -sdk "$SDK" \
+    -destination "$destination" -archivePath "$BUILD/Reframe.xcarchive" ARCHS=$ARCH \
+    DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} archive > "$BUILD/xcodebuild.log" 2>&1 \
+    || { tail -n 40 "$BUILD/xcodebuild.log" >&2; exit 1; }
+  signing_xml='<key>signingStyle</key><string>automatic</string>'
+  if [ -n "${IOS_PROFILE_NAME:-}" ]; then
+    # Manual signing with an App Store profile for surf.reframe installed from the developer portal.
+    signing_xml="<key>signingStyle</key><string>manual</string><key>signingCertificate</key><string>iOS Distribution</string><key>provisioningProfiles</key><dict><key>surf.reframe</key><string>${IOS_PROFILE_NAME}</string></dict>"
+  fi
+  cat > "$BUILD/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>teamID</key><string>${DEVELOPMENT_TEAM}</string>
+  ${signing_xml}
+  <key>destination</key><string>export</string>
+</dict></plist>
+PLIST
+  xcodebuild -exportArchive -archivePath "$BUILD/Reframe.xcarchive" -exportOptionsPlist "$BUILD/ExportOptions.plist" \
+    -exportPath "$BUILD/ipa" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} > "$BUILD/export.log" 2>&1 \
+    || { tail -n 40 "$BUILD/export.log" >&2; exit 1; }
+  IPA="$(find "$BUILD/ipa" -name '*.ipa' | head -n 1)"
+  [ -n "$IPA" ] || { echo "ios-build: no .ipa exported" >&2; exit 1; }
+  CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK"' EXIT
+  unzip -q "$IPA" -d "$CHECK"
+  codesign --verify --deep --strict "$CHECK/Payload/Reframe.app"
+  scripts/check-qt-licenses.sh "$CHECK/Payload/Reframe.app"
+  scripts/check-ffmpeg-bundle.sh "$CHECK/Payload/Reframe.app"
+  echo "ios-build: PASS $IPA ($(du -h "$IPA" | cut -f1))"
+  exit 0
+fi
+
 signing=(ARCHS=$ARCH ONLY_ACTIVE_ARCH=YES)
 [ "$TARGET" = simulator ] && signing+=(CODE_SIGNING_ALLOWED=NO)
 xcodebuild -project "$BUILD/ReframeIos.xcodeproj" -scheme Reframe -configuration Debug -sdk "$SDK" \
-  -destination "generic/platform=$([ "$TARGET" = simulator ] && echo 'iOS Simulator' || echo iOS)" \
-  "${signing[@]}" build > "$BUILD/xcodebuild.log" 2>&1 || { tail -n 40 "$BUILD/xcodebuild.log" >&2; exit 1; }
+  -destination "$destination" "${signing[@]}" build > "$BUILD/xcodebuild.log" 2>&1 \
+  || { tail -n 40 "$BUILD/xcodebuild.log" >&2; exit 1; }
 APP="$BUILD/Debug-$SDK/Reframe.app"
 [ -d "$APP" ] || { echo "ios-build: no app at $APP" >&2; exit 1; }
-# The FFmpeg dylibs the executable links by their @rpath install names (the major-version
-# names, e.g. libavcodec-reframe.63.dylib); embedding them keeps the app self-contained
-# (they are LGPL, shared-linked — invariant 7). The major names are symlinks, so -L copies the
-# files they point at under the names the load commands ask for.
-mkdir -p "$APP/Frameworks"
-for f in "$FFMPEG_PREFIX"/lib/lib*-reframe.*.dylib; do
-  case "$(basename "$f")" in
-    *-reframe.[0-9]*.dylib) ;;
-    *) continue ;;
-  esac
-  case "$(basename "$f")" in
-    *.[0-9]*.[0-9]*.[0-9]*.dylib) continue ;;
-  esac
-  cp -fL "$f" "$APP/Frameworks/"
-done
 scripts/check-qt-licenses.sh "$APP"
 scripts/check-ffmpeg-bundle.sh "$APP"
 echo "ios-build: PASS $APP ($(du -sh "$APP" | cut -f1))"

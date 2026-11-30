@@ -6,11 +6,13 @@ cmake_minimum_required(VERSION 3.21)
 project(ReframeIos LANGUAGES CXX OBJCXX)
 
 set(REFRAME_RUST_LIB "" CACHE FILEPATH "libreframe_mobile.a for the target SDK")
+set(REFRAME_VERSION "0.0.1" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
+set(REFRAME_BUILD "1" CACHE STRING "CFBundleVersion: an integer that increases on every store upload")
 if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")
 endif()
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Test)
 qt_standard_project_setup()
 
 qt_add_executable(Reframe MACOSX_BUNDLE main.mm)
@@ -23,8 +25,8 @@ set_target_properties(Reframe PROPERTIES
 set_target_properties(Reframe PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER surf.reframe
     MACOSX_BUNDLE_BUNDLE_NAME Reframe
-    MACOSX_BUNDLE_BUNDLE_VERSION 1
-    MACOSX_BUNDLE_SHORT_VERSION_STRING 0.0.1
+    MACOSX_BUNDLE_BUNDLE_VERSION ${REFRAME_BUILD}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${REFRAME_VERSION}
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER surf.reframe
     XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
     XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH YES)
@@ -62,11 +64,25 @@ if(REFRAME_FFMPEG_PREFIX)
         message(FATAL_ERROR "no libav*-reframe dylibs in ${REFRAME_FFMPEG_PREFIX}/lib")
     endif()
     # The names are symlinks to the real files; their install names (@rpath/…N.dylib) are what
-    # the executable records, and scripts/ios-build.sh ships those names in <app>/Frameworks.
+    # the executable records. Xcode embeds regular files under exactly those names into
+    # <app>/Frameworks and signs them with the app (embedding after the build would break the
+    # signature of an archive); scripts/check-ffmpeg-bundle.sh asserts it on the finished bundle.
+    set(REFRAME_FFMPEG_STAGE "${CMAKE_BINARY_DIR}/ffmpeg-dylibs")
+    file(MAKE_DIRECTORY "${REFRAME_FFMPEG_STAGE}")
+    foreach(dylib ${REFRAME_FFMPEG_DYLIBS})
+        get_filename_component(real "${dylib}" REALPATH)
+        get_filename_component(name "${dylib}" NAME)
+        file(COPY_FILE "${real}" "${REFRAME_FFMPEG_STAGE}/${name}" ONLY_IF_DIFFERENT)
+        list(APPEND REFRAME_FFMPEG_EMBED "${REFRAME_FFMPEG_STAGE}/${name}")
+    endforeach()
     target_link_libraries(Reframe PRIVATE ${REFRAME_FFMPEG_DYLIBS})
+    set_target_properties(Reframe PROPERTIES
+        XCODE_EMBED_FRAMEWORKS "${REFRAME_FFMPEG_EMBED}"
+        XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON)
     target_link_options(Reframe PRIVATE "LINKER:-rpath,@executable_path/Frameworks")
 endif()
 # qmlimportscanner reads the shell's QML to learn which static QML plug-ins (QtQuick, Controls, ...) to link.
 set_target_properties(Reframe PROPERTIES QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${CMAKE_CURRENT_LIST_DIR}/../crates/app/qml")
-qt_import_plugins(Reframe INCLUDE_BY_TYPE platforms Qt::QIOSIntegrationPlugin)
+# The icon set is SVG data URLs: Qt Quick needs the qsvg image plug-in, which static Qt links only when named.
+qt_import_plugins(Reframe INCLUDE_BY_TYPE platforms Qt::QIOSIntegrationPlugin INCLUDE Qt6::QSvgPlugin)
 qt_import_qml_plugins(Reframe)

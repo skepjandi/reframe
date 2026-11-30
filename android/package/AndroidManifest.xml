@@ -1,12 +1,13 @@
 <?xml version="1.0"?>
-<!-- Based on Qt 6.9.3 src/android/templates. androiddeployqt fills the %%INSERT markers.
-     Local-first: no INTERNET permission, backups off. -->
+<!-- Based on Qt 6.9.3 src/android/templates. androiddeployqt fills the version and feature markers.
+     Local-first: the permissions marker is left out on purpose, because androiddeployqt would
+     add INTERNET, ACCESS_NETWORK_STATE and WRITE_EXTERNAL_STORAGE for the Qt modules it deploys.
+     Files come from the system picker, which needs no permission. Backups are off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="surf.reframe"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
-    <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
     <supports-screens
         android:anyDensity="true"
