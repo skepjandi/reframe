@@ -16,7 +16,8 @@ import QtQuick.Layouts
 //   expose the views, `toolPanel` the phone's docked panel, `toasts` the toast host.
 // Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
 //   stepFramesRequested(frames), toolPicked(id), renameRequested(name), duplicateRequested(),
-//   backRequested() (the phone's way back to the projects). Global keys: Space play,
+//   backRequested() (the phone's way back to the projects), updatesRequested() (the "Check for
+//   updates" menu entry, shown when updatesSupported). Global keys: Space play,
 //   Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet; the phone's Back key closes the panel,
 //   then leaves for the projects.
 FocusScope {
@@ -28,6 +29,7 @@ FocusScope {
     property bool canSaveAs: false
     property bool canUndo: false
     property bool canRedo: false
+    property bool updatesSupported: false
     property var tracks: []
     property var markers: []
     property real playhead: 0
@@ -86,6 +88,7 @@ FocusScope {
     signal renameRequested(string name)
     signal duplicateRequested
     signal backRequested
+    signal updatesRequested
 
     // the actions and tools of the selected clip, by its kind (the phone's toolbar when a clip is
     // selected); the first entry steps back to the tools
@@ -141,6 +144,7 @@ FocusScope {
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "shortcuts") shortcuts.open()
+        else if (id === "updates") root.updatesRequested()
     }
     function openRename() {
         renameField.text = root.projectName
@@ -523,6 +527,7 @@ FocusScope {
         }
     }
     ShortcutSheet { id: shortcuts }
+    readonly property var updatesEntry: ({ id: "updates", label: "Check for updates", icon: "download" })
     PopupMenu {
         id: projectActions
         name: Theme.phone ? "Project" : "More actions"
@@ -532,13 +537,13 @@ FocusScope {
             { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" },
             { id: "new", label: "New project", icon: "folder-plus" }
-        ] : [
+        ].concat(root.updatesSupported ? [updatesEntry] : []) : [
             { id: "new", label: "New project", icon: "folder-plus" },
             { id: "open", label: "Open project", icon: "folder-open" },
             { id: "save", label: "Save project", icon: "save" },
             { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
             { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }
-        ]
+        ].concat(root.updatesSupported ? [updatesEntry] : [])
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

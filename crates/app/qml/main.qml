@@ -19,6 +19,7 @@ ApplicationWindow {
         id: backend
         onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
     }
+    Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
     readonly property var timelineData: JSON.parse(backend.timeline)
     readonly property var inspectorData: JSON.parse(backend.inspector)
@@ -35,6 +36,16 @@ ApplicationWindow {
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
             shell.toasts.show("Export finished", "success")
+    }
+    readonly property var updateData: JSON.parse(updater.state)
+    property string lastUpdatePhase: "idle"
+    property int updateToast: 0
+    onUpdateDataChanged: {
+        if (updateData.phase === lastUpdatePhase)
+            return
+        lastUpdatePhase = updateData.phase
+        if (updateData.phase === "available" && !updateDialog.opened)
+            updateToast = shell.toasts.show("reframe " + updateData.latest + " is available", "info", "View")
     }
     property string mediaSelection: ""
 
@@ -426,8 +437,17 @@ ApplicationWindow {
             Qt.callLater(Qt.quit)
         } else if (Qt.application.arguments.indexOf("--selftest-e2e") >= 0) {
             Qt.callLater(startE2e)
-        } else if (LayoutClass.touchPrimary || LayoutClass.phone) {
-            page = "home"
+        } else {
+            updater.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+            if (LayoutClass.touchPrimary || LayoutClass.phone)
+                page = "home"
+        }
+    }
+    Connections {
+        target: shell.toasts
+        function onActionTriggered(id) {
+            if (id === win.updateToast)
+                updateDialog.open()
         }
     }
     Connections {
@@ -460,6 +480,7 @@ ApplicationWindow {
         selection: timelineData.selection.clips.map(function (id) { return String(id) })
         markers: displayTimeline().markers
         canExport: project.clip_count > 0
+        updatesSupported: updateData.supported
         stageEmpty: project.clip_count === 0
         canSaveAs: !project.folder
         canUndo: historyData.can_undo
@@ -505,6 +526,7 @@ ApplicationWindow {
                 win.ensureClipSelected()
         }
         onOpenRequested: openProjectDialog.open()
+        onUpdatesRequested: updateDialog.open()
         onSaveRequested: project.folder ? act("save_project", {}) : saveProjectDialog.open()
         onSaveAsRequested: saveProjectDialog.open()
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
@@ -742,6 +764,21 @@ ApplicationWindow {
         fileMode: FileDialog.SaveFile
         nameFilters: ["MP4 video (*.mp4)", "MOV video (*.mov)"]
         onAccepted: act("start_export", { output: selectedFile.toString() })
+    }
+    UpdateDialog {
+        id: updateDialog
+        status: updateData
+        onCheckRequested: updater.check()
+        onInstallRequested: updater.install()
+        onAutoCheckToggled: on => updater.setAutoCheck(on)
+        // quitting must not drop unsaved work: the usual guard runs before the restart
+        onRestartRequested: {
+            updateDialog.close()
+            win.guardedReplace(function () {
+                if (updater.restart())
+                    Qt.quit()
+            })
+        }
     }
     Shortcut { sequences: [ StandardKey.Save ]; onActivated: project.folder ? act("save_project", {}) : saveProjectDialog.open() }
     Shortcut { sequences: [ StandardKey.Open ]; onActivated: openProjectDialog.open() }

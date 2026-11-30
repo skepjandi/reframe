@@ -23,6 +23,7 @@ pub mod snapshots;
 pub mod state;
 pub mod text;
 pub mod ui_driver;
+pub mod updater;
 
 use cxx_qt_lib::{QFont, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 

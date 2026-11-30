@@ -24,6 +24,8 @@ APP=dist/Reframe
 rm -rf "$APP" "dist/$OUT"
 mkdir -p "$APP"
 cp "$BIN" "$APP/reframe-app.exe"
+# The in-app updater (crates/update) rewrites only a folder that carries this marker, never a build run from target/.
+echo "$VERSION" > "$APP/reframe-package.txt"
 cp "$FFMPEG_PREFIX"/bin/*.dll "$APP/"
 if ls "$APP"/avutil-*.dll | grep -v -- '-reframe'; then
   echo "package-windows: FFmpeg DLL is missing the -reframe suffix" >&2

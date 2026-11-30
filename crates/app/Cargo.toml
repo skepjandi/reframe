@@ -26,12 +26,18 @@ reframe-audio = { path = "../audio" }
 reframe-engine = { path = "../engine" }
 reframe-fx = { path = "../fx" }
 reframe-ai = { path = "../ai" }
+reframe-update = { path = "../update" }
 thiserror.workspace = true
 cxx = "1"
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
 serde.workspace = true
 serde_json.workspace = true
+
+# The HTTPS stack is linked only where releases are downloaded from GitHub; the store builds
+# (macOS, iOS, Android) have no update transport.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+reframe-update = { path = "../update", features = ["http"] }
 
 [dev-dependencies]
 tempfile.workspace = true

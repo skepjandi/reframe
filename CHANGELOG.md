@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): update from GitHub Releases
+
+**Area:** `feat(app)`, `feat(build)`, `docs(wiki)`
+
+- New crate `reframe-update` and an Updates dialog (More actions > Check for updates) for the Windows zip and the Linux AppImage: reads the latest release, downloads the package, checks its SHA-256 against the release's `SHA256SUMS.txt`, replaces the install and restarts. Checking is off until the user opts in; macOS, iOS and Android never link the HTTPS stack and keep updating through their stores.
+- `scripts/package-windows.sh` writes `reframe-package.txt` so only a release package, never a `target/` build, can be replaced. No detached signature yet: see [Update Crate](docs/wiki/update-crate.md#trust).
+
 ### docs(repo): tighten the CLA and store-distribution wording
 
 **Area:** `docs(repo)`

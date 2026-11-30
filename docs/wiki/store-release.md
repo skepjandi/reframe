@@ -108,6 +108,8 @@ Windows and Linux are the only platforms published as GitHub Release files. `.gi
 
 The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build (needs the owner's certificate), a Windows installer, Linux arm64, and any run of either package on a real machine.
 
+The Windows zip carries `reframe-package.txt` (the version) next to `reframe-app.exe`; the in-app updater ([Update Crate](./update-crate.md)) rewrites only a folder that has it, so a development build is never replaced. The updater reads these same asset names and `SHA256SUMS.txt` from the latest release: renaming either breaks updating for every installed copy.
+
 Release steps: bump the version (own PR), merge, then `git tag v<version> && git push origin v<version>` from `main`.
 
 ## Store listing checklist
