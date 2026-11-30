@@ -2,6 +2,10 @@
 
 > **Draft for legal review.** This is a plain-language agreement written for this project. It has not been
 > reviewed by a lawyer. Have one review it before the first outside contribution is accepted.
+>
+> Open points for counsel: whether to add a patent-litigation termination clause and, if so, whose rights end
+> (an Apache ICLA-style clause ends the licences granted *to* the litigant, which is not what the first draft
+> said), and the exact name of the "Owner" as a legal entity.
 
 You keep the copyright in what you contribute. This agreement gives the Reframe project owner (the "Owner")
 the rights it needs to ship your contribution, including through app stores.
@@ -18,8 +22,7 @@ Mac App Store and Google Play.
 
 **3. Patent licence.** You grant a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent
 licence to make, use, sell, offer to sell, import and otherwise transfer the Contribution, for the patent
-claims you can license that are infringed by the Contribution alone or in combination with Reframe. If you
-sue anyone claiming that Reframe or a Contribution infringes your patent, this patent licence ends for you.
+claims you can license that are infringed by the Contribution alone or in combination with Reframe.
 
 **4. Your promises.** You are legally entitled to grant these licences. The Contribution is your original
 work, or you have said in the pull request where it comes from and under which licence. If your employer has
