@@ -8,6 +8,13 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### chore(repo): license the source under MPL-2.0
+
+**Area:** `chore(repo)`, `docs(repo)`
+
+- `LICENSE` is now the Mozilla Public License 2.0 (was all rights reserved). `Cargo.toml` and every crate use `license = "MPL-2.0"`; third-party notices moved to `NOTICE.md`.
+- README, CONTRIBUTING (inbound = outbound, no CLA), AGENTS.md, `deny.toml` and the wiki say so. GPL-only Qt modules stay banned.
+
 ### docs(repo): build instructions, repository layout, gitignore
 
 **Area:** `docs(repo)`, `chore(repo)`

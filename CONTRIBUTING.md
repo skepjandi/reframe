@@ -26,4 +26,4 @@ Prerequisites and platform notes are in the [development guide](docs/wiki/develo
 
 ## License
 
-The source is public but all rights are reserved until an open-source licence is chosen ([LICENSE](LICENSE)). By contributing you agree that the project owner may license your contribution under any licence, including the open-source licence chosen at release, and that you have the right to contribute it. A formal contributor agreement is an open question in the [roadmap](docs/wiki/roadmap.md#open-questions); get one in place before outside contributors are accepted.
+Reframe is licensed under the [Mozilla Public License 2.0](LICENSE). By opening a pull request you agree that your contribution is licensed under the same terms (inbound = outbound) and that you have the right to contribute it. There is no separate contributor agreement, so the project cannot relicense contributed code without its authors' consent.

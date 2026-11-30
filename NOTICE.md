@@ -1,0 +1,15 @@
+# Notices
+
+Reframe's own source code is licensed under the Mozilla Public License 2.0 ([LICENSE](LICENSE)).
+Copyright (c) 2026 the Reframe contributors.
+
+Third-party software keeps its own licences:
+
+- **Qt** is used under the GNU Lesser General Public License v3 (LGPLv3) and is linked dynamically on
+  desktop and Android. The LGPLv3 applies to Qt, not to Reframe's own code. Only LGPL modules are used
+  (`docs/wiki/qt-shell.md#licensing`).
+- **FFmpeg** is built from a pinned source tarball as an LGPL-only shared library (`vendor/ffmpeg.toml`),
+  never with GPL or non-free options.
+- **Rust crates** are used under their permissive or MPL-2.0 licences, enforced by `cargo deny` (`deny.toml`).
+- **Fonts, icons, effects, sounds, LUTs and models** bundled with the app carry their own licences, recorded
+  with their source (for example `crates/app/assets/icons/LICENSE`).
