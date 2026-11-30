@@ -80,6 +80,7 @@ reframe/
 │   ├── render/      # project + time -> frame, and export: one path for preview and export
 │   ├── ai/          # classical smart features and edit planners
 │   ├── neural/      # on-device inference: model store, VAD, Whisper, matting, denoise
+│   ├── update/      # self-update from GitHub Releases (Windows, Linux): check, verified download, install
 │   ├── cli/         # the `reframe` command
 │   ├── app/         # the Qt Quick editor: src/{editor,state}.rs, qml/, tests/
 │   ├── mobile/      # Android and iOS entry points

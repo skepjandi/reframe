@@ -1,0 +1,33 @@
+[package]
+name = "reframe-update"
+description = "Self-update from GitHub Releases for the Windows and Linux builds: release check, verified download, in-place install"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_update"
+
+[features]
+# The HTTPS transport. Only the builds that ship on GitHub Releases enable it (the app crate, on
+# Windows and Linux); the store builds never link a TLS stack.
+http = ["dep:ureq", "dep:rustls"]
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

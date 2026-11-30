@@ -55,7 +55,12 @@ fn main() {
         builder = builder.cpp_file("cpp/media_picker_android.cpp");
     }
     builder
-        .files(["src/editor.rs", "src/app_args.rs", "src/ui_driver.rs"])
+        .files([
+            "src/editor.rs",
+            "src/app_args.rs",
+            "src/ui_driver.rs",
+            "src/updater.rs",
+        ])
         .cpp_file("cpp/ui_driver.cpp")
         .cpp_file("cpp/frame_provider.cpp")
         .include_dir("cpp")

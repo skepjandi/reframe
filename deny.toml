@@ -38,6 +38,13 @@ allow = ["Unlicense"]
 name = "whisper-rs-sys"
 allow = ["Unlicense"]
 
+# CDLA-Permissive-2.0 (a permissive data licence) covers the Mozilla root-certificate list that
+# rustls-platform-verifier carries as a fallback for the self-update transport. Decision-log text:
+# docs/wiki/roadmap.md, "HTTPS for the self-update".
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 # Our own crates are MPL-2.0 (LICENSE) and `publish = false`
 # marks them private, so only third-party dependencies are checked against the allowlist.
 [licenses.private]

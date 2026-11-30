@@ -13,6 +13,10 @@
 | `tempfile` (dev) | 3.27.0 | MIT/Apache-2.0 | 278M | 2026-03 | Tests |
 | `proptest` (dev) | 1.12.0 | MIT/Apache-2.0 | 86M | 2026-10 | Property tests (random operation sequences, hostile input) |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
+| `ureq` | 3.5.2 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |
+| `rustls` | 0.23.46 | Apache-2.0/ISC/MIT | 311M | 2026-11 | TLS for `ureq`, with the `ring` provider (the crypto provider is passed to `ureq` explicitly) |
+| `rustls-platform-verifier` | 0.7.1 | MIT/Apache-2.0 | 128M | 2026-09 | Certificate checks through the operating system's trust store. Carries `webpki-root-certs` (CDLA-Permissive-2.0): exception in `deny.toml`, [decision log](./roadmap.md#decision-log) |
+| `zip` | 9.9.0 | MIT | 115M | 2026-11 | Unpacks the Windows update package (`reframe-update`); pure-Rust deflate (`zlib-rs`), no compression writers |
 | `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build` | **=0.10.0** | MIT/Apache-2.0 | 153k | 2026-08-24 | Rust–Qt bridge (KDAB). Pre-1.0, pinned exactly; exception and exit plan in the [decision log](./roadmap.md#decision-log) |
 
 ## Planned: media

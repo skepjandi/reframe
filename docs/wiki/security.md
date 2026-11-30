@@ -40,7 +40,7 @@ Local-first ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1). 
 | Destination | When | Notes |
 |-------------|------|-------|
 | Model downloads | User first uses an on-device AI feature and confirms | Pinned URL and SHA-256 in the repository manifest; the user can instead place the file by hand |
-| Update channel | Only if the user enables it | Signed; none in v1 until the release phase decides |
+| Update channel (Windows and Linux builds only) | User opens **Check for updates**, or turned on the check at start-up (off by default, at most once a day) | HTTPS GET of `api.github.com/repos/skepjandi/reframe/releases/latest`, then of the package and `SHA256SUMS.txt` under `github.com/skepjandi/reframe/releases/download/` (redirected to GitHub's CDN). TLS with the OS trust store; the package must match the release's SHA-256; nothing is sent but the request. No detached signature yet ([Update Crate](./update-crate.md#trust)). Store builds never link the HTTPS stack |
 | Sources the user chose (optional asset libraries, an optional generative provider) | User action, destination shown first | Phase 6; needs this page updated first |
 | The OS share sheet / file manager | User action | Not a network call by us |
 
