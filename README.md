@@ -49,4 +49,4 @@ Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.m
 
 ## License
 
-Reframe is open source under the [Mozilla Public License 2.0](LICENSE); third-party notices are in [NOTICE.md](NOTICE.md). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.
+Reframe is open source under the [Mozilla Public License 2.0](LICENSE); third-party notices are in [NOTICE.md](NOTICE.md); contributions are under the [CLA](CLA.md) and store distribution is explained in [LICENSING.md](LICENSING.md). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.

@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### docs(repo): contributor licence agreement and store-distribution note
+
+**Area:** `docs(repo)`
+
+- New `CLA.md` (draft, needs legal review), `LICENSING.md`, a CLA checkbox in the PR template, and CONTRIBUTING and README links. MPL-2.0 stays the public licence; the GPL-only bans stay.
+
 ### chore(repo): license the source under MPL-2.0
 
 **Area:** `chore(repo)`, `docs(repo)`

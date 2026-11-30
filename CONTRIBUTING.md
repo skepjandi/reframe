@@ -26,4 +26,4 @@ Prerequisites and platform notes are in the [development guide](docs/wiki/develo
 
 ## License
 
-reframe is licensed under the [Mozilla Public License 2.0](LICENSE). By opening a pull request you agree that your contribution is licensed under the same terms (inbound = outbound) and that you have the right to contribute it. There is no separate contributor agreement, so the project cannot relicense contributed code without its authors' consent.
+Reframe is licensed under the [Mozilla Public License 2.0](LICENSE) ([LICENSING.md](LICENSING.md)). Before your first pull request is merged you must agree to the [Contributor Licence Agreement](CLA.md) by commenting on the pull request. You keep your copyright; the CLA lets the Owner ship your contribution under other terms too, which is how Reframe can be distributed through the app stores. Do not submit code you cannot license this way (GPL-only code, copied code or assets).
