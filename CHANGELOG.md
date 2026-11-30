@@ -8,6 +8,46 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### chore(repo): license the source under MPL-2.0
+
+**Area:** `chore(repo)`, `docs(repo)`
+
+- `LICENSE` is now the Mozilla Public License 2.0 (was all rights reserved). `Cargo.toml` and every crate use `license = "MPL-2.0"`; third-party notices moved to `NOTICE.md`.
+- README, CONTRIBUTING (inbound = outbound, no CLA), AGENTS.md, `deny.toml` and the wiki say so. GPL-only Qt modules stay banned.
+
+### docs(repo): build instructions, repository layout, gitignore
+
+**Area:** `docs(repo)`, `chore(repo)`
+
+- The README and development guide now say that the editor needs the pinned LGPL FFmpeg (`cargo xtask ffmpeg`) before `cargo run -p reframe-app`, and how to point `FFMPEG_PKG_CONFIG_PATH` at a non-Apple-Silicon build.
+- The development guide's repository layout lists all thirteen crates and its status line matches what is built where.
+- `.gitignore` ignores `target-ci/` and drops duplicated entries.
+
+### feat(app): import from the photo library and gallery on iOS and Android
+
+**Area:** `feat(app)`, `feat(mobile)`, `docs(wiki)`
+
+- On a phone, Import opens a sheet with **Photos & videos** and **Files**; desktop still opens the file dialog. iOS uses `PHPickerViewController` (no photo-library permission), Android the system photo picker (`ACTION_PICK_IMAGES`, `ACTION_GET_CONTENT` before Android 13). Chosen items are copied to the app's temporary directory and imported through `import_media`.
+- Android Files now goes through `ACTION_OPEN_DOCUMENT` and a cache copy: Qt's `FileDialog` returned `content://` URLs that `import_media` cannot open. `AndroidManifest.xml` launches `surf.reframe.ReframeActivity` (a `QtActivity` subclass) to receive the picker result.
+- Choosing files before the project has a folder now waits for the folder dialog and imports those files, instead of asking again.
+- Verified on an Android API 37 arm64 emulator (`-gpu host`): the system photo picker opened from the app, two chosen items (a video and a photo) were staged, answered over JNI and imported into a saved project. The iOS simulator app compiles and links (`reframe_pick_media` resolves, PhotosUI linked) but could not be run: no iOS 18 runtime is installed for Qt's x86_64 simulator build. Nothing was run on a physical phone.
+- `scripts/android-run-selftest.sh` launches `.ReframeActivity`. On the API 37 emulator with `-gpu swiftshader_indirect` the app, with or without this change, never finishes drawing its first frame and `--selftest` does not exit; `-gpu host` runs it.
+
+### docs(repo): the repository is public; GitHub Releases carry Windows and Linux builds only
+
+**Area:** `docs(repo)`, `chore(repo)`
+
+- The repository is public (all rights reserved, licence not chosen). `AGENTS.md`, `LICENSE`, `README.md`, `CONTRIBUTING.md`, `deny.toml` and the wiki no longer say it is private.
+- `AGENTS.md` gains a Releases section: never create a GitHub Release for macOS, iOS or Android and never attach their binaries (store-only); Releases carry the Windows and Linux builds, checksums and notes, created by `.github/workflows/release.yml`.
+- `docs/wiki/store-release.md` documents the desktop release files; `README.md` links the latest release.
+
+### chore(repo): version 1.0.0
+
+**Area:** `chore(repo)`, `feat(mobile)`
+
+- `[workspace.package] version` is now `1.0.0` (every crate inherits it; `Cargo.lock` refreshed). The store builds take it as `CFBundleShortVersionString` and the Android `versionName`: `scripts/release.sh` reads it from `crates/app/Cargo.toml`.
+- `scripts/release.sh` takes the build number from the new `scripts/build-number.sh` on every run: `max(clock seconds since 2026-01-01 UTC, last + 1)`, persisted in `~/.reframe` (`REFRAME_STATE_DIR`) under an atomic `mkdir` lock, so it never repeats or decreases within one state directory (same second, clock step back, concurrent worktrees) and a failed allocation aborts the release. **The lock fails closed:** it is removed only by its creator and never stolen from a dead owner (a PID check races between waiters and is meaningless across hosts); a stale lock stops the next run with the recorded owner and needs a manual removal. Cross-machine uniqueness needs a shared state directory or one allocator; this is stated, not assumed. An ambient `BUILD_NUMBER` is ignored; `REFRAME_BUILD_NUMBER` must exceed the floor. `scripts/tests/test-build-number.sh` has same-second, clock-rollback, override, limit, fail-closed stale-lock (12 concurrent waiters), signal-cleanup and 40-way concurrency tests; the shipped build `28785593` is recorded as the floor.
+
 ### fix(build): iOS FFmpeg shipped as frameworks, not bare dylibs
 
 **Area:** `fix(build)`, `docs(wiki)`

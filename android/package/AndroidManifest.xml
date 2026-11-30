@@ -2,7 +2,7 @@
 <!-- Based on Qt 6.9.3 src/android/templates. androiddeployqt fills the version and feature markers.
      Local-first: the permissions marker is left out on purpose, because androiddeployqt would
      add INTERNET, ACCESS_NETWORK_STATE and WRITE_EXTERNAL_STORAGE for the Qt modules it deploys.
-     Files come from the system picker, which needs no permission. Backups are off. -->
+     Media comes from the system photo picker and document picker (surf.reframe.ReframeActivity), which need no permission. Backups are off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="surf.reframe"
     android:installLocation="auto"
@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:fullBackupOnly="false">
         <activity
-            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:name="surf.reframe.ReframeActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:label="reframe"
             android:launchMode="singleTop"

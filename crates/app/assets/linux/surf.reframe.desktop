@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Reframe
+GenericName=Video Editor
+Comment=Local-first video editor
+Exec=reframe-app %F
+Icon=reframe
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=video/mp4;video/webm;video/quicktime;

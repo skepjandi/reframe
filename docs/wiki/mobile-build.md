@@ -6,7 +6,7 @@
 
 `crates/app` (cxx-qt 0.10.0, pinned) is the Qt Quick shell. `crates/mobile` (`reframe-mobile`) is a thin crate that makes it loadable on mobile:
 
-- **Android**: `cdylib` exporting `main(argc, argv)`. Qt's `QtActivity` `dlopen`s `libreframe_mobile_arm64-v8a.so` and calls it.
+- **Android**: `cdylib` exporting `main(argc, argv)`. `surf.reframe.ReframeActivity` (a `QtActivity` subclass that also hosts the Import pickers) `dlopen`s `libreframe_mobile_arm64-v8a.so` and calls it.
 - **iOS**: `staticlib` exporting `reframe_ios_main(argc, argv)`, called from `ios/main.mm` (the Xcode-built executable's own `main`).
 - Both call `reframe_app::run_with_args(argv)`. The new `run_with_args` exists because `cxx-qt-lib`'s `QGuiApplication::new()` reads `std::env::args_os()`, which is **empty** in a `dlopen`ed Android library (logcat showed `argv=[…so, --selftest]` but `std_args=[]`). `crates/app/src/app_args.rs` binds the same C++ constructor function with explicit arguments. This is upstreamable to cxx-qt-lib as `QGuiApplication::with_args`. No `[patch]` on any crate is used.
 - On desktop targets `reframe-mobile` exports nothing.

@@ -5,8 +5,14 @@
 #     releases/<version>-<build>/ios/Reframe.ipa        App Store (local build only until the iOS licensing decision)
 #     releases/<version>-<build>/android/Reframe.aab    Play bundle
 # Packages stay on this machine: nothing is uploaded, and none is ever attached to a GitHub Release.
-# <version> is crates/app/Cargo.toml's version; <build> is BUILD_NUMBER, default the commit count of HEAD
-# (strictly increasing on main), used as CFBundleVersion and Android versionCode.
+# <version> is crates/app/Cargo.toml's version. <build> comes from scripts/build-number.sh on every run: a
+# persistent, locked allocator (max(clock, last + 1), state in $REFRAME_STATE_DIR, default ~/.reframe), so it
+# never repeats or decreases for everything sharing that state directory, even within one second, across
+# worktrees, or after a clock step back. Machines with separate state directories are NOT coordinated: share
+# the directory (or one allocator) to guarantee uniqueness across machines or CI. It is used as
+# CFBundleVersion and Android versionCode. An ambient BUILD_NUMBER is ignored on purpose (a stale one in a
+# shell once stamped a build wrongly); REFRAME_BUILD_NUMBER is a deliberate override, still validated
+# against the allocator's floor. A number is consumed even if the build fails.
 # Inputs come from the environment, never from the repo: DEVELOPMENT_TEAM (Apple team ID, macos and ios),
 # REFRAME_KEYSTORE, REFRAME_KEY_ALIAS, REFRAME_KEYSTORE_PASS (android). Apple signing uses the distribution
 # certificates in the login keychain and Xcode's automatic provisioning (-allowProvisioningUpdates).
@@ -15,7 +21,9 @@ umask 022   # the .pkg must be readable by non-root users (ITMS-90255); see scri
 cd "$(dirname "$0")/.."
 
 VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="reframe-app") | .version')"
-export BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+BUILD_NUMBER="$(scripts/build-number.sh)"   # a failed allocation must stop the release: no `export VAR=$(...)`
+export BUILD_NUMBER
+echo "release: version $VERSION build $BUILD_NUMBER"
 OUT="releases/$VERSION-$BUILD_NUMBER"
 platforms=("$@")
 [ "${#platforms[@]}" -gt 0 ] || platforms=(macos ios android)

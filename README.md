@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/core-Rust-orange.svg" alt="Rust">
   <img src="https://img.shields.io/badge/UI-Qt%206%20Quick-41cd52.svg" alt="Qt 6 Quick">
   <img src="https://img.shields.io/badge/platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platforms">
-  <img src="https://img.shields.io/badge/license-proprietary-red.svg" alt="Proprietary">
+  <img src="https://img.shields.io/badge/license-MPL--2.0-brightgreen.svg" alt="MPL-2.0 licence">
 </p>
 
 ---
@@ -25,14 +25,20 @@
 
 > **Status: early.** The core, CLI and editor session are built; see the [roadmap](docs/wiki/roadmap.md) and the [feature checklist](docs/wiki/feature-checklist.md).
 
+## Download
+
+Windows and Linux builds (x86_64) are on the [latest release](https://github.com/skepjandi/reframe/releases/latest): `Reframe-windows-x86_64.zip` and `Reframe-linux-x86_64.AppImage`, with `SHA256SUMS.txt`. macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play (coming soon); they are never GitHub downloads.
+
 ## Build
 
-Rust 1.90+; the app also needs Qt 6 (see the [development guide](docs/wiki/development-guide.md)).
+Rust 1.90+. The editor also needs Qt 6 and the pinned LGPL FFmpeg, which you build once with `cargo xtask ffmpeg` (see the [development guide](docs/wiki/development-guide.md) for prerequisites and non-macOS setup).
 
 ```bash
-cargo test                                      # core and CLI, no Qt
+cargo test                                      # core and CLI, no Qt, no FFmpeg
+cargo xtask ffmpeg                              # once per target: builds the pinned LGPL FFmpeg
 export QMAKE="$(brew --prefix qt)/bin/qmake"    # macOS with Homebrew
 cargo run -p reframe-app                        # the editor
+scripts/install-hooks.sh                        # once per clone: the pre-commit checks
 ```
 
 Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.md). They ship only through the stores, never as GitHub Release files.
@@ -43,4 +49,4 @@ Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.m
 
 ## License
 
-Proprietary, all rights reserved until open sourced ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.
+Reframe is open source under the [Mozilla Public License 2.0](LICENSE); third-party notices are in [NOTICE.md](NOTICE.md). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.

@@ -51,8 +51,8 @@ impl Fft {
         if re.len() != self.n || im.len() != self.n {
             return Err(invalid("buffer", "length must equal the FFT size"));
         }
-        for i in 0..self.n {
-            let j = self.rev[i] as usize;
+        for (i, &rev) in self.rev.iter().enumerate() {
+            let j = rev as usize;
             if j > i {
                 re.swap(i, j);
                 im.swap(i, j);

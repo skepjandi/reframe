@@ -15,7 +15,10 @@ ApplicationWindow {
     color: Theme.ground
     title: project.name + " - reframe"
 
-    Editor { id: backend }
+    Editor {
+        id: backend
+        onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
+    }
     readonly property var project: JSON.parse(backend.project)
     readonly property var timelineData: JSON.parse(backend.timeline)
     readonly property var inspectorData: JSON.parse(backend.inspector)
@@ -43,6 +46,35 @@ ApplicationWindow {
         if (point.x >= 0 && point.y >= 0
                 && point.x <= shell.timeline.width && point.y <= shell.timeline.height)
             act("add_to_timeline", { asset: asset })
+    }
+    // Import: a phone offers its photo library and its files; elsewhere the file dialog opens.
+    function requestImport() {
+        if (backend.hasMediaPicker("photos"))
+            importSheet.open()
+        else
+            importDialog.open()
+    }
+    function importFrom(kind) {
+        if (!backend.pickMedia(kind))
+            importDialog.open()
+    }
+    function mediaPicked(paths, failed) {
+        if (failed > 0)
+            shell.toasts.show(failed === 1 ? "1 item could not be loaded" : failed + " items could not be loaded", "error")
+        importPaths(paths)
+    }
+    // Media is copied into the project folder, so an unsaved project is saved first and the
+    // chosen files wait for it.
+    property var pendingImport: []
+    function importPaths(paths) {
+        if (paths.length === 0)
+            return
+        if (!project.folder) {
+            pendingImport = paths
+            saveProjectDialog.open()
+        } else {
+            act("import_media", { paths: paths })
+        }
     }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
@@ -462,7 +494,7 @@ ApplicationWindow {
         onUndoRequested: act("undo", {})
         onRedoRequested: act("redo", {})
         onExportRequested: Theme.touch ? exportSheet.open() : exportDialog.open()
-        onImportRequested: importDialog.open()
+        onImportRequested: win.requestImport()
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
                 : win.guardedReplace(function () { act("new_project", { width: 1080, height: 1920 }) })
@@ -503,7 +535,7 @@ ApplicationWindow {
             recent: recentData
             exportStatus: exportData
             canSaveAs: !project.folder
-            onImportRequested: importDialog.open()
+            onImportRequested: win.requestImport()
             onSaveAsRequested: saveProjectDialog.open()
             onAssetSelected: id => win.mediaSelection = id
             onAssetAdded: id => {
@@ -583,7 +615,7 @@ ApplicationWindow {
         id: audioPanel
         AudioPanel {
             hasClip: inspectorData.clip !== null
-            onImportRequested: importDialog.open()
+            onImportRequested: win.requestImport()
             onExtractRequested: act("extract_audio", {})
         }
     }
@@ -592,7 +624,7 @@ ApplicationWindow {
         StickerPanel {
             canAdd: win.mediaSelection !== ""
             onAddRequested: act("add_sticker", { asset: win.mediaSelection })
-            onImportRequested: importDialog.open()
+            onImportRequested: win.requestImport()
         }
     }
     Component {
@@ -658,30 +690,28 @@ ApplicationWindow {
                 else
                     win.pendingReplace = null
             }
-            if (mediaAfterSave)
-                importDialog.open()
-            mediaAfterSave = false
+            var waiting = win.pendingImport
+            win.pendingImport = []
+            if (saved.ok)
+                win.importPaths(waiting)
         }
         onRejected: {
             win.saveThenReplace = false
             win.pendingReplace = null
-            win.mediaAfterSave = false
+            win.pendingImport = []
         }
     }
-    property bool mediaAfterSave: false
+    ImportSheet {
+        id: importSheet
+        onPhotosRequested: win.importFrom("photos")
+        onFilesRequested: win.importFrom("files")
+    }
     FileDialog {
         id: importDialog
         title: "Import media"
         fileMode: FileDialog.OpenFiles
         nameFilters: ["Media files (*)"]
-        onAccepted: {
-            if (!project.folder) {
-                mediaAfterSave = true
-                saveProjectDialog.open()
-            } else {
-                act("import_media", { paths: selectedFiles.map(function (file) { return file.toString() }) })
-            }
-        }
+        onAccepted: win.importPaths(selectedFiles.map(function (file) { return file.toString() }))
     }
     FolderDialog {
         id: openProjectDialog

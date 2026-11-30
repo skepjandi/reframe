@@ -118,7 +118,8 @@ pub fn verify_prefix(prefix: &Path) -> Result<Vec<String>, XtaskError> {
             let is_avutil = name.contains("avutil")
                 && !name.ends_with(".a")
                 && !name.ends_with(".pc")
-                && !name.ends_with(".lib");
+                && !name.ends_with(".lib")
+                && !name.ends_with(".def");
             if !is_avutil || entry.path().is_symlink() {
                 continue;
             }
