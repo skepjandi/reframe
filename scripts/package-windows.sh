@@ -16,19 +16,7 @@ VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | se
 OUT=Reframe-windows-x86_64.zip
 echo "package-windows: Reframe $VERSION, Qt $("$QMAKE" -query QT_VERSION)"
 
-# rusty_ffmpeg links `avcodec.lib` and friends. The pinned build is suffixed (`-reframe`), so expose each
-# import library under the name the linker asks for; it still points at the suffixed DLL.
-IMPORTS="$FFMPEG_PREFIX/msvc-lib"
-rm -rf "$IMPORTS"
-mkdir -p "$IMPORTS"
-for name in avcodec avdevice avfilter avformat avutil swresample swscale; do
-  src="$(ls "$FFMPEG_PREFIX"/lib/"$name"-reframe.lib "$FFMPEG_PREFIX"/lib/lib"$name"-reframe.dll.a 2>/dev/null | head -1)"
-  [ -n "$src" ] || { echo "package-windows: no import library for $name" >&2; exit 1; }
-  cp "$src" "$IMPORTS/$name.lib"
-done
-export FFMPEG_LIBS_DIR="$(cygpath -m "$IMPORTS")"
-export FFMPEG_INCLUDE_DIR="$(cygpath -m "$FFMPEG_PREFIX/include")"
-export FFMPEG_LINK_MODE=dynamic
+source scripts/windows-ffmpeg-env.sh
 cargo build --release --locked -p reframe-app
 BIN="${CARGO_TARGET_DIR:-target}/release/reframe-app.exe"
 
