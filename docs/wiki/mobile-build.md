@@ -44,7 +44,7 @@ The shared FFmpeg build uses the `-reframe` library suffix (for example, `libavc
 | Check | Target | Result | Evidence |
 |-------|--------|--------|----------|
 | Debug APK builds (55 MB), licence scan clean | Android arm64-v8a | **PASS** | `android-build.sh`: cold 5 m 17 s (includes the Gradle/AGP download), warm 20-50 s |
-| Install and `--selftest` on the emulator | `Medium_Phone` AVD (Android, arm64-v8a, headless, SwiftShader) | **PASS** | `android-run-selftest.sh`: app exits by itself in about 10 s, no `FATAL EXCEPTION`/QML error in logcat (ART's "Jit thread pool" can fault during process teardown after the app has already quit; the script ignores it). Control: launched **without** the argument the process stays alive (pid present after 12 s), which the script reports as FAIL |
+| Install and `--selftest` on the emulator | `Medium_Phone` AVD (Android 17 image, arm64-v8a, 16 KB pages, headless, SwiftShader) | **PASS**, with an open fault (see [exit-time fault](#android-exit-time-fault)) | `android-run-selftest.sh`: app exits by itself in about 10 s; any `Fatal signal` or `FATAL EXCEPTION` in the app's process, or a QML error, fails the run, including after the PASS marker. Control: launched **without** the argument the process stays alive (pid present after 12 s), which the script reports as FAIL |
 | Editor session with an export per codec preset | same emulator | **PASS** | `E2E_FIXTURE=<h264 mp4> scripts/android-run-selftest.sh`: import, edit and export as MP4/H.264, WebM/VP9, WebM/AV1, MP3 and Ogg/Opus; each output probed with `ffprobe` (codec names h264, vp9, av1, mp3, opus). Needed the app's `--e2e-preset` option and the `qsvg` plug-in |
 | `.app` builds (106 MB debug), licence scan clean | iOS simulator x86_64 | **PASS** | `ios-build.sh`: about 2 m 45 s to 4 m with a cold Rust build |
 | Install and `--selftest` on the simulator | iPhone 16, **iOS 18.6** simulator, x86_64 under Rosetta | **PASS** | `ios-run-selftest.sh`: exit code 0, no `qml:`/`Error`/`could not load` in the console output, about 28 s including simulator boot. The script printed FAIL on the earlier build where the `QtQuick` static plug-in was missing (`module "QtQuick" plugin "qtquick2plugin" not found`), so the assertion does detect a broken QML load |
@@ -77,6 +77,16 @@ Not covered: Developer ID signing and notarisation (the owner's Apple credential
 - **Windows and Linux**: `scripts/build-windows.ps1` and `scripts/build-linux.sh` are outlines marked UNVERIFIED in their headers; they were never run. Cross `cargo check` of the Qt-free crates for both targets passes, nothing more is claimed. Windows packaging (`windeployqt`, WiX/MSIX, Authenticode) and Linux packaging (`linuxdeploy` AppImage, Flatpak) are documented in the scripts' headers only.
 - Touch input, gestures, GPU rendering on real hardware, performance, memory: the selftest proves only that `main.qml` loads and quits.
 - Qt versions other than 6.9.3 on mobile.
+
+### Android exit-time fault
+
+**Open, not root-caused.** After the app has finished and quit, the process very occasionally logs `Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid … (Jit thread pool), pid … (surf.reframe)` on the Android 17 emulator. Measured 2026-11-30 on `Medium_Phone` with the plain `--selftest` launch: 3 of the first 32 runs (two of them on the first attempts after an install) and 1 of 40 later runs. What the logs show in the captured reproduction:
+
+- the app printed `main() returned 0` and, in the e2e mode, `UITEST E2E PASS`, about a second before the fault;
+- `crash_dump64` then failed (`failed to open /proc/<tid>: No such file or directory`, `unexpected dump type`), so there is **no tombstone, no backtrace and no dropbox entry**: the process was already gone;
+- Zygote logged `Process <pid> exited cleanly (0)`, so the process exit status was 0 and the signal did not kill it.
+
+That is the signature of a race while the process exits. The faulting thread is named `Jit thread pool` (a name ART gives its JIT compiler threads), but a thread name does not say whose code the fault is in, and **it has not been established whether ART or Reframe's native code (Qt, FFmpeg, the Rust shell) is responsible.** An attempt to separate the two by AOT-compiling the app (`cmd package compile -f -m speed`) was inconclusive: the fault is too rare to compare without hundreds of runs. No user-visible crash, no tombstone and exit status 0 were observed, but nothing here shows that Play's crash reporting would not count it. Because of that, `android-run-selftest.sh` does **not** filter it: a run that hits it fails and prints the log lines around it, and the e2e mode fails on a fault after its PASS marker. The first strict run after this was written (`scripts/android-run-selftest.sh` with `E2E_FIXTURE`, six launches) passed with no fault. To investigate: reproduce on a physical device and on another emulator image, and on a build that does not link FFmpeg, and capture a backtrace with `debuggerd`/`logcat -b crash` before the exit completes.
 
 ## Workarounds (each one is needed, none patches a dependency)
 

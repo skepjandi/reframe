@@ -50,15 +50,21 @@ echo "android-run-selftest: app exited by itself: $([ "$exited" = 1 ] && echo ye
 grep -E "Displayed $PKG|Qt +: qt started" "$LOG" | cut -c1-160 | sed 's/^/  | /' || true
 # Qt logs QML load failures as "QQmlApplicationEngine failed to load component"; native crashes show as
 # "Fatal signal" and Java ones as "FATAL EXCEPTION".
-# ART's "Jit thread pool" can fault while the process tears down after Qt.quit() (seen on about half of the
-# emulator runs, after the app had exited by itself); that is the runtime, not the app, and is ignored.
-if bad="$(grep -E "$PKG" "$LOG" | grep -v "Jit thread pool" | grep -E 'FATAL EXCEPTION|Fatal signal|QQmlApplicationEngine failed|could not load|qml: |module .* not found' )" && [ -n "$bad" ]; then
+# A fatal signal in the app's own process fails the run wherever it happens, including after the app has
+# finished its work and quit. (The emulator's own `android.hardwar...` UWB service aborts on every boot
+# and is a different process.) See docs/wiki/mobile-build.md for the exit-time fault seen on Android 17.
+app_crashes() { grep -E "Fatal signal.*\($PKG\)|FATAL EXCEPTION.*$PKG|Process: $PKG" "$LOG" || true; }
+report_crash() {
+  app_crashes | head -n 5 | cut -c1-220 | sed 's/^/  ! /'
+  grep -E "main\(\) returned|Process $PKG .*has died|exited cleanly|exited with" "$LOG" | cut -c1-200 | tail -n 4 | sed 's/^/  . /'
+}
+if bad="$(grep -E "$PKG" "$LOG" | grep -E 'QQmlApplicationEngine failed|could not load|qml: |module .* not found')" && [ -n "$bad" ]; then
   echo "$bad" | head -n 10 | sed 's/^/  ! /'
   echo "android-run-selftest: FAIL" >&2; exit 1
 fi
-if grep -E 'Fatal signal|FATAL EXCEPTION' "$LOG" | grep -vqE 'android.hardwar|Jit thread pool'; then
-  grep -E 'Fatal signal|FATAL EXCEPTION' "$LOG" | grep -vE 'android.hardwar|Jit thread pool' | head -n 5 | sed 's/^/  ! /'
-  echo "android-run-selftest: FAIL (crash)" >&2; exit 1
+if [ -n "$(app_crashes)" ]; then
+  report_crash
+  echo "android-run-selftest: FAIL (crash in $PKG)" >&2; exit 1
 fi
 [ "$exited" = 1 ] || { echo "android-run-selftest: FAIL (app still running after 90 s: --selftest not honoured)" >&2; exit 1; }
 echo "android-run-selftest: PASS (main.qml loaded and quit cleanly on $abi)"
@@ -88,8 +94,13 @@ if [ -n "${E2E_FIXTURE:-}" ]; then
     done
     "$ADB" logcat -d > "$LOG"
     if ! grep -q 'UITEST E2E PASS' "$LOG"; then
-      grep -E 'UITEST|Fatal signal|FATAL' "$LOG" | grep -E "$PKG|UITEST" | tail -n 15 | cut -c1-220 | sed 's/^/  ! /'
+      grep -E 'UITEST' "$LOG" | tail -n 15 | cut -c1-220 | sed 's/^/  ! /'
+      report_crash
       echo "android-run-selftest: FAIL (e2e $preset)" >&2; exit 1
+    fi
+    if [ -n "$(app_crashes)" ]; then
+      report_crash
+      echo "android-run-selftest: FAIL (e2e $preset: crash in $PKG after the PASS marker)" >&2; exit 1
     fi
     as_app cat "$out" > "/tmp/reframe-e2e-$preset.$(ext_of "$preset")"
     if command -v ffprobe >/dev/null; then
