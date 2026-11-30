@@ -10,8 +10,15 @@ IMPORTS="$FFMPEG_PREFIX/msvc-lib"
 rm -rf "$IMPORTS"
 mkdir -p "$IMPORTS"
 for name in avcodec avdevice avfilter avformat avutil swresample swscale; do
-  src="$(ls "$FFMPEG_PREFIX"/lib/"$name"-reframe.lib "$FFMPEG_PREFIX"/lib/lib"$name"-reframe.dll.a 2>/dev/null | head -1)"
-  [ -n "$src" ] || { echo "package-windows: no import library for $name" >&2; exit 1; }
+  src=""
+  for candidate in "$FFMPEG_PREFIX/lib/$name-reframe.lib" "$FFMPEG_PREFIX/lib/lib$name-reframe.dll.a"; do
+    if [ -f "$candidate" ]; then src="$candidate"; break; fi
+  done
+  if [ -z "$src" ]; then
+    echo "windows-ffmpeg-env: no import library for $name in $FFMPEG_PREFIX/lib:" >&2
+    ls "$FFMPEG_PREFIX/lib" >&2 || true
+    return 1 2>/dev/null || exit 1
+  fi
   cp "$src" "$IMPORTS/$name.lib"
 done
 export FFMPEG_LIBS_DIR="$(cygpath -m "$IMPORTS")"
