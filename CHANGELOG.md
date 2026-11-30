@@ -8,6 +8,14 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### docs(repo): build instructions, repository layout, gitignore
+
+**Area:** `docs(repo)`, `chore(repo)`
+
+- The README and development guide now say that the editor needs the pinned LGPL FFmpeg (`cargo xtask ffmpeg`) before `cargo run -p reframe-app`, and how to point `FFMPEG_PKG_CONFIG_PATH` at a non-Apple-Silicon build.
+- The development guide's repository layout lists all thirteen crates and its status line matches what is built where.
+- `.gitignore` ignores `target-ci/` and drops duplicated entries.
+
 ### feat(app): import from the photo library and gallery on iOS and Android
 
 **Area:** `feat(app)`, `feat(mobile)`, `docs(wiki)`
