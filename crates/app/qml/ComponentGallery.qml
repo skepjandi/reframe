@@ -258,10 +258,12 @@ FocusScope {
                 MediaCell { title: "tap to add.mp4"; addable: true; duration: 12 * Format.ticksPerSecond }
                 Btn { text: "New project sheet"; onActivated: newProject.open() }
                 Btn { text: "Export sheet"; onActivated: exportSheet.open() }
+                Btn { text: "Import sheet"; onActivated: importSheet.open() }
                 NewProjectSheet { id: newProject
                     presets: [{ id: "v", label: "9:16", ratio_w: 9, ratio_h: 16, width: 1080, height: 1920 },
                               { id: "h", label: "16:9", ratio_w: 16, ratio_h: 9, width: 1920, height: 1080 },
                               { id: "s", label: "1:1", ratio_w: 1, ratio_h: 1, width: 1920, height: 1920 }] }
+                ImportSheet { id: importSheet }
                 ExportSheet { id: exportSheet
                     presets: [{ id: "mp4_h264", label: "MP4 (H.264)", extension: "mp4", kind: "video" }]
                     resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60] }

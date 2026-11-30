@@ -49,7 +49,7 @@ No analytics, crash reporting, identifiers, advertising SDKs or telemetry, on an
 ## Mobile specifics
 
 - **Permissions are asked at the moment of use**, with a sentence saying why: photo library, microphone, camera, screen recording, notifications for export progress.
-- Imported media is copied or referenced through the platform's picker (security-scoped bookmarks on iOS, SAF URIs on Android) `[INFERENCE]`; no broad storage permission.
+- Imported media is copied or referenced through the platform's picker (security-scoped bookmarks on iOS, SAF URIs on Android) `[INFERENCE]`; no broad storage permission. The phone Import sheet uses `PHPickerViewController` on iOS and the system photo picker (`ACTION_PICK_IMAGES`, or `ACTION_GET_CONTENT` before Android 13) and `ACTION_OPEN_DOCUMENT` on Android: all run outside the app, so no photo-library or storage permission or usage string is declared. Each chosen item is copied into the app's temporary directory (`reframe-imports/`, cleared at the next pick) and then goes through `import_media`, so it is validated like any file.
 - Project folders live in the app's sandbox or a user-chosen location; sharing is through the OS share sheet.
 
 ## Supply chain

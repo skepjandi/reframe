@@ -83,6 +83,23 @@ pub mod qobject {
             fps_num: i32,
             fps_den: i32,
         );
+
+        /// Whether this platform has a native picker for `kind` (`"photos"` or `"files"`).
+        #[qinvokable]
+        #[cxx_name = "hasMediaPicker"]
+        fn has_media_picker(self: &Self, kind: &QString) -> bool;
+
+        /// Opens the native picker for `kind`. Returns `false` when there is none (the shell then
+        /// uses the file dialog); otherwise `mediaPicked` fires once the user is done.
+        #[qinvokable]
+        #[cxx_name = "pickMedia"]
+        fn pick_media(self: Pin<&mut Self>, kind: &QString) -> bool;
+
+        /// The native picker finished: `paths` is a JSON array of readable local files (empty when
+        /// cancelled) and `failed` counts chosen items that could not be loaded.
+        #[qsignal]
+        #[cxx_name = "mediaPicked"]
+        fn media_picked(self: Pin<&mut Editor>, paths: &QString, failed: i32);
     }
 
     impl cxx_qt::Threading for Editor {}
@@ -98,6 +115,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use reframe_core::{FrameRate, Ticks};
 
+use crate::media_picker::{self, PickerKind};
 use crate::providers;
 use crate::state::{Changed, EditorState};
 
@@ -314,6 +332,23 @@ impl qobject::Editor {
             let rate = FrameRate::new(num, den)?;
             state.new_project(&name, w, h, rate, None)
         });
+    }
+
+    pub fn has_media_picker(&self, kind: &QString) -> bool {
+        PickerKind::from_name(&kind.to_string()).is_some_and(PickerKind::is_native)
+    }
+
+    pub fn pick_media(self: Pin<&mut Self>, kind: &QString) -> bool {
+        let Some(kind) = PickerKind::from_name(&kind.to_string()) else {
+            return false;
+        };
+        let notify = self.qt_thread();
+        media_picker::start(kind, move |picked| {
+            let paths = serde_json::to_string(&picked.paths).unwrap_or_else(|_| "[]".to_owned());
+            let _ = notify.queue(move |editor| {
+                editor.media_picked(&QString::from(&paths), picked.failed);
+            });
+        })
     }
 }
 

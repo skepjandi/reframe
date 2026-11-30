@@ -15,7 +15,9 @@ endif()
 find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Test)
 qt_standard_project_setup()
 
-qt_add_executable(Reframe MACOSX_BUNDLE main.mm)
+qt_add_executable(Reframe MACOSX_BUNDLE main.mm media_picker.mm)
+# The photo-library picker (PHPickerViewController) is reference-counted by ARC.
+set_source_files_properties(media_picker.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 # The app icon: a 1024 px opaque PNG in the asset catalog (brand sources: crates/app/assets/brand).
 set(REFRAME_ASSET_CATALOG "${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets")
 target_sources(Reframe PRIVATE "${REFRAME_ASSET_CATALOG}")
@@ -38,11 +40,12 @@ target_link_libraries(Reframe PRIVATE
     -Wl,-force_load,${REFRAME_RUST_LIB}
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test)
 
-# Apple frameworks the Rust archive references (a Rust staticlib keeps no link directives, so
-# they must be named here): cpal's iOS backend opens CoreAudio/AudioToolbox devices and follows
-# AVAudioSession interruptions/route changes.
+# Apple frameworks the Rust archive and media_picker.mm reference (a Rust staticlib keeps no link
+# directives, so they must be named here): cpal's iOS backend opens CoreAudio/AudioToolbox devices
+# and follows AVAudioSession interruptions/route changes; PhotosUI is the photo picker.
 target_link_libraries(Reframe PRIVATE
-    "-Wl,-framework,CoreAudio" "-Wl,-framework,AudioToolbox" "-Wl,-framework,AVFoundation")
+    "-Wl,-framework,CoreAudio" "-Wl,-framework,AudioToolbox" "-Wl,-framework,AVFoundation"
+    "-Wl,-framework,PhotosUI")
 
 # The vendored LGPL FFmpeg (shared dylibs with the -reframe suffix, built by
 # `cargo xtask ffmpeg --target <sdk triple>`). Cargo cannot pass it to the final link (a Rust

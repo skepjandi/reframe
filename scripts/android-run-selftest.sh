@@ -37,7 +37,7 @@ abi="$("$ADB" shell getprop ro.product.cpu.abi | tr -d '\r')"
 "$ADB" install -r "$APK" >/dev/null
 "$ADB" shell am force-stop "$PKG"
 "$ADB" logcat -c
-"$ADB" shell am start -n "$PKG/org.qtproject.qt.android.bindings.QtActivity" --es applicationArguments --selftest >/dev/null
+"$ADB" shell am start -n "$PKG/.ReframeActivity" --es applicationArguments --selftest >/dev/null
 
 exited=0
 for _ in $(seq 1 90); do
@@ -86,7 +86,7 @@ if [ -n "${E2E_FIXTURE:-}" ]; then
     as_app rm -rf "$out" "$DATA/e2e-project-$preset"
     "$ADB" shell am force-stop "$PKG"
     "$ADB" logcat -c
-    "$ADB" shell am start -n "$PKG/org.qtproject.qt.android.bindings.QtActivity" --es applicationArguments \
+    "$ADB" shell am start -n "$PKG/.ReframeActivity" --es applicationArguments \
       "'--selftest-e2e --e2e-media=$DATA/e2e-media.mp4 --e2e-project=$DATA/e2e-project-$preset --e2e-output=$out --e2e-preset=$preset'" >/dev/null
     for _ in $(seq 1 300); do
       sleep 1

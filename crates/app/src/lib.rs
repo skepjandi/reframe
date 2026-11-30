@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod export_job;
 pub mod media;
+pub mod media_picker;
 pub mod preview;
 pub mod props;
 pub mod providers;

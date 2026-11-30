@@ -303,6 +303,20 @@ QtObject {
         t.same(sheet.made, [1920, 1080], "Create reports the chosen canvas")
         t.clear()
 
+        var importSheet = t.make('ImportSheet { property string chosen: ""; onPhotosRequested: chosen = "photos"; onFilesRequested: chosen = "files" }')
+        importSheet.open()
+        t.pause()
+        t.tap(t.at(findByName(importSheet.contentItem, "Photos & videos")))
+        t.pause()
+        t.eq(importSheet.chosen, "photos", "the photo row asks for the photo library")
+        t.check(!importSheet.opened, "choosing a source closes the sheet")
+        importSheet.open()
+        t.pause()
+        t.tap(t.at(findByName(importSheet.contentItem, "Files")))
+        t.pause()
+        t.eq(importSheet.chosen, "files", "the files row asks for the document picker")
+        t.clear()
+
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: o => started = o; onCancelRequested: cancels++;'
             + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
