@@ -4,7 +4,7 @@
 
 ## What an attacker can reach
 
-Reframe has no server and no account, so the attack surface is **files the user opens** and the **few network requests the user starts**. Video editors parse some of the most complex, hostile-by-accident formats in existence.
+reframe has no server and no account, so the attack surface is **files the user opens** and the **few network requests the user starts**. Video editors parse some of the most complex, hostile-by-accident formats in existence.
 
 | Asset | Why it matters |
 |-------|----------------|

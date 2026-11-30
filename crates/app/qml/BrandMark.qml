@@ -1,6 +1,6 @@
 import QtQuick
 
-// The Reframe mark drawn from theme tokens: clips on a timeline cut by the accent playhead
+// The reframe mark drawn from theme tokens: clips on a timeline cut by the accent playhead
 // (DESIGN.md#brand). The geometry is the 256-unit master in assets/brand; at 32 px and below it
 // switches to the small-size cut, whose clips and playhead are heavier. Decorative: the app name
 // beside it names it. Properties: size (the side of the square it is drawn in).

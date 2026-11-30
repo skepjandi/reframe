@@ -4,7 +4,7 @@
 
 ## What this solves
 
-Reframe is a native video editor for the five platforms people edit on, with the features working offline: no accounts, no cloud projects, no credit-metered AI, no watermark, and project files you own.
+reframe is a native video editor for the five platforms people edit on, with the features working offline: no accounts, no cloud projects, no credit-metered AI, no watermark, and project files you own.
 
 ## Overview
 

@@ -268,7 +268,7 @@ FocusScope {
         height: Theme.controlHeight
         spacing: Theme.space2
         BrandMark { size: Theme.iconSize + Theme.space1 }
-        Txt { text: "Reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
+        Txt { text: "reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
 
         // The project name is an editable, quiet ghost button.
         Btn {

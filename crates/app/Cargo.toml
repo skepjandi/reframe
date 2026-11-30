@@ -1,6 +1,6 @@
 [package]
 name = "reframe-app"
-description = "The Reframe editor: a Qt Quick shell over the Rust core"
+description = "The reframe editor: a Qt Quick shell over the Rust core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

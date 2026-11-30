@@ -8,6 +8,6 @@ ApplicationWindow {
     width: 1280
     height: 900
     color: Theme.ground
-    title: "Reframe component gallery"
+    title: "reframe component gallery"
     ComponentGallery { anchors.fill: parent }
 }

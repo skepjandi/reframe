@@ -1,4 +1,4 @@
-# Reframe brand assets
+# reframe brand assets
 
 Made here, 2026-11-29 (designed in OpenDesigner, written as SVG by hand). Nothing is derived from another
 product's mark. The mark and its rules are in [DESIGN.md](../../../../DESIGN.md#brand).

@@ -1,6 +1,6 @@
 [package]
 name = "reframe-frame"
-description = "Shared pixel and audio buffer types used by every Reframe media crate"
+description = "Shared pixel and audio buffer types used by every reframe media crate"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

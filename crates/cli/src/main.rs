@@ -21,7 +21,7 @@ mod smart_cmd;
 #[command(
     name = "reframe",
     version,
-    about = "Reframe video editor: headless tools"
+    about = "reframe video editor: headless tools"
 )]
 struct Cli {
     #[command(subcommand)]

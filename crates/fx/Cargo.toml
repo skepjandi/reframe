@@ -1,6 +1,6 @@
 [package]
 name = "reframe-fx"
-description = "Colour grading, filters, effects and text rendering on Reframe RGBA frames"
+description = "Colour grading, filters, effects and text rendering on reframe RGBA frames"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

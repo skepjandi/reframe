@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Reframe are documented here.
+All notable changes to reframe are documented here.
 
 > **Format**: loosely based on [Keep a Changelog](https://keepachangelog.com/), grouped by date descending. Each entry references the originating PR (when available) and names the area from the conventional-commit prefix.
 >

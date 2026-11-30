@@ -44,7 +44,7 @@ FocusScope {
         Txt {
             x: Theme.space4
             anchors.verticalCenter: parent.verticalCenter
-            text: "Reframe components"
+            text: "reframe components"
             font.pixelSize: Theme.fontSizeTitle
             font.weight: Font.DemiBold
             Accessible.role: Accessible.Heading

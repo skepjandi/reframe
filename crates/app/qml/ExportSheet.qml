@@ -136,7 +136,7 @@ BottomSheet {
             Txt {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "Rendering. Keep Reframe open until it finishes."
+                text: "Rendering. Keep reframe open until it finishes."
                 muted: true
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone

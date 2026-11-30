@@ -1,4 +1,4 @@
-# Reframe model manifest. Plain data: every entry was licence-checked in docs/wiki/model-research.md.
+# reframe model manifest. Plain data: every entry was licence-checked in docs/wiki/model-research.md.
 # The app never downloads anything: the user (or scripts/fetch-models.sh at dev time) places the
 # file, and `ModelStore::install_from_file` verifies size and SHA-256 before it enters the store.
 

@@ -47,8 +47,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Reframe</string>
-  <key>CFBundleDisplayName</key><string>Reframe</string>
+  <key>CFBundleName</key><string>reframe</string>
+  <key>CFBundleDisplayName</key><string>reframe</string>
   <key>CFBundleIdentifier</key><string>surf.reframe</string>
   <key>CFBundleExecutable</key><string>reframe-app</string>
   <key>CFBundleIconFile</key><string>Reframe</string>
