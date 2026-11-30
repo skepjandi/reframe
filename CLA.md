@@ -1,0 +1,43 @@
+# Reframe Contributor Licence Agreement
+
+> **Draft for legal review.** This is a plain-language agreement written for this project. It has not been
+> reviewed by a lawyer. Have one review it before the first outside contribution is accepted.
+
+You keep the copyright in what you contribute. This agreement gives the Reframe project owner (the "Owner")
+the rights it needs to ship your contribution, including through app stores.
+
+**1. Definitions.** "Contribution" is any code, documentation, asset or other work you submit to the
+Reframe repository (a pull request, patch or issue attachment), and everything it is derived from that you
+include. "You" is the person submitting, and, if you submit on behalf of an employer, that employer.
+
+**2. Copyright licence.** You grant the Owner and recipients of Reframe a perpetual, worldwide,
+non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display,
+publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence
+terms**, including the Mozilla Public License 2.0 and the terms of app stores such as the Apple App Store,
+Mac App Store and Google Play.
+
+**3. Patent licence.** You grant a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent
+licence to make, use, sell, offer to sell, import and otherwise transfer the Contribution, for the patent
+claims you can license that are infringed by the Contribution alone or in combination with Reframe. If you
+sue anyone claiming that Reframe or a Contribution infringes your patent, this patent licence ends for you.
+
+**4. Your promises.** You are legally entitled to grant these licences. The Contribution is your original
+work, or you have said in the pull request where it comes from and under which licence. If your employer has
+rights in it, you have their permission. You are not aware of anything that would make the Contribution
+infringe a third party's rights.
+
+**5. Third-party material.** If you include code or assets you did not write, say so in the pull request with
+their source and licence. GPL-only and non-redistributable material is not accepted (see `AGENTS.md`).
+
+**6. No obligation.** The Owner may accept, change or reject any Contribution. The Contribution is provided
+as is, without warranty.
+
+**7. Public licence unchanged.** The Owner will keep making Reframe publicly available under the licence in
+[LICENSE](LICENSE). Your Contribution will remain available under that licence to everyone who received it
+under it, even if the Owner later also offers Reframe under other terms.
+
+## How to sign
+
+Comment on your first pull request: **"I have read the Reframe CLA and I agree to it."** Maintainers do not
+merge a pull request from a new contributor until that comment is there. Your signature covers all your
+later contributions. A company contributing on behalf of its employees should open an issue first.

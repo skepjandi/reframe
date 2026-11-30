@@ -8,6 +8,7 @@
 - [ ] New Qt module? LGPLv3 only, added to the allowlist
 - [ ] New asset or model? Redistributable, source and licence recorded; nothing copied from another product
 - [ ] No secrets, tokens or unscrubbed media
+- [ ] First contribution? I have read the [CLA](CLA.md) and agree to it (comment on this PR)
 - [ ] Architecture invariants in AGENTS.md respected
 
 ## Dependency evidence
