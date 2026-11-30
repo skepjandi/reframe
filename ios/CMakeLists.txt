@@ -56,28 +56,27 @@ if(REFRAME_FFMPEG_PREFIX)
     if(NOT EXISTS "${REFRAME_FFMPEG_PREFIX}/lib/pkgconfig/libavcodec.pc")
         message(FATAL_ERROR "REFRAME_FFMPEG_PREFIX has no FFmpeg build; run cargo xtask ffmpeg --target")
     endif()
-    # The real versioned files only; the unsuffixed names are symlinks.
+    # The real versioned files only; the unsuffixed names are symlinks. cargo xtask ffmpeg rewrote
+    # their install names to @rpath/<name>.framework/<name>, which is what the executable records.
     file(GLOB REFRAME_FFMPEG_DYLIBS "${REFRAME_FFMPEG_PREFIX}/lib/lib*-reframe.*.dylib")
     list(FILTER REFRAME_FFMPEG_DYLIBS INCLUDE REGEX "-reframe\\.[0-9]+\\.dylib$")
     list(FILTER REFRAME_FFMPEG_DYLIBS EXCLUDE REGEX "\\.[0-9]+\\.[0-9]+\\.[0-9]+\\.dylib$")
     if(NOT REFRAME_FFMPEG_DYLIBS)
         message(FATAL_ERROR "no libav*-reframe dylibs in ${REFRAME_FFMPEG_PREFIX}/lib")
     endif()
-    # The names are symlinks to the real files; their install names (@rpath/…N.dylib) are what
-    # the executable records. Xcode embeds regular files under exactly those names into
+    # iOS does not support standalone third-party .dylib files in an app, only frameworks (Apple,
+    # "Placing content in a bundle"), so the app embeds the <name>.framework bundles that
+    # cargo xtask ffmpeg assembled under <prefix>/Frameworks. Xcode copies them into
     # <app>/Frameworks and signs them with the app (embedding after the build would break the
     # signature of an archive); scripts/check-ffmpeg-bundle.sh asserts it on the finished bundle.
-    set(REFRAME_FFMPEG_STAGE "${CMAKE_BINARY_DIR}/ffmpeg-dylibs")
-    file(MAKE_DIRECTORY "${REFRAME_FFMPEG_STAGE}")
-    foreach(dylib ${REFRAME_FFMPEG_DYLIBS})
-        get_filename_component(real "${dylib}" REALPATH)
-        get_filename_component(name "${dylib}" NAME)
-        file(COPY_FILE "${real}" "${REFRAME_FFMPEG_STAGE}/${name}" ONLY_IF_DIFFERENT)
-        list(APPEND REFRAME_FFMPEG_EMBED "${REFRAME_FFMPEG_STAGE}/${name}")
-    endforeach()
+    file(GLOB REFRAME_FFMPEG_FRAMEWORKS LIST_DIRECTORIES true "${REFRAME_FFMPEG_PREFIX}/Frameworks/lib*-reframe.framework")
+    if(NOT REFRAME_FFMPEG_FRAMEWORKS)
+        message(FATAL_ERROR "no FFmpeg frameworks in ${REFRAME_FFMPEG_PREFIX}/Frameworks; run cargo xtask ffmpeg --target <ios triple>")
+    endif()
     target_link_libraries(Reframe PRIVATE ${REFRAME_FFMPEG_DYLIBS})
     set_target_properties(Reframe PROPERTIES
-        XCODE_EMBED_FRAMEWORKS "${REFRAME_FFMPEG_EMBED}"
+        SKIP_BUILD_RPATH ON
+        XCODE_EMBED_FRAMEWORKS "${REFRAME_FFMPEG_FRAMEWORKS}"
         XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON)
     target_link_options(Reframe PRIVATE "LINKER:-rpath,@executable_path/Frameworks")
 endif()
