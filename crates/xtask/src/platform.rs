@@ -123,6 +123,14 @@ pub fn sdk_name(triple: &str) -> Result<&'static str, XtaskError> {
     }
 }
 
+/// The `CFBundleSupportedPlatforms` value for an iOS triple: `iPhoneSimulator` or `iPhoneOS`.
+pub fn ios_platform_name(triple: &str) -> Result<&'static str, XtaskError> {
+    match sdk_name(triple)? {
+        "iphonesimulator" => Ok("iPhoneSimulator"),
+        _ => Ok("iPhoneOS"),
+    }
+}
+
 /// The cross toolchain for one target: the C compiler command (with its arch, deployment
 /// target and sysroot flags) and the per-build system additions each pinned library needs.
 /// For iOS `clang` is Xcode's (`xcrun -f clang`) and `sdk` the `xcrun --sdk <name>
@@ -346,6 +354,11 @@ mod tests {
         );
         assert_eq!(sdk_name("aarch64-apple-ios").unwrap(), "iphoneos");
         assert!(sdk_name("aarch64-linux-android").is_err());
+        assert_eq!(
+            ios_platform_name("x86_64-apple-ios").unwrap(),
+            "iPhoneSimulator"
+        );
+        assert_eq!(ios_platform_name("aarch64-apple-ios").unwrap(), "iPhoneOS");
     }
 
     #[test]

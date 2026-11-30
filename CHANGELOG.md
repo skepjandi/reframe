@@ -8,12 +8,19 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### fix(build): iOS FFmpeg shipped as frameworks, not bare dylibs
+
+**Area:** `fix(build)`, `docs(wiki)`
+
+- iOS does not support standalone third-party `.dylib` files in an app (Apple, "Placing content in a bundle"); build 51 shipped seven in `Frameworks/`. `cargo xtask ffmpeg --target <ios triple>` now rewrites the install names to `@rpath/<name>.framework/<name>` and assembles `vendor/ffmpeg/<target>/Frameworks/*.framework`; `ios/CMakeLists.txt` embeds those and no longer carries the absolute build path in `LC_RPATH`; `scripts/check-ffmpeg-bundle.sh` fails an iOS bundle with any loose dylib, missing framework, old install name or absolute rpath.
+- Build 53's `.ipa` verified: zero `.dylib` files, seven signed frameworks, deep signature valid. Whether Apple's validator accepts it (Transporter 90426) is not verified.
+
 ### fix(build): macOS `.pkg` readable by non-root users (ITMS-90255)
 
 **Area:** `fix(build)`, `docs(wiki)`
 
 - Transporter rejected the first `.pkg` because every file in it was mode 600/700 (the build shell's `umask` was 077). `release.sh` and `package-macos.sh` now set `umask 022`, normalise modes with `chmod`, clear extended attributes and copy with `cp -RX`; the rebuilt package records 644/755.
-- `docs/wiki/store-release.md` records the other Transporter findings for the iOS build: 90725 is a future-SDK warning, 90426 (SwiftSupport) is not understood and needs the validator log.
+- `docs/wiki/store-release.md` records the other Transporter findings for the iOS build: 90725 is a future-SDK warning; 90426 (SwiftSupport) is addressed by the framework change above.
 
 ### fix(build): Android FFmpeg cross-build, iOS FFmpeg signed in the archive, all three store packages build
 

@@ -390,50 +390,118 @@ fn capture(command: &mut Command) -> Result<String, XtaskError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// The `@rpath` install name FFmpeg's dylibs are embedded under: the major-version symlink
-/// name (`libavcodec-reframe.63.dylib`), which is what dependents link and what the app ships
-/// in `Frameworks`. Real files (`…63.24.100.dylib`) fold down to it; anything that is not a
-/// suffixed version name stays `None`.
-pub fn rpath_install_name(file_name: &str) -> Option<String> {
+/// A suffixed FFmpeg dylib file name split into its library name and dotted version:
+/// `libavcodec-reframe.63.24.100.dylib` is `("libavcodec-reframe", "63.24.100")`. Anything that is
+/// not a `-reframe` library with a numeric version is `None`.
+fn split_dylib_name(file_name: &str) -> Option<(&str, String)> {
     let stem = file_name.strip_suffix(".dylib")?;
-    let parts: Vec<&str> = stem.split('.').collect();
-    let major = match parts.as_slice() {
-        [_base, major] | [_base, major, ..] if major.chars().all(|c| c.is_ascii_digit()) => *major,
-        _ => return None,
-    };
-    (parts[0].contains("-reframe") && !major.is_empty())
-        .then(|| format!("@rpath/{}.{}.dylib", parts[0], major))
+    let mut parts = stem.split('.');
+    let base = parts.next()?;
+    let version: Vec<&str> = parts.collect();
+    let numeric = |part: &&str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
+    (base.contains("-reframe") && !version.is_empty() && version.iter().all(numeric))
+        .then(|| (base, version.join(".")))
 }
 
-/// The `install_name_tool` rewrites that make a dependency loadable from `@rpath`: every
-/// `otool -L` line that names a suffixed dylib by its absolute install path becomes its
-/// `@rpath` install name. Lines naming system libraries and frameworks are left alone, and
-/// dependencies already rewritten are (idempotently) skipped.
-pub fn rpath_rewrites(dependency_lines: &[String]) -> Vec<(String, String)> {
+/// The `@rpath` install name an FFmpeg library has once it is packaged as a framework:
+/// `@rpath/libavcodec-reframe.framework/libavcodec-reframe`. iOS does not support standalone
+/// third-party `.dylib` files in an app, only frameworks (Apple, "Placing content in a bundle").
+/// Versioned and major-version file names fold down to the same name; anything that is not a
+/// suffixed version name stays `None`.
+pub fn framework_install_name(file_name: &str) -> Option<String> {
+    let (base, _) = split_dylib_name(file_name)?;
+    Some(format!("@rpath/{base}.framework/{base}"))
+}
+
+/// The `install_name_tool` rewrites that point a library's dependencies at the framework install
+/// names: every `otool -L` line naming a suffixed dylib, by absolute path or by an old
+/// `@rpath/<name>.<major>.dylib`, becomes its framework install name. System libraries and
+/// frameworks, and dependencies already rewritten, are left alone (so the step is idempotent).
+pub fn framework_rewrites(dependency_lines: &[String]) -> Vec<(String, String)> {
     dependency_lines
         .iter()
         .filter_map(|line| {
-            let path = line.trim().split(' ').next()?.to_owned();
-            let name = path.rsplit('/').next()?.to_owned();
-            if !(path.starts_with('/') && name.contains("-reframe")) {
+            let path = line.trim().split(' ').next()?;
+            if !(path.starts_with('/') || path.starts_with("@rpath/")) {
                 return None;
             }
-            Some((path, rpath_install_name(&name)?))
+            let new = framework_install_name(path.rsplit('/').next()?)?;
+            (new != path).then(|| (path.to_owned(), new))
         })
         .collect()
 }
 
-/// Rewrites the install names of the installed FFmpeg dylibs to `@rpath/<major>.dylib` so an
-/// app can embed them (iOS: the app links them dynamically from `<app>/Frameworks`, which its
-/// `LC_RPATH` points at). Only the real files are rewritten — the versioned and unsuffixed
-/// names are symlinks FFmpeg installs alongside them. The host build keeps the absolute names
-/// `macdeployqt` expects. Idempotent, so the already-built fast path runs it too.
-fn install_names_to_rpath(prefix: &Path) -> Result<(), XtaskError> {
-    let lib = prefix.join("lib");
-    let entries = std::fs::read_dir(&lib).map_err(|source| XtaskError::Io {
-        path: lib.clone(),
+/// The `Info.plist` of one FFmpeg framework. The bundle identifier is `surf.reframe.ffmpeg.<name>`
+/// (`avcodec`, `avutil`, ...); `platform_name` is `iPhoneOS` or `iPhoneSimulator`.
+pub fn framework_info_plist(base: &str, version: &str, platform_name: &str) -> String {
+    let short = base.strip_prefix("lib").unwrap_or(base);
+    let short = short.strip_suffix("-reframe").unwrap_or(short);
+    let minimum = platform::IOS_DEPLOYMENT_TARGET;
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n\
+         \t<key>CFBundleDevelopmentRegion</key><string>en</string>\n\
+         \t<key>CFBundleExecutable</key><string>{base}</string>\n\
+         \t<key>CFBundleIdentifier</key><string>surf.reframe.ffmpeg.{short}</string>\n\
+         \t<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n\
+         \t<key>CFBundleName</key><string>{base}</string>\n\
+         \t<key>CFBundlePackageType</key><string>FMWK</string>\n\
+         \t<key>CFBundleShortVersionString</key><string>{version}</string>\n\
+         \t<key>CFBundleVersion</key><string>{version}</string>\n\
+         \t<key>CFBundleSupportedPlatforms</key><array><string>{platform_name}</string></array>\n\
+         \t<key>MinimumOSVersion</key><string>{minimum}</string>\n\
+         </dict>\n\
+         </plist>\n"
+    )
+}
+
+fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> XtaskError + '_ {
+    move |source| XtaskError::Io {
+        path: path.to_path_buf(),
         source,
-    })?;
+    }
+}
+
+/// Builds `<prefix>/Frameworks/<name>.framework/{<name>,Info.plist}` for each real dylib: the
+/// binary is a copy of the dylib (so it carries the framework install name written beforehand)
+/// and the bundle is flat, the iOS framework layout. Rebuilt from scratch on every call.
+fn assemble_frameworks(
+    prefix: &Path,
+    dylibs: &[PathBuf],
+    platform_name: &str,
+) -> Result<(), XtaskError> {
+    let root = prefix.join("Frameworks");
+    if root.exists() {
+        std::fs::remove_dir_all(&root).map_err(io_error(&root))?;
+    }
+    for dylib in dylibs {
+        let file_name = dylib.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let Some((base, version)) = split_dylib_name(file_name) else {
+            continue;
+        };
+        let framework = root.join(format!("{base}.framework"));
+        std::fs::create_dir_all(&framework).map_err(io_error(&framework))?;
+        let binary = framework.join(base);
+        std::fs::copy(dylib, &binary).map_err(io_error(&binary))?;
+        let plist = framework.join("Info.plist");
+        std::fs::write(&plist, framework_info_plist(base, &version, platform_name))
+            .map_err(io_error(&plist))?;
+    }
+    Ok(())
+}
+
+/// Packages the installed FFmpeg dylibs as iOS frameworks: rewrites their install names (and
+/// the dependencies between them) to `@rpath/<name>.framework/<name>`, then assembles
+/// `<prefix>/Frameworks/*.framework`. The app links the dylibs in `lib/` (the linker records the
+/// framework install name) and embeds the frameworks, so FFmpeg stays shared-linked (invariant
+/// 7). Only the real files are rewritten; the versioned and unsuffixed names are symlinks FFmpeg
+/// installs alongside them. The host build keeps the absolute names `macdeployqt` expects.
+/// Idempotent, so the already-built fast path runs it too.
+fn package_ffmpeg_frameworks(prefix: &Path, platform_name: &str) -> Result<(), XtaskError> {
+    let lib = prefix.join("lib");
+    let entries = std::fs::read_dir(&lib).map_err(io_error(&lib))?;
     let mut dylibs: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_ok_and(|t| !t.is_symlink()))
@@ -441,21 +509,21 @@ fn install_names_to_rpath(prefix: &Path) -> Result<(), XtaskError> {
         .filter(|path| {
             path.file_name()
                 .and_then(|n| n.to_str())
-                .and_then(rpath_install_name)
+                .and_then(split_dylib_name)
                 .is_some()
         })
         .collect();
     dylibs.sort();
     for dylib in &dylibs {
         let name = dylib.file_name().unwrap_or_default();
-        let id = rpath_install_name(&name.to_string_lossy()).unwrap_or_default();
+        let id = framework_install_name(&name.to_string_lossy()).unwrap_or_default();
         run(Command::new("install_name_tool")
             .arg("-id")
             .arg(&id)
             .arg(dylib))?;
         let output = capture(Command::new("otool").arg("-L").arg(dylib))?;
         let lines: Vec<String> = output.lines().skip(1).map(str::to_owned).collect();
-        for (old, new) in rpath_rewrites(&lines) {
+        for (old, new) in framework_rewrites(&lines) {
             run(Command::new("install_name_tool")
                 .arg("-change")
                 .arg(old)
@@ -463,7 +531,7 @@ fn install_names_to_rpath(prefix: &Path) -> Result<(), XtaskError> {
                 .arg(dylib))?;
         }
     }
-    Ok(())
+    assemble_frameworks(prefix, &dylibs, platform_name)
 }
 
 /// Builds every pinned library, then FFmpeg, then verifies the result is LGPL-clean. The host
@@ -487,7 +555,10 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             layout.prefix.display()
         );
         if platform::os_of(&options.target)? == platform::Os::Ios {
-            install_names_to_rpath(&layout.prefix)?;
+            package_ffmpeg_frameworks(
+                &layout.prefix,
+                platform::ios_platform_name(&options.target)?,
+            )?;
         }
         normalize_ffmpeg_pkg_config(&layout.prefix)?;
         return crate::verify::verify_prefix(&layout.prefix).map(|_| ());
@@ -538,7 +609,10 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         .arg("install"))?;
 
     if platform::os_of(&options.target)? == platform::Os::Ios {
-        install_names_to_rpath(&layout.prefix)?;
+        package_ffmpeg_frameworks(
+            &layout.prefix,
+            platform::ios_platform_name(&options.target)?,
+        )?;
     }
     normalize_ffmpeg_pkg_config(&layout.prefix)?;
     crate::verify::verify_prefix(&layout.prefix)?;
@@ -716,9 +790,11 @@ mod tests {
     }
 
     #[test]
-    fn rpath_rewrites_touch_only_the_suffixed_dylib_lines() {
+    fn framework_rewrites_touch_only_the_suffixed_dylib_lines() {
         let lines: Vec<String> = [
             "/p/lib/libavcodec-reframe.63.dylib (compatibility version 63.0.0)",
+            "@rpath/libavutil-reframe.61.dylib (compatibility version 61.0.0)",
+            "@rpath/libswscale-reframe.framework/libswscale-reframe (compatibility version 10.0.0)",
             "/usr/lib/libz.1.dylib (compatibility version 1.0.0)",
             "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo",
             "@executable_path/Frameworks/libavutil-reframe.61.dylib",
@@ -727,13 +803,19 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         assert_eq!(
-            rpath_rewrites(&lines),
-            vec![(
-                "/p/lib/libavcodec-reframe.63.dylib".to_owned(),
-                "@rpath/libavcodec-reframe.63.dylib".to_owned()
-            )]
+            framework_rewrites(&lines),
+            vec![
+                (
+                    "/p/lib/libavcodec-reframe.63.dylib".to_owned(),
+                    "@rpath/libavcodec-reframe.framework/libavcodec-reframe".to_owned()
+                ),
+                (
+                    "@rpath/libavutil-reframe.61.dylib".to_owned(),
+                    "@rpath/libavutil-reframe.framework/libavutil-reframe".to_owned()
+                ),
+            ]
         );
-        assert!(rpath_rewrites(&[]).is_empty());
+        assert!(framework_rewrites(&[]).is_empty());
     }
 
     #[test]
@@ -769,17 +851,54 @@ mod tests {
     }
 
     #[test]
-    fn rpath_install_names_use_the_major_version_name() {
+    fn framework_install_names_drop_the_version() {
         assert_eq!(
-            rpath_install_name("libavcodec-reframe.63.24.100.dylib").as_deref(),
-            Some("@rpath/libavcodec-reframe.63.dylib")
+            framework_install_name("libavcodec-reframe.63.24.100.dylib").as_deref(),
+            Some("@rpath/libavcodec-reframe.framework/libavcodec-reframe")
         );
         assert_eq!(
-            rpath_install_name("libswresample-reframe.7.dylib").as_deref(),
-            Some("@rpath/libswresample-reframe.7.dylib")
+            framework_install_name("libswresample-reframe.7.dylib").as_deref(),
+            Some("@rpath/libswresample-reframe.framework/libswresample-reframe")
         );
-        assert_eq!(rpath_install_name("libavcodec-reframe.dylib"), None);
-        assert_eq!(rpath_install_name("libavcodec.63.dylib"), None);
+        assert_eq!(framework_install_name("libavcodec-reframe.dylib"), None);
+        assert_eq!(framework_install_name("libavcodec.63.dylib"), None);
+        assert_eq!(framework_install_name("libavcodec-reframe.6x.dylib"), None);
+    }
+
+    #[test]
+    fn a_framework_is_a_flat_bundle_with_a_complete_plist() {
+        let plist = framework_info_plist("libavcodec-reframe", "63.24.100", "iPhoneOS");
+        for needle in [
+            "<key>CFBundleExecutable</key><string>libavcodec-reframe</string>",
+            "<key>CFBundleIdentifier</key><string>surf.reframe.ffmpeg.avcodec</string>",
+            "<key>CFBundlePackageType</key><string>FMWK</string>",
+            "<key>CFBundleShortVersionString</key><string>63.24.100</string>",
+            "<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>",
+            "<key>MinimumOSVersion</key><string>16.0</string>",
+        ] {
+            assert!(plist.contains(needle), "{needle}\n{plist}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        let real = lib.join("libavutil-reframe.61.7.100.dylib");
+        std::fs::write(&real, b"mach-o stand-in").unwrap();
+        let stray = lib.join("libz.1.dylib");
+        std::fs::write(&stray, b"not ffmpeg").unwrap();
+        assemble_frameworks(dir.path(), &[real, stray], "iPhoneSimulator").unwrap();
+        let framework = dir.path().join("Frameworks/libavutil-reframe.framework");
+        assert_eq!(
+            std::fs::read(framework.join("libavutil-reframe")).unwrap(),
+            b"mach-o stand-in"
+        );
+        let plist = std::fs::read_to_string(framework.join("Info.plist")).unwrap();
+        assert!(plist.contains("<string>iPhoneSimulator</string>"));
+        assert!(plist.contains("61.7.100"));
+        let frameworks: Vec<_> = std::fs::read_dir(dir.path().join("Frameworks"))
+            .unwrap()
+            .collect();
+        assert_eq!(frameworks.len(), 1, "only FFmpeg libraries are packaged");
     }
 
     #[test]
