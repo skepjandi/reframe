@@ -8,6 +8,6 @@ labels: enhancement
 
 **Proposed solution**
 
-**CapCut parity row** (is this in docs/wiki/capcut-parity.md? which row?)
+**Feature checklist row** (is this in docs/wiki/feature-checklist.md? which row?)
 
 **Does it fit the invariants in AGENTS.md?** (local-first, validated operations, open files, no copied assets)

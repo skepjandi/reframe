@@ -47,7 +47,7 @@ Run the editor offscreen the way the test does: `QT_QPA_PLATFORM=offscreen QT_QU
 - **The editor:** logic in `crates/app/src/state.rs` is unit-tested without Qt; `crates/app/tests/selftest.rs` runs the real binary offscreen and fails on a non-zero exit, any QML warning or any error line.
 - **The compositor (when it exists)** is tested against **golden images** compared programmatically with a per-pixel tolerance; the CPU and GPU paths must agree within it. Preview and export frames for the same time must be equal.
 - **Media** tests use small generated clips checked in under a redistributable licence; no personal footage ([Security](./security.md)).
-- **Performance** budgets from the [Roadmap](./roadmap.md#phase-0-spikes-and-the-parity-audit) become benchmarks (`cargo bench` or an `examples/bench`) with results recorded there.
+- **Performance** budgets from the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) become benchmarks (`cargo bench` or an `examples/bench`) with results recorded there.
 - Mock the network. Screenshots and LLM visual inspection are not test evidence.
 - Manual on-device checks (each OS, each phone) are the owner's; say in the PR which were not run.
 
@@ -72,5 +72,5 @@ Planned: `crates/{media,engine,audio,ai,xtask}`, `platform/{ios,android,macos,wi
 - Work in a worktree under `.worktrees/` ([AGENTS.md](../../AGENTS.md#worktrees-always)). Set `CARGO_TARGET_DIR` to a shared directory if disk is tight; the Qt shell's build output is large.
 - Conventional-commit prefixes `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`; scopes `core`, `engine`, `media`, `audio`, `ai`, `ui`, `app`, `timeline`, `cli`, `mobile`, `build`, `repo`.
 - `cxx-qt` and Qt versions are pinned; bumping either is its own PR with a changelog entry. New dependencies follow the [dependency policy](./dependencies.md#adding-a-dependency); exceptions are logged in the [decision log](./roadmap.md#decision-log).
-- An operation, an effect or a project-format field changes together with: the validation, the tests, the wiki page and the [parity row](./capcut-parity.md) it implements.
+- An operation, an effect or a project-format field changes together with: the validation, the tests, the wiki page and the [checklist row](./feature-checklist.md) it implements.
 - Wiki and changelog rules: [AGENTS.md](../../AGENTS.md#wiki-documentation).

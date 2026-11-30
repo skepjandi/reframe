@@ -3,7 +3,7 @@
 <h1 align="center">Reframe</h1>
 
 <p align="center">
-  A local-first video editor with CapCut's feature set, for iOS, Android, macOS, Windows and Linux.<br>
+  A local-first video editor for iOS, Android, macOS, Windows and Linux.<br>
   No account, no cloud, no analytics, no watermark. Your project is a plain folder you own.
 </p>
 
@@ -23,7 +23,7 @@
 - **Open files.** A project is `project.json` plus `media/`. Exports are standard containers.
 - **One core, one UI.** Rust for the logic, Qt Quick on all five platforms.
 
-> **Status: early.** The core, CLI and editor session are built; see the [roadmap](docs/wiki/roadmap.md) and the [feature checklist](docs/wiki/capcut-parity.md).
+> **Status: early.** The core, CLI and editor session are built; see the [roadmap](docs/wiki/roadmap.md) and the [feature checklist](docs/wiki/feature-checklist.md).
 
 ## Build
 
@@ -43,4 +43,4 @@ Store builds (`.pkg`, `.ipa`, `.aab`): [Store Release](docs/wiki/store-release.m
 
 ## License
 
-Proprietary, all rights reserved until open sourced ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page. Not affiliated with ByteDance or CapCut.
+Proprietary, all rights reserved until open sourced ([LICENSE](LICENSE)). Qt is linked dynamically under the LGPLv3; the iOS App Store question is in the [Qt shell](docs/wiki/qt-shell.md#the-ios-problem) page.

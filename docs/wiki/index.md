@@ -4,14 +4,14 @@
 
 **Project status: foundation plus classical AI.** The Cargo workspace, integer-time core (`reframe-core`), headless CLI, Qt shell skeleton, and the model-free classical `reframe-ai` slice exist and are tested. Other features remain design. Pages describe the *intended* design and carry a `Status` banner until the code lands; claims not yet checked are labelled `[INFERENCE]`.
 
-Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'s feature set on **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
+Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**, from one codebase: a Rust core under a Qt 6 Quick (QML) shell. No account, no analytics, no server of ours. **The repository is private and proprietary for now and will be open sourced later** ([LICENSE](../../LICENSE)); the open-source licence is not chosen yet.
 
 ## Pages
 
 | Page | Description |
 |------|-------------|
 | [Roadmap](./roadmap.md) | Goal, principles, phases with exit criteria, Phase 0 spikes, performance budgets, **risks**, open questions, decision log |
-| [CapCut Parity](./capcut-parity.md) | The feature matrix we are matching: every feature, its phase, how we build it, what we deliberately do not copy |
+| [Feature Checklist](./feature-checklist.md) | Every feature, its phase, how we build it, its status, and what we deliberately do not build |
 | [Architecture](./architecture.md) | Crates, trust zones, threads, data flow, the "core is UI-agnostic" rule, platforms |
 | [Qt Shell](./qt-shell.md) | Why Qt, QML / `Editor` object / `EditorState` layers, desktop and touch layouts, **Qt licensing and the iOS problem**, mobile build status |
 | [App Session](./app-session.md) | The `crates/app` editor session: `EditorState` and the `Editor` object, every action, the published JSON, workers, and the current QML wiring state |
@@ -31,7 +31,6 @@ Reframe is a local-first video editor that matches [CapCut](./capcut-parity.md)'
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |
-| [Prior Art](./prior-art.md) | OpenCut, CapCut, Kdenlive, Shotcut, Olive and others: what we take, where we differ |
 | [Development Guide](./development-guide.md) | Toolchain, commands, repository layout, conventions |
 
 ## AI Agent Note

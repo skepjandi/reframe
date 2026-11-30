@@ -1,10 +1,10 @@
 # Roadmap
 
-> **Status: Phases 1 and 2 largely met on macOS (2026-11-29); the mobile spikes pass the window-load self-test on the Android emulator and the iOS simulator.** See **Progress** under Phase 1 and Phase 2 and the audited matrix in [CapCut Parity](./capcut-parity.md). This page is also the decision log: every deviation from the plan is recorded here by the PR that causes it.
+> **Status: Phases 1 and 2 largely met on macOS (2026-11-29); the mobile spikes pass the window-load self-test on the Android emulator and the iOS simulator.** See **Progress** under Phase 1 and Phase 2 and the audited matrix in [Feature Checklist](./feature-checklist.md). This page is also the decision log: every deviation from the plan is recorded here by the PR that causes it.
 
 ## Goal
 
-A native editor for **macOS, Windows, Linux, Android and iOS**, a Rust core under a Qt 6 Quick shell, that matches [CapCut's feature set](./capcut-parity.md) with everything running on the device, no account and no watermark. Projects are open folders. Installing the app is the whole setup.
+A native editor for **macOS, Windows, Linux, Android and iOS**, a Rust core under a Qt 6 Quick shell, with the feature set in the [feature checklist](./feature-checklist.md), everything running on the device, no account and no watermark. Projects are open folders. Installing the app is the whole setup.
 
 ## Principles
 
@@ -13,13 +13,13 @@ A native editor for **macOS, Windows, Linux, Android and iOS**, a Rust core unde
 3. **The core stands alone.** Everything works headless before it works in a window.
 4. **Operations are the product.** The UI, the CLI and any later automation are ways to author the same validated operations.
 5. **Desktop and mobile move together.** After Phase 0, every phase builds on desktop and Android in CI; adaptive layout is part of Phase 2, not a port at the end.
-6. **Parity is measured.** A feature is done when its [parity row](./capcut-parity.md) links to code and a test.
+6. **Feature coverage is measured.** A feature is done when its [checklist row](./feature-checklist.md) links to code and a test.
 
 ## Overview
 
 ```mermaid
 flowchart LR
-  P0["0 Spikes + parity audit"] --> P1["1 Foundation"]
+  P0["0 Spikes + feature audit"] --> P1["1 Foundation"]
   P1 --> P2["2 Core editor"]
   P2 --> P3["3 Creative toolkit"]
   P2 --> P4["4 On-device AI"]
@@ -32,7 +32,7 @@ flowchart LR
 
 Phases 3 and 4 are independent after Phase 2 and can run in parallel.
 
-## Phase 0: spikes and the parity audit
+## Phase 0: spikes and the feature audit
 
 Throwaway code; results are written into the wiki with numbers. Exit when each question has an answer.
 
@@ -49,7 +49,7 @@ Throwaway code; results are written into the wiki with numbers. Exit when each q
 | Touch | A prototype of trim, split, drag and pinch-zoom on a phone | Usable with one thumb; gesture conflicts listed |
 | Licensing guard | A CI check that fails on any GPL-only Qt module, GPL FFmpeg build or GPL-only dependency | Check fails on a seeded violation |
 | Codec patents | What H.264, HEVC and AAC encode and decode obligations apply to a commercial or open-source app that uses OS codecs and a shared LGPL FFmpeg | A note for the [Media Engine](./media-engine.md#codecs-and-patents) from a lawyer, not from this page |
-| **Parity audit** | Walk CapCut desktop and mobile control by control | Every `M` row in [CapCut Parity](./capcut-parity.md) becomes `R` or is dropped; CapCut version and platform recorded per row |
+| **Feature audit** | Walk the desktop and mobile editors control by control | Every `M` row in [Feature Checklist](./feature-checklist.md) becomes `R` or is dropped; platform recorded per row |
 
 **Progress (2026-11-29):** the Android and iOS build spikes have run as far as the window-load check: the emulator (`Medium_Phone` AVD, arm64) and an iOS 18 simulator each build, install and pass `--selftest` (`scripts/android-run-selftest.sh`, `scripts/ios-run-selftest.sh`; evidence in [Mobile Build](./mobile-build.md)). No real device has been used; the preview-surface, FFmpeg-on-phones, audio-clock, touch and iOS-licensing spikes remain open.
 
@@ -70,7 +70,7 @@ Throwaway code; results are written into the wiki with numbers. Exit when each q
 
 Cargo workspace; pinned `cxx-qt`; CI (`fmt`, `clippy -D warnings`, `test`, `cargo deny`; the Qt shell on macOS, Linux and Windows); `core` with time, model, **operations and history**, project I/O with round-trip tests; the design system and shell layout; `cargo xtask` for pinned FFmpeg and model fetches; thumbnails, waveforms and probe. **Exit:** a project round-trips byte-identically; the CLI creates and inspects one; the app opens it on all three desktop OSes; an Android build runs the same shell.
 
-**Progress (2026-11-29):** the workspace now covers far more than the first pass: `reframe-core` (ticks and exact `FrameRate`, model **v3** with migrations from v1/v2, the full operation vocabulary with history and the autosave journal, captions and their file formats including highlighted words, templates, speed curves, keyframes), `reframe-frame`, `reframe-engine` (CPU reference compositor), `reframe-fx` (filters, effects, LUTs, text), `reframe-audio` (mixer, loudness, stretch, DSP, playback clock, recorder), `reframe-media` (pinned LGPL FFmpeg built by `cargo xtask` with a `-reframe` library suffix, decode/encode/proxy/GIF), `reframe-render` (frame graph, smart processing, audio plan, export, thumbnails and waveforms), `reframe-ai` and `reframe-neural` (model store, Whisper, VAD, matte), and the CLI (`new`, `info`, `import`, `ops`, `captions`, `frame`, `export`, `projects`, `recover`, `smart`). **Phase 1's exit is largely met on macOS** — a project round-trips byte-identically, the CLI creates and inspects one, and the app opens and edits it (the offscreen `--selftest-e2e` session) — plus the Android emulator and the iOS simulator pass the shell self-test. Not met: Windows and Linux runs (builds written, never executed), GitHub CI (blocked by account billing), any real-device run, and the gaps listed in the [parity audit](./capcut-parity.md#audit-summary-2026-11-29).
+**Progress (2026-11-29):** the workspace now covers far more than the first pass: `reframe-core` (ticks and exact `FrameRate`, model **v3** with migrations from v1/v2, the full operation vocabulary with history and the autosave journal, captions and their file formats including highlighted words, templates, speed curves, keyframes), `reframe-frame`, `reframe-engine` (CPU reference compositor), `reframe-fx` (filters, effects, LUTs, text), `reframe-audio` (mixer, loudness, stretch, DSP, playback clock, recorder), `reframe-media` (pinned LGPL FFmpeg built by `cargo xtask` with a `-reframe` library suffix, decode/encode/proxy/GIF), `reframe-render` (frame graph, smart processing, audio plan, export, thumbnails and waveforms), `reframe-ai` and `reframe-neural` (model store, Whisper, VAD, matte), and the CLI (`new`, `info`, `import`, `ops`, `captions`, `frame`, `export`, `projects`, `recover`, `smart`). **Phase 1's exit is largely met on macOS** — a project round-trips byte-identically, the CLI creates and inspects one, and the app opens and edits it (the offscreen `--selftest-e2e` session) — plus the Android emulator and the iOS simulator pass the shell self-test. Not met: Windows and Linux runs (builds written, never executed), GitHub CI (blocked by account billing), any real-device run, and the gaps listed in the [feature checklist audit](./feature-checklist.md#audit-summary-2026-11-29).
 
 ## Phase 2: core editor
 
@@ -80,7 +80,7 @@ Import; media pool; timeline with main, overlay and audio tracks; trim, split, d
 
 ## Phase 3: creative toolkit
 
-Keyframes; speed and speed curves, reverse, freeze; transitions; filters, adjustment, HSL, curves, LUTs; blend modes; masks; chroma key; effects; stickers; text styles, animations and presets; audio fades, keyframes, loudness; compound clips; GIF export; local templates. **Exit:** reproduce a named CapCut-style edit (speed-ramped, keyframed, masked, graded) from a checked-in recipe, golden-tested.
+Keyframes; speed and speed curves, reverse, freeze; transitions; filters, adjustment, HSL, curves, LUTs; blend modes; masks; chroma key; effects; stickers; text styles, animations and presets; audio fades, keyframes, loudness; compound clips; GIF export; local templates. **Exit:** reproduce a named edit (speed-ramped, keyframed, masked, graded) from a checked-in recipe, golden-tested.
 
 ## Phase 4: on-device AI
 
@@ -105,11 +105,11 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 | 1 | **Qt's LGPL option does not fit the iOS App Store.** Qt's own obligations page says online stores whose rules conflict with the LGPL cannot be used with the LGPL option, and that LGPLv3 forbids closed ("tivoized") devices; Qt on iOS is normally static ([Qt Shell](./qt-shell.md#licensing)) | Qt Company page (read 2026-11-28); a 2026-09 Stack Overflow question on shipping shared Qt frameworks on iOS has no answers | Decide in Phase 0: buy a commercial Qt licence for iOS, distribute iOS outside the App Store, or write a native iOS shell over the same core. Android and desktop are not blocked |
 | 2 | **`cxx-qt` on mobile is untested upstream.** Its CI covers Linux, Windows, macOS and WebAssembly | `cxx-qt` README (read 2026-11-28); issue #1250 | Phase 0 spikes; pin versions; contribute fixes; exit plan: a plain C ABI (`cbindgen`) bridge, which `core` already permits because it never imports Qt |
 | 3 | **Preview performance through Qt.** Handing GPU frames from `wgpu` to Qt Quick needs per-platform native-handle glue | Design reasoning `[INFERENCE]` | Phase 0 preview spike with three options |
-| 4 | **FFmpeg on phones.** Binary size, LGPL static linking on iOS, hardware-decoder quirks, memory kill limits | OpenCut pins an LGPL shared FFmpeg for desktop only ([Prior Art](./prior-art.md#opencut)); mobile is unproven `[INFERENCE]` | Phase 0 FFmpeg spike; a `media` trait so a platform-native backend (AVFoundation, MediaCodec) can replace it per OS |
+| 4 | **FFmpeg on phones.** Binary size, LGPL static linking on iOS, hardware-decoder quirks, memory kill limits | A pinned LGPL shared FFmpeg is proven for desktop only; mobile is unproven `[INFERENCE]` | Phase 0 FFmpeg spike; a `media` trait so a platform-native backend (AVFoundation, MediaCodec) can replace it per OS |
 | 5 | **Codec and patent obligations** for H.264, HEVC and AAC | Not researched | Legal review (Phase 0); OS codecs first; openh264 as the software H.264 fallback; AV1 and VP9 as patent-clean options |
 | 6 | **On-device AI on phones.** Model size, speed, heat; many strong models have non-commercial licences | Licence list in [AI Features](./ai-features.md) is `[INFERENCE]` until each is read at adoption | Per-feature feasibility flag; permissive models only; features may be desktop-first |
-| 7 | **Scope.** CapCut is a large team's product | — | Phases, a measured parity checklist, the 20 features most users touch first (Phase 2 and 3) |
-| 8 | **Look-alike and trademark.** Feature parity is fine; copying assets, names or trade dress is not | — | Own assets with provenance; no CapCut or TikTok marks; the name "Reframe" needs a trademark search (open question) |
+| 7 | **Scope.** A full-featured editor is a large team's product | — | Phases, a measured feature checklist, the 20 features most users touch first (Phase 2 and 3) |
+| 8 | **Look-alike and trademark.** Matching capabilities is fine; copying other products' assets, names or trade dress is not | — | Own assets with provenance; no third-party marks; the name "Reframe" needs a trademark search (open question) |
 | 9 | **Pre-1.0 or rc dependencies.** `cxx-qt` 0.10, `ort` 2.0.0-rc | crates.io (read 2026-11-28) | Exact pins, decision-log exceptions with exit plans, behind traits |
 | 10 | **Qt minor-version regressions.** One iOS report: Qt 6.9.3 worked, 6.10.1 showed UI errors | issue #1250 | Pin the Qt minor per platform and bump deliberately |
 
@@ -121,20 +121,20 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 - **FFmpeg binding** (Phase 0).
 - **Timeline rendering** in QML (Phase 0).
 - **Sync.** Folder-based; whether an optional user-hosted sync backend ever exists is open.
-- **Plugins and scripting.** OpenCut plans both and has none yet ([Prior Art](./prior-art.md#opencut)); we defer until the operation API is stable.
+- **Plugins and scripting.** Deferred until the operation API is stable.
 - **Pricing and distribution.** Undecided. Whatever is chosen must keep the invariants: open files, no telemetry, no gating of features by plan.
 
 ## Decision log
 
 | Date | Decision | Why |
 |------|----------|-----|
-| 2026-11-28 | Rust core, Qt 6 Quick shell through `cxx-qt` 0.10.0 pinned exactly; one QML codebase for all five platforms | The requirement. The sibling project OpenDesigner already ships this stack on desktop. — Alternatives: GPUI (OpenCut's choice; desktop only), Flutter, Tauri/webview, per-platform native shells. — `cxx-qt` is pre-1.0 and not CI-tested on mobile (risk 2); the exit plan is a C ABI bridge |
-| 2026-11-28 | Time is `i64` ticks at **705,600,000 per second**, not OpenCut classic's 120,000 | 705,600,000 makes 23.976, 24, 25, 29.97, 30, 59.94, 60 and 120 fps frames *and* 44.1 kHz and 48 kHz audio samples exact whole ticks (tests in `crates/core/src/time.rs`); 120,000 makes 44.1 kHz samples fractional. — Rational timestamps (slower, still need a common base); floats (drift) |
-| 2026-11-28 | Timeline model is `main + overlay[] + audio[]` | Matches CapCut's spine-and-overlays editing and OpenCut classic's typed `SceneTracks`; makes "exactly one main track" unrepresentable to break |
+| 2026-11-28 | Rust core, Qt 6 Quick shell through `cxx-qt` 0.10.0 pinned exactly; one QML codebase for all five platforms | The requirement. The sibling project OpenDesigner already ships this stack on desktop. — Alternatives: GPUI (desktop only), Flutter, Tauri/webview, per-platform native shells. — `cxx-qt` is pre-1.0 and not CI-tested on mobile (risk 2); the exit plan is a C ABI bridge |
+| 2026-11-28 | Time is `i64` ticks at **705,600,000 per second** | 705,600,000 makes 23.976, 24, 25, 29.97, 30, 59.94, 60 and 120 fps frames *and* 44.1 kHz and 48 kHz audio samples exact whole ticks (tests in `crates/core/src/time.rs`); a base of 120,000 makes 44.1 kHz samples fractional. — Rational timestamps (slower, still need a common base); floats (drift) |
+| 2026-11-28 | Timeline model is `main + overlay[] + audio[]` | Spine-and-overlays editing with typed track sets; makes "exactly one main track" unrepresentable to break |
 | 2026-11-28 | A project is a folder with `project.json` and `media/`; `serde_json`, pretty-printed | Open, diffable, no lock-in; untrusted input with bounds ([Project Format](./project-format.md)) |
 | 2026-11-28 | Asset paths are `media/…` relative, forward slashes, no `..` | A project file must not be able to name files outside its folder ([Security](./security.md)) |
 | 2026-11-28 | Repository is **proprietary, all rights reserved**, until it is open sourced; the release licence is not chosen (supersedes this day's earlier MPL-2.0 entry) | The owner will open source later. Declaring MPL-2.0 now would grant rights the owner has not decided to grant. — Alternatives: MPL-2.0 now (matches sibling projects); a dual arrangement. — Dependencies must permit closed distribution now and the release later; `Cargo.toml` uses `license-file = "LICENSE"`; Qt stays dynamic LGPL; sibling projects' MPL-2.0 is only a candidate |
-| 2026-11-28 | CapCut parity is capability parity, never asset or brand parity | Legal and ethical; see [CapCut Parity](./capcut-parity.md#what-one-to-one-means) |
+| 2026-11-28 | The feature checklist is capability coverage, never asset or brand copying | Legal and ethical; see [Feature Checklist](./feature-checklist.md#what-the-checklist-covers) |
 | 2026-11-28 | MSRV 1.90 | `is_multiple_of` and let-chains used in `core`; `cosmic-text` 0.19 needs 1.89 |
 | 2026-11-28 | FFmpeg bindings: `rusty_ffmpeg` (MIT) with a safe wrapper in `reframe-media`, not `ffmpeg-next` (WTFPL, outside the allowlist) | Alternatives: `ffmpeg-next`, `ffmpeg-the-third`, `rsmpeg` (last release 2025-08), own bindgen. Maintenance: CCExtractor project, release 2026-04, 189k recent downloads. Exit plan: own `bindgen` over the vendored headers, a one-module change. `unsafe` is confined to `crates/media/src/ffi` with `// SAFETY:` comments |
 | 2026-11-28 | FFmpeg is built from a checksum-pinned source tarball by `cargo xtask ffmpeg` as an LGPL-only shared library; Homebrew's GPL ffmpeg is never linked | Invariant 7. `cargo xtask ffmpeg --verify` and a test fail if GPL or nonfree flags appear. HEVC encode is hardware-only (every software HEVC encoder is GPL) |

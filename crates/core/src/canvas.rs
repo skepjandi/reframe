@@ -55,7 +55,7 @@ fn is_default_background(background: &Background) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AspectPreset {
-    /// 9:16 vertical video (TikTok, Reels, Shorts).
+    /// 9:16 vertical short-form video.
     Vertical9x16,
     Landscape16x9,
     Square1x1,

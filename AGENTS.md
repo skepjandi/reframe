@@ -2,14 +2,14 @@
 
 > Rules for AI coding agents working in this repository.
 
-Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux** that matches CapCut's feature set: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **private and proprietary now and will be open sourced later** ([LICENSE](LICENSE)); write everything as if it will be public.
+Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Linux**: a Rust core under a Qt 6 Quick (QML) shell, one UI codebase for all five platforms. Everything runs on the device. **No server of ours is needed to use the app; there is no account, no analytics and no watermark.** The repository is **private and proprietary now and will be open sourced later** ([LICENSE](LICENSE)); write everything as if it will be public.
 
 ## Read the Wiki First
 
 **Before touching any code, read the relevant wiki page(s).** The wiki (`docs/wiki/`) is the canonical reference for architecture, the project format, the media engine, the Qt shell and the security model.
 
 - Starting anything? → read `docs/wiki/architecture.md` and `docs/wiki/roadmap.md` (which phase are we in? what are the risks?)
-- Adding or changing a feature? → find its row in `docs/wiki/capcut-parity.md`; the row links to the phase, the approach and (when built) the code
+- Adding or changing a feature? → find its row in `docs/wiki/feature-checklist.md`; the row links to the phase, the approach and (when built) the code
 - Touching the project model, operations, history, autosave? → `docs/wiki/project-format.md`
 - Touching time, decode, the compositor, text, audio, export, FFmpeg? → `docs/wiki/media-engine.md`
 - Touching windows, panels, QML, the Qt/Rust bridge, mobile builds, Qt licensing? → `docs/wiki/qt-shell.md`
@@ -17,7 +17,7 @@ Reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 - Touching speech, cutout, denoise, tracking, models? → `docs/wiki/ai-features.md`
 - Touching anything a file, a model or the network can reach? → `docs/wiki/security.md`
 - Adding a package? → `docs/wiki/dependencies.md`
-- Wondering why a decision was made or what OpenCut and others do? → `docs/wiki/roadmap.md` (decision log) and `docs/wiki/prior-art.md`
+- Wondering why a decision was made? → `docs/wiki/roadmap.md` (decision log)
 
 If the wiki is wrong or missing, fix it first, then make your code change. See the wiki accuracy rule below.
 
@@ -100,7 +100,7 @@ Violating any of these is a bug regardless of whether tests pass. Details in `do
 7. **Media tooling is pinned, single-sourced and LGPL.** Anything FFmpeg that the app links or ships is one build from a pinned manifest with checksums, LGPL, shared-linked, with no network protocols. Never link or ship a GPL build, `libx264`/`libx265`, or any `--enable-gpl`/`--enable-nonfree` option. Decoders and encoders sit behind the `media` traits so a platform-native backend can replace FFmpeg on a platform.
 8. **Performance is a feature with a budget.** The budgets in `docs/wiki/roadmap.md` (scrub latency, playback, cold start, timeline frame rate, export speed) are checked by benchmarks once they exist. A change that blows a budget needs a decision-log entry, not a quiet regression.
 9. **Projects are open files.** Plain, diffable, documented formats in a folder; every export is a standard container and codec. Nothing locks a project into the app.
-10. **Assets are ours, with provenance.** Bundled fonts, effects, transitions, stickers, sounds, LUTs and models are redistributable (OFL, CC0, MIT, Apache-2.0 or made here), each recorded with source, licence and date. CapCut's, TikTok's and ByteDance's names, logos, icons, effects, fonts, music, templates and stock are never copied or re-created from screenshots. Feature parity means capability parity ([CapCut Parity](docs/wiki/capcut-parity.md#what-one-to-one-means)).
+10. **Assets are ours, with provenance.** Bundled fonts, effects, transitions, stickers, sounds, LUTs and models are redistributable (OFL, CC0, MIT, Apache-2.0 or made here), each recorded with source, licence and date. Other products' names, logos, icons, effects, fonts, music, templates and stock are never copied or re-created from screenshots.
 11. **Qt stays LGPL.** Use only Qt modules offered under LGPLv3. The GPL-only modules listed in `docs/wiki/qt-shell.md#licensing` (for example Qt Quick 3D, Qt Quick Timeline, Qt Lottie, Qt Graphs, Qt Canvas Painter) are banned, as is any GPL-only third-party library (for example KDDockWidgets). Qt is linked dynamically and shipped with its license texts and a relinking path. The linked-module list in `crates/app/build.rs` is the allowlist, and packaging scripts fail on a bundle containing a banned module. **The Apple App Store is blocked until the iOS licensing decision is made** (`docs/wiki/roadmap.md#risks`, risk 1); do not ship or advertise an iOS build before it is.
 12. **Every feature works on every platform class, and is accessible.** One QML codebase with adaptive layouts (desktop, tablet, phone); touch targets, keyboard operation and screen-reader names are part of a feature, not a follow-up. Platform-specific code lives in thin shims under `platform/` and never in `core` or `engine`. State which platforms you ran.
 
@@ -130,11 +130,11 @@ If uncertain about impact — **stop and ask**.
 Two documentation surfaces:
 
 - **`CHANGELOG.md`** (repo root) — single-PR fixes and narrow entries, grouped by date descending: title, area (conventional-commit prefix), 2–4 line summary, PR reference. Default location for any new fix or feature note.
-- **GitHub Wiki** ([skepjandi/reframe/wiki](https://github.com/skepjandi/reframe/wiki)) — architecture, formats, security model, roadmap, parity. A new page is appropriate when a change crosses architectural boundaries or teaches contributors something about the system.
+- **GitHub Wiki** ([skepjandi/reframe/wiki](https://github.com/skepjandi/reframe/wiki)) — architecture, formats, security model, roadmap, feature checklist. A new page is appropriate when a change crosses architectural boundaries or teaches contributors something about the system.
 
 Editing the wiki: write the page in `docs/wiki/<name>.md` (source-controlled), add it to `docs/wiki/index.md`, open a PR. The sync workflow (`.github/workflows/sync-wiki.yml`) mirrors `docs/wiki/` → GitHub Wiki on every merge to `main`. Manual edits on the GitHub Wiki are overwritten on the next sync.
 
-**Status banners.** While code does not exist, wiki pages describe the *intended* design and carry a `Status: Design` banner. When the code lands, the PR that lands it flips the banner to `Status: Implemented`, replaces intent with fact (real crate names, real signatures), updates the [parity row](docs/wiki/capcut-parity.md), and records deviations in the roadmap decision log. Claims that were not verified are labelled `[INFERENCE]`.
+**Status banners.** While code does not exist, wiki pages describe the *intended* design and carry a `Status: Design` banner. When the code lands, the PR that lands it flips the banner to `Status: Implemented`, replaces intent with fact (real crate names, real signatures), updates the [checklist row](docs/wiki/feature-checklist.md), and records deviations in the roadmap decision log. Claims that were not verified are labelled `[INFERENCE]`.
 
 **Wiki accuracy is a living concern.** If a page is wrong — wrong crate, signature, schema field, or behavior — fix it as part of your current work. This applies to every PR.
 

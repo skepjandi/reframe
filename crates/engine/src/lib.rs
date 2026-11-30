@@ -8,7 +8,7 @@
 //! # Colour model
 //!
 //! * Alpha compositing and all blend modes follow the W3C Compositing and Blending Level 1
-//!   formulas evaluated on **sRGB-encoded** values (what browsers, CapCut-style editors and the
+//!   formulas evaluated on **sRGB-encoded** values (what browsers and the
 //!   GPU path do), with straight-alpha inputs and outputs.
 //! * Resampling in [`transform`] interpolates **premultiplied** sRGB-encoded values, so
 //!   transparent texels never bleed colour into their neighbours.

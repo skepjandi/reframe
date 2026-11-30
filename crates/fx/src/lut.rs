@@ -1,4 +1,4 @@
-//! Adobe/Resolve `.cube` look-up tables: strict parsing, generation and interpolation.
+//! `.cube` look-up tables: strict parsing, generation and interpolation.
 
 use crate::color::clamp01;
 

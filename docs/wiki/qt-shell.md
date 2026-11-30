@@ -6,7 +6,7 @@
 
 The shell is not where the risk is: the preview surface and timeline are custom rendering under any toolkit. Everything around them (text input and IME, accessibility, native dialogs and menus, high-DPI, file pickers, packaging for five platforms) is something Qt ships and a young Rust UI toolkit leaves to us. Qt is also the one mature toolkit that targets all five platforms from one QML codebase.
 
-Alternatives considered: GPUI (OpenCut's desktop choice; fast, pre-1.0, no mobile), Flutter, Tauri or a webview, per-platform native shells (SwiftUI, Jetpack Compose, WinUI, GTK). The decision is logged in the [Roadmap](./roadmap.md#decision-log). Because the core never imports a UI toolkit ([Architecture](./architecture.md#the-central-rule-the-core-is-ui-agnostic)), the choice is replaceable.
+Alternatives considered: GPUI (fast, pre-1.0, no mobile), Flutter, Tauri or a webview, per-platform native shells (SwiftUI, Jetpack Compose, WinUI, GTK). The decision is logged in the [Roadmap](./roadmap.md#decision-log). Because the core never imports a UI toolkit ([Architecture](./architecture.md#the-central-rule-the-core-is-ui-agnostic)), the choice is replaceable.
 
 Costs, stated plainly:
 
@@ -34,7 +34,7 @@ The whole session API — every property, invokable, action name, argument and J
 
 ## Window layout
 
-Desktop (the familiar editor layout; the arrangement is functional convention shared with CapCut, OpenCut's desktop shell and every NLE, not CapCut's visual design):
+Desktop (the familiar editor layout; the arrangement is functional convention shared by every NLE):
 
 ```
 ┌──────────────────────────────────────────────────────────────┐

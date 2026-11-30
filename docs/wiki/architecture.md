@@ -4,7 +4,7 @@
 
 ## What this solves
 
-CapCut is the default editor for short-form video, and it is closed: accounts, cloud projects, credit-metered AI, proprietary assets, and a watermark/export story that changes by region and plan ([CapCut Parity](./capcut-parity.md)). OpenCut set out to be the open alternative and is [mid-rewrite onto a Rust core with no editor yet](./prior-art.md#opencut). Reframe is that alternative as a native app on the five platforms people edit on, with the features working offline.
+Reframe is a native video editor for the five platforms people edit on, with the features working offline: no accounts, no cloud projects, no credit-metered AI, no watermark, and project files you own.
 
 ## Overview
 
@@ -42,7 +42,7 @@ flowchart LR
 
 ## The central rule: the core is UI-agnostic
 
-OpenCut's rewrite states it as a principle: business logic lives in a Rust core and each app is a shell that owns rendering and interaction, never logic. We adopt it with Qt as the shell. The Qt app and the headless CLI are two front ends over one set of operations. Consequences:
+The principle: business logic lives in a Rust core and each app is a shell that owns rendering and interaction, never logic. We use Qt as the shell. The Qt app and the headless CLI are two front ends over one set of operations. Consequences:
 
 - The GUI has no private write path. Anything the GUI can edit, an operation can edit.
 - Batch renders (`reframe export …`) need no window.
@@ -113,7 +113,7 @@ The hardware-codec column is `[INFERENCE]` from FFmpeg's and each OS's documente
 
 ## Non-goals
 
-- A hosted service of ours: accounts, cloud projects, cloud rendering, template marketplace ([CapCut Parity](./capcut-parity.md#deliberate-non-goals)).
+- A hosted service of ours: accounts, cloud projects, cloud rendering, template marketplace ([Feature Checklist](./feature-checklist.md#deliberate-non-goals)).
 - Real-time multi-user collaboration. Projects are folders; sync them with the user's own tools.
-- Copying CapCut's proprietary assets (effects, fonts, music, templates, stickers) or branding.
+- Copying other products' proprietary assets (effects, fonts, music, templates, stickers) or branding.
 - A web build in v1.

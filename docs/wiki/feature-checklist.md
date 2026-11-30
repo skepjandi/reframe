@@ -1,6 +1,6 @@
-# CapCut Parity
+# Feature Checklist
 
-> **Status: Research, first pass (2026-11-28); code audit 2026-11-29.** The goal is a one-to-one match on CapCut's *features*. This page is the checklist. **Src** says how each row is known: **R** = read on 2026-11-28 from CapCut's own pages ([PC editor](https://www.capcut.com/resource/pc-professional-video-editor), [How to use CapCut](https://www.capcut.com/resource/how-to-use-capcut)) or the maintained [availability matrix](https://capcutguide.com/capcut-video-editor-features-guide) (updated 2026-11-24); **M** = from memory of the product, **to be verified** by the Phase 0 parity audit (walk the desktop and mobile apps control by control and turn each into a row). Nothing here was verified by running CapCut.
+> **Status: Research, first pass (2026-11-28); code audit 2026-11-29.** The goal is a complete short-form video editor feature set. This page is the checklist. **Src** says how each row is known: **R** = checked on 2026-11-28 against public product documentation; **M** = from memory, **to be verified** by the Phase 0 feature audit (walk the desktop and mobile editors control by control and turn each into a row).
 >
 > **Status column (added 2026-11-29, audited against the code on `main`; re-audited the same day at `de9275e`):** every claim below was checked by reading the crates and their tests, not by trusting the other wiki pages. The statuses mean:
 >
@@ -23,7 +23,7 @@
 
 **Verified on:** macOS arm64 (Apple silicon) only — that is where every check recorded in this wiki and the commit history was run. The editor front end is verified offscreen on macOS: `--selftest-e2e` imports a generated clip, edits and exports it, asserting both the saved project and the decoded output (`crates/app/tests/selftest.rs`); the `app` crate's own suite covers 90.4% of its lines. Android emulator and iOS simulator runs are the `--selftest` window-load check only (`scripts/android-run-selftest.sh`, `scripts/ios-run-selftest.sh`: `main.qml` loads, then quits, with no QML errors). No Windows or Linux build has been run; the CI workflow is written but blocked by account billing ([Roadmap](./roadmap.md)). Hardware video encode is VideoToolbox (macOS); other platforms get the software path. The CPU compositor is the only render path; no GPU preview path exists yet.
 
-**What remains for one-to-one parity:**
+**What remains for a complete feature set:**
 
 1. **QML wiring completeness.** The editor front end now exists — the `Editor` session object plus `main.qml` wiring for the media, player, timeline, inspector, tools and project workflows, with `--selftest-e2e` driving a full offscreen editing session (import, split, trim, filter, text, keyframe, undo/redo, export) against a generated clip ([App session](./app-session.md)) — but the wiring is partial: drag-and-drop onto the timeline, waveform drawing, transform/mask overlays, canvas/aspect/background controls, transition-out/animation/chroma/mask editing, effect parameter editing, cue editing, export preset/resolution/frame-rate pickers and track lock/mute are not wired, and nothing beyond the E2E loop has been verified in a real window.
 2. **Features with no code at all:** teleprompter; customizable keyboard shortcuts; screen recorder and camera capture; bilingual captions (on-device translation); auto lyrics; text-to-speech; vocal isolation; body effects; music/SFX asset library; script to video; the OS share-sheet replacement for quick share; background export.
@@ -33,11 +33,11 @@
 6. **Models are not shipped:** Whisper, Silero VAD and U2-Net-P must be installed by hand (`scripts/fetch-models.sh`, SHA-256 pinned in `crates/neural/models.toml`); the shipping decision is open.
 7. **Platforms:** Windows and Linux unverified; hardware encoders beyond macOS not wired; mobile runs are window-load checks, not editing sessions.
 
-## What "one to one" means
+## What the checklist covers
 
-- **Parity of capability, not of assets.** CapCut's fonts, effects, transitions packs, stickers, music, templates and stock footage are proprietary or licensed to ByteDance. We do not copy them, re-create their exact look from screenshots, or use CapCut or TikTok branding. We ship our own, redistributable assets (OFL fonts, CC0/own-made effects and sounds), each with a provenance record ([AGENTS.md](../../AGENTS.md#dependencies)). The *kinds* of asset exist (effects, transitions, filters, stickers, text presets) so the editor is not empty.
-- **Parity per platform.** CapCut's Mobile, Desktop and Web are three different editors with different feature sets ([matrix](https://capcutguide.com/capcut-video-editor-features-guide)). We build the **union**, reachable on every platform, with layouts adapted to the device.
-- **No gating.** No plans, credits, watermark or region locks. Features that CapCut gates behind Pro (vocal isolation, camera tracking, auto reframe, AI movement, bilingual captions) are ordinary features here, running on the device.
+- **Capability, not assets.** Third-party fonts, effects, transition packs, stickers, music, templates and stock footage are proprietary or licensed to others. We do not copy them, re-create their exact look from screenshots, or use other products' branding. We ship our own, redistributable assets (OFL fonts, CC0/own-made effects and sounds), each with a provenance record ([AGENTS.md](../../AGENTS.md#dependencies)). The *kinds* of asset exist (effects, transitions, filters, stickers, text presets) so the editor is not empty.
+- **Every platform.** Editors often ship different feature sets on mobile, desktop and web. We build the **union**, reachable on every platform, with layouts adapted to the device.
+- **No gating.** No plans, credits, watermark or region locks. Features that other editors gate behind a paid plan (vocal isolation, camera tracking, auto reframe, AI movement, bilingual captions) are ordinary features here, running on the device.
 
 ## Phases used below
 
@@ -55,7 +55,7 @@
 |---------|-----|-------|-----------------|--------|
 | Multi-track timeline: main track plus overlay tracks and audio tracks | R | 2 | `Timeline {main, overlay[], audio[]}` is implemented in `core` ([Project Format](./project-format.md)) | **Implemented** — `core` `Timeline`, ops `add_track`/`remove_track`/`reorder_track` (`crates/core/src/op.rs`); `crates/core/tests/ops_structure.rs` |
 | Import by drag and drop, file picker, project media pool | R | 2 | `media` probe; assets stored by relative path under `media/` | **Partial** — probe, `ImportAsset` op, `ProjectStore::import_media` and CLI `import` work and are tested (`crates/media/tests/probe.rs`, `hostile.rs`); the app wires the file-dialog import and the media pool (`import_media` action, add-to-timeline; exercised by `--selftest-e2e`); drag-and-drop — files onto the window, media into a timeline position — is not wired |
-| Split at playhead (CapCut: `Ctrl/Cmd+B`) | R | 2 | `SplitClip` operation | **Implemented** — op `split_clip`; `crates/core/tests/ops_structure.rs`; app `split_at_playhead` (the E2E session splits by keyboard) |
+| Split at playhead (`Ctrl/Cmd+B`) | R | 2 | `SplitClip` operation | **Implemented** — op `split_clip`; `crates/core/tests/ops_structure.rs`; app `split_at_playhead` (the E2E session splits by keyboard) |
 | Delete left / delete right of the playhead, delete | R | 2 | Operations composed from split and remove | **Implemented** — `Batch` of `split_clip` + `delete_clip` (`MAX_BATCH` guards size); `crates/core/tests/ops_structure.rs` |
 | Trim by edge drag; ripple delete; gap close | M | 2 | `TrimClip`, `RemoveClip{ripple}` | **Implemented** — ops `trim_clip {edge, delta, ripple}` and `delete_clip {ripple}`; magnetic main track closes gaps; `crates/core/tests/ops_structure.rs`; app `trim_clip` with snap (the E2E session drags an edge) |
 | Markers on the timeline | R | 2 | Marker list in the project, snapping targets | **Implemented** — ops `add_marker`/`move_marker`/`remove_marker`; snap targets in `crates/core/src/snap.rs`; `crates/core/tests/snap.rs`, `ops_structure.rs` |
@@ -93,7 +93,7 @@
 
 | Feature | Src | Phase | How | Status |
 |---------|-----|-------|-----|--------|
-| Filters (CapCut groups: mono, retro, style, food, night scene …) | R | 3 | LUT-based and shader looks; our own set; `.cube` LUT import | **Implemented** — 35 own filters in 8 own categories (`crates/fx/src/filters.rs`), op `set_filter`; `.cube` parsing in `crates/fx/src/lut.rs`; registry↔wiki lock in `crates/fx/tests/wiki_tables.rs`; applied in `crates/render/tests/graph.rs` |
+| Filters (groups: mono, retro, style, food, night scene …) | R | 3 | LUT-based and shader looks; our own set; `.cube` LUT import | **Implemented** — 35 own filters in 8 own categories (`crates/fx/src/filters.rs`), op `set_filter`; `.cube` parsing in `crates/fx/src/lut.rs`; registry↔wiki lock in `crates/fx/tests/wiki_tables.rs`; applied in `crates/render/tests/graph.rs` |
 | Adjustment: brightness, contrast, saturation, exposure, temperature, tint, highlights, shadows, sharpen, vignette, grain | R | 3 | Shader passes; parameters keyframeable | **Implemented** — 16 parameters (`ADJUSTMENT_PARAMS`, `crates/fx/src/adjust.rs`), op `set_adjustment`, keyframeable; `crates/render/tests/graph.rs` (`adjustments_follow_the_slider_scale`, `keyframed_adjustment_interpolates`) |
 | **HSL** and **curves** | R | 3 | Per-channel and luma curves in a shader; HSL qualifiers | **Implemented** — `crates/fx/src/hsl.rs` (8 bands) and `curves.rs`; per-clip `Adjustments {hsl, curves}` (`crates/core/src/visual.rs`) applied as one fx `Look` in the renderer; `crates/render/tests/graph.rs` |
 | Colour match / auto-adjust | M | 4 | Statistical transfer between clips | **Implemented** — `crates/ai/src/colormatch.rs` (Reinhard Lab transfer + per-channel histogram matching); `reframe smart colormatch` samples the clip's first shown frame and stores the match (journaled, undoable); `crates/cli/tests/smart.rs` (`colormatch_moves_a_dim_clip_towards_its_reference_and_undoes`); no QML control |
@@ -105,7 +105,7 @@
 | Body effects (axis rotation, lighting, love-struck …) | R | 4 | Need pose/segmentation; subset by feasibility | **Not started** — needs pose/segmentation; nothing built |
 | Relight | R | 4 | Normal/shading estimation model; only if a permissive model exists | **Blocked** — no permissive on-device relight model has been found; nothing built |
 | Retouch (face smoothing and more) | M | 4 | Landmarks plus filters; face-model licence check | **Blocked** — needs a vetted permissive face-landmark model and a licence decision; nothing built |
-| Transitions (CapCut categories: MG, blur, split, slide, mask …) | R | 3 | Two-input shaders with duration and ease; our own set | **Implemented** — 33 kinds incl. fades, dips, slides, pushes, wipes, iris, clock, zoom, blur dissolve, glitch slice, barn doors, checkerboard, luma (`crates/engine/src/transition.rs`), op `set_transition`; `crates/engine/tests/pipeline.rs`, `crates/render/tests/graph.rs` (`every_engine_transition_resolves_by_name`) |
+| Transitions (categories: MG, blur, split, slide, mask …) | R | 3 | Two-input shaders with duration and ease; our own set | **Implemented** — 33 kinds incl. fades, dips, slides, pushes, wipes, iris, clock, zoom, blur dissolve, glitch slice, barn doors, checkerboard, luma (`crates/engine/src/transition.rs`), op `set_transition`; `crates/engine/tests/pipeline.rs`, `crates/render/tests/graph.rs` (`every_engine_transition_resolves_by_name`) |
 | Animations in, out and loop for clips and text | R | 3 | Preset keyframe tracks | **Implemented** — 8 in/out + 6 loop clip presets (`crates/render/src/anim.rs`), op `set_animation`; text has its own effects (`crates/fx/src/text/anim.rs`); `crates/render/tests/graph.rs` (`in_and_out_animations_move_and_fade`, `loop_animation_repeats`) |
 
 ## Text, captions, stickers
@@ -118,9 +118,9 @@
 | **AI-generated stickers** | R | 6 | Needs a generative model; optional user-configured provider only ([AI Features](./ai-features.md#generative)) | **Blocked** — no permissive on-device generative model; the user-configured provider design is not built |
 | **Auto captions**, 16+ languages, keyword highlight | R | 4 | Whisper-class model on device | **Partial** — the pipeline is real: Silero VAD + whisper.cpp with word timing, converted to cues (`crates/neural/src/whisper.rs`, `transcribe.rs`; language count depends on the installed Whisper model). Keyword highlight is built: transcription marks keywords into cue styles (`crates/neural/src/transcribe.rs`), the renderer draws highlighted words (`render_text_highlighted`, `crates/render/src/renderer.rs`) and ASS `\b1`/`\b0` bold spans round-trip (`crates/core/src/caption_io.rs`; `crates/render/tests/graph.rs` `caption_keywords_render_in_highlight_color_only_while_cue_is_active`). The model-in-loop test `crates/neural/tests/real_whisper.rs` runs only with `vendor/models` present. Missing: a front end for transcription (no CLI command or app action runs Whisper) and a shipping decision for the model |
 | Bilingual captions | R | 4 | Transcribe plus on-device translation model | **Not started** — the cue model permits overlapping tracks (`crates/core/src/caption.rs`), but no translation code exists |
-| Import captions: SRT, and LRC/ASS (CapCut Help text and pictures disagree on formats) | R | 4 | Parsers in `core`; export SRT too | **Implemented** — SRT, WebVTT, LRC and ASS parse and write (`crates/core/src/caption_io.rs`); CLI `captions import/export` (`crates/cli/src/main.rs`); inline tests in `caption_io.rs` plus `crates/cli/tests/cli.rs` |
+| Import captions: SRT, and LRC/ASS | R | 4 | Parsers in `core`; export SRT too | **Implemented** — SRT, WebVTT, LRC and ASS parse and write (`crates/core/src/caption_io.rs`); CLI `captions import/export` (`crates/cli/src/main.rs`); inline tests in `caption_io.rs` plus `crates/cli/tests/cli.rs` |
 | **Auto lyrics** | R | 4 | Transcription with word timing over music (vocal isolation first) | **Not started** — word-timed transcription exists; vocal isolation (the prerequisite) does not |
-| Text-to-speech (CapCut: 1,000+ voices) | R | 4 | Local TTS models; voice count is not a goal | **Not started** |
+| Text-to-speech | R | 4 | Local TTS models; voice count is not a goal | **Not started** |
 | Voice cloning | R | 6 | Consent and licence heavy; only with a permissive model and explicit consent UX | **Blocked** — licence/consent-heavy and no permissive model vetted; nothing built |
 
 ## Audio
@@ -136,7 +136,7 @@
 | **Vocal isolation** (keep or remove vocals) | R | 4 | Source-separation model; heavy on mobile | **Not started** — the flag exists in `core` (`AudioProps.vocal_isolation`) but no code path reads it; no separation model or code |
 | Voice changer / voice effects | M | 4 | Pitch and formant shift DSP plus presets | **Implemented** — 7 presets (chipmunk, deep, robot, echo, telephone, megaphone, cave) in `crates/audio/src/voice.rs`, applied from `AudioProps.voice_effect` on export; `crates/render/tests/audio.rs` (`voice_effects_change_the_sound_and_unknown_ones_fail`) |
 | Beat detection and beat sync (markers on beats, auto cut to music) | M | 4 | Onset/tempo detection; marker generation | **Implemented** — onset/tempo/beat detection with refined beat times (`crates/ai/src/beat.rs`); `reframe smart beats` adds markers (journaled, undoable; `crates/cli/tests/smart.rs` `beats_click_track_marks_known_beats_and_undoes`) and the app session has a `beat_markers` action (`crates/app/src/smart.rs`, `crates/app/tests/session.rs`); no QML control |
-| Music and sound-effect libraries | R | 6 | Our own bundled CC0/own set plus user folders; no CapCut library | **Not started** — no bundled audio assets exist (fonts and icons only); `import` accepts user audio files but there is no library panel or pack |
+| Music and sound-effect libraries | R | 6 | Our own bundled CC0/own set plus user folders; no third-party library | **Not started** — no bundled audio assets exist (fonts and icons only); `import` accepts user audio files but there is no library panel or pack |
 | Copyright check on export | R | — | **Not copied** (needs a rights database) | **Blocked** — needs a rights database; deliberately not copied (non-goals below) |
 
 ## Automation
@@ -144,7 +144,7 @@
 | Feature | Src | Phase | How | Status |
 |---------|-----|-------|-----|--------|
 | **Auto reframe** (follow the subject into a new aspect ratio) | R | 4 | Saliency/subject tracking producing crop keyframes | **Implemented** — `crates/ai/src/reframe.rs` + `saliency.rs` (smoothed, clamped crop path); `reframe smart reframe` estimates crop keyframes and stores them on the clip (crop paths are keyframeable, `crates/core/src/property.rs`; op applied atomically with a batch-size refusal for huge paths) and the renderer follows them; `crates/cli/tests/smart.rs` (`reframe_keeps_a_moving_subject_inside_the_crop_and_undoes`, `reframe_refuses_a_crop_path_too_large_to_apply_atomically`) |
-| **AutoCut** (beat-aware automatic edit; rolled out unevenly in CapCut) | R | 4 | Beat map plus scene and speech cues | **Implemented** — planners in `crates/ai/src/planner.rs`; `reframe smart autocut` marks scene cuts (journaled, undoable; `crates/cli/tests/smart.rs` `autocut_marks_known_scene_changes_and_undoes`); the app session's `auto_cut` action cuts sources to the beat of a music asset in one undo step, and `remove_silences` drops silent ranges (`crates/app/src/smart.rs`, tested in `crates/app/tests/session.rs`; `reframe smart silence` marks them in the CLI); no QML control |
+| **AutoCut** (beat-aware automatic edit) | R | 4 | Beat map plus scene and speech cues | **Implemented** — planners in `crates/ai/src/planner.rs`; `reframe smart autocut` marks scene cuts (journaled, undoable; `crates/cli/tests/smart.rs` `autocut_marks_known_scene_changes_and_undoes`); the app session's `auto_cut` action cuts sources to the beat of a music asset in one undo step, and `remove_silences` drops silent ranges (`crates/app/src/smart.rs`, tested in `crates/app/tests/session.rs`; `reframe smart silence` marks them in the CLI); no QML control |
 | Long video to shorts | R | 4 | Transcript and scene segmentation to candidate clips | **Backend-only** — `shorts_candidates` (`crates/ai/src/planner.rs`) over shot-cut detection (`crates/ai/src/scene.rs`), tested inline; no front end |
 | Script to video / AI video maker | R | 6 | Needs generative or stock sources; optional user-configured provider | **Not started** — needs generative or stock sources; nothing built |
 | AI upscaler | R | 4 | Super-resolution model on device | **Backend-only** — `crates/ai/src/upscale.rs` is Lanczos-3 + edge-aware sharpening (classical, not a learned model), tested inline; not wired into export |
@@ -161,20 +161,20 @@
 | Export audio only: MP3, WAV, FLAC | R | 2 | FFmpeg encoders (LGPL set) | **Implemented** — MP3, WAV, FLAC plus M4A and Ogg presets (`crates/render/src/export.rs`); `crates/media/tests/audio.rs`, `crates/cli/tests/render.rs` |
 | Cover frame and title before export | R | 2 | Metadata and a cover-frame picker | **Partial** — `title` metadata is written by the encoder (`crates/media/src/encode.rs`); cover-frame picking is not built |
 | Export GIF | M | 3 | Palette-quantized encoder | **Implemented** — palette-quantized, dithered GIF encoder (`crates/media/src/gif.rs`), CLI preset `gif`; `crates/media/tests/gif.rs`, `crates/render/tests/export.rs` |
-| Quick share to TikTok and YouTube | R | — | **Not copied.** Replaced by the OS share sheet (iOS, Android, macOS) and "reveal in folder" (desktop); no accounts ([Security](./security.md#network)) | **Not started** — deliberate non-goal; the OS share-sheet replacement itself is not implemented either |
+| Quick share to social platforms | R | — | **Not built.** Replaced by the OS share sheet (iOS, Android, macOS) and "reveal in folder" (desktop); no accounts ([Security](./security.md#network)) | **Not started** — deliberate non-goal; the OS share-sheet replacement itself is not implemented either |
 | Background export that survives app switching | M | 5 | iOS background tasks and Android foreground service `[INFERENCE]` | **Not started** — no platform background-task shims |
 
 ## Deliberate non-goals
 
-| CapCut feature | Why not |
-|----------------|---------|
-| CapCut account, Pro subscription, AI credits | We have no server and no billing ([AGENTS.md](../../AGENTS.md#architecture-invariants)) |
-| Cloud Space and cross-device cloud projects | Projects are folders; sync with iCloud Drive, Syncthing, a NAS, git. Revisit as an optional, user-hosted backend |
-| Community templates and the TikTok template-link flow | Needs a platform and a catalog. Local, file-based templates instead |
-| CapCut's stock library, GIPHY integration, trending-effect catalog | Licensed to others. We ship our own set and read from the user's folders; optional user-chosen open sources (Freesound, Openverse) are a Phase 6 question |
+| Feature | Why not |
+|---------|---------|
+| Account, paid subscription, AI credits | We have no server and no billing ([AGENTS.md](../../AGENTS.md#architecture-invariants)) |
+| Cloud storage and cross-device cloud projects | Projects are folders; sync with iCloud Drive, Syncthing, a NAS, git. Revisit as an optional, user-hosted backend |
+| Community templates and template-link flows | Needs a platform and a catalog. Local, file-based templates instead |
+| Stock libraries, GIF-search integration, trending-effect catalogs | Licensed to others. We ship our own set and read from the user's folders; optional user-chosen open sources (Freesound, Openverse) are a Phase 6 question |
 | Copyright check | Needs a rights database |
-| Quick-share into TikTok or YouTube accounts | Needs accounts and OAuth apps; the OS share sheet covers it |
+| Quick-share into social-platform accounts | Needs accounts and OAuth apps; the OS share sheet covers it |
 
 ## How this page stays true
 
-The Phase 0 **parity audit** (roadmap) replaces every **M** with **R**, adds the controls we missed, and records the CapCut app version and platform each row was read from. The **Status** column was added on 2026-11-29 by walking every row against the code on `main` (`e97cc17`) and re-audited the same day at `de9275e`: each Implemented and Backend-only claim names the crate, the operation or registry id, and a test; UI claims name the wired workflows in [App session](./app-session.md#current-qml-wiring), and `--selftest-e2e` is the evidence for the core editing loop. The PR that lands a feature updates its row, and the PR that lands one updates this page.
+The Phase 0 **feature audit** (roadmap) replaces every **M** with **R** and adds the controls we missed. The **Status** column was added on 2026-11-29 by walking every row against the code on `main` (`e97cc17`) and re-audited the same day at `de9275e`: each Implemented and Backend-only claim names the crate, the operation or registry id, and a test; UI claims name the wired workflows in [App session](./app-session.md#current-qml-wiring), and `--selftest-e2e` is the evidence for the core editing loop. The PR that lands a feature updates its row, and the PR that lands one updates this page.

@@ -23,6 +23,3 @@ Third-party software keeps its own licences:
     by `cargo deny` (see deny.toml).
   - Fonts, icons, effects, sounds, LUTs and models bundled with the app carry
     their own licences, recorded with their source.
-
-CapCut and TikTok are trademarks of their owners. Reframe is not affiliated
-with ByteDance or CapCut.

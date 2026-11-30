@@ -36,7 +36,7 @@ dir = "lame-3.100"
 build = "autotools"
 args = ["--disable-shared", "--enable-static", "--disable-frontend", "--disable-decoder", "--with-pic"]
 ffmpeg_flag = "--enable-libmp3lame"
-why = "MP3 export (CapCut's audio-only MP3); FFmpeg has no native MP3 encoder"
+why = "MP3 export (audio-only MP3); FFmpeg has no native MP3 encoder"
 
 
 [[lib]]
