@@ -13,7 +13,7 @@ All notable changes to Reframe are documented here.
 **Area:** `chore(repo)`, `feat(mobile)`
 
 - `[workspace.package] version` is now `1.0.0` (every crate inherits it; `Cargo.lock` refreshed). The store builds take it as `CFBundleShortVersionString` and the Android `versionName`: `scripts/release.sh` reads it from `crates/app/Cargo.toml`.
-- `scripts/release.sh` now generates the build number on every run (seconds since 2026-01-01 UTC, e.g. `28785593`) instead of the commit count, so a rebuild can never repeat or lower it; an ambient `BUILD_NUMBER` is ignored and `REFRAME_BUILD_NUMBER` overrides it deliberately. Verified in the `.aab` manifest (`versionCode` 28785593), the `.ipa` and the macOS app (`CFBundleVersion` 28785593), with a bogus `BUILD_NUMBER=9` in the environment.
+- `scripts/release.sh` takes the build number from the new `scripts/build-number.sh` on every run: `max(clock seconds since 2026-01-01 UTC, last + 1)`, persisted in `~/.reframe` (`REFRAME_STATE_DIR`) under an atomic lock, so it never repeats or decreases within one state directory (same second, clock step back, concurrent worktrees) and a failed allocation aborts the release. Cross-machine uniqueness needs a shared state directory or one allocator; this is stated, not assumed. An ambient `BUILD_NUMBER` is ignored; `REFRAME_BUILD_NUMBER` must exceed the floor. `scripts/tests/test-build-number.sh` has same-second, clock-rollback, override, limit, lock and 40-way concurrency tests; the shipped build `28785593` is recorded as the floor.
 
 ### fix(build): iOS FFmpeg shipped as frameworks, not bare dylibs
 
