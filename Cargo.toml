@@ -4,7 +4,7 @@ members = ["crates/core", "crates/frame", "crates/cli", "crates/app", "crates/en
 default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai", "crates/neural"]
 
 [workspace.package]
-version = "0.0.1"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.90"
 license-file = "LICENSE"

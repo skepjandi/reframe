@@ -8,6 +8,12 @@ All notable changes to Reframe are documented here.
 
 ## Unreleased
 
+### chore(repo): version 1.0.0
+
+**Area:** `chore(repo)`, `feat(mobile)`
+
+- `[workspace.package] version` is now `1.0.0` (every crate inherits it; `Cargo.lock` refreshed). The store builds take it as `CFBundleShortVersionString` and the Android `versionName`: `scripts/release.sh` reads it from `crates/app/Cargo.toml`. Build numbers still come from `BUILD_NUMBER` (default: the commit count of `HEAD`).
+
 ### fix(build): iOS FFmpeg shipped as frameworks, not bare dylibs
 
 **Area:** `fix(build)`, `docs(wiki)`
