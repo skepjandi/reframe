@@ -74,7 +74,7 @@ Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). CI for 
 
 ## Licensing
 
-Qt's open-source licensing: most modules are available under LGPLv3 or GPLv3; some are **GPLv3 only** under the open-source option. Reframe's own code is currently **proprietary** ([LICENSE](../../LICENSE)); a closed-source app may link LGPLv3 Qt **dynamically** if it meets the LGPL duties below (notice, license text, Qt source offer, user can re-link and run the result). Qt's page also says static linking can pull the application itself under the LGPL, so the dynamic-linking rule is not optional. The later open-source licence must be chosen compatible with this (MPL-2.0 is a candidate, not a decision).
+Qt's open-source licensing: most modules are available under LGPLv3 or GPLv3; some are **GPLv3 only** under the open-source option. Reframe's own code is currently **all rights reserved** ([LICENSE](../../LICENSE)), with the source public; a closed-source app may link LGPLv3 Qt **dynamically** if it meets the LGPL duties below (notice, license text, Qt source offer, user can re-link and run the result). Qt's page also says static linking can pull the application itself under the LGPL, so the dynamic-linking rule is not optional. The later open-source licence must be chosen compatible with this (MPL-2.0 is a candidate, not a decision).
 
 | Rule | Why |
 |------|-----|

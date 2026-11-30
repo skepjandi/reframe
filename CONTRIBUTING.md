@@ -26,4 +26,4 @@ Prerequisites and platform notes are in the [development guide](docs/wiki/develo
 
 ## License
 
-Reframe is proprietary until it is open sourced ([LICENSE](LICENSE)). By contributing you agree that the project owner may license your contribution under any licence, including the open-source licence chosen at release, and that you have the right to contribute it. A formal contributor agreement is an open question in the [roadmap](docs/wiki/roadmap.md#open-questions); get one in place before outside contributors are accepted.
+The source is public but all rights are reserved until an open-source licence is chosen ([LICENSE](LICENSE)). By contributing you agree that the project owner may license your contribution under any licence, including the open-source licence chosen at release, and that you have the right to contribute it. A formal contributor agreement is an open question in the [roadmap](docs/wiki/roadmap.md#open-questions); get one in place before outside contributors are accepted.
