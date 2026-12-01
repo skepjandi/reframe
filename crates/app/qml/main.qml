@@ -28,6 +28,13 @@ ApplicationWindow {
     readonly property var registriesData: JSON.parse(backend.registries)
     readonly property var exportData: JSON.parse(backend.exportStatus)
     readonly property var recentData: JSON.parse(backend.recent)
+
+    DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onEntered: drag => drag.accept(Qt.CopyAction)
+        onDropped: drop => win.dropFiles(drop.urls, drop.x, drop.y)
+    }
     property string captionFormat: "srt"
     property string lastExportState: "idle"
     onExportDataChanged: {
@@ -54,9 +61,18 @@ ApplicationWindow {
     }
     function addMediaAtDrop(asset, x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
-        if (point.x >= 0 && point.y >= 0
-                && point.x <= shell.timeline.width && point.y <= shell.timeline.height)
-            act("add_to_timeline", { asset: asset })
+        if (point.x < 0 || point.y < 0
+                || point.x > shell.timeline.width || point.y > shell.timeline.height)
+            return
+        var entry = assetData.assets.filter(function (item) { return String(item.id) === String(asset) })[0]
+        var target = shell.timeline.dropAt(point.x, point.y, entry ? entry.kind : "")
+        var args = { asset: asset }
+        if (target) {
+            args.start = String(target.start)
+            if (target.track !== "")
+                args.track = String(target.track)
+        }
+        act("add_to_timeline", args)
     }
     // Import: a phone offers its photo library and its files; elsewhere the file dialog opens.
     function requestImport() {
@@ -77,15 +93,23 @@ ApplicationWindow {
     // Media is copied into the project folder, so an unsaved project is saved first and the
     // chosen files wait for it.
     property var pendingImport: []
-    function importPaths(paths) {
+    property var pendingDrop: null
+    function importPaths(paths, drop) {
         if (paths.length === 0)
             return
         if (!project.folder) {
             pendingImport = paths
+            pendingDrop = drop
             saveProjectDialog.open()
         } else {
-            act("import_media", { paths: paths })
+            var result = act("import_media", { paths: paths })
+            if (drop && result.ok)
+                result.created.forEach(function (asset) { win.addMediaAtDrop(asset, drop.x, drop.y) })
         }
+    }
+    function dropFiles(urls, x, y) {
+        var paths = urls.map(function (url) { return url.toString() })
+        importPaths(paths, { x: x, y: y })
     }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
@@ -184,6 +208,7 @@ ApplicationWindow {
     property var e2eDriver: null
     property int e2eStage: 0
     property int e2eWait: 0
+    property real e2eDropTick: 0
     // the window width the session runs at (--e2e-width; the desktop default) and the layout
     // class that width has, so a layout check can restore it
     property int e2eWidth: 1280
@@ -349,8 +374,14 @@ ApplicationWindow {
             }
             if (!assetCell)
                 return
-            var target = shell.timeline.mapToItem(null, shell.timeline.width / 2,
-                                                  shell.timeline.height / 2)
+            var dropX = Math.min(160, shell.timeline.laneWidth - 1)
+            var dropY = Theme.rulerHeight + Theme.trackGap + Theme.trackHeight / 2
+            var target = shell.timeline.mapToItem(null, shell.timeline.headerWidth + dropX, dropY)
+            var frame = TimelineMath.frame(shell.timeline.fpsNum, shell.timeline.fpsDen)
+            e2eDropTick = Math.round((dropX / timelineData.pps * TimelineMath.tps) / frame) * frame
+            // The spine is magnetic by default: it would compact the dropped clip to 0, so the
+            // session drops the way a user with the magnet off does, to check the exact tick.
+            e2eAction("set_magnet", { on: false })
             e2eDrag(assetCell, target)
             if (Theme.phone) {
                 shell.toolPanel.close()
@@ -363,6 +394,18 @@ ApplicationWindow {
             var clips = allClips()
             if (clips.length !== 1)
                 return e2eFail("expected one imported clip")
+            var mainTrack = timelineData.tracks.filter(function (track) { return track.kind === "main" })[0]
+            if (String(clips[0].track) !== String(mainTrack.id) || clips[0].start !== e2eDropTick)
+                return e2eFail("media drop placed at the wrong tick or track: track=" + clips[0].track
+                                + " expected track=" + mainTrack.id + " start=" + clips[0].start
+                                + " expected start=" + e2eDropTick)
+            e2eAction("undo", {})
+            if (project.clip_count !== 0)
+                return e2eFail("undo did not remove the dropped clip")
+            e2eAction("redo", {})
+            if (project.clip_count !== 1 || allClips()[0].start !== e2eDropTick)
+                return e2eFail("redo did not restore the dropped clip")
+            e2eAction("set_magnet", { on: true })
             var selectedClip = String(clips[0].id)
             e2eTimer.stop()
             e2eDriver.report("E2E selected clip; checking layouts")
@@ -544,6 +587,8 @@ ApplicationWindow {
             act("split_at_playhead", { clip: clip })
         }
         timeline.onDeleteRequested: ids => act("delete_clips", { clips: ids })
+        timeline.onTrackSwitched: (track, prop, value) =>
+            act("set_track_switch", { track: track, switch: prop, on: value })
         timeline.onMarkerRequested: at => act("add_marker", { time: String(at) })
         timeline.onSnappingChanged: act("set_snapping", { on: timeline.snapping })
         timeline.onPixelsPerSecondChanged: act("set_zoom", { pps: timeline.pixelsPerSecond })
@@ -713,14 +758,17 @@ ApplicationWindow {
                     win.pendingReplace = null
             }
             var waiting = win.pendingImport
+            var drop = win.pendingDrop
             win.pendingImport = []
+            win.pendingDrop = null
             if (saved.ok)
-                win.importPaths(waiting)
+                win.importPaths(waiting, drop)
         }
         onRejected: {
             win.saveThenReplace = false
             win.pendingReplace = null
             win.pendingImport = []
+            win.pendingDrop = null
         }
     }
     ImportSheet {

@@ -35,7 +35,7 @@ use reframe_audio::voice::{VoicePreset, apply_voice};
 use reframe_audio::{AudioError, units::db_to_lin};
 use reframe_core::audio::VocalIsolation;
 use reframe_core::clip::{Clip, ClipKind};
-use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline};
+use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, TrackKind};
 use reframe_core::property::PropertyPath;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Audio;
@@ -333,7 +333,11 @@ impl Renderer {
             return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
         }
         let mut prepared = Vec::new();
-        for (track, _) in timeline.tracks() {
+        let any_solo = timeline.audio.iter().any(|track| track.solo);
+        for (track, kind) in timeline.tracks() {
+            if track.muted || (kind == TrackKind::Audio && any_solo && !track.solo) {
+                continue;
+            }
             for clip in &track.clips {
                 if clip.audio.mute {
                     continue;

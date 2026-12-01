@@ -10,7 +10,7 @@ use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{Animation, ChromaKey, Filter, Mask, Transition};
 use reframe_core::{
@@ -177,6 +177,15 @@ impl EditorState {
 
     pub fn reorder_track(&mut self, track: Id, index: usize) -> Result<Outcome> {
         self.batch(vec![Operation::ReorderTrack { track, index }])
+    }
+
+    pub fn set_track_switch(
+        &mut self,
+        track: Id,
+        switch: TrackSwitch,
+        on: bool,
+    ) -> Result<Outcome> {
+        self.batch(vec![Operation::SetTrackSwitch { track, switch, on }])
     }
 
     /// The first track of `kind` where `[start, start + duration)` is free, if any.

@@ -940,6 +940,10 @@ fn every_action_errors_typed() {
             "reorder_track",
             json!({ "track": 999_999, "index": 0 }).to_string(),
         ),
+        (
+            "set_track_switch",
+            json!({ "track": 999_999, "switch": "locked", "on": true }).to_string(),
+        ),
         // clips
         ("add_to_timeline", json!({ "asset": 999_999 }).to_string()),
         ("add_text", json!({ "preset": "bogus" }).to_string()),
@@ -1311,4 +1315,90 @@ fn auto_duck_and_classical_vocal_modes_are_settable_and_undoable() {
             .vocal_isolation,
         reframe_core::audio::VocalIsolation::Off
     );
+}
+#[test]
+fn locked_track_refuses_trim_and_split_until_unlocked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Locked", dir.path());
+    let (_, clip) = import_video_clip(&mut state, dir.path(), 60);
+    let track = state.project().timeline.main.id;
+    must(
+        &mut state,
+        "set_track_switch",
+        &format!(r#"{{"track":"{}","switch":"locked","on":true}}"#, track.0),
+    );
+    let trim = call(
+        &mut state,
+        "trim_clip",
+        &format!(
+            r#"{{"clip":"{}","edge":"tail","delta":"{}"}}"#,
+            clip.0, -FRAME
+        ),
+    );
+    assert!(!trim.ok);
+    assert!(trim.error.unwrap().contains("locked"));
+    must(
+        &mut state,
+        "seek",
+        &format!(r#"{{"time":"{}"}}"#, FRAME * 20),
+    );
+    let split = call(
+        &mut state,
+        "split_at_playhead",
+        &format!(r#"{{"clip":"{}"}}"#, clip.0),
+    );
+    assert!(!split.ok);
+    assert!(split.error.unwrap().contains("locked"));
+    must(
+        &mut state,
+        "set_track_switch",
+        &format!(r#"{{"track":"{}","switch":"locked","on":false}}"#, track.0),
+    );
+    assert!(
+        call(
+            &mut state,
+            "trim_clip",
+            &format!(
+                r#"{{"clip":"{}","edge":"tail","delta":"{}"}}"#,
+                clip.0, -FRAME
+            ),
+        )
+        .ok
+    );
+}
+
+#[test]
+fn analyzed_asset_waveform_is_published_on_timeline_clips() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Waveform", dir.path());
+    let audio = write_test_audio(dir.path(), "tone.wav", 1.0);
+    let imported = state.import_media(&[audio]).unwrap();
+    let asset = imported.imported[0];
+    must(
+        &mut state,
+        "add_to_timeline",
+        &format!(r#"{{"asset":"{}","start":"0"}}"#, asset.0),
+    );
+    let mut peaks = Vec::new();
+    for _ in 0..20 {
+        let snapshot: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+        // The audio clip lands on an audio track, not on the (first) main track.
+        let clip = snapshot["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|track| track["clips"].as_array().cloned().unwrap_or_default())
+            .find(|clip| clip["asset"].as_u64() == Some(asset.0))
+            .expect("the imported asset has no timeline clip");
+        peaks = clip["peaks"].as_array().unwrap().clone();
+        if !peaks.is_empty() {
+            break;
+        }
+        state.wait_for_event(Duration::from_millis(500));
+        state.poll();
+    }
+    assert!(!peaks.is_empty(), "worker peaks were not published");
+    assert!(peaks.iter().any(|peak| peak.as_f64().unwrap() > 0.3));
 }

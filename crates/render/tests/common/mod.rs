@@ -245,19 +245,13 @@ impl Fixture {
     /// vector: `overlay[0]` is the topmost) and returns its id.
     pub fn overlay_track(&mut self) -> Id {
         let id = self.project.alloc_id();
-        self.project.timeline.overlay.push(Track {
-            id,
-            clips: Vec::new(),
-        });
+        self.project.timeline.overlay.push(Track::new(id));
         id
     }
 
     pub fn audio_track(&mut self) -> Id {
         let id = self.project.alloc_id();
-        self.project.timeline.audio.push(Track {
-            id,
-            clips: Vec::new(),
-        });
+        self.project.timeline.audio.push(Track::new(id));
         id
     }
 

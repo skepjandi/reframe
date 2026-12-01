@@ -504,6 +504,7 @@ fn compound_clips_carry_their_inner_sound() {
             at(10),
             at(0),
         )],
+        ..reframe_core::project::Track::new(inner_audio_track)
     });
     let id = fx.project.alloc_id();
     let mut outer = reframe_core::Clip::new(
@@ -714,4 +715,25 @@ fn render_vocal_modes_keep_center_or_sides() {
             .iter()
             .all(|f| (f[0] - f[1]).abs() < 1e-5)
     );
+}
+#[test]
+fn track_mute_and_solo_filter_the_export_audio_plan() {
+    let source = sine(48_000, 2, 48_000, 440.0, 0.2);
+    let (mut fx, _) = one_clip(&source, 10);
+    let asset = fx.project.assets[0].id;
+    let second = fx.audio_track();
+    fx.clip(second, ClipKind::Media { asset }, 0, 10, 0);
+    fx.project.timeline.audio[0].muted = true;
+    let plan = fx
+        .renderer()
+        .audio_plan(&fx.project, MixOptions::default())
+        .unwrap();
+    assert_eq!(plan.source_count(), 1);
+    fx.project.timeline.audio[0].muted = false;
+    fx.project.timeline.audio[1].solo = true;
+    let plan = fx
+        .renderer()
+        .audio_plan(&fx.project, MixOptions::default())
+        .unwrap();
+    assert_eq!(plan.source_count(), 1);
 }

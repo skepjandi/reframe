@@ -117,7 +117,7 @@ fn import_then_ops_apply_builds_a_timeline() {
     assert!(info.contains("clips:    3"), "{info}");
     assert!(info.contains("markers:  1"), "{info}");
     assert!(info.contains("duration: 8.000 s"), "{info}");
-    assert!(info.contains("format:   v4"), "{info}");
+    assert!(info.contains("format:   v5"), "{info}");
     assert!(!folder.join("project.json.part").exists());
 }
 
@@ -167,7 +167,10 @@ fn ops_apply_sets_auto_duck_and_classical_vocal_mode() {
     let project: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(folder.join("project.json")).unwrap())
             .unwrap();
-    assert_eq!(project["format_version"], 4);
+    assert_eq!(
+        project["format_version"],
+        u64::from(reframe_core::FORMAT_VERSION)
+    );
     let audio = &project["timeline"]["audio"][0]["clips"][0]["audio"];
     assert_eq!(audio["duck"]["amount_db"], 18.0);
     assert_eq!(audio["duck"]["attack"], 14_112_000);

@@ -477,6 +477,7 @@ fn templates_reach_slots_inside_compounds_and_remap_stickers() {
                 Ticks::ZERO,
             ),
         ],
+        ..Track::new(track)
     });
     p.validate().unwrap();
     let template = Template {

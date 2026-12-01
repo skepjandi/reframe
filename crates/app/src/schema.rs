@@ -77,7 +77,12 @@ pub struct TrackJson {
     pub kind: String,
     /// Position within its group.
     pub index: usize,
+    pub name: String,
     pub selected: bool,
+    pub locked: bool,
+    pub muted: bool,
+    pub hidden: bool,
+    pub solo: bool,
     pub clips: Vec<ClipJson>,
 }
 
@@ -108,6 +113,8 @@ pub struct ClipJson {
     /// `image://thumbs/clip/<id>/<count>/<height>/<revision>`: a strip of `thumb_count` pictures.
     pub thumb: Option<String>,
     pub thumb_count: usize,
+    /// Display peaks are empty until the media worker has analyzed the source.
+    pub peaks: Vec<f64>,
     /// Peaks for this clip are available through `waveform` (see the wiki).
     pub waveform: bool,
 }

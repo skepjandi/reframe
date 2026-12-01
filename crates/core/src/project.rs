@@ -23,7 +23,7 @@ use crate::speed::SpeedError;
 use crate::time::{FrameRate, Ticks, TimeError};
 use crate::visual::{FieldResult, check};
 
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -131,6 +131,32 @@ pub struct Track {
     pub id: Id,
     /// Sorted by `start`; clips on one track never overlap.
     pub clips: Vec<Clip>,
+    /// Editing is refused (move, trim, split, delete, duplicate, placing new clips).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// The track's clips make no sound in preview and export.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+    /// The track's clips are not drawn (picture tracks only).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// While any audio track is solo, only soloed audio tracks make sound.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub solo: bool,
+}
+
+impl Track {
+    /// A track with no clips and every switch off.
+    pub fn new(id: Id) -> Track {
+        Track {
+            id,
+            clips: Vec::new(),
+            locked: false,
+            muted: false,
+            hidden: false,
+            solo: false,
+        }
+    }
 }
 
 /// Where a clip lives.
@@ -143,6 +169,10 @@ pub struct ClipLoc {
 
 fn yes() -> bool {
     true
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_true(v: &bool) -> bool {
@@ -164,10 +194,7 @@ impl Timeline {
     pub fn new(main_id: Id) -> Timeline {
         Timeline {
             overlay: Vec::new(),
-            main: Track {
-                id: main_id,
-                clips: Vec::new(),
-            },
+            main: Track::new(main_id),
             audio: Vec::new(),
             magnet: true,
         }
@@ -974,6 +1001,7 @@ mod tests {
         project.timeline.overlay.push(Track {
             id: track,
             clips: vec![clip.clone()],
+            ..Track::new(track)
         });
         assert_eq!(project.validate(), Ok(()));
         let mut on_audio = project.clone();
@@ -981,6 +1009,7 @@ mod tests {
         on_audio.timeline.audio.push(Track {
             id: track,
             clips: vec![clip],
+            ..Track::new(track)
         });
         assert_eq!(
             on_audio.validate(),
@@ -997,6 +1026,7 @@ mod tests {
         project.timeline.audio.push(Track {
             id: track,
             clips: vec![audio.clone()],
+            ..Track::new(track)
         });
         assert_eq!(
             project.validate(),
@@ -1218,6 +1248,7 @@ mod tests {
         project.timeline.overlay.push(Track {
             id: overlay,
             clips: vec![freeze_clip, text_clip.clone()],
+            ..Track::new(overlay)
         });
         assert_eq!(project.validate(), Ok(()));
         let mut negative = project.clone();
@@ -1295,7 +1326,7 @@ mod tests {
             rejects(|p| {
                 for _ in 0..MAX_TRACKS {
                     let id = p.alloc_id();
-                    p.timeline.overlay.push(Track { id, clips: vec![] });
+                    p.timeline.overlay.push(Track::new(id));
                 }
             }),
             ProjectError::TooManyTracks
@@ -1398,10 +1429,12 @@ mod tests {
         project.timeline.overlay.push(Track {
             id: overlay,
             clips: vec![],
+            ..Track::new(overlay)
         });
         project.timeline.audio.push(Track {
             id: audio,
             clips: vec![],
+            ..Track::new(audio)
         });
         let main_id = project.timeline.main.id;
         assert_eq!(

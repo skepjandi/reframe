@@ -399,7 +399,9 @@ impl Renderer {
         }
         let tracks = std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev());
         for track in tracks {
-            if let Some(idx) = active(track, t) {
+            if !track.hidden
+                && let Some(idx) = active(track, t)
+            {
                 canvas = self.apply_clip(ctx, track, idx, t, canvas, depth)?;
             }
         }

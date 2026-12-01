@@ -784,6 +784,7 @@ fn template() -> (Template, Id, Id) {
             secs(2),
             Ticks::ZERO,
         )],
+        ..reframe_core::project::Track::new(overlay_id)
     });
     let mid = p.alloc_id();
     p.markers.push(reframe_core::project::Marker {
@@ -985,6 +986,7 @@ fn template_with_extracted_audio_and_lut_remaps_references() {
     p.timeline.audio.push(reframe_core::project::Track {
         id: at,
         clips: vec![audio],
+        ..reframe_core::project::Track::new(at)
     });
     p.validate().unwrap();
     let t = Template {
