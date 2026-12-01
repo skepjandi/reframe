@@ -327,6 +327,8 @@ impl EditorState {
             .map(shortcuts::Keymap::load)
             .unwrap_or_default();
         self.changed.shortcuts = true;
+        // the recent list is published with the project snapshot and now has a place to be read from
+        self.changed.project = true;
     }
 
     // ------------------------------------------------------------ read access
@@ -1720,6 +1722,11 @@ mod tests {
         let list = state.recent_projects();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].path, b); // most recent first
+        // a config directory set after start-up (the window does it on load) republishes the list
+        let mut late = session();
+        late.take_changed();
+        late.set_config_dir(Some(config.path().to_path_buf()));
+        assert!(late.take_changed().project);
         assert_eq!(list[0].name, "Beta");
         // opening touches the list too
         state.open_project(&a).unwrap();
