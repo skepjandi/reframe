@@ -24,6 +24,8 @@ gif = "0.14"
 [dev-dependencies]
 proptest = "1"
 png = "0.18"
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 # FFmpeg's C API needs raw pointers; every `unsafe` block lives in `src/ffi` with a SAFETY comment.

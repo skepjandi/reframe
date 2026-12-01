@@ -164,6 +164,23 @@ impl EditorState {
         self.batch(vec![Operation::RemoveAsset { asset }])
     }
 
+    /// Imports one generated starter-pack file through the same validated, undoable path as
+    /// ordinary media. Templates are data files, not media imports.
+    pub fn import_bundled(&mut self, key: &str) -> Result<Outcome> {
+        let (path, kind) = crate::bundled::asset_path(key)
+            .ok_or_else(|| AppError::missing(format!("there is no bundled asset {key:?}")))?;
+        if kind == "template" {
+            return Err(AppError::invalid(
+                "a template is project data, not a media asset",
+            ));
+        }
+        let report = self.import_media(&[path])?;
+        if let Some((_, message)) = report.failed.first() {
+            return Err(AppError::state(message.clone()));
+        }
+        Ok(Outcome::created(&report.imported))
+    }
+
     // ------------------------------------------------------------ tracks
 
     pub fn add_track(&mut self, kind: TrackKind, index: Option<usize>) -> Result<Outcome> {

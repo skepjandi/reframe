@@ -1,0 +1,204 @@
+{
+  "packs": [
+    {
+      "id": "luts",
+      "name": "Colour looks",
+      "kind": "lut",
+      "assets": [
+        {
+          "key": "luts/warm-gold",
+          "name": "Warm gold",
+          "file": "luts/warm-gold.cube"
+        },
+        {
+          "key": "luts/cool-mist",
+          "name": "Cool mist",
+          "file": "luts/cool-mist.cube"
+        },
+        {
+          "key": "luts/teal-shadow",
+          "name": "Teal and orange",
+          "file": "luts/teal-shadow.cube"
+        },
+        {
+          "key": "luts/mono-soft",
+          "name": "Soft mono",
+          "file": "luts/mono-soft.cube"
+        },
+        {
+          "key": "luts/faded-film",
+          "name": "Faded film",
+          "file": "luts/faded-film.cube"
+        },
+        {
+          "key": "luts/vivid-pop",
+          "name": "Vivid pop",
+          "file": "luts/vivid-pop.cube"
+        },
+        {
+          "key": "luts/soft-pastel",
+          "name": "Soft pastel",
+          "file": "luts/soft-pastel.cube"
+        },
+        {
+          "key": "luts/noir",
+          "name": "Noir",
+          "file": "luts/noir.cube"
+        }
+      ],
+      "provenance": {
+        "source": "crates/xtask/src/starter (`cargo xtask starter-assets`)",
+        "version": 1,
+        "license": "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content",
+        "date": "2026-11-30",
+        "deterministic": true
+      }
+    },
+    {
+      "id": "sfx",
+      "name": "Sound effects",
+      "kind": "audio",
+      "assets": [
+        {
+          "key": "sfx/click",
+          "name": "Click",
+          "file": "audio/sfx/click.wav"
+        },
+        {
+          "key": "sfx/pop",
+          "name": "Pop",
+          "file": "audio/sfx/pop.wav"
+        },
+        {
+          "key": "sfx/whoosh",
+          "name": "Whoosh",
+          "file": "audio/sfx/whoosh.wav"
+        },
+        {
+          "key": "sfx/riser",
+          "name": "Riser",
+          "file": "audio/sfx/riser.wav"
+        },
+        {
+          "key": "sfx/impact",
+          "name": "Impact",
+          "file": "audio/sfx/impact.wav"
+        },
+        {
+          "key": "sfx/ding",
+          "name": "Ding",
+          "file": "audio/sfx/ding.wav"
+        }
+      ],
+      "provenance": {
+        "source": "crates/xtask/src/starter (`cargo xtask starter-assets`)",
+        "version": 1,
+        "license": "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content",
+        "date": "2026-11-30",
+        "deterministic": true
+      }
+    },
+    {
+      "id": "beds",
+      "name": "Music beds",
+      "kind": "audio",
+      "assets": [
+        {
+          "key": "beds/calm-bed",
+          "name": "Calm bed",
+          "file": "audio/beds/calm-bed.wav"
+        },
+        {
+          "key": "beds/pulse-bed",
+          "name": "Pulse bed",
+          "file": "audio/beds/pulse-bed.wav"
+        },
+        {
+          "key": "beds/bright-bed",
+          "name": "Bright bed",
+          "file": "audio/beds/bright-bed.wav"
+        }
+      ],
+      "provenance": {
+        "source": "crates/xtask/src/starter (`cargo xtask starter-assets`)",
+        "version": 1,
+        "license": "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content",
+        "date": "2026-11-30",
+        "deterministic": true
+      }
+    },
+    {
+      "id": "stickers",
+      "name": "Stickers",
+      "kind": "image",
+      "assets": [
+        {
+          "key": "stickers/arrow",
+          "name": "Arrow",
+          "file": "stickers/arrow.png"
+        },
+        {
+          "key": "stickers/star",
+          "name": "Star",
+          "file": "stickers/star.png"
+        },
+        {
+          "key": "stickers/heart",
+          "name": "Heart",
+          "file": "stickers/heart.png"
+        },
+        {
+          "key": "stickers/burst",
+          "name": "Burst",
+          "file": "stickers/burst.png"
+        },
+        {
+          "key": "stickers/frame",
+          "name": "Frame",
+          "file": "stickers/frame.png"
+        },
+        {
+          "key": "stickers/speech-bubble",
+          "name": "Speech bubble",
+          "file": "stickers/speech-bubble.png"
+        }
+      ],
+      "provenance": {
+        "source": "crates/xtask/src/starter (`cargo xtask starter-assets`)",
+        "version": 1,
+        "license": "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content",
+        "date": "2026-11-30",
+        "deterministic": true
+      }
+    },
+    {
+      "id": "templates",
+      "name": "Templates",
+      "kind": "template",
+      "assets": [
+        {
+          "key": "templates/title-centre",
+          "name": "Title centre",
+          "file": "templates/title-centre.json"
+        },
+        {
+          "key": "templates/lower-third",
+          "name": "Lower third",
+          "file": "templates/lower-third.json"
+        },
+        {
+          "key": "templates/end-card",
+          "name": "End card",
+          "file": "templates/end-card.json"
+        }
+      ],
+      "provenance": {
+        "source": "crates/xtask/src/starter (`cargo xtask starter-assets`)",
+        "version": 1,
+        "license": "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content",
+        "date": "2026-11-30",
+        "deterministic": true
+      }
+    }
+  ]
+}

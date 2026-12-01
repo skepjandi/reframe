@@ -15,6 +15,8 @@ pub enum XtaskError {
         expected: String,
         actual: String,
     },
+    #[error("starter packs: {0}")]
+    Starter(String),
     #[error("`{command}` failed ({status})")]
     CommandFailed { command: String, status: String },
     #[error("cannot start `{command}`: {source}")]

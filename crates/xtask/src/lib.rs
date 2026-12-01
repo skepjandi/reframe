@@ -1,10 +1,12 @@
-//! `cargo xtask`: build tooling. Today: `ffmpeg` (build / verify the pinned LGPL FFmpeg).
+//! `cargo xtask`: build tooling. Today: `ffmpeg` (build / verify the pinned LGPL FFmpeg) and
+//! `starter-assets` (regenerate the bundled packs under `assets/packs/`).
 
 pub mod build;
 pub mod error;
 pub mod fetch;
 pub mod manifest;
 pub mod platform;
+pub mod starter;
 pub mod verify;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +43,13 @@ pub enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Regenerate the bundled starter-asset packs (LUTs, sounds, stickers, templates) in
+    /// assets/packs/, byte-identical to the committed files.
+    StarterAssets {
+        /// Output directory (default: the repository's assets/packs).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 pub fn repo_root() -> PathBuf {
@@ -67,14 +76,32 @@ pub fn default_jobs(env_value: Option<&str>) -> usize {
 }
 
 pub fn run(cli: Cli) -> Result<(), XtaskError> {
-    let Command::Ffmpeg {
-        verify,
-        print_configure,
-        target,
-        jobs,
-        force,
-    } = cli.command;
     let root = repo_root();
+    match cli.command {
+        Command::Ffmpeg {
+            verify,
+            print_configure,
+            target,
+            jobs,
+            force,
+        } => ffmpeg(root, verify, print_configure, target, jobs, force),
+        Command::StarterAssets { out } => {
+            let out = out.unwrap_or_else(|| root.join("assets").join("packs"));
+            starter::generate(&out)?;
+            println!("starter packs written to {}", out.display());
+            Ok(())
+        }
+    }
+}
+
+fn ffmpeg(
+    root: PathBuf,
+    verify: bool,
+    print_configure: bool,
+    target: Option<String>,
+    jobs: Option<usize>,
+    force: bool,
+) -> Result<(), XtaskError> {
     let target = match target {
         Some(t) => t,
         None => build::host_triple()?,
@@ -151,11 +178,28 @@ mod tests {
             target,
             force,
             print_configure,
-        } = cli.command;
+        } = cli.command
+        else {
+            panic!("expected the ffmpeg command");
+        };
         assert!(verify && !force && !print_configure);
         assert_eq!(jobs, Some(2));
         assert_eq!(target.as_deref(), Some("t"));
         assert!(Cli::try_parse_from(["xtask", "nope"]).is_err());
+    }
+
+    #[test]
+    fn starter_assets_defaults_to_the_repo_packs_folder() {
+        let cli =
+            Cli::try_parse_from(["xtask", "starter-assets"]).unwrap_or_else(|e| panic!("{e}"));
+        let Command::StarterAssets { out } = cli.command else {
+            panic!("expected the starter-assets command");
+        };
+        assert!(
+            out.is_none(),
+            "the default is the repository's assets/packs"
+        );
+        assert!(Cli::try_parse_from(["xtask", "starter-assets", "--out", "/tmp/p"]).is_ok());
     }
 
     #[test]

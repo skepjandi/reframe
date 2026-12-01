@@ -174,6 +174,20 @@ QtObject {
         walk(root)
         return found
     }
+    function findByAccessibleName(root, name) {
+        var found = null
+        function walk(it) {
+            if (found) return
+            if (it.Accessible.name === name && it.visible && it.width > 0) {
+                found = it
+                return
+            }
+            for (var i = 0; i < it.children.length; i++) walk(it.children[i])
+        }
+        walk(root)
+        return found
+    }
+
 
     // A tool on the phone opens its panel under the timeline: the player and the clips stay on screen.
     function phonePanel() {
@@ -277,6 +291,32 @@ QtObject {
                 picker = dd.data[i]
         t.check(picker !== null && picker.opened && picker.y + picker.height >= t.height - 1, "a dropdown opens as a sheet at the bottom")
         t.key(Qt.Key_Escape)
+        t.clear()
+        var included = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; included: [{key: "sfx/ding", name: "Ding", pack: "sfx", packName: "Sound effects", icon: "audio-lines"}]; property var log: []; onIncludedImported: key => log.push(key) }')
+        t.pause()
+        var browse = findByName(included, "Browse assets included with Reframe")
+        t.check(browse !== null, "the included library is available with no project media")
+        t.tap(t.at(browse))
+        t.pause()
+        var includedMenu = null
+        for (var j = 0; j < included.data.length; j++)
+            if (included.data[j].sheet !== undefined && included.data[j].name === "Included with Reframe")
+                includedMenu = included.data[j]
+        t.check(includedMenu !== null && includedMenu.opened, "included asset packs open as an action sheet")
+        var soundPack = findByAccessibleName(includedMenu.contentItem, "Sound effects")
+        t.check(soundPack !== null, "the action sheet lists the sound pack")
+        t.tap(t.at(soundPack))
+        t.pause()
+        var assetsMenu = null
+        for (var k = 0; k < included.data.length; k++)
+            if (included.data[k].sheet !== undefined && included.data[k].name === "Sound effects")
+                assetsMenu = included.data[k]
+        t.check(assetsMenu !== null && assetsMenu.opened, "choosing a pack lists its contents")
+        var ding = findByAccessibleName(assetsMenu.contentItem, "Ding")
+        t.check(ding !== null, "the pack lists a bundled sound")
+        t.tap(t.at(ding))
+        t.pause()
+        t.same(included.log, ["sfx/ding"], "choosing an included row reports its import key")
         t.clear()
 
         var md = t.make('Modal { title: "Rename"; acceptText: "Save"; property var log: []; onAccepted: log.push("ok"); onRejected: log.push("no") }')

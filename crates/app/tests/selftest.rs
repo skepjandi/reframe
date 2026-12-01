@@ -159,7 +159,12 @@ fn run_editor_session(window_width: Option<u32>) {
 
     let project: serde_json::Value =
         serde_json::from_slice(&std::fs::read(project_path.join("project.json")).unwrap()).unwrap();
-    assert_eq!(project["assets"].as_array().unwrap().len(), 1);
+    let assets = project["assets"].as_array().unwrap();
+    assert_eq!(assets.len(), 2);
+    assert!(
+        assets.iter().any(|asset| asset["kind"] == "lut"),
+        "the bundled LUT was not registered"
+    );
     let main_clips = project["timeline"]["main"]["clips"].as_array().unwrap();
     assert!(main_clips.len() >= 2);
     assert!(main_clips.iter().any(|clip| !clip["filter"].is_null()));
