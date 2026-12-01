@@ -24,7 +24,7 @@ use reframe_app::schema::{
 use reframe_app::state::{EditorState, MAX_PPS, MIN_PPS};
 use reframe_core::{FrameRate, Id, TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Audio, Frame};
-use reframe_media::ExportSettings as EncodeSettings;
+use reframe_media::{AudioCodec, AudioExport, ExportSettings as EncodeSettings};
 use reframe_media::{
     AudioFileSettings, AudioFormat, Container, DecodeOptions, Encoder, HwPolicy, RateControl,
     VideoCodec, VideoDecoder, export_audio, probe,
@@ -112,6 +112,40 @@ fn write_test_video(dir: &Path, name: &str, frames: u32) -> PathBuf {
         encoder
             .push_video(&pattern_frame(64, 36, index), i64::from(index))
             .expect("frame");
+    }
+    encoder.finish().expect("finish");
+    path
+}
+
+fn write_shifted_video(dir: &Path, name: &str, frames: u32, offset: u32) -> PathBuf {
+    let path = dir.join(name);
+    let mut settings = EncodeSettings::new(64, 36, FPS_30, VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Off;
+    settings.rate_control = RateControl::Crf(10);
+    let mut encoder = Encoder::create(&path, &settings).expect("create shifted encoder");
+    for index in 0..frames {
+        encoder
+            .push_video(&pattern_frame(64, 36, index + offset), i64::from(index))
+            .expect("shifted frame");
+    }
+    encoder.finish().expect("finish shifted video");
+    path
+}
+
+fn write_long_video_with_audio(dir: &Path) -> PathBuf {
+    let path = dir.join("long.mp4");
+    let mut settings = EncodeSettings::new(64, 36, FPS_30, VideoCodec::H264, Container::Mp4);
+    settings.audio = Some(AudioExport::new(AudioCodec::Aac, 48_000, 1));
+    settings.hardware = HwPolicy::Off;
+    settings.rate_control = RateControl::Crf(10);
+    let mut encoder = Encoder::create(&path, &settings).expect("create long-video encoder");
+    encoder
+        .push_audio(&sine(48_000, 1, 15 * 48_000, 220.0, 0.5))
+        .expect("encode audio");
+    for index in 0..450 {
+        encoder
+            .push_video(&pattern_frame(64, 36, index), i64::from(index))
+            .expect("encode frame");
     }
     encoder.finish().expect("finish");
     path
@@ -1184,6 +1218,32 @@ fn every_action_errors_typed() {
         ("beat_markers", json!({ "clip": 999_999 }).to_string()),
         ("remove_silences", json!({ "clip": 999_999 }).to_string()),
         ("attach_track", json!({}).to_string()),
+        ("stabilize", json!({ "clip": 999_999 }).to_string()),
+        ("deflicker", json!({ "clip": 999_999 }).to_string()),
+        ("slowmo", json!({ "clip": 999_999 }).to_string()),
+        (
+            "color_match",
+            json!({ "clip": 999_999, "reference": 999_999 }).to_string(),
+        ),
+        ("auto_reframe", json!({ "clip": 999_999 }).to_string()),
+        ("find_shorts", json!({ "asset": 999_999 }).to_string()),
+        (
+            "add_short",
+            json!({ "asset": 999_999, "start": 0, "end": 1 }).to_string(),
+        ),
+        (
+            "set_cutout",
+            json!({ "clip": 999_999, "on": false }).to_string(),
+        ),
+        ("transcribe", json!({ "asset": 999_999 }).to_string()),
+        ("cancel_transcription", String::new()),
+        ("list_templates", String::new()),
+        ("apply_template", json!({}).to_string()),
+        ("generate_proxies", String::new()),
+        ("cancel_proxies", String::new()),
+        ("start_voiceover", String::new()),
+        ("stop_voiceover", String::new()),
+        ("cancel_voiceover", String::new()),
         // export
         (
             "start_export",
@@ -1249,6 +1309,7 @@ fn every_action_errors_typed() {
         "bundled_assets",
         "shortcuts",
         "reset_shortcuts",
+        "set_use_proxies",
     ];
     for action in ACTIONS {
         assert!(
@@ -2175,4 +2236,270 @@ fn render_preview(state: &mut EditorState) -> std::sync::Arc<Frame> {
         .expect("preview result")
         .frame
         .expect("rendered frame")
+}
+
+// ---------------------------------------------------------------------------------------------- Smart tools
+
+#[test]
+fn smart_clip_actions_store_undoable_results() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Smart session", &project);
+    let (asset, clip) = import_video_clip(&mut state, tmp.path(), 12);
+
+    must(
+        &mut state,
+        "deflicker",
+        &json!({"clip": clip.0}).to_string(),
+    );
+    assert!(
+        !state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .deflicker
+            .as_ref()
+            .unwrap()
+            .gains
+            .is_empty()
+    );
+    assert!(state.undo().unwrap());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .deflicker
+            .is_none()
+    );
+
+    must(&mut state, "slowmo", &json!({"clip": clip.0}).to_string());
+    assert!(state.project().timeline.clip(clip).unwrap().slowmo);
+    assert!(state.undo().unwrap());
+    assert!(!state.project().timeline.clip(clip).unwrap().slowmo);
+    must(
+        &mut state,
+        "stabilize",
+        &json!({"clip": clip.0}).to_string(),
+    );
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .stabilization
+            .is_some(),
+        "the session stores the analysed transform"
+    );
+    assert!(state.undo().unwrap());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .stabilization
+            .is_none()
+    );
+
+    must(
+        &mut state,
+        "auto_reframe",
+        &json!({"clip": clip.0, "aspect": 0.5625}).to_string(),
+    );
+    assert!(
+        !state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .is_empty()
+    );
+    assert!(state.undo().unwrap());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .is_empty()
+    );
+
+    let reference = write_shifted_video(tmp.path(), "reference.mp4", 12, 7);
+    let report = state.import_media(&[reference]).unwrap();
+    let reference = report.imported[0];
+    must(
+        &mut state,
+        "color_match",
+        &json!({"clip": clip.0, "reference": reference.0}).to_string(),
+    );
+    assert_ne!(
+        state.project().timeline.clip(clip).unwrap().adjustments,
+        Default::default()
+    );
+    assert!(state.undo().unwrap());
+    assert_eq!(
+        state.project().timeline.clip(clip).unwrap().adjustments,
+        Default::default()
+    );
+
+    assert_eq!(state.project().asset(asset).unwrap().id, asset);
+}
+
+#[test]
+fn cutout_and_transcription_refuse_missing_models_with_typed_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    let config = tmp.path().join("config");
+    fs::create_dir(&config).unwrap();
+    let mut state = new_state();
+    state.set_config_dir(Some(config));
+    stored_project(&mut state, "Missing models", &project);
+    let (_, clip) = import_video_clip(&mut state, tmp.path(), 3);
+    let cutout = state.set_cutout(Some(clip), true).unwrap_err();
+    assert!(matches!(
+        cutout,
+        reframe_app::error::AppError::ModelMissing { ref model, .. }
+            if model == "u2netp"
+    ));
+
+    let audio = write_test_audio(tmp.path(), "speech.wav", 1.0);
+    let report = state.import_media(&[audio]).unwrap();
+    let whisper = state
+        .start_transcription(
+            report.imported[0],
+            Ticks::ZERO..Ticks(TICKS_PER_SECOND),
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        whisper,
+        reframe_app::error::AppError::ModelMissing { ref model, .. }
+            if model == "whisper-tiny-q5_1"
+    ));
+}
+
+#[test]
+fn user_template_apply_is_one_undoable_session_action() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Template session", &project);
+    let (_, original) = import_video_clip(&mut state, tmp.path(), 3);
+    let template_dir = tmp.path().join("templates");
+    fs::create_dir(&template_dir).unwrap();
+    let template_path = template_dir.join("starter.json");
+    let template = reframe_core::template::Template {
+        name: "Starter".into(),
+        project: state.project().clone(),
+        slots: Vec::new(),
+    };
+    fs::write(&template_path, serde_json::to_vec(&template).unwrap()).unwrap();
+    let listed = must(
+        &mut state,
+        "list_templates",
+        &json!({"folder": template_dir.display().to_string()}).to_string(),
+    );
+    assert_eq!(listed.data["templates"][0]["name"], "Starter");
+
+    must(
+        &mut state,
+        "apply_template",
+        &json!({"path": template_path.display().to_string(), "fills": {}}).to_string(),
+    );
+    let replaced = state.project().timeline.main.clips[0].id;
+    assert_ne!(replaced, original, "template clip ids are reallocated");
+    assert!(state.undo().unwrap());
+    assert_eq!(state.project().timeline.main.clips[0].id, original);
+}
+
+#[test]
+fn proxy_job_and_fake_voiceover_create_project_media() {
+    use reframe_audio::playback::{InputBackend, NullInput};
+    use std::sync::{Arc, Mutex};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Workers", &project);
+    let (asset, _) = import_video_clip(&mut state, tmp.path(), 3);
+    must(
+        &mut state,
+        "generate_proxies",
+        &json!({"scale": 0.5}).to_string(),
+    );
+    let proxy = reframe_app::proxy_job::proxy_path(&project, asset);
+    for _ in 0..500 {
+        state.poll();
+        if proxy.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(proxy.exists(), "proxy generation produced an encoded file");
+
+    let fake = NullInput::new(48_000, 1).unwrap();
+    let feed = Arc::new(Mutex::new(fake.clone()));
+    state.set_input_factory(Arc::new(move || {
+        Ok(Box::new(fake.clone()) as Box<dyn InputBackend>)
+    }));
+    must(&mut state, "start_voiceover", "{}");
+    assert!(feed.lock().unwrap().feed(&vec![0.25; 4_800]));
+    let recorded = must(&mut state, "stop_voiceover", "{}");
+    assert_eq!(
+        recorded.created.len(),
+        3,
+        "recording imports, adds a track and places the take"
+    );
+    assert!(!state.project().timeline.audio[0].clips.is_empty());
+    let clips_before_cancel = state.project().timeline.audio[0].clips.len();
+    must(&mut state, "start_voiceover", "{}");
+    assert!(feed.lock().unwrap().feed(&vec![0.25; 2_400]));
+    must(&mut state, "cancel_voiceover", "{}");
+    assert_eq!(
+        state.project().timeline.audio[0].clips.len(),
+        clips_before_cancel,
+        "cancel discards the unfinished take"
+    );
+}
+
+#[test]
+fn shorts_candidates_are_shown_for_acceptance_as_an_undoable_clip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Shorts session", &project);
+    let video = write_long_video_with_audio(tmp.path());
+    let asset = state.import_media(&[video]).unwrap().imported[0];
+    let found = must(
+        &mut state,
+        "find_shorts",
+        &json!({"asset": asset.0}).to_string(),
+    );
+    let candidates = found.data["candidates"].as_array().unwrap();
+    assert!(
+        !candidates.is_empty(),
+        "analysis found at least one acceptable span"
+    );
+    let candidate = &candidates[0];
+    let old_count = state.project().timeline.main.clips.len();
+    must(
+        &mut state,
+        "add_short",
+        &json!({
+            "asset": asset.0,
+            "start": candidate["start"].to_string(),
+            "end": candidate["end"].to_string()
+        })
+        .to_string(),
+    );
+    assert_eq!(state.project().timeline.main.clips.len(), old_count + 1);
+    assert!(state.undo().unwrap());
+    assert_eq!(state.project().timeline.main.clips.len(), old_count);
 }

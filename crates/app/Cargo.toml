@@ -21,12 +21,13 @@ path = "src/main.rs"
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }
-reframe-render = { path = "../render" }
+reframe-render = { path = "../render", features = ["neural"] }
 reframe-audio = { path = "../audio" }
 reframe-engine = { path = "../engine" }
 reframe-fx = { path = "../fx" }
 reframe-ai = { path = "../ai" }
 reframe-update = { path = "../update" }
+reframe-neural = { path = "../neural" }
 thiserror.workspace = true
 cxx = "1"
 cxx-qt = "=0.10.0"

@@ -41,6 +41,8 @@ struct Request {
     root: PathBuf,
     time: Ticks,
     scale: f64,
+    use_proxies: bool,
+    cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
 enum Message {
@@ -81,22 +83,40 @@ struct Cached {
     renderer: Renderer,
     root: PathBuf,
     scale: f64,
+    use_proxies: bool,
+    cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
 fn render(cached: &mut Option<Cached>, request: &Request) -> std::result::Result<Frame, String> {
-    let stale = cached
-        .as_ref()
-        .is_none_or(|c| c.root != request.root || c.scale != request.scale);
+    let stale = cached.as_ref().is_none_or(|c| {
+        c.root != request.root
+            || c.scale != request.scale
+            || c.use_proxies != request.use_proxies
+            || match (&c.cutout, &request.cutout) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+                (None, None) => false,
+                _ => true,
+            }
+    });
     if stale {
         let options = RenderOptions {
             preview_scale: request.scale,
+            use_proxies: request.use_proxies,
             ..RenderOptions::default()
         };
-        let renderer = Renderer::new(&request.root, options).map_err(|e| e.to_string())?;
+        let renderer = match &request.cutout {
+            Some(resolver) => {
+                Renderer::with_cutout_resolver(&request.root, options, Arc::clone(resolver))
+            }
+            None => Renderer::new(&request.root, options),
+        }
+        .map_err(|e| e.to_string())?;
         *cached = Some(Cached {
             renderer,
             root: request.root.clone(),
             scale: request.scale,
+            use_proxies: request.use_proxies,
+            cutout: request.cutout.clone(),
         });
     }
     match cached {
@@ -165,6 +185,8 @@ impl FrameProvider {
         root: PathBuf,
         time: Ticks,
         scale: f64,
+        use_proxies: bool,
+        cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
     ) -> Result<u64> {
         if !scale.is_finite() || !(MIN_PREVIEW_SCALE..=MAX_PREVIEW_SCALE).contains(&scale) {
             return Err(AppError::invalid(format!(
@@ -180,6 +202,8 @@ impl FrameProvider {
                 root,
                 time,
                 scale,
+                use_proxies,
+                cutout,
             }))
             .map_err(|_| AppError::state("the preview worker is not running"))?;
         Ok(generation)
@@ -430,7 +454,14 @@ mod tests {
         for scale in [0.0, 0.01, 1.5, f64::NAN, f64::INFINITY, -1.0] {
             assert!(
                 provider
-                    .request(Arc::clone(&project), PathBuf::from("."), Ticks::ZERO, scale)
+                    .request(
+                        Arc::clone(&project),
+                        PathBuf::from("."),
+                        Ticks::ZERO,
+                        scale,
+                        false,
+                        None,
+                    )
                     .is_err()
             );
         }

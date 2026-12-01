@@ -244,6 +244,14 @@ enum SmartCommand {
         #[arg(long, default_value_t = 0.0)]
         start: f64,
     },
+    /// Transcribe an audio or video asset with the user's installed Whisper and Silero models.
+    Transcribe {
+        asset: u64,
+        #[arg(long, default_value = "models")]
+        models_dir: PathBuf,
+        #[arg(long)]
+        language: Option<String>,
+    },
 }
 
 fn main() -> ExitCode {

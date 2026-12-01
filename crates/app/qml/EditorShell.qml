@@ -58,7 +58,8 @@ FocusScope {
         { id: "canvas", icon: "ratio", label: "Canvas" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
-        { id: "teleprompter", icon: "monitor-play", label: "Prompter" }
+        { id: "teleprompter", icon: "monitor-play", label: "Prompter" },
+        { id: "smart", icon: "sparkles", label: "Smart tools" }
     ]
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's

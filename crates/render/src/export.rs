@@ -470,13 +470,48 @@ pub fn export(
             ..RenderOptions::default()
         },
     )?;
+    export_rendered(&renderer, project, request, start, total, progress, cancel)
+}
+
+#[cfg(feature = "neural")]
+pub fn export_with_cutout_resolver(
+    root: &Path,
+    project: &Project,
+    request: &ExportRequest,
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+    resolver: std::sync::Arc<dyn crate::CutoutResolver>,
+) -> Result<ExportSummary> {
+    check_request(request)?;
+    let (start, total) = resolve_range(project, request)?;
+    cancelled(cancel)?;
+    let renderer = Renderer::with_cutout_resolver(
+        root,
+        RenderOptions {
+            hardware: request.hardware,
+            ..RenderOptions::default()
+        },
+        resolver,
+    )?;
+    export_rendered(&renderer, project, request, start, total, progress, cancel)
+}
+
+fn export_rendered(
+    renderer: &Renderer,
+    project: &Project,
+    request: &ExportRequest,
+    start: Ticks,
+    total: Ticks,
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
     let mix = MixOptions {
         sample_rate: request.sample_rate,
         channels: request.channels,
     };
     match request.kind {
         ExportKind::Video(video) => export_video(
-            &renderer,
+            renderer,
             project,
             request,
             video,
@@ -486,7 +521,7 @@ pub fn export(
             cancel,
         ),
         ExportKind::Audio(audio) => export_audio_file(
-            &renderer,
+            renderer,
             project,
             request,
             audio,
@@ -496,7 +531,7 @@ pub fn export(
             cancel,
         ),
         ExportKind::Gif(gif) => export_gif(
-            &renderer,
+            renderer,
             project,
             request,
             gif,

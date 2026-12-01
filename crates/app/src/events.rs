@@ -22,6 +22,21 @@ pub enum Event {
     ExportFinished {
         result: Result<String, String>,
     },
+    ProxyProgress {
+        asset: u64,
+        done: u64,
+        total: u64,
+    },
+    ProxyFinished {
+        result: Result<usize, String>,
+    },
+    TranscribeProgress {
+        done: u64,
+        total: u64,
+    },
+    TranscribeFinished {
+        result: Result<Vec<reframe_core::caption::Cue>, String>,
+    },
 }
 
 type Notifier = Arc<dyn Fn() + Send + Sync>;

@@ -7,7 +7,11 @@ use std::time::{Duration, Instant};
 
 use reframe_core::{FrameRate, Project, Ticks};
 use reframe_media::{CancelToken, HwPolicy, RateControl};
-use reframe_render::{ExportKind, ExportProgress, ExportRequest, Preset, export};
+use reframe_render::{
+    CutoutResolver, ExportKind, ExportProgress, ExportRequest, Preset, export,
+    export_with_cutout_resolver,
+};
+use std::sync::Arc;
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
@@ -172,6 +176,7 @@ impl ExportJob {
         project: Project,
         request: ExportRequest,
         sink: EventSink,
+        cutout: Option<Arc<dyn CutoutResolver>>,
     ) -> Result<ExportJob> {
         let cancel = CancelToken::new();
         let token = cancel.clone();
@@ -191,7 +196,17 @@ impl ExportJob {
                         });
                     }
                 };
-                let result = export(&root, &project, &request, &mut progress, &token);
+                let result = match cutout {
+                    Some(resolver) => export_with_cutout_resolver(
+                        &root,
+                        &project,
+                        &request,
+                        &mut progress,
+                        &token,
+                        resolver,
+                    ),
+                    None => export(&root, &project, &request, &mut progress, &token),
+                };
                 let result = match result {
                     Ok(summary) => Ok(summary.path.display().to_string()),
                     Err(error) => {
