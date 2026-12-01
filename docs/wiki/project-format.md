@@ -164,6 +164,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_canvas` / `set_background` / `rename_project` | | |
 | `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
+| `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
@@ -202,6 +203,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
 | `reframe smart <folder> beats <asset>` / `silence <asset>` / `autocut <asset>` | analyze imported audio or video and add beat, silence-boundary or scene-cut markers |
 | `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |
+| `reframe smart <folder> track <clip> --overlay <id> --region x,y,w,h [--start seconds]` | Track the selected canvas rectangle through the target clip's shown frames and attach position/scale/rotation keys to a text or sticker overlay |
 | `reframe projects list <directory>` | list direct child project folders |
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |

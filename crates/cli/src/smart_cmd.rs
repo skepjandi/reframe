@@ -22,6 +22,7 @@ use reframe_core::{
 };
 use reframe_frame::{Audio, Frame};
 use reframe_media::{AudioDecoder, DecodeOptions, VideoDecoder};
+use reframe_render::track::{TrackRequest, plan_attach_track};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -464,6 +465,60 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             store.save().map_err(|e| e.to_string())?;
             "colormatch: applied Lab mean and contrast adjustment".to_owned()
+        }
+        SmartCommand::Track {
+            clip: target_id,
+            overlay: overlay_id,
+            region,
+            start,
+        } => {
+            if !start.is_finite()
+                || start < 0.0
+                || start * TICKS_PER_SECOND as f64 > i64::MAX as f64
+            {
+                return Err("--start must be finite, non-negative seconds in range".to_owned());
+            }
+            let region = region
+                .split(',')
+                .map(str::parse::<f64>)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| "--region must be x,y,width,height in canvas pixels".to_owned())?;
+            let [x, y, w, h] = <[f64; 4]>::try_from(region)
+                .map_err(|_| "--region must contain exactly four numbers".to_owned())?;
+            let target = clip(&store, target_id)?;
+            let reframe_core::clip::ClipKind::Media { asset } = target.kind else {
+                return Err(format!("clip {target_id} is not a video media clip"));
+            };
+            let path = media_path(&store, asset.0, AssetKind::Video)?;
+            let start = Ticks((start * TICKS_PER_SECOND as f64).round() as i64);
+            let plan = plan_attach_track(&TrackRequest {
+                project: store.project(),
+                media: &path,
+                target: Id(target_id),
+                overlay: Id(overlay_id),
+                region: [x, y, w, h],
+                start,
+            })
+            .map_err(|e| e.to_string())?;
+            let count = plan.keys.len();
+            let lost = plan.lost_at;
+            store
+                .apply(
+                    Operation::AttachTrack {
+                        clip: Id(overlay_id),
+                        keys: plan.keys,
+                    },
+                    None,
+                )
+                .map_err(|e| e.to_string())?;
+            store.save().map_err(|e| e.to_string())?;
+            match lost {
+                Some(time) => format!(
+                    "track: {count} keyframes, lost at {:.3}s; track truncated",
+                    time.0 as f64 / TICKS_PER_SECOND as f64
+                ),
+                None => format!("track: {count} keyframes"),
+            }
         }
     };
     println!("{summary}");

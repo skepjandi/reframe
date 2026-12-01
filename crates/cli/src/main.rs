@@ -214,6 +214,20 @@ enum SmartCommand {
     Slowmo { clip: u64 },
     /// Match this clip's colour to a reference clip.
     Colormatch { clip: u64, reference: u64 },
+    /// Track a canvas-space region in a video clip and attach its motion to text or a sticker.
+    Track {
+        /// Video clip whose visible frames are analysed.
+        clip: u64,
+        /// Text or sticker clip that follows the subject.
+        #[arg(long)]
+        overlay: u64,
+        /// Canvas-space `x,y,width,height` at the tracking start.
+        #[arg(long)]
+        region: String,
+        /// Timeline start time in seconds (defaults to the first frame).
+        #[arg(long, default_value_t = 0.0)]
+        start: f64,
+    },
 }
 
 fn main() -> ExitCode {

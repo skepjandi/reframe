@@ -37,8 +37,8 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 | Noise reduction, enhance voice | Neural denoiser on the audio track | RNNoise (BSD-3), DeepFilterNet (MIT/Apache-2.0) | yes | 4 |
 | Vocal isolation | Learned source separation (future; the existing partial mode is classical mid/side) | Demucs (MIT), Open-Unmix (MIT) | heavy; desktop first | 4 |
 | Stabilization<a id="stabilization"></a> | Estimate camera motion (feature tracking), smooth the path, warp and crop | In-house on classical methods. **`vid.stab` is GPL: out**; OpenCV (Apache-2.0, `opencv` crate 0.102) is possible but heavy to ship on phones | yes | 4 |
-| Motion and subject tracking (face, body, hand, object) | Detector plus tracker producing a transform track for text, stickers or masks | MediaPipe models (Apache-2.0); classical trackers. **Ultralytics YOLO is AGPL: out**; YOLOX and RT-DETR are Apache-2.0 | yes | 4 |
-| Auto reframe | Subject saliency/detection plus smoothed crop keyframes | Same detectors as tracking | yes | 4 |
+| Motion and subject tracking (object) | Classical tracker on a user-selected region, producing transform keys for text or stickers | `crates/ai/src/track.rs`: pyramidal LK, RANSAC similarity and NCC drift check; no neural model | classical only | 4 |
+| Auto reframe | Subject detection plus smoothed crop keyframes | Requires a detector; no detector is wired to the classical tracker | yes | 4 |
 | Smooth slow motion (optical flow) | Frame interpolation | RIFE (MIT), FILM (Apache-2.0); classical optical flow as fallback | desktop first | 4 |
 | Remove flicker | Temporal deflicker | Classical | yes | 4 |
 | AI upscaler | Super-resolution | Real-ESRGAN (BSD-3) | desktop first | 4 |

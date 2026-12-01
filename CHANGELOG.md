@@ -72,6 +72,13 @@ All notable changes to reframe are documented here.
 - The development guide's repository layout lists all thirteen crates and its status line matches what is built where.
 - `.gitignore` ignores `target-ci/` and drops duplicated entries.
 
+### feat(ai): attach classical motion tracks to text and stickers
+
+**Area:** `feat(ai)`, `feat(core)`, `feat(app)`, `feat(cli)`, `docs(wiki)`
+
+- Add the validated, undoable `AttachTrack` operation, render planner, CLI `reframe smart track` command and app session action. Tracking uses the existing LK/RANSAC/NCC classical tracker; no face/body/hand detector or QML region picker is included.
+- Lost tracks end at the last reliable frame; the CLI and app report truncation. Known-path/render/undo, disappearance and hostile-input tests cover the workflow.
+
 ### feat(app): import from the photo library and gallery on iOS and Android
 
 **Area:** `feat(app)`, `feat(mobile)`, `docs(wiki)`

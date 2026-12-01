@@ -11,11 +11,12 @@ use crate::clipedit::{
 };
 use crate::diff::{diff, restore};
 use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
-use crate::keyframe::Keyframe;
+use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::op::{
     AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch,
 };
 use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
+use crate::property::PropertyPath;
 use crate::speed::{Speed, TimeMap};
 use crate::time::Ticks;
 
@@ -362,6 +363,53 @@ impl Run {
                 track.remove(*time).ok_or(OpError::Invalid("keyframe"))?;
                 if track.is_empty() {
                     c.keyframes.remove(path);
+                }
+                Ok(())
+            }),
+            O::AttachTrack { clip, keys } => with_clip_result(p, *clip, |c| {
+                if !matches!(c.kind, ClipKind::Text(_) | ClipKind::Sticker { .. }) {
+                    return Err(OpError::Invalid("attach_track clip"));
+                }
+                if keys.len() > MAX_KEYFRAMES {
+                    return Err(OpError::Invalid("attach_track keyframe count"));
+                }
+                if keys.windows(2).any(|pair| pair[0].time >= pair[1].time) {
+                    return Err(OpError::Invalid("attach_track keyframe times"));
+                }
+                if let Some(last) = keys.last()
+                    && (last.time < Ticks::ZERO || last.time > c.duration)
+                {
+                    return Err(OpError::Invalid("attach_track keyframe time"));
+                }
+                let mut tracks = [
+                    (PropertyPath::PositionX, KeyframeTrack::default()),
+                    (PropertyPath::PositionY, KeyframeTrack::default()),
+                    (PropertyPath::ScaleX, KeyframeTrack::default()),
+                    (PropertyPath::ScaleY, KeyframeTrack::default()),
+                    (PropertyPath::Rotation, KeyframeTrack::default()),
+                ];
+                for key in keys {
+                    let values = [
+                        key.position_x,
+                        key.position_y,
+                        key.scale_x,
+                        key.scale_y,
+                        key.rotation,
+                    ];
+                    for ((_, track), value) in tracks.iter_mut().zip(values) {
+                        track.insert(Keyframe {
+                            time: key.time,
+                            value,
+                            interpolation: Interpolation::Linear,
+                        })?;
+                    }
+                }
+                c.keyframes
+                    .retain(|path, _| !tracks.iter().any(|(tracked, _)| tracked == path));
+                for (path, track) in tracks {
+                    if !track.is_empty() {
+                        c.keyframes.insert(path, track);
+                    }
                 }
                 Ok(())
             }),

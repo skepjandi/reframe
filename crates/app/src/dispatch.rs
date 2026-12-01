@@ -130,6 +130,7 @@ pub const ACTIONS: &[&str] = &[
     "auto_cut",
     "beat_markers",
     "remove_silences",
+    "attach_track",
     // export
     "start_export",
     "cancel_export",
@@ -261,6 +262,23 @@ impl Args<'_> {
                 .map(Some),
             Some(_) => Err(bad(key, "a list of ids")),
         }
+    }
+
+    fn quad(&self, key: &str) -> Result<[f64; 4]> {
+        let Some(Value::Array(values)) = self.get(key) else {
+            return Err(bad(key, "a four-number list"));
+        };
+        if values.len() != 4 {
+            return Err(bad(key, "a four-number list"));
+        }
+        let mut result = [0.0; 4];
+        for (slot, value) in result.iter_mut().zip(values) {
+            *slot = value
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| bad(key, "a four-number list"))?;
+        }
+        Ok(result)
     }
 
     fn ticks(&self, key: &str) -> Result<Ticks> {
@@ -825,6 +843,12 @@ impl EditorState {
                 self.beat_markers(a.opt_id("clip")?, a.opt_u32("beats_per_bar")?.unwrap_or(4))
             }
             "remove_silences" => self.remove_silences(a.opt_id("clip")?),
+            "attach_track" => self.attach_track(
+                a.id("target")?,
+                a.id("overlay")?,
+                a.quad("region")?,
+                a.opt_ticks("start")?.unwrap_or_else(|| self.playhead()),
+            ),
             // ---------------- export
             "start_export" => {
                 let mut settings = ExportSettings::new(a.path("output")?);

@@ -61,6 +61,20 @@ pub enum TrackSwitch {
     Hidden,
     Solo,
 }
+/// One recorded sample of a motion track: the attached clip's transform at `time`, relative to
+/// the clip's start exactly like a keyframe. Analysis front ends compute these with the
+/// classical tracker (`reframe-ai`); the op only stores and validates them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackKey {
+    pub time: Ticks,
+    pub position_x: f64,
+    pub position_y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    /// Clockwise degrees.
+    pub rotation: f64,
+}
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum OpError {
@@ -302,6 +316,12 @@ pub enum Operation {
         clip: Id,
         path: PropertyPath,
         time: Ticks,
+    },
+    /// Attach a motion track to a text or sticker clip: replace the clip's position/scale/
+    /// rotation keyframes with `keys`, one undo step. Empty `keys` detaches the track again.
+    AttachTrack {
+        clip: Id,
+        keys: Vec<TrackKey>,
     },
 
     // ---- text and stickers ----

@@ -1130,6 +1130,7 @@ fn every_action_errors_typed() {
         ("auto_cut", json!({ "music": 999_999 }).to_string()),
         ("beat_markers", json!({ "clip": 999_999 }).to_string()),
         ("remove_silences", json!({ "clip": 999_999 }).to_string()),
+        ("attach_track", json!({}).to_string()),
         // export
         (
             "start_export",
@@ -1618,4 +1619,112 @@ fn teleprompter_scroll_and_bilingual_caption_tracks_flow_through_session() {
     assert!(state.project().captions.cues.is_empty());
     must(&mut state, "undo", &json!({}).to_string());
     assert_eq!(state.project().teleprompter.script, "");
+}
+fn write_tracking_video(dir: &Path, name: &str, frames: u32) -> PathBuf {
+    let path = dir.join(name);
+    let mut settings = EncodeSettings::new(64, 36, FPS_30, VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Off;
+    settings.rate_control = RateControl::Crf(10);
+    let mut encoder = Encoder::create(&path, &settings).expect("create tracking video");
+    for index in 0..frames {
+        let cx = 16.0 + 18.0 * f64::from(index) / f64::from(frames - 1);
+        let mut frame = Frame::new(64, 36).expect("tracking frame");
+        for y in 0..36 {
+            for x in 0..64 {
+                let inside =
+                    f64::from(x) >= cx - 7.0 && f64::from(x) < cx + 7.0 && (11..25).contains(&y);
+                let pixel = if inside {
+                    let value = if (x + y) % 2 == 0 { 145 } else { 85 };
+                    [value, value, value, 255]
+                } else {
+                    [20, 20, 20, 255]
+                };
+                frame.set_pixel(x, y, pixel);
+            }
+        }
+        encoder
+            .push_video(&frame, i64::from(index))
+            .expect("tracking frame");
+    }
+    encoder.finish().expect("finish tracking video");
+    path
+}
+
+#[test]
+fn attach_track_session_action_tracks_text_and_undoes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("tracked-project");
+    let mut state = new_state();
+    stored_project(&mut state, "Tracking", &folder);
+    let path = write_tracking_video(tmp.path(), "tracking.mp4", 30);
+    let report = state.import_media(&[path]).expect("import tracking video");
+    assert!(report.failed.is_empty());
+    let target = must(
+        &mut state,
+        "add_to_timeline",
+        &json!({"asset": report.imported[0].0}).to_string(),
+    );
+    let overlay = must(
+        &mut state,
+        "add_text",
+        &json!({"text":"X","start":0,"duration":30 * FRAME}).to_string(),
+    );
+    assert_eq!(overlay.created.len(), 2);
+    let overlay_id = overlay.created[1];
+    let result = must(
+        &mut state,
+        "attach_track",
+        &json!({
+            "target": target.created[0],
+            "overlay": overlay_id,
+            "region": [9.0, 11.0, 14.0, 14.0],
+            "start": 0,
+        })
+        .to_string(),
+    );
+    assert_eq!(result.data["keyframes"], 30);
+    let project = serde_json::to_value(state.project()).expect("project JSON");
+    let text_clip = project["timeline"]["overlay"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|track| track["clips"].as_array().unwrap())
+        .find(|clip| clip["id"].as_u64() == Some(overlay_id))
+        .unwrap();
+    let keys = text_clip["keyframes"]["transform.position_x"]
+        .as_array()
+        .unwrap();
+    assert_eq!(keys.len(), 30);
+    for (index, key) in keys.iter().enumerate() {
+        let expected = 18.0 * index as f64 / 29.0;
+        assert_eq!(key["time"].as_i64(), Some(index as i64 * FRAME));
+        assert!(
+            (key["value"].as_f64().unwrap() - expected).abs() < 2.5,
+            "frame {index} did not follow the moving square"
+        );
+    }
+    assert!(state.undo().unwrap(), "attach_track must be one undo step");
+    let project = serde_json::to_value(state.project()).expect("project after undo");
+    let text_clip = project["timeline"]["overlay"][0]["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clip| clip["id"].as_u64() == Some(overlay_id))
+        .unwrap();
+    assert!(
+        text_clip.get("keyframes").is_none(),
+        "undo must restore the text clip's original keyframe state"
+    );
+    let hostile = call(
+        &mut state,
+        "attach_track",
+        &json!({
+            "target": target.created[0],
+            "overlay": overlay_id,
+            "region": [-1.0, 11.0, 14.0, 14.0],
+            "start": 0,
+        })
+        .to_string(),
+    );
+    assert!(!hostile.ok, "out-of-canvas tracking region was accepted");
 }
