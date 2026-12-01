@@ -12,6 +12,7 @@ QtObject {
         resizing()
         slots()
         globalKeys()
+        rebindKeys()
         phonePanel()
         phoneToolbar()
         phoneBack()
@@ -32,6 +33,7 @@ QtObject {
             + ' onExportRequested: log.push("export"); onUndoRequested: log.push("undo"); onRedoRequested: log.push("redo");'
             + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
             + ' onDuplicateRequested: log.push("duplicate"); onBackRequested: log.push("back");'
+            + ' onShortcutRebindRequested: (a, k) => log.push(["rebind", a, k]); onShortcutsResetRequested: log.push("reset");'
             + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
@@ -158,6 +160,43 @@ QtObject {
         s.toasts.show("Saved", "success", "")
         t.settle()
         t.eq(s.toasts.count, 1, "the shell has toasts")
+        t.clear()
+    }
+    function rebindKeys() {
+        var s = shell(1280, 800)
+        s.keySequences = {
+            play: ["Ctrl+P"], undo: ["Ctrl+Z"], redo: ["Ctrl+Shift+Z"],
+            export: ["Ctrl+E"], sheet: ["Question"]
+        }
+        s.forceActiveFocus()
+        t.key(Qt.Key_P, Qt.ControlModifier, "p")
+        t.same(s.log, [["play", true]], "the rebound play key dispatches")
+        t.key(Qt.Key_Space)
+        t.same(s.log, [["play", true]], "the previous play key no longer dispatches")
+        s.shortcutGroups = [{ title: "Editing", items: [
+            { id: "split", label: "Split at playhead", keys: ["Ctrl+B"], custom: false }
+        ] }]
+        s.log = []
+        // the sheet is a Modal (a Popup in the window's overlay), so the search starts at its
+        // content item, not the shell's item tree
+        var sheet = null
+        for (var i = 0; i < s.data.length; i++)
+            if (s.data[i].title === "Keyboard shortcuts")
+                sheet = s.data[i]
+        t.key(Qt.Key_Question, Qt.ShiftModifier, "?")
+        // wait for the popup's enter transition before directing keyboard input into it
+        t.pause()
+        var change = sheet ? findByName(sheet.contentItem, "Rebind Split at playhead") : null
+        t.check(change !== null, "the shortcut sheet exposes an accessible rebind button")
+        change.forceActiveFocus()
+        t.key(Qt.Key_Return)
+        t.key(Qt.Key_G, Qt.ControlModifier, "g")
+        t.same(s.log, [["rebind", "split", "Ctrl+G"]], "capturing a key emits the rebind request")
+        s.log = []
+        change.forceActiveFocus()
+        t.key(Qt.Key_Return)
+        t.key(Qt.Key_Escape)
+        t.same(s.log, [], "Escape cancels capture without rebinding")
         t.clear()
     }
 

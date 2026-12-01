@@ -1145,6 +1145,19 @@ fn every_action_errors_typed() {
         ("definitely_not_an_action", String::new()), // unknown action name
         ("seek", "{not json".to_owned()),            // arguments are not valid JSON
         ("seek", "[1, 2]".to_owned()),               // arguments are not an object
+        // shortcuts
+        (
+            "rebind_shortcut",
+            json!({ "action": "definitely_not_an_action", "keys": ["Ctrl+G"] }).to_string(),
+        ),
+        (
+            "rebind_shortcut",
+            json!({ "action": "split", "keys": ["Not+A+Key"] }).to_string(),
+        ),
+        (
+            "rebind_shortcut",
+            json!({ "action": "split", "keys": [5] }).to_string(),
+        ),
     ];
 
     for (name, args) in &rows {
@@ -1166,7 +1179,6 @@ fn every_action_errors_typed() {
         );
         assert!(state.last_error().is_some_and(|e| !e.is_empty()));
     }
-
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
@@ -1179,6 +1191,8 @@ fn every_action_errors_typed() {
         "pause",
         "recent_projects",
         "bundled_assets",
+        "shortcuts",
+        "reset_shortcuts",
     ];
     for action in ACTIONS {
         assert!(
@@ -1772,4 +1786,81 @@ fn attach_track_session_action_tracks_text_and_undoes() {
         .to_string(),
     );
     assert!(!hostile.ok, "out-of-canvas tracking region was accepted");
+}
+// ---------------------------------------------------------------------------------------------- 11
+
+/// The keyboard keymap through the session: rebinding and resetting as actions, the conflict
+/// report naming the action that lost its key, the customization persisted to the config
+/// directory, and a damaged file falling back to the defaults.
+#[test]
+fn keymap_rebinding_persists_and_survives_damage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("config");
+    fs::create_dir(&config).unwrap();
+
+    let mut state = new_state();
+    state.set_config_dir(Some(config.clone()));
+
+    // The defaults are published as the snapshot QML dispatches against.
+    let shortcuts: Value = serde_json::from_str(&state.shortcuts_json()).unwrap();
+    assert_eq!(shortcuts["bindings"]["split"], json!(["Ctrl+B", "S"]));
+    assert_eq!(shortcuts["bindings"]["play"], json!(["Space"]));
+    let groups = shortcuts["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 4, "Playback, Editing, Timeline and Project");
+    assert!(
+        groups
+            .iter()
+            .all(|g| !g["items"].as_array().unwrap().is_empty())
+    );
+
+    // Rebinding without a conflict clears nothing and moves the keys.
+    let result = must(
+        &mut state,
+        "rebind_shortcut",
+        r#"{ "action": "split", "keys": ["Ctrl+G"] }"#,
+    );
+    assert_eq!(result.data["cleared"], json!([]));
+    assert_eq!(state.shortcuts().sequences("split"), ["Ctrl+G"]);
+    assert!(
+        state.shortcuts().action_for("Ctrl+B").is_none(),
+        "the old key is unbound"
+    );
+
+    // A conflict is stolen and the loser is named with its sheet label.
+    let result = must(
+        &mut state,
+        "rebind_shortcut",
+        r#"{ "action": "marker", "keys": ["Ctrl+Z"] }"#,
+    );
+    assert_eq!(result.data["cleared"][0]["id"], json!("undo"));
+    assert_eq!(result.data["cleared"][0]["label"], json!("Undo"));
+    assert!(state.shortcuts().sequences("undo").is_empty());
+
+    // The customization persists; a fresh session loads it.
+    let mut reopened = new_state();
+    reopened.set_config_dir(Some(config.clone()));
+    assert_eq!(reopened.shortcuts().sequences("split"), ["Ctrl+G"]);
+    assert!(
+        reopened.shortcuts().sequences("undo").is_empty(),
+        "the stolen binding stays stolen"
+    );
+
+    // Resetting restores the defaults and a new session sees them.
+    must(&mut state, "reset_shortcuts", "");
+    assert_eq!(
+        state.shortcuts(),
+        &reframe_app::shortcuts::Keymap::defaults()
+    );
+    let mut reopened = new_state();
+    reopened.set_config_dir(Some(config.clone()));
+    assert_eq!(reopened.shortcuts().sequences("split"), ["Ctrl+B", "S"]);
+
+    // A damaged keymap never stops the editor: the defaults hold.
+    fs::write(config.join("keymap.json"), "{ definitely not json").unwrap();
+    let mut hostile = new_state();
+    hostile.set_config_dir(Some(config));
+    assert_eq!(
+        hostile.shortcuts(),
+        &reframe_app::shortcuts::Keymap::defaults()
+    );
 }

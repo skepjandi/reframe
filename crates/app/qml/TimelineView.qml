@@ -23,9 +23,10 @@ import QtQuick
 // Pointer: click selects (Shift extends, Ctrl/Cmd toggles); drag a clip to move, drag its edges to
 //   trim, drag on empty lane for a marquee; the ruler seeks; Ctrl+wheel or pinch zooms about the
 //   pointer; wheel and touch drag pan. Touch moves/trims only the selected clip.
-// Keys: Left/Right step a frame (Shift: 10), Home/End, Alt+Left/Right nudge the selection, Up/Down
-//   pick the clip under the playhead on the track above/below, [ and ] trim to the playhead, Ctrl+B
-//   or S split, Delete remove, Ctrl+A all, M marker, + and - zoom, Esc clears the selection.
+// Keys: the commands come from `keySequences` (Left/Right step a frame, Shift: 10, Home/End,
+//   [ and ] trim to the playhead, split, Delete, Ctrl+A, M, + and -, Alt+Left/Right nudge);
+//   Up/Down pick the clip under the playhead on the track above/below and Esc clears the
+//   selection (fixed navigation, not commands).
 FocusScope {
     id: root
     property var tracks: []
@@ -39,6 +40,17 @@ FocusScope {
     property int fpsDen: 1
     property bool snapping: true
     property bool follow: true
+    // the keymap the keys below dispatch against (id -> sequences, the `shortcuts` snapshot's
+    // bindings; the defaults are the session's)
+    property var keySequences: ({
+        prev_frame: ["Left"], next_frame: ["Right"],
+        jump_back: ["Shift+Left"], jump_forward: ["Shift+Right"],
+        start: ["Home"], end: ["End"],
+        split: ["Ctrl+B", "S"], trim_start: ["BracketLeft"], trim_end: ["BracketRight"],
+        delete: ["Delete", "Backspace"], select_all: ["Ctrl+A"], marker: ["M"],
+        zoom_in: ["Plus", "Equal"], zoom_out: ["Minus"],
+        nudge_back: ["Alt+Left", "Alt+Shift+Left"], nudge_forward: ["Alt+Right", "Alt+Shift+Right"]
+    })
     property var selection: []
     property string name: "Timeline"
 
@@ -383,48 +395,53 @@ FocusScope {
         seekRequested(Math.max(0, TimelineMath.quantize(ticks, frameTicks)))
     }
 
+    // Every command key comes from `keySequences`; Up/Down between tracks and Esc (navigation,
+    // not commands) stay fixed.
     Keys.onPressed: event => {
-        var cmd = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
         var big = (event.modifiers & Qt.ShiftModifier) !== 0
-        var alt = (event.modifiers & Qt.AltModifier) !== 0
-        var k = event.key
         event.accepted = true
-        if (k === Qt.Key_Left || k === Qt.Key_Right) {
-            var dir = k === Qt.Key_Left ? -1 : 1
-            if (alt)
-                nudge(dir * (big ? 10 : 1))
-            else
-                _seek(playhead + dir * frameTicks * (big ? 10 : 1))
-        } else if (k === Qt.Key_Home) {
+        if (id === "prev_frame")
+            _seek(playhead - frameTicks)
+        else if (id === "next_frame")
+            _seek(playhead + frameTicks)
+        else if (id === "jump_back")
+            _seek(playhead - 10 * frameTicks)
+        else if (id === "jump_forward")
+            _seek(playhead + 10 * frameTicks)
+        else if (id === "start")
             _seek(0)
-        } else if (k === Qt.Key_End) {
+        else if (id === "end")
             _seek(TimelineMath.contentEnd(tracks))
-        } else if (k === Qt.Key_Up) {
-            _stepTrack(-1)
-        } else if (k === Qt.Key_Down) {
-            _stepTrack(1)
-        } else if (k === Qt.Key_BracketLeft) {
+        else if (id === "trim_start")
             trimToPlayhead("start")
-        } else if (k === Qt.Key_BracketRight) {
+        else if (id === "trim_end")
             trimToPlayhead("end")
-        } else if ((k === Qt.Key_B && cmd) || (k === Qt.Key_S && !cmd)) {
+        else if (id === "split")
             splitAt(playhead)
-        } else if (k === Qt.Key_Delete || k === Qt.Key_Backspace) {
+        else if (id === "delete") {
             if (selection.length > 0)
                 deleteRequested(selection.slice())
-        } else if (k === Qt.Key_A && cmd) {
+        } else if (id === "select_all")
             selectAll()
-        } else if (k === Qt.Key_M && !cmd) {
+        else if (id === "marker")
             markerRequested(TimelineMath.quantize(playhead, frameTicks))
-        } else if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
+        else if (id === "zoom_in")
             zoomBy(1.25)
-        } else if (k === Qt.Key_Minus) {
+        else if (id === "zoom_out")
             zoomBy(0.8)
-        } else if (k === Qt.Key_Escape) {
+        else if (id === "nudge_back")
+            nudge(big ? -10 : -1)
+        else if (id === "nudge_forward")
+            nudge(big ? 10 : 1)
+        else if (event.key === Qt.Key_Up)
+            _stepTrack(-1)
+        else if (event.key === Qt.Key_Down)
+            _stepTrack(1)
+        else if (event.key === Qt.Key_Escape)
             select([])
-        } else {
+        else
             event.accepted = false
-        }
     }
 
     // ---- view ------------------------------------------------------------------------------------

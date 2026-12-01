@@ -29,8 +29,9 @@ pub mod qobject {
         #[qproperty(QString, assets)]
         #[qproperty(QString, history)]
         #[qproperty(QString, registries)]
-        #[qproperty(QString, export_status, cxx_name = "exportStatus")]
         #[qproperty(QString, recent)]
+        #[qproperty(QString, export_status, cxx_name = "exportStatus")]
+        #[qproperty(QString, shortcuts)]
         #[qproperty(QString, preview_url, cxx_name = "previewUrl")]
         #[qproperty(bool, playing)]
         #[qproperty(i64, playhead)]
@@ -136,6 +137,7 @@ pub struct EditorRust {
     registries: QString,
     export_status: QString,
     recent: QString,
+    shortcuts: QString,
     preview_url: QString,
     playing: bool,
     playhead: i64,
@@ -158,6 +160,7 @@ impl Default for EditorRust {
             registries: QString::from(state.registries_json()),
             export_status: QString::from(&state.export_json()),
             recent: QString::from(&state.recent_json()),
+            shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),
             playing: false,
             playhead: 0,
@@ -209,6 +212,10 @@ impl qobject::Editor {
             self.as_mut().set_snapshot(QString::from(&legacy));
             let recent = self.rust().state.recent_json();
             self.as_mut().set_recent(QString::from(&recent));
+        }
+        if changed.shortcuts {
+            let json = self.rust().state.shortcuts_json();
+            self.as_mut().set_shortcuts(QString::from(&json));
         }
         if changed.timeline {
             let json = self.rust().state.timeline_json();
@@ -369,5 +376,6 @@ fn all_changed() -> Changed {
         preview: true,
         export: true,
         playhead: true,
+        shortcuts: true,
     }
 }

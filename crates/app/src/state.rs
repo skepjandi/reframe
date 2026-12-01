@@ -27,6 +27,7 @@ use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
 use crate::preview::{FrameProvider, MediaContext, ProviderHub};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
+use crate::shortcuts::{self, Keymap};
 
 /// Zoom limits in pixels per second.
 pub const MIN_PPS: f64 = 1.0;
@@ -134,6 +135,8 @@ pub struct Changed {
     pub export: bool,
     /// Only the playhead moved (playback); the timeline structure is unchanged.
     pub playhead: bool,
+    /// The keyboard-shortcut keymap changed (a rebind or a reset).
+    pub shortcuts: bool,
 }
 
 impl Changed {
@@ -151,6 +154,7 @@ impl Changed {
             preview: true,
             export: true,
             playhead: true,
+            shortcuts: true,
         }
     }
 }
@@ -165,6 +169,14 @@ pub struct OpenSummary {
     /// Journal operations from a crashed session waiting for `recover_project`.
     pub recoverable_ops: usize,
     pub journal_damaged: bool,
+}
+
+/// What a rebind did besides moving the keys.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RebindReport {
+    /// The actions that lost their sequence to the new binding, as `(id, label)` pairs for the
+    /// sheet's conflict warning.
+    pub cleared: Vec<(String, String)>,
 }
 
 /// How a run of keyed edits coalesces into one undo step.
@@ -187,6 +199,7 @@ impl Gestures {
 pub struct EditorState {
     doc: Doc,
     config_dir: Option<PathBuf>,
+    shortcuts: Keymap,
     pub(crate) selection: Selection,
     pub(crate) pps: f64,
     pub(crate) snapping: bool,
@@ -239,6 +252,7 @@ impl EditorState {
         let mut state = EditorState {
             doc: Doc::scratch(Project::untitled()),
             config_dir: None,
+            shortcuts: Keymap::defaults(),
             selection: Selection::default(),
             pps: DEFAULT_PPS,
             snapping: true,
@@ -273,10 +287,16 @@ impl EditorState {
         self.playing = false;
     }
 
-    /// Where the recent-projects list lives (the app's config directory). Without one the list
-    /// is empty and nothing is written.
+    /// Where the per-user settings live (the app's config directory): the recent-projects list
+    /// and the keyboard keymap. Without one both are defaults and nothing is written.
     pub fn set_config_dir(&mut self, dir: Option<PathBuf>) {
         self.config_dir = dir;
+        self.shortcuts = self
+            .config_dir
+            .as_deref()
+            .map(shortcuts::Keymap::load)
+            .unwrap_or_default();
+        self.changed.shortcuts = true;
     }
 
     // ------------------------------------------------------------ read access
@@ -543,6 +563,44 @@ impl EditorState {
             Some(dir) => recent::forget(dir, folder),
             None => Ok(Vec::new()),
         }
+    }
+
+    /// The merged keymap (defaults without a config directory).
+    pub fn shortcuts(&self) -> &Keymap {
+        &self.shortcuts
+    }
+
+    /// Rebinds `action` to `keys` and persists the customization. Conflicts are stolen from the
+    /// action that holds the sequence; the report names the losers. Nothing changes when the
+    /// binding is refused or the file cannot be written.
+    pub fn rebind_shortcut(&mut self, action: &str, keys: &[String]) -> Result<RebindReport> {
+        let mut keymap = self.shortcuts.clone();
+        let cleared = keymap.rebind(action, keys)?;
+        if let Some(dir) = &self.config_dir {
+            keymap.store(dir)?;
+        }
+        self.shortcuts = keymap;
+        self.changed.shortcuts = true;
+        Ok(RebindReport {
+            cleared: cleared
+                .iter()
+                .filter_map(|id| {
+                    shortcuts::shortcut(id).map(|s| (s.id.to_owned(), s.label.to_owned()))
+                })
+                .collect(),
+        })
+    }
+
+    /// Restores the default sequences and clears the stored customization.
+    pub fn reset_shortcuts(&mut self) -> Result<()> {
+        let mut keymap = self.shortcuts.clone();
+        keymap.reset();
+        if let Some(dir) = &self.config_dir {
+            keymap.store(dir)?;
+        }
+        self.shortcuts = keymap;
+        self.changed.shortcuts = true;
+        Ok(())
     }
 
     // ------------------------------------------------------------ editing

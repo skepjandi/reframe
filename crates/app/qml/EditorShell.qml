@@ -17,9 +17,10 @@ import QtQuick.Layouts
 // Signals: new/open/save/save-as/export, undo/redo, playToggled(bool), seekRequested(ticks),
 //   stepFramesRequested(frames), toolPicked(id), renameRequested(name), duplicateRequested(),
 //   backRequested() (the phone's way back to the projects), updatesRequested() (the "Check for
-//   updates" menu entry, shown when updatesSupported). Global keys: Space play,
-//   Ctrl+Z / Ctrl+Shift+Z, Ctrl+E export, ? shortcut sheet; the phone's Back key closes the panel,
-//   then leaves for the projects.
+//   updates" menu entry, shown when updatesSupported), shortcutRebindRequested(action, keys) and
+//   shortcutsResetRequested (the host runs the keymap actions). Global keys dispatch against
+//   `keySequences` (the session's keymap snapshot): play, undo, redo, export and the shortcut
+//   sheet. The phone's Back key closes the panel, then leaves for the projects.
 FocusScope {
     id: root
     property string projectName: "Untitled"
@@ -56,6 +57,16 @@ FocusScope {
         { id: "teleprompter", icon: "monitor-play", label: "Prompter" }
     ]
     property var toolSlots: ({})
+    // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
+    // `bindings`; the defaults keep the shell working on its own), and the groups the shortcut
+    // sheet lists. Signals: shortcutRebindRequested(action, keys), shortcutsResetRequested —
+    // the host runs the keymap actions.
+    property var keySequences: ({ play: ["Space"], undo: ["Ctrl+Z"], redo: ["Ctrl+Shift+Z"],
+                                 export: ["Ctrl+E"], sheet: ["Question"] })
+    property var shortcutGroups: []
+    property string shortcutConflictWarning: ""
+    signal shortcutRebindRequested(string action, string keys)
+    signal shortcutsResetRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -90,6 +101,7 @@ FocusScope {
     signal duplicateRequested
     signal backRequested
     signal updatesRequested
+
 
     // the actions and tools of the selected clip, by its kind (the phone's toolbar when a clip is
     // selected); the first entry steps back to the tools
@@ -159,14 +171,14 @@ FocusScope {
     }
     focus: true
     Keys.onPressed: event => {
-        var cmd = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
-        if (event.key === Qt.Key_Space) root.playToggled(!root.playing)
-        else if (event.key === Qt.Key_Z && cmd && (event.modifiers & Qt.ShiftModifier)) root.redoRequested()
-        else if (event.key === Qt.Key_Z && cmd) root.undoRequested()
-        else if (event.key === Qt.Key_E && cmd) root.exportRequested()
+        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
+        if (id === "play") root.playToggled(!root.playing)
+        else if (id === "undo") root.undoRequested()
+        else if (id === "redo") root.redoRequested()
+        else if (id === "export") root.exportRequested()
+        else if (id === "sheet") shortcuts.open()
         else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
         else if (event.key === Qt.Key_Back && Theme.phone) root.backRequested()
-        else if (event.key === Qt.Key_Question || (event.key === Qt.Key_Slash && (event.modifiers & Qt.ShiftModifier))) shortcuts.open()
         else return
         event.accepted = true
     }
@@ -189,6 +201,7 @@ FocusScope {
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
         stageEmpty: root.stageEmpty
+        keySequences: root.keySequences
         compact: Theme.phone
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
@@ -258,7 +271,7 @@ FocusScope {
                 pixelsPerSecond: root.pixelsPerSecond
                 snapping: root.snapping
                 selection: root.selection
-                onSeekRequested: t => root.seekRequested(t)
+                keySequences: root.keySequences
             }
         }
     }
@@ -527,7 +540,14 @@ FocusScope {
             }
         }
     }
-    ShortcutSheet { id: shortcuts }
+    ShortcutSheet {
+        id: shortcuts
+        popupType: Popup.Item
+        groups: root.shortcutGroups
+        conflictWarning: root.shortcutConflictWarning
+        onRebindRequested: (action, keys) => root.shortcutRebindRequested(action, keys)
+        onResetRequested: root.shortcutsResetRequested()
+    }
     readonly property var updatesEntry: ({ id: "updates", label: "Check for updates", icon: "download" })
     PopupMenu {
         id: projectActions

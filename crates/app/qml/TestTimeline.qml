@@ -14,6 +14,7 @@ QtObject {
         moves()
         trims()
         splits()
+        reboundKeys()
         keys()
         marquee()
         zoomAndPan()
@@ -229,6 +230,22 @@ QtObject {
         view.forceActiveFocus()
         t.key(Qt.Key_S, 0, "s")
         t.eq(view.log.filter(function (e) { return e[0] === "split" }).length, 1, "tps splits too")
+        t.clear()
+    }
+
+    // A keymap update changes dispatch: the former sequence stops and the new sequence splits.
+    function reboundKeys() {
+        var view = make()
+        view.keySequences = { split: ["Ctrl+G"] }
+        view.playhead = 1 * tps
+        view.select(["A"])
+        view.forceActiveFocus()
+        t.key(Qt.Key_B, Qt.ControlModifier, "b")
+        t.eq(view.log.filter(function (e) { return e[0] === "split" }).length, 0,
+             "the former split key no longer dispatches")
+        t.key(Qt.Key_G, Qt.ControlModifier, "g")
+        t.same(view.log.filter(function (e) { return e[0] === "split" }),
+               [["split", "A", 1 * tps]], "the rebound split key dispatches")
         t.clear()
     }
 

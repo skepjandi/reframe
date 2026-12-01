@@ -57,6 +57,8 @@ ApplicationWindow {
         }
         return entries
     }
+    readonly property var shortcutData: JSON.parse(backend.shortcuts)
+    property string shortcutConflictWarning: ""
     property string lastExportState: "idle"
     property string captionFormat: "srt"
     property int captionLane: 0
@@ -84,6 +86,34 @@ ApplicationWindow {
 
     function act(action, args) {
         return JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+    }
+    // The sequences bound to the action `id` ("Ctrl+S" style strings; empty when unbound).
+    function sequencesFor(id) {
+        var keys = shortcutData.bindings[id]
+        return keys === undefined ? [] : (Array.isArray(keys) ? keys : [keys])
+    }
+    function shortcutLabel(id) {
+        for (var g = 0; g < shortcutData.groups.length; g++)
+            for (var i = 0; i < shortcutData.groups[g].items.length; i++)
+                if (shortcutData.groups[g].items[i].id === id)
+                    return shortcutData.groups[g].items[i].label
+        return id
+    }
+    function rebindShortcut(action, keys) {
+        var result = act("rebind_shortcut", { action: action, keys: [keys] })
+        if (!result.ok)
+            return
+        if (result.data.cleared.length > 0) {
+            shortcutConflictWarning = keys + " was reassigned from "
+                    + result.data.cleared[0].label + " to " + shortcutLabel(action) + "."
+            shell.toasts.show(shortcutConflictWarning, "info")
+        } else {
+            shortcutConflictWarning = ""
+        }
+    }
+    function resetShortcuts() {
+        act("reset_shortcuts", {})
+        shortcutConflictWarning = ""
     }
     function addMediaAtDrop(asset, x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
@@ -473,6 +503,43 @@ ApplicationWindow {
                 e2eDriver.mouse(2, from.x + (to.x - from.x) * step / 6, from.y, 1, 0)
             e2eDriver.mouse(1, to.x, to.y, 1, 0)
             e2eDriver.settle()
+            // Rebinding split must move the key: the new key splits, the old one stops working,
+            // and a reset brings the default back. This runs after the trim above on purpose:
+            // its splits leave the first clip a sixteenth of the media, too short for the trim
+            // drag to shorten further.
+            var rebound = allClips()[0]
+            var before = project.clip_count
+            var rebind = e2eAction("rebind_shortcut", { action: "split", keys: ["Ctrl+G"] })
+            if (rebind.data.cleared.length !== 0)
+                return e2eFail("rebinding split cleared another action")
+            e2eAction("seek", { time: String(Math.floor(rebound.duration / 4)) })
+            shell.timeline.forceActiveFocus()
+            e2eKey(Qt.Key_B, Qt.ControlModifier, "b")
+            if (project.clip_count !== before)
+                return e2eFail("the old split key still splits")
+            if (shortcutData.bindings.split.join("|") !== "Ctrl+G")
+                return e2eFail("the keymap snapshot did not publish the rebind")
+            e2eKey(Qt.Key_G, Qt.ControlModifier, "g")
+            if (project.clip_count !== before + 1)
+                return e2eFail("the rebound split key did not split")
+            e2eAction("reset_shortcuts", {})
+            e2eAction("seek", { time: String(Math.floor(rebound.duration / 8)) })
+            e2eKey(Qt.Key_B, Qt.ControlModifier, "b")
+            if (project.clip_count !== before + 2)
+                return e2eFail("resetting the keymap did not restore the default split key")
+            var clip = allClips()[0]
+            var rect = shell.timeline.clipRect(String(clip.id))
+            if (!rect)
+                return e2eFail("split clip has no timeline rectangle")
+            var from = shell.timeline.mapToItem(null, rect.x + rect.width - 2, rect.y + rect.height / 2)
+            var to = Qt.point(from.x - 24, from.y)
+            shell.timeline.forceActiveFocus()
+            e2eDriver.mouse(2, from.x, from.y, 0, 0)
+            e2eDriver.mouse(0, from.x, from.y, 1, 0)
+            for (var step = 1; step <= 6; step++)
+                e2eDriver.mouse(2, from.x + (to.x - from.x) * step / 6, from.y, 1, 0)
+            e2eDriver.mouse(1, to.x, to.y, 1, 0)
+            e2eDriver.settle()
             if (registriesData.filters.length === 0)
                 return e2eFail("no filter registry entries")
             e2eAction("apply_filter", { clip: String(clip.id), filter: registriesData.filters[0].id })
@@ -535,7 +602,11 @@ ApplicationWindow {
         onTriggered: win.advanceE2e()
     }
     Component.onCompleted: {
-        backend.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+        // the scripted session gets its own config directory, so rebinding keys in the test
+        // never touches the real user settings
+        var e2eConfig = e2eArg("config")
+        backend.setConfigDir(e2eConfig !== "" ? e2eConfig
+                : StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
         win.includedData = JSON.parse(backend.invoke("bundled_assets", "{}")).data
         if (Qt.application.arguments.indexOf("--selftest") >= 0) {
             Qt.callLater(Qt.quit)
@@ -587,6 +658,9 @@ ApplicationWindow {
         updatesSupported: updateData.supported
         stageEmpty: project.clip_count === 0
         canSaveAs: !project.folder
+        keySequences: shortcutData.bindings
+        shortcutGroups: shortcutData.groups
+        shortcutConflictWarning: win.shortcutConflictWarning
         canUndo: historyData.can_undo
         canRedo: historyData.can_redo
         mediaSlot: mediaPanel
@@ -626,6 +700,8 @@ ApplicationWindow {
                 : win.guardedReplace(function () { act("new_project", { width: 1080, height: 1920 }) })
         onDuplicateRequested: act("duplicate_clips", {})
         onBackRequested: win.page = "home"
+        onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
+        onShortcutsResetRequested: win.resetShortcuts()
         onToolPicked: id => {
             if (["adjust", "speed", "volume", "filters", "effects", "transitions"].indexOf(id) >= 0)
                 win.ensureClipSelected()
@@ -943,9 +1019,9 @@ ApplicationWindow {
             })
         }
     }
-    Shortcut { sequences: [ StandardKey.Save ]; onActivated: project.folder ? act("save_project", {}) : saveProjectDialog.open() }
-    Shortcut { sequences: [ StandardKey.Open ]; onActivated: openProjectDialog.open() }
-    Shortcut { sequences: [ StandardKey.New ]
+    Shortcut { sequences: win.sequencesFor("save"); onActivated: project.folder ? act("save_project", {}) : saveProjectDialog.open() }
+    Shortcut { sequences: win.sequencesFor("open"); onActivated: openProjectDialog.open() }
+    Shortcut { sequences: win.sequencesFor("new")
                onActivated: win.guardedReplace(function () { act("new_project", { width: 1080, height: 1920 }) }) }
     Modal {
         id: discardDialog
