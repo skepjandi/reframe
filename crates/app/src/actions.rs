@@ -1077,7 +1077,6 @@ impl EditorState {
         ))
     }
 
-
     /// Saves partial teleprompter settings as one undoable project operation.
     pub fn set_teleprompter(
         &mut self,
