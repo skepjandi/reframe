@@ -7,6 +7,14 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### feat(app): add generated starter asset packs
+
+**Area:** `feat(app)`, `feat(audio)`, `feat(media)`, `docs(wiki)`
+
+- Added a deterministic Rust generator and committed LUT, synthesized WAV, original-geometry sticker and template packs with per-pack provenance; the manifest enforces the 2 MB audio and 4 MB total pack budgets.
+- The Media panel's Included with Reframe menu imports WAV, PNG and LUT files through the normal undoable media import path. Templates remain plain operation files.
+- `cargo test -p reframe-xtask --test starter_assets`, `cargo test -p reframe-media --test bundled_packs` and the app session/UI tests verify generated files, real loader decode, import and picker behavior.
+
 
 ### feat(app): update from GitHub Releases
 

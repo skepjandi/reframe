@@ -1034,6 +1034,10 @@ fn every_action_errors_typed() {
         ("set_magnet", json!({ "on": 3 }).to_string()),
         // assets
         ("import_media", json!({ "paths": [42] }).to_string()),
+        (
+            "import_bundled",
+            json!({ "key": "unknown/key" }).to_string(),
+        ),
         ("remove_asset", json!({ "asset": -1 }).to_string()), // a negative id
         ("asset_waveform", json!({ "asset": 999_999 }).to_string()),
         ("clip_waveform", json!({ "clip": 999_999 }).to_string()),
@@ -1174,6 +1178,7 @@ fn every_action_errors_typed() {
         "select_all",
         "pause",
         "recent_projects",
+        "bundled_assets",
     ];
     for action in ACTIONS {
         assert!(
@@ -1184,6 +1189,46 @@ fn every_action_errors_typed() {
     for name in never_fails {
         must(&mut state, name, "");
     }
+}
+/// The Included-library catalog resolves generated assets through the regular import path;
+/// imports are registered as project assets and are undoable like user-selected media.
+#[test]
+fn bundled_assets_import_through_the_validated_undoable_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Included assets", &folder);
+
+    let catalog = must(&mut state, "bundled_assets", "");
+    assert_eq!(catalog.data["installed"], true);
+    assert_eq!(catalog.data["packs"].as_array().unwrap().len(), 5);
+
+    for (key, kind) in [
+        ("luts/warm-gold", reframe_core::AssetKind::Lut),
+        ("sfx/ding", reframe_core::AssetKind::Audio),
+        ("stickers/star", reframe_core::AssetKind::Image),
+    ] {
+        let imported = must(
+            &mut state,
+            "import_bundled",
+            &json!({ "key": key }).to_string(),
+        );
+        assert_eq!(imported.created.len(), 1, "{key}");
+        let asset = state.project().assets.last().unwrap();
+        assert_eq!(asset.kind, kind, "{key}");
+        assert!(folder.join(&asset.path).is_file(), "{key} was not copied");
+        let id = asset.id;
+        assert!(state.undo().unwrap(), "{key} import was not undoable");
+        assert!(!state.project().assets.iter().any(|a| a.id == id));
+        assert!(state.redo().unwrap(), "{key} import was not redoable");
+    }
+
+    let template = call(
+        &mut state,
+        "import_bundled",
+        &json!({ "key": "templates/title-centre" }).to_string(),
+    );
+    assert!(!template.ok, "templates must not be treated as media");
 }
 
 // ---------------------------------------------------------------------------------------------- 9

@@ -10,11 +10,35 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     property var assets: []
+    property var included: []
     property string selectedId: ""
+    property string selectedPack: ""
+    function includedPacks() {
+        var packs = []
+        var seen = {}
+        for (var i = 0; i < included.length; i++) {
+            var item = included[i]
+            if (seen[item.pack])
+                continue
+            seen[item.pack] = true
+            packs.push({ label: item.packName, key: item.pack, icon: item.icon })
+        }
+        return packs
+    }
+    function packName() {
+        for (var i = 0; i < included.length; i++)
+            if (included[i].pack === selectedPack)
+                return included[i].packName
+        return "Included assets"
+    }
+    function assetsInPack() {
+        return included.filter(function (item) { return item.pack === selectedPack })
+    }
     property var recent: []
     property var exportStatus: ({ state: "idle", fraction: 0 })
     property bool canSaveAs: false
     signal importRequested
+    signal includedImported(string key)
     signal saveAsRequested
     signal assetSelected(string id)
     signal assetAdded(string id)
@@ -26,9 +50,9 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        visible: !Theme.phone || root.assets.length > 0
+        visible: !Theme.phone || root.assets.length > 0 || root.included.length > 0
         Btn {
-            Layout.fillWidth: Theme.phone
+            Layout.fillWidth: Theme.phone && root.included.length === 0
             text: Theme.phone ? "Import from device" : "Import media"
             icon: "plus"
             name: "Import media"
@@ -42,6 +66,31 @@ ColumnLayout {
             enabled: root.canSaveAs
             onActivated: root.saveAsRequested()
         }
+        Btn {
+            id: includedButton
+            visible: root.included.length > 0
+            text: Theme.phone ? "Included" : "Included with Reframe"
+            icon: "package"
+            name: "Browse assets included with Reframe"
+            onActivated: includedMenu.openAt(this)
+        }
+    }
+    PopupMenu {
+        id: includedMenu
+        name: "Included with Reframe"
+        model: root.includedPacks()
+        onTriggered: (index, entry) => {
+            root.selectedPack = entry.key
+            includedAssetsMenu.openAt(includedButton)
+        }
+    }
+    PopupMenu {
+        id: includedAssetsMenu
+        name: root.packName()
+        model: root.assetsInPack().map(function (item) {
+            return { label: item.name, icon: item.icon, key: item.key }
+        })
+        onTriggered: (index, entry) => root.includedImported(entry.key)
     }
     Progress {
         visible: root.exportStatus.state === "running"

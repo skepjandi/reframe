@@ -2211,6 +2211,8 @@ dependencies = [
  "reframe-core",
  "reframe-frame",
  "rusty_ffmpeg",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -2277,7 +2279,11 @@ name = "reframe-xtask"
 version = "1.0.0"
 dependencies = [
  "clap",
+ "image",
+ "reframe-core",
+ "reframe-fx",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",

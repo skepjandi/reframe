@@ -67,9 +67,12 @@ ApplicationWindow {
         })(contentItem)
         return out
     }
-    function clear() {
+    function destroyStageChildren() {
         for (var i = stageItem.children.length - 1; i >= 0; i--)
             stageItem.children[i].destroy()
+    }
+    function clear() {
+        destroyStageChildren()
         settle()
     }
     function settle() {

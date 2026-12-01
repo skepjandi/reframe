@@ -35,6 +35,28 @@ ApplicationWindow {
         onEntered: drag => drag.accept(Qt.CopyAction)
         onDropped: drop => win.dropFiles(drop.urls, drop.x, drop.y)
     }
+    property var includedData: ({ installed: false, packs: [] })
+    readonly property var includedEntries: {
+        var entries = []
+        if (!includedData.installed)
+            return entries
+        for (var p = 0; p < includedData.packs.length; p++) {
+            var pack = includedData.packs[p]
+            if (pack.kind === "template")
+                continue
+            for (var a = 0; a < pack.assets.length; a++) {
+                var asset = pack.assets[a]
+                entries.push({
+                    key: asset.key,
+                    name: asset.name,
+                    pack: pack.id,
+                    packName: pack.name,
+                    icon: pack.kind === "audio" ? "audio-lines" : (pack.kind === "image" ? "image" : "pipette")
+                })
+            }
+        }
+        return entries
+    }
     property string lastExportState: "idle"
     property string captionFormat: "srt"
     property int captionLane: 0
@@ -114,6 +136,15 @@ ApplicationWindow {
     function dropFiles(urls, x, y) {
         var paths = urls.map(function (url) { return url.toString() })
         importPaths(paths, { x: x, y: y })
+    }
+    property string pendingIncluded: ""
+    function importIncluded(key) {
+        if (!project.folder) {
+            pendingIncluded = key
+            saveProjectDialog.open()
+        } else {
+            act("import_bundled", { key: key })
+        }
     }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
@@ -410,6 +441,11 @@ ApplicationWindow {
             if (project.clip_count !== 1 || allClips()[0].start !== e2eDropTick)
                 return e2eFail("redo did not restore the dropped clip")
             e2eAction("set_magnet", { on: true })
+            if (win.includedEntries.length === 0)
+                return e2eFail("bundled starter assets are not installed")
+            var bundled = e2eAction("import_bundled", { key: win.includedEntries[0].key })
+            if (!bundled.ok || bundled.created.length !== 1)
+                return e2eFail("included starter asset was not imported")
             var selectedClip = String(clips[0].id)
             e2eTimer.stop()
             e2eDriver.report("E2E selected clip; checking layouts")
@@ -500,6 +536,7 @@ ApplicationWindow {
     }
     Component.onCompleted: {
         backend.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+        win.includedData = JSON.parse(backend.invoke("bundled_assets", "{}")).data
         if (Qt.application.arguments.indexOf("--selftest") >= 0) {
             Qt.callLater(Qt.quit)
         } else if (Qt.application.arguments.indexOf("--selftest-e2e") >= 0) {
@@ -623,12 +660,14 @@ ApplicationWindow {
         id: mediaPanel
         MediaPanel {
             assets: assetData.assets
+            included: win.includedEntries
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
             canSaveAs: !project.folder
             onImportRequested: win.requestImport()
             onSaveAsRequested: saveProjectDialog.open()
+            onIncludedImported: key => win.importIncluded(key)
             onAssetSelected: id => win.mediaSelection = id
             onAssetAdded: id => {
                 win.mediaSelection = id
@@ -830,12 +869,17 @@ ApplicationWindow {
             win.pendingDrop = null
             if (saved.ok)
                 win.importPaths(waiting, drop)
+            var includedKey = win.pendingIncluded
+            win.pendingIncluded = ""
+            if (saved.ok && includedKey !== "")
+                act("import_bundled", { key: includedKey })
         }
         onRejected: {
             win.saveThenReplace = false
             win.pendingReplace = null
             win.pendingImport = []
             win.pendingDrop = null
+            win.pendingIncluded = ""
         }
     }
     ImportSheet {

@@ -24,6 +24,7 @@ export QMAKE="$(brew --prefix qt)/bin/qmake"     # macOS with Homebrew; any Qt 6
 cargo xtask ffmpeg          # host target; --target <triple> for another
 cargo xtask ffmpeg --verify # check the libraries are LGPL and `-reframe` suffixed
 ```
+Regenerate the original, deterministic starter packs with `cargo xtask starter-assets`; the command writes `assets/packs/`. The generator and byte-identical/format/budget checks live in `crates/xtask/src/starter/` and `crates/xtask/tests/starter_assets.rs`.
 
 The build needs a C toolchain, `make`, `cmake`, `pkg-config`, `nasm`, `curl`, `tar` and libclang; the Linux job in `.github/workflows/release.yml` lists the exact Ubuntu packages. `.cargo/config.toml` points `FFMPEG_PKG_CONFIG_PATH` at the Apple Silicon macOS build (`vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig`). On any other host or target, export it yourself first; Cargo does not override an existing value, and the packaging scripts set it for their own target:
 
@@ -84,9 +85,9 @@ reframe/
 │   ├── cli/         # the `reframe` command
 │   ├── app/         # the Qt Quick editor: src/{editor,state}.rs, qml/, tests/
 │   ├── mobile/      # Android and iOS entry points
-│   └── xtask/       # `cargo xtask ffmpeg`: the pinned LGPL FFmpeg build
+│   └── xtask/       # pinned FFmpeg build and deterministic starter-asset generator
 ├── android/  ios/   # mobile packaging
-├── assets/  vendor/ # fonts; FFmpeg manifest (vendor/ffmpeg.toml) and its build output
+├── assets/  vendor/ # generated starter packs and fonts; FFmpeg manifest/build output
 ├── scripts/         # packaging, Qt and model setup, store release
 ├── .githooks/       # pre-commit (install with scripts/install-hooks.sh)
 ├── docs/wiki/       # this wiki

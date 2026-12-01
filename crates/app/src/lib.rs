@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod app_args;
 pub mod audio_engine;
+pub mod bundled;
 pub mod dispatch;
 pub mod editor;
 pub mod error;

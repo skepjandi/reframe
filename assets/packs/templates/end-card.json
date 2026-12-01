@@ -1,0 +1,103 @@
+{
+  "name": "End card",
+  "project": {
+    "format_version": 6,
+    "name": "End card",
+    "canvas": {
+      "width": 1920,
+      "height": 1080,
+      "frame_rate": {
+        "num": 30,
+        "den": 1
+      }
+    },
+    "assets": [],
+    "timeline": {
+      "overlay": [
+        {
+          "id": 3,
+          "clips": [
+            {
+              "id": 2,
+              "kind": {
+                "type": "text",
+                "text": "Thanks for watching",
+                "font_family": "sans-serif",
+                "size": 96.0,
+                "color": "#FFFFFFFF",
+                "align": "center",
+                "letter_spacing": 0.0,
+                "line_spacing": 1.0,
+                "bold": false,
+                "italic": false,
+                "underline": false
+              },
+              "start": 0,
+              "duration": 2116800000,
+              "trim_in": 0
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "clips": [
+            {
+              "id": 4,
+              "kind": {
+                "type": "text",
+                "text": "Follow for more",
+                "font_family": "sans-serif",
+                "size": 40.0,
+                "color": "#FFFFFFFF",
+                "align": "center",
+                "letter_spacing": 0.0,
+                "line_spacing": 1.0,
+                "bold": false,
+                "italic": false,
+                "underline": false
+              },
+              "start": 0,
+              "duration": 2116800000,
+              "trim_in": 0,
+              "transform": {
+                "position_x": 0.0,
+                "position_y": 120.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0,
+                "rotation": 0.0,
+                "anchor_x": 0.5,
+                "anchor_y": 0.5,
+                "flip_h": false,
+                "flip_v": false,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "main": {
+        "id": 1,
+        "clips": []
+      },
+      "audio": []
+    },
+    "next_id": 6
+  },
+  "slots": [
+    {
+      "name": "thanks",
+      "clip": 2,
+      "kind": "text"
+    },
+    {
+      "name": "call to action",
+      "clip": 4,
+      "kind": "text"
+    }
+  ]
+}

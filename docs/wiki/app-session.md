@@ -166,6 +166,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `import_media` | `paths` (array of paths, or one string) | created: the new asset ids; data: `{failed: [{path, error}]}` | Copies into `media/` and registers the asset; one bad file never stops the others. Scratch project: "save the project to a folder before importing media". Probing, posters and waveforms happen on the media worker |
 | `remove_asset` | `asset` (id) | created: none | Core refuses when clips still use it |
 | `asset_waveform` | `asset` (id), `buckets?` (u32, default 400) | data: `{peaks: [[min, max], …]}` | Uses the worker's peaks when they match, else decodes. Missing file or asset fails |
+| `bundled_assets` | none | data: `{installed, packs}` | Lists the local generated starter packs and their asset keys; `installed` is false when the pack directory is unavailable |
+| `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT, WAV or PNG into `media/` through `import_media`; templates are data files and are not imported as media |
 | `clip_waveform` | `clip` (id), `buckets?` (default 200) | data: `{peaks: …}` | The span the clip plays (trim, speed, reverse applied). "that clip makes no sound" |
 
 ### Tracks
@@ -465,7 +467,7 @@ The session is tested without a window, because it has no Qt in it:
 `main.qml` instantiates `Editor`, parses its snapshots and routes these interactions through `invoke` or the transport invokables:
 
 - Project: new scratch project (on a phone with a canvas shape from `aspect_presets`), open folder, save/save-as, recent-project opening, undo/redo.
-- Media: import through the file dialog or OS-file drop; asset posters; drag or tap selected media into a frame-quantized timeline tick/compatible track.
+- Media: import through the file dialog or OS-file drop; asset posters; drag or tap selected media into a frame-quantized timeline tick/compatible track; add selected media by double-click/button (a tap on a phone); import generated starter WAV/PNG/LUT assets from Media's Included with Reframe menu via `bundled_assets` and `import_bundled`.
 - Player: preview provider, play/pause, seek and frame stepping.
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.

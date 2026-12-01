@@ -69,6 +69,8 @@ pub const ACTIONS: &[&str] = &[
     "set_background",
     "set_magnet",
     // assets
+    "bundled_assets",
+    "import_bundled",
     "import_media",
     "remove_asset",
     "asset_waveform",
@@ -621,6 +623,8 @@ impl EditorState {
                     }),
                 })
             }
+            "bundled_assets" => Ok(Outcome::data(crate::bundled::catalog_json())),
+            "import_bundled" => self.import_bundled(a.str("key")?),
             "remove_asset" => self.remove_asset(a.id("asset")?),
             "asset_waveform" => self.asset_waveform(
                 a.id("asset")?,

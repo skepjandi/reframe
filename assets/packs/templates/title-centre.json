@@ -1,0 +1,120 @@
+{
+  "name": "Title centre",
+  "project": {
+    "format_version": 6,
+    "name": "Title centre",
+    "canvas": {
+      "width": 1920,
+      "height": 1080,
+      "frame_rate": {
+        "num": 30,
+        "den": 1
+      }
+    },
+    "assets": [],
+    "timeline": {
+      "overlay": [
+        {
+          "id": 3,
+          "clips": [
+            {
+              "id": 2,
+              "kind": {
+                "type": "text",
+                "text": "YOUR TITLE",
+                "font_family": "sans-serif",
+                "size": 110.0,
+                "color": "#FFFFFFFF",
+                "align": "center",
+                "letter_spacing": 0.0,
+                "line_spacing": 1.0,
+                "bold": false,
+                "italic": false,
+                "underline": false
+              },
+              "start": 0,
+              "duration": 2822400000,
+              "trim_in": 0,
+              "transform": {
+                "position_x": 0.0,
+                "position_y": -60.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0,
+                "rotation": 0.0,
+                "anchor_x": 0.5,
+                "anchor_y": 0.5,
+                "flip_h": false,
+                "flip_v": false,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "clips": [
+            {
+              "id": 4,
+              "kind": {
+                "type": "text",
+                "text": "A Reframe project",
+                "font_family": "sans-serif",
+                "size": 44.0,
+                "color": "#FFFFFFFF",
+                "align": "center",
+                "letter_spacing": 0.0,
+                "line_spacing": 1.0,
+                "bold": false,
+                "italic": false,
+                "underline": false
+              },
+              "start": 705600000,
+              "duration": 2116800000,
+              "trim_in": 0,
+              "transform": {
+                "position_x": 0.0,
+                "position_y": 90.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0,
+                "rotation": 0.0,
+                "anchor_x": 0.5,
+                "anchor_y": 0.5,
+                "flip_h": false,
+                "flip_v": false,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "main": {
+        "id": 1,
+        "clips": []
+      },
+      "audio": []
+    },
+    "next_id": 6
+  },
+  "slots": [
+    {
+      "name": "title",
+      "clip": 2,
+      "kind": "text"
+    },
+    {
+      "name": "subtitle",
+      "clip": 4,
+      "kind": "text"
+    }
+  ]
+}
