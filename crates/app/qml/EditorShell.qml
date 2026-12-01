@@ -222,7 +222,14 @@ FocusScope {
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
         onImportRequested: root.importRequested()
-        Loader { anchors.fill: parent; sourceComponent: root.stageSlot }
+        // the frame and its handles live in the fitted canvas rectangle, not over the transport below it
+        Loader {
+            x: playerFrame.stageRect.x
+            y: playerFrame.stageRect.y
+            width: playerFrame.stageRect.width
+            height: playerFrame.stageRect.height
+            sourceComponent: root.stageSlot
+        }
     }
 
     // ---- the timeline with its toolbar ------------------------------------------------------------
