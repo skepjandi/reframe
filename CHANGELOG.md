@@ -7,6 +7,12 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### docs(wiki): testing the macOS app in a Tart VM
+
+**Area:** `docs(wiki)`
+
+- New page [VM Testing](docs/wiki/vm-testing.md): boot a macOS VM headless, drive the real app with mouse and keyboard over VNC, find controls through the accessibility tree, send the bundle in as a tarball and read exports with `ffprobe`, all without using the host desktop. Lists the input quirks measured on a macOS 27.2 guest and what a VM cannot show. `AGENTS.md` points to it.
+
 ### fix(ui): bugs found by a full desktop test in a macOS 27 VM
 
 **Area:** `fix(ui)`, `fix(app)`, `fix(ai)`, `fix(build)`, `docs(wiki)`
