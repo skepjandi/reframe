@@ -32,18 +32,20 @@ FocusScope {
             id: cell
             required property var modelData
             required property int index
-            readonly property bool on: modelData.none === true ? root.current === "" : root.current === modelData.id
+            // the model is replaced wholesale when the selection changes; a dying delegate briefly sees undefined
+            readonly property var entry: modelData || ({ id: "", name: "" })
+            readonly property bool on: entry.none === true ? root.current === "" : root.current === entry.id
             width: grid.cellWidth
             height: grid.cellHeight
             Interactive {
                 anchors.fill: parent
                 anchors.margins: Theme.space1
-                name: cell.modelData.name
+                name: cell.entry.name
                 selected: cell.on
                 Accessible.role: Accessible.Button
                 Accessible.checkable: true
                 Accessible.checked: cell.on
-                onActivated: cell.modelData.none === true ? root.cleared() : root.picked(cell.modelData.id)
+                onActivated: cell.entry.none === true ? root.cleared() : root.picked(cell.entry.id)
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radiusSmall
@@ -62,12 +64,12 @@ FocusScope {
                     spacing: Theme.space1
                     Icon {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        name: cell.modelData.none === true ? "circle-x" : root.icon
+                        name: cell.entry.none === true ? "circle-x" : root.icon
                         color: cell.on ? Theme.accent : Theme.muted
                     }
                     Txt {
                         width: parent.width
-                        text: cell.modelData.name
+                        text: cell.entry.name
                         small: true
                         color: cell.on ? Theme.accent : Theme.text
                         horizontalAlignment: Text.AlignHCenter

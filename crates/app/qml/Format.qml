@@ -63,6 +63,11 @@ QtObject {
     function pad(n) {
         return n < 10 ? "0" + n : String(n)
     }
+    // `color_dodge` -> "Color dodge": a registry id shown as a label.
+    function label(id) {
+        var text = String(id).replace(/_/g, " ")
+        return text.charAt(0).toUpperCase() + text.slice(1)
+    }
     function clamp(v, lo, hi) {
         return Math.min(hi, Math.max(lo, v))
     }

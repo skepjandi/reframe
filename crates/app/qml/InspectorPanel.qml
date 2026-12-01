@@ -8,15 +8,13 @@ import QtQuick.Layouts
 // Speed and Volume tools open Speed and Audio).
 // Properties: inspector (the inspector snapshot), focusSection. Signals: propertyEdited(path, value),
 //   keyframeToggled(path).
-ScrollView {
+ScrollArea {
     id: root
+    name: "Details"
     property var inspector: ({ clip: null, sections: [] })
     property string focusSection: ""
     signal propertyEdited(string path, var value)
     signal keyframeToggled(string path)
-
-    clip: true
-    contentWidth: availableWidth
 
     function _decimals(step) {
         if (!(step > 0))
@@ -28,7 +26,8 @@ ScrollView {
     }
 
     Column {
-        width: root.availableWidth
+        id: sections
+        width: root.width - (Theme.phone ? 0 : Theme.space3)
         spacing: Theme.phone ? Theme.space1 : Theme.space2
         visible: root.inspector.clip !== null
         Repeater {
@@ -82,7 +81,7 @@ ScrollView {
                         visible: prop.type === "choice"
                         Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                         name: prop.label
-                        model: prop.options
+                        model: prop.options.map(function (o) { return { value: o, label: Format.label(o) } })
                         current: prop.options.indexOf(String(prop.value))
                         onPicked: (index, value) => root.propertyEdited(prop.path, value)
                     }
@@ -182,7 +181,7 @@ ScrollView {
                     Dropdown {
                         width: parent.width
                         name: prop.label
-                        model: prop.options
+                        model: prop.options.map(function (o) { return { value: o, label: Format.label(o) } })
                         current: prop.options.indexOf(String(prop.value))
                         onPicked: (index, value) => root.propertyEdited(prop.path, value)
                     }
@@ -211,8 +210,8 @@ ScrollView {
     }
     EmptyState {
         visible: root.inspector.clip === null
-        width: root.availableWidth
-        height: Math.max(implicitHeight, root.availableHeight)
+        width: root.width
+        height: Math.max(implicitHeight, root.height)
         icon: "sliders-horizontal"
         title: "Nothing selected"
         hint: "Select a clip to edit it"

@@ -48,11 +48,11 @@ ColumnLayout {
 
     spacing: Theme.space2
 
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
+        spacing: Theme.space2
         visible: !Theme.phone || root.assets.length > 0 || root.included.length > 0
         Btn {
-            Layout.fillWidth: Theme.phone && root.included.length === 0
             text: Theme.phone ? "Import from device" : "Import media"
             icon: "plus"
             name: "Import media"
@@ -112,8 +112,9 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true
             visible: modelData.exists
-            text: modelData.name
-            name: "Open recent project " + modelData.name
+            text: modelData.folder !== "" && modelData.folder !== modelData.name
+                  ? modelData.name + " (" + modelData.folder + ")" : modelData.name
+            name: "Open recent project " + text
             onActivated: root.recentOpened(modelData.path)
         }
     }

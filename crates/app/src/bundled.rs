@@ -43,12 +43,19 @@ fn root_from(start: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Where the packs sit relative to the executable: beside it or above it (a checkout's `target/`
+/// folder), or in `Contents/Resources` of a macOS app bundle.
+fn root_for_exe(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    root_from(dir).or_else(|| {
+        let resources = dir.parent()?.join("Resources");
+        resources.join(MANIFEST).is_file().then_some(resources)
+    })
+}
+
 fn load() -> Option<(PathBuf, Catalog)> {
     let cwd = env::current_dir().ok()?;
-    let root = root_from(&cwd).or_else(|| {
-        let exe = env::current_exe().ok()?;
-        root_from(exe.parent()?)
-    })?;
+    let root = root_from(&cwd).or_else(|| root_for_exe(&env::current_exe().ok()?))?;
     let text = fs::read_to_string(root.join(MANIFEST)).ok()?;
     let catalog = serde_json::from_str(&text).ok()?;
     Some((root, catalog))
@@ -115,6 +122,21 @@ pub fn asset_path(key: &str) -> Option<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_are_found_in_a_macos_bundle_resources_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let resources = dir.path().join("Reframe.app/Contents/Resources");
+        fs::create_dir_all(resources.join("assets/packs")).unwrap();
+        fs::write(resources.join(MANIFEST), "{}").unwrap();
+        fs::create_dir_all(dir.path().join("Reframe.app/Contents/MacOS")).unwrap();
+        let exe = dir.path().join("Reframe.app/Contents/MacOS/reframe-app");
+        assert_eq!(root_for_exe(&exe), Some(resources));
+        assert_eq!(
+            root_for_exe(&dir.path().join("elsewhere/reframe-app")),
+            None
+        );
+    }
 
     #[test]
     fn catalog_lists_all_importable_packs_and_resolves_only_pack_paths() {

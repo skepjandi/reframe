@@ -27,6 +27,9 @@ FocusScope {
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
     property bool canExport: false
+    // the export in flight ({state, fraction}); the top bar shows its progress on every tool
+    property var exportStatus: ({ state: "idle", fraction: 0 })
+    signal exportCancelRequested
     property bool canSaveAs: false
     property bool canUndo: false
     property bool canRedo: false
@@ -219,7 +222,14 @@ FocusScope {
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
         onImportRequested: root.importRequested()
-        Loader { anchors.fill: parent; sourceComponent: root.stageSlot }
+        // the frame and its handles live in the fitted canvas rectangle, not over the transport below it
+        Loader {
+            x: playerFrame.stageRect.x
+            y: playerFrame.stageRect.y
+            width: playerFrame.stageRect.width
+            height: playerFrame.stageRect.height
+            sourceComponent: root.stageSlot
+        }
     }
 
     // ---- the timeline with its toolbar ------------------------------------------------------------
@@ -311,6 +321,14 @@ FocusScope {
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
             onActivated: root.openRename()
+        }
+        Progress {
+            visible: root.exportStatus.state === "running"
+            Layout.preferredWidth: Theme.space6 * 4
+            value: root.exportStatus.fraction
+            label: "Exporting"
+            cancellable: true
+            onCanceled: root.exportCancelRequested()
         }
 
         IconBtn {

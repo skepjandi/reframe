@@ -65,6 +65,26 @@ PLIST
 # The app's QML is compiled into the binary (qrc); -qmldir lets macdeployqt find the QML imports it needs.
 "$QT_PREFIX/bin/macdeployqt" "$APP" -qmldir=crates/app/qml -always-overwrite
 
+# macdeployqt leaves out two things the app cannot start or draw without:
+#  - the qmldir and plugins.qmltypes of QtQuick/Templates (its plug-in is copied, the module description is
+#    not), so every QtQuick.Controls import fails with "module QtQuick.Templates is not installed";
+#  - the SVG image-format plug-in, because nothing in the binary links QtSvg; every vector icon is SVG and
+#    would render blank. -executable makes macdeployqt copy the QtSvg framework the plug-in needs and
+#    point it at the bundle.
+QT_QML="$("$QMAKE" -query QT_INSTALL_QML)"
+QT_PLUGINS="$("$QMAKE" -query QT_INSTALL_PLUGINS)"
+TEMPLATES="$APP/Contents/Resources/qml/QtQuick/Templates"
+mkdir -p "$TEMPLATES"
+cp "$QT_QML/QtQuick/Templates/qmldir" "$QT_QML/QtQuick/Templates/plugins.qmltypes" "$TEMPLATES/"
+mkdir -p "$APP/Contents/PlugIns/imageformats"
+cp "$QT_PLUGINS/imageformats/libqsvg.dylib" "$APP/Contents/PlugIns/imageformats/"
+"$QT_PREFIX/bin/macdeployqt" "$APP" -executable="$APP/Contents/PlugIns/imageformats/libqsvg.dylib" -always-overwrite
+
+# The starter packs (sample sounds, stickers, LUTs, templates) are looked up as assets/packs/manifest.json
+# beside Contents/MacOS's Resources folder (crates/app/src/bundled.rs).
+mkdir -p "$APP/Contents/Resources/assets"
+cp -R assets/packs "$APP/Contents/Resources/assets/packs"
+
 # macdeployqt also copies the SQL driver plug-ins, whose ODBC/PostgreSQL libraries live outside the bundle
 # (it prints "ERROR: no file at ..."); the shell links no Qt SQL, so they are removed.
 rm -rf "$APP/Contents/PlugIns/sqldrivers"
@@ -97,7 +117,7 @@ log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 if env -i HOME="$HOME" PATH=/usr/bin:/bin \
     "$APP/Contents/MacOS/reframe-app" --selftest >"$log" 2>&1; then
-  if grep -qE 'qml:|Error' "$log"; then cat "$log"; echo "package-macos: selftest log has warnings" >&2; exit 1; fi
+  if grep -qE 'qml:|Error|not found|Unsupported image format' "$log"; then cat "$log"; echo "package-macos: selftest log has warnings" >&2; exit 1; fi
   echo "package-macos: PASS $APP ($(du -sh "$APP" | cut -f1)); selftest exit 0"
 else
   cat "$log"; echo "package-macos: FAIL selftest from bundle" >&2; exit 1

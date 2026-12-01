@@ -12,7 +12,7 @@ ColumnLayout {
         icon: root.inspector.chroma_key ? "check" : "droplet"
         title: root.inspector.chroma_key ? "Remove chroma key" : "Enable chroma key"
         name: title
-        onActivated: root.enabledChanged(!root.inspector.chroma_key)
+        onActivated: root.toggleRequested(!root.inspector.chroma_key)
     }
     ColorPicker {
         visible: root.inspector.chroma_key

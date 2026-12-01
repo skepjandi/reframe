@@ -608,7 +608,8 @@ impl EditorState {
         registries_json()
     }
 
-    /// The recent projects as `[{path, name, exists}]`.
+    /// The recent projects as `[{path, name, folder, exists}]`; `folder` is the project folder's
+    /// own name, which tells apart projects that share a title.
     pub fn recent_json(&self) -> String {
         let list: Vec<serde_json::Value> = self
             .recent_projects()
@@ -617,6 +618,7 @@ impl EditorState {
                 json!({
                     "path": p.path.display().to_string(),
                     "name": p.name,
+                    "folder": p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                     "exists": p.path.join(reframe_core::store::PROJECT_FILE).is_file(),
                 })
             })

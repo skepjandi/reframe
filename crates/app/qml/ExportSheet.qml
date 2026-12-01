@@ -90,9 +90,13 @@ BottomSheet {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
             spacing: Theme.space3
-            Txt { text: "Resolution"; muted: true; small: true; font.weight: Font.Medium }
+            Txt {
+                text: root.upscaleIndex > 0 ? "Resolution (the upscale sets the size)" : "Resolution"
+                muted: true; small: true; font.weight: Font.Medium
+            }
             Segmented {
                 width: parent.width
+                enabled: root.upscaleIndex === 0
                 name: "Resolution"
                 current: root.resolutionIndex
                 model: root.resolutions.map(function (h) { return { value: h, label: root._resolutionLabel(h) } })
