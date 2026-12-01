@@ -7,6 +7,12 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(ui): the 1.5x classical upscale works
+
+**Area:** `fix(ui)`
+
+- The desktop export dialog stored the upscale factor in an `int` property, so choosing 1.5x became 1 and the export was written at the canvas size with the resolution choice still enabled. The property is a `real` now. Found in a macOS 27.2 VM by exporting with 1.5x and reading the size with `ffprobe`.
+
 ### fix(app): the recent projects show on launch
 
 **Area:** `fix(app)`
