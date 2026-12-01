@@ -79,6 +79,12 @@ All notable changes to reframe are documented here.
 - The README and development guide now say that the editor needs the pinned LGPL FFmpeg (`cargo xtask ffmpeg`) before `cargo run -p reframe-app`, and how to point `FFMPEG_PKG_CONFIG_PATH` at a non-Apple-Silicon build.
 - The development guide's repository layout lists all thirteen crates and its status line matches what is built where.
 - `.gitignore` ignores `target-ci/` and drops duplicated entries.
+### feat(app): customizable keyboard shortcuts
+
+**Area:** `feat(app)`, `docs(wiki)`
+
+- Added a Rust action registry, validated keymap and atomic per-user `keymap.json` persistence; the session publishes the current bindings for QML dispatch.
+- The shortcut sheet now captures rebinds, reports conflicts, resets to defaults, and keeps accessible controls; session, UI and E2E coverage exercise the behavior.
 
 ### feat(ai): attach classical motion tracks to text and stickers
 

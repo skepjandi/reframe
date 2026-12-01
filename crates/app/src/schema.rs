@@ -426,6 +426,33 @@ pub struct AdjustmentEntry {
     pub default: f64,
 }
 
+// ---------------------------------------------------------------- shortcuts
+
+/// One bindable action in the shortcut sheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShortcutEntryJson {
+    pub id: String,
+    pub label: String,
+    /// The bound sequences ("Ctrl+B" style; empty means unbound).
+    pub keys: Vec<String>,
+    /// True when the user rebound this action away from its default.
+    pub custom: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShortcutGroupJson {
+    pub title: String,
+    pub items: Vec<ShortcutEntryJson>,
+}
+
+/// The `shortcuts` snapshot: the sheet's groups and the id-to-sequences map QML dispatches
+/// against (the same sequences, keyed by action id).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShortcutsJson {
+    pub groups: Vec<ShortcutGroupJson>,
+    pub bindings: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 // ---------------------------------------------------------------- action results
 
 /// What every action returns to QML (as JSON).

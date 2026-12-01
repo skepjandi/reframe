@@ -38,6 +38,9 @@ pub const ACTIONS: &[&str] = &[
     "discard_recovery",
     "recent_projects",
     "forget_recent",
+    "shortcuts",
+    "rebind_shortcut",
+    "reset_shortcuts",
     // history
     "undo",
     "redo",
@@ -491,6 +494,33 @@ impl EditorState {
             )),
             "forget_recent" => {
                 self.forget_recent(&a.path("folder")?)?;
+                none
+            }
+            "shortcuts" => Ok(Outcome::data(
+                serde_json::from_str(&self.shortcuts_json()).unwrap_or(Value::Null),
+            )),
+            "rebind_shortcut" => {
+                let keys = match a.req("keys")? {
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|v| {
+                            v.as_str()
+                                .map(str::to_owned)
+                                .ok_or_else(|| bad("keys", "a list of key sequences"))
+                        })
+                        .collect::<Result<Vec<String>>>()?,
+                    Value::String(one) => vec![one.clone()],
+                    _ => return Err(bad("keys", "a list of key sequences")),
+                };
+                let report = self.rebind_shortcut(a.str("action")?, &keys)?;
+                Ok(Outcome::data(json!({
+                    "cleared": report.cleared.iter().map(|(id, label)| json!({
+                        "id": id, "label": label
+                    })).collect::<Vec<_>>(),
+                })))
+            }
+            "reset_shortcuts" => {
+                self.reset_shortcuts()?;
                 none
             }
             // ---------------- history

@@ -12,7 +12,8 @@ import QtQuick.Layouts
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
 //   fullscreenToggled(bool), safeAreasToggled(bool), importRequested().
 // `compact` (the phone) drops the scrub bar and the transport: the host shows its own transport, the
-// timeline is the scrub surface, and the stage runs edge to edge.
+//   timeline is the scrub surface, and the stage runs edge to edge. `keySequences` (id ->
+//   sequences, the session's `shortcuts` snapshot) drives the keys; the defaults are the session's.
 FocusScope {
     id: root
     property real aspect: 16 / 9
@@ -26,7 +27,9 @@ FocusScope {
     property bool stageEmpty: true
     property string name: "Player"
     property bool compact: false
-    default property alias stage: canvas.data
+    // the keymap the keys below dispatch against; the defaults are the session's
+    property var keySequences: ({ play: ["Space"], prev_frame: ["Left"], next_frame: ["Right"],
+                                 start: ["Home"], end: ["End"] })
     readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
     signal playToggled(bool playing)
     signal seekRequested(real ticks)
@@ -46,11 +49,12 @@ FocusScope {
     Accessible.role: Accessible.Pane
     Accessible.name: name
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Space) playToggled(!playing)
-        else if (event.key === Qt.Key_Left) stepRequested(-1)
-        else if (event.key === Qt.Key_Right) stepRequested(1)
-        else if (event.key === Qt.Key_Home) seekRequested(0)
-        else if (event.key === Qt.Key_End) seekRequested(duration)
+        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
+        if (id === "play") playToggled(!playing)
+        else if (id === "prev_frame") stepRequested(-1)
+        else if (id === "next_frame") stepRequested(1)
+        else if (id === "start") seekRequested(0)
+        else if (id === "end") seekRequested(duration)
         else return
         event.accepted = true
     }
@@ -122,6 +126,7 @@ FocusScope {
             fpsNum: root.fpsNum
             fpsDen: root.fpsDen
             name: root.name + " seek"
+            keySequences: root.keySequences
             onSeekRequested: ticks => root.seekRequested(ticks)
         }
 

@@ -19,6 +19,7 @@ pub mod recent;
 pub mod registries;
 pub mod schema;
 pub mod selection;
+pub mod shortcuts;
 pub mod smart;
 pub mod snapshots;
 pub mod state;

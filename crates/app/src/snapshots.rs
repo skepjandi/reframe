@@ -10,6 +10,7 @@ use crate::media::AssetInfo;
 use crate::props;
 use crate::registries::{aspect_id, registries_json};
 use crate::schema::*;
+use crate::shortcuts;
 use crate::state::EditorState;
 
 /// Height in pixels of the thumbnails the timeline shows.
@@ -531,6 +532,43 @@ impl EditorState {
             })
             .collect();
         to_json(&list)
+    }
+
+    /// The `shortcuts` snapshot: the sheet's groups and the id-to-sequences map QML dispatches
+    /// key events against.
+    pub fn shortcuts_snapshot(&self) -> ShortcutsJson {
+        let keymap = self.shortcuts();
+        let mut groups: Vec<ShortcutGroupJson> = Vec::new();
+        for entry in shortcuts::REGISTRY {
+            let item = ShortcutEntryJson {
+                id: entry.id.to_owned(),
+                label: entry.label.to_owned(),
+                keys: keymap.sequences(entry.id).to_vec(),
+                custom: !keymap
+                    .sequences(entry.id)
+                    .iter()
+                    .map(String::as_str)
+                    .eq(entry.keys.iter().copied()),
+            };
+            match groups.last_mut() {
+                Some(group) if group.title == entry.group => group.items.push(item),
+                _ => groups.push(ShortcutGroupJson {
+                    title: entry.group.to_owned(),
+                    items: vec![item],
+                }),
+            }
+        }
+        ShortcutsJson {
+            bindings: shortcuts::REGISTRY
+                .iter()
+                .map(|entry| (entry.id.to_owned(), keymap.sequences(entry.id).to_vec()))
+                .collect(),
+            groups,
+        }
+    }
+
+    pub fn shortcuts_json(&self) -> String {
+        to_json(&self.shortcuts_snapshot())
     }
 
     /// The small summary the first shell skeleton binds to (`Editor.snapshot`): name, canvas,

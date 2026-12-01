@@ -1,8 +1,10 @@
 import QtQuick
 
-// A seek bar in ticks. Click or drag (mouse or touch) to seek; frame-quantized. Keys: Left/Right
-// one frame (Shift: ten), Home/End. Properties: value, duration (ticks), fpsNum, fpsDen, name.
-// Signal: seekRequested(ticks). The bar is Theme.controlHeight tall so it is a full touch target.
+// A seek bar in ticks. Click or drag (mouse or touch) to seek; frame-quantized. The keys come
+// from `keySequences` (id -> sequences, the session's `shortcuts` snapshot): a frame back and
+// forward, ten frames (Shift), Home/End; the defaults are the session's. Properties: value,
+// duration (ticks), fpsNum, fpsDen, name. Signal: seekRequested(ticks). The bar is
+// Theme.controlHeight tall so it is a full touch target.
 FocusScope {
     id: root
     property real value: 0
@@ -10,6 +12,10 @@ FocusScope {
     property int fpsNum: 30
     property int fpsDen: 1
     property string name: "Seek"
+    // the keymap the keys below dispatch against; the defaults are the session's
+    property var keySequences: ({ prev_frame: ["Left"], next_frame: ["Right"],
+                                 jump_back: ["Shift+Left"], jump_forward: ["Shift+Right"],
+                                 start: ["Home"], end: ["End"] })
     readonly property real fraction: duration > 0 ? Format.clamp(value / duration, 0, 1) : 0
     readonly property real frameTicks: TimelineMath.frame(fpsNum, fpsDen)
     property bool _keyboardFocus: false
@@ -31,11 +37,19 @@ FocusScope {
     onActiveFocusChanged: if (activeFocus) _keyboardFocus = true
     Keys.onPressed: event => {
         root._keyboardFocus = true
-        var big = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
-        if (event.key === Qt.Key_Left) seekRequested(Math.max(0, value - frameTicks * big))
-        else if (event.key === Qt.Key_Right) seekRequested(Math.min(duration, value + frameTicks * big))
-        else if (event.key === Qt.Key_Home) seekRequested(0)
-        else if (event.key === Qt.Key_End) seekRequested(duration)
+        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
+        if (id === "prev_frame")
+            seekRequested(Math.max(0, value - frameTicks))
+        else if (id === "next_frame")
+            seekRequested(Math.min(duration, value + frameTicks))
+        else if (id === "jump_back")
+            seekRequested(Math.max(0, value - 10 * frameTicks))
+        else if (id === "jump_forward")
+            seekRequested(Math.min(duration, value + 10 * frameTicks))
+        else if (id === "start")
+            seekRequested(0)
+        else if (id === "end")
+            seekRequested(duration)
         else return
         event.accepted = true
     }

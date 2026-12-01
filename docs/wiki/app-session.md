@@ -34,6 +34,7 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `history` | string (JSON) | Every undoable change or undo/redo |
 | `registries` | string (JSON) | Never after startup (static tables); published by `refresh()` |
 | `exportStatus` | string (JSON) | Export start, progress (at most one event per 50 ms), finish/failure/cancel |
+| `shortcuts` | string (JSON) | Keymap loaded from the app config directory; after rebind/reset |
 | `recent` | string (JSON array) | When the recent list changes (open/new/save-as touch it) |
 | `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
 | `playing` | bool | Play/pause |
@@ -52,7 +53,7 @@ Only the snapshots that changed are republished; `poll()` decides which by compa
 | `undo()`, `redo()` | — | Hot paths; failures appear on `message` |
 | `play()`, `pause()`, `togglePlay()` | — | Transport hot paths |
 | `seek(time)` | — | Moves the playhead to `time` ticks (clamped to the timeline) |
-| `setConfigDir(dir)` | — | Where `recent-projects.json` is kept; an empty string clears it |
+| `setConfigDir(dir)` | — | Where `recent-projects.json` and `keymap.json` are kept; an empty string clears it |
 | `newProject(name, width, height, fps_num, fps_den)` | — | Starts a scratch project in memory (kept for the first shell skeleton; `invoke("new_project", …)` with a folder is the real entry) |
 
 All hot-path invokables return nothing on success; a rejection becomes `message` and (for transport) nothing else. Errors from `invoke` are both in the returned JSON and on `message`.
@@ -452,15 +453,15 @@ Progress events are coalesced to at most one per 50 ms (the last one always arri
 - **Save / save as**: `save_project` writes `project.json` atomically and starts a fresh autosave journal; `save_project_as` gives a scratch project a folder.
 - **The autosave journal** is owned by the core `ProjectStore`: every applied operation is journaled, so a crash loses nothing that was not already saved. This crate only reads the counters and drives the two recovery actions.
 - **Recent projects**: `recent-projects.json` in the config directory (`setConfigDir`, or `REFRAME_CONFIG_DIR` at startup), at most 20 entries, most recent first. A missing or damaged file reads as an empty list: losing a convenience list never stops the editor.
+- **Keyboard shortcuts**: `keymap.json` in that same config directory. `shortcuts` publishes `{groups: [{title, items: [{id, label, keys, custom}]}], bindings: {actionId: [sequence]}}`; key sequences use `Ctrl+Alt+Shift+Key` names. `rebind_shortcut` atomically persists a validated sequence and reports stolen bindings; `reset_shortcuts` restores registry defaults. A damaged, oversized or wrong-version file falls back to defaults.
 
 ## Testing
 
 The session is tested without a window, because it has no Qt in it:
-
+- Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `shortcuts.rs` (registry defaults, rebind/conflict, persistence, corrupt-file fallback and atomic writes), `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
 - `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
-- Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
 - The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
-- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drops media at a frame-quantized tick/track, sets project-backed teleprompter settings, imports a second-language caption lane, verifies undo/redo, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exports, and checks the saved project and decoded output.
+- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drops media at a frame-quantized tick/track, sets project-backed teleprompter settings, imports a second-language caption lane, verifies undo/redo, splits by keyboard, trims by dragging, rebinds Split to a new key and verifies the old key no longer splits, resets the keymap, applies a filter, adds text and a keyframe, exports, and checks the saved project and decoded output.
 
 ## Current QML wiring
 

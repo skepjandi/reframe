@@ -102,7 +102,8 @@ fn run_editor_session(window_width: Option<u32>) {
     let dir = tempfile::tempdir().unwrap();
     let media_path = dir.path().join("fixture.mp4");
     let project_path = dir.path().join("project.reframe");
-    let export_path = dir.path().join("edited.mp4");
+    let config_path = dir.path().join("config");
+    let export_path = dir.path().join("export.mp4");
     let mut settings =
         ExportSettings::new(96, 64, FrameRate::FPS_30, VideoCodec::H264, Container::Mp4);
     settings.hardware = HwPolicy::Off;
@@ -118,6 +119,7 @@ fn run_editor_session(window_width: Option<u32>) {
         .arg("--selftest-e2e")
         .arg(format!("--e2e-media={}", media_path.display()))
         .arg(format!("--e2e-project={}", project_path.display()))
+        .arg(format!("--e2e-config={}", config_path.display()))
         .arg(format!("--e2e-output={}", export_path.display()))
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("QT_QUICK_BACKEND", "software")
