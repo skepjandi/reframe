@@ -3,9 +3,9 @@ name: Release
 # Linux and Windows builds only. macOS, iOS and Android are NEVER built, attached or published here:
 # they ship through the Mac App Store, the App Store and Google Play (AGENTS.md, docs/wiki/store-release.md).
 #
-# Push a tag `v<version>` (the version in the workspace Cargo.toml) to build both desktop packages and
-# publish them on a GitHub Release. Run it by hand (Actions > Release > Run workflow, pick the branch) to
-# build both packages as workflow artifacts without publishing anything.
+# Push a tag `v<version>` (the version in the workspace Cargo.toml) to build both desktop packages (Windows:
+# a setup .exe and a zip) and publish them on a GitHub Release. Run it by hand (Actions > Release > Run
+# workflow, pick the branch) to build them as workflow artifacts without publishing anything.
 
 on:
   push:
@@ -71,7 +71,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows x86_64 (zip)
+    name: Windows x86_64 (setup.exe and zip)
     runs-on: windows-2022
     timeout-minutes: 180
     env:
@@ -123,6 +123,10 @@ jobs:
           target: desktop
           arch: win64_msvc2022_64
           cache: true
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Package
         shell: bash
         timeout-minutes: 90
@@ -134,7 +138,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: dist/Reframe-windows-x86_64.zip
+          path: |
+            dist/Reframe-windows-x86_64-setup.exe
+            dist/Reframe-windows-x86_64.zip
           if-no-files-found: error
 
   publish:
@@ -173,7 +179,7 @@ jobs:
           cat > notes.md <<NOTES
           Reframe ${VERSION}, desktop builds for **Windows** and **Linux** (x86_64).
 
-          - Windows: unzip \`Reframe-windows-x86_64.zip\` and run \`reframe-app.exe\`.
+          - Windows: run \`Reframe-windows-x86_64-setup.exe\` (per-user install, no administrator needed), or unzip \`Reframe-windows-x86_64.zip\` and run \`reframe-app.exe\`. The installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway.
           - Linux: \`chmod +x Reframe-linux-x86_64.AppImage && ./Reframe-linux-x86_64.AppImage\`.
           - Verify downloads with \`SHA256SUMS.txt\`.
 
@@ -185,5 +191,6 @@ jobs:
             --notes-file notes.md \
             --verify-tag \
             artifacts/Reframe-linux-x86_64.AppImage \
+            artifacts/Reframe-windows-x86_64-setup.exe \
             artifacts/Reframe-windows-x86_64.zip \
             artifacts/SHA256SUMS.txt

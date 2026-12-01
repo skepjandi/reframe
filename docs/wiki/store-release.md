@@ -103,10 +103,11 @@ Windows and Linux are the only platforms published as GitHub Release files. `.gi
 | File | Built by | Contents |
 |------|----------|----------|
 | `Reframe-linux-x86_64.AppImage` | `scripts/package-linux.sh` (Ubuntu 22.04, Qt 6.8.3) | `linuxdeploy` and its Qt plug-in (pinned by SHA-256), the vendored LGPL FFmpeg, offscreen `--selftest` run from the AppDir before packing |
-| `Reframe-windows-x86_64.zip` | `scripts/package-windows.sh` (Windows Server 2022, MSVC, Qt 6.8.3) | `windeployqt`, the vendored LGPL FFmpeg DLLs built with MinGW-w64 under MSYS2 (UCRT64), `--selftest` run from the unpacked folder |
-| `SHA256SUMS.txt` | the `publish` job | checksums of the two files |
+| `Reframe-windows-x86_64-setup.exe` | `scripts/package-windows.sh` (Inno Setup, `scripts/windows-installer.iss`) | Per-user installer (no administrator prompt, `%LOCALAPPDATA%\Programs\Reframe`, optional desktop shortcut, uninstaller) of the same verified folder as the zip, including `reframe-package.txt`; installed silently and `--selftest` run from the install folder before upload |
+| `Reframe-windows-x86_64.zip` | `scripts/package-windows.sh` (Windows Server 2022, MSVC, Qt 6.8.3) | `windeployqt`, the vendored LGPL FFmpeg DLLs built with MinGW-w64 under MSYS2 (UCRT64), `--selftest` run from the unpacked folder; the file the in-app updater downloads |
+| `SHA256SUMS.txt` | the `publish` job | checksums of the three files |
 
-The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build (needs the owner's certificate), a Windows installer, Linux arm64, and any run of either package on a real machine.
+The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build and installer (needs the owner's certificate; SmartScreen warns until then), Linux arm64, and any run of either package on a real machine.
 
 The Windows zip carries `reframe-package.txt` (the version) next to `reframe-app.exe`; the in-app updater ([Update Crate](./update-crate.md)) rewrites only a folder that has it, so a development build is never replaced. The updater reads these same asset names and `SHA256SUMS.txt` from the latest release: renaming either breaks updating for every installed copy.
 
