@@ -50,6 +50,17 @@ pub enum AnimationSlot {
     Loop,
 }
 
+/// A track's on/off switch. Locked and muted fit any track; hidden is for picture tracks (an
+/// audio track is never drawn) and solo for audio tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackSwitch {
+    Locked,
+    Muted,
+    Hidden,
+    Solo,
+}
+
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum OpError {
     #[error("clip {0:?} does not exist")]
@@ -66,6 +77,8 @@ pub enum OpError {
     MissingEffect { clip: Id, uid: Id },
     #[error("the main track cannot be added, removed or reordered")]
     MainTrack,
+    #[error("track {0:?} is locked")]
+    TrackLocked(Id),
     #[error("clip {clip:?} would overlap {other:?} on track {track:?}")]
     Overlap { track: Id, clip: Id, other: Id },
     #[error("invalid {0}")]
@@ -121,6 +134,12 @@ pub enum Operation {
     },
     /// Main-track magnet: while on, the main track stays gapless and inserts ripple.
     SetMagnet {
+        on: bool,
+    },
+    /// One on/off switch of a track: locked, muted, hidden or solo.
+    SetTrackSwitch {
+        track: Id,
+        switch: TrackSwitch,
         on: bool,
     },
 

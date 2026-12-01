@@ -40,6 +40,14 @@ All notable changes to reframe are documented here.
 
 - `LICENSE` is now the Mozilla Public License 2.0 (was all rights reserved). `Cargo.toml` and every crate use `license = "MPL-2.0"`; third-party notices moved to `NOTICE.md`.
 - README, CONTRIBUTING (inbound = outbound, no CLA), AGENTS.md, `deny.toml` and the wiki say so. GPL-only Qt modules stay banned.
+### feat(timeline): wire media drops, waveforms and track switches
+
+**Area:** `feat(timeline)`, `feat(app)`, `feat(core)`
+
+- Media-pool and OS-file drops place imported media at a frame-aligned timeline position; clip peaks render on audio and audio-bearing video clips.
+- Track lock/mute/hide/solo switches are undoable, locked tracks reject structural edits, muted/soloed audio is filtered from the export plan, and hidden picture tracks are not rendered.
+- Project format v5 adds default-false track switches; older projects migrate. Core (116 tests) and render audio/graph suites (25 and 60 tests) pass.
+- **Not verified:** `cargo test -p reframe-app` was stopped during dependency compilation due to shared build throttling; Windows, Linux, iOS and Android remain untested.
 
 ### docs(repo): build instructions, repository layout, gitignore
 

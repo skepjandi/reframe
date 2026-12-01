@@ -15,7 +15,7 @@ use reframe_ai::planner::AutoCutConfig;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
 use reframe_core::{Background, FrameRate, Id, Ticks, TrackKind};
 use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
@@ -77,6 +77,7 @@ pub const ACTIONS: &[&str] = &[
     "add_track",
     "remove_track",
     "reorder_track",
+    "set_track_switch",
     // clips
     "add_to_timeline",
     "add_text",
@@ -606,6 +607,16 @@ impl EditorState {
             }
             "remove_track" => self.remove_track(a.id("track")?),
             "reorder_track" => self.reorder_track(a.id("track")?, a.u32("index")? as usize),
+            "set_track_switch" => {
+                let switch = match a.str("switch")? {
+                    "locked" => TrackSwitch::Locked,
+                    "muted" => TrackSwitch::Muted,
+                    "hidden" => TrackSwitch::Hidden,
+                    "solo" => TrackSwitch::Solo,
+                    _ => return Err(bad("switch", "locked, muted, hidden or solo")),
+                };
+                self.set_track_switch(a.id("track")?, switch, a.flag("on", true)?)
+            }
             // ---------------- clips
             "add_to_timeline" => {
                 self.add_to_timeline(a.id("asset")?, a.opt_id("track")?, a.opt_ticks("start")?)

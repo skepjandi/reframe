@@ -163,6 +163,15 @@ impl EditorState {
                 duration: t.duration.0,
             })
         };
+        let peaks = asset
+            .and_then(|id| self.worker.analysis(id).and_then(|analysis| analysis.peaks))
+            .map(|peaks| {
+                peaks
+                    .iter()
+                    .map(|peak| f64::from(peak.min.abs().max(peak.max.abs())))
+                    .collect()
+            })
+            .unwrap_or_default();
         ClipJson {
             id: clip.id.0,
             track: track.0,
@@ -187,6 +196,7 @@ impl EditorState {
             transition_out: applied(&clip.transition_out),
             thumb,
             thumb_count,
+            peaks,
             waveform: has_audio,
         }
     }
@@ -206,7 +216,16 @@ impl EditorState {
                 }
                 .to_owned(),
                 index,
+                name: match kind {
+                    TrackKind::Main => "Main".to_owned(),
+                    TrackKind::Overlay => format!("Overlay {}", index + 1),
+                    TrackKind::Audio => format!("Audio {}", index + 1),
+                },
                 selected: self.selection.track() == Some(track.id),
+                locked: track.locked,
+                muted: track.muted,
+                hidden: track.hidden,
+                solo: track.solo,
                 clips: track
                     .clips
                     .iter()

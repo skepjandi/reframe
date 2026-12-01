@@ -14,6 +14,22 @@ pub(crate) fn get_clip(timeline: &Timeline, id: Id) -> Result<&Clip, OpError> {
     timeline.clip(id).ok_or(OpError::MissingClip(id))
 }
 
+/// Refuse an operation that would edit a locked track.
+pub(crate) fn refuse_locked(project: &Project, track: Id) -> Result<(), OpError> {
+    if let Some((t, _)) = project.timeline.track(track)
+        && t.locked
+    {
+        return Err(OpError::TrackLocked(track));
+    }
+    Ok(())
+}
+
+/// Refuse an operation that would edit the locked track a clip sits on.
+pub(crate) fn refuse_clip_locked(project: &Project, clip: Id) -> Result<(), OpError> {
+    let loc = locate(&project.timeline, clip)?;
+    refuse_locked(project, loc.track)
+}
+
 pub(crate) fn clip_mut(project: &mut Project, id: Id) -> Result<&mut Clip, OpError> {
     let loc = locate(&project.timeline, id)?;
     let (track, _) = project

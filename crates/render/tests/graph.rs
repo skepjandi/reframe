@@ -1593,3 +1593,28 @@ fn paths_that_cannot_be_resolved_are_io_errors() {
     );
     let _ = img;
 }
+#[test]
+fn hidden_picture_tracks_are_not_drawn() {
+    let mut fx = Fixture::new();
+    let main = fx.image("main.png", &index_frame(W, H, 1));
+    fx.main_clip(main, 0, 2, 0);
+    let mut overlay_frame = Frame::new(W, H).unwrap();
+    for y in 0..H {
+        for x in 0..W {
+            overlay_frame.set_pixel(x, y, [255, 255, 255, 255]);
+        }
+    }
+    let overlay = fx.image("overlay.png", &overlay_frame);
+    let track = fx.overlay_track();
+    fx.clip(track, ClipKind::Media { asset: overlay }, 0, 2, 0);
+    let renderer = fx.renderer();
+    let visible = renderer.render_frame(&fx.project, at(0)).unwrap();
+    let mut hidden_project = fx.project.clone();
+    hidden_project.timeline.overlay[0].hidden = true;
+    let hidden = renderer.render_frame(&hidden_project, at(0)).unwrap();
+    let mut no_overlay = hidden_project.clone();
+    no_overlay.timeline.overlay.clear();
+    let baseline = renderer.render_frame(&no_overlay, at(0)).unwrap();
+    assert!(max_diff(&visible, &hidden) > 0);
+    assert_eq!(max_diff(&hidden, &baseline), 0);
+}

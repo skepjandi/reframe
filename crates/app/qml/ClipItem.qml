@@ -86,7 +86,7 @@ Item {
         Loader {
             anchors.fill: parent
             anchors.topMargin: Theme.space3 + Theme.space2
-            active: root.kind === "audio" && root.peaks.length > 0
+            active: root.peaks.length > 0
             sourceComponent: WaveformView {
                 peaks: root.peaks
                 color: Theme.text

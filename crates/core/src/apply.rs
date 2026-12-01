@@ -12,7 +12,9 @@ use crate::clipedit::{
 use crate::diff::{diff, restore};
 use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
 use crate::keyframe::Keyframe;
-use crate::op::{AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation};
+use crate::op::{
+    AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch,
+};
 use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
 use crate::speed::{Speed, TimeMap};
 use crate::time::Ticks;
@@ -121,6 +123,30 @@ impl Run {
                 self.main_touched = true;
                 Ok(())
             }
+            O::SetTrackSwitch { track, switch, on } => {
+                let Some((_, kind)) = p.timeline.track(*track) else {
+                    return Err(OpError::MissingTrack(*track));
+                };
+                match (switch, kind) {
+                    (TrackSwitch::Solo, TrackKind::Main | TrackKind::Overlay) => {
+                        return Err(OpError::Invalid("solo is an audio-track switch"));
+                    }
+                    (TrackSwitch::Hidden, TrackKind::Audio) => {
+                        return Err(OpError::Invalid("hidden is a picture-track switch"));
+                    }
+                    _ => {}
+                }
+                let Some((t, _)) = p.timeline.track_mut(*track) else {
+                    return Err(OpError::MissingTrack(*track));
+                };
+                match switch {
+                    TrackSwitch::Locked => t.locked = *on,
+                    TrackSwitch::Muted => t.muted = *on,
+                    TrackSwitch::Hidden => t.hidden = *on,
+                    TrackSwitch::Solo => t.solo = *on,
+                }
+                Ok(())
+            }
 
             O::AddClip {
                 track,
@@ -129,11 +155,14 @@ impl Run {
                 duration,
                 trim_in,
             } => {
+                refuse_locked(p, *track)?;
                 let id = p.alloc_id();
                 let clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
                 self.placed(p, *track, clip)
             }
             O::MoveClip { clip, track, start } => {
+                refuse_clip_locked(p, *clip)?;
+                refuse_locked(p, *track)?;
                 let (mut moved, source_kind) = take_clip(&mut p.timeline, *clip)?;
                 self.main_touched |= source_kind == TrackKind::Main;
                 moved.start = *start;
@@ -144,10 +173,17 @@ impl Run {
                 edge,
                 delta,
                 ripple,
-            } => self.trim(p, *clip, *edge, *delta, *ripple),
-            O::SplitClip { clip, at } => self.split(p, *clip, *at),
+            } => {
+                refuse_clip_locked(p, *clip)?;
+                self.trim(p, *clip, *edge, *delta, *ripple)
+            }
+            O::SplitClip { clip, at } => {
+                refuse_clip_locked(p, *clip)?;
+                self.split(p, *clip, *at)
+            }
             O::DeleteClip { clip, ripple } => {
                 let loc = locate(&p.timeline, *clip)?;
+                refuse_locked(p, loc.track)?;
                 let (removed, kind) = take_clip(&mut p.timeline, *clip)?;
                 if kind == TrackKind::Main {
                     self.main_touched = true;
@@ -162,6 +198,9 @@ impl Run {
             }
             O::DuplicateClip { clip, track, start } => {
                 let loc = locate(&p.timeline, *clip)?;
+                refuse_locked(p, loc.track)?;
+                let target = track.unwrap_or(loc.track);
+                refuse_locked(p, target)?;
                 let mut copy = get_clip(&p.timeline, *clip)?.clone();
                 let alloc = &mut || p.alloc_id();
                 copy.refresh_ids(alloc);
@@ -169,7 +208,7 @@ impl Run {
                     Some(start) => *start,
                     None => copy.end()?,
                 };
-                self.placed(p, track.unwrap_or(loc.track), copy)
+                self.placed(p, target, copy)
             }
 
             O::SetTransform { clip, transform } => {
@@ -496,10 +535,7 @@ impl Run {
         index: Option<usize>,
     ) -> Result<(), OpError> {
         let id = p.alloc_id();
-        let track = Track {
-            id,
-            clips: Vec::new(),
-        };
+        let track = Track::new(id);
         let overlay = kind == TrackKind::Overlay;
         let list = match kind {
             TrackKind::Main => return Err(OpError::MainTrack),
@@ -667,10 +703,7 @@ impl Run {
                     Some(t) => t.id,
                     None => {
                         let new_id = p.alloc_id();
-                        p.timeline.audio.push(Track {
-                            id: new_id,
-                            clips: Vec::new(),
-                        });
+                        p.timeline.audio.push(Track::new(new_id));
                         new_id
                     }
                 }
@@ -745,6 +778,7 @@ impl Run {
             nested.overlay.push(Track {
                 id: nested_track,
                 clips: moved,
+                ..Track::new(nested_track)
             });
         }
         let compound_id = p.alloc_id();

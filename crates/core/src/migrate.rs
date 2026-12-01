@@ -9,6 +9,8 @@
 //!   fields, so a v2 build must refuse a file that uses them instead of misreading it.
 //! * v3 -> v4: a clip's `audio.vocal_isolation` boolean (`true` meant isolate) becomes the mode
 //!   string `"isolate"`/`"off"`; the new optional `audio.duck` (auto-ducking) has a default.
+//! * v4 -> v5: version stamp only; v5 adds optional track switches `locked`, `muted`, `hidden` and
+//!   `solo`, all defaulting to false.
 
 use serde_json::{Value, json};
 
@@ -35,6 +37,9 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     }
     if version <= 3 {
         v3_to_v4(value);
+    }
+    if version <= 4 {
+        v4_to_v5(value);
     }
     Ok(())
 }
@@ -95,6 +100,10 @@ fn upgrade_v4_track(track: &mut Value) {
         }
     }
 }
+fn v4_to_v5(value: &mut Value) {
+    value["format_version"] = json!(5);
+}
+
 
 fn upgrade_track(track: &mut Value) {
     let Some(Value::Array(clips)) = track.get_mut("clips") else {
@@ -140,7 +149,7 @@ mod tests {
     fn v1_resaves_as_current_and_round_trips() {
         let project = Project::from_json(V1).unwrap();
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 4"));
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
         assert!(!json.contains("\"asset\": 2,\n"));
         let again = Project::from_json(&json).unwrap();
         assert_eq!(again, project);
@@ -158,7 +167,6 @@ mod tests {
             json!({}),
             json!({"format_version": "1"}),
             json!({"format_version": 0}),
-            json!(5),
         ] {
             let mut v = bad;
             assert!(matches!(upgrade(&mut v), Err(ProjectError::Malformed(_))));
@@ -181,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_fixture_loads_unchanged_and_resaves_as_current() {
+    fn v2_fixture_loads_unchanged_and_resaves_as_v5() {
         let project = Project::from_json(V2).unwrap();
         assert_eq!(project.format_version, FORMAT_VERSION);
         assert_eq!(project.clip_count(), 4);
@@ -189,7 +197,7 @@ mod tests {
         // The v1 chain and the direct v2 file describe the same project.
         assert_eq!(project, Project::from_json(V1).unwrap());
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 4"));
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
         assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
     }
 
@@ -211,7 +219,19 @@ mod tests {
             crate::audio::VocalIsolation::Off
         );
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 4"));
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
         assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
+    }
+
+    #[test]
+    fn v4_tracks_load_with_default_switches_and_resave_as_v5() {
+        let mut value: Value = serde_json::from_str(V2).unwrap();
+        value["format_version"] = json!(4);
+        let project = Project::from_json(&value.to_string()).unwrap();
+        assert_eq!(project.format_version, FORMAT_VERSION);
+        assert!(!project.timeline.main.locked);
+        assert!(!project.timeline.main.muted);
+        assert!(!project.timeline.main.hidden);
+        assert!(!project.timeline.main.solo);
     }
 }

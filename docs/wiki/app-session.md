@@ -174,6 +174,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `add_track` | `kind` `"overlay"` \| `"audio"` (`"main"` is refused: "the main track always exists"), `index?` (u32) | |
 | `remove_track` | `track` (id) | The main track cannot be removed (core) |
 | `reorder_track` | `track` (id), `index` (u32) | Position within its group |
+| `set_track_switch` | `track` (id), `switch` `"locked"` \| `"muted"` \| `"hidden"` \| `"solo"`, `on?` (default true) | | Locked tracks refuse clip add/move/trim/split/delete/duplicate with "track is locked"; solo applies to audio tracks and hidden to picture tracks |
 
 ### Clips
 
@@ -299,7 +300,7 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `captions` | array | `{id, start, end, x, width, text}` |
 | `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
 
-A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), selected, clips}`.
+A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), name, selected, locked, muted, hidden, solo, clips}`.
 
 A clip:
 
@@ -319,6 +320,7 @@ A clip:
 | `thumb` | string or null | `image://thumbs/clip/<id>/<count>/<height>/<key>` |
 | `thumb_count` | usize | How many pictures the strip holds (1..64, sized by the clip's pixel width) |
 | `waveform` | bool | Peaks are available through `clip_waveform` |
+| `peaks` | array of f64 | Absolute per-bucket source peak magnitudes; empty until the media worker finishes |
 
 The thumbnail URL's `<height>` is 56 px; `<key>` is a hash of the clip's trim, duration, speed and count, so the URL changes (and the `Image` reloads) whenever the strip's content would change. A trailing extra segment (a cache-buster QML appends) is accepted and ignored.
 
@@ -448,18 +450,17 @@ The session is tested without a window, because it has no Qt in it:
 
 - `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
 - Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
-- The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
-- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and adds media with synthesized mouse input, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exercises undo/redo, exports, and checks the saved project and decoded output.
+- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drags media to a frame-quantized tick/track (the session turns the spine's magnet off for that drop — a magnetic main track compacts a dropped clip into its packed position), verifies undo/redo, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exercises undo/redo, exports, and checks the saved project and decoded output.
 
 ## Current QML wiring
 
 `main.qml` instantiates `Editor`, parses its snapshots and routes these interactions through `invoke` or the transport invokables:
 
 - Project: new scratch project (on a phone with a canvas shape from `aspect_presets`), open folder, save/save-as, recent-project opening, undo/redo.
-- Media: import through the file dialog, asset posters, add selected media by double-click/button (a tap on a phone).
+- Media: import through the file dialog or OS-file drop; asset posters; drag or tap selected media into a frame-quantized timeline tick/compatible track.
 - Player: preview provider, play/pause, seek and frame stepping.
-- Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust.
+- Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
 - Tools: filter picker with intensity, effect and transition pickers, add text (optionally in a text preset), add audio, extract audio, add an imported asset as a sticker, apply a transition-in, duplicate, caption import/export/removal. Export on desktop starts from a file dialog path; on a touch device the export sheet picks resolution (`short_side`), frame rate and preset, writes to the Movies folder (`start_export` creates the folder when missing) and shows progress, cancel and the outcome.
 
-Still not wired: drag-and-drop from media into a timeline position; waveform rendering; transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; caption cue editing; track lock/mute controls. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.
+Waveform peaks are published per clip from the media worker and drawn for audio and audio-bearing video clips. Transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; and caption cue editing remain unwired. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.

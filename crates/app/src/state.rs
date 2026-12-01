@@ -1078,7 +1078,10 @@ impl EditorState {
     fn handle(&mut self, event: Event) {
         match event {
             Event::PreviewReady(_) => self.changed.preview = true,
-            Event::MediaReady(_) => self.changed.assets = true,
+            Event::MediaReady(_) => {
+                self.changed.assets = true;
+                self.changed.timeline = true;
+            }
             Event::MediaFailed(id, message) => {
                 self.changed.assets = true;
                 self.last_error = Some(format!("asset {}: {message}", id.0));

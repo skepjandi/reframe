@@ -114,6 +114,19 @@ FocusScope {
         return null
     }
 
+    // Frame-quantized target for a media drop; an empty track id lets Rust choose its default.
+    function dropAt(x, y, kind) {
+        if (x < headerWidth || y < Theme.rulerHeight || x > width || y > height)
+            return null
+        var row = Math.floor((y - Theme.rulerHeight + scrollY - Theme.trackGap) / trackPitch)
+        var start = Math.max(0, TimelineMath.quantize(
+            TimelineMath.toTicks(x - headerWidth + scrollX, pixelsPerSecond), frameTicks))
+        if (row < 0 || row >= tracks.length)
+            return { track: "", start: start }
+        var track = tracks[row]
+        return { track: TimelineMath.compatible(kind, track.kind) ? track.id : "", start: start }
+    }
+
     // ---- scroll and zoom ----------------------------------------------------------------------
     function scrollTo(x, y) {
         scrollX = Format.clamp(x, 0, maxScrollX)
