@@ -4,7 +4,7 @@
 
 use reframe_core::{FrameRate, Project, Ticks};
 use reframe_frame::Frame;
-use reframe_media::{Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
+use reframe_media::{Container, Encoder, ExportSettings, HwPolicy, StreamKind, VideoCodec, probe};
 use reframe_render::{RenderOptions, Renderer};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -597,4 +597,188 @@ fn render_rejects_oversized_projects_and_half_open_ranges_export() {
             "{flag} export wrote {len} bytes against {full_len}"
         );
     }
+}
+
+/// A deterministic-noise video: content whose coded size follows the encoder's bit budget.
+fn write_noise_video(path: &Path, w: u32, h: u32, frames: u32) {
+    let mut settings = ExportSettings::new(
+        w,
+        h,
+        FrameRate::new(10, 1).unwrap(),
+        VideoCodec::Ffv1,
+        Container::Mkv,
+    );
+    settings.hardware = HwPolicy::Off;
+    let mut encoder = Encoder::create(path, &settings).unwrap();
+    let mut state = 0x2545F4914F6CDD1Du64;
+    for index in 0..frames {
+        let mut frame = Frame::new(w, h).unwrap();
+        for y in 0..h {
+            for x in 0..w {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let v = (state >> 33) as u8;
+                frame.set_pixel(x, y, [v, v.rotate_left(3), 255 - v, 255]);
+            }
+        }
+        encoder.push_video(&frame, i64::from(index)).unwrap();
+    }
+    encoder.finish().unwrap();
+}
+
+#[test]
+fn export_upscale_and_cover_flags_reach_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project(&tmp, false);
+    let f = folder.to_str().unwrap();
+
+    // The classical upscaler doubles the 64x48 canvas.
+    let up = tmp.path().join("up.mp4");
+    let r = reframe(&[
+        "export",
+        f,
+        "--out",
+        up.to_str().unwrap(),
+        "--software",
+        "--upscale",
+        "2",
+    ]);
+    assert!(r.status.success(), "{}", text(&r.stderr));
+    let video = probe(&up).unwrap().video.unwrap();
+    assert_eq!((video.width, video.height), (128, 96));
+
+    // The cover picture is the frame at the given time, embedded as an attached picture.
+    let cov = tmp.path().join("cov.mp4");
+    let r = reframe(&[
+        "export",
+        f,
+        "--out",
+        cov.to_str().unwrap(),
+        "--preset",
+        "mp4-h264",
+        "--software",
+        "--cover",
+        "--cover-at",
+        "3f",
+    ]);
+    assert!(r.status.success(), "{}", text(&r.stderr));
+    assert!(
+        probe(&cov)
+            .unwrap()
+            .streams
+            .iter()
+            .any(|s| s.kind == StreamKind::Video && s.attached_picture),
+        "the cover picture stream is missing"
+    );
+
+    let mov = tmp.path().join("mov.mov");
+    let r = reframe(&[
+        "export",
+        f,
+        "--out",
+        mov.to_str().unwrap(),
+        "--preset",
+        "mov-h264",
+        "--software",
+        "--cover",
+    ]);
+    assert_eq!(r.status.code(), Some(2));
+    assert!(text(&r.stderr).contains("only supported in MP4"));
+
+    // Containers and combinations that cannot honour the flags refuse clearly.
+    let webm = tmp.path().join("c.webm");
+    let r = reframe(&[
+        "export",
+        f,
+        "--out",
+        webm.to_str().unwrap(),
+        "--software",
+        "--cover",
+    ]);
+    assert_eq!(r.status.code(), Some(2));
+    assert!(
+        text(&r.stderr).contains("only supported in MP4"),
+        "{}",
+        text(&r.stderr)
+    );
+    let mp4 = tmp.path().join("x.mp4");
+    let wav = tmp.path().join("x.wav");
+    let gif = tmp.path().join("x.gif");
+    for args in [
+        vec![
+            "export",
+            f,
+            "--out",
+            mp4.to_str().unwrap(),
+            "--crf",
+            "18",
+            "--bitrate",
+            "500000",
+        ],
+        vec![
+            "export",
+            f,
+            "--out",
+            mp4.to_str().unwrap(),
+            "--upscale",
+            "9",
+        ],
+        vec!["export", f, "--out", wav.to_str().unwrap(), "--crf", "18"],
+        vec!["export", f, "--out", gif.to_str().unwrap(), "--cover"],
+    ] {
+        let r = reframe(&args);
+        assert_eq!(r.status.code(), Some(2), "{args:?}: {}", text(&r.stderr));
+    }
+    assert!(!mp4.exists() && !wav.exists() && !gif.exists());
+}
+
+#[test]
+fn export_bitrate_flag_moves_the_file_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("p");
+    let f = folder.to_str().unwrap();
+    assert!(
+        reframe(&["new", f, "--size", "320x240", "--fps", "10"])
+            .status
+            .success()
+    );
+    let video = tmp.path().join("noise.mkv");
+    write_noise_video(&video, 320, 240, 20);
+    let imported = reframe(&["import", f, video.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", text(&imported.stderr));
+    let imported_stdout = text(&imported.stdout);
+    let asset_id = imported_stdout.split_whitespace().last().unwrap();
+    let ops = tmp.path().join("ops.json");
+    std::fs::write(
+        &ops,
+        format!(
+            r#"[{{"op":"add_clip","track":1,"kind":{{"type":"media","asset":{asset_id}}},"start":0,"duration":{}}}]"#,
+            20 * FRAME
+        ),
+    )
+    .unwrap();
+    assert!(
+        reframe(&["ops", "apply", f, ops.to_str().unwrap()])
+            .status
+            .success()
+    );
+
+    let export = |name: &str, bitrate: &str| {
+        let out = tmp.path().join(name);
+        let r = reframe(&[
+            "export",
+            f,
+            "--out",
+            out.to_str().unwrap(),
+            "--software",
+            "--bitrate",
+            bitrate,
+        ]);
+        assert!(r.status.success(), "{}", text(&r.stderr));
+        std::fs::metadata(&out).unwrap().len()
+    };
+    let (rich, poor) = (export("rich.mp4", "3000000"), export("poor.mp4", "300000"));
+    assert!(
+        rich > poor,
+        "higher target bitrate should retain a larger file: 3 Mbps wrote {rich} bytes, 300 kbps wrote {poor}"
+    );
 }

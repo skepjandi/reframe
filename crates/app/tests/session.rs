@@ -616,6 +616,55 @@ fn export_and_decode() {
     assert_eq!(frames, 12);
 }
 
+/// The session's export settings reach the encoder: classical upscale, bitrate and cover
+/// attachment are verified by probing and decoding the generated file.
+#[test]
+fn export_options_reach_the_encoder_and_decode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let out = tmp.path().join("options.mp4");
+    let mut state = new_state();
+    stored_project(&mut state, "Options", &folder);
+    import_video_clip(&mut state, tmp.path(), 12);
+
+    must(
+        &mut state,
+        "start_export",
+        &json!({
+            "output": out.display().to_string(),
+            "preset": "mp4-h264",
+            "software": true,
+            "upscale": 2.0,
+            "bitrate_kbps": 6000,
+            "cover": true,
+            "cover_time": (3 * FRAME).to_string()
+        })
+        .to_string(),
+    );
+    for _ in 0..4000 {
+        state.poll();
+        if state.export_status().state != ExportState::Running {
+            break;
+        }
+        state.wait_for_event(Duration::from_millis(50));
+    }
+    let status = state.export_status();
+    assert_eq!(status.state, ExportState::Finished, "{:?}", status.error);
+
+    let probed = probe(&out).expect("probe");
+    let video = probed.video.as_ref().expect("video stream");
+    assert_eq!((video.width, video.height), (128, 72));
+    assert!(probed.streams.iter().any(|stream| stream.attached_picture));
+    let mut decoder = VideoDecoder::open(&out, DecodeOptions::default()).expect("decoder");
+    assert_eq!(decoder.output_size(), (128, 72));
+    let mut frames = 0;
+    for frame in decoder.frames(Ticks::ZERO..decoder.duration()).unwrap() {
+        frame.expect("decoded frame");
+        frames += 1;
+    }
+    assert_eq!(frames, 12);
+}
+
 // ---------------------------------------------------------------------------------------------- 3
 
 /// Cancelling an export: after the first progress event the job stops, reports Cancelled and

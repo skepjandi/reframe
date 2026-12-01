@@ -96,6 +96,22 @@ enum Command {
         /// Normalize the master mix to this loudness in LUFS (-70 to 0).
         #[arg(long, allow_hyphen_values = true)]
         loudness: Option<f64>,
+        /// Constant quality, 0 (best) to 51 (worst); replaces the preset's rate control.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=51))]
+        crf: Option<u8>,
+        /// Target bits per second instead of CRF (e.g. 6000000).
+        #[arg(long)]
+        bitrate: Option<u64>,
+        /// Scale the canvas by this factor (1.0 to 4.0) with the classical upscaler
+        /// (Lanczos-3 plus edge-aware sharpening).
+        #[arg(long)]
+        upscale: Option<f64>,
+        /// Embed an MP4 cover picture: the frame at `cover_at`, else the first frame.
+        #[arg(long)]
+        cover: bool,
+        /// The timeline time of the cover picture (seconds or `42f`).
+        #[arg(long, value_parser = render_cmd::parse_time)]
+        cover_at: Option<render_cmd::TimeArg>,
         /// Software decode and encode only (reproducible across machines).
         #[arg(long)]
         software: bool,
@@ -294,6 +310,11 @@ fn run(command: Command) -> Result<(), String> {
             start,
             end,
             loudness,
+            crf,
+            bitrate,
+            upscale,
+            cover,
+            cover_at,
             software,
             progress,
         } => render_cmd::run_export(
@@ -306,6 +327,11 @@ fn run(command: Command) -> Result<(), String> {
                 start,
                 end,
                 loudness,
+                crf,
+                bitrate,
+                upscale,
+                cover,
+                cover_at,
                 software,
                 progress,
             },
