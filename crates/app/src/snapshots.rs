@@ -955,6 +955,8 @@ mod tests {
         assert!(parsed.blend_modes.iter().any(|m| m == "normal"));
         assert!(!parsed.animations_in_out.is_empty());
         assert!(!parsed.animations_loop.is_empty());
+        assert!(!parsed.camera_presets.is_empty());
+        assert!(parsed.camera_presets.iter().any(|id| id == "ken_burns"));
         assert!(!parsed.text_presets.is_empty());
         assert!(!parsed.text_animations.effects.is_empty());
         assert!(!parsed.text_animations.units.is_empty());

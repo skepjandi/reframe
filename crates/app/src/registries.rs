@@ -5,6 +5,7 @@
 use std::sync::OnceLock;
 
 use reframe_audio::voice::VoicePreset;
+use reframe_core::camera::PRESETS as CAMERA_PRESETS;
 use reframe_core::caption_io::CaptionFormat;
 use reframe_core::visual::{AdjustmentParam, BlendMode};
 use reframe_core::{AspectPreset, TICKS_PER_SECOND};
@@ -217,6 +218,7 @@ pub fn build() -> RegistriesJson {
         transitions,
         animations_in_out: IN_OUT.iter().map(|s| (*s).to_owned()).collect(),
         animations_loop: LOOPS.iter().map(|s| (*s).to_owned()).collect(),
+        camera_presets: CAMERA_PRESETS.iter().map(|id| (*id).to_owned()).collect(),
         blend_modes: BlendMode::ALL.into_iter().map(blend_name).collect(),
         text_presets,
         text_animations: TextAnimationsEntry {
@@ -296,6 +298,8 @@ mod tests {
         assert_eq!(r.text_animations.effects.len(), 7);
         assert_eq!(r.animations_in_out.len(), 8);
         assert_eq!(r.animations_loop.len(), 6);
+        assert_eq!(r.camera_presets.len(), CAMERA_PRESETS.len());
+        assert!(r.camera_presets.contains(&"ken_burns".to_owned()));
         assert_eq!(r.caption_formats, ["srt", "vtt", "lrc", "ass"]);
         // ids are unique inside each list
         let unique = |ids: Vec<&String>| {

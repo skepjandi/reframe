@@ -534,3 +534,39 @@ fn oversize_files_are_refused_before_they_are_read() {
     );
     assert_eq!(std::fs::read(folder.join("project.json")).unwrap(), before);
 }
+
+#[test]
+fn camera_command_applies_clears_and_refuses_unknown_presets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let folder_arg = folder.to_str().unwrap();
+    let media = tmp.path().join("camera.png");
+    std::fs::write(&media, b"registered fixture media").unwrap();
+    let imported = reframe(&["import", folder_arg, media.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+
+    let ops = tmp.path().join("clip.json");
+    std::fs::write(
+        &ops,
+        r#"[{"op":"add_clip","track":1,"kind":{"type":"media","asset":2},"start":0,"duration":1411200000}]"#,
+    )
+    .unwrap();
+    let added = reframe(&["ops", "apply", folder_arg, ops.to_str().unwrap()]);
+    assert!(added.status.success(), "{}", stderr(&added));
+
+    let applied = reframe(&["camera", folder_arg, "--clip", "3", "--preset", "push_in"]);
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    assert!(stdout(&applied).contains("applied push_in"));
+    let saved = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    assert!(saved.contains("transform.scale_x"));
+    assert!(saved.contains("1.25"));
+
+    let cleared = reframe(&["camera", folder_arg, "--clip", "3", "--clear"]);
+    assert!(cleared.status.success(), "{}", stderr(&cleared));
+    let saved = std::fs::read_to_string(folder.join("project.json")).unwrap();
+    assert!(!saved.contains("transform.scale_x"));
+
+    let unknown = reframe(&["camera", folder_arg, "--clip", "3", "--preset", "warp"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(stderr(&unknown).contains("no camera preset"));
+}

@@ -28,6 +28,14 @@ All notable changes to reframe are documented here.
 - Add styled caption lanes with separate SRT import/export and stacked rendering. Translation is not included.
 - Format migration sequencing: merge AudioDucking v4, then TimelineUI v5, then this feature; renumber this migration during rebase onto those changes.
 
+### feat(core): add procedural camera-motion presets
+
+**Area:** `feat(core)`, `feat(cli)`, `feat(app)`, `docs(wiki)`
+
+- Added nine duration-scaled camera moves (push/pull, four pans, drift, Ken Burns and deterministic handheld shake). They expand into validated `set_keyframe` batches, preserving the existing operation format and one-step undo; no project-format bump.
+- Added `reframe camera` and app session actions plus the `camera_presets` registry. No QML picker was added because the clip tools have no existing animation/transition picker pattern to extend.
+- Added known-answer, hostile-input, undo, app session, CLI and render-movement tests.
+
 ### docs(repo): contributor licence agreement and store-distribution note
 
 **Area:** `docs(repo)`

@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use reframe_core::camera;
 use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
 use reframe_core::store::{ProjectStore, StoreError};
-use reframe_core::{Canvas, FrameRate, Operation, Project};
+use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 
 #[cfg(feature = "render")]
 mod render_cmd;
@@ -108,6 +109,19 @@ enum Command {
         folder: PathBuf,
         #[command(subcommand)]
         command: SmartCommand,
+    },
+    /// Apply or clear a procedural camera-style motion preset on a clip.
+    Camera {
+        folder: PathBuf,
+        /// Clip id.
+        #[arg(long)]
+        clip: u64,
+        /// Preset id: push_in, pull_out, pan_left, pan_right, pan_up, pan_down, drift, ken_burns, shake.
+        #[arg(long, conflicts_with = "clear")]
+        preset: Option<String>,
+        /// Remove all transform keyframes from the clip instead of applying a preset.
+        #[arg(long, conflicts_with = "preset")]
+        clear: bool,
     },
     /// List, duplicate or delete project folders.
     Projects {
@@ -243,6 +257,12 @@ fn run(command: Command) -> Result<(), String> {
                 format,
             } => captions_export(&folder, &file, format.format),
         },
+        Command::Camera {
+            folder,
+            clip,
+            preset,
+            clear,
+        } => camera_move(&folder, clip, preset.as_deref(), clear),
         #[cfg(feature = "render")]
         Command::Render {
             folder,
@@ -338,6 +358,46 @@ fn open(folder: &Path) -> Result<ProjectStore, String> {
     ProjectStore::open(folder)
         .map(|(store, _)| store)
         .map_err(|e| store_error(folder, e))
+}
+
+fn camera_move(
+    folder: &Path,
+    clip_id: u64,
+    preset: Option<&str>,
+    clear: bool,
+) -> Result<(), String> {
+    let (mut store, report) = ProjectStore::open(folder).map_err(|e| store_error(folder, e))?;
+    if report.recoverable_ops > 0 {
+        return Err("project has pending recovery; run `reframe recover` first".to_owned());
+    }
+    let id = Id(clip_id);
+    let clip = store
+        .project()
+        .timeline
+        .clip(id)
+        .cloned()
+        .ok_or_else(|| format!("clip {clip_id} does not exist"))?;
+    let ops = if clear {
+        camera::clear(&clip)
+    } else {
+        let preset = preset.ok_or("provide --preset or --clear")?;
+        camera::expand(&clip, &store.project().canvas, preset).map_err(|e| e.to_string())?
+    };
+    if ops.is_empty() {
+        println!("camera: clip {clip_id} has no camera keyframes to clear");
+        return Ok(());
+    }
+    let count = ops.len();
+    store
+        .apply(Operation::Batch { ops }, None)
+        .map_err(|e| e.to_string())?;
+    store.save().map_err(|e| e.to_string())?;
+    if clear {
+        println!("camera: cleared {count} keyframe operations from clip {clip_id}");
+    } else if let Some(preset) = preset {
+        println!("camera: applied {preset} to clip {clip_id} ({count} keyframe operations)");
+    }
+    Ok(())
 }
 
 fn new_project(

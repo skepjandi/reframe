@@ -438,6 +438,110 @@ fn full_editing_session() {
     assert!(project.revision > 0);
 }
 
+#[test]
+fn camera_move_session_action_applies_and_undoes_keyframes() {
+    let mut state = new_state();
+    let added = must(
+        &mut state,
+        "add_text",
+        &json!({"text": "camera"}).to_string(),
+    );
+    let clip = Id(*added.created.last().unwrap());
+
+    must(
+        &mut state,
+        "set_camera_move",
+        &json!({"clip": clip.0, "preset": "push_in"}).to_string(),
+    );
+    let clip_state = state.project().timeline.clip(clip).unwrap();
+    let scale = clip_state
+        .keyframes
+        .get(&reframe_core::property::PropertyPath::ScaleX)
+        .unwrap();
+    assert_eq!(scale.keys().len(), 2);
+    assert_eq!(
+        (scale.keys()[0].time, scale.keys()[0].value),
+        (Ticks::ZERO, 1.0)
+    );
+    assert_eq!(
+        scale.keys()[1].value,
+        1.25,
+        "the clip-end key is the push-in scale"
+    );
+
+    must(&mut state, "undo", &json!({}).to_string());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .is_empty()
+    );
+    must(&mut state, "redo", &json!({}).to_string());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
+    );
+
+    must(
+        &mut state,
+        "set_camera_move",
+        &json!({"clip": clip.0, "preset": "pan_left"}).to_string(),
+    );
+    let clip_state = state.project().timeline.clip(clip).unwrap();
+    assert!(
+        clip_state
+            .keyframes
+            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
+    );
+    assert!(
+        clip_state
+            .keyframes
+            .contains_key(&reframe_core::property::PropertyPath::PositionX)
+    );
+
+    must(
+        &mut state,
+        "remove_camera_move",
+        &json!({"clip": clip.0}).to_string(),
+    );
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .is_empty()
+    );
+    must(&mut state, "undo", &json!({}).to_string());
+    assert!(
+        state
+            .project()
+            .timeline
+            .clip(clip)
+            .unwrap()
+            .keyframes
+            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
+    );
+
+    let revision = state.revision();
+    let refused = call(
+        &mut state,
+        "set_camera_move",
+        &json!({"clip": clip.0, "preset": "warp"}).to_string(),
+    );
+    assert!(!refused.ok);
+    assert_eq!(state.revision(), revision);
+}
+
 // ---------------------------------------------------------------------------------------------- 2
 
 /// Exports a short project, waits for the job through the event loop, and decodes the file
@@ -990,6 +1094,11 @@ fn every_action_errors_typed() {
             json!({ "slot": "bogus", "animation": "fade" }).to_string(),
         ),
         ("remove_animation", json!({ "slot": "bogus" }).to_string()),
+        (
+            "set_camera_move",
+            json!({ "preset": "push_in" }).to_string(),
+        ),
+        ("remove_camera_move", String::new()),
         ("set_mask", json!({ "shape": "bogus" }).to_string()),
         ("remove_mask", String::new()),
         ("set_chroma_key", json!({ "color": "nope" }).to_string()),

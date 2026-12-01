@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use reframe_core::camera;
 use reframe_core::caption::{CaptionStyle, Captions, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
@@ -747,6 +748,29 @@ impl EditorState {
             slot,
             animation: None,
         }])
+    }
+
+    pub fn set_camera_move(&mut self, clip: Option<Id>, preset: &str) -> Result<Outcome> {
+        let id = self.primary_or(clip)?;
+        let c = self.clip(id)?;
+        let ops =
+            camera::expand(&c, &self.project().canvas, preset).map_err(|error| match error {
+                camera::CameraError::Unknown(name) => {
+                    AppError::missing(format!("there is no camera preset {name:?}"))
+                }
+                other => AppError::invalid(other.to_string()),
+            })?;
+        self.batch(ops)
+    }
+
+    pub fn remove_camera_move(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let id = self.primary_or(clip)?;
+        let c = self.clip(id)?;
+        let ops = camera::clear(&c);
+        if ops.is_empty() {
+            return Ok(Outcome::none());
+        }
+        self.batch(ops)
     }
 
     pub fn set_mask(&mut self, clip: Option<Id>, shape: &str) -> Result<Outcome> {

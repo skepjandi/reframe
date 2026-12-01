@@ -103,6 +103,8 @@ pub const ACTIONS: &[&str] = &[
     "remove_transition",
     "set_animation",
     "remove_animation",
+    "set_camera_move",
+    "remove_camera_move",
     "set_mask",
     "remove_mask",
     "set_chroma_key",
@@ -714,6 +716,8 @@ impl EditorState {
                 a.opt_ticks("duration")?,
             ),
             "remove_animation" => self.remove_animation(a.opt_id("clip")?, slot(&a)?),
+            "set_camera_move" => self.set_camera_move(a.opt_id("clip")?, a.str("preset")?),
+            "remove_camera_move" => self.remove_camera_move(a.opt_id("clip")?),
             "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
             "set_chroma_key" => self.set_chroma_key(
