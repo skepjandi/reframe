@@ -9,7 +9,7 @@
 
 use crate::error::{AiError, check_range};
 use crate::flow::{FlowConfig, FlowField, dense_flow};
-use crate::gray::{Gray, sample_rgba, to_u8};
+use crate::gray::{analysis_gray, sample_rgba, to_u8};
 use reframe_frame::Frame;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +17,10 @@ pub struct InterpConfig {
     pub flow: FlowConfig,
     /// Forward-backward error (pixels) at which a source's weight has fallen to 1/e.
     pub consistency_px: f32,
+    /// Longest side (pixels) the flow is solved at; larger frames are analysed at a halved size
+    /// and the flow is scaled back up. Cost grows with the pixel count, so full-resolution flow
+    /// makes slow motion on HD and 4K clips take minutes per second of video.
+    pub analysis_side: usize,
 }
 
 impl Default for InterpConfig {
@@ -24,13 +28,15 @@ impl Default for InterpConfig {
         InterpConfig {
             flow: FlowConfig::default(),
             consistency_px: 1.5,
+            analysis_side: 960,
         }
     }
 }
 
 impl InterpConfig {
     fn validate(&self) -> Result<(), AiError> {
-        check_range("consistency_px", f64::from(self.consistency_px), 1e-3, 1e3)
+        check_range("consistency_px", f64::from(self.consistency_px), 1e-3, 1e3)?;
+        check_range("analysis_side", self.analysis_side as f64, 16.0, 16384.0)
     }
 }
 
@@ -41,15 +47,22 @@ pub struct PairFlow {
     pub backward: FlowField,
 }
 
-/// Computes the flows of `a -> b` and `b -> a`.
+/// Computes the flows of `a -> b` and `b -> a`, in the frames' own pixel units.
 pub fn pair_flow(a: &Frame, b: &Frame, cfg: &InterpConfig) -> Result<PairFlow, AiError> {
     cfg.validate()?;
     check_pair(a, b)?;
-    let (ga, gb) = (Gray::from_frame(a), Gray::from_frame(b));
-    Ok(PairFlow {
-        forward: dense_flow(&ga, &gb, &cfg.flow)?,
-        backward: dense_flow(&gb, &ga, &cfg.flow)?,
-    })
+    let (ga, gb) = (
+        analysis_gray(a, cfg.analysis_side),
+        analysis_gray(b, cfg.analysis_side),
+    );
+    let mut forward = dense_flow(&ga, &gb, &cfg.flow)?;
+    let mut backward = dense_flow(&gb, &ga, &cfg.flow)?;
+    let (w, h) = (a.width() as usize, a.height() as usize);
+    if ga.width() != w || ga.height() != h {
+        forward = forward.resized(w, h)?;
+        backward = backward.resized(w, h)?;
+    }
+    Ok(PairFlow { forward, backward })
 }
 
 fn check_pair(a: &Frame, b: &Frame) -> Result<(), AiError> {
@@ -232,6 +245,7 @@ pub fn slow_motion(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gray::Gray;
     use crate::motion::Similarity;
     use crate::testutil::{gray_to_frame, psnr, render, texture, view};
 
@@ -359,6 +373,32 @@ mod tests {
             frames[..1].to_vec()
         );
         assert_eq!(slow_motion(&frames, 1, &cfg()).unwrap(), frames);
+    }
+
+    #[test]
+    fn capped_analysis_size_keeps_full_resolution_flow() {
+        let big = texture(220, 160, 2, 2.5);
+        let a = gray_to_frame(&view(&big, 10.0, 10.0, 160, 120));
+        let b = gray_to_frame(&view(&big, 18.0, 10.0, 160, 120));
+        let capped = InterpConfig {
+            analysis_side: 80,
+            ..cfg()
+        };
+        let flows = pair_flow(&a, &b, &capped).unwrap();
+        assert_eq!((flows.forward.width(), flows.forward.height()), (160, 120));
+        let (u, _) = flows.forward.mean();
+        assert!(
+            (u.abs() - 8.0).abs() < 1.5,
+            "mean flow {u} should be about 8 px"
+        );
+        let bad = InterpConfig {
+            analysis_side: 4,
+            ..cfg()
+        };
+        assert!(matches!(
+            pair_flow(&a, &b, &bad),
+            Err(AiError::InvalidParameter(_))
+        ));
     }
 
     #[test]

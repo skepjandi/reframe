@@ -148,7 +148,8 @@ Modal {
                                         visible: !Theme.phone
                                         onActivated: {
                                             root.capture = row.modelData.id
-                                            capturePad.forceActiveFocus()
+                                            // the list below hides when capture starts and hands focus back; claim it after that
+                                            Qt.callLater(capturePad.forceActiveFocus)
                                         }
                                     }
                                 }

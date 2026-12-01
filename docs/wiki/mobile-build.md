@@ -59,6 +59,7 @@ The shared FFmpeg build uses the `-reframe` library suffix (for example, `libavc
 - Qt 6.9.3 headers need `-include arm_acle.h` under Xcode 26 clang (`__yield`), and `MACOSX_DEPLOYMENT_TARGET=12.0` (cc-rs otherwise targets macOS 26.5).
 - `macdeployqt` copies the SQL driver plug-ins whose ODBC/PostgreSQL libraries are outside the bundle (`ERROR: no file at …`, and the relocation check failed on `libqsqlodbc.dylib`); the shell uses no Qt SQL, so `PlugIns/sqldrivers` is deleted.
 - `macdeployqt` ships only the `cocoa` platform plug-in, so the bundle selftest runs on the real platform (needs a logged-in GUI session) instead of `offscreen`.
+- With Homebrew's Qt, `macdeployqt` also leaves out the `QtQuick/Templates` `qmldir` and `plugins.qmltypes` (the bundle then fails with `module "QtQuick.Templates" is not installed`), and it skips the SVG image plug-in because nothing links QtSvg (every icon is an SVG). The script copies the metadata, adds `imageformats/libqsvg.dylib` through `macdeployqt -executable`, and copies `assets/packs` to `Contents/Resources`, where `bundled.rs` looks for it. Found by running the bundle in a macOS 27 VM.
 
 Not covered: Developer ID signing and notarisation (the owner's Apple credentials).
 

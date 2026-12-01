@@ -7,6 +7,20 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(ui): bugs found by a full desktop test in a macOS 27 VM
+
+**Area:** `fix(ui)`, `fix(app)`, `fix(ai)`, `fix(build)`, `docs(wiki)`
+
+- Details panel scrolls with the wheel (it is a `ScrollArea` now); its checkboxes are no longer hidden under the scroll bar; the tool rail's collapse chevron no longer overlaps the last tools.
+- Animations lists its presets (`replaceAll` is not available in QML's JS engine); the Chroma key switch works; the Canvas panel highlights the current ratio; caption cue rows keep the timecode off the text; registry ids show as labels (`Color dodge`, `Linear`).
+- Smart tools uses the themed controls, drops the duplicate heading, confirms each action in a toast, and enables Stop and Cancel voice-over only while recording.
+- Export: failures and cancellations show a toast (an MP4 cover frame in a MOV used to fail silently), and the progress bar is in the top bar on every tool. The resolution choice is disabled while a classical upscale is on, because the upscale sets the output size.
+- Opening a project that a crashed session left edits for asks to recover or discard them; before, edits were refused with no way to answer from the UI.
+- Recent projects with the same title show their folder name. The Media toolbar wraps instead of clipping its **Included with Reframe** button.
+- Rebinding a shortcut captures the next key press.
+- Slow motion solves optical flow on a frame reduced to at most 960 px on its long side and scales the flow back up; a half-speed 1080p clip no longer takes minutes per second of video to export. `InterpConfig::analysis_side` sets the cap.
+- `scripts/package-macos.sh` ships `QtQuick/Templates` metadata, the SVG image plug-in and `assets/packs`; with Homebrew's Qt the bundle did not start, drew no icons and listed no starter packs. The packs are found in `Contents/Resources`. The selftest log check also fails on `not found` and `Unsupported image format`.
+
 ### chore(repo): version 1.1.0, Windows setup.exe
 
 **Area:** `chore(repo)`, `feat(build)`, `docs(wiki)`

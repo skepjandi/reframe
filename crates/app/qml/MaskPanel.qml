@@ -15,7 +15,7 @@ ColumnLayout {
         name: "Mask shape"
         icon: "vector-square"
         noneLabel: "None"
-        model: root.shapes.map(function(shape) { return {id: shape, name: shape} })
+        model: root.shapes.map(function(shape) { return {id: shape, name: Format.label(shape)} })
         current: root.inspector.mask ? root.inspector.mask.shape : ""
         onPicked: shape => root.shapePicked(shape)
         onCleared: root.cleared()

@@ -109,9 +109,9 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
 | `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
-| `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover" |
+| `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops` |
 | `discard_recovery` | — | — | "there is nothing to discard" |
-| `recent_projects` | — | data: the recent list `[{path, name, exists}]` (same as the `recent` property) | — |
+| `recent_projects` | — | data: the recent list `[{path, name, folder, exists}]` (same as the `recent` property); `folder` is the project folder's own name | — |
 | `forget_recent` | `folder` (path) | — | — (a missing config directory is fine) |
 
 ### History
@@ -481,4 +481,5 @@ The session is tested without a window, because it has no Qt in it:
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
 - Tools: filter/effect parameter and keyframe controls, transition-in/out, clip animation in/out/loop, chroma-key and mask shape/feather/invert/expansion editors; canvas ratio and solid/blur-main/image backgrounds; transform and mask handles on the player. Caption cues can be added, edited, split, merged, styled and removed; files can be imported/exported by lane and language. The project-backed text-scroll teleprompter and shortcut customization are also wired. Desktop and phone export options expose CRF/bitrate, classical scale and cover frame; desktop writes through its file dialog, while phone export writes to Movies and shows progress, cancellation and the outcome.
-- Still not wired: drag-and-drop from media into a timeline position; waveform rendering; track lock/mute controls. Session tests cover clip editing, bilingual caption lanes, shortcuts, export options and the other flows. Phone and other OS editing workflows remain unverified.
+- Crash recovery: opening a project that reports `recoverable_ops` shows a dialog to recover or discard the journal; the desktop top bar shows export progress with a cancel button on every tool, and failed or cancelled exports raise a toast. Verified by hand in a macOS 27 VM; other OSes and phones are not.
+- Waveform rendering, media drag-and-drop into a timeline position and the track lock/mute controls are wired (see Media and Timeline above). Session tests cover clip editing, bilingual caption lanes, shortcuts, export options and the other flows. Phone and other OS editing workflows remain unverified.

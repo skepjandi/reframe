@@ -82,6 +82,10 @@ ApplicationWindow {
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
             shell.toasts.show("Export finished", "success")
+        else if (exportData.state === "failed" && !exportSheet.opened)
+            shell.toasts.show("Export failed: " + (exportData.error || "unknown error"), "error")
+        else if (exportData.state === "cancelled" && !exportSheet.opened)
+            shell.toasts.show("Export cancelled", "info")
     }
     readonly property var updateData: JSON.parse(updater.state)
     property string lastUpdatePhase: "idle"
@@ -264,9 +268,15 @@ ApplicationWindow {
             saveProjectDialog.open()
         }
     }
+    property int recoverableOps: 0
+    // A crashed session leaves its edits in the journal; editing waits until they are recovered or discarded.
     function openEditorWith(result) {
-        if (result && result.ok)
-            page = "editor"
+        if (!result || !result.ok)
+            return
+        page = "editor"
+        recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
+        if (recoverableOps > 0)
+            recoveryDialog.open()
     }
     function displayTimeline() {
         return {
@@ -675,6 +685,8 @@ ApplicationWindow {
         selection: timelineData.selection.clips.map(function (id) { return String(id) })
         markers: displayTimeline().markers
         canExport: project.clip_count > 0
+        exportStatus: exportData
+        onExportCancelRequested: act("cancel_export", {})
         updatesSupported: updateData.supported
         stageEmpty: project.clip_count === 0
         canSaveAs: !project.folder
@@ -851,108 +863,119 @@ ApplicationWindow {
     }
     Component {
         id: smartPanel
-        ScrollView {
-            clip: true
-            contentWidth: availableWidth
+        ScrollArea {
+            id: smart
+            name: "Smart tools"
+            property var candidates: []
+            property var templates: []
+            readonly property bool hasClip: !!inspectorData.clip
+            // runs an action and confirms success; failures arrive as error toasts from the backend
+            function run(action, args, done) {
+                var result = win.act(action, args || ({}))
+                if (result.ok && done !== "")
+                    shell.toasts.show(done, "success")
+                return result
+            }
             ColumnLayout {
-                width: parent.width
+                width: smart.width - Theme.space3
                 spacing: Theme.space2
-                property var candidates: []
-                property var templates: []
-                Label { text: "Smart tools"; font.bold: true }
-                Button { text: "Stabilize selected clip"; enabled: !!inspectorData.clip
-                    onClicked: win.act("stabilize", {}) }
-                Button { text: "Deflicker selected clip"; enabled: !!inspectorData.clip
-                    onClicked: win.act("deflicker", {}) }
-                Button { text: "Half-speed selected clip"; enabled: !!inspectorData.clip
-                    onClicked: win.act("slowmo", {}) }
-                Button { text: "Auto reframe 9:16"; enabled: !!inspectorData.clip
-                    onClicked: win.act("auto_reframe", { aspect: 9 / 16 }) }
-                Button { text: inspectorData.clip && inspectorData.clip.cutout ? "Turn cutout off" : "Turn cutout on"
-                    enabled: !!inspectorData.clip
-                    onClicked: win.act("set_cutout", { on: !(inspectorData.clip && inspectorData.clip.cutout) }) }
-                Button { text: "Match colour to selected media"; enabled: !!inspectorData.clip && !!win.mediaSelection
-                    onClicked: win.act("color_match", { reference: win.mediaSelection }) }
-                Button { text: "Add beat markers"; enabled: !!inspectorData.clip
-                    onClicked: win.act("beat_markers", {}) }
-                Button { text: "Remove silences"; enabled: !!inspectorData.clip
-                    onClicked: win.act("remove_silences", {}) }
-                Button { text: "Auto-cut to selected media"; enabled: !!win.mediaSelection
-                    onClicked: win.act("auto_cut", { music: win.mediaSelection }) }
-                Button { text: "Find shorts in selected media"; enabled: !!win.mediaSelection
-                    onClicked: {
-                        var result = win.act("find_shorts", { asset: win.mediaSelection })
-                        candidates = result.data.candidates || []
+                Btn { Layout.fillWidth: true; text: "Stabilize selected clip"; enabled: smart.hasClip
+                    onActivated: smart.run("stabilize", {}, "Stabilized the selected clip") }
+                Btn { Layout.fillWidth: true; text: "Deflicker selected clip"; enabled: smart.hasClip
+                    onActivated: smart.run("deflicker", {}, "Deflickered the selected clip") }
+                Btn { Layout.fillWidth: true; text: "Half-speed selected clip"; enabled: smart.hasClip
+                    onActivated: smart.run("slowmo", {}, "Set the selected clip to half speed") }
+                Btn { Layout.fillWidth: true; text: "Auto reframe 9:16"; enabled: smart.hasClip
+                    onActivated: smart.run("auto_reframe", { aspect: 9 / 16 }, "Reframed the selected clip to 9:16") }
+                Btn { Layout.fillWidth: true
+                    text: inspectorData.clip && inspectorData.clip.cutout ? "Turn cutout off" : "Turn cutout on"
+                    enabled: smart.hasClip
+                    onActivated: smart.run("set_cutout", { on: !(inspectorData.clip && inspectorData.clip.cutout) }, "") }
+                Btn { Layout.fillWidth: true; text: "Match colour to selected media"; enabled: smart.hasClip && !!win.mediaSelection
+                    onActivated: smart.run("color_match", { reference: win.mediaSelection }, "Matched the colour to the selected media") }
+                Btn { Layout.fillWidth: true; text: "Add beat markers"; enabled: smart.hasClip
+                    onActivated: smart.run("beat_markers", {}, "Added beat markers") }
+                Btn { Layout.fillWidth: true; text: "Remove silences"; enabled: smart.hasClip
+                    onActivated: smart.run("remove_silences", {}, "Removed the silences") }
+                Btn { Layout.fillWidth: true; text: "Auto-cut to selected media"; enabled: !!win.mediaSelection
+                    onActivated: smart.run("auto_cut", { music: win.mediaSelection }, "Auto-cut to the selected media") }
+                Btn { Layout.fillWidth: true; text: "Find shorts in selected media"; enabled: !!win.mediaSelection
+                    onActivated: {
+                        var result = smart.run("find_shorts", { asset: win.mediaSelection }, "")
+                        smart.candidates = result.ok ? (result.data.candidates || []) : []
+                        if (result.ok && smart.candidates.length === 0)
+                            shell.toasts.show("No shorts found in that media", "info")
                     } }
                 Repeater {
-                    model: parent.candidates
-                    delegate: Button {
+                    model: smart.candidates
+                    delegate: Btn {
                         required property var modelData
                         Layout.fillWidth: true
                         text: "Add short · " + Math.round(modelData.score * 100) + "%"
-                        Accessible.name: text
-                        onClicked: win.act("add_short", {
+                        onActivated: smart.run("add_short", {
                             asset: win.mediaSelection,
                             start: String(modelData.start), end: String(modelData.end)
-                        })
+                        }, "Added the short to the timeline")
                     }
                 }
-                Button { text: "Transcribe selected media"; enabled: !!win.mediaSelection
-                    onClicked: win.act("transcribe", { asset: win.mediaSelection }) }
-                Label {
+                Btn { Layout.fillWidth: true; text: "Transcribe selected media"; enabled: !!win.mediaSelection
+                    onActivated: smart.run("transcribe", { asset: win.mediaSelection }, "Transcribing") }
+                Txt {
+                    Layout.fillWidth: true
                     text: transcribeData.state === "running"
                         ? "Transcribing " + transcribeData.done + " of " + transcribeData.total
                         : transcribeData.state === "failed" ? transcribeData.error : ""
                     visible: text !== ""
+                    wrapMode: Text.WordWrap
                 }
-                ProgressBar {
-                    from: 0
-                    to: 1
+                Progress {
+                    Layout.fillWidth: true
                     value: transcribeData.fraction
                     visible: transcribeData.state === "running"
-                    Layout.fillWidth: true
+                    label: "Transcribing"
+                    cancellable: true
+                    onCanceled: win.act("cancel_transcription", {})
                 }
-                Button { text: "Cancel transcription"; visible: transcribeData.state === "running"
-                    onClicked: win.act("cancel_transcription", {}) }
-                Button { text: "Generate proxies"; onClicked: win.act("generate_proxies", {}) }
-                Label {
+                Btn { Layout.fillWidth: true; text: "Generate proxies"
+                    onActivated: smart.run("generate_proxies", {}, "Generating proxies") }
+                Txt {
+                    Layout.fillWidth: true
                     text: proxyData.state === "running"
                         ? "Proxying " + proxyData.count + " of " + proxyData.totalAssets
                         : proxyData.state === "failed" ? proxyData.error : ""
                     visible: text !== ""
+                    wrapMode: Text.WordWrap
                 }
-                Button { text: "Cancel proxy generation"; visible: proxyData.state === "running"
-                    onClicked: win.act("cancel_proxies", {}) }
-                ProgressBar {
-                    from: 0
-                    to: 1
+                Progress {
+                    Layout.fillWidth: true
                     value: proxyData.fraction
                     visible: proxyData.state === "running"
-                    Layout.fillWidth: true
+                    label: "Proxies"
+                    cancellable: true
+                    onCanceled: win.act("cancel_proxies", {})
                 }
-                Button { text: "Use proxies"; checkable: true; checked: proxyData.useProxies
-                    onToggled: win.act("set_use_proxies", { on: checked }) }
-                Button { text: "Record voice-over"; enabled: !win.recording
-                    onClicked: win.act("start_voiceover", {}) }
-                Button { text: "Stop voice-over"; enabled: win.recording
-                    onClicked: win.act("stop_voiceover", {}) }
-                Button { text: "Cancel voice-over"; enabled: win.recording
-                    onClicked: win.act("cancel_voiceover", {}) }
-                Button { text: "Load user templates"
-                    onClicked: {
-                        var result = win.act("list_templates", {})
-                        templates = result.data.templates || []
+                Toggle { text: "Use proxies"; checked: proxyData.useProxies
+                    onToggled: on => win.act("set_use_proxies", { on: on }) }
+                Btn { Layout.fillWidth: true; text: "Record voice-over"; enabled: !backend.recording
+                    onActivated: smart.run("start_voiceover", {}, "Recording voice-over") }
+                Btn { Layout.fillWidth: true; text: "Stop voice-over"; enabled: backend.recording
+                    onActivated: smart.run("stop_voiceover", {}, "Added the voice-over to the timeline") }
+                Btn { Layout.fillWidth: true; text: "Cancel voice-over"; enabled: backend.recording
+                    onActivated: smart.run("cancel_voiceover", {}, "Voice-over cancelled") }
+                Btn { Layout.fillWidth: true; text: "Load user templates"
+                    onActivated: {
+                        var result = smart.run("list_templates", {}, "")
+                        smart.templates = result.ok ? (result.data.templates || []) : []
+                        if (result.ok && smart.templates.length === 0)
+                            shell.toasts.show("No user templates found", "info")
                     } }
                 Repeater {
-                    model: parent.templates
-                    delegate: Button {
+                    model: smart.templates
+                    delegate: Btn {
                         required property var modelData
                         Layout.fillWidth: true
                         text: "Apply template: " + modelData.name
-                        Accessible.name: text
-                        onClicked: win.act("apply_template", {
-                            path: modelData.path, fills: {}
-                        })
+                        onActivated: smart.run("apply_template", { path: modelData.path, fills: {} }, "Applied the template")
                     }
                 }
             }
@@ -1059,7 +1082,7 @@ ApplicationWindow {
     Component {
         id: canvasPanel
         CanvasPanel {
-            project: project
+            project: win.project
             presets: registriesData.aspect_presets
             assets: assetData.assets
             onAspectPicked: id => act("set_aspect", { preset: id })
@@ -1212,9 +1235,13 @@ ApplicationWindow {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
             spacing: Theme.space3
-            Txt { text: "Output resolution"; muted: true; small: true; font.weight: Font.Medium }
+            Txt {
+                text: win.desktopUpscale > 1 ? "Output resolution (the upscale sets the size)" : "Output resolution"
+                muted: true; small: true; font.weight: Font.Medium
+            }
             Dropdown {
                 width: parent.width
+                enabled: win.desktopUpscale === 1
                 name: "Output resolution"
                 current: [0, 480, 720, 1080, 1440, 2160].indexOf(win.desktopShortSide)
                 model: [{ value: 0, label: "Canvas size" }, { value: 480, label: "480p" },
@@ -1403,6 +1430,43 @@ ApplicationWindow {
                     discardDialog.close()
                     win.pendingReplace = pending
                     win.saveFirst()
+                }
+            }
+        }
+    }
+    Modal {
+        id: recoveryDialog
+        title: "Recover unsaved edits?"
+        acceptText: "Recover"
+        rejectText: "Decide later"
+        onAccepted: {
+            var result = win.act("recover_project", {})
+            if (result.ok)
+                shell.toasts.show(result.data.applied === 1 ? "Recovered 1 edit" : "Recovered " + result.data.applied + " edits", "success")
+        }
+        Column {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: Theme.space4
+            spacing: Theme.space3
+            Txt {
+                width: parent.width
+                text: "\u201C" + project.name + "\u201D has " + win.recoverableOps
+                      + (win.recoverableOps === 1 ? " edit" : " edits")
+                      + " from a session that closed unexpectedly. Recover them, or discard them to continue from the last save."
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Btn {
+                width: parent.width
+                text: "Discard the edits"
+                icon: "trash"
+                variant: "destructive"
+                onActivated: {
+                    recoveryDialog.close()
+                    var result = win.act("discard_recovery", {})
+                    if (result.ok)
+                        shell.toasts.show("Discarded the unsaved edits", "info")
                 }
             }
         }

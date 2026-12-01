@@ -25,7 +25,7 @@ ColumnLayout {
         icon: "wand-sparkles"
         noneLabel: "None"
         model: (root.slot === "loop" ? root.loops : root.inOut).map(function(id) {
-            return {id: id, name: id.replaceAll("_", " ")}
+            return {id: id, name: Format.label(id)}
         })
         current: {
             var a = root.inspector["animation_" + root.slot]

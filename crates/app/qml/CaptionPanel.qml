@@ -105,7 +105,7 @@ ColumnLayout {
         spacing: Theme.space1
         delegate: ColumnLayout {
             required property var modelData
-            Layout.fillWidth: true
+            width: ListView.view ? ListView.view.width : 0
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: Theme.rowTall

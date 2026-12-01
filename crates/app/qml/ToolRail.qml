@@ -57,7 +57,10 @@ FocusScope {
     // larger than its rail simply drew past the window edge.
     Flickable {
         id: strip
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: collapseBtn.visible ? collapseBtn.top : parent.bottom
         clip: true
         interactive: root.horizontal || contentHeight > height
         boundsBehavior: Flickable.StopAtBounds

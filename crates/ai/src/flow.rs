@@ -130,7 +130,7 @@ impl FlowField {
     }
 
     /// Resizes to `w` x `h`, scaling the vectors by the size ratio.
-    fn resized(&self, w: usize, h: usize) -> Result<FlowField, AiError> {
+    pub(crate) fn resized(&self, w: usize, h: usize) -> Result<FlowField, AiError> {
         let u = Gray::from_vec(self.w, self.h, self.u.clone())?.resize(w, h)?;
         let v = Gray::from_vec(self.w, self.h, self.v.clone())?.resize(w, h)?;
         let (sx, sy) = (w as f32 / self.w as f32, h as f32 / self.h as f32);
