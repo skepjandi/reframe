@@ -117,7 +117,7 @@ fn import_then_ops_apply_builds_a_timeline() {
     assert!(info.contains("clips:    3"), "{info}");
     assert!(info.contains("markers:  1"), "{info}");
     assert!(info.contains("duration: 8.000 s"), "{info}");
-    assert!(info.contains("format:   v3"), "{info}");
+    assert!(info.contains("format:   v4"), "{info}");
     assert!(!folder.join("project.json.part").exists());
 }
 
@@ -140,6 +140,39 @@ fn ops_apply_is_all_or_nothing() {
         std::fs::read_to_string(folder.join("project.json")).unwrap(),
         before
     );
+}
+
+#[test]
+fn ops_apply_sets_auto_duck_and_classical_vocal_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let f = folder.to_str().unwrap();
+    let media = tmp.path().join("tone.wav");
+    std::fs::write(&media, b"audio placeholder").unwrap();
+    let imported = reframe(&["import", f, media.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+
+    let ops = tmp.path().join("audio-ops.json");
+    std::fs::write(
+        &ops,
+        r#"[
+          {"op":"add_track","kind":"audio"},
+          {"op":"add_clip","track":3,"kind":{"type":"media","asset":2},"start":0,"duration":705600000},
+          {"op":"set_audio_props","clip":4,"audio":{"duck":{"amount_db":18.0,"attack":14112000,"release":282240000},"vocal_isolation":"remove"}}
+        ]"#,
+    )
+    .unwrap();
+    let applied = reframe(&["ops", "apply", f, ops.to_str().unwrap()]);
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    let project: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("project.json")).unwrap())
+            .unwrap();
+    assert_eq!(project["format_version"], 4);
+    let audio = &project["timeline"]["audio"][0]["clips"][0]["audio"];
+    assert_eq!(audio["duck"]["amount_db"], 18.0);
+    assert_eq!(audio["duck"]["attack"], 14_112_000);
+    assert_eq!(audio["duck"]["release"], 282_240_000);
+    assert_eq!(audio["vocal_isolation"], "remove");
 }
 
 #[test]

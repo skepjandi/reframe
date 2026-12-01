@@ -35,7 +35,7 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 | Voice cloning | Only with a permissive model and an explicit consent flow | none chosen | no | 6 |
 | Cutout<a id="cutout"></a> (people, objects, background removal) | Matting or segmentation producing a per-frame alpha | U²-Net (Apache-2.0), MODNet (Apache-2.0), BiRefNet (MIT), SAM 2 (Apache-2.0) for promptable objects. **RMBG 1.4/2.0 are non-commercial: out** | lightweight models | 4 |
 | Noise reduction, enhance voice | Neural denoiser on the audio track | RNNoise (BSD-3), DeepFilterNet (MIT/Apache-2.0) | yes | 4 |
-| Vocal isolation | Source separation | Demucs (MIT), Open-Unmix (MIT) | heavy; desktop first | 4 |
+| Vocal isolation | Learned source separation (future; the existing partial mode is classical mid/side) | Demucs (MIT), Open-Unmix (MIT) | heavy; desktop first | 4 |
 | Stabilization<a id="stabilization"></a> | Estimate camera motion (feature tracking), smooth the path, warp and crop | In-house on classical methods. **`vid.stab` is GPL: out**; OpenCV (Apache-2.0, `opencv` crate 0.102) is possible but heavy to ship on phones | yes | 4 |
 | Motion and subject tracking (face, body, hand, object) | Detector plus tracker producing a transform track for text, stickers or masks | MediaPipe models (Apache-2.0); classical trackers. **Ultralytics YOLO is AGPL: out**; YOLOX and RT-DETR are Apache-2.0 | yes | 4 |
 | Auto reframe | Subject saliency/detection plus smoothed crop keyframes | Same detectors as tracking | yes | 4 |

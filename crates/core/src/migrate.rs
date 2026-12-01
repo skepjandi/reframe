@@ -7,6 +7,8 @@
 //!   when empty: clip `stabilization`, `deflicker`, `slowmo` and `cutout`, and the caption style's
 //!   `highlight_color` and `highlight_words`. The bump exists because the model rejects unknown
 //!   fields, so a v2 build must refuse a file that uses them instead of misreading it.
+//! * v3 -> v4: a clip's `audio.vocal_isolation` boolean (`true` meant isolate) becomes the mode
+//!   string `"isolate"`/`"off"`; the new optional `audio.duck` (auto-ducking) has a default.
 
 use serde_json::{Value, json};
 
@@ -31,6 +33,9 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     if version <= 2 {
         v2_to_v3(value);
     }
+    if version <= 3 {
+        v3_to_v4(value);
+    }
     Ok(())
 }
 
@@ -50,6 +55,45 @@ fn v1_to_v2(value: &mut Value) {
 
 fn v2_to_v3(value: &mut Value) {
     value["format_version"] = json!(3);
+}
+
+fn v3_to_v4(value: &mut Value) {
+    if let Some(timeline) = value.get_mut("timeline") {
+        upgrade_v4_timeline(timeline);
+    }
+    value["format_version"] = json!(4);
+}
+
+fn upgrade_v4_timeline(timeline: &mut Value) {
+    if let Some(main) = timeline.get_mut("main") {
+        upgrade_v4_track(main);
+    }
+    for list in ["overlay", "audio"] {
+        if let Some(Value::Array(tracks)) = timeline.get_mut(list) {
+            tracks.iter_mut().for_each(upgrade_v4_track);
+        }
+    }
+}
+
+fn upgrade_v4_track(track: &mut Value) {
+    let Some(Value::Array(clips)) = track.get_mut("clips") else {
+        return;
+    };
+    for clip in clips {
+        let Some(object) = clip.as_object_mut() else {
+            continue;
+        };
+        let legacy_vocal = object
+            .get("audio")
+            .and_then(|audio| audio.get("vocal_isolation"))
+            .and_then(Value::as_bool);
+        if let Some(on) = legacy_vocal {
+            object["audio"]["vocal_isolation"] = json!(if on { "isolate" } else { "off" });
+        }
+        if let Some(timeline) = object.get_mut("kind").and_then(|k| k.get_mut("timeline")) {
+            upgrade_v4_timeline(timeline);
+        }
+    }
 }
 
 fn upgrade_track(track: &mut Value) {
@@ -74,6 +118,7 @@ mod tests {
 
     const V1: &str = include_str!("../tests/fixtures/project_v1.json");
     const V2: &str = include_str!("../tests/fixtures/project_v2.json");
+    const V3: &str = include_str!("../tests/fixtures/project_v3.json");
 
     #[test]
     fn v1_fixture_loads_and_keeps_every_clip() {
@@ -95,7 +140,7 @@ mod tests {
     fn v1_resaves_as_current_and_round_trips() {
         let project = Project::from_json(V1).unwrap();
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 3"));
+        assert!(json.contains("\"format_version\": 4"));
         assert!(!json.contains("\"asset\": 2,\n"));
         let again = Project::from_json(&json).unwrap();
         assert_eq!(again, project);
@@ -136,15 +181,37 @@ mod tests {
     }
 
     #[test]
-    fn v2_fixture_loads_unchanged_and_resaves_as_v3() {
+    fn v2_fixture_loads_unchanged_and_resaves_as_current() {
         let project = Project::from_json(V2).unwrap();
-        assert_eq!(project.format_version, 3);
+        assert_eq!(project.format_version, FORMAT_VERSION);
         assert_eq!(project.clip_count(), 4);
         assert_eq!(project.assets.len(), 2);
         // The v1 chain and the direct v2 file describe the same project.
         assert_eq!(project, Project::from_json(V1).unwrap());
         let json = project.to_json().unwrap();
-        assert!(json.contains("\"format_version\": 3"));
+        assert!(json.contains("\"format_version\": 4"));
+        assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
+    }
+
+    #[test]
+    fn v3_fixture_upgrades_vocal_isolation_and_resaves_as_current() {
+        let project = Project::from_json(V3).unwrap();
+        assert_eq!(project.format_version, FORMAT_VERSION);
+        let clip = project.clip(Id(5)).unwrap();
+        assert_eq!(
+            clip.audio.vocal_isolation,
+            crate::audio::VocalIsolation::Isolate
+        );
+        assert_eq!(clip.audio.duck, None);
+        // The same v3 project with the isolation never enabled migrates to Off.
+        let plain = V3.replace("\"vocal_isolation\": true", "\"vocal_isolation\": false");
+        let project = Project::from_json(&plain).unwrap();
+        assert_eq!(
+            project.clip(Id(5)).unwrap().audio.vocal_isolation,
+            crate::audio::VocalIsolation::Off
+        );
+        let json = project.to_json().unwrap();
+        assert!(json.contains("\"format_version\": 4"));
         assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
     }
 }

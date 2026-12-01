@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use reframe_core::audio::{Duck, VocalIsolation};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::op::{AnimationSlot, Edge};
@@ -122,8 +123,12 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "audio.fade_out" => json!(ticks_to_secs(audio.fade_out)),
         "audio.noise_reduction" => json!(audio.noise_reduction),
         "audio.enhance_voice" => json!(audio.enhance_voice),
-        "audio.vocal_isolation" => json!(audio.vocal_isolation),
+        "audio.vocal_isolation" => json!(audio.vocal_isolation.name()),
         "audio.loudness_normalize" => json!(audio.loudness_normalize),
+        "audio.duck" => json!(audio.duck.is_some()),
+        "audio.duck.amount_db" => json!(audio.duck.unwrap_or_default().amount_db),
+        "audio.duck.attack" => json!(ticks_to_secs(audio.duck.unwrap_or_default().attack)),
+        "audio.duck.release" => json!(ticks_to_secs(audio.duck.unwrap_or_default().release)),
         "audio.voice_effect" => json!(audio.voice_effect.as_deref().unwrap_or("none")),
         _ => return get_nested(clip, path),
     })
@@ -398,8 +403,31 @@ pub fn set_operation(
                 "audio.fade_out" => audio.fade_out = secs_to_ticks(number(p, value)?)?,
                 "audio.noise_reduction" => audio.noise_reduction = boolean(p, value)?,
                 "audio.enhance_voice" => audio.enhance_voice = boolean(p, value)?,
-                "audio.vocal_isolation" => audio.vocal_isolation = boolean(p, value)?,
+                "audio.vocal_isolation" => {
+                    let name = string(p, value)?;
+                    audio.vocal_isolation = VocalIsolation::from_name(name).ok_or_else(|| {
+                        AppError::invalid(format!("{p} must be off, isolate or remove"))
+                    })?;
+                }
                 "audio.loudness_normalize" => audio.loudness_normalize = boolean(p, value)?,
+                "audio.duck" => {
+                    audio.duck = if boolean(p, value)? {
+                        Some(audio.duck.unwrap_or_default())
+                    } else {
+                        None
+                    };
+                }
+                "audio.duck.amount_db" => {
+                    audio.duck.get_or_insert_with(Duck::default).amount_db = number(p, value)?;
+                }
+                "audio.duck.attack" => {
+                    audio.duck.get_or_insert_with(Duck::default).attack =
+                        secs_to_ticks(number(p, value)?)?;
+                }
+                "audio.duck.release" => {
+                    audio.duck.get_or_insert_with(Duck::default).release =
+                        secs_to_ticks(number(p, value)?)?;
+                }
                 "audio.voice_effect" => {
                     let id = string(p, value)?;
                     audio.voice_effect = if id == "none" || id.is_empty() {
@@ -869,7 +897,23 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 secs("audio.fade_out", "Fade out", fade_max, 0.0),
                 flag("audio.noise_reduction", "Noise reduction", false),
                 flag("audio.enhance_voice", "Enhance voice", false),
-                flag("audio.vocal_isolation", "Vocal isolation", false),
+                flag("audio.duck", "Auto-duck under speech", false),
+                num(
+                    "audio.duck.amount_db",
+                    "Duck amount",
+                    (1.0, 60.0),
+                    0.5,
+                    12.0,
+                    Some("dB"),
+                ),
+                secs("audio.duck.attack", "Duck attack", fade_max, 0.02),
+                secs("audio.duck.release", "Duck release", fade_max, 0.4),
+                choice(
+                    "audio.vocal_isolation",
+                    "Classical vocal mode",
+                    vec!["off".into(), "isolate".into(), "remove".into()],
+                    "off",
+                ),
                 flag("audio.loudness_normalize", "Normalize loudness", false),
                 choice(
                     "audio.voice_effect",

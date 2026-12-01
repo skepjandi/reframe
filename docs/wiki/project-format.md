@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Implemented** in `crates/core` (`reframe-core`): the v3 model (older files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v4 model (v1–v3 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,7 +8,7 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below (format_version 3)
+├── project.json        # the model below (format_version 4)
 ├── media/              # imported sources; the only place assets may live
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
@@ -24,10 +24,10 @@ CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `sm
 
 All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
 
-## Model (format version 3)
+## Model (format version 4)
 
 ```
-Project   { format_version: 3, name, canvas, assets[], timeline, markers[], captions, next_id }
+Project   { format_version: 4, name, canvas, assets[], timeline, markers[], captions, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
@@ -61,14 +61,15 @@ Clip {
   transition_in / transition_out   { kind, duration, ease }?
   animation_in / animation_out / animation_loop   { id, duration }?
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
-                 enhance_voice, vocal_isolation, loudness_normalize, voice_effect?, extracted_from? }
+                 enhance_voice, vocal_isolation: off|isolate|remove, loudness_normalize,
+                 voice_effect?, duck?: {amount_db 1..60, attack, release}, extracted_from? }
   stabilization { samples: [{translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded per-frame correction path)
   deflicker     { gains[] }? (bounded per-frame linear gain path)
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; v1 and v2 files omit them. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -119,7 +120,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 ### Migration
 
-`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** a version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. The bump exists because the model rejects unknown fields: a v2 build refuses a v3 file instead of misreading it. Checked-in v1 and v2 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v3 and checked for idempotence; the v1 chain and the v2 file describe the same project. Files newer than this build are refused, never guessed.
+`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {\"type\": \"media\", \"asset\": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `\"isolate\"` when true and `\"off\"` when false; optional `audio.duck` has defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1, v2 and v3 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v4 and checked for idempotence; v1 and v2 fixture chains still describe the same project. Files newer than this build are refused, never guessed.
 
 ## Operations
 
@@ -161,7 +162,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_canvas` / `set_background` / `rename_project` | | |
-| `set_audio_props` | `clip`, `audio` | |
+| `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |

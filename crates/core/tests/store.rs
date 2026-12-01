@@ -182,7 +182,7 @@ fn v1_projects_open_report_the_migration_and_resave() {
     assert!(
         fs::read_to_string(folder.join(PROJECT_FILE))
             .unwrap()
-            .contains("\"format_version\": 3")
+            .contains("\"format_version\": 4")
     );
 }
 

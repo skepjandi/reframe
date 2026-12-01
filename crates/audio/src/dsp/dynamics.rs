@@ -1,10 +1,12 @@
-//! Dynamics: compressor, lookahead brickwall limiter, noise gate, de-esser and sidechain ducker.
+//! Dynamics: compressor, lookahead brickwall limiter, noise gate, de-esser, sidechain ducker and
+//! the offline auto-duck envelope.
 
 use super::Processor;
 use super::biquad::{Biquad, FilterKind};
 use crate::error::{AudioError, Result, check_channels, check_range, check_rate, invalid};
 use crate::units::{db_to_lin, ms_to_frames, sane, time_coeff};
 use reframe_frame::Audio;
+use std::ops::Range;
 
 #[inline]
 fn peak_db(frame: &[f32]) -> f32 {
@@ -608,6 +610,67 @@ pub fn duck(music: &Audio, voice: &Audio, params: DuckerParams) -> Result<Audio>
     )?)
 }
 
+// ----------------------------------------------------------------- auto-duck
+
+/// Offline auto-ducking from a speech-activity mask: while any of `speech` (ranges of sample
+/// frames into the buffer, clipped to it) is active the gain ramps toward `floor` over
+/// `attack_frames` and back toward unity over `release_frames`. The envelope is
+/// piecewise-linear and continuous: a ramp that is interrupted restarts from the gain it
+/// had reached, and a zero-length ramp switches exactly at the range edge, so the behaviour
+/// is a known answer for tests. `floor` is the linear gain while speech is present (0.001
+/// to 1; `db_to_lin(-amount_db)` of the project's ducking depth).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AutoDuckParams {
+    pub floor: f32,
+    pub attack_frames: usize,
+    pub release_frames: usize,
+}
+
+/// Attenuates `main` under the speech activity `speech` (frame ranges into `main`, which
+/// need not be sorted or disjoint). The output has the input's format and length.
+pub fn duck_ranges(main: &Audio, speech: &[Range<usize>], p: AutoDuckParams) -> Result<Audio> {
+    let frames = main.frames();
+    let ch = usize::from(check_channels(main.channels())?);
+    check_range("floor", p.floor, 1e-4, 1.0)?;
+    let mut active = vec![false; frames];
+    for r in speech {
+        let (a, b) = (r.start.min(frames), r.end.min(frames));
+        if a < b {
+            active[a..b].fill(true);
+        }
+    }
+    let mut out = main.samples().to_vec();
+    let mut gain = 1.0_f32;
+    let mut target = if active.first() == Some(&true) {
+        p.floor
+    } else {
+        1.0
+    };
+    let mut ramp_from = gain;
+    let mut ramp_start = 0_usize;
+    for (f, frame) in out.chunks_exact_mut(ch).enumerate() {
+        let desired = if active[f] { p.floor } else { 1.0 };
+        if desired != target {
+            target = desired;
+            ramp_from = gain;
+            ramp_start = f;
+        }
+        let len = if target < ramp_from {
+            p.attack_frames
+        } else {
+            p.release_frames
+        };
+        gain = if len == 0 {
+            target
+        } else {
+            ramp_from
+                + (target - ramp_from) * ((f - ramp_start) as f32 / len as f32).clamp(0.0, 1.0)
+        };
+        frame.iter_mut().for_each(|v| *v = sane(*v) * gain);
+    }
+    Audio::from_interleaved(main.sample_rate(), main.channels(), out).map_err(AudioError::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1125,5 +1188,60 @@ mod tests {
             duck(&music, &other, DuckerParams::default()),
             Err(AudioError::FormatMismatch { .. })
         ));
+    }
+    #[test]
+    fn auto_duck_has_known_depth_and_recovers_after_release() {
+        let main = Audio::from_interleaved(R, 2, vec![1.0; 2 * 20_000]).unwrap();
+        let out = duck_ranges(
+            &main,
+            &[1000..3000, 3000..5000],
+            AutoDuckParams {
+                floor: 0.25,
+                attack_frames: 0,
+                release_frames: 0,
+            },
+        )
+        .unwrap();
+        assert!(out.samples()[..2_000].iter().all(|&v| v == 1.0));
+        assert!(
+            out.samples()[2_000..10_000]
+                .iter()
+                .all(|&v| (v - 0.25).abs() < f32::EPSILON)
+        );
+        assert!(out.samples()[10_000..].iter().all(|&v| v == 1.0));
+    }
+
+    #[test]
+    fn auto_duck_attack_and_release_are_continuous_linear_ramps() {
+        let main = Audio::from_interleaved(R, 1, vec![1.0; 20]).unwrap();
+        let out = duck_ranges(
+            &main,
+            &[5..7, 7..10],
+            AutoDuckParams {
+                floor: 0.0_f32.max(0.001),
+                attack_frames: 4,
+                release_frames: 4,
+            },
+        )
+        .unwrap();
+        let expected = [
+            1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.75025, 0.5005, 0.25075, 0.001, 0.001, 0.25075, 0.5005,
+            0.75025, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+        ];
+        for (actual, expected) in out.samples().iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
+        }
+    }
+
+    #[test]
+    fn auto_duck_rejects_invalid_controls_and_preserves_empty_audio() {
+        let empty = Audio::from_interleaved(R, 2, Vec::new()).unwrap();
+        let p = AutoDuckParams {
+            floor: 0.5,
+            attack_frames: 0,
+            release_frames: 0,
+        };
+        assert_eq!(duck_ranges(&empty, &[], p).unwrap().frames(), 0);
+        assert!(duck_ranges(&empty, &[], AutoDuckParams { floor: 0.0, ..p }).is_err());
     }
 }

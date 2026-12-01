@@ -1215,3 +1215,100 @@ fn recent_projects_flow() {
     assert_eq!(recent[0]["name"], json!("Alpha"));
     assert_eq!(recent[0]["exists"], json!(true));
 }
+
+#[test]
+fn auto_duck_and_classical_vocal_modes_are_settable_and_undoable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let mut state = new_state();
+    must(
+        &mut state,
+        "new_project",
+        &json!({
+            "name": "Audio",
+            "width": 64,
+            "height": 36,
+            "fps_num": 30,
+            "fps_den": 1,
+            "folder": folder.display().to_string(),
+        })
+        .to_string(),
+    );
+    let path = write_test_audio(tmp.path(), "tone.wav", 1.0);
+    let imported = must(
+        &mut state,
+        "import_media",
+        &json!({ "paths": [path.display().to_string()] }).to_string(),
+    );
+    let asset = imported.created[0];
+    let added = must(
+        &mut state,
+        "add_to_timeline",
+        &json!({ "asset": asset }).to_string(),
+    );
+    let clip = *added.created.last().unwrap();
+
+    must(
+        &mut state,
+        "set_property",
+        &json!({ "clip": clip, "path": "audio.duck", "value": true }).to_string(),
+    );
+    must(
+        &mut state,
+        "set_property",
+        &json!({ "clip": clip, "path": "audio.duck.amount_db", "value": 18.0 }).to_string(),
+    );
+    must(
+        &mut state,
+        "set_property",
+        &json!({ "clip": clip, "path": "audio.duck.attack", "value": 0.1 }).to_string(),
+    );
+    must(
+        &mut state,
+        "set_property",
+        &json!({ "clip": clip, "path": "audio.duck.release", "value": 0.8 }).to_string(),
+    );
+    let audio = &state.project().clip(Id(clip)).unwrap().audio;
+    let duck = audio.duck.unwrap();
+    assert_eq!(duck.amount_db, 18.0);
+    assert_eq!(duck.attack, Ticks(TICKS_PER_SECOND / 10));
+    assert_eq!(duck.release, Ticks(TICKS_PER_SECOND * 8 / 10));
+    must(&mut state, "undo", "{}");
+    assert_eq!(
+        state
+            .project()
+            .clip(Id(clip))
+            .unwrap()
+            .audio
+            .duck
+            .unwrap()
+            .release,
+        Ticks(TICKS_PER_SECOND * 2 / 5),
+        "undo restores the previous release value"
+    );
+
+    must(
+        &mut state,
+        "set_property",
+        &json!({ "clip": clip, "path": "audio.vocal_isolation", "value": "remove" }).to_string(),
+    );
+    assert_eq!(
+        state
+            .project()
+            .clip(Id(clip))
+            .unwrap()
+            .audio
+            .vocal_isolation,
+        reframe_core::audio::VocalIsolation::Remove
+    );
+    must(&mut state, "undo", "{}");
+    assert_eq!(
+        state
+            .project()
+            .clip(Id(clip))
+            .unwrap()
+            .audio
+            .vocal_isolation,
+        reframe_core::audio::VocalIsolation::Off
+    );
+}
