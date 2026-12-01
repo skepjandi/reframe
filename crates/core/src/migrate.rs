@@ -11,6 +11,8 @@
 //!   string `"isolate"`/`"off"`; the new optional `audio.duck` (auto-ducking) has a default.
 //! * v4 -> v5: version stamp only; v5 adds optional track switches `locked`, `muted`, `hidden` and
 //!   `solo`, all defaulting to false.
+//! * v5 -> v6: version stamp only. Everything v6 adds is optional with a default and is skipped
+//!   when empty: cue `lane` (stacked bilingual caption lanes) and project `teleprompter` settings.
 
 use serde_json::{Value, json};
 
@@ -40,6 +42,9 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     }
     if version <= 4 {
         v4_to_v5(value);
+    }
+    if version <= 5 {
+        v5_to_v6(value);
     }
     Ok(())
 }
@@ -103,6 +108,9 @@ fn upgrade_v4_track(track: &mut Value) {
 fn v4_to_v5(value: &mut Value) {
     value["format_version"] = json!(5);
 }
+fn v5_to_v6(value: &mut Value) {
+    value["format_version"] = json!(6);
+}
 
 fn upgrade_track(track: &mut Value) {
     let Some(Value::Array(clips)) = track.get_mut("clips") else {
@@ -127,6 +135,8 @@ mod tests {
     const V1: &str = include_str!("../tests/fixtures/project_v1.json");
     const V2: &str = include_str!("../tests/fixtures/project_v2.json");
     const V3: &str = include_str!("../tests/fixtures/project_v3.json");
+    const V4: &str = include_str!("../tests/fixtures/project_v4.json");
+    const V5: &str = include_str!("../tests/fixtures/project_v5.json");
 
     #[test]
     fn v1_fixture_loads_and_keeps_every_clip() {
@@ -188,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_fixture_loads_unchanged_and_resaves_as_v5() {
+    fn v2_fixture_loads_unchanged_and_resaves_as_current() {
         let project = Project::from_json(V2).unwrap();
         assert_eq!(project.format_version, FORMAT_VERSION);
         assert_eq!(project.clip_count(), 4);
@@ -197,6 +207,21 @@ mod tests {
         assert_eq!(project, Project::from_json(V1).unwrap());
         let json = project.to_json().unwrap();
         assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
+        assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
+    }
+
+    #[test]
+    fn v3_fixture_loads_unchanged_and_resaves_as_current() {
+        let project = Project::from_json(V3).unwrap();
+        assert_eq!(project.format_version, FORMAT_VERSION);
+        assert_eq!(project.clip_count(), 4);
+        assert_eq!(project.markers.len(), 1);
+        assert_eq!(project.captions.cues.len(), 1);
+        assert!(project.teleprompter.is_default());
+        let json = project.to_json().unwrap();
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
+        assert!(!json.contains("lane"));
+        assert!(!json.contains("teleprompter"));
         assert_eq!(Project::from_json(&json).unwrap().to_json().unwrap(), json);
     }
 
@@ -223,14 +248,34 @@ mod tests {
     }
 
     #[test]
-    fn v4_tracks_load_with_default_switches_and_resave_as_v5() {
-        let mut value: Value = serde_json::from_str(V2).unwrap();
-        value["format_version"] = json!(4);
-        let project = Project::from_json(&value.to_string()).unwrap();
+    fn v4_fixture_loads_and_migrates_to_current() {
+        let project = Project::from_json(V4).unwrap();
         assert_eq!(project.format_version, FORMAT_VERSION);
+        assert_eq!(
+            project.clip(Id(5)).unwrap().audio.vocal_isolation,
+            crate::audio::VocalIsolation::Isolate
+        );
         assert!(!project.timeline.main.locked);
         assert!(!project.timeline.main.muted);
         assert!(!project.timeline.main.hidden);
         assert!(!project.timeline.main.solo);
+        assert!(project.teleprompter.is_default());
+        let json = project.to_json().unwrap();
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
+        assert_eq!(Project::from_json(&json).unwrap(), project);
+    }
+
+    #[test]
+    fn v5_fixture_migrates_to_current_without_losing_track_switches() {
+        let project = Project::from_json(V5).unwrap();
+        assert_eq!(project.format_version, FORMAT_VERSION);
+        assert!(project.timeline.main.locked);
+        assert!(!project.timeline.main.muted);
+        assert!(!project.timeline.main.hidden);
+        assert!(!project.timeline.main.solo);
+        assert!(project.teleprompter.is_default());
+        let json = project.to_json().unwrap();
+        assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
+        assert_eq!(Project::from_json(&json).unwrap(), project);
     }
 }

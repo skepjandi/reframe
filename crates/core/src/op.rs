@@ -21,6 +21,7 @@ use crate::project::{Asset, AssetKind, Id, Marker, ProjectError, Track, TrackKin
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
+use crate::teleprompter::Teleprompter;
 use crate::template::{SlotFill, Template, TemplateError};
 use crate::text::TextContent;
 use crate::time::{Ticks, TimeError};
@@ -406,6 +407,12 @@ pub enum Operation {
         style: Option<CaptionStyle>,
     },
 
+    // ---- teleprompter ----
+    /// Sets the presenter's script and scroll settings (an empty script clears the prompter).
+    SetTeleprompter {
+        teleprompter: Teleprompter,
+    },
+
     // ---- composition ----
     ApplyTemplate {
         template: Box<Template>,
@@ -537,6 +544,8 @@ pub struct Patch {
     pub markers: Option<Vec<Marker>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Captions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teleprompter: Option<Teleprompter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -276,8 +276,24 @@ impl EditorState {
                     x: px(c.start, pps),
                     width: px(Ticks(c.end.0.saturating_sub(c.start.0)), pps),
                     text: c.text.clone(),
+                    lane: c.lane,
                 })
                 .collect(),
+            teleprompter: TeleprompterJson {
+                script: project.teleprompter.script.clone(),
+                speed: project.teleprompter.speed,
+                font_size: project.teleprompter.font_size,
+                mirror: project.teleprompter.mirror,
+                countdown_seconds: u32::try_from(
+                    project
+                        .teleprompter
+                        .countdown
+                        .0
+                        .saturating_add(TICKS_PER_SECOND - 1)
+                        .div_euclid(TICKS_PER_SECOND),
+                )
+                .unwrap_or(u32::MAX),
+            },
             selection: SelectionJson {
                 clips: self.selection.clips().iter().map(|c| c.0).collect(),
                 primary: self.selection.primary().map(|c| c.0),
@@ -288,6 +304,29 @@ impl EditorState {
 
     pub fn timeline_json(&self) -> String {
         to_json(&self.timeline_snapshot())
+    }
+
+    pub fn teleprompter_live_snapshot(&self) -> TeleprompterLiveJson {
+        let prompter = &self.project().teleprompter;
+        let left = prompter.countdown_left(self.playhead);
+        let countdown_seconds = if left.0 <= 0 {
+            0
+        } else {
+            u32::try_from(
+                left.0
+                    .saturating_add(TICKS_PER_SECOND - 1)
+                    .div_euclid(TICKS_PER_SECOND),
+            )
+            .unwrap_or(u32::MAX)
+        };
+        TeleprompterLiveJson {
+            position_lines: prompter.scroll_lines(self.playhead),
+            countdown_seconds,
+        }
+    }
+
+    pub fn teleprompter_live_json(&self) -> String {
+        to_json(&self.teleprompter_live_snapshot())
     }
 
     pub fn inspector_snapshot(&self) -> InspectorJson {

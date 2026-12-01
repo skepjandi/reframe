@@ -1009,7 +1009,14 @@ fn every_action_errors_typed() {
         // captions
         ("import_captions", json!({}).to_string()), // neither text nor path
         ("export_captions", json!({ "format": "bogus" }).to_string()),
+        ("add_cue", json!({ "text": "x", "lane": 999 }).to_string()), // lane out of range
+        (
+            "update_cue",
+            json!({ "cue": 999_999, "text": "x" }).to_string(),
+        ),
         ("remove_all_captions", String::new()), // there are no captions
+        // prompter
+        ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         // smart
         ("auto_cut", json!({ "music": 999_999 }).to_string()),
         ("beat_markers", json!({ "clip": 999_999 }).to_string()),
@@ -1401,4 +1408,102 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
     }
     assert!(!peaks.is_empty(), "worker peaks were not published");
     assert!(peaks.iter().any(|peak| peak.as_f64().unwrap() > 0.3));
+fn teleprompter_scroll_and_bilingual_caption_tracks_flow_through_session() {
+    let mut state = new_state();
+    must(
+        &mut state,
+        "add_text",
+        &json!({"text": "timeline"}).to_string(),
+    );
+    must(
+        &mut state,
+        "set_teleprompter",
+        &json!({
+            "script": "Opening line\nSecond line\nThird line",
+            "speed": 200,
+            "font_size": 72.0,
+            "mirror": true,
+            "countdown_seconds": 0
+        })
+        .to_string(),
+    );
+    must(
+        &mut state,
+        "seek",
+        &json!({"time": (2 * TICKS_PER_SECOND).to_string()}).to_string(),
+    );
+    let live: Value = serde_json::from_str(&state.teleprompter_live_json()).unwrap();
+    assert_eq!(live["position_lines"], json!(4.0));
+    assert_eq!(live["countdown_seconds"], json!(0));
+    assert!(state.project().teleprompter.mirror);
+    assert_eq!(state.project().teleprompter.line_count(), 3);
+
+    let srt = "1\n00:00:00,000 --> 00:00:01,000\nFirst language\n";
+    must(
+        &mut state,
+        "import_captions",
+        &json!({"text": srt, "format": "srt", "lane": 0, "language": "en"}).to_string(),
+    );
+    let srt_second = "1\n00:00:00,000 --> 00:00:01,000\nSegunda lengua\n";
+    must(
+        &mut state,
+        "import_captions",
+        &json!({"text": srt_second, "format": "srt", "lane": 1, "language": "es"}).to_string(),
+    );
+    assert_eq!(state.project().captions.cues.len(), 2);
+    assert_eq!(state.project().captions.cues[0].lane, 0);
+    assert_eq!(state.project().captions.cues[1].lane, 1);
+    assert_eq!(
+        state.project().captions.cues[1].language.as_deref(),
+        Some("es")
+    );
+    assert!(state.project().captions.cues[1].style.is_some());
+
+    let exports = tempfile::tempdir().unwrap();
+    for lane in [0, 1] {
+        let path = exports.path().join(format!("lane-{lane}.srt"));
+        must(
+            &mut state,
+            "export_captions",
+            &json!({"format": "srt", "lane": lane, "path": path.display().to_string()}).to_string(),
+        );
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.contains(if lane == 0 {
+            "First language"
+        } else {
+            "Segunda lengua"
+        }));
+        assert!(!text.contains(if lane == 0 {
+            "Segunda lengua"
+        } else {
+            "First language"
+        }));
+    }
+
+    must(&mut state, "undo", &json!({}).to_string());
+    assert_eq!(state.project().captions.cues.len(), 1);
+    must(&mut state, "redo", &json!({}).to_string());
+    assert_eq!(state.project().captions.cues.len(), 2);
+
+    let folder = tempfile::tempdir().unwrap();
+    must(
+        &mut state,
+        "save_project_as",
+        &json!({"folder": folder.path().display().to_string()}).to_string(),
+    );
+    let saved = fs::read_to_string(folder.path().join("project.json")).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["format_version"], json!(reframe_core::FORMAT_VERSION));
+    assert_eq!(
+        saved["teleprompter"]["script"],
+        json!("Opening line\nSecond line\nThird line")
+    );
+    assert_eq!(saved["captions"]["cues"][1]["lane"], json!(1));
+
+    must(&mut state, "undo", &json!({}).to_string());
+    assert_eq!(state.project().captions.cues.len(), 1);
+    must(&mut state, "undo", &json!({}).to_string());
+    assert!(state.project().captions.cues.is_empty());
+    must(&mut state, "undo", &json!({}).to_string());
+    assert_eq!(state.project().teleprompter.script, "");
 }

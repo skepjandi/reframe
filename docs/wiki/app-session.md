@@ -38,6 +38,7 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
 | `playing` | bool | Play/pause |
 | `playhead` | i64 | Seek, playback (the audio clock), pause |
+| `teleprompter` | string (JSON) | Live scroll position and remaining countdown, refreshed with the playhead |
 
 Only the snapshots that changed are republished; `poll()` decides which by comparing a `Changed` set the state keeps.
 
@@ -240,9 +241,12 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
-| `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false) | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
-| `export_captions` | `format`, `path?` (writes the file) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
+| `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false), `lane?` (0..3, default 0), `language?` | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
+| `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
+| `add_cue` | `text`, `lane?` (0..3), `language?`, `start?`, `end?` | created: cue id | |
+| `update_cue` | `cue`, `text` | | |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
+| `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings; QML presents the docked and full-screen script scroll. Recording is a separate, unwired seam |
 
 ### Smart
 
@@ -297,8 +301,8 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `loop_enabled`, `loop_start`, `loop_end` | bool, i64, i64 | Loop range in ticks (0/0 when off) |
 | `tracks` | array | Overlay tracks top to bottom, then the main track, then audio tracks |
 | `markers` | array | `{id, time, x, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
-| `captions` | array | `{id, start, end, x, width, text}` |
-| `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
+| `captions` | array | `{id, start, end, x, width, text, lane, language, style}` |
+| `teleprompter` | object | `{script, speed, font_size, mirror, countdown_seconds}` project settings |
 
 A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), name, selected, locked, muted, hidden, solo, clips}`.
 
@@ -450,7 +454,8 @@ The session is tested without a window, because it has no Qt in it:
 
 - `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
 - Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
-- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drags media to a frame-quantized tick/track (the session turns the spine's magnet off for that drop — a magnetic main track compacts a dropped clip into its packed position), verifies undo/redo, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exercises undo/redo, exports, and checks the saved project and decoded output.
+- The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
+- `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drops media at a frame-quantized tick/track, sets project-backed teleprompter settings, imports a second-language caption lane, verifies undo/redo, splits by keyboard, trims by dragging, applies a filter, adds text and a keyframe, exports, and checks the saved project and decoded output.
 
 ## Current QML wiring
 
@@ -461,6 +466,6 @@ The session is tested without a window, because it has no Qt in it:
 - Player: preview provider, play/pause, seek and frame stepping.
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
-- Tools: filter picker with intensity, effect and transition pickers, add text (optionally in a text preset), add audio, extract audio, add an imported asset as a sticker, apply a transition-in, duplicate, caption import/export/removal. Export on desktop starts from a file dialog path; on a touch device the export sheet picks resolution (`short_side`), frame rate and preset, writes to the Movies folder (`start_export` creates the folder when missing) and shows progress, cancel and the outcome.
+- Tools: Filter picker with intensity, effect and transition pickers, add text (optionally in a text preset), add audio, extract audio, add an imported asset as a sticker, apply a transition-in, duplicate, import/edit/export captions by lane, and the project-backed text-scroll teleprompter. Export on desktop starts from a file dialog path; on a touch device the export sheet picks resolution (`short_side`), frame rate and preset, writes to the Movies folder (`start_export` creates the folder when missing) and shows progress, cancel and the outcome.
 
-Waveform peaks are published per clip from the media worker and drawn for audio and audio-bearing video clips. Transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; and caption cue editing remain unwired. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes.
+Waveform peaks are published per clip from the media worker and drawn for audio and audio-bearing video clips. Transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; and caption cue editing remain unwired. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes. Camera preview and teleprompter recording are not part of this text-scroll workflow.

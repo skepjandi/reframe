@@ -52,7 +52,8 @@ FocusScope {
         { id: "transitions", icon: "split", label: "Transitions" },
         { id: "filters", icon: "blend", label: "Filters" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
-        { id: "captions", icon: "captions", label: "Captions" }
+        { id: "captions", icon: "captions", label: "Captions" },
+        { id: "teleprompter", icon: "monitor-play", label: "Prompter" }
     ]
     property var toolSlots: ({})
     property Component mediaSlot: null

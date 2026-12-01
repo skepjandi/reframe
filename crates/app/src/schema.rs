@@ -67,7 +67,23 @@ pub struct TimelineJson {
     pub tracks: Vec<TrackJson>,
     pub markers: Vec<MarkerJson>,
     pub captions: Vec<CueJson>,
+    pub teleprompter: TeleprompterJson,
     pub selection: SelectionJson,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeleprompterJson {
+    pub script: String,
+    pub speed: u32,
+    pub font_size: f64,
+    pub mirror: bool,
+    pub countdown_seconds: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeleprompterLiveJson {
+    pub position_lines: f64,
+    pub countdown_seconds: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,6 +158,7 @@ pub struct CueJson {
     pub x: f64,
     pub width: f64,
     pub text: String,
+    pub lane: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

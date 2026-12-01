@@ -72,6 +72,60 @@ fn caption_keywords_render_in_highlight_color_only_while_cue_is_active() {
     let after = fx.renderer().render_frame(&fx.project, at(11)).unwrap();
     assert!(after.data().chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
 }
+
+#[test]
+fn bilingual_caption_lanes_render_both_texts_in_stacked_bands() {
+    let mut fx = Fixture::sized(320, 180);
+    let mut primary = reframe_core::caption::Cue::new(Ticks::ZERO, at(10), "Primary");
+    primary.id = fx.project.alloc_id();
+    primary.style = Some(reframe_core::caption::CaptionStyle {
+        size: 24.0,
+        color: Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+        },
+        ..Default::default()
+    });
+    let mut secondary = reframe_core::caption::Cue::new(Ticks::ZERO, at(10), "Second language");
+    secondary.id = fx.project.alloc_id();
+    secondary.lane = 1;
+    secondary.style = Some(reframe_core::caption::CaptionStyle {
+        size: 24.0,
+        color: Rgba {
+            r: 160,
+            g: 210,
+            b: 255,
+            a: 255,
+        },
+        ..Default::default()
+    });
+    fx.project.captions.cues.extend([primary, secondary]);
+    fx.project.captions.sort();
+    fx.check();
+
+    let frame = fx.renderer().render_frame(&fx.project, at(0)).unwrap();
+    let (mut primary_y, mut secondary_y) = (Vec::new(), Vec::new());
+    for (i, px) in frame.data().chunks_exact(4).enumerate() {
+        let y = i as u32 / frame.width();
+        if px[0] > 245 && px[1] > 245 && px[2] > 245 {
+            primary_y.push(y);
+        }
+        if px[2] > px[1].saturating_add(15) && px[1] > px[0].saturating_add(15) {
+            secondary_y.push(y);
+        }
+    }
+    assert!(!primary_y.is_empty(), "the primary text was not rendered");
+    assert!(
+        !secondary_y.is_empty(),
+        "the second-language text was not rendered"
+    );
+    assert!(
+        *secondary_y.iter().max().unwrap() < *primary_y.iter().min().unwrap(),
+        "the second-language lane must appear above the primary lane"
+    );
+}
 #[test]
 fn deflicker_gains_are_applied_per_project_frame() {
     let mut fx = Fixture::new();

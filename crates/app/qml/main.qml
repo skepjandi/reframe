@@ -22,21 +22,25 @@ ApplicationWindow {
     Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
     readonly property var timelineData: JSON.parse(backend.timeline)
+    readonly property var teleprompterLive: JSON.parse(backend.teleprompter)
     readonly property var inspectorData: JSON.parse(backend.inspector)
     readonly property var assetData: JSON.parse(backend.assets)
     readonly property var historyData: JSON.parse(backend.history)
     readonly property var registriesData: JSON.parse(backend.registries)
     readonly property var exportData: JSON.parse(backend.exportStatus)
     readonly property var recentData: JSON.parse(backend.recent)
-
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
         onEntered: drag => drag.accept(Qt.CopyAction)
         onDropped: drop => win.dropFiles(drop.urls, drop.x, drop.y)
     }
-    property string captionFormat: "srt"
     property string lastExportState: "idle"
+    property string captionFormat: "srt"
+    property int captionLane: 0
+    property int captionImportLane: 0
+    property string captionImportLanguage: ""
+    property int captionExportLane: 0
     onExportDataChanged: {
         if (exportData.state === lastExportState)
             return
@@ -445,6 +449,26 @@ ApplicationWindow {
             })
             if (!keyframeResult.ok)
                 return
+            e2eAction("set_teleprompter", {
+                script: "E2E opening\nE2E next line", speed: 125, font_size: 64,
+                mirror: true, countdown_seconds: 0
+            })
+            if (timelineData.teleprompter.script !== "E2E opening\nE2E next line")
+                return e2eFail("teleprompter script was not persisted")
+            var bilingualSrt = "1\n00:00:00,000 --> 00:00:01,000\nSegunda lengua\n"
+            e2eAction("import_captions", {
+                text: bilingualSrt, format: "srt", lane: 1, language: "es"
+            })
+            if (!timelineData.captions.some(function (cue) {
+                return cue.lane === 1 && cue.text === "Segunda lengua"
+            }))
+                return e2eFail("second caption lane was not added")
+            e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
+            if (timelineData.captions.some(function (cue) { return cue.lane === 1 }))
+                return e2eFail("undo did not remove the second caption lane")
+            e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
+            if (!timelineData.captions.some(function (cue) { return cue.lane === 1 }))
+                return e2eFail("redo did not restore the second caption lane")
             e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
             e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
             var exportArgs = { output: e2eArg("output") }
@@ -545,6 +569,7 @@ ApplicationWindow {
             effects: effectPanel,
             text: textPanel,
             captions: captionPanel,
+            teleprompter: teleprompterPanel,
             audio: audioPanel,
             transitions: transitionPanel,
             stickers: stickerPanel,
@@ -700,11 +725,53 @@ ApplicationWindow {
             formats: registriesData.caption_formats
             format: win.captionFormat
             cues: timelineData.captions
+            lane: win.captionLane
             onFormatPicked: f => win.captionFormat = f
-            onImportRequested: captionImportDialog.open()
-            onExportRequested: captionExportDialog.open()
+            onLanePicked: lane => win.captionLane = lane
+            onImportRequested: (lane, language) => {
+                win.captionImportLane = lane
+                win.captionImportLanguage = language
+                captionImportDialog.open()
+            }
+            onExportRequested: lane => {
+                win.captionExportLane = lane
+                captionExportDialog.open()
+            }
+            onAddCueRequested: (text, lane, language) => {
+                var args = { text: text, lane: lane }
+                if (language !== "") args.language = language
+                act("add_cue", args)
+            }
+            onCueEdited: (id, text) => act("update_cue", { cue: id, text: text })
             onRemoveAllRequested: act("remove_all_captions", {})
         }
+    }
+    Component {
+        id: teleprompterPanel
+        TeleprompterPanel {
+            settings: timelineData.teleprompter
+            live: teleprompterLive
+            playing: backend.playing
+            onSettingsEdited: values => act("set_teleprompter", values)
+            onPlayRequested: playing => act(playing ? "play" : "pause", {})
+            onPresentRequested: teleprompterPresent.open()
+        }
+    }
+
+    TeleprompterPresent {
+        id: teleprompterPresent
+        script: timelineData.teleprompter.script
+        fontSize: timelineData.teleprompter.font_size
+        mirror: timelineData.teleprompter.mirror
+        positionLines: teleprompterLive.position_lines
+        countdownSeconds: teleprompterLive.countdown_seconds
+        playing: backend.playing
+        playhead: backend.playhead
+        duration: timelineData.duration
+        fpsNum: project.fps_num
+        fpsDen: project.fps_den
+        onPlayRequested: playing => act(playing ? "play" : "pause", {})
+        onSeekRequested: ticks => act("seek", { time: String(ticks) })
     }
 
     // ---- the phone's start page and sheets ----------------------------------------------------------
@@ -796,14 +863,18 @@ ApplicationWindow {
         title: "Import captions"
         fileMode: FileDialog.OpenFile
         nameFilters: ["Caption files (*.srt *.vtt *.lrc *.ass)"]
-        onAccepted: act("import_captions", { path: selectedFile.toString() })
+        onAccepted: {
+            var args = { path: selectedFile.toString(), lane: win.captionImportLane }
+            if (win.captionImportLanguage !== "") args.language = win.captionImportLanguage
+            act("import_captions", args)
+        }
     }
     FileDialog {
         id: captionExportDialog
         title: "Export captions"
         fileMode: FileDialog.SaveFile
         onAccepted: act("export_captions", {
-            format: win.captionFormat, path: selectedFile.toString()
+            format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
         })
     }
     FileDialog {

@@ -1,9 +1,9 @@
 //! The one QObject QML talks to. It forwards every call to `EditorState` (Qt-free, tested on its
 //! own) and publishes the JSON snapshots as properties; no project logic lives here.
 //!
-//! * Properties are JSON strings (`project`, `timeline`, `inspector`, `assets`, `history`,
-//!   `registries`, `exportStatus`, `recent`), the legacy `snapshot`, the last error `message`,
-//!   `previewUrl` (`image://frames/<generation>`), `playing` and `playhead` (ticks).
+//! * Properties are JSON strings (`project`, `timeline`, `teleprompter`, `inspector`, `assets`,
+//!   `history`, `registries`, `exportStatus`, `recent`), the legacy `snapshot`, the last error
+//!   `message`, `previewUrl`, `playing` and `playhead` (ticks).
 //! * `invoke(action, argsJson)` runs any action by name and returns `{ok, error, created, data}`
 //!   as JSON; a few hot paths also have their own invokables (`undo`, `redo`, `play`, `pause`,
 //!   `togglePlay`, `seek`).
@@ -23,6 +23,7 @@ pub mod qobject {
         #[qproperty(QString, snapshot)]
         #[qproperty(QString, message)]
         #[qproperty(QString, project)]
+        #[qproperty(QString, teleprompter)]
         #[qproperty(QString, timeline)]
         #[qproperty(QString, inspector)]
         #[qproperty(QString, assets)]
@@ -129,6 +130,7 @@ pub struct EditorRust {
     project: QString,
     timeline: QString,
     inspector: QString,
+    teleprompter: QString,
     assets: QString,
     history: QString,
     registries: QString,
@@ -150,6 +152,7 @@ impl Default for EditorRust {
             project: QString::from(&state.project_json()),
             timeline: QString::from(&state.timeline_json()),
             inspector: QString::from(&state.inspector_json()),
+            teleprompter: QString::from(&state.teleprompter_live_json()),
             assets: QString::from(&state.assets_json()),
             history: QString::from(&state.history_json()),
             registries: QString::from(state.registries_json()),
@@ -210,6 +213,10 @@ impl qobject::Editor {
         if changed.timeline {
             let json = self.rust().state.timeline_json();
             self.as_mut().set_timeline(QString::from(&json));
+        }
+        if changed.playhead || changed.timeline {
+            let json = self.rust().state.teleprompter_live_json();
+            self.as_mut().set_teleprompter(QString::from(&json));
         }
         if changed.inspector {
             let json = self.rust().state.inspector_json();

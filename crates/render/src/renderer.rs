@@ -143,7 +143,7 @@ fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result
 
     Ok(out)
 }
-fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64) -> Result<()> {
+fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64, band_bottom: &mut u32) -> Result<()> {
     let default_style;
     let settings = match cue.style.as_ref() {
         Some(style) => style,
@@ -191,10 +191,8 @@ fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64) -> Result<()> {
     )?
     .frame;
     let x0 = canvas.width().saturating_sub(overlay.width()) / 2;
-    let y0 = canvas
-        .height()
-        .saturating_sub(overlay.height())
-        .saturating_sub((32.0 * scale).round() as u32);
+    let y0 = band_bottom.saturating_sub(overlay.height());
+    *band_bottom = y0.saturating_sub((8.0 * scale).round() as u32);
     for y in 0..overlay.height().min(canvas.height().saturating_sub(y0)) {
         for x in 0..overlay.width().min(canvas.width().saturating_sub(x0)) {
             let src_start = ((y * overlay.width() + x) * 4) as usize;
@@ -314,13 +312,22 @@ impl Renderer {
         let ctx = Ctx { project, w, h };
         let canvas = self.background(&ctx, t)?;
         let mut frame = self.render_timeline(&ctx, &project.timeline, t, canvas, 0)?;
-        for cue in project
+        let mut active: Vec<&Cue> = project
             .captions
             .cues
             .iter()
             .filter(|cue| cue.start <= t && t < cue.end)
-        {
-            draw_caption(&mut frame, cue, self.options.preview_scale)?;
+            .collect();
+        active.sort_by_key(|cue| (cue.lane, cue.start, cue.id));
+        let margin = (32.0 * self.options.preview_scale).round() as u32;
+        let mut band_bottom = frame.height().saturating_sub(margin);
+        for cue in active {
+            draw_caption(
+                &mut frame,
+                cue,
+                self.options.preview_scale,
+                &mut band_bottom,
+            )?;
         }
         Ok(frame)
     }

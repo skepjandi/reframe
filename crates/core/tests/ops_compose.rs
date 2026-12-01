@@ -627,6 +627,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            teleprompter: None,
             magnet: None,
             layout,
             tracks: vec![TrackPatch { id: Id(555), track }],
@@ -672,6 +673,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            teleprompter: None,
             magnet: None,
             layout: None,
             tracks: vec![TrackPatch {
@@ -690,6 +692,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            teleprompter: None,
             magnet: None,
             layout: None,
             tracks: vec![],

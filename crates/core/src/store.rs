@@ -414,6 +414,12 @@ impl ProjectStore {
         }
     }
 
+    /// Adopts the undo history of a scratch project that has just gained a folder: saving the
+    /// same document somewhere must not erase what the user can still undo.
+    pub fn adopt_history(&mut self, history: History) {
+        self.history = history;
+    }
+
     /// Apply an operation, record it for undo and in the autosave journal. `gesture` merges
     /// consecutive operations of one drag or scrub into a single undo step.
     pub fn apply(

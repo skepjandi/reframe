@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use reframe_core::caption::{CaptionStyle, Captions, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
@@ -868,12 +869,38 @@ impl EditorState {
 
     // ------------------------------------------------------------ captions
 
-    /// Imports captions from SRT, WebVTT, LRC or ASS text.
-    pub fn import_captions(&mut self, text: &str, format: &str, replace: bool) -> Result<Outcome> {
+    /// Imports captions; `lane` assigns a stacked track and `language` tags it without translation.
+    pub fn import_captions(
+        &mut self,
+        text: &str,
+        format: &str,
+        replace: bool,
+        lane: u8,
+        language: Option<&str>,
+    ) -> Result<Outcome> {
         let format = CaptionFormat::from_name(format)
             .ok_or_else(|| AppError::missing(format!("there is no caption format {format:?}")))?;
-        let captions = caption_io::parse(format, text)?;
+        if lane >= reframe_core::caption::MAX_LANES {
+            return Err(AppError::invalid("caption lane is out of range"));
+        }
+        let mut captions = caption_io::parse(format, text)?;
         let count = captions.cues.len();
+        for cue in &mut captions.cues {
+            cue.lane = lane;
+            cue.language = language.map(str::to_owned);
+            if lane > 0 && cue.style.is_none() {
+                cue.style = Some(CaptionStyle {
+                    size: 32.0,
+                    color: Rgba {
+                        r: 185,
+                        g: 220,
+                        b: 255,
+                        a: 255,
+                    },
+                    ..CaptionStyle::default()
+                });
+            }
+        }
         let mut outcome = self.batch(vec![Operation::ImportCaptions {
             cues: captions.cues,
             replace,
@@ -882,17 +909,103 @@ impl EditorState {
         Ok(outcome)
     }
 
-    /// The project's captions in `format`.
-    pub fn export_captions(&self, format: &str) -> Result<Outcome> {
+    /// The project's captions in `format`, optionally restricted to one stacked lane.
+    pub fn export_captions(&self, format: &str, lane: Option<u8>) -> Result<Outcome> {
         let format = CaptionFormat::from_name(format)
             .ok_or_else(|| AppError::missing(format!("there is no caption format {format:?}")))?;
-        if self.project().captions.is_empty() {
-            return Err(AppError::state("the project has no captions"));
+        let cues: Vec<Cue> = self
+            .project()
+            .captions
+            .cues
+            .iter()
+            .filter(|cue| lane.is_none_or(|lane| cue.lane == lane))
+            .cloned()
+            .collect();
+        if cues.is_empty() {
+            return Err(AppError::state("the selected caption lane has no captions"));
         }
-        let text = caption_io::write(format, &self.project().captions);
+        let text = caption_io::write(format, &Captions { cues });
         Ok(Outcome::data(
             json!({ "format": format.extension(), "text": text }),
         ))
+    }
+
+    /// Adds one manually typed cue to a caption lane.
+    pub fn add_cue(
+        &mut self,
+        text: &str,
+        start: Ticks,
+        end: Ticks,
+        lane: u8,
+        language: Option<&str>,
+    ) -> Result<Outcome> {
+        if lane >= reframe_core::caption::MAX_LANES {
+            return Err(AppError::invalid("caption lane is out of range"));
+        }
+        let mut cue = Cue::new(start, end, text);
+        cue.lane = lane;
+        cue.language = language.map(str::to_owned);
+        if lane > 0 {
+            cue.style = Some(CaptionStyle {
+                size: 32.0,
+                color: Rgba {
+                    r: 185,
+                    g: 220,
+                    b: 255,
+                    a: 255,
+                },
+                ..CaptionStyle::default()
+            });
+        }
+        self.batch(vec![Operation::AddCue { cue }])
+    }
+
+    /// Edits a cue's text while preserving its times, lane and language.
+    pub fn update_cue_text(&mut self, cue_id: Id, text: &str) -> Result<Outcome> {
+        let mut cue = self
+            .project()
+            .captions
+            .cues
+            .iter()
+            .find(|cue| cue.id == cue_id)
+            .cloned()
+            .ok_or_else(|| AppError::missing(format!("caption {} does not exist", cue_id.0)))?;
+        cue.text = text.to_owned();
+        self.batch(vec![Operation::UpdateCue { cue }])
+    }
+
+    /// Saves partial teleprompter settings as one undoable project operation.
+    pub fn set_teleprompter(
+        &mut self,
+        script: Option<&str>,
+        speed: Option<u32>,
+        font_size: Option<f64>,
+        mirror: Option<bool>,
+        countdown: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let mut prompter = self.project().teleprompter.clone();
+        if let Some(script) = script {
+            prompter.script = script.to_owned();
+        }
+        if let Some(speed) = speed {
+            prompter.speed = speed;
+        }
+        if let Some(font_size) = font_size {
+            prompter.font_size = font_size;
+        }
+        if let Some(mirror) = mirror {
+            prompter.mirror = mirror;
+        }
+        if let Some(countdown) = countdown {
+            prompter.countdown = countdown;
+        }
+        let applied = self.apply_keyed(
+            Operation::SetTeleprompter {
+                teleprompter: prompter,
+            },
+            "teleprompter",
+        )?;
+        Ok(Outcome::created(&applied.created))
     }
 
     pub fn remove_all_captions(&mut self) -> Result<Outcome> {

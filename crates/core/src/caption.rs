@@ -12,7 +12,9 @@ use crate::visual::{FieldResult, check, in_range};
 pub const MAX_CUES: usize = 100_000;
 pub const MAX_CUE_CHARS: usize = 2_000;
 pub const MAX_WORDS_PER_CUE: usize = 500;
-
+/// Caption lanes run 0 (the primary, bottom lane) to `MAX_LANES - 1`; higher lanes stack above it
+/// (a second language, a speaker label). Cues may overlap across lanes.
+pub const MAX_LANES: u8 = 4;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Word {
@@ -94,6 +96,13 @@ pub struct Cue {
     pub speaker: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Stacked lane: 0 is the bottom (primary) lane; 1.. stack above it.
+    #[serde(default, skip_serializing_if = "is_primary_lane")]
+    pub lane: u8,
+}
+
+fn is_primary_lane(lane: &u8) -> bool {
+    *lane == 0
 }
 
 fn no_id() -> Id {
@@ -111,6 +120,7 @@ impl Cue {
             style: None,
             speaker: None,
             language: None,
+            lane: 0,
         }
     }
 
@@ -124,6 +134,7 @@ impl Cue {
             "cue.text",
         )?;
         check(self.words.len() <= MAX_WORDS_PER_CUE, "cue.words")?;
+        check(self.lane < MAX_LANES, "cue.lane")?;
         let mut previous = self.start;
         for word in &self.words {
             let ok = word.start >= previous && word.end >= word.start && word.end <= self.end;
@@ -282,5 +293,30 @@ mod tests {
             ..CaptionStyle::default()
         };
         assert_eq!(bad.validate(), Err("caption.highlight_words"));
+    }
+
+    #[test]
+    fn lane_defaults_are_skipped_and_second_lanes_round_trip() {
+        let plain: Cue = serde_json::from_str(r#"{"start":0,"end":5,"text":"x"}"#).unwrap();
+        assert_eq!(plain.lane, 0);
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("lane"));
+        let second: Cue =
+            serde_json::from_str(r#"{"start":0,"end":5,"text":"x","lane":1}"#).unwrap();
+        assert_eq!(second.lane, 1);
+        let json = serde_json::to_string(&second).unwrap();
+        assert!(json.contains(r#""lane":1"#));
+        assert_eq!(serde_json::from_str::<Cue>(&json).unwrap(), second);
+        // lanes are bounded
+        let mut over = plain.clone();
+        over.lane = MAX_LANES;
+        assert_eq!(over.validate(), Err("cue.lane"));
+        over.lane = MAX_LANES - 1;
+        assert_eq!(over.validate(), Ok(()));
+        // cues may overlap across lanes, and the overlap stays valid
+        let captions = Captions {
+            cues: vec![plain, second],
+        };
+        assert_eq!(captions.validate(), Ok(()));
     }
 }
