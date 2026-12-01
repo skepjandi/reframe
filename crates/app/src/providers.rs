@@ -114,6 +114,8 @@ mod tests {
                 PathBuf::from("."),
                 Ticks::ZERO,
                 0.05,
+                false,
+                None,
             )
             .unwrap();
         provider

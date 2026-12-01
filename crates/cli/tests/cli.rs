@@ -570,3 +570,46 @@ fn camera_command_applies_clears_and_refuses_unknown_presets() {
     assert_eq!(unknown.status.code(), Some(2));
     assert!(stderr(&unknown).contains("no camera preset"));
 }
+
+#[cfg(feature = "render")]
+#[test]
+fn smart_transcribe_reports_models_that_must_be_installed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let wav = tmp.path().join("tone.wav");
+    let frames = 16_000u32;
+    let data_bytes = frames * 2;
+    let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&16_000u32.to_le_bytes());
+    bytes.extend_from_slice(&32_000u32.to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_bytes.to_le_bytes());
+    bytes.resize(44 + data_bytes as usize, 0);
+    std::fs::write(&wav, bytes).unwrap();
+    let imported = reframe(&["import", folder.to_str().unwrap(), wav.to_str().unwrap()]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+    let models = tmp.path().join("missing-models");
+    let result = reframe(&[
+        "smart",
+        folder.to_str().unwrap(),
+        "transcribe",
+        "2",
+        "--models-dir",
+        models.to_str().unwrap(),
+    ]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        stderr(&result).contains("not installed"),
+        "{}",
+        stderr(&result)
+    );
+    assert!(stderr(&result).contains("Reframe never downloads models"));
+}

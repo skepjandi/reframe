@@ -28,6 +28,8 @@ ApplicationWindow {
     readonly property var historyData: JSON.parse(backend.history)
     readonly property var registriesData: JSON.parse(backend.registries)
     readonly property var exportData: JSON.parse(backend.exportStatus)
+    readonly property var proxyData: JSON.parse(backend.proxyStatus)
+    readonly property var transcribeData: JSON.parse(backend.transcribeStatus)
     readonly property var recentData: JSON.parse(backend.recent)
     DropArea {
         anchors.fill: parent
@@ -768,7 +770,8 @@ ApplicationWindow {
             stickers: stickerPanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
-            volume: inspectorPanel
+            volume: inspectorPanel,
+            smart: smartPanel
         })
         onPlayToggled: playing => act(playing ? "play" : "pause", {})
         onStepFramesRequested: frames => act("step_frames", { frames: frames })
@@ -844,6 +847,115 @@ ApplicationWindow {
             focusSection: shell.tool === "speed" ? "speed" : (shell.tool === "volume" ? "audio" : "")
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
             onKeyframeToggled: path => act("toggle_keyframe", { path: path })
+        }
+    }
+    Component {
+        id: smartPanel
+        ScrollView {
+            clip: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
+                spacing: Theme.space2
+                property var candidates: []
+                property var templates: []
+                Label { text: "Smart tools"; font.bold: true }
+                Button { text: "Stabilize selected clip"; enabled: !!inspectorData.clip
+                    onClicked: win.act("stabilize", {}) }
+                Button { text: "Deflicker selected clip"; enabled: !!inspectorData.clip
+                    onClicked: win.act("deflicker", {}) }
+                Button { text: "Half-speed selected clip"; enabled: !!inspectorData.clip
+                    onClicked: win.act("slowmo", {}) }
+                Button { text: "Auto reframe 9:16"; enabled: !!inspectorData.clip
+                    onClicked: win.act("auto_reframe", { aspect: 9 / 16 }) }
+                Button { text: inspectorData.clip && inspectorData.clip.cutout ? "Turn cutout off" : "Turn cutout on"
+                    enabled: !!inspectorData.clip
+                    onClicked: win.act("set_cutout", { on: !(inspectorData.clip && inspectorData.clip.cutout) }) }
+                Button { text: "Match colour to selected media"; enabled: !!inspectorData.clip && !!win.mediaSelection
+                    onClicked: win.act("color_match", { reference: win.mediaSelection }) }
+                Button { text: "Add beat markers"; enabled: !!inspectorData.clip
+                    onClicked: win.act("beat_markers", {}) }
+                Button { text: "Remove silences"; enabled: !!inspectorData.clip
+                    onClicked: win.act("remove_silences", {}) }
+                Button { text: "Auto-cut to selected media"; enabled: !!win.mediaSelection
+                    onClicked: win.act("auto_cut", { music: win.mediaSelection }) }
+                Button { text: "Find shorts in selected media"; enabled: !!win.mediaSelection
+                    onClicked: {
+                        var result = win.act("find_shorts", { asset: win.mediaSelection })
+                        candidates = result.data.candidates || []
+                    } }
+                Repeater {
+                    model: parent.candidates
+                    delegate: Button {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        text: "Add short · " + Math.round(modelData.score * 100) + "%"
+                        Accessible.name: text
+                        onClicked: win.act("add_short", {
+                            asset: win.mediaSelection,
+                            start: String(modelData.start), end: String(modelData.end)
+                        })
+                    }
+                }
+                Button { text: "Transcribe selected media"; enabled: !!win.mediaSelection
+                    onClicked: win.act("transcribe", { asset: win.mediaSelection }) }
+                Label {
+                    text: transcribeData.state === "running"
+                        ? "Transcribing " + transcribeData.done + " of " + transcribeData.total
+                        : transcribeData.state === "failed" ? transcribeData.error : ""
+                    visible: text !== ""
+                }
+                ProgressBar {
+                    from: 0
+                    to: 1
+                    value: transcribeData.fraction
+                    visible: transcribeData.state === "running"
+                    Layout.fillWidth: true
+                }
+                Button { text: "Cancel transcription"; visible: transcribeData.state === "running"
+                    onClicked: win.act("cancel_transcription", {}) }
+                Button { text: "Generate proxies"; onClicked: win.act("generate_proxies", {}) }
+                Label {
+                    text: proxyData.state === "running"
+                        ? "Proxying " + proxyData.count + " of " + proxyData.totalAssets
+                        : proxyData.state === "failed" ? proxyData.error : ""
+                    visible: text !== ""
+                }
+                Button { text: "Cancel proxy generation"; visible: proxyData.state === "running"
+                    onClicked: win.act("cancel_proxies", {}) }
+                ProgressBar {
+                    from: 0
+                    to: 1
+                    value: proxyData.fraction
+                    visible: proxyData.state === "running"
+                    Layout.fillWidth: true
+                }
+                Button { text: "Use proxies"; checkable: true; checked: proxyData.useProxies
+                    onToggled: win.act("set_use_proxies", { on: checked }) }
+                Button { text: "Record voice-over"; enabled: !win.recording
+                    onClicked: win.act("start_voiceover", {}) }
+                Button { text: "Stop voice-over"; enabled: win.recording
+                    onClicked: win.act("stop_voiceover", {}) }
+                Button { text: "Cancel voice-over"; enabled: win.recording
+                    onClicked: win.act("cancel_voiceover", {}) }
+                Button { text: "Load user templates"
+                    onClicked: {
+                        var result = win.act("list_templates", {})
+                        templates = result.data.templates || []
+                    } }
+                Repeater {
+                    model: parent.templates
+                    delegate: Button {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        text: "Apply template: " + modelData.name
+                        Accessible.name: text
+                        onClicked: win.act("apply_template", {
+                            path: modelData.path, fills: {}
+                        })
+                    }
+                }
+            }
         }
     }
     Component {

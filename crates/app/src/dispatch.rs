@@ -141,6 +141,24 @@ pub const ACTIONS: &[&str] = &[
     "beat_markers",
     "remove_silences",
     "attach_track",
+    "stabilize",
+    "deflicker",
+    "slowmo",
+    "color_match",
+    "auto_reframe",
+    "find_shorts",
+    "add_short",
+    "set_cutout",
+    "transcribe",
+    "cancel_transcription",
+    "list_templates",
+    "apply_template",
+    "generate_proxies",
+    "cancel_proxies",
+    "set_use_proxies",
+    "start_voiceover",
+    "stop_voiceover",
+    "cancel_voiceover",
     // export
     "start_export",
     "cancel_export",
@@ -925,6 +943,58 @@ impl EditorState {
                 a.quad("region")?,
                 a.opt_ticks("start")?.unwrap_or_else(|| self.playhead()),
             ),
+            "stabilize" => self.stabilize(a.opt_id("clip")?),
+            "deflicker" => self.deflicker(a.opt_id("clip")?),
+            "slowmo" => self.slowmo(a.opt_id("clip")?),
+            "color_match" => self.color_match(a.opt_id("clip")?, a.id("reference")?),
+            "auto_reframe" => self.auto_reframe(
+                a.opt_id("clip")?,
+                a.opt_f64("aspect")?.unwrap_or(9.0 / 16.0),
+            ),
+            "find_shorts" => self.find_shorts(a.id("asset")?),
+            "add_short" => self.add_short(a.id("asset")?, a.ticks("start")?, a.ticks("end")?),
+            "set_cutout" => self.set_cutout(a.opt_id("clip")?, a.flag("on", true)?),
+            "transcribe" => {
+                let asset = a.id("asset")?;
+                let info = self.asset_info(asset).ok_or_else(|| {
+                    AppError::missing(format!("asset {} does not exist", asset.0))
+                })?;
+                self.start_transcription(
+                    asset,
+                    Ticks::ZERO..info.duration,
+                    a.opt_str("language")?.map(str::to_owned),
+                )?;
+                none
+            }
+            "cancel_transcription" => {
+                self.cancel_transcription()?;
+                none
+            }
+            "list_templates" => {
+                let folder = a.opt_str("folder")?.map(path_from_url);
+                self.list_templates(folder.as_deref())
+            }
+            "apply_template" => {
+                let fills = crate::templates::fills_from_json(
+                    a.get("fills").unwrap_or(&Value::Object(Map::new())),
+                )?;
+                self.apply_template(&a.path("path")?, fills)
+            }
+            "generate_proxies" => {
+                self.generate_proxies(a.opt_f64("scale")?.unwrap_or(0.5))?;
+                none
+            }
+            "cancel_proxies" => {
+                self.cancel_proxies()?;
+                none
+            }
+            "set_use_proxies" => {
+                self.set_use_proxies(a.flag("on", true)?);
+                none
+            }
+            "start_voiceover" => self.start_voiceover(),
+            "stop_voiceover" => self.stop_voiceover(),
+            "cancel_voiceover" => self.cancel_voiceover(),
             // ---------------- export
             "start_export" => {
                 let mut settings = ExportSettings::new(a.path("output")?);

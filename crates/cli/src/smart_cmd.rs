@@ -22,6 +22,14 @@ use reframe_core::{
 };
 use reframe_frame::{Audio, Frame};
 use reframe_media::{AudioDecoder, DecodeOptions, VideoDecoder};
+use reframe_neural::error::NeuralError;
+use reframe_neural::models::{Manifest, ModelStore};
+use reframe_neural::resample::{MODEL_RATE, to_mono_16k};
+use reframe_neural::transcribe::{
+    GateConfig, TranscribeOptions, Transcriber, offset_segments, plan_windows, to_captions,
+};
+use reframe_neural::vad::{VoiceActivity, spans_from_probabilities};
+use reframe_neural::whisper::{SileroVad, WhisperTranscriber};
 use reframe_render::track::{TrackRequest, plan_attach_track};
 use std::path::Path;
 use std::str::FromStr;
@@ -520,7 +528,102 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
                 None => format!("track: {count} keyframes"),
             }
         }
+        SmartCommand::Transcribe {
+            asset,
+            models_dir,
+            language,
+        } => transcribe(&mut store, asset, &models_dir, language)?,
     };
     println!("{summary}");
     Ok(())
+}
+
+fn transcribe(
+    store: &mut ProjectStore,
+    asset_id: u64,
+    models_dir: &Path,
+    language: Option<String>,
+) -> Result<String, String> {
+    let asset = store
+        .project()
+        .asset(Id(asset_id))
+        .ok_or_else(|| format!("unknown asset {asset_id}"))?;
+    if !matches!(asset.kind, AssetKind::Video | AssetKind::Audio) {
+        return Err(format!("asset {asset_id} has no audio stream"));
+    }
+    let path = store
+        .resolve_media(&asset.path)
+        .map_err(|e| store_error(store.folder(), e))?
+        .ok_or_else(|| format!("missing media for asset {asset_id}: {}", asset.path))?;
+    let manifest = Manifest::builtin().map_err(|e| e.to_string())?;
+    let whisper_path = store_models_path(models_dir, "whisper-tiny-q5_1", &manifest)?;
+    let vad_path = store_models_path(models_dir, "silero-vad-ggml", &manifest)?;
+    let whisper = WhisperTranscriber::load(whisper_path).map_err(|e| e.to_string())?;
+    let vad = SileroVad::load(vad_path).map_err(|e| e.to_string())?;
+    let duration = reframe_media::probe(&path)
+        .map_err(|e| e.to_string())?
+        .duration;
+    let audio = reframe_media::decode_audio(&path, Ticks::ZERO..duration, MODEL_RATE, 1)
+        .map_err(|e| e.to_string())?;
+    let mono = to_mono_16k(&audio).map_err(|e| e.to_string())?;
+    let total = Ticks::from_samples(MODEL_RATE, mono.len() as i64).map_err(|e| e.to_string())?;
+    let gate = GateConfig::default();
+    let probs = vad.speech_probabilities(&mono).map_err(|e| e.to_string())?;
+    let spans =
+        spans_from_probabilities(&probs, mono.len(), &gate.vad).map_err(|e| e.to_string())?;
+    let windows = plan_windows(&spans, total, &gate);
+    let options = TranscribeOptions {
+        language,
+        ..TranscribeOptions::default()
+    };
+    let mut segments = Vec::new();
+    for (start, end) in windows {
+        let from = (i128::from(start.0) * i128::from(MODEL_RATE)
+            / i128::from(reframe_core::TICKS_PER_SECOND)) as usize;
+        let to = (i128::from(end.0) * i128::from(MODEL_RATE)
+            / i128::from(reframe_core::TICKS_PER_SECOND)) as usize;
+        if from >= mono.len() || to <= from {
+            continue;
+        }
+        let mut part = whisper
+            .transcribe(&mono[from..to.min(mono.len())], &options)
+            .map_err(|e| e.to_string())?;
+        offset_segments(&mut part, start);
+        segments.append(&mut part);
+    }
+    let cues = to_captions(&segments, None, None);
+    if cues.is_empty() {
+        return Err("no speech was found in that media".to_owned());
+    }
+    let count = cues.len();
+    store
+        .apply(
+            Operation::ImportCaptions {
+                cues,
+                replace: false,
+            },
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    store.save().map_err(|e| e.to_string())?;
+    Ok(format!("transcribe: added {count} caption cues"))
+}
+
+fn store_models_path(
+    directory: &Path,
+    id: &str,
+    manifest: &Manifest,
+) -> Result<std::path::PathBuf, String> {
+    let file = manifest
+        .get(id)
+        .map(|entry| entry.file.as_str())
+        .unwrap_or(id);
+    let store = ModelStore::open(directory).map_err(|e| e.to_string())?;
+    store.path(id).map_err(|error| match error {
+        NeuralError::NotInstalled(_) => format!(
+            "model {id:?} is not installed; place {file} in {} (Reframe never downloads models)",
+            directory.display()
+        ),
+        other => other.to_string(),
+    })
 }

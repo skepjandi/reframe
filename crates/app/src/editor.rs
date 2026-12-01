@@ -29,6 +29,9 @@ pub mod qobject {
         #[qproperty(QString, assets)]
         #[qproperty(QString, history)]
         #[qproperty(QString, registries)]
+        #[qproperty(QString, proxy_status, cxx_name = "proxyStatus")]
+        #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
+        #[qproperty(bool, recording)]
         #[qproperty(QString, recent)]
         #[qproperty(QString, export_status, cxx_name = "exportStatus")]
         #[qproperty(QString, shortcuts)]
@@ -136,6 +139,9 @@ pub struct EditorRust {
     history: QString,
     registries: QString,
     export_status: QString,
+    proxy_status: QString,
+    transcribe_status: QString,
+    recording: bool,
     recent: QString,
     shortcuts: QString,
     preview_url: QString,
@@ -159,6 +165,9 @@ impl Default for EditorRust {
             history: QString::from(&state.history_json()),
             registries: QString::from(state.registries_json()),
             export_status: QString::from(&state.export_json()),
+            proxy_status: QString::from(&state.proxy_json()),
+            transcribe_status: QString::from(&state.transcribe_json()),
+            recording: false,
             recent: QString::from(&state.recent_json()),
             shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),
@@ -241,6 +250,14 @@ impl qobject::Editor {
             let json = self.rust().state.export_json();
             self.as_mut().set_export_status(QString::from(&json));
         }
+        if changed.proxy {
+            let json = self.rust().state.proxy_json();
+            self.as_mut().set_proxy_status(QString::from(&json));
+        }
+        if changed.transcribe {
+            let json = self.rust().state.transcribe_json();
+            self.as_mut().set_transcribe_status(QString::from(&json));
+        }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
         {
@@ -249,17 +266,19 @@ impl qobject::Editor {
                 frame.generation
             )));
         }
-        let (playing, playhead, error) = {
+        let (playing, playhead, error, recording) = {
             let state = &self.rust().state;
             (
                 state.is_playing(),
                 state.playhead().0,
                 state.last_error().unwrap_or_default().to_owned(),
+                state.is_recording(),
             )
         };
         self.rust().ticking.store(playing, Ordering::Relaxed);
         self.as_mut().set_playing(playing);
         self.as_mut().set_playhead(playhead);
+        self.as_mut().set_recording(recording);
         self.as_mut().set_message(QString::from(&error));
     }
 
@@ -377,5 +396,8 @@ fn all_changed() -> Changed {
         export: true,
         playhead: true,
         shortcuts: true,
+        proxy: true,
+        transcribe: true,
+        recording: true,
     }
 }

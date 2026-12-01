@@ -87,6 +87,15 @@ All notable changes to reframe are documented here.
 - Project format v5 adds default-false track switches; older projects migrate. Core (116 tests) and render audio/graph suites (25 and 60 tests) pass.
 - **Not verified:** `cargo test -p reframe-app` was stopped during dependency compilation due to shared build throttling; Windows, Linux, iOS and Android remain untested.
 
+### feat(app): expose local smart tools and media jobs
+
+**Area:** `feat(app)`, `feat(cli)`, `docs(wiki)`
+
+- Adds editor actions for stabilization, deflicker, slow motion, colour match, auto reframe, shorts candidates, cutout, transcription, templates, proxies and voice-over recording.
+- Cutout and transcription require models installed by the user; the app does not download models. Microphone permission prompts are not implemented.
+- Adds `reframe smart transcribe` for installed Whisper and Silero VAD models.
+- Tests and platform checks are listed in the pull request.
+
 ### docs(repo): build instructions, repository layout, gitignore
 
 **Area:** `docs(repo)`, `chore(repo)`

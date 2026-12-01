@@ -21,6 +21,13 @@ pub enum AppError {
     /// The action cannot run in the editor's current state (no project folder, export running...).
     #[error("{0}")]
     State(String),
+    /// A locally installed model is required; Reframe does not download models.
+    #[error("model {model:?} is not installed; place {file} in {directory}")]
+    ModelMissing {
+        model: String,
+        file: String,
+        directory: String,
+    },
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]

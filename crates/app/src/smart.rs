@@ -1,17 +1,32 @@
-//! Actions that run the classical analysis in `reframe-ai`: auto-cut to the beat of a song, beat
-//! markers, and silence removal. Each reads audio from the project's media, plans with the ai
-//! crate and applies the result as one undoable batch.
+//! Actions that run the classical analysis in `reframe-ai`: auto-cut to the beat of a song,
+//! beat markers, silence removal, and the one-tap clip tools (stabilize, deflicker, slow
+//! motion, colour match, auto reframe, cutout and the long-video-to-shorts candidates).
+//! Each reads media from the project, plans with the ai crate and applies the result as one
+//! undoable operation.
 
 use reframe_ai::beat::{BeatConfig, analyze_beats, beat_markers};
+use reframe_ai::colormatch::reinhard_params;
+use reframe_ai::deflicker::{DeflickerConfig, plan_deflicker};
 use reframe_ai::planner::{
-    AutoCutConfig, SilenceConfig, SourceClip, autocut_to_beats, remove_silences,
+    AutoCutConfig, ShortsConfig, ShortsInput, SilenceConfig, SourceClip, autocut_to_beats,
+    remove_silences, shorts_candidates,
 };
+use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
+use reframe_ai::scene::{SceneConfig, detect_scenes};
+use reframe_ai::stabilize::{StabilizeConfig, plan_stabilization};
 use reframe_ai::vad::{VadConfig, detect_speech};
+use reframe_core::clip::{Deflicker, Stabilization, StabilizeSample};
 use reframe_core::color::Rgba;
+use reframe_core::keyframe::Interpolation;
+use reframe_core::property::PropertyPath;
+use reframe_core::rational::Rational;
+use reframe_core::speed::TimeMap;
+use reframe_core::time::TICKS_PER_SECOND;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Ticks, TrackKind};
-use reframe_frame::Audio;
-use reframe_media::decode_audio;
+use reframe_frame::{Audio, Frame};
+use reframe_media::{DecodeOptions, VideoDecoder, decode_audio};
 use serde_json::json;
+use std::str::FromStr;
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
@@ -26,7 +41,7 @@ const DOWNBEAT_COLOR: Rgba = Rgba::new(255, 196, 0, 255);
 const BEAT_COLOR: Rgba = Rgba::new(150, 150, 150, 255);
 
 impl EditorState {
-    fn media_path(&self, asset: Id) -> Result<std::path::PathBuf> {
+    pub(crate) fn media_path(&self, asset: Id) -> Result<std::path::PathBuf> {
         let a = self
             .project()
             .asset(asset)
@@ -362,10 +377,435 @@ impl EditorState {
             .ok_or_else(|| AppError::state("that clip makes no sound"))?;
         Ok(Outcome::data(peaks_json(&wave.peaks)))
     }
+
+    // ------------------------------------------------------------ one-tap clip tools
+
+    /// The clip to act on: the given id or the primary selection.
+    fn target_clip(&self, clip: Option<Id>) -> Result<Clip> {
+        let id = match clip {
+            Some(c) => c,
+            None => self
+                .selection
+                .primary()
+                .ok_or_else(|| AppError::state("select a clip first"))?,
+        };
+        self.project()
+            .timeline
+            .clip(id)
+            .cloned()
+            .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))
+    }
+
+    /// The frames this clip shows, one per clip-relative timeline frame at the project's
+    /// frame rate, decoded through the clip's time map (trim, speed, reverse and source
+    /// frame rate included), downscaled to at most 640 px on the longer side. Stabilization
+    /// and deflicker data is indexed exactly this way by the compositor. The scale factors
+    /// convert motion in analysis pixels back to source pixels.
+    fn analysis_frames(&self, clip: &Clip) -> Result<(Vec<Frame>, f64, f64)> {
+        let ClipKind::Media { asset } = &clip.kind else {
+            return Err(AppError::invalid("that clip has no video to analyse"));
+        };
+        let asset = *asset;
+        let info = self
+            .assets
+            .get(asset)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
+        if info.kind != AssetKind::Video {
+            return Err(AppError::invalid(format!("{} is not a video", info.name)));
+        }
+        let mut decoder = VideoDecoder::open(
+            self.media_path(asset)?,
+            DecodeOptions {
+                max_dimension: Some(640),
+                ..DecodeOptions::default()
+            },
+        )?;
+        let rate = self.project().canvas.frame_rate;
+        let step = rate.ticks_per_frame();
+        if clip.duration.0 <= 0 {
+            return Err(AppError::state("that clip has no visible frames"));
+        }
+        let count = usize::try_from((clip.duration.0 + step.0 - 1) / step.0)
+            .map_err(|_| AppError::invalid("that clip has too many frames to analyse"))?;
+        let (width, height) = decoder.output_size();
+        let pixels = u64::from(width) * u64::from(height);
+        if count == 0
+            || count > 1_000_000
+            || u64::try_from(count)
+                .unwrap_or(u64::MAX)
+                .saturating_mul(pixels)
+                > 134_217_728
+        {
+            return Err(AppError::state("that clip is too long to analyse"));
+        }
+        let map = clip
+            .time_map()
+            .map_err(|error| AppError::invalid(error.to_string()))?;
+        let frames = (0..count)
+            .map(|i| {
+                let rel = Ticks(
+                    i64::try_from(i)
+                        .map_err(|_| AppError::invalid("frame index overflow"))?
+                        .checked_mul(step.0)
+                        .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?,
+                );
+                let time = shown_source_time(clip, &map, rel)?;
+                decoder.frame_at(time).map_err(AppError::Media)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let scale_x = f64::from(decoder.info().width) / f64::from(width);
+        let scale_y = f64::from(decoder.info().height) / f64::from(height);
+        Ok((frames, scale_x, scale_y))
+    }
+
+    /// Estimates the camera path of the selected clip and stores the compensating
+    /// transform per frame on it. One undo step.
+    pub fn stabilize(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        let (frames, scale_x, scale_y) = self.analysis_frames(&c)?;
+        let plan = plan_stabilization(&frames, &StabilizeConfig::default())?;
+        if plan.corrections.is_empty() {
+            return Err(AppError::state("no motion was found to stabilise"));
+        }
+        let stabilization = Stabilization {
+            samples: plan
+                .corrections
+                .iter()
+                .map(|m| StabilizeSample {
+                    translate_x: m.tx * scale_x,
+                    translate_y: m.ty * scale_y,
+                    rotation: m.angle(),
+                    scale: m.scale(),
+                })
+                .collect(),
+            zoom: plan.zoom,
+        };
+        let samples = stabilization.samples.len();
+        let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
+            clip: c.id,
+            stabilization: Some(stabilization),
+            deflicker: c.deflicker,
+            slowmo: c.slowmo,
+            cutout: c.cutout,
+        }])?;
+        outcome.data = json!({ "samples": samples, "zoom": plan.zoom });
+        Ok(outcome)
+    }
+
+    /// Estimates per-frame brightness gains for the selected clip and stores them. One
+    /// undo step.
+    pub fn deflicker(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        let (frames, _, _) = self.analysis_frames(&c)?;
+        let plan = plan_deflicker(&frames, &DeflickerConfig::default())?;
+        if plan.gains.is_empty() {
+            return Err(AppError::state("no frames to deflicker"));
+        }
+        let gains: Vec<f64> = plan.gains.iter().map(|g| f64::from(*g)).collect();
+        let count = gains.len();
+        let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
+            clip: c.id,
+            stabilization: c.stabilization,
+            deflicker: Some(Deflicker { gains }),
+            slowmo: c.slowmo,
+            cutout: c.cutout,
+        }])?;
+        outcome.data = json!({ "gains": count });
+        Ok(outcome)
+    }
+
+    /// Half-speed playback with optical-flow interpolation of the in-between frames.
+    /// One undo step (the speed change and the slow-motion flag go together).
+    pub fn slowmo(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        if !c.speed.is_default() {
+            return Err(AppError::invalid(
+                "slow motion applies to a clip at its recorded speed",
+            ));
+        }
+        let rate = Rational::new(1, 2).map_err(|e| AppError::invalid(e.to_string()))?;
+        self.batch_ops(vec![
+            Operation::SetSpeed { clip: c.id, rate },
+            Operation::SetSmartProcessing {
+                clip: c.id,
+                stabilization: c.stabilization,
+                deflicker: c.deflicker,
+                slowmo: true,
+                cutout: c.cutout,
+            },
+        ])
+    }
+
+    /// Matches the selected clip's colour to the first frame of the reference asset
+    /// (Reinhard Lab transfer). One undo step.
+    pub fn color_match(&mut self, clip: Option<Id>, reference: Id) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        let info = self
+            .assets
+            .get(reference)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", reference.0)))?;
+        if info.kind != AssetKind::Video {
+            return Err(AppError::invalid(format!("{} is not a video", info.name)));
+        }
+        let mut decoder =
+            VideoDecoder::open(self.media_path(reference)?, DecodeOptions::default())?;
+        let target = decoder.frame_at(Ticks::ZERO)?;
+        let (frames, _, _) = self.analysis_frames(&c)?;
+        let source = frames
+            .first()
+            .ok_or_else(|| AppError::state("that clip has no visible frame"))?;
+        let params = reinhard_params(source, &target, 4.0)?;
+        let mut adjustments = c.adjustments;
+        adjustments.brightness = (params.dst_mean[0] - params.src_mean[0]).clamp(-50.0, 50.0);
+        adjustments.contrast = ((params.scale[0] - 1.0) * 100.0).clamp(-100.0, 100.0);
+        adjustments.tint = (params.dst_mean[1] - params.src_mean[1]).clamp(-100.0, 100.0);
+        adjustments.temperature = (params.dst_mean[2] - params.src_mean[2]).clamp(-100.0, 100.0);
+        let data = json!({
+            "brightness": adjustments.brightness,
+            "contrast": adjustments.contrast,
+            "tint": adjustments.tint,
+            "temperature": adjustments.temperature,
+        });
+        let mut outcome = self.batch_ops(vec![Operation::SetAdjustment {
+            clip: c.id,
+            adjustments,
+        }])?;
+        outcome.data = data;
+        Ok(outcome)
+    }
+
+    /// Follows the clip's subject into a new aspect ratio with smoothed crop keyframes.
+    /// One undo step.
+    pub fn auto_reframe(&mut self, clip: Option<Id>, aspect: f64) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        let (frames, _, _) = self.analysis_frames(&c)?;
+        let rate = self.project().canvas.frame_rate;
+        let config = ReframeConfig {
+            target_aspect: aspect,
+            ..ReframeConfig::default()
+        };
+        let plan = plan_reframe(&frames, rate, None, &config)?;
+        let keys = simplify_keyframes(&plan.keyframes, 2.0)?;
+        if keys.len().saturating_mul(4) > 10_000 {
+            return Err(AppError::state(
+                "the crop path has too many keyframes to apply atomically",
+            ));
+        }
+        let width = f64::from(frames[0].width());
+        let height = f64::from(frames[0].height());
+        let paths = [
+            PropertyPath::from_str("transform.crop.left")
+                .map_err(|e| AppError::invalid(e.to_string()))?,
+            PropertyPath::from_str("transform.crop.top")
+                .map_err(|e| AppError::invalid(e.to_string()))?,
+            PropertyPath::from_str("transform.crop.right")
+                .map_err(|e| AppError::invalid(e.to_string()))?,
+            PropertyPath::from_str("transform.crop.bottom")
+                .map_err(|e| AppError::invalid(e.to_string()))?,
+        ];
+        let mut ops = Vec::with_capacity(keys.len() * 4);
+        for key in &keys {
+            let rect = key.rect;
+            let values = [
+                f64::from(rect.x) / width,
+                f64::from(rect.y) / height,
+                1.0 - f64::from(rect.x + rect.w) / width,
+                1.0 - f64::from(rect.y + rect.h) / height,
+            ];
+            for (path, value) in paths.iter().cloned().zip(values) {
+                ops.push(Operation::SetKeyframe {
+                    clip: c.id,
+                    path,
+                    time: key.time,
+                    value,
+                    interpolation: Interpolation::Linear,
+                });
+            }
+        }
+        let keys = keys.len();
+        let mut outcome = self.batch_ops(ops)?;
+        outcome.data = json!({ "keyframes": keys, "aspect": aspect });
+        Ok(outcome)
+    }
+
+    /// Turns the U²-Net-P cutout on (or off) for the selected clip. Turning it on needs
+    /// the model installed; Reframe never downloads it, so the refusal says what to
+    /// place where. One undo step.
+    pub fn set_cutout(&mut self, clip: Option<Id>, on: bool) -> Result<Outcome> {
+        let c = self.target_clip(clip)?;
+        if on && self.cutout.is_none() {
+            let store = self.model_store()?;
+            if !self.model_installed(crate::models::CUTOUT_MODEL)? {
+                return Err(crate::models::model_missing(
+                    crate::models::CUTOUT_MODEL,
+                    &self.models_dir()?,
+                ));
+            }
+            self.cutout = Some(crate::models::cutout_resolver(&store)?);
+            self.request_preview();
+        }
+        let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
+            clip: c.id,
+            stabilization: c.stabilization,
+            deflicker: c.deflicker,
+            slowmo: c.slowmo,
+            cutout: on,
+        }])?;
+        outcome.data = json!({ "cutout": on });
+        Ok(outcome)
+    }
+
+    /// Ranks windows of a long video as shorts candidates (speech density, scene pacing,
+    /// hook and clean edges). Read-only: the user accepts a candidate with
+    /// [`EditorState::add_short`].
+    pub fn find_shorts(&mut self, asset: Id) -> Result<Outcome> {
+        let info = self
+            .assets
+            .get(asset)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
+        if info.kind != AssetKind::Video {
+            return Err(AppError::invalid(format!("{} is not a video", info.name)));
+        }
+        let duration = info.duration;
+        if duration <= Ticks::ZERO {
+            return Err(AppError::state(format!("{} has no length", info.name)));
+        }
+        let audio = self.analysis_audio(asset, Ticks::ZERO..duration)?;
+        let speech = detect_speech(&audio, &VadConfig::default())?;
+
+        let mut decoder = VideoDecoder::open(
+            self.media_path(asset)?,
+            DecodeOptions {
+                max_dimension: Some(640),
+                ..DecodeOptions::default()
+            },
+        )?;
+        let rate = self.project().canvas.frame_rate;
+        let end = decoder.duration();
+        if end.0 <= 0 {
+            return Err(AppError::state("that video has no frames"));
+        }
+        let frame_ticks = rate.ticks_per_frame();
+        let count = usize::try_from((end.0 - 1) / frame_ticks.0 + 1)
+            .map_err(|_| AppError::invalid("that video has too many frames to analyse"))?;
+        let (width, height) = decoder.output_size();
+        let pixels = u64::from(width) * u64::from(height);
+        if count == 0
+            || count > 1_000_000
+            || u64::try_from(count)
+                .unwrap_or(u64::MAX)
+                .saturating_mul(pixels)
+                > 134_217_728
+        {
+            return Err(AppError::state("that video is too long to analyse"));
+        }
+        let frames = (0..count)
+            .map(|i| {
+                let time = Ticks(
+                    i64::try_from(i)
+                        .map_err(|_| AppError::invalid("frame index overflow"))?
+                        .checked_mul(frame_ticks.0)
+                        .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?,
+                );
+                decoder.frame_at(time).map_err(AppError::Media)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let cuts = if count > 1 {
+            detect_scenes(&frames, rate, &SceneConfig::default())?
+        } else {
+            Vec::new()
+        };
+        drop(decoder);
+
+        let input = ShortsInput {
+            duration,
+            speech: &speech,
+            scenes: &cuts,
+            beats: None,
+            words: &[],
+        };
+        let candidates = shorts_candidates(&input, &ShortsConfig::default())?;
+        let list: Vec<_> = candidates
+            .iter()
+            .map(|c| {
+                json!({
+                    "start": c.range.start.0,
+                    "end": c.range.end.0,
+                    "score": c.score,
+                    "reasons": c.reasons.iter().map(reason_name).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        Ok(Outcome::data(json!({ "candidates": list })))
+    }
+
+    /// Accepts one shorts candidate: the span `[start, end)` of `asset` becomes a clip
+    /// appended to the main track. One undo step.
+    pub fn add_short(&mut self, asset: Id, start: Ticks, end: Ticks) -> Result<Outcome> {
+        let info = self
+            .assets
+            .get(asset)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
+        if !matches!(info.kind, AssetKind::Video | AssetKind::Image) {
+            return Err(AppError::invalid(format!("{} is not a video", info.name)));
+        }
+        let duration = info.duration;
+        if start < Ticks::ZERO || end <= start || end > duration {
+            return Err(AppError::invalid(
+                "the span must be inside the asset, and not empty",
+            ));
+        }
+        let main = self.project().timeline.main.id;
+        let at = self
+            .project()
+            .timeline
+            .main
+            .clips
+            .iter()
+            .map(|c| c.start.0.saturating_add(c.duration.0))
+            .max()
+            .unwrap_or(0);
+        let mut outcome = self.batch_ops(vec![Operation::AddClip {
+            track: main,
+            kind: ClipKind::Media { asset },
+            start: Ticks(at),
+            duration: end.checked_sub(start)?,
+            trim_in: start,
+        }])?;
+        outcome.data = json!({ "start": start.0, "end": end.0 });
+        Ok(outcome)
+    }
 }
 
 fn peaks_json(peaks: &[reframe_media::Peak]) -> serde_json::Value {
     json!({ "peaks": peaks.iter().map(|p| [p.min, p.max]).collect::<Vec<_>>() })
+}
+
+/// The source time the compositor decodes for clip-relative timeline time `rel`: the
+/// renderer's `query_time`, including the reverse step.
+fn shown_source_time(c: &Clip, map: &TimeMap, rel: Ticks) -> Result<Ticks> {
+    let t = match map.source_time(rel) {
+        Ok(t) => t,
+        Err(_) => map
+            .source_time(c.duration)
+            .map_err(|e| AppError::invalid(e.to_string()))?,
+    };
+    Ok(if c.speed.reverse {
+        Ticks(t.0.saturating_sub(TICKS_PER_SECOND / 1000))
+    } else {
+        t
+    })
+}
+
+fn reason_name(reason: &reframe_ai::planner::ShortReason) -> &'static str {
+    match reason {
+        reframe_ai::planner::ShortReason::SpeechDense => "speech",
+        reframe_ai::planner::ShortReason::FastCut => "fast_cut",
+        reframe_ai::planner::ShortReason::BeatDriven => "beats",
+        reframe_ai::planner::ShortReason::StrongHook => "hook",
+        reframe_ai::planner::ShortReason::CleanStart => "clean_start",
+        reframe_ai::planner::ShortReason::CleanEnd => "clean_end",
+    }
 }
 #[cfg(test)]
 mod tests {

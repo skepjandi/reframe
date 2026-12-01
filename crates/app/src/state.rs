@@ -17,7 +17,7 @@ use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
     Applied, Asset, Canvas, FrameRate, Id, Operation, Project, TICKS_PER_SECOND, Ticks,
 };
-use reframe_render::{RenderOptions, Renderer};
+use reframe_render::{CutoutResolver, RenderOptions, Renderer};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
@@ -25,9 +25,12 @@ use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
 use crate::preview::{FrameProvider, MediaContext, ProviderHub};
+use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
 use crate::shortcuts::{self, Keymap};
+use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
+use crate::voiceover::{InputFactory, default_input_factory};
 
 /// Zoom limits in pixels per second.
 pub const MIN_PPS: f64 = 1.0;
@@ -137,6 +140,12 @@ pub struct Changed {
     pub playhead: bool,
     /// The keyboard-shortcut keymap changed (a rebind or a reset).
     pub shortcuts: bool,
+    /// Proxy-generation status changed.
+    pub proxy: bool,
+    /// Transcription status changed.
+    pub transcribe: bool,
+    /// A voice-over take started or stopped.
+    pub recording: bool,
 }
 
 impl Changed {
@@ -155,6 +164,9 @@ impl Changed {
             export: true,
             playhead: true,
             shortcuts: true,
+            proxy: true,
+            transcribe: true,
+            recording: true,
         }
     }
 }
@@ -198,7 +210,7 @@ impl Gestures {
 
 pub struct EditorState {
     doc: Doc,
-    config_dir: Option<PathBuf>,
+    pub(crate) config_dir: Option<PathBuf>,
     shortcuts: Keymap,
     pub(crate) selection: Selection,
     pub(crate) pps: f64,
@@ -208,6 +220,10 @@ pub struct EditorState {
     pub(crate) loop_enabled: bool,
     pub(crate) loop_range: Option<(Ticks, Ticks)>,
     preview_scale: f64,
+    /// Render through `cache/proxies/<id>.mp4` when a proxy exists.
+    use_proxies: bool,
+    /// The U²-Net-P cutout resolver, loaded once the model is installed.
+    pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
     pub(crate) revision: u64,
     gestures: Gestures,
     pub(crate) assets: AssetCache,
@@ -217,11 +233,17 @@ pub struct EditorState {
     pub(crate) audio: AudioEngine,
     export: Option<ExportJob>,
     pub(crate) export_status: ExportStatus,
+    proxy: Option<ProxyJob>,
+    pub(crate) proxy_status: ProxyStatus,
+    transcribe: Option<TranscribeJob>,
+    pub(crate) transcribe_status: TranscribeStatus,
+    pub(crate) input_factory: InputFactory,
+    pub(crate) recorder: Option<reframe_audio::playback::Recorder>,
     context: Arc<Mutex<MediaContext>>,
     snapshot: Option<(u64, Arc<Project>)>,
     recovery_pending: usize,
     missing_media: Vec<(Id, String)>,
-    changed: Changed,
+    pub(crate) changed: Changed,
     last_preview_frame: Option<(i64, u64)>,
     last_error: Option<String>,
 }
@@ -261,6 +283,8 @@ impl EditorState {
             loop_enabled: false,
             loop_range: None,
             preview_scale: DEFAULT_PREVIEW_SCALE,
+            use_proxies: false,
+            cutout: None,
             revision: 0,
             gestures: Gestures::default(),
             assets: AssetCache::default(),
@@ -270,6 +294,12 @@ impl EditorState {
             audio: AudioEngine::new(factory),
             export: None,
             export_status: ExportStatus::idle(),
+            proxy: None,
+            proxy_status: ProxyStatus::idle(),
+            transcribe: None,
+            transcribe_status: TranscribeStatus::idle(),
+            input_factory: default_input_factory(),
+            recorder: None,
             context,
             snapshot: None,
             recovery_pending: 0,
@@ -1056,9 +1086,14 @@ impl EditorState {
     /// Asks the preview worker for the picture at the playhead; returns its generation.
     pub fn request_preview(&mut self) -> Option<u64> {
         let project = self.project_arc();
-        let result = self
-            .preview
-            .request(project, self.root(), self.playhead, self.preview_scale);
+        let result = self.preview.request(
+            project,
+            self.root(),
+            self.playhead,
+            self.preview_scale,
+            self.use_proxies,
+            self.cutout.clone(),
+        );
         match result {
             Ok(generation) => {
                 let frame = self.project().canvas.frame_rate.frame_index(self.playhead);
@@ -1089,7 +1124,7 @@ impl EditorState {
         let project = self.project().clone();
         let request = build_request(settings, &project)?;
         let sink = self.events.sink();
-        let job = ExportJob::start(self.root(), project, request, sink)?;
+        let job = ExportJob::start(self.root(), project, request, sink, self.cutout.clone())?;
         self.export = Some(job);
         self.export_status = ExportStatus {
             state: ExportState::Running,
@@ -1109,6 +1144,115 @@ impl EditorState {
                 Ok(())
             }
             _ => Err(AppError::state("no export is running")),
+        }
+    }
+
+    pub fn generate_proxies(&mut self, scale: f64) -> Result<()> {
+        if self.proxy_status.state == ProxyState::Running {
+            return Err(AppError::state("proxy generation is already running"));
+        }
+        let assets: Vec<_> = self
+            .project()
+            .assets
+            .iter()
+            .filter(|asset| asset.kind == reframe_core::AssetKind::Video)
+            .filter(|asset| !self.assets.get(asset.id).is_some_and(|info| info.missing))
+            .map(|asset| (asset.id, self.root().join(&asset.path)))
+            .collect();
+        if assets.is_empty() {
+            return Err(AppError::state(
+                "there are no available video assets to proxy",
+            ));
+        }
+        let count = assets.len();
+        self.proxy = Some(ProxyJob::start(
+            self.root(),
+            assets,
+            scale,
+            self.events.sink(),
+        )?);
+        self.proxy_status = ProxyStatus {
+            state: ProxyState::Running,
+            asset: None,
+            done: 0,
+            total: 0,
+            count: 0,
+            total_assets: count,
+            use_proxies: self.use_proxies,
+            error: None,
+        };
+        self.changed.proxy = true;
+        Ok(())
+    }
+
+    pub fn cancel_proxies(&mut self) -> Result<()> {
+        match (&self.proxy, self.proxy_status.state) {
+            (Some(job), ProxyState::Running) => {
+                job.cancel();
+                Ok(())
+            }
+            _ => Err(AppError::state("proxy generation is not running")),
+        }
+    }
+
+    pub fn set_use_proxies(&mut self, on: bool) {
+        self.use_proxies = on;
+        self.proxy_status.use_proxies = on;
+        self.changed.proxy = true;
+        self.request_preview();
+    }
+
+    pub fn set_input_factory(&mut self, factory: InputFactory) {
+        self.input_factory = factory;
+    }
+
+    pub fn start_transcription(
+        &mut self,
+        asset: Id,
+        range: std::ops::Range<Ticks>,
+        language: Option<String>,
+    ) -> Result<()> {
+        if self.transcribe_status.state == TranscribeState::Running {
+            return Err(AppError::state("a transcription is already running"));
+        }
+        let models_dir = self.models_dir()?;
+        let store = self.model_store()?;
+        for id in [crate::models::TRANSCRIBE_MODEL, crate::models::VAD_MODEL] {
+            if !matches!(
+                store
+                    .status(id)
+                    .map_err(|e| AppError::state(e.to_string()))?,
+                reframe_neural::models::ModelStatus::Installed
+            ) {
+                return Err(crate::models::model_missing(id, &models_dir));
+            }
+        }
+        let job = TranscribeJob::start(
+            self.media_path(asset)?,
+            range,
+            models_dir,
+            language,
+            self.events.sink(),
+        )?;
+        self.transcribe = Some(job);
+        self.transcribe_status = TranscribeStatus {
+            state: TranscribeState::Running,
+            done: 0,
+            total: 0,
+            cues: 0,
+            error: None,
+        };
+        self.changed.transcribe = true;
+        Ok(())
+    }
+
+    pub fn cancel_transcription(&mut self) -> Result<()> {
+        match (&self.transcribe, self.transcribe_status.state) {
+            (Some(job), TranscribeState::Running) => {
+                job.cancel();
+                Ok(())
+            }
+            _ => Err(AppError::state("transcription is not running")),
         }
     }
 
@@ -1175,6 +1319,63 @@ impl EditorState {
                 }
                 self.changed.export = true;
             }
+            Event::ProxyProgress { asset, done, total } => {
+                self.proxy_status.asset = Some(asset);
+                self.proxy_status.done = done;
+                self.proxy_status.total = total;
+                self.changed.proxy = true;
+            }
+            Event::ProxyFinished { result } => {
+                self.proxy = None;
+                match result {
+                    Ok(count) => {
+                        self.proxy_status.state = ProxyState::Finished;
+                        self.proxy_status.count = count;
+                    }
+                    Err(message) if message == "cancelled" => {
+                        self.proxy_status.state = ProxyState::Cancelled;
+                    }
+                    Err(message) => {
+                        self.proxy_status.state = ProxyState::Failed;
+                        self.proxy_status.error = Some(message);
+                    }
+                }
+                self.changed.proxy = true;
+            }
+            Event::TranscribeProgress { done, total } => {
+                self.transcribe_status.done = done;
+                self.transcribe_status.total = total;
+                self.changed.transcribe = true;
+            }
+            Event::TranscribeFinished { result } => {
+                self.transcribe = None;
+                match result {
+                    Ok(cues) => {
+                        let count = cues.len();
+                        match self.apply(Operation::ImportCaptions {
+                            cues,
+                            replace: false,
+                        }) {
+                            Ok(_) => {
+                                self.transcribe_status.state = TranscribeState::Finished;
+                                self.transcribe_status.cues = count;
+                            }
+                            Err(error) => {
+                                self.transcribe_status.state = TranscribeState::Failed;
+                                self.transcribe_status.error = Some(error.to_string());
+                            }
+                        }
+                    }
+                    Err(message) if message == "cancelled" => {
+                        self.transcribe_status.state = TranscribeState::Cancelled;
+                    }
+                    Err(message) => {
+                        self.transcribe_status.state = TranscribeState::Failed;
+                        self.transcribe_status.error = Some(message);
+                    }
+                }
+                self.changed.transcribe = true;
+            }
         }
     }
 
@@ -1203,6 +1404,32 @@ impl EditorState {
     /// The export worker's latest word.
     pub fn export_status(&self) -> &ExportStatus {
         &self.export_status
+    }
+    pub fn proxy_json(&self) -> String {
+        serde_json::json!({
+            "state": self.proxy_status.state.name(),
+            "asset": self.proxy_status.asset,
+            "done": self.proxy_status.done,
+            "total": self.proxy_status.total,
+            "fraction": self.proxy_status.fraction(),
+            "count": self.proxy_status.count,
+            "totalAssets": self.proxy_status.total_assets,
+            "useProxies": self.use_proxies,
+            "error": self.proxy_status.error,
+        })
+        .to_string()
+    }
+
+    pub fn transcribe_json(&self) -> String {
+        serde_json::json!({
+            "state": self.transcribe_status.state.name(),
+            "done": self.transcribe_status.done,
+            "total": self.transcribe_status.total,
+            "fraction": self.transcribe_status.fraction(),
+            "cues": self.transcribe_status.cues,
+            "error": self.transcribe_status.error,
+        })
+        .to_string()
     }
 }
 
