@@ -215,6 +215,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `remove_transition` | `clip?`, `edge` | |
 | `set_animation` | `clip?`, `slot` `"in"` \| `"out"` \| `"loop"`, `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
 | `remove_animation` | `clip?`, `slot` | |
+| `set_camera_move` | `clip?`, `preset` (id from `camera_presets`) | Applies the preset's transform keys as one undoable `set_keyframe` batch; repeated presets replace the tracks they touch, while other transform tracks remain |
+| `remove_camera_move` | `clip?` | Removes all transform keyframes; a clip with none is unchanged |
 | `set_mask` | `clip?`, `shape` (`linear`, `mirror`, `circle`, `rectangle`, `heart`, `star`) | |
 | `remove_mask` | `clip?` | |
 | `set_chroma_key` | `clip?`, `color?` (default green), `intensity?` (0..100, default 40), `shadow?` (0..100, default 0) | |
@@ -403,7 +405,7 @@ Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; e
 
 ### `registries`
 
-Static picker tables, built once from the engine's own catalogues (`registries.rs`):
+Static picker tables, built once from the engine and core catalogues (`registries.rs`):
 
 | Field | Content |
 |-------|---------|
@@ -411,6 +413,7 @@ Static picker tables, built once from the engine's own catalogues (`registries.r
 | `effects` | `{id, name, category, params: [{name, kind ("float"\|"int"\|"bool"\|"angle"\|"seed"), min, max, default}]}` |
 | `transitions` | `{id, name, default_duration}` (ticks; 0.5 s) |
 | `animations_in_out`, `animations_loop` | Animation ids for `set_animation`'s `in`/`out` and `loop` slots |
+| `camera_presets` | Camera-move ids for `set_camera_move`: push/pull, pan, drift, Ken Burns and shake |
 | `blend_modes` | Blend-mode ids (serde names like `"color_dodge"`), the `blend` choice |
 | `text_presets` | `{id, name, category, animation}` — `animation` is the character animation the preset includes |
 | `text_animations` | `{effects: […], units: ["char", "word", "line"]}` — combined as `<unit>_<effect>` for `char_animation` |

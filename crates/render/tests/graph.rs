@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use reframe_core::Rgba;
+use reframe_core::camera;
 use reframe_core::canvas::Background as CanvasBackground;
 use reframe_core::clip::ClipKind;
 use reframe_core::effects::EffectInstance;
@@ -462,6 +463,66 @@ fn keyframed_position_moves_the_picture() {
     assert_eq!(px(&f, 7, 0), BLACK);
     let f = r.render_frame(&fx.project, at(8)).unwrap();
     assert_eq!(px(&f, 16, 0), palette(3));
+}
+
+#[test]
+fn camera_presets_move_and_zoom_the_picture() {
+    let mut fx = Fixture::new();
+    let img = fx.image("camera.png", &marked_frame(W, H, 2));
+    let c = fx.main_clip(img, 0, 10, 0);
+    let ops = camera::expand(
+        fx.project.timeline.clip(c).unwrap(),
+        &fx.project.canvas,
+        "pan_right",
+    )
+    .unwrap();
+    reframe_core::apply(&mut fx.project, reframe_core::Operation::Batch { ops }).unwrap();
+
+    let renderer = fx.renderer();
+    let start = renderer.render_frame(&fx.project, at(0)).unwrap();
+    let middle = renderer.render_frame(&fx.project, at(5)).unwrap();
+    let end = renderer.render_frame(&fx.project, at(9)).unwrap();
+    assert_eq!(px(&start, 0, 0), palette(3), "the pan starts at rest");
+    assert_eq!(
+        px(&middle, 8, 0),
+        palette(3),
+        "halfway: pan_right shifts 8 px"
+    );
+    assert_eq!(
+        px(&middle, 0, 0),
+        BLACK,
+        "the picture moved off the left edge"
+    );
+    assert_eq!(
+        px(&end, 0, 0),
+        BLACK,
+        "the picture continues moving toward the end"
+    );
+
+    let mut zoom = Fixture::new();
+    let img = zoom.image("zoom.png", &marked_frame(W, H, 2));
+    let c = zoom.main_clip(img, 0, 10, 0);
+    let ops = camera::expand(
+        zoom.project.timeline.clip(c).unwrap(),
+        &zoom.project.canvas,
+        "push_in",
+    )
+    .unwrap();
+    reframe_core::apply(&mut zoom.project, reframe_core::Operation::Batch { ops }).unwrap();
+    let renderer = zoom.renderer();
+    let start = renderer.render_frame(&zoom.project, at(0)).unwrap();
+    let middle = renderer.render_frame(&zoom.project, at(5)).unwrap();
+    assert_eq!(px(&start, 0, 0), palette(3), "the push-in starts at rest");
+    assert_ne!(
+        px(&middle, 0, 0),
+        px(&start, 0, 0),
+        "zooming changes the source sample at the canvas corner"
+    );
+    assert_eq!(
+        index_of(px(&middle, 32, 24), 4),
+        2,
+        "the center still shows the source"
+    );
 }
 
 #[test]

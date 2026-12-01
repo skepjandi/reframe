@@ -327,6 +327,7 @@ pub struct RegistriesJson {
     pub transitions: Vec<TransitionEntry>,
     pub animations_in_out: Vec<String>,
     pub animations_loop: Vec<String>,
+    pub camera_presets: Vec<String>,
     pub blend_modes: Vec<String>,
     pub text_presets: Vec<TextPresetEntry>,
     pub text_animations: TextAnimationsEntry,
