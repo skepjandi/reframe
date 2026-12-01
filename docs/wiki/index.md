@@ -17,6 +17,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [App Session](./app-session.md) | The `crates/app` editor session: `EditorState` and the `Editor` object, every action, the published JSON, workers, and the current QML wiring state |
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
 | [Mobile Build](./mobile-build.md) | Android and iOS build and self-test status, packaging scripts, evidence tables |
+| [VM Testing](./vm-testing.md) | Driving the macOS app in a Tart virtual machine without touching the host desktop: boot, input, accessibility tree, exports, limits |
 | [Store Release](./store-release.md) | Bundle IDs, and how to build the `.pkg` (Mac App Store), `.ipa` (iOS) and `.aab` (Google Play); signing, upload, store rules |
 | [Project Format](./project-format.md) | The project folder, the timeline model, operations, history and autosave |
 | [AI Features](./ai-features.md) | On-device captions, cutout, denoise, stabilization, tracking and the rest: models, licences, platform limits |

@@ -18,6 +18,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 - Touching anything a file, a model or the network can reach? → `docs/wiki/security.md`
 - Adding a package? → `docs/wiki/dependencies.md`
 - Wondering why a decision was made? → `docs/wiki/roadmap.md` (decision log)
+- Checking the macOS app by hand (bundle, panels, exports, crash recovery) without using your own desktop? → `docs/wiki/vm-testing.md` (Tart VM; agents also have the `tart-vm-testing` skill)
 
 If the wiki is wrong or missing, fix it first, then make your code change. See the wiki accuracy rule below.
 
