@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use proptest::prelude::*;
 use reframe_core::project::{Project, ProjectError};
-use reframe_core::{FORMAT_VERSION, Operation, apply};
+use reframe_core::{Operation, apply};
 
 fn valid_json() -> String {
     let mut f = fixture();

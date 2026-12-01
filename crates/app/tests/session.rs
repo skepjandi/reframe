@@ -1408,6 +1408,9 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
     }
     assert!(!peaks.is_empty(), "worker peaks were not published");
     assert!(peaks.iter().any(|peak| peak.as_f64().unwrap() > 0.3));
+}
+
+#[test]
 fn teleprompter_scroll_and_bilingual_caption_tracks_flow_through_session() {
     let mut state = new_state();
     must(
