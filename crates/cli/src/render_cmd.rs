@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use reframe_core::Project;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
-use reframe_media::{CancelToken, HwPolicy};
-use reframe_render::{ExportRequest, Preset, RenderOptions, Renderer, export};
+use reframe_media::{CancelToken, HwPolicy, RateControl};
+use reframe_render::{ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export};
 
 /// A point on the timeline as typed on the command line.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -143,6 +143,16 @@ pub struct ExportArgs {
     pub start: Option<TimeArg>,
     pub end: Option<TimeArg>,
     pub loudness: Option<f64>,
+    /// Constant quality, 0 (best) to 51 (worst); replaces the preset's rate control.
+    pub crf: Option<u8>,
+    /// Target bits per second instead of CRF.
+    pub bitrate: Option<u64>,
+    /// Scale the canvas by this factor (1.0 to 4.0) with the classical upscaler (Lanczos-3
+    /// plus edge-aware sharpening).
+    pub upscale: Option<f64>,
+    /// Embed an MP4 cover picture: the frame at `cover_at`, else the first frame.
+    pub cover: bool,
+    pub cover_at: Option<TimeArg>,
     pub software: bool,
     pub progress: bool,
 }
@@ -162,6 +172,29 @@ pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), St
     request.resolution = args.size;
     request.frame_rate = args.fps;
     request.loudness_target = args.loudness;
+    request.upscale = args.upscale;
+    request.cover = args.cover || args.cover_at.is_some();
+    if let Some(time) = args.cover_at {
+        request.cover_time = Some(at(&project, time)?);
+    }
+    match (args.crf, args.bitrate) {
+        (Some(_), Some(_)) => return Err("give either --crf or --bitrate, not both".to_owned()),
+        (crf, bitrate) => {
+            if let ExportKind::Video(video) = &mut request.kind {
+                if let Some(crf) = crf {
+                    video.rate_control = RateControl::Crf(crf);
+                }
+                if let Some(bps) = bitrate {
+                    video.rate_control = RateControl::Bitrate(bps);
+                }
+            } else if crf.is_some() || bitrate.is_some() {
+                return Err(format!(
+                    "the {} preset has no video stream to rate-control",
+                    preset.name()
+                ));
+            }
+        }
+    }
     if args.software {
         request.hardware = HwPolicy::Off;
     }

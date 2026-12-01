@@ -939,6 +939,14 @@ impl EditorState {
                 settings.end = a.opt_ticks("end")?;
                 settings.loudness = a.opt_f64("loudness")?;
                 settings.software = a.flag("software", false)?;
+                settings.crf = a
+                    .opt_u32("crf")?
+                    .map(|n| u8::try_from(n).map_err(|_| bad("crf", "0 to 51")))
+                    .transpose()?;
+                settings.bitrate_kbps = a.opt_u32("bitrate_kbps")?;
+                settings.upscale = a.opt_f64("upscale")?;
+                settings.cover = a.flag("cover", false)?;
+                settings.cover_time = a.opt_ticks("cover_time")?;
                 self.start_export(&settings)?;
                 none
             }

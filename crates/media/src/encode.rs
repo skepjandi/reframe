@@ -99,7 +99,7 @@ pub struct ExportSettings {
     pub rate_control: RateControl,
     pub audio: Option<AudioExport>,
     pub hardware: HwPolicy,
-    /// A cover picture stored as an attached image (MP4 and MOV).
+    /// A cover picture stored as an attached image (MP4).
     pub cover: Option<Frame>,
     pub title: Option<String>,
     /// Display rotation to tag the video stream with (the pixels are not rotated).
@@ -191,8 +191,8 @@ impl ExportSettings {
             }
             audio.validate()?;
         }
-        if self.cover.is_some() && !matches!(self.container, Container::Mp4 | Container::Mov) {
-            return bad("cover pictures are only supported in MP4 and MOV".to_owned());
+        if self.cover.is_some() && self.container != Container::Mp4 {
+            return bad("cover pictures are only supported in MP4".to_owned());
         }
         Ok(())
     }

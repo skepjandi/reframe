@@ -307,9 +307,11 @@ fn settings_are_validated() {
         ..AudioExport::new(AudioCodec::Aac, 48_000, 2)
     });
     assert!(invalid(&s));
-    let mut s = settings(VideoCodec::Vp9, Container::Webm);
-    s.cover = Some(pattern_frame(8, 8, 0));
-    assert!(invalid(&s), "cover pictures need MP4 or MOV");
+    for container in [Container::Webm, Container::Mov] {
+        let mut s = settings(VideoCodec::H264, container);
+        s.cover = Some(pattern_frame(8, 8, 0));
+        assert!(invalid(&s), "cover pictures need MP4");
+    }
     let mut s = base.clone();
     s.width = MAX_DIMENSION + 2;
     assert!(matches!(

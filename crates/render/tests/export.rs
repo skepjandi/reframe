@@ -19,7 +19,8 @@ use reframe_core::clip::ClipKind;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{
-    AudioDecoder, CancelToken, DecodeOptions, HwPolicy, ImageSource, VideoDecoder, probe,
+    AudioDecoder, CancelToken, DecodeOptions, HwPolicy, ImageSource, RateControl, StreamKind,
+    VideoDecoder, probe,
 };
 use reframe_render::{
     ExportKind, ExportProgress, ExportRequest, Preset, RenderError, RenderOptions, Renderer, export,
@@ -739,4 +740,137 @@ fn a_range_past_the_end_is_clamped_to_the_timeline() {
         run(&fx, &req),
         Err(RenderError::InvalidRequest(_))
     ));
+}
+
+/// A black-and-white checkerboard with an 8-pixel cell: plenty of hard edges for the
+/// upscaler's sharpening to steepen.
+fn checkerboard(w: u32, h: u32) -> Frame {
+    let mut frame = Frame::new(w, h).unwrap();
+    for y in 0..h {
+        for x in 0..w {
+            let value = if ((x / 8) + (y / 8)) % 2 == 0 {
+                40
+            } else {
+                200
+            };
+            frame.set_pixel(x, y, [value, value, value, 255]);
+        }
+    }
+    frame
+}
+
+#[test]
+fn an_upscaled_export_reaches_the_target_size_deterministically() {
+    let mut fx = Fixture::new();
+    let v = fx.video_with("board.mkv", W, H, 8, |_| checkerboard(W, H));
+    fx.main_clip(v, 0, 8, 0);
+    fx.check();
+
+    // The classical upscaler: 2x the canvas, lossless container so the decode is exact.
+    let out = fx.root().join("up.mkv");
+    let mut req = request(Preset::MkvFfv1, &out);
+    req.upscale = Some(2.0);
+    run(&fx, &req).unwrap();
+    let mut dec = open(&out);
+    assert_eq!(dec.output_size(), (2 * W, 2 * H));
+    let r = fx.renderer();
+    for n in 0..8 {
+        let got = dec.frame_at(at(n)).unwrap();
+        let want = reframe_ai::upscale::upscale_to(
+            &r.render_frame(&fx.project, at(n)).unwrap(),
+            2 * W,
+            2 * H,
+            &reframe_ai::upscale::UpscaleConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(max_diff(&want, &got), 0, "upscaled frame {n} differs");
+    }
+}
+
+#[test]
+fn a_cover_picture_is_embedded_or_refused_clearly() {
+    let fx = rich();
+    let out = fx.root().join("cover.mp4");
+    let mut req = request(Preset::Mp4H264, &out);
+    req.cover = true;
+    req.cover_time = Some(at(3));
+    run(&fx, &req).unwrap();
+    let probed = probe(&out).unwrap();
+    assert!(
+        probed
+            .streams
+            .iter()
+            .any(|s| s.kind == StreamKind::Video && s.attached_picture),
+        "the cover picture stream is missing"
+    );
+
+    // Without the flag there is no attached picture.
+    let bare = fx.root().join("bare.mp4");
+    run(&fx, &request(Preset::Mp4H264, &bare)).unwrap();
+    assert!(
+        !probe(&bare)
+            .unwrap()
+            .streams
+            .iter()
+            .any(|s| s.attached_picture)
+    );
+
+    // Containers without attached pictures refuse, and so do non-video exports.
+    for preset in [Preset::WebmVp9, Preset::MovH264] {
+        let mut req = request(preset, &fx.root().join("unsupported"));
+        req.cover = true;
+        let e = run(&fx, &req).unwrap_err();
+        assert!(e.to_string().contains("MP4"), "{e:?}");
+    }
+    let mut req = request(Preset::Gif, &fx.root().join("c.gif"));
+    req.cover = true;
+    assert!(matches!(
+        run(&fx, &req),
+        Err(RenderError::InvalidRequest(_))
+    ));
+}
+
+#[test]
+fn rate_control_moves_the_file_size_in_the_requested_direction() {
+    // A large noisy canvas keeps the CRF-derived bitrates away from the 100 kbps floor.
+    let mut fx = Fixture::sized(640, 480);
+    let noise = |_n: u32| {
+        let mut frame = Frame::new(640, 480).unwrap();
+        let mut state = 0x2545F4914F6CDD1Du64 ^ u64::from(_n);
+        for y in 0..480 {
+            for x in 0..640 {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let v = (state >> 33) as u8;
+                frame.set_pixel(x, y, [v, v.rotate_left(3), 255 - v, 255]);
+            }
+        }
+        frame
+    };
+    let v = fx.video_with("noise.mkv", 640, 480, 8, noise);
+    fx.main_clip(v, 0, 8, 0);
+    fx.check();
+    let size = |crf: Option<u8>, bitrate: Option<u64>| {
+        let out = fx.root().join("r.mp4");
+        let mut req = request(Preset::Mp4H264, &out);
+        if let ExportKind::Video(video) = &mut req.kind {
+            if let Some(crf) = crf {
+                video.rate_control = RateControl::Crf(crf);
+            }
+            if let Some(bps) = bitrate {
+                video.rate_control = RateControl::Bitrate(bps);
+            }
+        }
+        run(&fx, &req).unwrap();
+        std::fs::metadata(&out).unwrap().len()
+    };
+    let (high, low) = (size(Some(16), None), size(Some(40), None));
+    assert!(
+        high > low,
+        "higher quality should retain a larger file: crf 16 gave {high} bytes, crf 40 gave {low}"
+    );
+    let (rich, poor) = (size(None, Some(6_000_000)), size(None, Some(300_000)));
+    assert!(
+        rich > poor,
+        "higher target bitrate should retain a larger file: 6 Mbps gave {rich} bytes, 300 kbps gave {poor}"
+    );
 }

@@ -56,7 +56,7 @@ Caches: a per-file decoder cache, a 256 MiB least-recently-used picture cache ke
 
 ## Export
 
-Frame `i` of an export is `render_frame(project, range.start + frame_start(i))` at full scale from the original media; nothing in `export.rs` draws a pixel. A different resolution resizes that frame with Lanczos3, a different frame rate samples the same timeline more or less often. Audio is mixed in one-second chunks (or all at once when `loudness_target` is set) and interleaved with the video; the stream is written only when the project has sound. Output goes through the media crate's `.part` file and rename: a cancelled or failed export removes the part and leaves an existing destination untouched. The range end is clamped to the timeline, an empty range or timeline is `InvalidRequest`. GIF export fits the canvas to 480 px and caps at 15 fps unless told otherwise. Progress counts frames (seconds for audio files). Rendering is sequential; the engine and fx crates already run their rows on `rayon` and are bit-identical on any thread count (tested on 1, 2 and 7).
+`ExportRequest::upscale` scales the canvas by 1.0–4.0 and sends enlargements through `reframe_ai::upscale::upscale_to` (Lanczos-3 plus edge-aware sharpening, no learned model); `resolution` remains an explicit output-size override. Optional cover frames render at `cover_time` or the exported range's first tick and become attached-picture metadata in MP4; other containers return an error. Video rate control uses `media::RateControl` (CRF or target bitrate), surfaced by the CLI and both export sheets.
 
 ## Timeline media
 
@@ -67,10 +67,10 @@ Frame `i` of an export is `render_frame(project, range.start + frame_start(i))` 
 | Command | Does |
 |---------|------|
 | `reframe render <folder> --time <secs\|Nf> --out frame.png [--scale 0.5]` | one frame as PNG (`1.5` and `1.5s` are seconds, `42f` is frame 42) |
-| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--software] [--progress]` | export; the extension picks the preset (`mp4`, `mov`, `webm`, `mkv`, `gif`, `wav`, ...) unless `--preset` is given |
+| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--crf 0..51 | --bitrate BPS] [--upscale 1..4] [--cover [--cover-at t]] [--software] [--progress]` | export; extension picks the preset unless `--preset` is given; classical upscale, rate control and MP4 cover metadata are optional |
 | `reframe smart <folder> <analysis> …` | offline audio/video analysis and validated, undoable project edits; see [AI crate](./ai-crate.md) |
 
-`render` and `export` read `project.json` directly and do not modify the project. `smart` opens a locked `ProjectStore`, validates each operation, journals it, and saves the result. All three are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need vendored FFmpeg; the default build and its tests are unchanged.
+`render`, `export` and `smart` read `project.json` or apply validated edits and are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need vendored FFmpeg. CLI undo/redo is not available: `ProjectStore` history is session-local and the autosave journal is discarded after a successful save.
 
 ## Tests
 
@@ -80,12 +80,12 @@ Hermetic: every media file is generated at test time with the media crate's own 
 |-------|----------------|
 | `src/**` (58 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages |
 | `tests/graph.rs` (56) | identity clip equals the decoded source exactly; empty timeline, gaps and time past the end; letterbox; position, flip, 180 degrees, scale, crop at analytic coordinates; opacity and blend maths; keyframed opacity, position, mask and adjustment at start, middle and end; speed 2x/0.5x, reverse, freeze, trim, source past its end; masks (circle, rectangle, invert, feather); chroma key; adjustments, filters, LUTs, effects with keyframed parameters; text, text animation, stickers; overlay order; transitions (in, out, at a cut, all 34 kinds); animations; effect layers; compound clips; blur and image backgrounds; preview scale; proxies; `frame_for_clock`; caches; 1/2/7-thread equality |
-| `tests/export.rs` (28) | **a lossless export decodes to exactly the preview frames** (max difference 0) at every frame; H.264, VP9 and AV1 within PSNR thresholds; range, frame rate and resolution; determinism; cancel before, during (video, audio, GIF) leaves no `.part` and keeps an existing file; failure mid-export; typed errors; audio streams and durations; WAV and FLAC equal the mix; MP3, M4A, Ogg durations; loudness target; GIF frame count, size and rate cap |
+| `tests/export.rs` (31) | **a lossless export decodes to exactly the preview frames** (max difference 0) at every frame; H.264, VP9 and AV1 within PSNR thresholds; range, frame rate and resolution; classical upscaling reaches its target dimensions and exactly matches `reframe_ai::upscale::upscale_to`; CRF/bitrate move encoded size in the expected direction; attached-picture probe and clear unsupported-container errors; determinism; cancel before, during (video, audio, GIF) leaves no `.part` and keeps an existing file; failure mid-export; typed errors; audio streams and durations; WAV and FLAC equal the mix; MP3, M4A, Ogg durations; loudness target; GIF frame count, size and rate cap |
 | `tests/audio.rs` (20) | untouched clips are bit-faithful, gain in dB, constant-power pan, fades, keyframed volume in dB, trim and placement, sample-exact ranges, additive mixing, 2x and 0.5x speed keep pitch (FFT) and set the length, varispeed, reverse, video sound, mute, mix formats (44.1 kHz, mono, 5.1), voice presets, loudness normalize, compound audio, error cases |
 | `tests/timeline.rs` (12) | thumbnail slices, trim and speed, cache use, corrupt cache rebuilt, stale media misses, every clip kind; waveforms follow the level, trim and reverse |
 | `tests/errors.rs` (16) | missing, garbage and empty media, symlink escape, wrong asset kinds, corrupt LUT, unknown ids, out-of-range numbers in unvalidated projects, nesting limits |
 | `tests/props.rs` (4) | `proptest`: hostile clip numbers, masks, times and export requests never panic and never leave files |
-| `crates/cli/tests/render.rs` (8) + `render_cmd` unit tests (5) | `render` and `export` end to end on a project built through the CLI itself |
+| `crates/cli/tests/render.rs` (10) | `render` and `export` end to end on a project built through the CLI; upscale/cover flags and bitrate direction |
 
 Coverage (`cargo llvm-cov -p reframe-render --summary-only`): **99.07% of lines** (3,014 lines, 28 missed), 96.64% of regions, 97.44% of functions. The missed lines are defensive error conversions that cannot be reached with valid inputs (`Audio::from_interleaved` length errors, `Renderer::new` failing after validation, a non-`OutOfRange` decoder error on a file the demuxer accepted) and the mutex-poisoning recovery.
 

@@ -6,8 +6,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_core::{FrameRate, Project, Ticks};
-use reframe_media::{CancelToken, HwPolicy};
-use reframe_render::{ExportProgress, ExportRequest, Preset, export};
+use reframe_media::{CancelToken, HwPolicy, RateControl};
+use reframe_render::{ExportKind, ExportProgress, ExportRequest, Preset, export};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
@@ -33,6 +33,15 @@ pub struct ExportSettings {
     pub loudness: Option<f64>,
     /// Use software encoders only (identical output on every machine).
     pub software: bool,
+    /// Explicit CRF, mutually exclusive with `bitrate_kbps`.
+    pub crf: Option<u8>,
+    /// Target video bitrate in kilobits per second, mutually exclusive with `crf`.
+    pub bitrate_kbps: Option<u32>,
+    /// Classical Lanczos-3 plus edge-aware sharpening scale factor (1.0 to 4.0).
+    pub upscale: Option<f64>,
+    /// Embed the first exported frame or `cover_time` as an attached cover picture.
+    pub cover: bool,
+    pub cover_time: Option<Ticks>,
 }
 
 impl ExportSettings {
@@ -46,6 +55,11 @@ impl ExportSettings {
             end: None,
             loudness: None,
             software: false,
+            crf: None,
+            bitrate_kbps: None,
+            upscale: None,
+            cover: false,
+            cover_time: None,
         }
     }
 }
@@ -111,6 +125,35 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
         }
     }
     request.loudness_target = settings.loudness;
+    request.upscale = settings.upscale;
+    request.cover = settings.cover;
+    request.cover_time = settings.cover_time;
+    match (settings.crf, settings.bitrate_kbps) {
+        (Some(_), Some(_)) => {
+            return Err(AppError::invalid("choose either CRF or bitrate, not both"));
+        }
+        (crf, bitrate) => {
+            if let ExportKind::Video(video) = &mut request.kind {
+                if crf.is_some_and(|value| value > 51) {
+                    return Err(AppError::invalid("CRF must be from 0 to 51"));
+                }
+                if bitrate == Some(0) {
+                    return Err(AppError::invalid("bitrate must be positive"));
+                }
+                if let Some(crf) = crf {
+                    video.rate_control = RateControl::Crf(crf);
+                }
+                if let Some(kbps) = bitrate {
+                    video.rate_control = RateControl::Bitrate(u64::from(kbps) * 1000);
+                }
+            } else if crf.is_some() || bitrate.is_some() {
+                return Err(AppError::invalid(format!(
+                    "the {} preset has no video stream to rate-control",
+                    preset.name()
+                )));
+            }
+        }
+    }
     if settings.software {
         request.hardware = HwPolicy::Off;
     }
@@ -288,6 +331,19 @@ mod tests {
         assert_eq!(r.range, Some(Ticks(10)..Ticks(100)));
         assert_eq!(r.hardware, HwPolicy::Off);
         assert_eq!(r.loudness_target, Some(-14.0));
+        s.preset = Some("mp4-h264".into());
+        s.crf = Some(18);
+        s.upscale = Some(2.0);
+        s.cover = true;
+        s.cover_time = Some(Ticks(42));
+        let r = build_request(&s, &p).unwrap();
+        assert_eq!(r.upscale, Some(2.0));
+        assert!(r.cover);
+        assert_eq!(r.cover_time, Some(Ticks(42)));
+        let ExportKind::Video(video) = r.kind else {
+            panic!("expected video export");
+        };
+        assert_eq!(video.rate_control, RateControl::Crf(18));
     }
 
     #[test]

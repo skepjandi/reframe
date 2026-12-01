@@ -9,6 +9,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use reframe_ai::upscale::{UpscaleConfig, upscale_to};
 use reframe_audio::loudness::normalize_to;
 use reframe_core::project::Project;
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
@@ -155,7 +156,8 @@ pub struct ExportRequest {
     pub output: PathBuf,
     pub kind: ExportKind,
     /// Output size; `None` is the canvas size (GIFs: the canvas fitted to [`GIF_MAX_SIDE`]).
-    /// A different size resizes the full-scale frame with a Lanczos filter.
+    /// A different size uses Lanczos; when `upscale` is set, enlarging uses the classical
+    /// Lanczos-3 plus edge-aware sharpening upscaler.
     pub resolution: Option<(u32, u32)>,
     /// Output frame rate; `None` is the project's.
     pub frame_rate: Option<FrameRate>,
@@ -168,6 +170,15 @@ pub struct ExportRequest {
     pub loudness_target: Option<f64>,
     pub hardware: HwPolicy,
     pub title: Option<String>,
+    /// Output scale factor for the classical upscaler, 1.0 to 4.0: the output is the canvas
+    /// scaled by this factor (unless `resolution` says otherwise), and enlarging goes through
+    /// the classical upscaler (Lanczos-3 plus edge-aware sharpening, `reframe_ai::upscale`)
+    /// instead of the plain resize. No learned model is involved.
+    pub upscale: Option<f64>,
+    /// Embed a cover picture (the MP4 attached-picture stream) rendered at `cover_time`, or at
+    /// the first frame of the exported range when `cover_time` is `None`.
+    pub cover: bool,
+    pub cover_time: Option<Ticks>,
 }
 
 impl ExportRequest {
@@ -183,6 +194,9 @@ impl ExportRequest {
             loudness_target: None,
             hardware: HwPolicy::Auto,
             title: None,
+            upscale: None,
+            cover: false,
+            cover_time: None,
         }
     }
 
@@ -312,6 +326,23 @@ fn check_request(request: &ExportRequest) -> Result<()> {
             "loudness target {target} is outside -70 to 0 LUFS"
         )));
     }
+    if let Some(factor) = request.upscale
+        && !(factor.is_finite() && (1.0..=4.0).contains(&factor))
+    {
+        return Err(RenderError::InvalidRequest(format!(
+            "upscale factor {factor} is outside 1.0 to 4.0"
+        )));
+    }
+    if request.upscale.is_some() && !matches!(request.kind, ExportKind::Video(_)) {
+        return Err(RenderError::InvalidRequest(
+            "classical upscaling needs a video export".to_owned(),
+        ));
+    }
+    if request.cover && !matches!(request.kind, ExportKind::Video(_)) {
+        return Err(RenderError::InvalidRequest(
+            "cover pictures need a video export".to_owned(),
+        ));
+    }
     Ok(())
 }
 
@@ -326,6 +357,31 @@ fn cancelled(cancel: &CancelToken) -> Result<()> {
 fn sized(frame: Frame, size: (u32, u32)) -> Result<Frame> {
     if (frame.width(), frame.height()) == size {
         Ok(frame)
+    } else {
+        Ok(resize(&frame, size.0, size.1, ResizeFilter::Lanczos3)?)
+    }
+}
+
+/// The canvas size scaled by `factor`, each side rounded with a 1-pixel floor.
+fn upscaled_size(width: u32, height: u32, factor: f64) -> (u32, u32) {
+    let scaled = |side: u32| (f64::from(side) * factor).round().max(1.0) as u32;
+    (scaled(width), scaled(height))
+}
+
+/// Frames the full-scale picture to `size` for a video export: the classical upscaler
+/// (Lanczos-3 plus edge-aware sharpening) when `upscale` enlarges, otherwise the plain
+/// Lanczos resize.
+fn export_sized(frame: Frame, size: (u32, u32), upscale: bool) -> Result<Frame> {
+    if (frame.width(), frame.height()) == size {
+        return Ok(frame);
+    }
+    if upscale && (size.0 > frame.width() || size.1 > frame.height()) {
+        Ok(upscale_to(
+            &frame,
+            size.0,
+            size.1,
+            &UpscaleConfig::default(),
+        )?)
     } else {
         Ok(resize(&frame, size.0, size.1, ResizeFilter::Lanczos3)?)
     }
@@ -463,9 +519,11 @@ fn export_video(
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
     let rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
-    let size = request
-        .resolution
-        .unwrap_or((project.canvas.width, project.canvas.height));
+    let size = request.resolution.unwrap_or_else(|| match request.upscale {
+        Some(factor) => upscaled_size(project.canvas.width, project.canvas.height, factor),
+        None => (project.canvas.width, project.canvas.height),
+    });
+    let upscale = request.upscale.is_some();
     let plan = renderer.audio_plan(project, mix)?;
     let with_audio = video.audio.is_some() && plan.source_count() > 0;
     let mut settings = ExportSettings::new(size.0, size.1, rate, video.codec, video.container);
@@ -482,6 +540,14 @@ fn export_video(
         a.bitrate = video.audio_bitrate;
         settings.audio = Some(a);
     }
+    if request.cover {
+        let t = request.cover_time.unwrap_or(start);
+        settings.cover = Some(export_sized(
+            renderer.render_frame(project, t)?,
+            size,
+            upscale,
+        )?);
+    }
     let mut encoder = Encoder::create(&request.output, &settings)?.with_cancel(cancel.clone());
     let mut feed = if with_audio {
         Some(AudioFeed::new(plan, start, total, request.loudness_target)?)
@@ -493,7 +559,7 @@ fn export_video(
         for i in 0..frames {
             cancelled(cancel)?;
             let t = Ticks(start.0 + rate.frame_start(i as i64)?.0);
-            let frame = sized(renderer.render_frame(project, t)?, size)?;
+            let frame = export_sized(renderer.render_frame(project, t)?, size, upscale)?;
             if let Some(feed) = &mut feed {
                 let frame_end = rate.frame_start(i as i64 + 1)?;
                 feed.feed_to(frame_end, &mut |a| Ok(encoder.push_audio(a)?))?;
@@ -727,5 +793,28 @@ mod tests {
         }
         r.loudness_target = Some(-14.0);
         assert!(check_request(&r).is_ok());
+
+        // The upscaler factor and the cover flag are validated on video requests too.
+        r.cover = true;
+        assert!(matches!(
+            check_request(&r),
+            Err(RenderError::InvalidRequest(_))
+        ));
+        let mut v = ExportRequest::from_preset(Preset::Mp4H264, "x");
+        for bad in [f64::NAN, 0.5, 4.5, f64::INFINITY] {
+            v.upscale = Some(bad);
+            assert!(check_request(&v).is_err(), "{bad}");
+        }
+        v.upscale = Some(1.0);
+        v.cover = true;
+        assert!(check_request(&v).is_ok());
+    }
+
+    #[test]
+    fn upscaled_sides_round_with_a_one_pixel_floor() {
+        assert_eq!(upscaled_size(64, 48, 2.0), (128, 96));
+        assert_eq!(upscaled_size(63, 47, 1.5), (95, 71));
+        assert_eq!(upscaled_size(1, 1, 4.0), (4, 4));
+        assert_eq!(upscaled_size(1, 1, 0.999), (1, 1));
     }
 }

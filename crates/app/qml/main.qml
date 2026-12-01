@@ -66,6 +66,14 @@ ApplicationWindow {
     property int captionImportLane: 0
     property string captionImportLanguage: ""
     property int captionExportLane: 0
+    property var pendingExportOptions: null
+    property int desktopRateMode: 0
+    property int desktopCrf: 23
+    property int desktopBitrateMbps: 12
+    property int desktopShortSide: 0
+    property int desktopUpscale: 1
+    property bool desktopCover: false
+    property bool desktopCoverAtPlayhead: false
     onExportDataChanged: {
         if (exportData.state === lastExportState)
             return
@@ -767,7 +775,7 @@ ApplicationWindow {
         onSeekRequested: ticks => act("seek", { time: String(ticks) })
         onUndoRequested: act("undo", {})
         onRedoRequested: act("redo", {})
-        onExportRequested: Theme.touch ? exportSheet.open() : exportDialog.open()
+        onExportRequested: Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
         onImportRequested: win.requestImport()
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
@@ -1067,11 +1075,92 @@ ApplicationWindow {
         canvasWidth: project.width
         canvasHeight: project.height
         canvasFps: project.fps
+        playheadTicks: String(timelineData.playhead)
         destination: "Saved to the Movies folder on this device"
         onStartRequested: options => win.startPhoneExport(options)
         onCancelRequested: act("cancel_export", {})
     }
 
+    Modal {
+        id: exportOptionsDialog
+        title: "Export video"
+        acceptText: "Choose file"
+        onAccepted: {
+            win.pendingExportOptions = {
+                short_side: win.desktopUpscale > 1 || win.desktopShortSide === 0 ? undefined : win.desktopShortSide,
+                crf: win.desktopRateMode === 0 ? win.desktopCrf : undefined,
+                bitrate_kbps: win.desktopRateMode === 1 ? win.desktopBitrateMbps * 1000 : undefined,
+                upscale: win.desktopUpscale > 1 ? win.desktopUpscale : undefined,
+                cover: win.desktopCover,
+                cover_time: win.desktopCover && win.desktopCoverAtPlayhead ? String(timelineData.playhead) : undefined
+            }
+            exportDialog.open()
+        }
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space3
+            Txt { text: "Output resolution"; muted: true; small: true; font.weight: Font.Medium }
+            Dropdown {
+                width: parent.width
+                name: "Output resolution"
+                current: [0, 480, 720, 1080, 1440, 2160].indexOf(win.desktopShortSide)
+                model: [{ value: 0, label: "Canvas size" }, { value: 480, label: "480p" },
+                        { value: 720, label: "720p" }, { value: 1080, label: "1080p" },
+                        { value: 1440, label: "1440p" }, { value: 2160, label: "2160p" }]
+                onPicked: (index, value) => win.desktopShortSide = value
+            }
+            Txt { text: "Rate control"; muted: true; small: true; font.weight: Font.Medium }
+            Segmented {
+                width: parent.width
+                name: "Rate control"
+                current: win.desktopRateMode
+                model: [{ value: "crf", label: "Quality (CRF)" }, { value: "bitrate", label: "Bitrate" }]
+                onPicked: index => win.desktopRateMode = index
+            }
+            Segmented {
+                visible: win.desktopRateMode === 0
+                width: parent.width
+                name: "CRF quality"
+                current: [18, 23, 28].indexOf(win.desktopCrf)
+                model: [{ value: 18, label: "High" }, { value: 23, label: "Balanced" }, { value: 28, label: "Smaller" }]
+                onPicked: (index, value) => win.desktopCrf = value
+            }
+            ParamSlider {
+                visible: win.desktopRateMode === 1
+                width: parent.width
+                label: "Target bitrate"
+                from: 1
+                to: 60
+                step: 1
+                value: win.desktopBitrateMbps
+                suffix: " Mbps"
+                onMoved: value => win.desktopBitrateMbps = value
+            }
+            Txt { text: "Classical upscale (Lanczos-3 + edge-aware sharpening)"; muted: true; small: true; font.weight: Font.Medium }
+            Dropdown {
+                width: parent.width
+                name: "Classical upscale"
+                current: [1, 1.5, 2, 3, 4].indexOf(win.desktopUpscale)
+                model: [{ value: 1, label: "Off" }, { value: 1.5, label: "1.5x" },
+                        { value: 2, label: "2x" }, { value: 3, label: "3x" }, { value: 4, label: "4x" }]
+                onPicked: (index, value) => win.desktopUpscale = value
+            }
+            Check {
+                text: "Embed a cover frame"
+                checked: win.desktopCover
+                onToggled: checked => win.desktopCover = checked
+            }
+            Segmented {
+                visible: win.desktopCover
+                width: parent.width
+                name: "Cover frame time"
+                current: win.desktopCoverAtPlayhead ? 1 : 0
+                model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
+                onPicked: index => win.desktopCoverAtPlayhead = index === 1
+            }
+        }
+    }
     FolderDialog {
         id: saveProjectDialog
         title: "Choose a project folder"
@@ -1149,7 +1238,11 @@ ApplicationWindow {
         title: "Export video"
         fileMode: FileDialog.SaveFile
         nameFilters: ["MP4 video (*.mp4)", "MOV video (*.mov)"]
-        onAccepted: act("start_export", { output: selectedFile.toString() })
+        onAccepted: {
+            var args = Object.assign({}, win.pendingExportOptions || {}, { output: selectedFile.toString() })
+            win.pendingExportOptions = null
+            act("start_export", args)
+        }
     }
     UpdateDialog {
         id: updateDialog

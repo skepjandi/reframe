@@ -51,6 +51,14 @@ All notable changes to reframe are documented here.
 - Wire canvas background/aspect, transition-out, clip animations, chroma key, mask shape and parameters, effect parameters/keyframes, caption cue editing, and player transform/mask handles through the app session.
 - Add session coverage for project state, undo, effect rendering, stage geometry, and caption save/reload.
 
+### feat(app): expand export options
+
+**Area:** `feat(render)`, `feat(cli)`, `feat(app)`, `docs(wiki)`
+
+- Export supports classical Lanczos-3 plus edge-aware sharpening upscale, CRF/bitrate selection, and an MP4 attached-picture cover selected at the first frame or a timeline tick; other containers are refused.
+- CLI exposes `--upscale`, `--crf`, `--bitrate` and `--cover`/`--cover-at`; desktop and phone export sheets expose rate control, upscale and cover options.
+- Tests cover upscale dimensions, rate-control direction, attached-picture probing, and app-session export decoding.
+
 ### docs(repo): contributor licence agreement and store-distribution note
 
 **Area:** `docs(repo)`
