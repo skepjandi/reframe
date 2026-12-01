@@ -20,6 +20,13 @@ All notable changes to reframe are documented here.
 **Area:** `docs(repo)`
 
 - `LICENSING.md` no longer implies LGPL Qt is covered by the Owner's grant: dependencies keep their own licences. `CLA.md` drops the patent-termination sentence (it ended the wrong party's rights) and lists it as an open point for counsel. The copyright grant (section 2) now goes to the Owner only; other recipients get contributions under the distribution licence.
+### feat(app): add project-backed teleprompter and bilingual caption lanes
+
+**Area:** `feat(app)`, `feat(core)`, `feat(render)`
+
+- Add docked/full-screen text scrolling and undoable, project-saved script settings; the recording hook remains an optional seam and camera preview is out of scope.
+- Add styled caption lanes with separate SRT import/export and stacked rendering. Translation is not included.
+- Format migration sequencing: merge AudioDucking v4, then TimelineUI v5, then this feature; renumber this migration during rebase onto those changes.
 
 ### docs(repo): contributor licence agreement and store-distribution note
 

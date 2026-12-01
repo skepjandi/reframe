@@ -493,10 +493,14 @@ impl EditorState {
 
     /// Gives a scratch project a folder and saves it there.
     pub fn save_project_as(&mut self, folder: &Path) -> Result<()> {
-        let Doc::Memory(scratch) = &self.doc else {
+        let Doc::Memory(scratch) = &mut self.doc else {
             return Err(AppError::state("the project already has a folder"));
         };
-        let store = ProjectStore::create(folder, scratch.project.clone())?;
+        let project = scratch.project.clone();
+        // The document continues under a folder; what the user can still undo stays undoable.
+        let history = std::mem::take(&mut scratch.history);
+        let mut store = ProjectStore::create(folder, project)?;
+        store.adopt_history(history);
         self.doc = Doc::Stored(Box::new(store));
         self.sync_context();
         self.remember();

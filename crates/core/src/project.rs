@@ -20,10 +20,11 @@ use crate::color::Rgba;
 use crate::effects::{EffectRegistry, SyntaxOnly};
 use crate::keyframe::KeyframeError;
 use crate::speed::SpeedError;
+use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
 use crate::visual::{FieldResult, check};
 
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -308,6 +309,9 @@ pub struct Project {
     pub markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Captions::is_empty")]
     pub captions: Captions,
+    /// The presenter's script and scroll settings; skipped when all settings are the defaults (v4).
+    #[serde(default, skip_serializing_if = "Teleprompter::is_default")]
+    pub teleprompter: Teleprompter,
     pub(crate) next_id: u64,
 }
 
@@ -332,6 +336,7 @@ impl Project {
             timeline: Timeline::new(Id(1)),
             markers: Vec::new(),
             captions: Captions::default(),
+            teleprompter: Teleprompter::default(),
             next_id: 2,
         }
     }
@@ -419,7 +424,8 @@ impl Project {
         };
         validate_timeline(&ctx, &self.timeline, 0)?;
         check_markers(&self.markers)?;
-        field(Id(0), self.captions.validate())
+        field(Id(0), self.captions.validate())?;
+        field(Id(0), self.teleprompter.validate())
     }
 
     fn check_asset_kind(

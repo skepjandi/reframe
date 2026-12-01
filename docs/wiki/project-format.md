@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Implemented** in `crates/core` (`reframe-core`): the v5 model (older files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v6 model (v1–v5 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,7 +8,7 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below (format_version 5)
+├── project.json        # the model below (format_version 6)
 ├── media/              # imported sources; the only place assets may live
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
@@ -24,10 +24,10 @@ CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `sm
 
 All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
 
-## Model (format version 5)
+## Model (format version 6)
 
 ```
-Project   { format_version: 5, name, canvas, assets[], timeline, markers[], captions, next_id }
+Project   { format_version: 6, name, canvas, assets[], timeline, markers[], captions, teleprompter, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
@@ -36,6 +36,8 @@ Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magne
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
 Captions  { cues: Cue[] }                // sorted by (start, id)
+Cue       { id, start, end, text, language?, style?, lane? } // lane 0 primary; lanes stack upwards
+Teleprompter { script, speed: u32 hundredths of lines/s, font_size: px, mirror, countdown: Ticks }
 ```
 
 ### Clip
@@ -68,7 +70,7 @@ Clip {
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -119,7 +121,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 ### Migration
 
-`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1, v2 and v3 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v5 and checked for idempotence; v1 and v2 fixture chains still describe the same project. Files newer than this build are refused, never guessed.
+`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v6 and checked for idempotence; files newer than this build are refused, never guessed.
 
 ## Operations
 
@@ -167,6 +169,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
 | `import_captions` | `cues`, `replace?` | |
 | `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent |
+| `set_teleprompter` | `script?`, `speed?`, `font_size?`, `mirror?`, `countdown?` | project-level display settings; validated and undoable |
 | `apply_template` | `template`, `fills?` | see Templates |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
 | `restore` | `patch` | the inverse of everything else; also valid input |

@@ -85,5 +85,23 @@
       }
     ]
   },
-  "next_id": 10
+  "markers": [
+    {
+      "id": 10,
+      "time": 705600000,
+      "label": "Waves",
+      "color": "#00FF00FF"
+    }
+  ],
+  "captions": {
+    "cues": [
+      {
+        "id": 11,
+        "start": 0,
+        "end": 705600000,
+        "text": "Here we go"
+      }
+    ]
+  },
+  "next_id": 12
 }

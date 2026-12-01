@@ -520,6 +520,11 @@ impl Run {
                 Ok(())
             }
 
+            O::SetTeleprompter { teleprompter } => {
+                p.teleprompter = teleprompter.clone();
+                Ok(())
+            }
+
             O::ApplyTemplate { template, fills } => {
                 crate::template::instantiate(p, template, fills)?;
                 self.main_touched = false;

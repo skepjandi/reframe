@@ -16,7 +16,7 @@ use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
-use reframe_core::{Background, FrameRate, Id, Ticks, TrackKind};
+use reframe_core::{Background, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
 use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
 
@@ -119,7 +119,11 @@ pub const ACTIONS: &[&str] = &[
     // captions
     "import_captions",
     "export_captions",
+    "add_cue",
+    "update_cue",
     "remove_all_captions",
+    // prompter
+    "set_teleprompter",
     // smart
     "auto_cut",
     "beat_markers",
@@ -211,6 +215,16 @@ impl Args<'_> {
         match self.get(key) {
             None => Ok(None),
             Some(_) => self.u32(key).map(Some),
+        }
+    }
+
+    fn opt_bool(&self, key: &str) -> Result<Option<bool>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(v) => v
+                .as_bool()
+                .map(Some)
+                .ok_or_else(|| bad(key, "true or false")),
         }
     }
 
@@ -740,10 +754,22 @@ impl EditorState {
                     }
                     (None, None) => return Err(AppError::invalid("give text or path")),
                 };
-                self.import_captions(&text, &format, a.flag("replace", false)?)
+                let lane = u8::try_from(a.opt_u32("lane")?.unwrap_or(0))
+                    .map_err(|_| bad("lane", "a caption lane"))?;
+                self.import_captions(
+                    &text,
+                    &format,
+                    a.flag("replace", false)?,
+                    lane,
+                    a.opt_str("language")?,
+                )
             }
             "export_captions" => {
-                let mut outcome = self.export_captions(a.str("format")?)?;
+                let lane = a
+                    .opt_u32("lane")?
+                    .map(|v| u8::try_from(v).map_err(|_| bad("lane", "a caption lane")))
+                    .transpose()?;
+                let mut outcome = self.export_captions(a.str("format")?, lane)?;
                 if let Some(path) = a.opt_str("path")? {
                     let path = path_from_url(path);
                     let text = outcome.data["text"].as_str().unwrap_or_default().to_owned();
@@ -753,7 +779,30 @@ impl EditorState {
                 }
                 Ok(outcome)
             }
+            "add_cue" => {
+                let lane = u8::try_from(a.opt_u32("lane")?.unwrap_or(0))
+                    .map_err(|_| bad("lane", "a caption lane"))?;
+                let start = a.opt_ticks("start")?.unwrap_or(self.playhead());
+                let end = a
+                    .opt_ticks("end")?
+                    .unwrap_or(Ticks(start.0.saturating_add(3 * TICKS_PER_SECOND)));
+                self.add_cue(a.str("text")?, start, end, lane, a.opt_str("language")?)
+            }
+            "update_cue" => self.update_cue_text(a.id("cue")?, a.str("text")?),
             "remove_all_captions" => self.remove_all_captions(),
+            "set_teleprompter" => {
+                let countdown = match a.opt_u32("countdown_seconds")? {
+                    Some(seconds) => Some(Ticks(i64::from(seconds) * TICKS_PER_SECOND)),
+                    None => a.opt_ticks("countdown")?,
+                };
+                self.set_teleprompter(
+                    a.opt_str("script")?,
+                    a.opt_u32("speed")?,
+                    a.opt_f64("font_size")?,
+                    a.opt_bool("mirror")?,
+                    countdown,
+                )
+            }
             // ---------------- smart
             "auto_cut" => {
                 let mut cfg = AutoCutConfig::default();

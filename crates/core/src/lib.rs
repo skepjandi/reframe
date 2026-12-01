@@ -23,6 +23,7 @@ pub mod rational;
 pub mod snap;
 pub mod speed;
 pub mod store;
+pub mod teleprompter;
 pub mod template;
 pub mod text;
 pub mod time;
@@ -36,4 +37,5 @@ pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
     Asset, AssetKind, FORMAT_VERSION, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
 };
+pub use teleprompter::Teleprompter;
 pub use time::{FrameRate, TICKS_PER_SECOND, Ticks, TimeError};
