@@ -104,7 +104,6 @@ fn v4_to_v5(value: &mut Value) {
     value["format_version"] = json!(5);
 }
 
-
 fn upgrade_track(track: &mut Value) {
     let Some(Value::Array(clips)) = track.get_mut("clips") else {
         return;
