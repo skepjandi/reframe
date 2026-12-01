@@ -73,7 +73,7 @@ ApplicationWindow {
     property int desktopCrf: 23
     property int desktopBitrateMbps: 12
     property int desktopShortSide: 0
-    property int desktopUpscale: 1
+    property real desktopUpscale: 1
     property bool desktopCover: false
     property bool desktopCoverAtPlayhead: false
     onExportDataChanged: {
