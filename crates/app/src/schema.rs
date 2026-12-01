@@ -6,6 +6,7 @@
 //! converted to seconds for arithmetic in QML: pixel geometry (`x`, `width`, `playhead_x`) is
 //! computed in Rust from the zoom (`pps`, pixels per second).
 
+use reframe_core::caption::CaptionStyle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -155,10 +156,15 @@ pub struct CueJson {
     pub id: u64,
     pub start: i64,
     pub end: i64,
+    /// The cue's timing in seconds, for the fields that edit it (QML never converts ticks).
+    pub start_secs: f64,
+    pub end_secs: f64,
     pub x: f64,
     pub width: f64,
     pub text: String,
     pub lane: u8,
+    /// The cue's effective style: its own, or the default when it has none.
+    pub style: CaptionStyle,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +198,8 @@ pub struct InspectorJson {
     pub animation_loop: Option<AppliedJson>,
     pub mask: Option<MaskJson>,
     pub chroma_key: bool,
+    /// The clip's on-canvas geometry, for the player's transform and mask handles.
+    pub stage: Option<StageJson>,
     pub keyframes: Vec<KeyframeLaneJson>,
 }
 
@@ -247,6 +255,30 @@ pub struct AppliedJson {
 pub struct MaskJson {
     pub shape: String,
     pub invert: bool,
+    /// The rectangle's corner roundness (0 for every other shape).
+    pub roundness: f64,
+}
+
+/// Where the selected clip sits on the canvas, in canvas pixels, so the player can host the
+/// transform and mask handles without doing project math. `clip` is the clip's placed box (crop,
+/// scale, rotation applied), `mask` the mask's box when the clip has one; `source_width/height`
+/// are the unrotated, uncropped placed size the crop and mask fractions are taken of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageJson {
+    pub clip: Option<StageBoxJson>,
+    pub mask: Option<StageBoxJson>,
+    pub source_width: f64,
+    pub source_height: f64,
+}
+
+/// A box on the canvas: `x`/`y` name the center.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageBoxJson {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotation: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

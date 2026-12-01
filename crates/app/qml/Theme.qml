@@ -41,6 +41,7 @@ QtObject {
     readonly property color safeArea: Qt.rgba(1, 1, 1, 0.55)
     readonly property color transparent: "transparent"
     readonly property real disabledOpacity: 0.4
+    readonly property int defaultCanvasBlurRadius: 20
 
     // ---- layout class ------------------------------------------------------------------------
     readonly property bool touch: LayoutClass.touch

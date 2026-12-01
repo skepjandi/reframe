@@ -44,6 +44,13 @@ All notable changes to reframe are documented here.
 - Added `reframe camera` and app session actions plus the `camera_presets` registry. No QML picker was added because the clip tools have no existing animation/transition picker pattern to extend.
 - Added known-answer, hostile-input, undo, app session, CLI and render-movement tests.
 
+### feat(app): complete clip inspector editing controls
+
+**Area:** `feat(app)`, `docs(wiki)`
+
+- Wire canvas background/aspect, transition-out, clip animations, chroma key, mask shape and parameters, effect parameters/keyframes, caption cue editing, and player transform/mask handles through the app session.
+- Add session coverage for project state, undo, effect rendering, stage geometry, and caption save/reload.
+
 ### docs(repo): contributor licence agreement and store-distribution note
 
 **Area:** `docs(repo)`

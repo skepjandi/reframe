@@ -1,6 +1,6 @@
 # App session (`crates/app`)
 
-> **Status: Implemented session API; QML integration is partial.** The properties, actions and JSON formats below describe the Rust session and are covered by its tests. `main.qml` connects the basic media, inspector, player, timeline and project workflows; it does not yet expose every action or publish all controls. Current live wiring and known gaps are listed at the end.
+> **Status: Implemented session API and editor wiring.** The properties, actions and JSON formats below describe the Rust session and are covered by its tests. `main.qml` routes the clip editing panels through validated session actions; current live wiring and known gaps are listed at the end.
 
 ## Overview
 
@@ -156,7 +156,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|-------|
 | `rename_project` | `name` (string) | |
 | `set_canvas` | `width`, `height` (u32), `fps_num?`/`fps_den?` (`fps_den` needs `fps_num`) | Keeps the background |
-| `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default 1920) | "there is no aspect preset …" |
+| `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default: the canvas's current longer side) | "there is no aspect preset …" |
 | `set_background` | `background` (JSON object: the core `Background` — solid colour, blurred copy or image) | |
 | `set_magnet` | `on?` (default true) | Magnetic timeline: clips close gaps on delete/move |
 
@@ -214,9 +214,9 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `add_effect` | `clip?`, `effect` (effect id), `params?` (object `{name: number or bool}`) | Params are validated against the effect's schema: `bool` takes a number or bool (non-zero is true), `int`/`seed` need whole numbers, `float`/`angle` any finite number. Unknown effect or parameter, or out of range, is refused. The instance's `uid` is in `created` |
 | `remove_effect` | `clip?`, `uid` (the effect instance id) | |
 | `reorder_effect` | `clip?`, `uid`, `index` (u32) | Effects render in list order |
-| `set_transition` | `clip?`, `edge`, `kind` (transition id), `duration?` (ticks, default 0.5 s, shortened to fit a clip shorter than that) | "there is no transition …" |
+| `set_transition` | `clip?`, `edge` (`"head"` \| `"tail"`), `kind` (transition id), `duration?` (seconds, default 0.5 s, shortened to fit the clip) | "there is no transition …" |
 | `remove_transition` | `clip?`, `edge` | |
-| `set_animation` | `clip?`, `slot` `"in"` \| `"out"` \| `"loop"`, `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
+| `set_animation` | `clip?`, `slot` (`"in"` \| `"out"` \| `"loop"`), `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (seconds, default 0.5 s, clamped to the clip) | "there is no In animation …" |
 | `remove_animation` | `clip?`, `slot` | |
 | `set_camera_move` | `clip?`, `preset` (id from `camera_presets`) | Applies the preset's transform keys as one undoable `set_keyframe` batch; repeated presets replace the tracks they touch, while other transform tracks remain |
 | `remove_camera_move` | `clip?` | Removes all transform keyframes; a clip with none is unchanged |
@@ -248,8 +248,12 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|----------------|-------|
 | `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false), `lane?` (0..3, default 0), `language?` | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
-| `add_cue` | `text`, `lane?` (0..3), `language?`, `start?`, `end?` | created: cue id | |
-| `update_cue` | `cue`, `text` | | |
+| `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id | |
+| `update_cue` | `cue` (id), `text?`, `start?`/`end?` (seconds) | | |
+| `remove_cue` | `cue` (id) | | |
+| `split_cue` | `cue` (id), `at?` (seconds, default playhead) | created: new cue id | The split point must be strictly inside the cue |
+| `merge_cues` | `cue` (id) | | Merges this cue with the next cue |
+| `style_cues` | `cues?` (ids, default all), `style?` (CaptionStyle or null to clear) | | |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
 | `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings; QML presents the docked and full-screen script scroll. Recording is a separate, unwired seam |
 
@@ -306,8 +310,9 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `loop_enabled`, `loop_start`, `loop_end` | bool, i64, i64 | Loop range in ticks (0/0 when off) |
 | `tracks` | array | Overlay tracks top to bottom, then the main track, then audio tracks |
 | `markers` | array | `{id, time, x, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
-| `captions` | array | `{id, start, end, x, width, text, lane, language, style}` |
-| `teleprompter` | object | `{script, speed, font_size, mirror, countdown_seconds}` project settings |
+| `captions` | array | `{id, start, end, start_secs, end_secs, x, width, text, lane, language, style}`; ticks and seconds are both published, `style` is the effective cue style |
+| `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
+| `teleprompter` | object | `{script, speed, font_size, mirror, countdown_seconds}` project settings
 
 A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), name, selected, locked, muted, hidden, solo, clips}`.
 
@@ -348,8 +353,9 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
 | `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
 | `transition_in`, `transition_out`, `animation_in`, `animation_out`, `animation_loop` | `{id, amount}` or null | For transitions and animations `amount` is the length in ticks |
-| `mask` | `{shape, invert}` or null | |
+| `mask` | `{shape, invert, roundness}` or null | `roundness` is the rectangle corner radius; mask parameters are in the `mask` inspector section |
 | `chroma_key` | bool | Set (the parameters are the `chroma` section) |
+| `stage` | object or null | `clip`/`mask` boxes in canvas pixels (`x`/`y` are centers; width, height and rotation are included), plus source dimensions used to convert handle drags |
 | `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
 
 #### Inspector sections
@@ -472,6 +478,5 @@ The session is tested without a window, because it has no Qt in it:
 - Player: preview provider, play/pause, seek and frame stepping.
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
-- Tools: Filter picker with intensity, effect and transition pickers, add text (optionally in a text preset), add audio, extract audio, add an imported asset as a sticker, apply a transition-in, duplicate, import/edit/export captions by lane, and the project-backed text-scroll teleprompter. Export on desktop starts from a file dialog path; on a touch device the export sheet picks resolution (`short_side`), frame rate and preset, writes to the Movies folder (`start_export` creates the folder when missing) and shows progress, cancel and the outcome.
-
-Waveform peaks are published per clip from the media worker and drawn for audio and audio-bearing video clips. Transform/mask overlays; background controls and changing the canvas of an open project; transition-out, animation and chroma/mask editing; effect parameter editing; and caption cue editing remain unwired. Clip and asset thumbnails are wired through the image providers. `--selftest-ui` covers fixture components; `--selftest-e2e` separately drives the live editor and checks phone-class accessibility/hit targets plus selection through layout changes. Camera preview and teleprompter recording are not part of this text-scroll workflow.
+- Tools: filter/effect parameter and keyframe controls, transition-in/out, clip animation in/out/loop, chroma-key and mask shape/feather/invert/expansion editors; canvas ratio and solid/blur-main/image backgrounds; transform and mask handles on the player. Caption cues can be added, edited, split, merged, styled and removed; files can be imported/exported by lane and language. The project-backed text-scroll teleprompter and shortcut customization are also wired.
+- Still not wired: drag-and-drop from media into a timeline position; waveform rendering; track lock/mute controls; export preset/resolution/frame-rate pickers. The session tests cover clip editing, bilingual caption lanes, shortcuts and the other flows. Phone and other OS editing workflows remain unverified.

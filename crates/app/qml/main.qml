@@ -59,6 +59,7 @@ ApplicationWindow {
     }
     readonly property var shortcutData: JSON.parse(backend.shortcuts)
     property string shortcutConflictWarning: ""
+    property string transitionEdge: "head"
     property string lastExportState: "idle"
     property string captionFormat: "srt"
     property int captionLane: 0
@@ -114,6 +115,15 @@ ApplicationWindow {
     function resetShortcuts() {
         act("reset_shortcuts", {})
         shortcutConflictWarning = ""
+    }
+    function inspectorValue(path, fallback) {
+        for (var i = 0; i < inspectorData.sections.length; i++)
+            for (var j = 0; j < inspectorData.sections[i].properties.length; j++) {
+                var prop = inspectorData.sections[i].properties[j]
+                if (prop.path === path)
+                    return prop.value
+            }
+        return fallback
     }
     function addMediaAtDrop(asset, x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
@@ -666,12 +676,72 @@ ApplicationWindow {
         mediaSlot: mediaPanel
         detailsSlot: inspectorPanel
         stageSlot: Component {
-            Image {
-                anchors.fill: parent
-                source: backend.previewUrl
-                fillMode: Image.PreserveAspectFit
-                cache: false
-                asynchronous: true
+            Item {
+                id: stageContent
+                readonly property real canvasScale: project.width > 0 && project.height > 0
+                                                    ? Math.min(width / project.width, height / project.height) : 1
+                readonly property real canvasOriginX: (width - project.width * canvasScale) / 2
+                readonly property real canvasOriginY: (height - project.height * canvasScale) / 2
+                readonly property var geometry: inspectorData.stage
+                Image {
+                    anchors.fill: parent
+                    source: backend.previewUrl
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    asynchronous: true
+                }
+                TransformOverlay {
+                    visible: geometry && geometry.clip && inspectorData.kind !== "audio"
+                    reference: stageContent
+                    x: geometry && geometry.clip ? canvasOriginX + geometry.clip.x * canvasScale - width / 2 : 0
+                    y: geometry && geometry.clip ? canvasOriginY + geometry.clip.y * canvasScale - height / 2 : 0
+                    width: geometry && geometry.clip ? geometry.clip.width * canvasScale : 0
+                    height: geometry && geometry.clip ? geometry.clip.height * canvasScale : 0
+                    rotation: geometry && geometry.clip ? geometry.clip.rotation : 0
+                    onGestureStarted: act("begin_gesture", {})
+                    onGestureEnded: act("end_gesture", {})
+                    onTranslated: (dx, dy) => {
+                        act("set_property", {path: "transform.position_x", value: Number(inspectorValue("transform.position_x", 0)) + dx / canvasScale})
+                        act("set_property", {path: "transform.position_y", value: Number(inspectorValue("transform.position_y", 0)) + dy / canvasScale})
+                    }
+                    onScaled: (sx, sy) => {
+                        act("set_property", {path: "transform.scale_x", value: Number(inspectorValue("transform.scale_x", 1)) * sx})
+                        act("set_property", {path: "transform.scale_y", value: Number(inspectorValue("transform.scale_y", 1)) * sy})
+                    }
+                    onRotated: degrees => act("set_property", {path: "transform.rotation", value: Number(inspectorValue("transform.rotation", 0)) + degrees})
+                    onCropped: (side, amount) => {
+                        var path = "crop." + side
+                        var sourceSize = side === "left" || side === "right" ? geometry.source_width : geometry.source_height
+                        act("set_property", {path: path, value: Number(inspectorValue(path, 0)) + amount / (sourceSize * canvasScale)})
+                    }
+                }
+                MaskOverlay {
+                    visible: geometry && geometry.mask && inspectorData.mask
+                    reference: stageContent
+                    shape: inspectorData.mask && inspectorData.mask.shape === "rectangle" ? "rect" :
+                           (inspectorData.mask ? inspectorData.mask.shape : "rect")
+                    inverted: inspectorData.mask ? inspectorData.mask.invert : false
+                    feather: Number(inspectorValue("mask.feather", 0))
+                    roundness: inspectorData.mask ? inspectorData.mask.roundness : 0
+                    x: geometry && geometry.mask ? canvasOriginX + geometry.mask.x * canvasScale - width / 2 : 0
+                    y: geometry && geometry.mask ? canvasOriginY + geometry.mask.y * canvasScale - height / 2 : 0
+                    width: geometry && geometry.mask ? geometry.mask.width * canvasScale : 0
+                    height: geometry && geometry.mask ? geometry.mask.height * canvasScale : 0
+                    rotation: geometry && geometry.mask ? geometry.mask.rotation : 0
+                    onGestureStarted: act("begin_gesture", {})
+                    onGestureEnded: act("end_gesture", {})
+                    onTranslated: (dx, dy) => {
+                        act("set_property", {path: "mask.center_x", value: Number(inspectorValue("mask.center_x", 0.5)) + dx / (geometry.source_width * canvasScale)})
+                        act("set_property", {path: "mask.center_y", value: Number(inspectorValue("mask.center_y", 0.5)) + dy / (geometry.source_height * canvasScale)})
+                    }
+                    onResized: (dw, dh) => {
+                        act("set_property", {path: "mask.width", value: Number(inspectorValue("mask.width", 1)) + dw / (geometry.source_width * canvasScale)})
+                        act("set_property", {path: "mask.height", value: Number(inspectorValue("mask.height", 1)) + dh / (geometry.source_height * canvasScale)})
+                    }
+                    onRotated: degrees => act("set_property", {path: "mask.rotation", value: Number(inspectorValue("mask.rotation", 0)) + degrees})
+                    onFeatherAdjusted: delta => act("set_property", {path: "mask.feather", value: Number(inspectorValue("mask.feather", 0)) + delta * 100 / (Math.min(geometry.source_width, geometry.source_height) * canvasScale)})
+                    onRoundnessAdjusted: delta => act("set_property", {path: "mask.roundness", value: Number(inspectorValue("mask.roundness", 0)) + delta})
+                }
             }
         }
         toolSlots: ({
@@ -683,6 +753,10 @@ ApplicationWindow {
             teleprompter: teleprompterPanel,
             audio: audioPanel,
             transitions: transitionPanel,
+            animations: animationPanel,
+            mask: maskPanel,
+            chroma: chromaPanel,
+            canvas: canvasPanel,
             stickers: stickerPanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
@@ -703,7 +777,8 @@ ApplicationWindow {
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
         onShortcutsResetRequested: win.resetShortcuts()
         onToolPicked: id => {
-            if (["adjust", "speed", "volume", "filters", "effects", "transitions"].indexOf(id) >= 0)
+            if (["adjust", "speed", "volume", "filters", "effects", "transitions",
+                 "animations", "mask", "chroma"].indexOf(id) >= 0)
                 win.ensureClipSelected()
         }
         onOpenRequested: openProjectDialog.open()
@@ -781,29 +856,94 @@ ApplicationWindow {
     }
     Component {
         id: effectPanel
-        LookPanel {
-            name: "Effects"
-            icon: "sparkles"
-            hasClip: inspectorData.clip !== null
-            model: registriesData.effects
-            onPicked: id => act("add_effect", { effect: id })
+        ColumnLayout {
+            spacing: Theme.space2
+            LookPanel {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.rowTall * 4
+                name: "Effects"
+                icon: "sparkles"
+                hasClip: inspectorData.clip !== null
+                model: registriesData.effects
+                onPicked: id => act("add_effect", { effect: id })
+            }
+            EffectParams {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                effects: inspectorData.effects
+                onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
+                onKeyframeToggled: path => act("toggle_keyframe", { path: path })
+                onRemoveRequested: uid => act("remove_effect", { uid: uid })
+            }
         }
     }
     Component {
         id: transitionPanel
-        LookPanel {
-            name: "Transitions"
-            icon: "split"
-            noneLabel: "None"
-            hasClip: inspectorData.clip !== null
-            hint: "Select the clip the transition leads into"
-            model: registriesData.transitions
-            current: inspectorData.transition_in ? inspectorData.transition_in.id : ""
-            onPicked: id => {
-                var entry = registriesData.transitions.filter(function (t) { return t.id === id })[0]
-                act("set_transition", { edge: "head", kind: id, duration: String(entry.default_duration) })
+        ColumnLayout {
+            spacing: Theme.space2
+            Segmented {
+                Layout.fillWidth: true
+                name: "Transition edge"
+                model: [{value: "head", label: "In"}, {value: "tail", label: "Out"}]
+                current: win.transitionEdge === "head" ? 0 : 1
+                onPicked: (index, value) => win.transitionEdge = value
             }
-            onCleared: act("remove_transition", { edge: "head" })
+            LookPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                name: "Transitions"
+                icon: "split"
+                noneLabel: "None"
+                hasClip: inspectorData.clip !== null
+                hint: "Select a clip to edit its transition"
+                model: registriesData.transitions
+                current: {
+                    var t = win.transitionEdge === "head" ? inspectorData.transition_in : inspectorData.transition_out
+                    return t ? t.id : ""
+                }
+                onPicked: id => {
+                    act("set_transition", { edge: win.transitionEdge, kind: id })
+                }
+                onCleared: act("remove_transition", { edge: win.transitionEdge })
+            }
+        }
+    }
+    Component {
+        id: animationPanel
+        AnimationPanel {
+            inspector: inspectorData
+            inOut: registriesData.animations_in_out
+            loops: registriesData.animations_loop
+            onAnimationPicked: (slot, animation) => act("set_animation", { slot: slot, animation: animation })
+            onAnimationCleared: slot => act("remove_animation", { slot: slot })
+        }
+    }
+    Component {
+        id: maskPanel
+        MaskPanel {
+            inspector: inspectorData
+            shapes: registriesData.mask_shapes
+            onShapePicked: shape => act("set_mask", { shape: shape })
+            onCleared: act("remove_mask", {})
+            onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
+        }
+    }
+    Component {
+        id: chromaPanel
+        ChromaPanel {
+            inspector: inspectorData
+            onToggleRequested: enabled => act(enabled ? "set_chroma_key" : "remove_chroma_key", {})
+            onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
+        }
+    }
+    Component {
+        id: canvasPanel
+        CanvasPanel {
+            project: project
+            presets: registriesData.aspect_presets
+            assets: assetData.assets
+            onAspectPicked: id => act("set_aspect", { preset: id })
+            onBackgroundPicked: background => act("set_background", { background: background })
         }
     }
     Component {
@@ -840,6 +980,8 @@ ApplicationWindow {
             formats: registriesData.caption_formats
             format: win.captionFormat
             cues: timelineData.captions
+            fpsNum: project.fps_num
+            fpsDen: project.fps_den
             lane: win.captionLane
             onFormatPicked: f => win.captionFormat = f
             onLanePicked: lane => win.captionLane = lane
@@ -857,7 +999,12 @@ ApplicationWindow {
                 if (language !== "") args.language = language
                 act("add_cue", args)
             }
-            onCueEdited: (id, text) => act("update_cue", { cue: id, text: text })
+            onCueTextEdited: (id, text) => act("update_cue", { cue: id, text: text })
+            onCueTimeEdited: (id, start, end) => act("update_cue", { cue: id, start: start, end: end })
+            onCueSplitRequested: id => act("split_cue", { cue: id })
+            onCueMergeRequested: id => act("merge_cues", { cue: id })
+            onCueRemoveRequested: id => act("remove_cue", { cue: id })
+            onCueStyleEdited: (id, style) => act("style_cues", { cues: [id], style: style })
             onRemoveAllRequested: act("remove_all_captions", {})
         }
     }

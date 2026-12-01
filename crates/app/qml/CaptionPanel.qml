@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 // Caption tracks are manually entered/imported only; this panel never translates text.
@@ -14,8 +15,16 @@ ColumnLayout {
     signal importRequested(int lane, string language)
     signal exportRequested(int lane)
     signal addCueRequested(string text, int lane, string language)
-    signal cueEdited(string id, string text)
+    signal cueTextEdited(string id, string text)
+    signal cueTimeEdited(string id, real start, real end)
+    signal cueSplitRequested(string id)
+    signal cueMergeRequested(string id)
+    signal cueRemoveRequested(string id)
+    signal cueStyleEdited(string id, var style)
     signal removeAllRequested
+    property int fpsNum: 30
+    property int fpsDen: 1
+    property string expandedCue: ""
 
     spacing: Theme.space1
     Segmented {
@@ -93,12 +102,105 @@ ColumnLayout {
         clip: true
         model: root.cues.filter(function (cue) { return cue.lane === root.lane })
         boundsBehavior: Flickable.StopAtBounds
-        delegate: Field {
+        spacing: Theme.space1
+        delegate: ColumnLayout {
             required property var modelData
-            width: ListView.view.width
-            name: "Edit caption"
-            text: modelData.text
-            onAccepted: root.cueEdited(String(modelData.id), text)
+            Layout.fillWidth: true
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Theme.rowTall
+                radius: Theme.radiusSmall
+                color: Theme.raised
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+                Interactive {
+                    anchors.fill: parent
+                    name: "Edit cue " + modelData.text
+                    onActivated: root.expandedCue = root.expandedCue === String(modelData.id) ? "" : String(modelData.id)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: Theme.space1
+                        Txt { text: modelData.text; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Timecode { ticks: modelData.start; fpsNum: root.fpsNum; fpsDen: root.fpsDen; muted: true }
+                    }
+                }
+            }
+            ColumnLayout {
+                visible: root.expandedCue === String(modelData.id)
+                Layout.fillWidth: true
+                spacing: Theme.space1
+                Field {
+                    id: cueTextField
+                    Layout.fillWidth: true
+                    name: "Caption text"
+                    text: modelData.text
+                    onAccepted: root.cueTextEdited(String(modelData.id), cueTextField.text)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Txt { text: "Start (s)"; muted: true }
+                    NumberField {
+                        name: "Cue start seconds"
+                        value: modelData.start_secs
+                        from: 0
+                        to: 100000
+                        step: 0.01
+                        decimals: 2
+                        onEdited: value => root.cueTimeEdited(String(modelData.id), value, modelData.end_secs)
+                    }
+                    Txt { text: "End (s)"; muted: true }
+                    NumberField {
+                        name: "Cue end seconds"
+                        value: modelData.end_secs
+                        from: 0
+                        to: 100000
+                        step: 0.01
+                        decimals: 2
+                        onEdited: value => root.cueTimeEdited(String(modelData.id), modelData.start_secs, value)
+                    }
+                }
+                ColorPicker {
+                    Layout.fillWidth: true
+                    alphaEnabled: false
+                    value: Qt.color(modelData.style.color)
+                    onPicked: color => {
+                        var style = Object.assign({}, modelData.style)
+                        style.color = Format.hex(color)
+                        root.cueStyleEdited(String(modelData.id), style)
+                    }
+                }
+                ParamSlider {
+                    Layout.fillWidth: true
+                    label: "Text size"
+                    from: 1
+                    to: 4000
+                    step: 1
+                    decimals: 0
+                    value: modelData.style.size
+                    defaultValue: 48
+                    onMoved: value => {
+                        var style = Object.assign({}, modelData.style)
+                        style.size = value
+                        root.cueStyleEdited(String(modelData.id), style)
+                    }
+                }
+                Check {
+                    name: "Bold caption"
+                    checked: modelData.style.bold
+                    onToggled: value => {
+                        var style = Object.assign({}, modelData.style)
+                        style.bold = value
+                        root.cueStyleEdited(String(modelData.id), style)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    IconBtn { icon: "scissors"; name: "Split cue at playhead"; onActivated: root.cueSplitRequested(String(modelData.id)) }
+                    IconBtn { icon: "merge"; name: "Merge cue with next"; onActivated: root.cueMergeRequested(String(modelData.id)) }
+                    IconBtn { icon: "trash"; name: "Remove cue"; onActivated: root.cueRemoveRequested(String(modelData.id)) }
+                }
+            }
         }
+        ScrollBar.vertical: ThemedScrollBar {}
     }
 }

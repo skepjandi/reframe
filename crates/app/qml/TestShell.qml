@@ -264,7 +264,7 @@ QtObject {
         s.timeline.select(["A"])
         t.settle()
         t.same(s.clipTools.map(function (e) { return e.id }),
-               ["back", "split", "adjust", "speed", "volume", "filters", "effects", "transitions", "duplicate", "delete"],
+               ["back", "split", "adjust", "speed", "volume", "filters", "effects", "transitions", "animations", "mask", "chroma", "duplicate", "delete"],
                "a selected video clip offers every clip action and tool")
         ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
             t.check(findByName(s, name) !== null, "the toolbar shows " + name)
