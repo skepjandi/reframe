@@ -42,10 +42,11 @@ target_link_libraries(Reframe PRIVATE
 
 # Apple frameworks the Rust archive and media_picker.mm reference (a Rust staticlib keeps no link
 # directives, so they must be named here): cpal's iOS backend opens CoreAudio/AudioToolbox devices
-# and follows AVAudioSession interruptions/route changes; PhotosUI is the photo picker.
+# and follows AVAudioSession interruptions/route changes; PhotosUI is the photo picker; Accelerate
+# provides the vDSP routines whisper.cpp's ggml (reframe-ai's speech model) calls.
 target_link_libraries(Reframe PRIVATE
     "-Wl,-framework,CoreAudio" "-Wl,-framework,AudioToolbox" "-Wl,-framework,AVFoundation"
-    "-Wl,-framework,PhotosUI")
+    "-Wl,-framework,PhotosUI" "-Wl,-framework,Accelerate")
 
 # The vendored LGPL FFmpeg (shared dylibs with the -reframe suffix, built by
 # `cargo xtask ffmpeg --target <sdk triple>`). Cargo cannot pass it to the final link (a Rust
