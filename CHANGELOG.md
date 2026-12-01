@@ -7,6 +7,13 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### chore(repo): version 1.1.0, Windows setup.exe
+
+**Area:** `chore(repo)`, `feat(build)`, `docs(wiki)`
+
+- `[workspace.package] version` is now `1.1.0` (`Cargo.lock` refreshed). The 1.0.0 GitHub Release is replaced by 1.1.0; the store builds take the new version as `CFBundleShortVersionString` and the Android `versionName`.
+- The Windows release gains `Reframe-windows-x86_64-setup.exe`, a per-user Inno Setup installer (`scripts/windows-installer.iss`) built by `scripts/package-windows.sh`, which installs it silently and runs `--selftest` from the install folder. The zip stays: the in-app updater downloads it by name. Not code-signed.
+
 ### feat(app): add generated starter asset packs
 
 **Area:** `feat(app)`, `feat(audio)`, `feat(media)`, `docs(wiki)`

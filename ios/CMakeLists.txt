@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.21)
 project(ReframeIos LANGUAGES CXX OBJCXX)
 
 set(REFRAME_RUST_LIB "" CACHE FILEPATH "libreframe_mobile.a for the target SDK")
-set(REFRAME_VERSION "1.0.0" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
+set(REFRAME_VERSION "1.1.0" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
 set(REFRAME_BUILD "1" CACHE STRING "CFBundleVersion: an integer that increases on every store upload")
 if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")
@@ -42,10 +42,11 @@ target_link_libraries(Reframe PRIVATE
 
 # Apple frameworks the Rust archive and media_picker.mm reference (a Rust staticlib keeps no link
 # directives, so they must be named here): cpal's iOS backend opens CoreAudio/AudioToolbox devices
-# and follows AVAudioSession interruptions/route changes; PhotosUI is the photo picker.
+# and follows AVAudioSession interruptions/route changes; PhotosUI is the photo picker; Accelerate
+# provides the vDSP routines whisper.cpp's ggml (reframe-ai's speech model) calls.
 target_link_libraries(Reframe PRIVATE
     "-Wl,-framework,CoreAudio" "-Wl,-framework,AudioToolbox" "-Wl,-framework,AVFoundation"
-    "-Wl,-framework,PhotosUI")
+    "-Wl,-framework,PhotosUI" "-Wl,-framework,Accelerate")
 
 # The vendored LGPL FFmpeg (shared dylibs with the -reframe suffix, built by
 # `cargo xtask ffmpeg --target <sdk triple>`). Cargo cannot pass it to the final link (a Rust

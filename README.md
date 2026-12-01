@@ -27,7 +27,7 @@
 
 ## Download
 
-Windows and Linux builds (x86_64) are on the [latest release](https://github.com/skepjandi/reframe/releases/latest): `Reframe-windows-x86_64.zip` and `Reframe-linux-x86_64.AppImage`, with `SHA256SUMS.txt`. The Windows and Linux builds can update themselves from these releases (**More actions > Check for updates**; automatic checks are off until you turn them on). macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play (coming soon); they are never GitHub downloads.
+Windows and Linux builds (x86_64) are on the [latest release](https://github.com/skepjandi/reframe/releases/latest): `Reframe-windows-x86_64-setup.exe` (installer) or `Reframe-windows-x86_64.zip` (portable) and `Reframe-linux-x86_64.AppImage`, with `SHA256SUMS.txt`. The Windows and Linux builds can update themselves from these releases (**More actions > Check for updates**; automatic checks are off until you turn them on). macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play (coming soon); they are never GitHub downloads.
 
 ## Build
 

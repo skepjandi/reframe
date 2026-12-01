@@ -130,7 +130,7 @@ If uncertain about impact — **stop and ask**.
 ## Releases (GitHub)
 
 - **NEVER create a GitHub Release for macOS, iOS or Android, and never attach or commit their executables or packages** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`, simulator builds, TestFlight or Play bundles). Those platforms ship only through the Mac App Store, the App Store and Google Play ([Store Release](docs/wiki/store-release.md)). A GitHub Release must not offer a download for them; it may say they are store-only.
-- GitHub Releases carry **Windows and Linux builds only** (`Reframe-windows-x86_64.zip`, `Reframe-linux-x86_64.AppImage`), `SHA256SUMS.txt` and notes. `.github/workflows/release.yml` creates them when a `v<version>` tag matching the workspace version is pushed ([Store Release](docs/wiki/store-release.md#desktop-releases-github)); never upload a locally built binary by hand.
+- GitHub Releases carry **Windows and Linux builds only** (`Reframe-windows-x86_64-setup.exe`, `Reframe-windows-x86_64.zip`, `Reframe-linux-x86_64.AppImage`), `SHA256SUMS.txt` and notes. `.github/workflows/release.yml` creates them when a `v<version>` tag matching the workspace version is pushed ([Store Release](docs/wiki/store-release.md#desktop-releases-github)); never upload a locally built binary by hand.
 - The landing page (`reframe-landing`) links Windows and Linux to those stable asset names and shows macOS, iOS and Android as store-only. Renaming a release asset breaks the page.
 
 ## Wiki documentation
