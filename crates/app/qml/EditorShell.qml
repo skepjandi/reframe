@@ -51,7 +51,11 @@ FocusScope {
         { id: "stickers", icon: "sticker", label: "Stickers" },
         { id: "effects", icon: "sparkles", label: "Effects" },
         { id: "transitions", icon: "split", label: "Transitions" },
+        { id: "animations", icon: "wand-sparkles", label: "Animations" },
         { id: "filters", icon: "blend", label: "Filters" },
+        { id: "mask", icon: "vector-square", label: "Mask" },
+        { id: "chroma", icon: "droplet", label: "Chroma key" },
+        { id: "canvas", icon: "ratio", label: "Canvas" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
         { id: "teleprompter", icon: "monitor-play", label: "Prompter" }
@@ -122,6 +126,9 @@ FocusScope {
             list.push({ id: "filters", icon: "blend", label: "Filters" })
             list.push({ id: "effects", icon: "sparkles", label: "Effects" })
             list.push({ id: "transitions", icon: "split", label: "Transitions" })
+            list.push({ id: "animations", icon: "wand-sparkles", label: "Animations" })
+            list.push({ id: "mask", icon: "vector-square", label: "Mask" })
+            list.push({ id: "chroma", icon: "droplet", label: "Chroma key" })
         }
         list.push({ id: "duplicate", icon: "copy", label: "Duplicate" })
         list.push({ id: "delete", icon: "trash", label: "Delete" })
@@ -156,7 +163,11 @@ FocusScope {
         else if (id === "saveas") root.saveAsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
-        else if (id === "shortcuts") shortcuts.open()
+        else if (id === "canvas") {
+            root.tool = "canvas"
+            root.toolPicked("canvas")
+            dockedPanel.open()
+        } else if (id === "shortcuts") shortcuts.open()
         else if (id === "updates") root.updatesRequested()
     }
     function openRename() {
@@ -553,6 +564,7 @@ FocusScope {
         id: projectActions
         name: Theme.phone ? "Project" : "More actions"
         model: Theme.phone ? [
+            { id: "canvas", label: "Canvas", icon: "ratio" },
             { id: "save", label: "Save project", icon: "save" },
             { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
             { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },

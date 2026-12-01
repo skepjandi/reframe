@@ -151,6 +151,10 @@ fn get_nested(clip: &Clip, path: &str) -> Result<Value> {
             "expansion" => json!(mask.expansion),
             "invert" => json!(mask.invert),
             "shape" => json!(mask_shape_name(&mask.shape)),
+            "roundness" => match &mask.shape {
+                MaskShape::Rectangle { corner_radius } => json!(corner_radius),
+                _ => return Err(unknown(path)),
+            },
             _ => return Err(unknown(path)),
         });
     }
@@ -521,6 +525,10 @@ fn set_mask(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
         "mask.expansion" => mask.expansion = number(path, value)?,
         "mask.invert" => mask.invert = boolean(path, value)?,
         "mask.shape" => mask.shape = mask_shape_from_name(string(path, value)?)?,
+        "mask.roundness" => match &mut mask.shape {
+            MaskShape::Rectangle { corner_radius } => *corner_radius = number(path, value)?,
+            _ => return Err(unknown(path)),
+        },
         _ => return Err(unknown(path)),
     }
     Ok(Operation::SetMask {
@@ -945,6 +953,20 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 )
             })
             .collect();
+        if let Some(Mask {
+            shape: MaskShape::Rectangle { corner_radius },
+            ..
+        }) = clip.mask.as_ref()
+        {
+            defs.push(num(
+                "mask.roundness",
+                "Roundness",
+                (0.0, 1.0),
+                0.01,
+                *corner_radius,
+                None,
+            ));
+        }
         defs.push(flag("mask.invert", "Invert", false));
         out.push(section("mask", "Mask", defs));
     }

@@ -142,11 +142,13 @@ impl EditorState {
     }
 
     /// Sets the canvas to a named aspect preset at `long_side` pixels on its longer side
-    /// (default 1920 for portrait/landscape, the preset's own natural size otherwise).
+    /// (default: the current canvas's longer side, so switching ratio keeps the resolution).
     pub fn set_aspect(&mut self, preset: &str, long_side: Option<u32>) -> Result<Outcome> {
         let preset: AspectPreset = aspect_from_id(preset)
             .ok_or_else(|| AppError::missing(format!("there is no aspect preset {preset:?}")))?;
-        let (width, height) = preset.size_for_long_side(long_side.unwrap_or(1920))?;
+        let current = &self.project().canvas;
+        let long_side = long_side.unwrap_or_else(|| current.width.max(current.height));
+        let (width, height) = preset.size_for_long_side(long_side)?;
         self.set_canvas(width, height, None)
     }
 
@@ -949,6 +951,110 @@ impl EditorState {
         outcome.data = json!({ "cues": count });
         Ok(outcome)
     }
+    /// Adds a caption cue with optional timing and lane metadata.
+    pub fn add_cue(
+        &mut self,
+        text: &str,
+        start: Option<Ticks>,
+        end: Option<Ticks>,
+        lane: u8,
+        language: Option<&str>,
+    ) -> Result<Outcome> {
+        if lane >= reframe_core::caption::MAX_LANES {
+            return Err(AppError::invalid("caption lane is out of range"));
+        }
+        let start = start.unwrap_or(self.playhead);
+        let end = end.unwrap_or(Ticks(start.0.saturating_add(2 * TICKS_PER_SECOND)));
+        let mut cue = Cue::new(start, end, text);
+        cue.lane = lane;
+        cue.language = language.map(str::to_owned);
+        if lane > 0 {
+            cue.style = Some(CaptionStyle {
+                size: 32.0,
+                color: Rgba {
+                    r: 185,
+                    g: 220,
+                    b: 255,
+                    a: 255,
+                },
+                ..CaptionStyle::default()
+            });
+        }
+        self.batch(vec![Operation::AddCue { cue }])
+    }
+
+    pub fn update_cue(
+        &mut self,
+        id: Id,
+        text: Option<&str>,
+        start: Option<Ticks>,
+        end: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let mut cue = self
+            .project()
+            .captions
+            .cues
+            .iter()
+            .find(|cue| cue.id == id)
+            .cloned()
+            .ok_or_else(|| AppError::missing(format!("caption cue {id:?} does not exist")))?;
+        if let Some(text) = text {
+            cue.text = text.to_owned();
+        }
+        if let Some(start) = start {
+            cue.start = start;
+        }
+        if let Some(end) = end {
+            cue.end = end;
+        }
+        self.batch(vec![Operation::UpdateCue { cue }])
+    }
+
+    pub fn remove_cue(&mut self, cue: Id) -> Result<Outcome> {
+        self.batch(vec![Operation::RemoveCue { cue }])
+    }
+
+    pub fn split_cue(&mut self, cue: Id, at: Option<Ticks>) -> Result<Outcome> {
+        self.batch(vec![Operation::SplitCue {
+            cue,
+            at: at.unwrap_or(self.playhead),
+        }])
+    }
+
+    pub fn merge_cues(&mut self, cue: Id) -> Result<Outcome> {
+        let cues = &self.project().captions.cues;
+        let index = cues
+            .iter()
+            .position(|item| item.id == cue)
+            .ok_or_else(|| AppError::missing(format!("caption cue {cue:?} does not exist")))?;
+        let second = cues
+            .get(index + 1)
+            .ok_or_else(|| AppError::state("there is no next caption cue to merge"))?
+            .id;
+        self.batch(vec![Operation::MergeCues { first: cue, second }])
+    }
+
+    pub fn style_cues(
+        &mut self,
+        cues: Option<&[Id]>,
+        style: Option<CaptionStyle>,
+    ) -> Result<Outcome> {
+        let ids = cues.map_or_else(
+            || {
+                self.project()
+                    .captions
+                    .cues
+                    .iter()
+                    .map(|cue| cue.id)
+                    .collect()
+            },
+            ToOwned::to_owned,
+        );
+        if ids.is_empty() {
+            return Err(AppError::state("there are no caption cues"));
+        }
+        self.batch(vec![Operation::StyleCues { cues: ids, style }])
+    }
 
     /// The project's captions in `format`, optionally restricted to one stacked lane.
     pub fn export_captions(&self, format: &str, lane: Option<u8>) -> Result<Outcome> {
@@ -969,50 +1075,6 @@ impl EditorState {
         Ok(Outcome::data(
             json!({ "format": format.extension(), "text": text }),
         ))
-    }
-
-    /// Adds one manually typed cue to a caption lane.
-    pub fn add_cue(
-        &mut self,
-        text: &str,
-        start: Ticks,
-        end: Ticks,
-        lane: u8,
-        language: Option<&str>,
-    ) -> Result<Outcome> {
-        if lane >= reframe_core::caption::MAX_LANES {
-            return Err(AppError::invalid("caption lane is out of range"));
-        }
-        let mut cue = Cue::new(start, end, text);
-        cue.lane = lane;
-        cue.language = language.map(str::to_owned);
-        if lane > 0 {
-            cue.style = Some(CaptionStyle {
-                size: 32.0,
-                color: Rgba {
-                    r: 185,
-                    g: 220,
-                    b: 255,
-                    a: 255,
-                },
-                ..CaptionStyle::default()
-            });
-        }
-        self.batch(vec![Operation::AddCue { cue }])
-    }
-
-    /// Edits a cue's text while preserving its times, lane and language.
-    pub fn update_cue_text(&mut self, cue_id: Id, text: &str) -> Result<Outcome> {
-        let mut cue = self
-            .project()
-            .captions
-            .cues
-            .iter()
-            .find(|cue| cue.id == cue_id)
-            .cloned()
-            .ok_or_else(|| AppError::missing(format!("caption {} does not exist", cue_id.0)))?;
-        cue.text = text.to_owned();
-        self.batch(vec![Operation::UpdateCue { cue }])
     }
 
     /// Saves partial teleprompter settings as one undoable project operation.

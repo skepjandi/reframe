@@ -1158,6 +1158,13 @@ fn every_action_errors_typed() {
             "rebind_shortcut",
             json!({ "action": "split", "keys": [5] }).to_string(),
         ),
+        // caption cue operations
+        ("add_cue", json!({ "start": "abc" }).to_string()),
+        ("update_cue", json!({ "cue": 999_999 }).to_string()),
+        ("remove_cue", json!({ "cue": 999_999 }).to_string()),
+        ("split_cue", json!({ "cue": 999_999 }).to_string()),
+        ("merge_cues", json!({ "cue": 999_999 }).to_string()),
+        ("style_cues", String::new()),
     ];
 
     for (name, args) in &rows {
@@ -1863,4 +1870,260 @@ fn keymap_rebinding_persists_and_survives_damage() {
         hostile.shortcuts(),
         &reframe_app::shortcuts::Keymap::defaults()
     );
+}
+
+// ---------------------------------------------------------------------------------------------- 11
+
+/// Inspector workflows edit project state through the session dispatch and remain undoable,
+/// render-affecting, and saveable without the Qt shell.
+#[test]
+fn clip_editing_panels_round_trip_render_and_undo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("clip-editing");
+    let mut state = new_state();
+    must(
+        &mut state,
+        "new_project",
+        &json!({
+            "name": "Clip editing",
+            "width": 64,
+            "height": 36,
+            "fps_num": 30,
+            "fps_den": 1,
+            "folder": folder.display().to_string(),
+        })
+        .to_string(),
+    );
+    let (_, clip) = import_video_clip(&mut state, tmp.path(), 8);
+    must(
+        &mut state,
+        "select",
+        &json!({"clips": [clip.0]}).to_string(),
+    );
+
+    must(&mut state, "set_aspect", r#"{"preset":"square1x1"}"#);
+    must(
+        &mut state,
+        "set_background",
+        r##"{"background":{"blur_main":{"radius":20}}}"##,
+    );
+    let project: Value = serde_json::from_str(&state.project_json()).unwrap();
+    assert_eq!(
+        (project["width"].as_u64(), project["height"].as_u64()),
+        (Some(64), Some(64))
+    );
+    assert_eq!(project["background"]["blur_main"]["radius"], json!(20.0));
+
+    must(
+        &mut state,
+        "set_transition",
+        r#"{"edge":"tail","kind":"fade"}"#,
+    );
+    must(
+        &mut state,
+        "set_animation",
+        r#"{"slot":"in","animation":"zoom"}"#,
+    );
+    let inspector: reframe_app::schema::InspectorJson =
+        serde_json::from_str(&state.inspector_json()).unwrap();
+    assert_eq!(
+        inspector.transition_out.as_ref().map(|t| t.id.as_str()),
+        Some("fade")
+    );
+    assert_eq!(
+        inspector.animation_in.as_ref().map(|a| a.id.as_str()),
+        Some("zoom")
+    );
+    let stage = inspector.stage.as_ref().unwrap();
+    let clip_box = stage.clip.as_ref().unwrap();
+    assert_eq!(
+        (clip_box.x, clip_box.y, clip_box.width, clip_box.height),
+        (32.0, 32.0, 64.0, 36.0)
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"transform.scale_x","value":2}"#,
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"transform.position_x","value":10}"#,
+    );
+    let transformed: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+    assert_eq!(transformed["stage"]["clip"]["x"], json!(42.0));
+    assert_eq!(transformed["stage"]["clip"]["width"], json!(128.0));
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    let inspector: reframe_app::schema::InspectorJson =
+        serde_json::from_str(&state.inspector_json()).unwrap();
+    assert!(inspector.transition_out.is_none());
+    assert!(inspector.animation_in.is_none());
+
+    must(
+        &mut state,
+        "set_chroma_key",
+        r##"{"color":"#00FF00","intensity":60,"shadow":12}"##,
+    );
+    must(&mut state, "set_mask", r#"{"shape":"circle"}"#);
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.feather","value":18}"#,
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.expansion","value":7}"#,
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.invert","value":true}"#,
+    );
+    let inspector: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+    assert_eq!(inspector["chroma_key"], json!(true));
+    assert_eq!(inspector["mask"]["shape"], json!("circle"));
+    assert_eq!(inspector["mask"]["invert"], json!(true));
+    for (path, value) in [("mask.feather", 18.0), ("mask.expansion", 7.0)] {
+        let property = inspector["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["properties"].as_array().unwrap())
+            .find(|property| property["path"] == path)
+            .unwrap();
+        assert_eq!(property["value"], json!(value));
+    }
+    for _ in 0..5 {
+        must(&mut state, "undo", "");
+    }
+    let inspector: reframe_app::schema::InspectorJson =
+        serde_json::from_str(&state.inspector_json()).unwrap();
+    assert!(!inspector.chroma_key);
+    assert!(inspector.mask.is_none());
+    must(&mut state, "set_mask", r#"{"shape":"rectangle"}"#);
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.roundness","value":0.4}"#,
+    );
+    let inspector: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+    assert_eq!(inspector["mask"]["roundness"], json!(0.4));
+    let roundness = must(&mut state, "get_property", r#"{"path":"mask.roundness"}"#);
+    assert_eq!(roundness.data, json!(0.4));
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+
+    must(&mut state, "add_effect", r#"{"effect":"gaussian_blur"}"#);
+    let inspector: reframe_app::schema::InspectorJson =
+        serde_json::from_str(&state.inspector_json()).unwrap();
+    let effect = inspector.effects.first().unwrap();
+    let radius = effect
+        .properties
+        .iter()
+        .find(|property| property.label == "Radius")
+        .unwrap();
+    let radius_path = radius.path.clone();
+    assert_eq!(radius.value, json!(4.0), "start from the registry default");
+    let default_frame = render_preview(&mut state);
+    must(
+        &mut state,
+        "set_property",
+        &json!({"path": radius_path, "value": 0}).to_string(),
+    );
+    let edited_frame = render_preview(&mut state);
+    assert_eq!((default_frame.width(), default_frame.height()), (32, 32));
+    let pixel = |frame: &Frame| -> [u8; 4] {
+        let offset = (9 * frame.width() as usize + 16) * 4;
+        frame.data()[offset..offset + 4].try_into().unwrap()
+    };
+    assert_ne!(
+        pixel(&default_frame),
+        pixel(&edited_frame),
+        "the Gaussian radius changes the known near-edge pixel (16, 9)"
+    );
+
+    must(
+        &mut state,
+        "set_chroma_key",
+        r##"{"color":"#00FF00","intensity":60}"##,
+    );
+    must(&mut state, "set_mask", r#"{"shape":"rectangle"}"#);
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.feather","value":12}"#,
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.invert","value":true}"#,
+    );
+    must(
+        &mut state,
+        "set_property",
+        r#"{"path":"mask.roundness","value":0.35}"#,
+    );
+
+    must(
+        &mut state,
+        "add_cue",
+        r#"{"text":"Original cue","start":0.5,"end":2.5}"#,
+    );
+    let cues: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+    let cue = cues["captions"][0]["id"].as_u64().unwrap();
+    must(
+        &mut state,
+        "update_cue",
+        &json!({"cue": cue, "text": "Edited cue", "start": 0.25, "end": 2.75}).to_string(),
+    );
+    must(
+        &mut state,
+        "style_cues",
+        &json!({"cues":[cue],"style":{"color":"#FF0000FF","size":64.0,"bold":true}}).to_string(),
+    );
+    must(
+        &mut state,
+        "split_cue",
+        &json!({"cue": cue, "at": 1.5}).to_string(),
+    );
+    let cues: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+    assert_eq!(cues["captions"].as_array().unwrap().len(), 2);
+    must(&mut state, "merge_cues", &json!({"cue": cue}).to_string());
+    must(&mut state, "save_project", "");
+    drop(state);
+
+    let mut reopened = new_state();
+    reopened
+        .open_project(&folder)
+        .expect("reopen edited project");
+    must(
+        &mut reopened,
+        "select",
+        &json!({"clips": [clip.0]}).to_string(),
+    );
+    let inspector: Value = serde_json::from_str(&reopened.inspector_json()).unwrap();
+    assert_eq!(inspector["chroma_key"], json!(true));
+    assert_eq!(inspector["mask"]["shape"], json!("rectangle"));
+    assert_eq!(inspector["mask"]["invert"], json!(true));
+    assert_eq!(inspector["mask"]["roundness"], json!(0.35));
+    let cues: Value = serde_json::from_str(&reopened.timeline_json()).unwrap();
+    assert_eq!(cues["captions"].as_array().unwrap().len(), 1);
+    assert_eq!(cues["captions"][0]["text"], json!("Edited cue"));
+    assert_eq!(cues["captions"][0]["start_secs"], json!(0.25));
+    assert_eq!(cues["captions"][0]["end_secs"], json!(2.75));
+    assert_eq!(cues["captions"][0]["style"]["bold"], json!(true));
+}
+
+fn render_preview(state: &mut EditorState) -> std::sync::Arc<Frame> {
+    let generation = state.request_preview().expect("request preview");
+    state
+        .preview()
+        .wait_for(generation, Duration::from_secs(10))
+        .expect("preview result")
+        .frame
+        .expect("rendered frame")
 }

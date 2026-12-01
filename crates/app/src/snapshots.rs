@@ -13,6 +13,39 @@ use crate::schema::*;
 use crate::shortcuts;
 use crate::state::EditorState;
 
+fn stage_box(
+    canvas_width: u32,
+    canvas_height: u32,
+    source_width: u32,
+    source_height: u32,
+    transform: &reframe_core::visual::Transform,
+    fraction: (f64, f64, f64, f64),
+    rotation: f64,
+) -> StageBoxJson {
+    let (left, top, right, bottom) = fraction;
+    let width = f64::from(source_width) * (1.0 - left - right);
+    let height = f64::from(source_height) * (1.0 - top - bottom);
+    let fit =
+        (f64::from(canvas_width) / width.max(1.0)).min(f64::from(canvas_height) / height.max(1.0));
+    let sx = fit * transform.scale_x;
+    let sy = fit * transform.scale_y;
+    let ax = width * transform.anchor_x;
+    let ay = height * transform.anchor_y;
+    let origin_x = f64::from(canvas_width) / 2.0 + (ax - width / 2.0) * fit + transform.position_x;
+    let origin_y =
+        f64::from(canvas_height) / 2.0 + (ay - height / 2.0) * fit + transform.position_y;
+    let (sin, cos) = transform.rotation.to_radians().sin_cos();
+    let dx = (width / 2.0 - ax) * sx;
+    let dy = (height / 2.0 - ay) * sy;
+    StageBoxJson {
+        x: origin_x + cos * dx - sin * dy,
+        y: origin_y + sin * dx + cos * dy,
+        width: width * sx.abs(),
+        height: height * sy.abs(),
+        rotation: transform.rotation + rotation,
+    }
+}
+
 /// Height in pixels of the thumbnails the timeline shows.
 pub const THUMB_HEIGHT: u32 = 56;
 const MAX_THUMBS_PER_CLIP: usize = 64;
@@ -274,10 +307,13 @@ impl EditorState {
                     id: c.id.0,
                     start: c.start.0,
                     end: c.end.0,
+                    start_secs: crate::props::ticks_to_secs(c.start),
+                    end_secs: crate::props::ticks_to_secs(c.end),
                     x: px(c.start, pps),
                     width: px(Ticks(c.end.0.saturating_sub(c.start.0)), pps),
                     text: c.text.clone(),
                     lane: c.lane,
+                    style: c.style.clone().unwrap_or_default(),
                 })
                 .collect(),
             teleprompter: TeleprompterJson {
@@ -350,6 +386,7 @@ impl EditorState {
             animation_loop: None,
             mask: None,
             chroma_key: false,
+            stage: None,
             keyframes: Vec::new(),
         };
         let Some(clip) = self
@@ -391,6 +428,54 @@ impl EditorState {
                     .collect(),
             })
             .collect();
+        let (source_width, source_height) = clip
+            .asset()
+            .and_then(|id| self.assets.get(id))
+            .map(|info| (info.width, info.height))
+            .unwrap_or((project.canvas.width, project.canvas.height));
+        let transform = clip.transform;
+        let crop = (
+            transform.crop.left,
+            transform.crop.top,
+            transform.crop.right,
+            transform.crop.bottom,
+        );
+        let clip_box = stage_box(
+            project.canvas.width,
+            project.canvas.height,
+            source_width,
+            source_height,
+            &transform,
+            crop,
+            0.0,
+        );
+        let fit = (f64::from(project.canvas.width) / f64::from(source_width.max(1)))
+            .min(f64::from(project.canvas.height) / f64::from(source_height.max(1)));
+        let stage = StageJson {
+            clip: Some(clip_box),
+            mask: clip.mask.as_ref().map(|mask| {
+                let mut box_ = stage_box(
+                    project.canvas.width,
+                    project.canvas.height,
+                    source_width,
+                    source_height,
+                    &transform,
+                    (
+                        (1.0 - mask.width) / 2.0,
+                        (1.0 - mask.height) / 2.0,
+                        (1.0 - mask.width) / 2.0,
+                        (1.0 - mask.height) / 2.0,
+                    ),
+                    mask.rotation,
+                );
+                box_.x += (mask.center_x - 0.5) * f64::from(source_width) * fit * transform.scale_x;
+                box_.y +=
+                    (mask.center_y - 0.5) * f64::from(source_height) * fit * transform.scale_y;
+                box_
+            }),
+            source_width: f64::from(source_width) * fit * transform.scale_x.abs(),
+            source_height: f64::from(source_height) * fit * transform.scale_y.abs(),
+        };
         InspectorJson {
             clip: Some(clip.id.0),
             kind: clip_json
@@ -430,8 +515,13 @@ impl EditorState {
             mask: clip.mask.as_ref().map(|m| MaskJson {
                 shape: props::mask_shape_name(&m.shape).to_owned(),
                 invert: m.invert,
+                roundness: match m.shape {
+                    reframe_core::visual::MaskShape::Rectangle { corner_radius } => corner_radius,
+                    _ => 0.0,
+                },
             }),
             chroma_key: clip.chroma_key.is_some(),
+            stage: Some(stage),
             keyframes,
             ..empty
         }

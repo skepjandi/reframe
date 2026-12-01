@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use reframe_ai::planner::AutoCutConfig;
+use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
@@ -128,6 +129,10 @@ pub const ACTIONS: &[&str] = &[
     "export_captions",
     "add_cue",
     "update_cue",
+    "remove_cue",
+    "split_cue",
+    "merge_cues",
+    "style_cues",
     "remove_all_captions",
     // prompter
     "set_teleprompter",
@@ -836,15 +841,52 @@ impl EditorState {
                 Ok(outcome)
             }
             "add_cue" => {
+                let start = a
+                    .opt_f64("start")?
+                    .map(crate::props::secs_to_ticks)
+                    .transpose()?;
+                let end = a
+                    .opt_f64("end")?
+                    .map(crate::props::secs_to_ticks)
+                    .transpose()?;
                 let lane = u8::try_from(a.opt_u32("lane")?.unwrap_or(0))
                     .map_err(|_| bad("lane", "a caption lane"))?;
-                let start = a.opt_ticks("start")?.unwrap_or(self.playhead());
-                let end = a
-                    .opt_ticks("end")?
-                    .unwrap_or(Ticks(start.0.saturating_add(3 * TICKS_PER_SECOND)));
-                self.add_cue(a.str("text")?, start, end, lane, a.opt_str("language")?)
+                self.add_cue(
+                    a.opt_str("text")?.unwrap_or("Caption"),
+                    start,
+                    end,
+                    lane,
+                    a.opt_str("language")?,
+                )
             }
-            "update_cue" => self.update_cue_text(a.id("cue")?, a.str("text")?),
+            "update_cue" => {
+                let start = a
+                    .opt_f64("start")?
+                    .map(crate::props::secs_to_ticks)
+                    .transpose()?;
+                let end = a
+                    .opt_f64("end")?
+                    .map(crate::props::secs_to_ticks)
+                    .transpose()?;
+                self.update_cue(a.id("cue")?, a.opt_str("text")?, start, end)
+            }
+            "remove_cue" => self.remove_cue(a.id("cue")?),
+            "split_cue" => {
+                let at = a
+                    .opt_f64("at")?
+                    .map(crate::props::secs_to_ticks)
+                    .transpose()?;
+                self.split_cue(a.id("cue")?, at)
+            }
+            "merge_cues" => self.merge_cues(a.id("cue")?),
+            "style_cues" => {
+                let style = a
+                    .get("style")
+                    .map(|value| serde_json::from_value::<CaptionStyle>(value.clone()))
+                    .transpose()
+                    .map_err(|e| AppError::invalid(format!("not a caption style: {e}")))?;
+                self.style_cues(a.ids("cues")?.as_deref(), style)
+            }
             "remove_all_captions" => self.remove_all_captions(),
             "set_teleprompter" => {
                 let countdown = match a.opt_u32("countdown_seconds")? {
