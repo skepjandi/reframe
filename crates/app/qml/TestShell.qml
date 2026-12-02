@@ -17,6 +17,7 @@ QtObject {
         phoneToolbar()
         phoneBack()
         phoneBounds()
+        panelEdges()
         phoneSheets()
         phoneHome()
         phoneControls()
@@ -502,6 +503,78 @@ QtObject {
         }
         t.setClass("desktop")
     }
+    // Panel content must not touch the panel border, and a scroll bar must not appear on a panel that
+    // fits: at the sizes of a 1080p laptop at 150% scaling and a 768p laptop at 125%. (A Windows test
+    // found text flush against the border and a bar on most panels.)
+    function panelEdges() {
+        var media = 'Component { MediaPanel { recent: [{ name: "Holiday", folder: "Holiday", path: "/p", exists: true }];'
+            + ' assets: [{ id: 7, name: "clip.mp4", kind: "video", duration: 7056000000, missing: false, poster: "" }] } }'
+        var details = 'Component { InspectorPanel { inspector: ({ clip: 1, sections: [{ id: "opacity", label: "Opacity", properties: [{ path: "opacity",'
+            + ' label: "Opacity", type: "number", value: 1, default: 1, min: 0, max: 1, step: 0.01, options: [], keyframable: false, keyframed: false, key_here: false }] }] }) } }'
+        var sizes = [[1280, 720, "desktop"], [1093, 614, "desktop"], [1000, 700, "tablet"]]
+        for (var i = 0; i < sizes.length; i++) {
+            t.setClass(sizes[i][2])
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.mediaSlot = t.component(media, s)
+            s.detailsSlot = t.component(details, s)
+            t.settle()
+            var label = sizes[i][0] + "x" + sizes[i][1]
+            var hosts = itemsWith(s, function (it) { return it.emptyTitle !== undefined && it.slot !== undefined })
+            t.check(hosts.length >= 1, label + ": the panels host their slots")
+            for (var h = 0; h < hosts.length; h++) {
+                var panel = hosts[h].parent
+                var touching = touchingEdges(panel)
+                t.same(touching, [], label + ": panel content keeps " + Theme.space1 + " px off the border: " + touching.join("; "))
+                var bars = itemsWith(panel, function (it) { return it.overflows !== undefined && it.engaged !== undefined })
+                for (var b = 0; b < bars.length; b++)
+                    t.check(!bars[b].overflows, label + ": a panel that fits shows no scroll bar")
+            }
+            t.clear()
+        }
+        t.setClass("desktop")
+        var sa = t.make('ScrollArea { x: 20; y: 20; width: 300; height: 200.4; Rectangle { width: 280; height: 200.9; color: "gray" } }')
+        t.settle()
+        var fitting = itemsWith(sa, function (it) { return it.overflows !== undefined && it.visible })
+        t.check(fitting.length > 0 && fitting[0].size < 1 && !fitting[0].overflows, "less than 2 px of overflow draws no scroll bar")
+        t.clear()
+        sa = t.make('ScrollArea { x: 20; y: 20; width: 300; height: 200; Rectangle { width: 280; height: 1000; color: "gray" } }')
+        t.settle()
+        var overflowing = itemsWith(sa, function (it) { return it.overflows !== undefined && it.visible })
+        t.check(overflowing.length > 0 && overflowing[0].overflows, "content taller than the viewport draws a scroll bar")
+        t.clear()
+    }
+    function itemsWith(root, test) {
+        var found = []
+        function walk(it) {
+            if (test(it))
+                found.push(it)
+            for (var i = 0; i < it.children.length; i++)
+                walk(it.children[i])
+        }
+        walk(root)
+        return found
+    }
+    // Visible text and buttons of a panel body closer than Theme.space1 to the panel's left, right or bottom edge.
+    function touchingEdges(panel) {
+        var bad = []
+        function walk(it) {
+            if (!it.visible || !(it.width > 0) || !(it.height > 0))
+                return
+            var kind = String(it).split("(")[0]
+            if (kind.indexOf("Txt_") === 0 || kind.indexOf("Btn_") === 0) {
+                var p = it.mapToItem(panel, 0, 0)
+                if (p.x < Theme.space1 || p.x + it.width > panel.width - Theme.space1 || p.y + it.height > panel.height - Theme.space1)
+                    bad.push(kind + (it.text ? " \"" + it.text + "\"" : "") + " at " + Math.round(p.x) + "," + Math.round(p.y)
+                             + " " + Math.round(it.width) + "x" + Math.round(it.height))
+            }
+            for (var i = 0; i < it.children.length; i++)
+                walk(it.children[i])
+        }
+        for (var i = 0; i < panel.children.length; i++)
+            walk(panel.children[i])
+        return bad
+    }
+
     // Visible items whose rectangle leaves the window, skipping clipped subtrees: content that
     // scrolls in a Flickable may extend past the viewport; the viewport itself may not.
     function overflow(item, w, h) {
