@@ -3,10 +3,14 @@ import QtQuick
 // A single-choice group. `model` is an array of strings or {value, label}; `current` is the chosen
 // index (-1 for none). Signal: picked(int index, var value) on user input. Arrow keys move the
 // choice, Home/End jump, one tab stop for the whole group.
+// `selection`, when set from the host's state (`selection: expr`), is the one source of truth: the
+// control follows it and snaps back to it when the host does not accept a pick. Binding `current`
+// instead stops following the host after the first pick.
 FocusScope {
     id: root
     property var model: []
     property int current: -1
+    property var selection: undefined
     property int orientation: Qt.Vertical
     property string name: ""
     signal picked(int index, var value)
@@ -18,7 +22,14 @@ FocusScope {
             return
         current = i
         picked(i, _value(model[i]))
+        _follow()
     }
+    function _follow() {
+        if (selection !== undefined)
+            current = selection
+    }
+    onSelectionChanged: _follow()
+    Component.onCompleted: _follow()
 
     activeFocusOnTab: true
     implicitWidth: flow.implicitWidth

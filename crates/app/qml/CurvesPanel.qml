@@ -27,7 +27,7 @@ ColumnLayout {
     TabStrip {
         name: "Curve channel"
         model: root.channels
-        current: root.channel
+        selection: root.channel
         Layout.fillWidth: true
         onPicked: index => root.channel = index
     }

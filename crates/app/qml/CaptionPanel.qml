@@ -31,7 +31,7 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Caption language track"
         model: [{ value: 0, label: "Primary" }, { value: 1, label: "Second language" }]
-        current: root.lane
+        selection: root.lane
         onPicked: (index, value) => root.lanePicked(value)
     }
     Field {
@@ -54,7 +54,7 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Caption export format"
         model: root.formats.map(function (f) { return { value: f, label: f.toUpperCase() } })
-        current: root.formats.indexOf(root.format)
+        selection: root.formats.indexOf(root.format)
         onPicked: (index, value) => root.formatPicked(value)
     }
     ActionRow {

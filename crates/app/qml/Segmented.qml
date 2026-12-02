@@ -1,12 +1,16 @@
 import QtQuick
 
 // A segmented control. `model` is an array of {value, label, icon}; `current` is the chosen index.
+// `selection`, when set from the host's state (`selection: expr`), is the one source of truth: the
+// control follows it, and snaps back to it when the host does not accept a pick. Binding `current`
+// instead stops following the host after the first pick (the control assigns `current` itself).
 // Signal: picked(int index, var value). Left/Right move the choice. Segments are at least the
 // touch hit size in the touch class.
 FocusScope {
     id: root
     property var model: []
     property int current: 0
+    property var selection: undefined
     property string name: ""
     signal picked(int index, var value)
 
@@ -15,7 +19,14 @@ FocusScope {
             return
         current = i
         picked(i, model[i].value)
+        _follow()
     }
+    function _follow() {
+        if (selection !== undefined)
+            current = selection
+    }
+    onSelectionChanged: _follow()
+    Component.onCompleted: _follow()
 
     activeFocusOnTab: true
     implicitHeight: Theme.controlHeight

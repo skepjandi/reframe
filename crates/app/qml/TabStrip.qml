@@ -1,12 +1,16 @@
 import QtQuick
 
 // A row of tabs. `model` is an array of {label, icon, badge}; `current` the selected index.
+// `selection`, when set from the host's state (`selection: expr`), is the one source of truth: the
+// control follows it, and snaps back to it when the host does not accept a pick. Binding `current`
+// instead stops following the host after the first pick (the control assigns `current` itself).
 // Signal: picked(int index). Left/Right move, Home/End jump; one tab stop. The selected tab has an
 // accent underline and bright text (the label, not just the color, marks it).
 FocusScope {
     id: root
     property var model: []
     property int current: 0
+    property var selection: undefined
     property string name: "Tabs"
     signal picked(int index)
 
@@ -15,7 +19,14 @@ FocusScope {
             return
         current = i
         picked(i)
+        _follow()
     }
+    function _follow() {
+        if (selection !== undefined)
+            current = selection
+    }
+    onSelectionChanged: _follow()
+    Component.onCompleted: _follow()
 
     activeFocusOnTab: true
     implicitHeight: Theme.controlHeight + 2
