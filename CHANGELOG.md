@@ -7,6 +7,12 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(app): no console window beside the Windows app
+
+**Area:** `fix(app)`
+
+- Release builds on Windows were console-subsystem executables: a terminal opened with the app, and closing it closed the app. They now use the GUI subsystem, so no terminal opens. Debug builds keep the console. Linux is unaffected: the desktop entry has `Terminal=false`; only an app started from a terminal ends with it, as for any program.
+
 ### fix(ui): segmented controls follow the project; auto-cut names its mistake
 
 **Area:** `fix(ui)`, `fix(app)`
