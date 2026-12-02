@@ -7,11 +7,19 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(media): name the encoders and the size when an export cannot start; two UI fixes
+
+**Area:** `fix(media)`, `fix(app)`, `fix(ui)`
+
+- #68 refused every H.264 frame above 9.4 megapixels. That was wrong: H.264 levels go up to 8192x4320 and one machine's encoders failing does not make a limit for every platform. The cap is removed. When every encoder candidate refuses to open, the error now says which ones were tried, what each reported, and the frame size (`MediaError::EncoderRefused`), so a platform limit shows up as that platform's limit. In the macOS 27.2 VM, 5760x3240 is refused by `h264_videotoolbox` and `libopenh264`; 3840x2160 works.
+- A failure with the same text as the previous one (clicking Record voice-over twice with no microphone) raised no second toast because the `message` property did not change. `EditorState` counts failures and the editor clears the property before republishing a new one.
+- The Teleprompter font-size slider had no label; it reads "Font size".
+
 ### fix(ui): export size limit, canvas image background, caption file suffix
 
 **Area:** `fix(ui)`, `fix(media)`
 
-- A 3x or 4x classical upscale of a 1080p canvas (5760x3240, 7680x4320) failed after a few seconds with `avcodec_open2: Unknown error occurred`. H.264 export settings are now checked against the highest level (36,864 macroblocks, about 9.4 megapixels) and refused up front with a message naming the size and what to change; 2x of 1080p (3840x2160) still exports.
+- A 3x or 4x classical upscale of a 1080p canvas (5760x3240, 7680x4320) failed after a few seconds with `avcodec_open2: Unknown error occurred`. (The H.264 size cap #68 added for this was wrong and is gone; see the entry above.)
 - Canvas panel: choosing **Image** with no image in the media pool left the selector on Image while the background stayed Blur. The selector now follows the project, and a hint says to import an image. The ratio grid no longer floats below its label when the panel is taller than its content.
 - Exporting captions adds the format's extension (`.srt`, `.vtt`, `.lrc`, `.ass`) to the file name when the name has none.
 

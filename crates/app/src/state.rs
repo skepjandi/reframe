@@ -246,6 +246,7 @@ pub struct EditorState {
     pub(crate) changed: Changed,
     last_preview_frame: Option<(i64, u64)>,
     last_error: Option<String>,
+    error_count: u64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -307,6 +308,7 @@ impl EditorState {
             changed: Changed::all(),
             last_preview_frame: None,
             last_error: None,
+            error_count: 0,
         };
         state.sync_context();
         state
@@ -401,7 +403,16 @@ impl EditorState {
         self.last_error.as_deref()
     }
 
+    /// How many failures have been recorded; the window uses it to announce a failure whose text
+    /// equals the previous one.
+    pub fn error_count(&self) -> u64 {
+        self.error_count
+    }
+
     pub(crate) fn set_error(&mut self, error: Option<String>) {
+        if error.is_some() {
+            self.error_count += 1;
+        }
         self.last_error = error;
     }
 
@@ -471,7 +482,7 @@ impl EditorState {
         if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
             let name = self.doc.project().name.clone();
             if let Err(error) = recent::touch(dir, folder, &name) {
-                self.last_error = Some(error.to_string());
+                self.set_error(Some(error.to_string()));
             }
         }
     }
@@ -1063,7 +1074,7 @@ impl EditorState {
         let result = self.ensure_audio().and_then(|()| self.audio.play());
         if let Err(error) = result {
             self.playing = false;
-            self.last_error = Some(error.to_string());
+            self.set_error(Some(error.to_string()));
         }
     }
 
@@ -1103,7 +1114,7 @@ impl EditorState {
                 Some(generation)
             }
             Err(error) => {
-                self.last_error = Some(error.to_string());
+                self.set_error(Some(error.to_string()));
                 None
             }
         }
@@ -1292,7 +1303,7 @@ impl EditorState {
             }
             Event::MediaFailed(id, message) => {
                 self.changed.assets = true;
-                self.last_error = Some(format!("asset {}: {message}", id.0));
+                self.set_error(Some(format!("asset {}: {message}", id.0)));
             }
             Event::ExportProgress { done, total } => {
                 if self.export_status.state == ExportState::Running {
@@ -2104,6 +2115,11 @@ mod tests {
         let result = state.invoke("undo", &serde_json::Value::Null);
         assert!(result.ok);
         assert!(state.last_error().is_none());
+        // the same failure twice is counted twice, so the window can announce it again
+        let before = state.error_count();
+        state.invoke("save_project", &serde_json::Value::Null);
+        state.invoke("save_project", &serde_json::Value::Null);
+        assert_eq!(state.error_count(), before + 2);
     }
 
     // Importing and probing real media files, playing through a real audio device, and a full

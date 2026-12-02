@@ -49,6 +49,7 @@ ColumnLayout {
     }
     StackedSlider {
         Layout.fillWidth: true
+        label: "Font size"
         from: 8
         to: 180
         step: 1

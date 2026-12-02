@@ -23,6 +23,8 @@ pub enum MediaError {
     CodecUnavailable { kind: &'static str, name: String },
     #[error("hardware {what} is required but not available: {reason}")]
     HardwareUnavailable { what: &'static str, reason: String },
+    #[error("{0}")]
+    EncoderRefused(String),
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
     #[error("invalid export settings: {0}")]

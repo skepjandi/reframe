@@ -131,6 +131,8 @@ pub struct EditorRust {
     state: EditorState,
     snapshot: QString,
     message: QString,
+    /// `EditorState::error_count` when `message` was last published.
+    announced_errors: u64,
     project: QString,
     timeline: QString,
     inspector: QString,
@@ -157,6 +159,7 @@ impl Default for EditorRust {
         EditorRust {
             snapshot: QString::from(&state.snapshot_json()),
             message: QString::default(),
+            announced_errors: 0,
             project: QString::from(&state.project_json()),
             timeline: QString::from(&state.timeline_json()),
             inspector: QString::from(&state.inspector_json()),
@@ -266,19 +269,25 @@ impl qobject::Editor {
                 frame.generation
             )));
         }
-        let (playing, playhead, error, recording) = {
+        let (playing, playhead, error, recording, errors) = {
             let state = &self.rust().state;
             (
                 state.is_playing(),
                 state.playhead().0,
                 state.last_error().unwrap_or_default().to_owned(),
                 state.is_recording(),
+                state.error_count(),
             )
         };
         self.rust().ticking.store(playing, Ordering::Relaxed);
         self.as_mut().set_playing(playing);
         self.as_mut().set_playhead(playhead);
         self.as_mut().set_recording(recording);
+        // the same text twice in a row does not change the property, so clear it first
+        if errors != self.rust().announced_errors {
+            self.as_mut().rust_mut().announced_errors = errors;
+            self.as_mut().set_message(QString::default());
+        }
         self.as_mut().set_message(QString::from(&error));
     }
 
