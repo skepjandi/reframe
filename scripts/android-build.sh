@@ -30,6 +30,10 @@ for f in "$KIT"/lib/libQt6*_"$ABI".so; do
   name="$(basename "$f" "_$ABI.so")"
   ln -s "$f" "$SHIM/$name.so"
 done
+# whisper-rs-sys picks `ggml-blas` with `cfg!(target_os = "macos")` in its build script, which describes the HOST:
+# building for Android on macOS links a library whisper.cpp does not build there. An empty archive satisfies the
+# link and nothing references it. Upstream fix: use CARGO_CFG_TARGET_OS.
+"$NDK_BIN/llvm-ar" rcs "$SHIM/libggml-blas.a"
 
 export PATH="$NDK_BIN:$PATH"
 export QMAKE="$KIT/bin/qmake"
