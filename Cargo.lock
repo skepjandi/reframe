@@ -2101,7 +2101,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-ai"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "proptest",
  "rayon",
@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-app"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-audio"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "cpal",
  "proptest",
@@ -2149,7 +2149,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-cli"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "clap",
  "png",
@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "proptest",
  "serde",
@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-engine"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "proptest",
  "rayon",
@@ -2186,14 +2186,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-frame"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "reframe-fx"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "cosmic-text",
  "proptest",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-media"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "gif",
  "image",
@@ -2221,14 +2221,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-mobile"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "reframe-app",
 ]
 
 [[package]]
 name = "reframe-neural"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "nnnoiseless",
  "proptest",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-render"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "png",
  "proptest",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-update"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "rustls",
  "serde",
@@ -2278,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-xtask"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "clap",
  "image",
