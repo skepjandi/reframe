@@ -7,6 +7,14 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(ui): export size limit, canvas image background, caption file suffix
+
+**Area:** `fix(ui)`, `fix(media)`
+
+- A 3x or 4x classical upscale of a 1080p canvas (5760x3240, 7680x4320) failed after a few seconds with `avcodec_open2: Unknown error occurred`. H.264 export settings are now checked against the highest level (36,864 macroblocks, about 9.4 megapixels) and refused up front with a message naming the size and what to change; 2x of 1080p (3840x2160) still exports.
+- Canvas panel: choosing **Image** with no image in the media pool left the selector on Image while the background stayed Blur. The selector now follows the project, and a hint says to import an image. The ratio grid no longer floats below its label when the panel is taller than its content.
+- Exporting captions adds the format's extension (`.srt`, `.vtt`, `.lrc`, `.ass`) to the file name when the name has none.
+
 ### fix(ui): the 1.5x classical upscale works
 
 **Area:** `fix(ui)`

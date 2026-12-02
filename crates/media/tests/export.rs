@@ -258,6 +258,9 @@ fn settings_are_validated() {
     (s.codec, s.height) = (VideoCodec::Hevc, 65);
     assert!(invalid(&s), "HEVC needs even sizes");
     let mut s = base.clone();
+    (s.width, s.height) = (5760, 3240);
+    assert!(invalid(&s), "H.264 above level 5.2");
+    let mut s = base.clone();
     s.container = Container::Webm;
     assert!(invalid(&s), "H.264 in WebM");
     let mut s = settings(VideoCodec::Ffv1, Container::Mp4);
