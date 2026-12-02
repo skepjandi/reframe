@@ -43,7 +43,65 @@ fn qml_files() -> Vec<QmlFile> {
         .collect()
 }
 
+/// Embeds the Windows resources into `reframe-app.exe`: the icon Explorer, the Start menu, the taskbar
+/// (pinned or running), Alt+Tab and the installer's shortcuts show, and the version block Task Manager
+/// and the file's Properties page read. The window icon set at run time (`lib.rs`) covers only the
+/// open window; without these resources the executable itself had no icon at all.
+#[cfg(windows)]
+fn embed_windows_resources() {
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let mut numbers = version
+        .split(['.', '-', '+'])
+        .map(|part| part.parse::<u16>().unwrap_or(0));
+    let mut next = || numbers.next().unwrap_or(0);
+    let (major, minor, patch) = (next(), next(), next());
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let icon = format!("{manifest_dir}/assets/brand/reframe.ico").replace('\\', "/");
+    let out_dir = std::env::var("OUT_DIR").unwrap_or_default();
+    let script = std::path::Path::new(&out_dir).join("reframe.rc");
+    let resource = format!(
+        "1 ICON \"{icon}\"\n\
+         1 VERSIONINFO\n\
+         FILEVERSION {major},{minor},{patch},0\n\
+         PRODUCTVERSION {major},{minor},{patch},0\n\
+         BEGIN\n\
+           BLOCK \"StringFileInfo\"\n\
+           BEGIN\n\
+             BLOCK \"040904B0\"\n\
+             BEGIN\n\
+               VALUE \"CompanyName\", \"Reframe contributors\"\n\
+               VALUE \"FileDescription\", \"Reframe\"\n\
+               VALUE \"FileVersion\", \"{version}\"\n\
+               VALUE \"InternalName\", \"reframe-app\"\n\
+               VALUE \"LegalCopyright\", \"Mozilla Public License 2.0\"\n\
+               VALUE \"OriginalFilename\", \"reframe-app.exe\"\n\
+               VALUE \"ProductName\", \"Reframe\"\n\
+               VALUE \"ProductVersion\", \"{version}\"\n\
+             END\n\
+           END\n\
+           BLOCK \"VarFileInfo\"\n\
+           BEGIN\n\
+             VALUE \"Translation\", 0x409, 1200\n\
+           END\n\
+         END\n"
+    );
+    println!("cargo::rerun-if-changed=assets/brand/reframe.ico");
+    if fs::write(&script, resource).is_err() {
+        println!("cargo::error=could not write the Windows resource script");
+        return;
+    }
+    embed_resource::compile(&script, embed_resource::NONE)
+        .manifest_required()
+        .unwrap_or_else(|error| println!("cargo::error=could not embed the Windows icon: {error}"));
+}
+
+#[cfg(not(windows))]
+fn embed_windows_resources() {}
+
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        embed_windows_resources();
+    }
     let module = QmlModule::new("org.reframe.app").qml_files(qml_files());
     let mut builder = CxxQtBuilder::new_qml_module(module)
         .qrc_resources(FONTS.iter().chain(BRAND.iter()).copied());

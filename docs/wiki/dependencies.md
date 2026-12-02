@@ -17,6 +17,7 @@
 | `rustls` | 0.23.46 | Apache-2.0/ISC/MIT | 311M | 2026-11 | TLS for `ureq`, with the `ring` provider (the crypto provider is passed to `ureq` explicitly) |
 | `rustls-platform-verifier` | 0.7.1 | MIT/Apache-2.0 | 128M | 2026-09 | Certificate checks through the operating system's trust store. Carries `webpki-root-certs` (CDLA-Permissive-2.0): exception in `deny.toml`, [decision log](./roadmap.md#decision-log) |
 | `zip` | 9.9.0 | MIT | 115M | 2026-11 | Unpacks the Windows update package (`reframe-update`); pure-Rust deflate (`zlib-rs`), no compression writers |
+| `embed-resource` | 3.0.12 | MIT | 26.5M | 2026-10 | Compiles `reframe.ico` and the version block into `reframe-app.exe` (`crates/app/build.rs`, Windows host only; build-dependency). Brings `vswhom`, `vswhom-sys` and `winreg` to find the Windows resource compiler. Alternative: `winresource` (same job; `embed-resource` was chosen for its larger user base) |
 | `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build` | **=0.10.0** | MIT/Apache-2.0 | 153k | 2026-08-24 | Rust–Qt bridge (KDAB). Pre-1.0, pinned exactly; exception and exit plan in the [decision log](./roadmap.md#decision-log) |
 
 ## Planned: media

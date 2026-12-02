@@ -53,6 +53,10 @@ audio-device = ["reframe-audio/device"]
 [build-dependencies]
 cxx-qt-build = "=0.10.0"
 
+# Compiles the icon and version resource into the Windows executable (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # The cxx-qt macros expand to FFI code that uses `unsafe`; this crate is the only place it is allowed.
 [lints.rust]
 unsafe_code = "allow"
