@@ -258,9 +258,6 @@ fn settings_are_validated() {
     (s.codec, s.height) = (VideoCodec::Hevc, 65);
     assert!(invalid(&s), "HEVC needs even sizes");
     let mut s = base.clone();
-    (s.width, s.height) = (5760, 3240);
-    assert!(invalid(&s), "H.264 above level 5.2");
-    let mut s = base.clone();
     s.container = Container::Webm;
     assert!(invalid(&s), "H.264 in WebM");
     let mut s = settings(VideoCodec::Ffv1, Container::Mp4);
@@ -716,4 +713,18 @@ fn encoder_handles_a_large_frame() {
     let mut decoder = VideoDecoder::open(&path, DecodeOptions::default()).unwrap();
     let back = decoder.frame_at(Ticks(0)).unwrap();
     assert!(psnr(&back, &frame) > 35.0);
+}
+
+#[test]
+fn a_frame_no_encoder_takes_names_the_encoders_and_the_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.mp4");
+    let mut s = settings(VideoCodec::H264, Container::Mp4);
+    (s.width, s.height) = (16384, 16384);
+    match Encoder::create(&path, &s) {
+        Err(MediaError::EncoderRefused(message)) => {
+            assert!(message.contains("16384x16384"), "{message}");
+        }
+        other => panic!("expected EncoderRefused, got {:?}", other.map(|_| ())),
+    }
 }

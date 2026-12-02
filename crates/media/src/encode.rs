@@ -151,18 +151,6 @@ impl ExportSettings {
                 self.codec, self.width, self.height
             ));
         }
-        // H.264 level 5.2, the highest, allows 36,864 macroblocks (16x16 pixels) per frame; the
-        // encoders fail at open with an opaque error beyond it
-        const H264_MAX_PIXELS: u64 = 36_864 * 256;
-        if self.codec == VideoCodec::H264
-            && u64::from(self.width) * u64::from(self.height) > H264_MAX_PIXELS
-        {
-            return bad(format!(
-                "H.264 cannot encode {}x{} (at most 9.4 megapixels, about 3840x2400); \
-                 choose a smaller output size or upscale factor",
-                self.width, self.height
-            ));
-        }
         let video_ok = match self.container {
             Container::Mp4 => self.codec != VideoCodec::Ffv1,
             Container::Mov => matches!(
@@ -528,7 +516,7 @@ fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<
             HwPolicy::Required => c.hardware,
         })
         .collect();
-    let mut last: Option<MediaError> = None;
+    let mut failures: Vec<(&str, MediaError)> = Vec::new();
     for candidate in &usable {
         let (bit_rate, global_quality, options) = video_options(candidate.name, settings);
         let spec = EncoderSpec {
@@ -558,26 +546,43 @@ fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<
         };
         match EncoderContext::open(&spec) {
             Ok(encoder) => return Ok(encoder),
-            Err(error) => last = Some(error),
+            Err(error) => failures.push((candidate.name, error)),
         }
     }
-    if settings.hardware == HwPolicy::Required {
-        let reason = last.map_or_else(
-            || "this platform has no hardware encoder".to_owned(),
-            |e| e.to_string(),
+    if !failures.is_empty() {
+        // every encoder was tried and refused; name each one and the frame size so the user can
+        // tell a size or setting the encoder cannot take from a missing codec
+        let tried = failures
+            .iter()
+            .map(|(name, error)| format!("{name}: {error}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let message = format!(
+            "no encoder accepted {:?} at {}x{} ({tried})",
+            settings.codec, settings.width, settings.height
         );
+        if settings.hardware == HwPolicy::Required {
+            return Err(MediaError::HardwareUnavailable {
+                what: "encoding",
+                reason: message,
+            });
+        }
+        return Err(MediaError::EncoderRefused(message));
+    }
+    if settings.hardware == HwPolicy::Required {
+        let reason = "this platform has no hardware encoder".to_owned();
         return Err(MediaError::HardwareUnavailable {
             what: "encoding",
             reason,
         });
     }
-    Err(last.unwrap_or_else(|| MediaError::CodecUnavailable {
+    Err(MediaError::CodecUnavailable {
         kind: "encoder",
         name: format!(
             "{:?} (no permissively licensed software encoder; use hardware)",
             settings.codec
         ),
-    }))
+    })
 }
 
 fn open_audio_encoder(audio: &AudioExport, global_header: bool) -> Result<EncoderContext> {
