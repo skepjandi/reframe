@@ -98,7 +98,7 @@ BottomSheet {
                 width: parent.width
                 enabled: root.upscaleIndex === 0
                 name: "Resolution"
-                current: root.resolutionIndex
+                selection: root.resolutionIndex
                 model: root.resolutions.map(function (h) { return { value: h, label: root._resolutionLabel(h) } })
                 onPicked: index => root.resolutionIndex = index
             }
@@ -106,7 +106,7 @@ BottomSheet {
             Segmented {
                 width: parent.width
                 name: "Frame rate"
-                current: root.rateIndex
+                selection: root.rateIndex
                 model: root.frameRates.map(function (f) { return { value: f, label: f + " fps" } })
                 onPicked: index => root.rateIndex = index
             }
@@ -122,7 +122,7 @@ BottomSheet {
             Segmented {
                 width: parent.width
                 name: "Rate control"
-                current: root.rateModeIndex
+                selection: root.rateModeIndex
                 model: [{ value: "crf", label: "Quality" }, { value: "bitrate", label: "Bitrate" }]
                 onPicked: index => root.rateModeIndex = index
             }
@@ -130,7 +130,7 @@ BottomSheet {
                 visible: root.rateModeIndex === 0
                 width: parent.width
                 name: "Export quality (CRF)"
-                current: root.qualityIndex
+                selection: root.qualityIndex
                 model: root.qualities.map(function (q) { return { value: q.crf, label: q.label } })
                 onPicked: index => root.qualityIndex = index
             }
@@ -162,7 +162,7 @@ BottomSheet {
                 visible: root.includeCover
                 width: parent.width
                 name: "Cover frame time"
-                current: root.coverIndex
+                selection: root.coverIndex
                 model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
                 onPicked: index => root.coverIndex = index
             }

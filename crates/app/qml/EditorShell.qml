@@ -378,7 +378,7 @@ FocusScope {
                     ToolRail {
                         id: rail
                         model: root.tools
-                        current: root.tool
+                        selection: root.tool
                         collapsed: LayoutClass.tablet
                         Layout.fillHeight: true
                         onPicked: id => { root.tool = id; root.toolPicked(id) }

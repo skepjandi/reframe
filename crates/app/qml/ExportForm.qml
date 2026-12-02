@@ -60,7 +60,7 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Frame rate"
         model: root.frameRates.map(function (f) { return { value: f, label: String(f) } })
-        current: root._index(root.frameRates, root.value.fps)
+        selection: root._index(root.frameRates, root.value.fps)
         onPicked: (i, v) => root._with("fps", v)
     }
     FieldLabel { text: "Codec" }
@@ -76,7 +76,7 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Format"
         model: root.formats
-        current: root._index(root.formats, root.value.format)
+        selection: root._index(root.formats, root.value.format)
         onPicked: (i, v) => root._with("format", v)
     }
     ParamSlider {

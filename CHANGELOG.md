@@ -7,6 +7,13 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(ui): segmented controls follow the project; auto-cut names its mistake
+
+**Area:** `fix(ui)`, `fix(app)`
+
+- `Segmented`, `TabStrip`, `RadioGroup` and `ToolRail` assigned their own `current` on a pick, which removes a host's binding: after the first click they stopped following the project (undo, opening another project, a refused pick). They have a `selection` property for host-driven state; the control follows it and snaps back when the host does not accept a pick. Every panel that bound `current` to state now binds `selection` (Animations, Captions, Export dialogs and sheet, Inspector frame rate, Curves, Transitions, Canvas, tool rail). Without `selection` the controls behave as before.
+- Auto-cut with a video as the music failed with "clip 56 is on a track of the wrong kind for its content" after planning the cut; the music goes on an audio track, which takes sound files only. It now says "<name> is not a sound file; pick the music track to cut to" before doing anything.
+
 ### fix(media): name the encoders and the size when an export cannot start; two UI fixes
 
 **Area:** `fix(media)`, `fix(app)`, `fix(ui)`

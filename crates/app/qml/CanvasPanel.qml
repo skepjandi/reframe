@@ -34,13 +34,11 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Canvas background"
         model: [{value: "solid", label: "Colour"}, {value: "blur", label: "Blur"}, {value: "image", label: "Image"}]
-        current: root.backgroundIndex
+        selection: root.backgroundIndex
         onPicked: (index, value) => {
             if (value === "blur") root.backgroundPicked({blur_main: {radius: Theme.defaultCanvasBlurRadius}})
             else if (value === "solid") root.backgroundPicked({solid: Format.hex(Theme.ground)})
             else if (root.images.length > 0) root.backgroundPicked({image: {asset: root.images[0].id}})
-            // picking changes `current` by assignment; the project decides what is shown
-            current = Qt.binding(function () { return root.backgroundIndex })
         }
     }
     Txt {

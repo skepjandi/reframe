@@ -183,6 +183,21 @@ QtObject {
         t.same(sg.log, ["b", "c", "b"], "Segmented click and arrows")
         t.clear()
 
+        // a host-driven control follows the host: accepted picks, refused picks, outside changes
+        var host = t.make('Item { id: h; x: 20; y: 80; width: 300; height: 40; property int state: 0; property bool accept: true; property alias seg: s; Segmented { id: s; anchors.fill: parent; model: [{value: "a", label: "A"}, {value: "b", label: "B"}, {value: "c", label: "C"}]; name: "Host Seg"; selection: h.state; onPicked: (i, v) => { if (h.accept) h.state = i } } }')
+        t.click(t.at(host.seg, 150, host.seg.height / 2))
+        t.eq(host.state, 1, "Segmented accepted pick reaches the host")
+        t.eq(host.seg.current, 1, "Segmented shows the accepted pick")
+        host.accept = false
+        t.click(t.at(host.seg, 270, host.seg.height / 2))
+        t.eq(host.seg.current, 1, "Segmented snaps back when the host refuses")
+        host.state = 0
+        t.eq(host.seg.current, 0, "Segmented follows an outside change (undo)")
+        host.accept = true
+        t.click(t.at(host.seg, 150, host.seg.height / 2))
+        t.eq(host.seg.current, 1, "Segmented still follows the host after earlier picks")
+        t.clear()
+
         var tabs = t.make('TabStrip { model: [{label: "A"}, {label: "B"}, {label: "C"}]; x: 20; y: 20; width: 300; property var log: []; onPicked: i => log.push(i) }')
         tabs.forceActiveFocus()
         t.key(Qt.Key_Right)

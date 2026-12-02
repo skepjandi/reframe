@@ -15,7 +15,7 @@ ColumnLayout {
         Layout.fillWidth: true
         name: "Animation slot"
         model: [{value: "in", label: "In"}, {value: "out", label: "Out"}, {value: "loop", label: "Loop"}]
-        current: root.slot === "in" ? 0 : (root.slot === "out" ? 1 : 2)
+        selection: root.slot === "in" ? 0 : (root.slot === "out" ? 1 : 2)
         onPicked: (index, value) => root.slot = value
     }
     OptionGrid {

@@ -83,9 +83,10 @@ impl EditorState {
             .get(music)
             .cloned()
             .ok_or_else(|| AppError::missing(format!("asset {} does not exist", music.0)))?;
-        if !info.has_audio && info.kind != AssetKind::Audio {
+        // the music goes on an audio track, which only takes sound files
+        if info.kind != AssetKind::Audio {
             return Err(AppError::invalid(format!(
-                "{} has no sound to cut to",
+                "{} is not a sound file; pick the music track to cut to",
                 info.name
             )));
         }
@@ -1137,6 +1138,20 @@ mod tests {
         state.set_speed(Some(clip), 2.0).expect("speed");
         let error = state.remove_silences(Some(clip)).expect_err("sped up");
         assert!(matches!(error, AppError::Invalid(_)), "{error}");
+    }
+
+    #[test]
+    fn auto_cut_refuses_a_video_as_the_music() {
+        let dir = TempDir::new().expect("tempdir");
+        let mut state = stored_project(&dir);
+        let video_path = dir.path().join("with-sound.mp4");
+        tiny_video(&video_path, 30);
+        let video = import(&mut state, &video_path);
+        let error = state
+            .auto_cut(video, Some(&[video]), &AutoCutConfig::default())
+            .expect_err("a video is not music");
+        assert!(error.to_string().contains("not a sound file"), "{error}");
+        assert!(state.project().timeline.main.clips.is_empty());
     }
 
     #[test]

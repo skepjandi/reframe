@@ -6,6 +6,9 @@ import QtQuick.Controls
 // The horizontal rail scrolls: a phone carries more tools than its width. The selected tool is
 // the filled tile (soft accent fill, accent icon and label), the one selection indicator used by
 // every tab and rail.
+// `selection`, when set from the host's state (`selection: expr`), is the one source of truth: the
+// control follows it and snaps back to it when the host does not accept a pick. Binding `current`
+// instead stops following the host after the first pick.
 // Properties: collapsed (icons only; the vertical rail only), horizontal, sticky (false: a pick
 // emits `picked` but leaves `current` to the host, for rails that mix actions with panels).
 // Signals: picked(string id), collapseToggled(bool). Up/Down (Left/Right when horizontal) move.
@@ -13,6 +16,7 @@ FocusScope {
     id: root
     property var model: []
     property string current: ""
+    property var selection: undefined
     property bool collapsed: false
     property bool horizontal: false
     property bool sticky: true
@@ -43,7 +47,14 @@ FocusScope {
         if (sticky)
             current = model[i].id
         picked(model[i].id)
+        _follow()
     }
+    function _follow() {
+        if (selection !== undefined)
+            current = selection
+    }
+    onSelectionChanged: _follow()
+    Component.onCompleted: _follow()
     Keys.onPressed: event => {
         var next = horizontal ? Qt.Key_Right : Qt.Key_Down
         var prev = horizontal ? Qt.Key_Left : Qt.Key_Up

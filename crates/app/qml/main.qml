@@ -1028,7 +1028,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 name: "Transition edge"
                 model: [{value: "head", label: "In"}, {value: "tail", label: "Out"}]
-                current: win.transitionEdge === "head" ? 0 : 1
+                selection: win.transitionEdge === "head" ? 0 : 1
                 onPicked: (index, value) => win.transitionEdge = value
             }
             LookPanel {
@@ -1253,7 +1253,7 @@ ApplicationWindow {
             Segmented {
                 width: parent.width
                 name: "Rate control"
-                current: win.desktopRateMode
+                selection: win.desktopRateMode
                 model: [{ value: "crf", label: "Quality (CRF)" }, { value: "bitrate", label: "Bitrate" }]
                 onPicked: index => win.desktopRateMode = index
             }
@@ -1261,7 +1261,7 @@ ApplicationWindow {
                 visible: win.desktopRateMode === 0
                 width: parent.width
                 name: "CRF quality"
-                current: [18, 23, 28].indexOf(win.desktopCrf)
+                selection: [18, 23, 28].indexOf(win.desktopCrf)
                 model: [{ value: 18, label: "High" }, { value: 23, label: "Balanced" }, { value: 28, label: "Smaller" }]
                 onPicked: (index, value) => win.desktopCrf = value
             }
@@ -1294,7 +1294,7 @@ ApplicationWindow {
                 visible: win.desktopCover
                 width: parent.width
                 name: "Cover frame time"
-                current: win.desktopCoverAtPlayhead ? 1 : 0
+                selection: win.desktopCoverAtPlayhead ? 1 : 0
                 model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
                 onPicked: index => win.desktopCoverAtPlayhead = index === 1
             }

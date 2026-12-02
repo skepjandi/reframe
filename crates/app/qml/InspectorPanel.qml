@@ -130,7 +130,7 @@ ScrollArea {
                     Segmented {
                         width: parent.width
                         name: prop.label
-                        current: parent.rates.indexOf(Number(prop.value))
+                        selection: parent.rates.indexOf(Number(prop.value))
                         model: parent.rates.map(function (r) { return { value: r, label: r + "x" } })
                         onPicked: (index, value) => root.propertyEdited(prop.path, value)
                     }
