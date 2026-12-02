@@ -7,6 +7,9 @@ ColumnLayout {
     property var project: ({})
     property var assets: []
     signal aspectPicked(string id)
+    readonly property var images: assets.filter(function(asset) { return asset.kind === "image" })
+    readonly property int backgroundIndex: project.background && project.background.blur_main !== undefined ? 1
+            : (project.background && project.background.image !== undefined ? 2 : 0)
     signal backgroundPicked(var background)
 
     spacing: Theme.space2
@@ -27,20 +30,26 @@ ColumnLayout {
     }
     Txt { text: "Background"; font.weight: Font.Medium }
     Segmented {
+        id: backgroundKind
         Layout.fillWidth: true
         name: "Canvas background"
         model: [{value: "solid", label: "Colour"}, {value: "blur", label: "Blur"}, {value: "image", label: "Image"}]
-        current: root.project.background && root.project.background.blur_main !== undefined ? 1
-               : (root.project.background && root.project.background.image !== undefined ? 2 : 0)
+        current: root.backgroundIndex
         onPicked: (index, value) => {
             if (value === "blur") root.backgroundPicked({blur_main: {radius: Theme.defaultCanvasBlurRadius}})
             else if (value === "solid") root.backgroundPicked({solid: Format.hex(Theme.ground)})
-            else {
-                var images = root.assets.filter(function(asset) { return asset.kind === "image" })
-                if (images.length > 0)
-                    root.backgroundPicked({image: {asset: images[0].id}})
-            }
+            else if (root.images.length > 0) root.backgroundPicked({image: {asset: root.images[0].id}})
+            // picking changes `current` by assignment; the project decides what is shown
+            current = Qt.binding(function () { return root.backgroundIndex })
         }
+    }
+    Txt {
+        visible: root.images.length === 0
+        Layout.fillWidth: true
+        text: "Import an image into the media pool to use it as the background"
+        small: true
+        muted: true
+        wrapMode: Text.WordWrap
     }
     ColorPicker {
         visible: root.project.background && root.project.background.solid !== undefined
@@ -77,4 +86,5 @@ ColumnLayout {
                 root.backgroundPicked({image: {asset: images[index].id}})
         }
     }
+    Item { Layout.fillHeight: true }
 }

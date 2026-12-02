@@ -151,6 +151,18 @@ impl ExportSettings {
                 self.codec, self.width, self.height
             ));
         }
+        // H.264 level 5.2, the highest, allows 36,864 macroblocks (16x16 pixels) per frame; the
+        // encoders fail at open with an opaque error beyond it
+        const H264_MAX_PIXELS: u64 = 36_864 * 256;
+        if self.codec == VideoCodec::H264
+            && u64::from(self.width) * u64::from(self.height) > H264_MAX_PIXELS
+        {
+            return bad(format!(
+                "H.264 cannot encode {}x{} (at most 9.4 megapixels, about 3840x2400); \
+                 choose a smaller output size or upscale factor",
+                self.width, self.height
+            ));
+        }
         let video_ok = match self.container {
             Container::Mp4 => self.codec != VideoCodec::Ffv1,
             Container::Mov => matches!(

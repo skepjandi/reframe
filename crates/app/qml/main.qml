@@ -1368,6 +1368,7 @@ ApplicationWindow {
         id: captionExportDialog
         title: "Export captions"
         fileMode: FileDialog.SaveFile
+        defaultSuffix: win.captionFormat
         onAccepted: act("export_captions", {
             format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
         })
