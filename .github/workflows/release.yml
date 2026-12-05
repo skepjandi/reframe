@@ -50,7 +50,7 @@ jobs:
           cache: true
       - name: FFmpeg cache
         id: ffmpeg-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
           key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
@@ -93,7 +93,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
       - name: FFmpeg cache
         id: ffmpeg-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: vendor/ffmpeg/x86_64-pc-windows-msvc
           key: ffmpeg-windows-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
