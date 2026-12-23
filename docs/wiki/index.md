@@ -30,6 +30,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Classical AI Crate](./ai-crate.md) | Implemented model-free scene, beat, VAD, tracking, stabilization, flow/interpolation, auto-reframe, audio cleanup, colour, deflicker, upscaling and planners |
 | [Neural Crate](./neural-crate.md) | The on-device model runtime: Whisper transcription, Silero VAD, U2-Net-P matte, optional RNNoise, the model store |
 | [Update Crate](./update-crate.md) | Self-update from GitHub Releases on Windows and Linux: release check, verified download, in-place install, the opt-in setting |
+| [Agent Crate](./agent-crate.md) | The model layer of the built-in agent: streamed, tool-using conversations with the user's own provider (Anthropic, OpenAI, Gemini, OpenAI-compatible servers) |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |

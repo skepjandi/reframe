@@ -7,6 +7,13 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### feat(agent): talk to the user's own model provider
+
+**Area:** `feat(agent)`
+
+- New crate `reframe-agent`, model layer only: streamed conversations with tools, pictures and reasoning through Anthropic, OpenAI, Gemini and any OpenAI-compatible server (OpenRouter, Ollama, LM Studio, vLLM). Nothing in the app uses it yet.
+- Reasoning items return byte for byte, a request is never repeated after its first event, and a blocked stream stops at once when cancelled. The key never appears in an error or in debug output, and addresses that would expose it are refused. Tested against a loopback server; not yet confirmed with real keys ([Agent Crate](docs/wiki/agent-crate.md)).
+
 ### fix(core): undo takes back a whole gesture
 
 **Area:** `fix(core)`

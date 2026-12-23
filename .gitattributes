@@ -3,3 +3,5 @@
 *.ps1 text eol=crlf
 # Every pull request adds an entry at the top; keep both sides when two of them meet in a rebase.
 CHANGELOG.md merge=union
+# The decision log only grows at its end; two branches adding rows keep both.
+docs/wiki/roadmap.md merge=union
