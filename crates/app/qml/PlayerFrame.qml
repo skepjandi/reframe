@@ -49,6 +49,12 @@ FocusScope {
     property bool picking: false
     signal pointPicked(real x, real y)
     signal importRequested
+    // How playback keeps up (the session's `load`): "smooth", "reduced" or "behind". `offerCopies` stays
+    // on after a video proved too heavy, until the user answers.
+    property string load: "smooth"
+    property bool offerCopies: false
+    signal copiesRequested
+    signal copiesDeclined
 
     // The largest rectangle of this aspect inside w x h.
     function fit(w, h, ratio) {
@@ -138,6 +144,43 @@ FocusScope {
                     variant: "primary"
                     name: "Import media"
                     onActivated: root.importRequested()
+                }
+            }
+            Badge {
+                visible: root.load !== "smooth"
+                z: 21
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.margins: Theme.space2
+                text: "Lower quality to keep up"
+            }
+            Rectangle {
+                visible: root.offerCopies && !root.playing
+                z: 21
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.margins: Theme.space2
+                width: Math.min(parent.width - 2 * Theme.space2, offer.implicitWidth + 2 * Theme.space3)
+                height: offer.implicitHeight + 2 * Theme.space2
+                radius: Theme.radiusSmall
+                color: Theme.raised
+                border.width: Theme.borderWidth
+                border.color: Theme.outline
+                TapHandler {}    // a tap beside the buttons does not play
+                RowLayout {
+                    id: offer
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.space3
+                    anchors.rightMargin: Theme.space3
+                    spacing: Theme.space2
+                    Txt {
+                        Layout.fillWidth: true
+                        text: "This video is too heavy to play smoothly."
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                    }
+                    Btn { text: "Make small copies"; name: "Make small copies of the videos"; onActivated: root.copiesRequested() }
+                    IconBtn { icon: "x"; name: "Not now"; onActivated: root.copiesDeclined() }
                 }
             }
             TapHandler {

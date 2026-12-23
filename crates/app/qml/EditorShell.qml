@@ -84,11 +84,11 @@ FocusScope {
     property alias toasts: toastHost
     property alias toolPanel: dockedPanel
     readonly property bool hasSelection: timelineView.selection.length > 0
-    // the first selected clip (the phone's toolbar adapts to its kind), or null
+    // the clip picked last, which the inspector shows too (the phone's toolbar adapts to its kind), or null
     readonly property var selectedClip: {
         if (!hasSelection)
             return null
-        var hit = TimelineMath.find(tracks, timelineView.selection[0])
+        var hit = TimelineMath.find(tracks, timelineView.selection[timelineView.selection.length - 1])
         return hit ? hit.clip : null
     }
     readonly property bool landscape: width > height
@@ -140,11 +140,22 @@ FocusScope {
         if (media && !many)
             list.push({ action: "reverse", label: "Play backwards", icon: "rewind", checked: selectedClip.reversed === true })
         if ((kind === "text" || kind === "sticker") && !many)
-            list.push({ action: "follow_motion", label: "Follow what is under it", icon: "crosshair" })
+            list.push({ action: "follow_motion", label: "Track the motion under it", icon: "crosshair" })
         if (kind === "compound" && !many)
             list.push({ action: "ungroup", label: "Take the compound clip apart", icon: "ungroup" })
-        if (many)
-            list.push({ action: "group", label: "Make a compound clip", icon: "group" })
+        if (many) {
+            list.push({ action: "link_clips", label: "Keep these clips in sync", icon: "link" })
+            list.push({ action: "make_group", label: "Move these clips together", icon: "group" })
+            list.push({ action: "group", label: "Make a compound clip", icon: "layers" })
+        }
+        if (selectedClip && selectedClip.out_of_sync !== undefined)
+            list.push({ action: "sync_link", label: "Bring back in sync", icon: "refresh-cw" })
+        if (selectedClip && selectedClip.link !== undefined)
+            list.push({ action: "unlink_clips", label: kind === "audio" ? "Unlink from the picture" : "Unlink from the sound", icon: "unlink" })
+        if (selectedClip && selectedClip.group !== undefined)
+            list.push({ action: "release_group", label: "Take the group apart", icon: "ungroup" })
+        if (selectedClip && selectedClip.on_main === false)
+            list.push({ action: "set_follow", label: "Keep its place on the main clip", icon: "crosshair", checked: selectedClip.follow === true })
         return list.concat([
             { separator: true },
             { action: "delete", label: "Delete", icon: "trash", danger: true },
@@ -226,6 +237,7 @@ FocusScope {
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
+        else if (id === "linked") timelineView.linkedEditing = !timelineView.linkedEditing
         else if (id === "loop") playerFrame.loopToggled(!playerFrame.looping)
         else if (id === "fullscreen") root.fullscreenToggled(true)
         else if (id === "marker") timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks))
@@ -386,8 +398,10 @@ FocusScope {
                 }
                 IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: "Snapping"; checkable: true; follows: timelineView.snapping
                           onToggled: v => timelineView.snapping = v }
-                IconBtn { size: timelineTools.toolSize; icon: "link"; name: "Keep the main track packed"; checkable: true; follows: root.magnet
+                IconBtn { size: timelineTools.toolSize; icon: "chevrons-left"; name: "Keep the main track packed"; checkable: true; follows: root.magnet
                           onToggled: v => root.magnetToggled(v) }
+                IconBtn { size: timelineTools.toolSize; icon: "link"; name: "Edit linked clips together"; checkable: true; follows: timelineView.linkedEditing
+                          onToggled: v => timelineView.linkedEditing = v }
                 Item { Layout.fillWidth: true }
                 IconBtn { icon: "minus"; name: "Zoom out"; visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
                 IconBtn { icon: "plus"; name: "Zoom in"; visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
@@ -705,8 +719,10 @@ FocusScope {
     PopupMenu {
         id: markerMenu
         property string marker: ""
+        readonly property var shown: root.markers.find(function (m) { return m.id === marker })
         name: "Marker"
-        model: [{ action: "move", label: "Move to the playhead", icon: "arrow-left-right" },
+        model: [{ action: "follow", label: "Keep its place on the main clip", icon: "crosshair", checked: !!shown && shown.follow === true },
+                { action: "move", label: "Move to the playhead", icon: "arrow-left-right" },
                 { action: "remove", label: "Remove marker", icon: "trash", danger: true }]
         onTriggered: (index, entry) => root.markerActionRequested(entry.action, marker)
     }
@@ -735,7 +751,8 @@ FocusScope {
             { id: "overlay", label: "Add a picture and text track", icon: "layers" },
             { id: "audio", label: "Add a sound track", icon: "audio-lines" },
             { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },
-            { id: "magnet", label: "Keep the main track packed", icon: "link", checked: root.magnet },
+            { id: "magnet", label: "Keep the main track packed", icon: "chevrons-left", checked: root.magnet },
+            { id: "linked", label: "Edit linked clips together", icon: "link", checked: timelineView.linkedEditing },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
                  [licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [

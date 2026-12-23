@@ -8,6 +8,31 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): linked clips, groups, and titles that stay with the picture
+
+**Area:** `feat(core)`, `feat(app)`
+
+- Sound separated from a video stays linked to it. Cutting, trimming, moving, changing speed or deleting one does the same to the other. **Keep these clips in sync** links clips by hand, for example a video and its microphone recording.
+- Hold Alt while dragging, or switch off **Edit linked clips together**, to edit one alone. Trimming alone makes the sound start before or after its picture without losing sync.
+- A clip that is out of sync shows by how much. **Bring back in sync** fixes it.
+- **Move these clips together** makes a group: a title, its background and its sound move as one. A group can be inside another.
+- New titles, stickers and markers keep their place on the main clip under them, so an earlier cut no longer shifts them against the picture. It can be switched off for each.
+- The menu entry "Follow what is under it" is now called **Track the motion under it**.
+
+Not verified: phones. Sound that was separated in an older project is not linked until you link it.
+
+### perf(render): previews that decode only what they show
+
+**Area:** `perf(render)`, `feat(app)`
+
+- The preview converts pictures at the size they are shown. 4K at half size takes 27 ms per frame instead of 73, 1080p at half size 8 instead of 20.
+- When the picture stands still it is shown exactly as it will be exported, whatever the preview quality.
+- When a project is too heavy to play, the preview lowers its quality step by step and says so. If that is not enough, it offers to make small copies of the videos.
+- The next frame and the next clip are read ahead, so cuts do not stutter.
+- A blur is as strong in a small preview, and with small copies, as in the export.
+
+Not verified: phones, and 4K playback on an idle reference laptop.
+
 ### perf(ui): a timeline that stays quick with hundreds of clips
 
 **Area:** `perf(ui)`, `perf(session)`

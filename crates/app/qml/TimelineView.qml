@@ -77,6 +77,10 @@ FocusScope {
     }
     // how many ClipItems exist right now (culling keeps this far below the clip count)
     readonly property int renderedClips: lane.items.length
+    // Linked and grouped clips are edited together, unless this is off. Alt turns it over for a drag.
+    property bool linkedEditing: true
+    property bool _alt: false
+    readonly property bool alone: linkedEditing ? _alt : !_alt
     // the tick a drag snapped to, or -1 when it did not snap (the guide line shows at it)
     readonly property real guideAt: _drag !== null ? _drag.guide : -1
     readonly property var _noTrack: ({ id: "", kind: "overlay", name: "", clips: [] })
@@ -561,6 +565,10 @@ FocusScope {
                     trimmingEnd: shown.trim === "end"
                     locked: track.locked === true
                     muted: track.muted === true || track.hidden === true
+                    linked: src.link !== undefined
+                    outOfSync: src.out_of_sync || 0
+                    grouped: src.group !== undefined
+                    follow: src.follow === true
                     waveform: src.waveform || ""
                     viewFrom: (lane.page - 1) * lane.width - x
                     viewTo: (lane.page + 2) * lane.width - x
@@ -570,12 +578,24 @@ FocusScope {
                     z: shown.moving ? 2 : (selected ? 1 : 0)
                     onTapped: mode => root._tapClip(src.id, mode)
                     onDoubleTapped: root.clipOpened(src.id)
-                    onMoveBegan: root._beginMove(src.id)
+                    onMoveBegan: alone => {
+                        root._alt = alone
+                        root._beginMove(src.id)
+                    }
                     onMoveDelta: (dx, dy) => root._moveBy(dx, dy)
-                    onMoveEnded: root._endMove()
-                    onTrimBegan: edge => root._beginTrim(src.id, edge)
+                    onMoveEnded: {
+                        root._endMove()
+                        root._alt = false
+                    }
+                    onTrimBegan: (edge, alone) => {
+                        root._alt = alone
+                        root._beginTrim(src.id, edge)
+                    }
                     onTrimDelta: (edge, dx) => root._trimBy(edge, dx)
-                    onTrimEnded: edge => root._endTrim(edge)
+                    onTrimEnded: edge => {
+                        root._endTrim(edge)
+                        root._alt = false
+                    }
                     onMenuRequested: (x, y) => {
                         if (root.selection.indexOf(src.id) < 0)
                             root._tapClip(src.id, "replace")

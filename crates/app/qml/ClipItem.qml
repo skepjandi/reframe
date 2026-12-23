@@ -10,9 +10,9 @@ import QtQuick
 // Signals (pixel deltas are from the press point; the host does the tick maths):
 //   tapped(mode)            "replace" | "extend" (Shift) | "toggle" (Ctrl/Cmd)
 //   doubleTapped()
-//   moveBegan() moveDelta(dx, dy) moveEnded()
+//   moveBegan(alone) moveDelta(dx, dy) moveEnded()      `alone`: Alt was held at the press
 //   menuRequested(x, y)     right click or long press, in window coordinates
-//   trimBegan(edge) trimDelta(edge, dx) trimEnded(edge)     edge is "start" | "end"
+//   trimBegan(edge, alone) trimDelta(edge, dx) trimEnded(edge)     edge is "start" | "end"
 // Touch: only a selected clip moves or trims (an unselected clip is panned over, not dragged), and
 // the trim handles are wider. Keyboard handling belongs to the timeline (arrows, [ ], Ctrl+B).
 Item {
@@ -29,6 +29,13 @@ Item {
     property bool dragging: false
     property bool locked: false
     property bool muted: false
+    // Plays in sync with another clip, and by how much it does not (ticks, positive is late).
+    property bool linked: false
+    property real outOfSync: 0
+    property bool grouped: false
+    // Keeps its place on the main-track clip under it.
+    property bool follow: false
+    readonly property string relation: outOfSync !== 0 ? "unlink" : (linked ? "link" : (grouped ? "group" : (follow ? "crosshair" : "")))
     property url waveform: ""
     // What the window shows of this clip, in its own pixels.
     property real viewFrom: 0
@@ -48,10 +55,10 @@ Item {
                                                 Math.max(Theme.clipHandleWidth, width / 3))
     signal tapped(string mode)
     signal doubleTapped
-    signal moveBegan
+    signal moveBegan(bool alone)
     signal moveDelta(real dx, real dy)
     signal moveEnded
-    signal trimBegan(string edge)
+    signal trimBegan(string edge, bool alone)
     signal trimDelta(string edge, real dx)
     signal trimEnded(string edge)
     signal menuRequested(real x, real y)
@@ -63,6 +70,11 @@ Item {
     Accessible.name: label + ", " + kind + " clip"
     Accessible.description: "Starts " + Format.timecode(start, fpsNum, fpsDen)
             + ", duration " + Format.timecode(duration, fpsNum, fpsDen) + (locked ? ", locked" : "")
+            + (outOfSync !== 0 ? ", out of sync, " + lateness() : (linked ? ", linked" : ""))
+            + (grouped ? ", in a group" : "") + (follow ? ", keeps its place on the main track" : "")
+    function lateness() {
+        return Math.abs(outOfSync / Format.ticksPerSecond).toFixed(2) + " s " + (outOfSync > 0 ? "late" : "early")
+    }
     Accessible.selectable: true
     Accessible.selected: selected
 
@@ -117,8 +129,22 @@ Item {
                 color: Theme.text
                 anchors.verticalCenter: parent.verticalCenter
             }
+            Icon {
+                visible: root.relation !== ""
+                name: root.relation
+                size: Theme.iconSizeSmall - 2
+                color: Theme.text
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Badge {
+                visible: root.outOfSync !== 0
+                text: root.lateness()
+                tone: "danger"
+                anchors.verticalCenter: parent.verticalCenter
+                Accessible.ignored: true
+            }
             Txt {
-                width: Math.max(0, parent.width - Theme.iconSizeSmall - Theme.space1)
+                width: Math.max(0, parent.width - x)
                 text: root.label
                 small: true
                 font.weight: Font.Medium
@@ -162,7 +188,7 @@ Item {
                 grabPermissions: PointerHandler.CanTakeOverFromAnything    // nobody takes a trim from us
                 xAxis.enabled: true
                 yAxis.enabled: false
-                onActiveChanged: active ? root.trimBegan(handle.modelData) : root.trimEnded(handle.modelData)
+                onActiveChanged: active ? root.trimBegan(handle.modelData, (centroid.modifiers & Qt.AltModifier) !== 0) : root.trimEnded(handle.modelData)
                 onCentroidChanged: if (active)
                     root.trimDelta(handle.modelData, centroid.scenePosition.x - centroid.scenePressPosition.x)
             }
@@ -213,7 +239,7 @@ Item {
             target: null
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByHandlersOfSameType    // the timeline's pan and marquee may not take a clip drag
             enabled: !root.locked && (!Theme.touch || root.selected)
-            onActiveChanged: active ? root.moveBegan() : root.moveEnded()
+            onActiveChanged: active ? root.moveBegan((centroid.modifiers & Qt.AltModifier) !== 0) : root.moveEnded()
             onCentroidChanged: if (active)
                 root.moveDelta(centroid.scenePosition.x - centroid.scenePressPosition.x,
                                centroid.scenePosition.y - centroid.scenePressPosition.y)

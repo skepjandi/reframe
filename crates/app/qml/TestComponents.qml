@@ -585,6 +585,10 @@ QtObject {
         t.key(Qt.Key_Left)
         t.key(Qt.Key_Right)
         t.key(Qt.Key_End)
+        pf.load = "reduced"
+        t.check(t.texts(pf).indexOf("Lower quality to keep up") >= 0, "the player says when its quality falls")
+        pf.load = "smooth"
+        t.check(t.texts(pf).indexOf("Lower quality to keep up") < 0, "and stops saying so")
         t.same(pf.log, [["play", true], ["step", -1], ["step", 1], ["seek", 7056000000]], "PlayerFrame keys")
         pf.playing = true
         t.key(Qt.Key_Space)

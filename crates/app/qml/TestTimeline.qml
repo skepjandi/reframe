@@ -24,6 +24,7 @@ QtObject {
         touchClass()
         performance()
         delegates()
+        linkedClips()
     }
 
     function tracks() {
@@ -608,6 +609,31 @@ QtObject {
 
     function storeDelta(full, header, rows, clips, removed) {
         return JSON.stringify({ full: full, header: header, captions: full ? [] : null, tracks: rows, clips: clips, removed: removed })
+    }
+
+    // A drag tells the host whether linked clips stay behind: with Alt, or while the toggle is off.
+    function linkedClips() {
+        var view = make()
+        var data = tracks()
+        data[0].clips[0].link = 7
+        data[0].clips[0].out_of_sync = tps / 5
+        view.tracks = data
+        t.settle()
+        var clip = delegatesById(view)["A"]
+        t.check(t.texts(clip).indexOf("0.20 s late") >= 0, "a clip out of sync says by how much")
+        t.check(clip.Accessible.description.indexOf("out of sync, 0.20 s late") >= 0, "and to a screen reader")
+        var alone = []
+        view.clipMoved.connect(function () { alone.push(view.alone) })
+        function drag(mods) {
+            var at = delegatesById(view)["A"].mapToItem(null, 40, Theme.trackHeight / 2)
+            t.drag(at, Qt.point(at.x + 90, at.y), false, mods)
+        }
+        drag(0)
+        drag(Qt.AltModifier)
+        view.linkedEditing = false
+        drag(0)
+        t.same(alone, [false, true, true], "Alt and the toggle leave linked clips behind")
+        t.clear()
     }
 
     // A playhead move and a one-clip change keep the clip delegates the view already has.

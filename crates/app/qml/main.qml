@@ -27,6 +27,10 @@ ApplicationWindow {
     }
     readonly property var timelineData: timelineStore.current
     readonly property var playheadData: JSON.parse(backend.playhead)
+    // Playback was late even at the lowest quality, and there are no small copies yet to play instead.
+    property bool tooHeavy: false
+    onPlayheadDataChanged: if (playheadData.load === "behind" && !proxyData.useProxies)
+        tooHeavy = true
     readonly property var zoomData: JSON.parse(backend.zoom)
     readonly property var selectionData: JSON.parse(backend.selection)
     readonly property var teleprompterLive: JSON.parse(backend.teleprompter)
@@ -483,7 +487,7 @@ ApplicationWindow {
                     id: String(track.id),
                     clips: track.clips.map(function (clip) {
                         return Object.assign({}, clip, {
-                            id: String(clip.id), label: clip.name,
+                            id: String(clip.id), label: clip.name, on_main: track.kind === "main",
                             sourceOffset: clip.source_offset === null ? undefined : clip.source_offset,
                             sourceDuration: clip.source_duration === null ? undefined : clip.source_duration
                         })
@@ -494,6 +498,10 @@ ApplicationWindow {
                 return Object.assign({}, marker, { id: String(marker.id), at: marker.time })
             })
         }
+    }
+    // An edit of timeline clips: of the named ones only while linked clips are edited alone.
+    function edit(action, args) {
+        return act(action, Object.assign({ alone: shell.timeline.alone }, args))
     }
     function allClips() {
         var clips = []
@@ -1039,6 +1047,14 @@ ApplicationWindow {
         magnet: project.magnet
         previewScale: timelineData.preview_scale
         player.looping: playheadData.loop_enabled
+        player.load: playheadData.load
+        player.offerCopies: win.tooHeavy
+        player.onCopiesRequested: {
+            win.tooHeavy = false
+            // They are used in the player once they are there.
+            act("generate_proxies", {})
+        }
+        player.onCopiesDeclined: win.tooHeavy = false
         player.cropping: win.cropping
         player.canCrop: win.canCrop
         player.picking: win.pickingColor
@@ -1056,6 +1072,8 @@ ApplicationWindow {
         onTrackAddRequested: kind => act("add_track", { kind: kind })
         onMarkerActionRequested: (action, marker) => action === "remove"
                 ? act("remove_marker", { marker: marker })
+                : action === "follow"
+                ? act("set_follow", { marker: marker, on: !timelineData.markers.some(function (m) { return String(m.id) === marker && m.follow === true }) })
                 : act("move_marker", { marker: marker, time: String(playheadData.playhead) })
         onClipActionRequested: action => {
             if (action === "freeze") act("freeze_frame", {})
@@ -1064,13 +1082,15 @@ ApplicationWindow {
             else if (action === "follow_motion") act("follow_motion", {})
             else if (action === "group") act("group_clips", {})
             else if (action === "ungroup") act("ungroup_clip", {})
-            else if (action === "ripple_delete") act("delete_clips", { ripple: true })
+            else if (action === "ripple_delete") edit("delete_clips", { ripple: true })
+            else if (action === "set_follow") act("set_follow", { on: !(shell.selectedClip && shell.selectedClip.follow === true) })
+            else act(action, {})
         }
         onImportRequested: win.requestImport()
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
                 : win.newProject(1080, 1920)
-        onDuplicateRequested: act("duplicate_clips", {})
+        onDuplicateRequested: edit("duplicate_clips", {})
         onBackRequested: win.page = "home"
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
         onShortcutsResetRequested: win.resetShortcuts()
@@ -1092,20 +1112,20 @@ ApplicationWindow {
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
-            act("move_clip", { clip: clip, track: toTrack, start: String(start), snap: timeline.snapping })
+            edit("move_clip", { clip: clip, track: toTrack, start: String(start), snap: timeline.snapping })
         timeline.onClipTrimmed: (clip, edge, start, duration) => {
             var old = TimelineMath.find(timeline.tracks, clip).clip
             var delta = edge === "start" ? start - old.start : start + duration - old.start - old.duration
-            act("trim_clip", { clip: clip, edge: edge === "start" ? "head" : "tail",
+            edit("trim_clip", { clip: clip, edge: edge === "start" ? "head" : "tail",
                                delta: String(delta), snap: timeline.snapping })
         }
-        timeline.onClipsMoved: (clips, delta) => act("move_clips", { clips: clips, delta: String(delta) })
+        timeline.onClipsMoved: (clips, delta) => edit("move_clips", { clips: clips, delta: String(delta) })
         timeline.onClipsSplit: (clips, at) => {
             act("seek", { time: String(at) })
-            act("split_at_playhead", { clips: clips })
+            edit("split_at_playhead", { clips: clips })
         }
         // other clips stay where they are; the magnet closes the main track's gap by itself
-        timeline.onDeleteRequested: ids => act("delete_clips", { clips: ids, ripple: false })
+        timeline.onDeleteRequested: ids => edit("delete_clips", { clips: ids, ripple: false })
         timeline.onTrackReordered: (track, step) => {
             var entry = timelineData.tracks.filter(function (t) { return String(t.id) === track })[0]
             if (entry)
