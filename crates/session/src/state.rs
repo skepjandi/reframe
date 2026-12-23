@@ -1931,9 +1931,6 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
         AssetKind::Lut => Ok(kind),
         AssetKind::Image => match ImageSource::open(path) {
             Ok(_) => Ok(kind),
-            Err(_) if is_heif(path) => Err(format!(
-                "{name} is a HEIC photo, which Reframe cannot read yet; save it as JPEG or PNG first"
-            )),
             Err(_) => Err(unreadable()),
         },
         AssetKind::Video | AssetKind::Audio => {
@@ -1952,12 +1949,6 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
             }
         }
     }
-}
-
-fn is_heif(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
 }
 
 /// Whether any clip, nested ones included, has its background cut out.

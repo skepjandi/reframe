@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(media): iPhone photos, and a switch for HDR conversion
+
+**Area:** `feat(media)`, `feat(core)`, `feat(app)`
+
+- HEIC photos can be imported. Before, they had to be saved as JPEG first.
+- Photos taken in Display P3 or Adobe RGB show their real colours instead of dull ones.
+- A clip from an HDR video has the switch **Convert HDR to normal colours** in the inspector. Switch it off for files that are labelled HDR but are not.
+- The project file notes the colour labels of each video.
+
+Not verified: photos from many phone models. The test photos are drawn and were written by macOS.
+
 ### feat(app): linked clips, groups, and titles that stay with the picture
 
 **Area:** `feat(core)`, `feat(app)`

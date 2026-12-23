@@ -39,9 +39,9 @@ pub mod visual;
 
 pub use apply::{apply, apply_with};
 pub use canvas::{AspectPreset, Background, Canvas};
-pub use clip::{Clip, ClipKind, Deflicker, Link, Stabilization, StabilizeSample};
+pub use clip::{Clip, ClipKind, Deflicker, Link, SourceColor, Stabilization, StabilizeSample};
 pub use color::Rgba;
-pub use facts::AssetFacts;
+pub use facts::{AssetFacts, ColorFacts};
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
     Asset, AssetKind, FORMAT_VERSION, Group, Id, Marker, Project, ProjectError, Timeline, Track,

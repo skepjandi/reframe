@@ -77,6 +77,7 @@ Clip {
   link          { id, sync: Ticks }?     // clips with one link id play in sync
   group         group id?
   follow        bool                     // hold on to the main-track clip under it
+  source_color  "automatic" | "off"      // off: ignore the colour labels of the video, which can be wrong
   extensions    { <vendor.feature>: any JSON }?
 }
 
@@ -216,6 +217,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
+| `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
 | `set_canvas` / `set_background` / `rename_project` | | |
 | `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
 | `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |
@@ -288,19 +290,16 @@ Errors exit with code 2 and a message on stderr.
 
 ```
 Project   + color
-Asset     ~ facts: + color?
-Clip      + animations[], source_color
+Clip      + animations[]
           ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
           ~ kind: + graphic
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
-ColorFacts  { primaries, transfer, matrix, full_range, bit_depth, dolby_vision? }
-SourceColor automatic | off                                             // HDR to SDR per clip
 ```
 
 **Settings instead of measured data (#131).** `stabilization` is `{ strength, zoom, analysis }` and `deflicker` is `{ strength, analysis }`. `analysis` is the key of a file in `analysis/`: the hash of the media's content, the method and its version. A file covers the whole measured source range, so all clips of one recording share it. Values are looked up by source time. A missing or outdated file renders without the correction, is reported, and is rebuilt; an export waits or asks. The folder is disposable. Measurements found in a v6 file are moved into such a file when the project opens, so its look does not change.
 
-**Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020. `Asset.facts.color` records what the file says about itself; `Clip.source_color: off` ignores it for files with wrong labels.
+**Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020.
 
 **Graphic clips and motion (#107, #109).** `kind: graphic` holds a design size and a tree of nodes. `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. Both sections are completed by those issues.
 

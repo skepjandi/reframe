@@ -113,6 +113,42 @@ pub(crate) struct StreamColour {
     pub mastering_max_nits: Option<u32>,
 }
 
+/// One entry of an array of `count` packet side data.
+///
+/// # Safety
+/// `side` points to `count` valid entries that outlive the returned bytes.
+unsafe fn side_bytes<'a>(
+    side: *const sys::AVPacketSideData,
+    count: c_int,
+    kind: sys::AVPacketSideDataType,
+) -> Option<&'a [u8]> {
+    // SAFETY: promised by the caller; the entry's data holds `size` bytes.
+    unsafe {
+        let found = sys::av_packet_side_data_get(side, count, kind);
+        (!found.is_null() && !(*found).data.is_null())
+            .then(|| std::slice::from_raw_parts((*found).data, (*found).size))
+    }
+}
+
+/// # Safety
+/// As for [`side_bytes`].
+unsafe fn icc(side: *const sys::AVPacketSideData, count: c_int) -> Option<Vec<u8>> {
+    // SAFETY: promised by the caller.
+    unsafe { side_bytes(side, count, sys::AV_PKT_DATA_ICC_PROFILE) }.map(<[u8]>::to_vec)
+}
+
+/// # Safety
+/// As for [`side_bytes`].
+unsafe fn display_matrix(side: *const sys::AVPacketSideData, count: c_int) -> Option<[i32; 9]> {
+    // SAFETY: promised by the caller.
+    let bytes = unsafe { side_bytes(side, count, sys::AV_PKT_DATA_DISPLAYMATRIX) }?;
+    let mut matrix = [0; 9];
+    for (index, value) in matrix.iter_mut().enumerate() {
+        *value = ne_i32(bytes, index * 4)?;
+    }
+    Some(matrix)
+}
+
 fn ne_bytes<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..at + N)?.try_into().ok()
 }
@@ -159,6 +195,24 @@ pub(crate) struct StreamDesc {
     pub rotation_degrees: f64,
     pub colour: StreamColour,
 }
+
+/// The main picture of a HEIF file: tiles that lie side by side on a canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Still {
+    pub canvas: (u32, u32),
+    /// The part of the canvas that is the picture: left, top, width, height.
+    pub shown: (u32, u32, u32, u32),
+    /// The stream of each tile and where it lies.
+    pub tiles: Vec<(usize, (i32, i32))>,
+    /// A display matrix, as nine numbers in row order.
+    pub matrix: Option<[i32; 9]>,
+    pub icc: Option<Vec<u8>>,
+    /// Raw `AVColorPrimaries`.
+    pub primaries: i32,
+}
+
+/// More tiles than the largest photo has.
+const MAX_TILES: u32 = 4096;
 
 /// An opened demuxer.
 pub(crate) struct Input {
@@ -325,6 +379,100 @@ impl Input {
                     != 0,
                 rotation_degrees,
                 colour,
+            })
+        }
+    }
+
+    /// The picture that a HEIF file names as its main one. Its other pictures (a thumbnail, the
+    /// gain map that makes a photo HDR) are left out.
+    pub(crate) fn still(&self) -> Option<Still> {
+        // SAFETY: self.ctx is valid; `stream_groups` holds nb_stream_groups valid pointers, each to
+        // a group with nb_streams streams of self.ctx.
+        let groups = unsafe {
+            let (groups, count) = ((*self.ctx).stream_groups, (*self.ctx).nb_stream_groups);
+            (0..count as usize).map(move |index| *groups.add(index))
+        };
+        let main = groups.into_iter().find(|group| {
+            // SAFETY: as above; the union is a tile grid when the type says so.
+            unsafe {
+                (**group).type_ == sys::AV_STREAM_GROUP_PARAMS_TILE_GRID
+                    && (**group).disposition & sys::AV_DISPOSITION_DEFAULT as c_int != 0
+                    && !(**group).params.tile_grid.is_null()
+            }
+        });
+        match main {
+            Some(group) => self.tile_grid(group),
+            None => {
+                let main = (0..self.stream_count()).find(|index| {
+                    self.stream_ptr(*index).is_some_and(|stream| {
+                        // SAFETY: a valid stream; the field is a plain value.
+                        let disposition = unsafe { (*stream).disposition };
+                        disposition & sys::AV_DISPOSITION_DEFAULT as c_int != 0
+                    })
+                })?;
+                self.single(main)
+            }
+        }
+    }
+
+    fn single(&self, index: usize) -> Option<Still> {
+        let par = self.codec_parameters(index)?;
+        // SAFETY: par belongs to a stream of self.ctx; its side data array holds
+        // nb_coded_side_data entries.
+        let (size, primaries, side) = unsafe {
+            (
+                ((*par).width, (*par).height),
+                (*par).color_primaries as i32,
+                ((*par).coded_side_data, (*par).nb_coded_side_data),
+            )
+        };
+        let canvas = (u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?);
+        // SAFETY: the array described above, alive as long as self.
+        let (matrix, icc) = unsafe { (display_matrix(side.0, side.1), icc(side.0, side.1)) };
+        Some(Still {
+            canvas,
+            shown: (0, 0, canvas.0, canvas.1),
+            tiles: vec![(index, (0, 0))],
+            matrix,
+            icc,
+            primaries,
+        })
+    }
+
+    fn tile_grid(&self, group: *mut sys::AVStreamGroup) -> Option<Still> {
+        // SAFETY: group is a tile grid of self.ctx (checked by the caller). `offsets` holds nb_tiles
+        // entries, whose `idx` is an index into the group's streams, checked below.
+        unsafe {
+            let grid = (*group).params.tile_grid;
+            let count = (*grid).nb_tiles;
+            if count == 0 || count > MAX_TILES || (*grid).offsets.is_null() {
+                return None;
+            }
+            let mut tiles = Vec::with_capacity(count as usize);
+            for at in 0..count as usize {
+                let tile = (*grid).offsets.add(at);
+                if (*tile).idx >= (*group).nb_streams {
+                    return None;
+                }
+                let stream = *(*group).streams.add((*tile).idx as usize);
+                let index = usize::try_from((*stream).index).ok()?;
+                tiles.push((index, ((*tile).horizontal, (*tile).vertical)));
+            }
+            let side = ((*grid).coded_side_data, (*grid).nb_coded_side_data);
+            let first = self.single(tiles.first()?.0)?;
+            let size = |value| u32::try_from(value).ok();
+            Some(Still {
+                canvas: (size((*grid).coded_width)?, size((*grid).coded_height)?),
+                shown: (
+                    size((*grid).horizontal_offset)?,
+                    size((*grid).vertical_offset)?,
+                    size((*grid).width)?,
+                    size((*grid).height)?,
+                ),
+                tiles,
+                matrix: display_matrix(side.0, side.1).or(first.matrix),
+                icc: icc(side.0, side.1).or(first.icc),
+                primaries: first.primaries,
             })
         }
     }

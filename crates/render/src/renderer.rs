@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use reframe_ai::interp::{InterpConfig, interpolate_frame};
 use reframe_core::Background as CoreBackground;
 use reframe_core::caption::{CaptionStyle, Cue};
-use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::clip::{Clip, ClipKind, SourceColor};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_core::visual::Transform;
@@ -47,13 +47,14 @@ use reframe_frame::Frame;
 use reframe_fx::effects::Context;
 use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
+use reframe_media::HdrToSdr;
 
 use crate::anim::{self, Delta, Slot};
 use crate::convert;
 use crate::error::{RenderError, Result};
 use crate::options::RenderOptions;
 use crate::pool::{BUDGET, Pool};
-use crate::source::{self, Resolved, State, VideoReader, lock};
+use crate::source::{self, Picture, State, VideoReader, lock};
 use crate::text;
 use crate::unavailable;
 
@@ -122,14 +123,6 @@ pub struct Quality {
     /// See [`RenderOptions::preview_scale`].
     pub scale: f64,
     pub use_proxies: bool,
-}
-
-/// A video picture to decode.
-#[derive(Clone, PartialEq)]
-struct Picture {
-    asset: Resolved,
-    time: Ticks,
-    shrink: u32,
 }
 
 /// A clip's picture before the effect chain, and whether it is placed at its pixel size.
@@ -790,7 +783,6 @@ impl Renderer {
             state: &self.state,
             pool: &self.pool,
             hardware: self.options.hardware,
-            hdr_to_sdr: self.options.hdr_to_sdr,
             use_proxies,
             frame,
         }
@@ -834,21 +826,29 @@ impl Renderer {
         Ok(Some(Picture {
             time: self.query_time(clip, rel)?,
             shrink: self.shrink_for(ctx, clip, &shown.transform)?,
+            hdr_to_sdr: self.hdr_to_sdr(clip),
             asset,
         }))
+    }
+
+    fn hdr_to_sdr(&self, clip: &Clip) -> HdrToSdr {
+        match clip.source_color {
+            SourceColor::Automatic => self.options.hdr_to_sdr,
+            SourceColor::Off => HdrToSdr::Off,
+        }
     }
 
     /// Decodes pictures at the same time, so that layers do not wait for each other. They go to the
     /// picture cache, where drawing finds them; the output does not depend on this step.
     fn decode_together(&self, wanted: &[Picture], frame: u64, use_proxies: bool) {
         let reader = self.reader(frame, use_proxies);
-        let missing = |p: &&Picture| !reader.is_cached(&p.asset, p.time, p.shrink);
+        let missing = |p: &&Picture| !reader.is_cached(p);
         let wanted: Vec<&Picture> = wanted.iter().filter(missing).collect();
         let next = AtomicUsize::new(0);
         let work = || {
             while let Some(p) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) {
                 // Drawing reads it again and reports any error.
-                let _ = reader.frame(&p.asset, p.time, p.shrink);
+                let _ = reader.frame(p);
             }
         };
         // Ordinary threads, not rayon: see `Pool::read`. One that does not start leaves its work to
@@ -899,7 +899,12 @@ impl Renderer {
         match a.kind {
             AssetKind::Video => {
                 let reader = self.reader(ctx.frame, ctx.use_proxies);
-                Ok(Some(reader.frame(&a, t, shrink)?))
+                Ok(Some(reader.frame(&Picture {
+                    asset: a,
+                    time: t,
+                    shrink,
+                    hdr_to_sdr: self.hdr_to_sdr(clip),
+                })?))
             }
             AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
             AssetKind::Audio => Ok(None),

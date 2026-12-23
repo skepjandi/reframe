@@ -3700,3 +3700,59 @@ fn separated_sound_and_groups_are_edited_as_one() {
         "one title goes with the picture, one stays"
     );
 }
+
+/// An HDR video is recognised, shown converted, and the conversion can be switched off for one clip.
+/// A HEIC photo is imported like any other picture.
+#[test]
+fn hdr_videos_offer_their_conversion_and_heic_photos_open() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures");
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "HDR", &tmp.path().join("project"));
+    let files = [
+        "hdr/hlg-bt2020-10bit.mkv",
+        "hdr/bt709-sdr-8bit.mkv",
+        "tiled.heic",
+    ];
+    let report = state
+        .import_media(&files.map(|file| fixtures.join(file)))
+        .unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let mut switches = Vec::new();
+    for asset in &report.imported {
+        let place = json!({ "asset": asset.0 }).to_string();
+        let clips = must(&mut state, "add_to_timeline", &place).created;
+        must(&mut state, "select", &json!({ "clips": clips }).to_string());
+        let inspector: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+        let sections = inspector["sections"].as_array().unwrap().iter();
+        switches.push(sections.filter(|s| s["id"] == "source_color").count());
+    }
+    assert_eq!(switches, [1, 0, 0], "only the HDR video has the switch");
+
+    let facts = state
+        .project()
+        .asset(report.imported[0])
+        .unwrap()
+        .facts
+        .clone();
+    let color = facts.unwrap().color.unwrap();
+    assert_eq!((color.primaries, color.transfer, color.matrix), (9, 18, 9));
+    assert_eq!(color.bit_depth, 10);
+
+    let clips = &state.project().timeline.main.clips;
+    let hdr = |clip: &&reframe_core::Clip| clip.asset() == Some(report.imported[0]);
+    let (clip, start) = clips.iter().find(hdr).map(|c| (c.id, c.start)).unwrap();
+    let set = json!({ "clip": clip.0, "path": "source_color", "value": false });
+    let renderer =
+        reframe_render::Renderer::new(state.root(), reframe_render::RenderOptions::exact())
+            .unwrap();
+    let light = |state: &EditorState| -> u64 {
+        let frame = renderer.render_frame(state.project(), start).unwrap();
+        frame.data().iter().map(|value| u64::from(*value)).sum()
+    };
+    let converted = light(&state);
+    must(&mut state, "set_property", &set.to_string());
+    assert_ne!(light(&state), converted);
+    must(&mut state, "undo", "");
+    assert_eq!(light(&state), converted);
+}

@@ -37,7 +37,7 @@ const BT2020_TO_BT709: [[f32; 3]; 3] = [
     [-0.1246, 1.1329, -0.0083],
     [-0.0182, -0.1006, 1.1187],
 ];
-const DISPLAY_P3_TO_BT709: [[f32; 3]; 3] = [
+pub(crate) const DISPLAY_P3_TO_BT709: [[f32; 3]; 3] = [
     [1.2249, -0.2247, 0.0],
     [-0.0420, 1.0419, 0.0],
     [-0.0197, -0.0786, 1.0979],
@@ -253,7 +253,7 @@ fn hlg_inverse_oetf(value: f32) -> f32 {
     }
 }
 
-fn srgb_eotf(value: f32) -> f32 {
+pub(crate) fn srgb_eotf(value: f32) -> f32 {
     if value <= 0.040_45 {
         value / 12.92
     } else {
@@ -261,7 +261,7 @@ fn srgb_eotf(value: f32) -> f32 {
     }
 }
 
-fn srgb_oetf(linear: f32) -> f32 {
+pub(crate) fn srgb_oetf(linear: f32) -> f32 {
     if linear <= 0.003_130_8 {
         12.92 * linear
     } else {

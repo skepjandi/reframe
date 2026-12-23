@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::canvas::{Background, Canvas};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
-use crate::clip::ClipKind;
+use crate::clip::{ClipKind, SourceColor};
 use crate::color::Rgba;
 use crate::effects::ParamValue;
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
@@ -233,6 +233,10 @@ pub enum Operation {
         clip: Id,
         #[serde(default)]
         chroma_key: Option<ChromaKey>,
+    },
+    SetSourceColor {
+        clip: Id,
+        source_color: SourceColor,
     },
     SetAdjustment {
         clip: Id,

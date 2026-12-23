@@ -20,7 +20,7 @@ pub(crate) use rusty_ffmpeg::ffi as sys;
 pub(crate) use codec::{
     AudioSpec, Decoder, EncoderContext, EncoderSpec, SampleKind, VideoSpec, codec_exists,
 };
-pub(crate) use format::{Input, Output, Packet, StreamColour, StreamDesc};
+pub(crate) use format::{Input, Output, Packet, Still, StreamColour, StreamDesc};
 pub(crate) use frame::RawFrame;
 pub(crate) use scale::{Resampler, Scaler};
 

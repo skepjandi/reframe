@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use reframe_core::audio::{Duck, VocalIsolation};
+use reframe_core::clip::SourceColor;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::{KeyValue, ValueKind};
@@ -164,6 +165,7 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "crop.bottom" => json!(t.crop.bottom),
         "speed" => json!(clip.speed.rate.to_f64()),
         "reverse" => json!(clip.speed.reverse),
+        "source_color" => json!(clip.source_color == SourceColor::Automatic),
         "speed.curve" => json!(speed_curve_name(clip)),
         "audio.volume" => json!(audio.gain_db),
         "audio.pan" => json!(audio.pan),
@@ -452,6 +454,14 @@ pub fn set_operation(
                         .map_err(|e| AppError::invalid(e.to_string()))?;
                     Some(curve)
                 }
+            },
+        },
+        "source_color" => Operation::SetSourceColor {
+            clip: c,
+            source_color: if boolean(path, value)? {
+                SourceColor::Automatic
+            } else {
+                SourceColor::Off
             },
         },
         "reverse" => Operation::Reverse {
@@ -948,6 +958,13 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 })
                 .collect(),
         ));
+    }
+    let facts = clip
+        .asset()
+        .and_then(|id| project.asset(id)?.facts.as_ref());
+    if !audio_only && facts.is_some_and(|f| f.color.is_some_and(|color| color.beyond_sdr())) {
+        let convert = flag("source_color", "Convert HDR to normal colours", true);
+        out.push(section("source_color", "HDR video", vec![convert]));
     }
     if matches!(
         clip.kind,

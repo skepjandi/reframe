@@ -164,6 +164,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorFacts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of the first video track."
+        },
         "duration": {
           "format": "int64",
           "type": "integer"
@@ -726,6 +737,9 @@
         "slowmo": {
           "type": "boolean"
         },
+        "source_color": {
+          "$ref": "#/$defs/SourceColor"
+        },
         "speed": {
           "$ref": "#/$defs/Speed"
         },
@@ -981,6 +995,59 @@
           "type": "object"
         }
       ]
+    },
+    "ColorFacts": {
+      "additionalProperties": false,
+      "description": "The colour labels of a video, as the numbers of ITU-T H.273, which every video format uses.",
+      "properties": {
+        "bit_depth": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dolby_vision": {
+          "description": "The Dolby Vision profile.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "full_range": {
+          "type": "boolean"
+        },
+        "matrix": {
+          "description": "1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "primaries": {
+          "description": "1 is BT.709, 9 is BT.2020, 12 is Display P3, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transfer": {
+          "description": "1 is BT.709, 13 is sRGB, 16 is PQ, 18 is HLG, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "primaries",
+        "transfer",
+        "matrix",
+        "bit_depth"
+      ],
+      "type": "object"
     },
     "CropRect": {
       "additionalProperties": false,
@@ -1827,6 +1894,21 @@
         "blur"
       ],
       "type": "object"
+    },
+    "SourceColor": {
+      "description": "How a clip reads the colour labels of its video.",
+      "oneOf": [
+        {
+          "const": "automatic",
+          "description": "HDR and wide-colour video is converted to the project's colours.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "The labels are ignored: some files carry wrong ones.",
+          "type": "string"
+        }
+      ]
     },
     "Speed": {
       "additionalProperties": false,

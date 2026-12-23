@@ -238,9 +238,23 @@ pub struct Clip {
     /// main track itself.
     #[serde(default, skip_serializing_if = "is_false")]
     pub follow: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub source_color: SourceColor,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
+}
+
+/// How a clip reads the colour labels of its video.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SourceColor {
+    /// HDR and wide-colour video is converted to the project's colours.
+    #[default]
+    Automatic,
+    /// The labels are ignored: some files carry wrong ones.
+    Off,
 }
 
 /// Ties a clip to others that play in sync with it.
@@ -332,6 +346,7 @@ impl Clip {
             link: None,
             group: None,
             follow: false,
+            source_color: SourceColor::Automatic,
             extensions: Extensions::default(),
         }
     }

@@ -13,7 +13,7 @@ use reframe_media::{
     DecodeOptions, HdrToSdr, HwPolicy, ImageSource, MediaError, Probe, VideoDecoder,
 };
 
-use crate::cache::FrameCache;
+use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
 use crate::pool::{BUDGET, Pool};
 
@@ -114,6 +114,16 @@ pub fn resolve(
     })
 }
 
+/// A picture of a video asset to read.
+#[derive(Clone, PartialEq)]
+pub struct Picture {
+    pub asset: Resolved,
+    pub time: Ticks,
+    /// How many times smaller than the original it is wanted.
+    pub shrink: u32,
+    pub hdr_to_sdr: HdrToSdr,
+}
+
 /// What a video read needs from its renderer. It is `Copy`, so each thread of a parallel prefetch
 /// takes its own copy.
 #[derive(Clone, Copy)]
@@ -122,49 +132,58 @@ pub struct VideoReader<'a> {
     pub state: &'a Mutex<State>,
     pub pool: &'a Pool,
     pub hardware: HwPolicy,
-    pub hdr_to_sdr: HdrToSdr,
     pub use_proxies: bool,
     /// The render this read belongs to. Decoders from older renders are closed first.
     pub frame: u64,
 }
 
+impl Picture {
+    fn key(&self, path: PathBuf) -> PictureKey {
+        (path, self.time.0, self.hdr_to_sdr, self.shrink)
+    }
+}
+
 impl VideoReader<'_> {
-    /// The file to read for `asset`: its proxy when there is one and proxies are used.
-    fn path(&self, asset: &Resolved) -> Result<PathBuf> {
+    /// The file to read: the proxy when there is one and proxies are used.
+    fn path(&self, wanted: &Picture) -> Result<PathBuf> {
         if self.use_proxies {
-            proxy_or_original(self.root, self.state, self.hdr_to_sdr, asset)
+            proxy_or_original(self.root, self.state, wanted.hdr_to_sdr, &wanted.asset)
         } else {
-            Ok(asset.path.clone())
+            Ok(wanted.asset.path.clone())
         }
     }
 
-    /// Whether the picture at `t` is in the cache.
-    pub fn is_cached(&self, asset: &Resolved, t: Ticks, shrink: u32) -> bool {
-        let key = |path| (path, t.0, self.hdr_to_sdr, shrink);
-        self.path(asset)
-            .is_ok_and(|path| lock(self.state).frames.contains(&key(path)))
+    /// Whether the picture is in the cache.
+    pub fn is_cached(&self, wanted: &Picture) -> bool {
+        self.path(wanted)
+            .is_ok_and(|path| lock(self.state).frames.contains(&wanted.key(path)))
     }
 
-    /// The picture of a video asset at `t`. A cached picture costs nothing; otherwise a decoder
-    /// that reaches `t` cheaply reads it. No lock is held while decoding, so other threads go on.
+    /// A cached picture costs nothing; otherwise a decoder that reaches its time cheaply reads it.
+    /// No lock is held while decoding, so other threads go on.
     ///
-    /// The picture is `shrink` times smaller than the original. A proxy that is no larger than that
-    /// comes as it is.
-    pub fn frame(&self, asset: &Resolved, t: Ticks, shrink: u32) -> Result<Arc<Frame>> {
-        let path = self.path(asset)?;
-        let picture = (path, t.0, self.hdr_to_sdr, shrink);
+    /// A proxy that is no larger than the picture wanted comes as it is.
+    pub fn frame(&self, wanted: &Picture) -> Result<Arc<Frame>> {
+        let Picture {
+            asset,
+            time,
+            shrink,
+            hdr_to_sdr,
+        } = wanted;
+        let (t, shrink, hdr_to_sdr) = (*time, *shrink, *hdr_to_sdr);
+        let picture = wanted.key(self.path(wanted)?);
         let cached = lock(self.state).frames.get(&picture);
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let key = (picture.0.clone(), self.hdr_to_sdr);
+        let key = (picture.0.clone(), hdr_to_sdr);
         let open = |hardware| {
             VideoDecoder::open(
                 &key.0,
                 DecodeOptions {
                     max_dimension: None,
                     hardware,
-                    hdr_to_sdr: self.hdr_to_sdr,
+                    hdr_to_sdr,
                 },
             )
         };

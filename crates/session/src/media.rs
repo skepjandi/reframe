@@ -9,10 +9,10 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use reframe_core::{Asset, AssetFacts, AssetKind, Id, Ticks};
+use reframe_core::{Asset, AssetFacts, AssetKind, ColorFacts, Id, Ticks};
 use reframe_engine::{ResizeFilter, resize};
 use reframe_frame::Frame;
-use reframe_media::{ImageSource, Peak, probe, thumbnail_strip, waveform_peaks};
+use reframe_media::{ColourRange, ImageSource, Peak, probe, thumbnail_strip, waveform_peaks};
 
 use crate::events::{Event, EventSink};
 
@@ -138,6 +138,15 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
                     (facts.width, facts.height) = (info.width, info.height);
                     facts.frame_rate = video.frame_rate;
                     facts.rotation = video.rotation.degrees();
+                    let (primaries, transfer, matrix) = video.colour.numbers();
+                    facts.color = Some(ColorFacts {
+                        primaries,
+                        transfer,
+                        matrix,
+                        full_range: video.colour.range == ColourRange::Full,
+                        bit_depth: video.bit_depth,
+                        dolby_vision: video.colour.dolby_vision.map(|dv| dv.profile),
+                    });
                 }
                 info.has_audio = probed.audio.is_some();
                 facts.duration = info.duration;
