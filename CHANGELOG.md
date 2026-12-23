@@ -21,6 +21,11 @@ Pull requests run clippy and the tests on Linux, Windows and macOS, the FFmpeg m
 
 The first run found a real fault: `scripts/build-number.sh` could give two builds the same store number on Ubuntu 26.04, because two allocators held its `mkdir` lock at once. The lock is now one file that bash creates exclusively.
 
+Two more faults that only Linux and Windows builds had:
+
+- The Windows and Linux releases were built with Qt 6.8.3, which lacks the `SafeArea` the interface uses, so menus, dialogs and the start page logged errors. They now use Qt 6.9.3, like the phone builds.
+- Optimised files of very small videos failed on computers without a hardware encoder, because OpenH264 takes no side under 16 pixels. They are no longer made smaller than that, and an export below it says why it cannot be done.
+
 Not verified: the workflows have not run on GitHub runners, so the 20-minute pull-request budget, the warm cache, the Windows and macOS builds, the nightly and Android jobs and the release gate are unproven. Branch protection on `main` is an owner setting and has not been changed. Issue #132.
 
 ### docs(repo): code from others waits for a settled agreement, and a check enforces it

@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  QT_VERSION: 6.8.3
+  QT_VERSION: 6.9.3
   PROPTEST_FACTOR: 50
 
 jobs:

@@ -107,7 +107,8 @@ fn proxy_scales_round_to_even_sizes() {
         (1.0, (192, 128)),
         (0.25, (48, 32)),
         (0.3, (58, 38)),
-        (0.01, (2, 2)),
+        // Never smaller than the software encoder takes.
+        (0.01, (24, 16)),
     ] {
         let out = dir.path().join(format!("p{scale}.mp4"));
         generate_proxy(&src, &out, scale, &CancelToken::new(), |_| {}).unwrap();

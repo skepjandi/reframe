@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  QT_VERSION: 6.8.3
+  QT_VERSION: 6.9.3
 
 jobs:
   # The same checks as every pull request (ci.yml), run on the tagged commit first. A failing test, a broken

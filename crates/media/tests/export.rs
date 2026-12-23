@@ -728,3 +728,25 @@ fn a_frame_no_encoder_takes_names_the_encoders_and_the_size() {
         other => panic!("expected EncoderRefused, got {:?}", other.map(|_| ())),
     }
 }
+
+#[test]
+fn a_picture_too_small_for_the_software_encoder_is_refused_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    for (width, height, fits) in [(14, 64, false), (64, 14, false), (16, 16, true)] {
+        let mut settings = ExportSettings::new(
+            width,
+            height,
+            FrameRate::new(30, 1).unwrap(),
+            VideoCodec::H264,
+            Container::Mp4,
+        );
+        settings.hardware = HwPolicy::Off;
+        match Encoder::create(dir.path().join("small.mp4"), &settings) {
+            Ok(_) => assert!(fits, "{width}x{height}"),
+            Err(error) => {
+                assert!(!fits, "{width}x{height}: {error}");
+                assert!(error.to_string().contains("16 pixels"), "{error}");
+            }
+        }
+    }
+}
