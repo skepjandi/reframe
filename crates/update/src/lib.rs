@@ -30,3 +30,6 @@ pub use install::{OLD_SUFFIX, PACKAGE_MARKER, Target};
 pub use prefs::{CHECK_INTERVAL_SECS, PREFS_FILE, Prefs};
 pub use release::{Asset, LATEST_RELEASE_URL, Offer, Platform};
 pub use version::Version;
+
+#[cfg(windows)]
+compile_error!("deliberately broken on Windows only");

@@ -7,7 +7,7 @@ import QtQuick
 Interactive {
     id: root
     property string text: ""
-    property string icon: ""
+    property string icon: missingThing.name
     property string variant: "secondary"
 
     name: root.text
