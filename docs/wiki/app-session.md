@@ -480,7 +480,10 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 ## Preview pipeline
 
 - Every request carries a **generation number**. `request_preview` (on seek, on any edit, on a scale change) hands the worker an `Arc` of the project at the current revision; a request a newer one overtook is dropped before it renders, one overtaken while rendering is dropped before it is published. A fast scrub never shows an old picture after a new one. Counters (`requested`, `rendered`, `skipped`, `discarded`) are exposed for tests.
-- The worker keeps one `Renderer` and reuses it while the project root and `preview_scale` are unchanged; it renders `render_frame(project, playhead)` at the session's preview scale (0.05..1, default 0.5).
+- The worker keeps one `Renderer` while the project root is unchanged. Playback and scrubbing render at the session's preview scale (0.05..1, default 0.5).
+- **Still picture.** When no request follows for 250 ms, the same moment is rendered again at full scale from the original files, under a generation of its own. A paused preview is therefore the picture an export writes.
+- **Late frames.** During playback, frames that take longer than they last lower the quality in steps (70, 50, 35% of the chosen scale). The next pause brings it back. `EditorState::load` says so: `Reduced`, or `Behind` when even the lowest step is late.
+- After each frame of playback the worker reads the next one ahead (`Renderer::decode_ahead`).
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
 - The C++ side (`cpp/frame_provider.cpp`) registers two `QQuickImageProvider`s, `frames` and `thumbs`, before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
   - `frames/<generation>` — the preview picture.

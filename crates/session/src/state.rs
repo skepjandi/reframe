@@ -27,7 +27,7 @@ use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
 use crate::library;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
-use crate::preview::{FrameProvider, MediaContext, ProviderHub};
+use crate::preview::{self, FrameProvider, MediaContext, PreviewLoad, ProviderHub};
 use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
@@ -295,6 +295,7 @@ pub struct EditorState {
     missing_media: Vec<(Id, String)>,
     pub(crate) changed: Changed,
     last_preview_frame: Option<(i64, u64)>,
+    pub(crate) load: PreviewLoad,
     last_error: Option<String>,
     error_count: u64,
 }
@@ -394,6 +395,7 @@ impl EditorState {
             missing_media: Vec::new(),
             changed: Changed::all(),
             last_preview_frame: None,
+            load: PreviewLoad::default(),
             last_error: None,
             error_count: 0,
         };
@@ -1366,14 +1368,15 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
-        let result = self.preview.request(
+        let result = self.preview.request(preview::Request {
             project,
-            self.root(),
-            self.playhead,
-            self.preview_scale,
-            self.use_proxies,
-            self.cutout.clone(),
-        );
+            root: self.root(),
+            time: self.playhead,
+            scale: self.preview_scale,
+            use_proxies: self.use_proxies,
+            playing: self.playing,
+            cutout: self.cutout.clone(),
+        });
         match result {
             Ok(generation) => {
                 let frame = self.project().canvas.frame_rate.frame_index(self.playhead);
@@ -1636,7 +1639,15 @@ impl EditorState {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::PreviewReady(_) => self.changed.preview = true,
+            Event::PreviewReady(_) => {
+                self.changed.preview = true;
+                let load = self.preview.latest().map_or(self.load, |shown| shown.load);
+                // Pausing shows the full quality again, so the note goes too.
+                if load != self.load {
+                    self.load = load;
+                    self.changed.timeline = true;
+                }
+            }
             Event::MediaReady(_) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;

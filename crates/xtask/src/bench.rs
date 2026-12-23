@@ -45,6 +45,7 @@ const SUITES: [Suite; 2] = [
             "preview-100",
             "preview-50",
             "preview-25",
+            "preview-50-4k",
             "export-1080p30",
             "export-4k30",
             "export-4k60",

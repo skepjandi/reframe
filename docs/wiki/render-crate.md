@@ -8,6 +8,7 @@
 let renderer = Renderer::new(project_root, RenderOptions { preview_scale, use_proxies, hardware })?;
 renderer.render_frame(&project, t: Ticks) -> Result<Frame>           // the one frame graph
 renderer.frame_for_clock(&project, clock: Ticks) -> Result<RenderedFrame { index, time, frame }>
+renderer.render_frame_with(&project, t, Quality { scale, use_proxies }) / decode_ahead(&project, t, quality)
 renderer.canvas_size(&project) / cache_stats() / clear_caches() / counters() / release_memory()
 
 renderer.audio_plan(&project, MixOptions { sample_rate, channels }) -> AudioPlan   // .mix(range) -> Audio
@@ -45,6 +46,10 @@ Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path 
 
 
 Active project caption cues are drawn above the frame at their timeline times. `CaptionStyle.highlight_words` are rendered in `highlight_color` (default yellow); other words retain the caption's ordinary color. Preview and export both use this same frame path.
+
+**Quality.** `render_frame_with(project, t, Quality { scale, use_proxies })` renders at another size than the renderer was made for; every quality shares the caches and decoders. Below full scale a video picture is converted only as large as it is drawn: 1, 2, 4 or 8 times smaller than its file, from the canvas scale, the clip's scale and its crop. The step is part of the cache key, and a decoder changes it without a seek. At full scale pictures always come whole, so an export never sees a shrunk one. `Source.density` carries how much smaller a picture is, so that effects given in pixels (blur radius) keep their strength in small previews and with proxies.
+
+`decode_ahead(project, t, quality)` reads the pictures of the next frame and the first ones of clips that begin within half a second. Those clips get decoders of their own, so a jump cut inside one recording does not move the decoder that is playing.
 
 Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decoders` open decoders (8 on desktop, 4 on iOS and Android). A read takes the idle decoder of its file that stands closest to the wanted time. A decoder that already served the current frame belongs to another layer and is left alone, so two layers of one file open two decoders, as two files do, and each reads forward. When the pool is full, decoders this frame does not use are closed first, then its own are moved. The lock covers these choices only. Before the layers are drawn, `render_frame` decodes the video layers at the same time on ordinary threads and puts the pictures in the cache; drawing finds them there, so the result does not depend on it. These must not be rayon threads: colour conversion uses rayon, and a rayon worker that waits takes another job, which could then wait for a decoder while its thread holds one. The one picture cache (`BUDGET.picture_bytes`: 256 MiB, 96 MiB on phones) is keyed by file, source tick and HDR conversion and drops the least recently used. Parsed LUTs, decoded images and rendered text are cached too. `release_memory()` drops pictures and idle decoders; `clear_caches()` drops everything and restarts the counters.
 

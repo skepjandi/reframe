@@ -71,7 +71,7 @@ impl Renderer {
             let rel = Ticks(
                 ((2 * i as i128 + 1) * i128::from(clip.duration.0) / (2 * count as i128)) as i64,
             );
-            match self.clip_picture(project, clip, rel)? {
+            match self.clip_picture(project, clip, rel, height)? {
                 Some(picture) => frames.push(Renderer::shrink(&picture, height)?),
                 None => return Ok(Vec::new()),
             }

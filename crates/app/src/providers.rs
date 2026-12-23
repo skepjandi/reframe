@@ -109,14 +109,15 @@ mod tests {
         set_active_hub(Some(ProviderHub::new(provider.reader(), context)));
         assert!(fetch("frames/1").is_err(), "nothing rendered yet");
         let generation = provider
-            .request(
-                Arc::new(Project::untitled()),
-                PathBuf::from("."),
-                Ticks::ZERO,
-                0.05,
-                false,
-                None,
-            )
+            .request(reframe_session::preview::Request {
+                project: Arc::new(Project::untitled()),
+                root: PathBuf::from("."),
+                time: Ticks::ZERO,
+                scale: 0.05,
+                use_proxies: false,
+                playing: true,
+                cutout: None,
+            })
             .unwrap();
         provider
             .wait_for(generation, Duration::from_secs(20))
