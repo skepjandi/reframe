@@ -1340,6 +1340,7 @@ fn markers() {
         time: secs(t),
         label: format!("m{t}"),
         color: Rgba::GREEN,
+        follow: false,
     };
     let m5 = ok(&mut f.project, m(5)).created[0];
     let m2 = ok(&mut f.project, m(2)).created[0];
@@ -1375,7 +1376,8 @@ fn markers() {
             Operation::AddMarker {
                 time: secs(1),
                 label: "x".repeat(201),
-                color: Rgba::GREEN
+                color: Rgba::GREEN,
+                follow: false
             }
         ),
         OpError::Project(_)
@@ -1554,8 +1556,8 @@ fn audio_props_and_extraction() {
             track: None,
         },
     );
-    // A new audio track and the audio clip.
-    assert_eq!(applied.created.len(), 2);
+    // A new audio track, the audio clip and the link that keeps both in sync.
+    assert_eq!(applied.created.len(), 3);
     let extracted = clip(&f.project, applied.created[1]);
     assert_eq!(extracted.audio.extracted_from, Some(f.a));
     assert_eq!(
@@ -1571,7 +1573,7 @@ fn audio_props_and_extraction() {
             track: None,
         },
     );
-    assert_eq!(again.created.len(), 1);
+    assert_eq!(again.created.len(), 2);
     assert_eq!(f.project.timeline.audio.len(), 1);
     // Explicit track: must exist; overlap is refused.
     let track = f.project.timeline.audio[0].id;

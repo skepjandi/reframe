@@ -637,6 +637,7 @@ impl SmartContext {
                     } else {
                         BEAT_COLOR
                     },
+                    follow: true,
                 })
             })
             .collect();
@@ -686,6 +687,7 @@ impl SmartContext {
                     time: sound_on_timeline(&clip, time)?,
                     label: label.to_owned(),
                     color: Rgba::GREEN,
+                    follow: true,
                 })
             })
             .collect();
@@ -708,6 +710,7 @@ impl SmartContext {
                     time: clip.start.checked_add(cut.time)?,
                     label: "Scene cut".to_owned(),
                     color: Rgba::GREEN,
+                    follow: true,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -867,7 +870,11 @@ fn keep_only(project: &Project, clip: &Clip, keeps: &[(Ticks, Ticks)]) -> Result
         .timeline
         .find_clip(clip.id)
         .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip.id)))?;
-    let packs_itself = location.track == project.timeline.main.id && project.timeline.magnet;
+    let main = &project.timeline.main;
+    let on_main = |id: Id| main.clips.iter().any(|clip| clip.id == id);
+    // A clip linked to one on the main track goes where that one goes.
+    let packed = on_main(clip.id) || project.linked_with(clip.id).into_iter().any(on_main);
+    let packs_itself = packed && project.timeline.magnet;
     // Splits allocate ids for the right halves and their effects, so run them on a copy and read
     // the ids back.
     let mut scratch = project.clone();
@@ -1630,6 +1637,41 @@ mod tests {
         assert!(state.undo().expect("undo"));
         assert!(state.project().timeline.clip(old).is_some());
         assert!(state.project().timeline.clip(new).is_none());
+    }
+
+    /// Pauses cut out of separated sound are cut out of its picture too, wherever it lies.
+    #[test]
+    fn cutting_separated_sound_cuts_its_picture() {
+        let canvas = reframe_core::Canvas::new(64, 36, FrameRate::FPS_30);
+        let mut project = Project::new("Cut", canvas).unwrap();
+        let mut run = |op| reframe_core::apply(&mut project, op).unwrap().created;
+        let path = "media/a.mp4".to_owned();
+        let kind = AssetKind::Video;
+        let asset = run(Operation::ImportAsset { kind, path })[0];
+        let clip = run(Operation::AddClip {
+            track: Id(1),
+            kind: ClipKind::Media { asset },
+            start: Ticks::ZERO,
+            duration: Ticks(10 * TPS),
+            trim_in: Ticks::ZERO,
+        })[0];
+        run(Operation::ExtractAudio { clip, track: None });
+        let keeps = [(1, 3), (5, 8)].map(|(a, b)| (Ticks(a * TPS), Ticks(b * TPS)));
+        for magnet in [true, false] {
+            let mut project = project.clone();
+            reframe_core::apply(&mut project, Operation::SetMagnet { on: magnet }).unwrap();
+            let sound = project.timeline.audio[0].clips[0].clone();
+            let ops = keep_only(&project, &sound, &keeps).unwrap();
+            reframe_core::apply(&mut project, Operation::Batch { ops }).unwrap();
+            for track in [&project.timeline.main, &project.timeline.audio[0]] {
+                let spans = track
+                    .clips
+                    .iter()
+                    .map(|c| (c.start.0, c.trim_in.0, c.duration.0));
+                let spans: Vec<_> = spans.map(|(a, b, c)| (a / TPS, b / TPS, c / TPS)).collect();
+                assert_eq!(spans, [(0, 1, 2), (2, 5, 3)], "magnet {magnet}");
+            }
+        }
     }
 
     #[test]

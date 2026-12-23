@@ -280,6 +280,8 @@ pub struct EditorState {
     jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
+    /// See [`EditorState::alone`].
+    pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
     pub(crate) recorder: Option<reframe_audio::playback::Recorder>,
     /// Where the take being recorded goes on the timeline.
@@ -380,6 +382,7 @@ impl EditorState {
             jobs: 0,
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
+            alone: false,
             input_factory: default_input_factory(),
             recorder: None,
             recording_from: Ticks::ZERO,
@@ -1050,7 +1053,21 @@ impl EditorState {
 
     pub fn select(&mut self, ids: &[Id], mode: SelectMode) {
         let project = self.doc.project();
-        self.selection.select(project, ids, mode);
+        // A group is selected as one.
+        let mut all: Vec<Id> = Vec::with_capacity(ids.len());
+        for id in ids {
+            let mut group = if self.alone {
+                Vec::new()
+            } else {
+                project.grouped_with(*id)
+            };
+            // The clip that was named stays the one the inspector shows.
+            group.retain(|other| other != id);
+            group.push(*id);
+            all.retain(|known| !group.contains(known));
+            all.extend(group);
+        }
+        self.selection.select(project, &all, mode);
         self.changed.timeline = true;
         self.changed.inspector = true;
     }
@@ -2384,6 +2401,7 @@ mod tests {
                 time: mid,
                 label: "mid".to_owned(),
                 color: Rgba::GREEN,
+                follow: false,
             })
             .unwrap();
         assert_eq!(state.duration(), sec(3));

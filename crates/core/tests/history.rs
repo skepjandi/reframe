@@ -164,6 +164,7 @@ fn a_gesture_that_creates_ids_undoes_as_a_whole() {
                 time: secs(1),
                 label: "m".into(),
                 color: reframe_core::Rgba::GREEN,
+                follow: false,
             },
         ],
     );

@@ -39,6 +39,7 @@ Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
+Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent
 Cue       { id, start, end, text, language?, style?, lane? } // lane 0 primary; lanes stack upwards
 Teleprompter { script, speed: u32 hundredths of lines/s, font_size: px, mirror, countdown: Ticks }
 ```
@@ -73,6 +74,9 @@ Clip {
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
   analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
   captions      caption set id?  (media clips)
+  link          { id, sync: Ticks }?     // clips with one link id play in sync
+  group         group id?
+  follow        bool                     // hold on to the main-track clip under it
   extensions    { <vendor.feature>: any JSON }?
 }
 
@@ -108,6 +112,21 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 `Project::placed_cues()` returns the timeline's own cues and the computed ones together, sorted, each with its clip; `captions_at(t)` does it for one moment. Rendering, subtitle export and the interface use only these. A property test checks, after random edits, that every word shows exactly from the first to the last tick at which its clip plays it.
 
 `caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. ASS `\b1`/`\b0` spans round-trip as `highlight_words`; SRT, VTT and LRC cannot represent emphasis and deterministically drop highlight metadata. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
+
+### Links, groups and followers
+
+`core/src/links.rs`. No operation moves a related clip itself. Before each operation the positions of related clips are noted, and after it, once the main track has closed its gaps, one pass restores the relations. Whatever moved a clip, the others go with it.
+
+- **Link**: clips that play in sync, such as a picture and its separated sound (`extract_audio` links them). Trimming moves the edges that lie together; split, freeze, speed, reverse, delete and duplicate are done to all; each half of a split gets a link of its own. Only media and compound clips of one speed that overlap can be linked, at most one of them on the main track.
+- `sync` says how much further on this clip's source is than the reference clip's at the same moment: 0 for one recording. From it `Project::out_of_sync(clip)` computes how much later the clip plays than it should. Less than 1 ms counts as in sync.
+- **Group**: moves together, and is otherwise edited clip by clip. A group can be inside one other.
+- **Follow**: a clip or marker keeps its place on what the main-track clip *under its start* shows. Which clip that is, is looked up before each operation and not stored, so a split, a compound or a deleted clip leaves no broken reference.
+- A related clip that no longer fits on its track moves to a free one of the same kind, or to a new one. One that would begin before zero is cut there.
+- `alone { ops }` edits only the named clips: a J or L cut is a trim done alone, which leaves the clips in sync. Moving or retiming alone puts them out of sync, and later edits keep that distance until `sync_link`.
+- The magnet holds a clip on the main track in place, so moving a clip linked to it is refused with the reason. The same goes for a linked or grouped clip on a locked track. A follower on a locked track stays where it is.
+- A link or group with one member left is dropped.
+
+A property test checks after random edits that linked clips play the same source moment wherever they overlap.
 
 ### Templates
 
@@ -202,6 +221,11 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
+| `link_clips` / `unlink_clips` | `clips[]` | see Links, groups and followers |
+| `sync_link` | `clip` | moves the clips linked to it back in sync |
+| `group_clips` / `release_group` | `clips[]`, `name?` / `group` | a group whose clips are all named goes inside the new one |
+| `set_follow` | `item` (clip or marker), `on` | not for clips on the main track |
+| `alone` | `ops[]` | like `batch`, without the clips linked to or grouped with the named ones |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
 | `import_captions` | `cues`, `replace?` | timeline cues; `replace` removes all captions first, those of clips too |
 | `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent. A cue of a set keeps its times in the source |
@@ -263,22 +287,16 @@ Errors exit with code 2 and a message on stderr.
 ### New and changed parts
 
 ```
-Project   + color, groups[]
+Project   + color
 Asset     ~ facts: + color?
-Clip      + link?, group?, follows?, animations[], source_color
+Clip      + animations[], source_color
           ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
           ~ kind: + graphic
-Marker    + follows?
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
 ColorFacts  { primaries, transfer, matrix, full_range, bit_depth, dolby_vision? }
 SourceColor automatic | off                                             // HDR to SDR per clip
-Group       { id, name?, parent? }                                      // a parent has no parent
-Link        { id, sync: Ticks }                                         // clips with one id are linked
-Follows     { clip, offset: Ticks }
 ```
-
-**Links and groups (#142).** Clips with the same link `id` move, trim, split, change speed and are deleted together. `sync` is the timeline position of a clip's source zero when it was linked, measured against the link's first clip; the difference to its present position is how far the clip has drifted. A split gives the right halves a new link of their own. `group` only selects and moves together. `follows` holds an overlay, a sound or a marker at an offset from a main-track clip.
 
 **Settings instead of measured data (#131).** `stabilization` is `{ strength, zoom, analysis }` and `deflicker` is `{ strength, analysis }`. `analysis` is the key of a file in `analysis/`: the hash of the media's content, the method and its version. A file covers the whole measured source range, so all clips of one recording share it. Values are looked up by source time. A missing or outdated file renders without the correction, is reported, and is rebuilt; an export waits or asks. The folder is disposable. Measurements found in a v6 file are moved into such a file when the project opens, so its look does not change.
 

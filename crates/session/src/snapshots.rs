@@ -341,6 +341,10 @@ impl EditorState {
             thumb_count,
             peaks,
             waveform: has_audio,
+            link: clip.link.map(|link| link.id.0),
+            out_of_sync: self.project().out_of_sync(clip.id).map(|late| late.0),
+            group: clip.group.map(|group| self.project().outermost(group).0),
+            follow: clip.follow,
         }
     }
 

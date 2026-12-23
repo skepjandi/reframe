@@ -6,6 +6,7 @@ use crate::apply_helpers::{get_clip, refuse_clip_locked, with_clip};
 use crate::caption::{CaptionSet, Cue, Word, sort_cues};
 use crate::clip::{Clip, ClipKind};
 use crate::op::OpError;
+use crate::placed::excerpt;
 use crate::project::{Id, Project};
 use crate::template::visit_clips;
 
@@ -124,26 +125,30 @@ fn in_source(clip: &Clip, cue: &Cue) -> Option<Cue> {
         Some((a.min(b), a.max(b)))
     };
     let (start, end) = span(cue.start, cue.end)?;
-    // Heard backwards, the words are not the ones that the text says.
-    let words = if clip.speed.reverse {
-        &[][..]
-    } else {
-        &cue.words
+    let mut words = Vec::with_capacity(cue.words.len());
+    let mut first = None;
+    for (index, word) in cue.words.iter().enumerate() {
+        let (start, end) = span(word.start, word.end)?;
+        // A word that begins after the clip or ends before it is not heard in it.
+        if start < end {
+            first.get_or_insert(index);
+            let text = word.text.clone();
+            words.push(Word { start, end, text });
+        }
+    }
+    let text = match first {
+        Some(first) if words.len() < cue.words.len() => excerpt(cue, first, words.len()),
+        None if !cue.words.is_empty() => return None,
+        _ => cue.text.clone(),
     };
-    let words = words
-        .iter()
-        .map(|word| {
-            let (start, end) = span(word.start, word.end)?;
-            Some(Word {
-                start,
-                end,
-                text: word.text.clone(),
-            })
-        })
-        .collect::<Option<Vec<Word>>>()?;
+    if clip.speed.reverse {
+        // Heard backwards, the words are not the ones that the text says.
+        words.clear();
+    }
     (end > start).then(|| Cue {
         start,
         end,
+        text,
         words,
         ..cue.clone()
     })

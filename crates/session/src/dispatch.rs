@@ -103,6 +103,12 @@ pub const ACTIONS: &[&str] = &[
     "move_clips",
     "group_clips",
     "ungroup_clip",
+    "link_clips",
+    "unlink_clips",
+    "sync_link",
+    "make_group",
+    "release_group",
+    "set_follow",
     // properties
     "set_property",
     "get_property",
@@ -541,6 +547,9 @@ impl EditorState {
             _ => return Err(AppError::invalid("the arguments must be a JSON object")),
         };
         let a = Args(map);
+        if a.flag("alone", false)? && !self.alone {
+            return self.alone(|state| state.run_action(name, args));
+        }
         let none = Ok(Outcome::none());
         match name {
             // ---------------- session
@@ -857,6 +866,15 @@ impl EditorState {
             }
             "group_clips" => self.group_clips(a.ids("clips")?.as_deref()),
             "ungroup_clip" => self.ungroup_clip(a.opt_id("clip")?),
+            "link_clips" => self.link_clips(a.ids("clips")?.as_deref()),
+            "unlink_clips" => self.unlink_clips(a.ids("clips")?.as_deref()),
+            "sync_link" => self.sync_link(a.opt_id("clip")?),
+            "make_group" => self.make_group(a.ids("clips")?.as_deref(), a.opt_str("name")?),
+            "release_group" => self.release_group(a.opt_id("clip")?),
+            "set_follow" => {
+                let marker = a.opt_id("marker")?;
+                self.set_follow(a.ids("clips")?.as_deref(), marker, a.flag("on", true)?)
+            }
             // ---------------- properties
             "set_property" => self.set_property(a.opt_id("clip")?, a.str("path")?, a.req("value")?),
             "get_property" => self.get_property(a.opt_id("clip")?, a.str("path")?),

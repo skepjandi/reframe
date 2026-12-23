@@ -146,6 +146,18 @@ pub struct ClipJson {
     pub peaks: Vec<f64>,
     /// Peaks for this clip are available through `waveform` (see the wiki).
     pub waveform: bool,
+    /// Clips with the same number are linked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u64>,
+    /// How much later than the clip it is linked to this one plays; negative is earlier. `None` when
+    /// it is in sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of_sync: Option<i64>,
+    /// The outermost group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
