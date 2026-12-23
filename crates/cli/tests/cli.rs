@@ -388,7 +388,7 @@ fn info_reports_missing_media_migrations_and_recoverable_edits() {
 }
 
 #[test]
-fn info_names_the_clips_whose_analysis_an_upgrade_dropped() {
+fn info_names_the_clips_to_measure_again_after_an_upgrade() {
     let tmp = tempfile::tempdir().unwrap();
     let folder = tmp.path().join("old");
     std::fs::create_dir_all(folder.join("media")).unwrap();
@@ -396,7 +396,7 @@ fn info_names_the_clips_whose_analysis_an_upgrade_dropped() {
     std::fs::write(folder.join("project.json"), v6).unwrap();
     let text = stdout(&reframe(&["info", folder.to_str().unwrap()]));
     assert!(
-        text.contains("analyse:  stabilize or deflicker again: clip 4\n"),
+        text.contains("measure:  at the next export: clip 3, 3, 4\n"),
         "{text}"
     );
 }

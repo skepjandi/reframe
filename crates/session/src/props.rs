@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use reframe_core::audio::{Duck, VocalIsolation};
-use reframe_core::clip::SourceColor;
+use reframe_core::clip::{Deflicker, SourceColor, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::{KeyValue, ValueKind};
@@ -166,6 +166,8 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "speed" => json!(clip.speed.rate.to_f64()),
         "reverse" => json!(clip.speed.reverse),
         "source_color" => json!(clip.source_color == SourceColor::Automatic),
+        "stabilization" => json!(clip.stabilization.map_or(0.0, |s| s.strength * 100.0)),
+        "deflicker" => json!(clip.deflicker.is_some()),
         "speed.curve" => json!(speed_curve_name(clip)),
         "audio.volume" => json!(audio.gain_db),
         "audio.pan" => json!(audio.pan),
@@ -455,6 +457,26 @@ pub fn set_operation(
                     Some(curve)
                 }
             },
+        },
+        "stabilization" => {
+            let strength = number(path, value)? / 100.0;
+            let analysis = clip.stabilization.and_then(|s| s.analysis);
+            Operation::SetSmartProcessing {
+                clip: c,
+                stabilization: (strength > 0.0).then_some(Stabilization { strength, analysis }),
+                deflicker: clip.deflicker,
+                slowmo: clip.slowmo,
+                cutout: clip.cutout,
+            }
+        }
+        "deflicker" => Operation::SetSmartProcessing {
+            clip: c,
+            stabilization: clip.stabilization,
+            deflicker: boolean(path, value)?.then(|| Deflicker {
+                analysis: clip.deflicker.and_then(|d| d.analysis),
+            }),
+            slowmo: clip.slowmo,
+            cutout: clip.cutout,
         },
         "source_color" => Operation::SetSourceColor {
             clip: c,
@@ -958,6 +980,24 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 })
                 .collect(),
         ));
+    }
+    let mut steady = Vec::new();
+    if clip.stabilization.is_some() {
+        let strength = (0.0, 100.0);
+        steady.push(num(
+            "stabilization",
+            "Strength",
+            strength,
+            1.0,
+            0.0,
+            Some("%"),
+        ));
+    }
+    if clip.deflicker.is_some() {
+        steady.push(flag("deflicker", "Remove flicker", false));
+    }
+    if !steady.is_empty() {
+        out.push(section("steady", "Stabilization", steady));
     }
     let facts = clip
         .asset()

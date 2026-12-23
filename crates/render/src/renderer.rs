@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 
 use reframe_ai::interp::{InterpConfig, interpolate_frame};
 use reframe_core::Background as CoreBackground;
+use reframe_core::analysis::{Brightness, CameraPath};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind, SourceColor};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
@@ -592,8 +593,9 @@ impl Renderer {
             #[cfg(not(feature = "neural"))]
             return Err(RenderError::CutoutUnavailable(clip.id.0));
         }
-        if let Some(deflicker) = &clip.deflicker
-            && let Some(gain) = deflicker.gain_at(self.query_time(clip, rel_src)?)
+        if let Some(key) = clip.deflicker.and_then(|deflicker| deflicker.analysis)
+            && let Some(light) = source::measured::<Brightness>(&self.root, &self.state, &key)
+            && let Some(gain) = light.at(&key, self.query_time(clip, rel_src)?)
         {
             *frame = Arc::new(gain_frame(frame, gain)?);
         }
@@ -647,15 +649,21 @@ impl Renderer {
         neighbour: bool,
     ) -> Result<convert::Resolved> {
         let mut res = convert::resolve(clip, rel_vis);
-        if let Some(stabilization) = &clip.stabilization
+        if let Some(stabilization) = clip.stabilization
+            && let Some(key) = stabilization.analysis
+            && let Some(path) = source::measured::<CameraPath>(&self.root, &self.state, &key)
             && let Some(source) = self.source_size(ctx, clip)?
-            && let Some(sample) = stabilization.sample_at(self.query_time(clip, rel_src)?)
+            && let Some((sample, zoom)) = path.at(
+                &key,
+                self.query_time(clip, rel_src)?,
+                stabilization.strength,
+            )
         {
             let canvas = &ctx.project.canvas;
             convert::stabilize(
                 &mut res.transform,
-                sample,
-                stabilization.zoom,
+                &sample,
+                zoom,
                 source,
                 (f64::from(canvas.width), f64::from(canvas.height)),
             );

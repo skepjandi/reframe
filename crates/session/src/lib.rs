@@ -10,6 +10,7 @@ pub mod events;
 pub mod export_job;
 pub mod library;
 pub mod licenses;
+pub mod measure;
 pub mod media;
 pub mod models;
 pub mod preview;

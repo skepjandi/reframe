@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use common::*;
 use reframe_core::audio::AudioProps;
-use reframe_core::clip::DeflickerGain;
 use reframe_core::effects::{EffectSpec, ParamSpec, ParamValue, StaticRegistry};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
@@ -18,42 +17,27 @@ use reframe_core::visual::{
     Transition,
 };
 use reframe_core::{
-    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, StabilizeSample, Ticks,
-    apply_with,
+    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, Ticks, apply_with,
 };
 
 #[test]
 fn smart_processing_is_validated_undoable_and_reported() {
     let mut f = fixture();
     let before = clip(&f.project, f.a);
+    let key = |name: &str| Some(name.parse().unwrap());
     let stabilization = Stabilization {
-        samples: vec![StabilizeSample {
-            at: Ticks::ZERO,
-            translate_x: 2.0,
-            translate_y: -1.0,
-            rotation: 0.1,
-            scale: 1.02,
-        }],
-        zoom: 1.05,
+        strength: 0.5,
+        analysis: key("stabilize-1-00000000000000ff-0-100-10"),
     };
     let deflicker = Deflicker {
-        gains: vec![
-            DeflickerGain {
-                at: Ticks(0),
-                gain: 0.9,
-            },
-            DeflickerGain {
-                at: Ticks(1),
-                gain: 1.1,
-            },
-        ],
+        analysis: key("deflicker-1-00000000000000ff-0-100-10"),
     };
     let applied = ok(
         &mut f.project,
         Operation::SetSmartProcessing {
             clip: f.a,
-            stabilization: Some(stabilization.clone()),
-            deflicker: Some(deflicker.clone()),
+            stabilization: Some(stabilization),
+            deflicker: Some(deflicker),
             slowmo: true,
             cutout: true,
         },
@@ -66,29 +50,27 @@ fn smart_processing_is_validated_undoable_and_reported() {
     ok(&mut f.project, applied.inverse);
     assert_eq!(clip(&f.project, f.a), before);
 
-    let invalid = Stabilization {
-        samples: vec![StabilizeSample {
-            at: Ticks::ZERO,
-            translate_x: f64::NAN,
-            translate_y: 0.0,
-            rotation: 0.0,
-            scale: 1.0,
-        }],
-        zoom: 1.0,
+    let too_strong = Stabilization {
+        strength: 1.5,
+        ..stabilization
     };
-    assert!(matches!(
-        fails(
-            &mut f.project,
-            Operation::SetSmartProcessing {
-                clip: f.a,
-                stabilization: Some(invalid),
-                deflicker: None,
-                slowmo: false,
-                cutout: false,
-            },
-        ),
-        OpError::Project(ProjectError::InvalidField { .. })
-    ));
+    let of_another_kind = Stabilization {
+        analysis: deflicker.analysis,
+        ..stabilization
+    };
+    for invalid in [too_strong, of_another_kind] {
+        let set = Operation::SetSmartProcessing {
+            clip: f.a,
+            stabilization: Some(invalid),
+            deflicker: None,
+            slowmo: false,
+            cutout: false,
+        };
+        assert!(matches!(
+            fails(&mut f.project, set),
+            OpError::Project(ProjectError::InvalidField { .. })
+        ));
+    }
 }
 
 #[test]

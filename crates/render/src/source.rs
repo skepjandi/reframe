@@ -1,10 +1,12 @@
 //! Media access for the renderer: asset resolution, reads from the decoder pool, the picture
 //! cache, still images and LUT files.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use reframe_core::analysis::{self, AnalysisKey, Measured};
 use reframe_core::project::{AssetKind, Id, Project};
 use reframe_core::time::Ticks;
 use reframe_frame::Frame;
@@ -35,8 +37,25 @@ pub struct State {
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
+    pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
+}
+
+/// The values of a measurement, kept after the first use. A clip whose measurement is not there is
+/// drawn without it.
+pub fn measured<T: Measured + Send + Sync + 'static>(
+    root: &Path,
+    state: &Mutex<State>,
+    key: &AnalysisKey,
+) -> Option<Arc<T>> {
+    if let Some(values) = lock(state).measured.get(key) {
+        return Arc::clone(values).downcast().ok();
+    }
+    let values = Arc::new(analysis::load::<T>(root, key)?);
+    let shared: Arc<dyn Any + Send + Sync> = Arc::<T>::clone(&values);
+    lock(state).measured.insert(*key, shared);
+    Some(values)
 }
 
 pub fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -51,6 +70,7 @@ impl State {
             luts: HashMap::new(),
             probes: HashMap::new(),
             text: HashMap::new(),
+            measured: HashMap::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
         }
     }

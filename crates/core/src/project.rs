@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::{AnalysisKey, Method};
 use crate::canvas::Canvas;
 use crate::caption::Captions;
 use crate::clip::{Clip, ClipKind};
@@ -462,14 +463,25 @@ impl Project {
         self.timeline.clip(id)
     }
 
-    /// The clips whose saved analysis a format upgrade could not carry over ([`AnalyseAgain`]).
-    pub fn clips_to_analyse_again(&self) -> Vec<Id> {
-        self.timeline
-            .tracks()
-            .flat_map(|(track, _)| &track.clips)
-            .filter(|clip| !clip.analyse_again.is_empty())
-            .map(|clip| clip.id)
-            .collect()
+    /// Points a clip's setting, also inside a compound clip, at its measurement.
+    pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
+        crate::template::visit_clips(&mut self.timeline, &mut |c| {
+            if c.id != clip {
+                return;
+            }
+            match key.method {
+                Method::Stabilize => {
+                    if let Some(setting) = &mut c.stabilization {
+                        setting.analysis = Some(key);
+                    }
+                }
+                Method::Deflicker => {
+                    if let Some(setting) = &mut c.deflicker {
+                        setting.analysis = Some(key);
+                    }
+                }
+            }
+        });
     }
 
     /// Marker positions, for snapping.
@@ -822,20 +834,19 @@ fn validate_smart_props(clip: &Clip) -> Result<(), ProjectError> {
     field(
         clip.id,
         check(
-            clip.stabilization
-                .as_ref()
-                .is_none_or(crate::clip::Stabilization::validate)
-                && (clip.stabilization.is_none() || media),
+            clip.stabilization.is_none_or(|s| {
+                let key = s.analysis.is_none_or(|key| key.method == Method::Stabilize);
+                media && key && (0.0..=1.0).contains(&s.strength)
+            }),
             "stabilization",
         ),
     )?;
     field(
         clip.id,
         check(
-            clip.deflicker
-                .as_ref()
-                .is_none_or(crate::clip::Deflicker::validate)
-                && (clip.deflicker.is_none() || media),
+            clip.deflicker.is_none_or(|d| {
+                media && d.analysis.is_none_or(|key| key.method == Method::Deflicker)
+            }),
             "deflicker",
         ),
     )?;

@@ -26,6 +26,7 @@ use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
 use crate::library;
+use crate::measure::Measuring;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
 use crate::preview::{self, FrameProvider, MediaContext, PreviewLoad, ProviderHub};
 use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
@@ -47,13 +48,13 @@ pub const SNAP_PIXELS: f64 = 8.0;
 pub const DEFAULT_PREVIEW_SCALE: f64 = 0.5;
 
 /// The project the session edits: a folder on disk, or scratch memory until the user picks one.
-struct Scratch {
+pub(crate) struct Scratch {
     project: Project,
     history: History,
     dirty: bool,
 }
 
-enum Doc {
+pub(crate) enum Doc {
     Memory(Box<Scratch>),
     Stored(Box<ProjectStore>),
 }
@@ -217,8 +218,6 @@ pub struct OpenSummary {
     pub missing_media: Vec<(Id, String)>,
     /// The format version the file had, if it was older and was upgraded in memory.
     pub migrated_from: Option<u32>,
-    /// Clips whose stabilization or deflicker result the upgrade could not carry over.
-    pub analyse_again: Vec<Id>,
     /// Effects, transitions and the like that this build does not have; rendering skips them.
     pub unavailable: Vec<reframe_render::Unavailable>,
     /// Journal operations from a crashed session waiting for `recover_project`.
@@ -252,7 +251,7 @@ impl Gestures {
 }
 
 pub struct EditorState {
-    doc: Doc,
+    pub(crate) doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
     pub(crate) models_dir: Option<PathBuf>,
     /// The folder that holds every project (phones), with what was found in it.
@@ -282,6 +281,7 @@ pub struct EditorState {
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
     smart: Option<SmartJob>,
+    pub(crate) measuring: Measuring,
     pub(crate) smart_status: SmartStatus,
     /// The last worker job number given out; a late event of an older job is ignored.
     jobs: u64,
@@ -388,6 +388,7 @@ impl EditorState {
             proxy: None,
             proxy_status: ProxyStatus::idle(),
             smart: None,
+            measuring: Measuring::default(),
             smart_status: SmartStatus::default(),
             jobs: 0,
             transcribe: None,
@@ -549,6 +550,8 @@ impl EditorState {
         ctx.root = root;
         ctx.project = Some(project);
         ctx.analyses = self.worker.results();
+        drop(ctx);
+        self.find_unmeasured();
     }
 
     pub fn take_changed(&mut self) -> Changed {
@@ -590,6 +593,7 @@ impl EditorState {
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
+        self.stop_measuring();
         self.smart_status = SmartStatus::default();
         self.transcribe = None;
         self.transcribe_status = TranscribeStatus::idle();
@@ -692,11 +696,9 @@ impl EditorState {
         self.sync_context();
         self.remember();
         self.request_preview();
-        let analyse_again = self.project().clips_to_analyse_again();
         Ok(OpenSummary {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
-            analyse_again,
             unavailable: reframe_render::unavailable(self.project()),
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
@@ -988,7 +990,7 @@ impl EditorState {
 
     /// Runs after anything replaced or edited the project: new revision, pruned selection,
     /// probed assets, published snapshots, a new preview picture and fresh audio if playing.
-    fn after_project_replaced(&mut self) {
+    pub(crate) fn after_project_replaced(&mut self) {
         self.revision += 1;
         self.selection.prune(self.doc.project());
         let duration = self.doc.project().duration();
@@ -1441,6 +1443,7 @@ impl EditorState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| AppError::io(parent.display().to_string(), e))?;
         }
+        self.refuse_unmeasured()?;
         let project = self.project().clone();
         let request = build_request(settings, &project)?;
         let sink = self.events.sink();
@@ -1601,6 +1604,7 @@ impl EditorState {
                 self.run_teleprompter(Some(false), None, None);
             }
         }
+        self.measure_missing();
         // The device writes into a small ring; what is not collected in time is lost.
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();
@@ -1737,6 +1741,8 @@ impl EditorState {
                 if self.smart.as_ref().is_some_and(|job| job.id == id) {
                     self.smart = None;
                     self.finish_smart(result);
+                } else {
+                    self.finish_measuring(id, result);
                 }
             }
             Event::TranscribeProgress { id, done, total } => {
@@ -1794,6 +1800,17 @@ impl EditorState {
         if self.smart_status.state == SmartState::Running {
             return Err(AppError::state("a smart tool is already running"));
         }
+        self.smart = Some(self.spawn_smart(request)?);
+        self.smart_status = SmartStatus {
+            state: SmartState::Running,
+            tool: tool.to_owned(),
+            ..SmartStatus::default()
+        };
+        self.changed.smart = true;
+        Ok(())
+    }
+
+    pub(crate) fn spawn_smart(&mut self, request: SmartRequest) -> Result<SmartJob> {
         self.jobs += 1;
         let (id, sink) = (self.jobs, self.events.sink());
         let cancel = CancelToken::new();
@@ -1804,14 +1821,7 @@ impl EditorState {
             cancel.clone(),
             progress_events(id, sink.clone()),
         );
-        self.smart = Some(SmartJob::start(id, context, cancel, request, sink)?);
-        self.smart_status = SmartStatus {
-            state: SmartState::Running,
-            tool: tool.to_owned(),
-            ..SmartStatus::default()
-        };
-        self.changed.smart = true;
-        Ok(())
+        SmartJob::start(id, context, cancel, request, sink)
     }
 
     /// Stops the running smart tool; whatever it still reports is ignored.

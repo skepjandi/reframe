@@ -702,14 +702,8 @@ impl Run {
                 slowmo,
                 cutout,
             } => with_clip(p, *clip, |c| {
-                if stabilization.is_some() {
-                    c.analyse_again.stabilize = false;
-                }
-                if deflicker.is_some() {
-                    c.analyse_again.deflicker = false;
-                }
-                c.stabilization.clone_from(stabilization);
-                c.deflicker.clone_from(deflicker);
+                c.stabilization = *stabilization;
+                c.deflicker = *deflicker;
                 c.slowmo = *slowmo;
                 c.cutout = *cutout;
             }),

@@ -111,7 +111,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | Action | Arguments | created / data | Refuses when |
 |--------|-----------|----------------|--------------|
 | `new_project` | `name?` (string, default "Untitled"), `width` (u32), `height` (u32), `fps_num?` (default 30), `fps_den?` (default 1), `folder?` (path) | — | Bad frame rate or canvas. With `folder` the project is created there; without one it is a scratch project in memory. On failure the current project stays open |
-| `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `analyse_again` `[clip]`, `unavailable` `[{clip, what, id}]` (effects and animations this build does not have; kept, but not drawn), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
+| `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `unavailable` `[{clip, what, id}]` (effects and animations this build does not have; kept, but not drawn), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
 | `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
 | `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops` |
@@ -400,7 +400,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `mask` | `{shape, invert, roundness, points, inner_ratio}` or null | `roundness` is the rectangle corner radius, `points` and `inner_ratio` describe a star; mask parameters are in the `mask` inspector section |
 | `chroma_key` | bool | Set (the parameters are the `chroma` section) |
 | `lut`, `curves`, `hsl`, `cutout` | id or null, objects, bool | The colour tools and the background cutout as set |
-| `analyse_again` | `{stabilize, deflicker}`, a tool that is fine is left out | Smart tools whose result a format upgrade could not carry over ([Project Format](./project-format.md)). Smart tools says so and offers to run them again; `open_project` returns the ids of all such clips |
+| `measuring` | `{stabilize, deflicker}`: `running` or `failed`; a tool that is fine is left out | The clip is shown without it because its video is being measured in the background, or that failed ([Analysis](./project-format.md#analysis)). `start_export` is refused meanwhile |
 | `stage` | object or null | `clip`/`mask` boxes in canvas pixels as the renderer places them at the playhead, keyframes included (`x`/`y` are centers; stickers and text at their own size), plus source dimensions used to convert handle drags |
 | `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
 

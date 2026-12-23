@@ -10,6 +10,7 @@ A project is a folder:
 my-video.reframe/
 ├── project.json        # the model below (format_version 7)
 ├── media/              # imported sources; the only place assets may live
+├── analysis/           # what was measured in the videos (disposable; see Analysis)
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
 │   └── journal.log     # append-only operation log with checksums (see Autosave)
@@ -68,11 +69,10 @@ Clip {
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
                  enhance_voice, vocal_isolation: off|isolate|remove, loudness_normalize,
                  voice_effect?, duck?: {amount_db 1..60, attack, release}, extracted_from? }
-  stabilization { samples: [{at, translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded correction path, keyed by source time)
-  deflicker     { gains: [{at, gain}] }? (bounded linear gain path, keyed by source time)
+  stabilization { strength 0..1, analysis? }?   // analysis: the name of a file in analysis/
+  deflicker     { analysis? }?
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
-  analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
   captions      caption set id?  (media clips)
   link          { id, sync: Ticks }?     // clips with one link id play in sync
   group         group id?
@@ -81,7 +81,7 @@ Clip {
   extensions    { <vendor.feature>: any JSON }?
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Stabilization samples and deflicker gains are keyed by source time (`at`, a `Ticks` value in the source asset's timeline), strictly ascending. A clip frame uses the last value whose `at` is at or before the source frame it shows (the first value when the frame precedes them all), so the value follows its source frame through trims, splits, moves, speed changes, reversal and freezes. Clip `analyse_again` is an optional v7 flag, false by default, that the v6 → v7 migration sets when it drops analysis; any new stabilization or deflicker write clears it. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -168,7 +168,19 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 **The older file.** Before the first save of a file written in an older format, the store copies it to `project.v<n>.json`, once, and never overwrites that copy.
 
-### Schema
+### Analysis
+
+Stabilization and flicker removal need values measured in the video, one per picture. The project stores the setting and the name of a measurement; the values are in `analysis/<name>.bin` (`crates/core/src/analysis.rs`). An hour of stabilized video adds under 1 KB to `project.json`.
+
+- **Name:** `method-version-content-from-to-step`, for example `stabilize-1-9f2c41d07be35a68-0-84672000000-23520000`. `content` identifies the video by its size and sixteen samples of 64 KB. `from`, `to` and `step` are ticks of source time.
+- **File:** `RFAN`, the values as little-endian doubles, and their CRC-32. Stabilization: the zoom, then right, down (source pixels), rotation (radians) and scale per picture. Flicker: one gain per picture.
+- **Lookup is by source time:** a frame uses the last value at or before the source time it shows. Splitting, trimming, speed, reverse and freeze need no change, and clips cut from one recording share a file. Two seconds more than a clip shows are measured on either side.
+- **Missing** means: no name yet, no file, or the clip shows more than was measured. The app then shows the clip without it, says so in Smart tools, and measures in the background; this is not an edit and has no undo step. An export waits: it is refused with the reason until the measurement is there. `reframe export` measures first.
+- **Nothing here must be kept.** Deleting the folder costs only the time to measure again. A damaged file counts as missing. A folder that is a link is refused.
+
+Tracking and auto reframe write ordinary keyframes, which the user edits: those are part of the project.
+
+## Schema
 
 [`docs/schema/project-v7.schema.json`](../schema/project-v7.schema.json) describes the current format for other tools. `cargo xtask schema` writes it from the Rust types (`reframe-core` with the `schema` feature, which no app turns on). Tests fail when it is out of date, when it refuses an upgraded example from `crates/core/tests/fixtures/`, or when it accepts a shape the reader refuses. It covers the shape only: limits, references and overlaps are checked by `Project::validate`.
 
@@ -176,7 +188,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 `migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v7 and checked for idempotence; files newer than this build are refused, never guessed.
 
-**v6 → v7:** a clip's `stabilization` and `deflicker` samples were keyed by clip frame index. The migration re-keys each kind to source time: for every clip frame it computes the source time the renderer shows there (speed, trim-in, reverse with its 1 ms step), so the converted samples follow later splits, trims and re-times. A kind is converted only when its sample count equals the clip's frame count at the project frame rate and the result validates. A kind that fails is dropped, and the clip gets `analyse_again: {"stabilize": true}` and/or `{"deflicker": true}` naming only the kinds that need analysis again; the other kind is kept. Plain clips without analysis are untouched. Compound clips are converted recursively against the project frame rate. Known limit: v6 stored no analysis trim-in, so a trim-in change that keeps the duration and frame count cannot be detected, and such samples convert as if the trim were unchanged.
+**v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)).
 
 ## Operations
 
@@ -291,13 +303,10 @@ Errors exit with code 2 and a message on stderr.
 ```
 Project   + color
 Clip      + animations[]
-          ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
           ~ kind: + graphic
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
 ```
-
-**Settings instead of measured data (#131).** `stabilization` is `{ strength, zoom, analysis }` and `deflicker` is `{ strength, analysis }`. `analysis` is the key of a file in `analysis/`: the hash of the media's content, the method and its version. A file covers the whole measured source range, so all clips of one recording share it. Values are looked up by source time. A missing or outdated file renders without the correction, is reported, and is rebuilt; an export waits or asks. The folder is disposable. Measurements found in a v6 file are moved into such a file when the project opens, so its look does not change.
 
 **Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020.
 

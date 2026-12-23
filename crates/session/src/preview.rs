@@ -201,12 +201,19 @@ impl Pace {
 }
 
 impl Shared {
-    /// Makes a finished picture the one to show, unless its project is gone.
-    fn publish(&self, picture: Published, sink: &EventSink) -> bool {
+    /// Makes a finished picture the one to show, unless its project is gone. It is counted first:
+    /// who sees the picture also sees it counted.
+    fn publish(
+        &self,
+        picture: Published,
+        sink: &EventSink,
+        counter: fn(&mut PreviewStats) -> &mut u64,
+    ) -> bool {
         if picture.generation <= self.cancelled.load(Ordering::Acquire) {
             lock(&self.stats).discarded += 1;
             return false;
         }
+        *counter(&mut lock(&self.stats)) += 1;
         let generation = picture.generation;
         *lock(&self.published) = Some(picture);
         self.ready.notify_all();
@@ -274,10 +281,9 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
             picture.load = pace.load();
         }
         let failed = picture.frame.is_err();
-        if !shared.publish(picture, &sink) {
+        if !shared.publish(picture, &sink, |stats| &mut stats.rendered) {
             continue;
         }
-        lock(&shared.stats).rendered += 1;
         let Ok(renderer) = &renderer else { continue };
         if newest.playing {
             renderer.decode_ahead(&newest.project, newest.time, quality);
@@ -304,8 +310,8 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
                 {
                     let picture = draw(next, full, PreviewLoad::Smooth);
                     // If the originals cannot be read, the picture made from proxies stays.
-                    if picture.frame.is_ok() && shared.publish(picture, &sink) {
-                        lock(&shared.stats).refined += 1;
+                    if picture.frame.is_ok() {
+                        shared.publish(picture, &sink, |stats| &mut stats.refined);
                     }
                 }
             }

@@ -2358,10 +2358,9 @@ fn smart_clip_actions_store_undoable_results() {
             .clip(clip)
             .unwrap()
             .deflicker
-            .as_ref()
             .unwrap()
-            .gains
-            .is_empty()
+            .analysis
+            .is_none()
     );
     assert!(state.undo().unwrap());
     assert!(
@@ -3334,35 +3333,82 @@ fn colour_and_speed_tools_round_trip() {
     assert!(!call(&mut state, "set_property", &curve("warp")).ok);
 }
 
+/// What was measured lives beside the project and comes back by itself: after the folder was
+/// deleted, after the clip was made longer, and the export waits for it.
 #[test]
-fn opening_an_old_project_names_the_clips_to_analyse_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("old");
-    fs::create_dir_all(folder.join("media")).unwrap();
-    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
-    fs::write(folder.join("project.json"), v6).unwrap();
-
+fn missing_measurements_are_made_again_in_the_background() {
+    use reframe_core::analysis;
+    let tenths = |n: i64| Ticks(n * reframe_core::TICKS_PER_SECOND / 10);
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
     let mut state = new_state();
-    let opened = must(
+    stored_project(&mut state, "Measured", &folder);
+    let video = write_test_video(tmp.path(), "long.mp4", 30 * 8);
+    let report = state.import_media(&[video]).unwrap();
+    let place = json!({ "asset": report.imported[0].0 }).to_string();
+    let clip = must(&mut state, "add_to_timeline", &place).created[0];
+    let named = json!({ "clip": clip });
+    must(
+        &mut state,
+        "trim_clip",
+        &json!({ "clip": clip, "edge": "tail", "delta": tenths(-70).0 }).to_string(),
+    );
+    must(&mut state, "stabilize", &named.to_string());
+    must(&mut state, "deflicker", &named.to_string());
+    let key = |state: &EditorState| {
+        let clip = state.project().timeline.clip(Id(clip)).unwrap();
+        clip.stabilization.unwrap().analysis.unwrap()
+    };
+    let missing = |state: &EditorState| analysis::unmeasured(state.project(), &folder).len();
+    assert_eq!(missing(&state), 0);
+    must(&mut state, "save_project", "{}");
+    let text = fs::read_to_string(folder.join("project.json")).unwrap();
+    assert!(text.contains(&key(&state).to_string()) && !text.contains("translate_x"));
+
+    // Both halves of a cut share the measurement.
+    let first = key(&state);
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": tenths(5).0 }).to_string(),
+    );
+    must(&mut state, "split_at_playhead", &named.to_string());
+    assert_eq!(missing(&state), 0);
+    must(&mut state, "undo", "");
+
+    must(&mut state, "save_project", "{}");
+    fs::remove_dir_all(folder.join("analysis")).unwrap();
+    drop(state);
+    let mut state = new_state();
+    must(
         &mut state,
         "open_project",
         &json!({ "folder": folder }).to_string(),
     );
-    assert_eq!(opened.data["migrated_from"], 6);
-    assert_eq!(opened.data["analyse_again"], json!([4]));
+    assert_eq!(missing(&state), 2);
+    let export =
+        json!({ "output": tmp.path().join("out.mp4"), "preset": "mp4-h264", "software": true })
+            .to_string();
+    let refused = call(&mut state, "start_export", &export);
+    assert!(
+        refused.error.unwrap().contains("still being"),
+        "the export waits"
+    );
+    poll_until(&mut state, |state| missing(state) == 0);
+    assert_eq!(key(&state), first, "the same measurement as before");
+    assert!(!state.is_dirty(), "measuring is not an edit");
 
-    let mut flagged = |clip: u64| {
-        must(
-            &mut state,
-            "select",
-            &json!({ "clips": [clip] }).to_string(),
-        );
-        let inspector: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
-        assert_eq!(inspector.clip, Some(clip));
-        inspector.analyse_again
-    };
-    assert_eq!(flagged(4), json!({ "stabilize": true }));
-    assert_eq!(flagged(3), json!({}));
+    must(
+        &mut state,
+        "trim_clip",
+        &json!({ "clip": clip, "edge": "tail", "delta": tenths(50).0 }).to_string(),
+    );
+    assert_eq!(missing(&state), 2, "more is shown than was measured");
+    poll_until(&mut state, |state| missing(state) == 0);
+    assert!(key(&state).covers((Ticks::ZERO, tenths(60))));
+    must(&mut state, "undo", "");
+    assert_eq!(missing(&state), 0);
+    assert!(call(&mut state, "start_export", &export).ok);
 }
 
 #[test]

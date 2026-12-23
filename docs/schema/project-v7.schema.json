@@ -87,18 +87,10 @@
       ],
       "type": "string"
     },
-    "AnalyseAgain": {
-      "additionalProperties": false,
-      "description": "The analysis kinds a clip must run again after a format upgrade dropped their saved values.",
-      "properties": {
-        "deflicker": {
-          "type": "boolean"
-        },
-        "stabilize": {
-          "type": "boolean"
-        }
-      },
-      "type": "object"
+    "AnalysisKey": {
+      "description": "method-version-content-from-to-step: the name of a file in analysis/",
+      "pattern": "^(stabilize|deflicker)-[0-9]+-[0-9a-f]{16}-[0-9]+-[0-9]+-[0-9]+$",
+      "type": "string"
     },
     "Animation": {
       "additionalProperties": false,
@@ -568,10 +560,6 @@
       "properties": {
         "adjustments": {
           "$ref": "#/$defs/Adjustments"
-        },
-        "analyse_again": {
-          "$ref": "#/$defs/AnalyseAgain",
-          "description": "Analysis that must be run again because a format upgrade could not carry its saved values\nover (they were keyed by clip frame). Each kind is flagged on its own."
         },
         "animation_in": {
           "anyOf": [
@@ -1188,37 +1176,20 @@
     },
     "Deflicker": {
       "additionalProperties": false,
+      "description": "Evens out light that flickers.",
       "properties": {
-        "gains": {
-          "description": "One gain per measured source time, in ascending `at` order.",
-          "items": {
-            "$ref": "#/$defs/DeflickerGain"
-          },
-          "type": "array"
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalysisKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The measured brightness; without it the clip is shown as it was taken."
         }
       },
-      "required": [
-        "gains"
-      ],
-      "type": "object"
-    },
-    "DeflickerGain": {
-      "additionalProperties": false,
-      "description": "The deflicker gain of one measured source time.",
-      "properties": {
-        "at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "gain": {
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "at",
-        "gain"
-      ],
       "type": "object"
     },
     "Duck": {
@@ -1979,60 +1950,25 @@
     },
     "Stabilization": {
       "additionalProperties": false,
+      "description": "Holds the picture still against a shaking camera.",
       "properties": {
-        "samples": {
-          "description": "One correction per measured source time, in ascending `at` order.",
-          "items": {
-            "$ref": "#/$defs/StabilizeSample"
-          },
-          "type": "array"
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalysisKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The measured camera movement; without one the clip is shown as it was taken."
         },
-        "zoom": {
+        "strength": {
+          "description": "From 0, the picture as it was taken, to 1.",
           "format": "double",
           "type": "number"
         }
       },
-      "required": [
-        "samples",
-        "zoom"
-      ],
-      "type": "object"
-    },
-    "StabilizeSample": {
-      "additionalProperties": false,
-      "properties": {
-        "at": {
-          "description": "The source time of the frame this correction is for.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "rotation": {
-          "description": "Clockwise radians about the picture's centre.",
-          "format": "double",
-          "type": "number"
-        },
-        "scale": {
-          "format": "double",
-          "type": "number"
-        },
-        "translate_x": {
-          "description": "Source pixels the picture's centre moves right.",
-          "format": "double",
-          "type": "number"
-        },
-        "translate_y": {
-          "description": "Source pixels the picture's centre moves down.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "at",
-        "translate_x",
-        "translate_y",
-        "rotation",
-        "scale"
-      ],
       "type": "object"
     },
     "Stroke": {

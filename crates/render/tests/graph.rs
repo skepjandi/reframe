@@ -128,6 +128,24 @@ fn bilingual_caption_lanes_render_both_texts_in_stacked_bands() {
         "the second-language lane must appear above the primary lane"
     );
 }
+/// A flicker removal whose measurement holds `gains`, one per frame from the start of the video.
+fn measured_light(fx: &Fixture, gains: &[f64]) -> reframe_core::Deflicker {
+    use reframe_core::analysis::{self, AnalysisKey, Brightness, Method};
+    let key = AnalysisKey {
+        method: Method::Deflicker,
+        version: 1,
+        content: 7,
+        from: Ticks::ZERO,
+        to: at(gains.len() as i64),
+        step: at(1),
+    };
+    let gains = gains.to_vec();
+    analysis::store(fx.root(), &key, &Brightness { gains }).unwrap();
+    reframe_core::Deflicker {
+        analysis: Some(key),
+    }
+}
+
 #[test]
 fn deflicker_gains_are_applied_per_project_frame() {
     let mut fx = Fixture::new();
@@ -135,18 +153,7 @@ fn deflicker_gains_are_applied_per_project_frame() {
         Frame::filled(W, H, [100, 80, 60, 255]).unwrap()
     });
     let clip = fx.main_clip(asset, 0, 2, 0);
-    fx.project.timeline.main.clips[0].deflicker = Some(reframe_core::Deflicker {
-        gains: vec![
-            reframe_core::clip::DeflickerGain {
-                at: at(0),
-                gain: 0.5,
-            },
-            reframe_core::clip::DeflickerGain {
-                at: at(1),
-                gain: 1.0,
-            },
-        ],
-    });
+    fx.project.timeline.main.clips[0].deflicker = Some(measured_light(&fx, &[0.5, 1.0]));
     fx.check();
     let renderer = fx.renderer();
     let first = renderer.render_frame(&fx.project, at(0)).unwrap();
@@ -164,16 +171,7 @@ fn deflicker_follows_the_source_frame_a_trimmed_or_reversed_clip_shows() {
     });
     let gains = [0.5, 1.0, 0.25, 0.75, 0.5, 1.0];
     let clip = fx.main_clip(asset, 0, 4, 2);
-    fx.clip_mut(clip).deflicker = Some(reframe_core::Deflicker {
-        gains: gains
-            .iter()
-            .enumerate()
-            .map(|(n, &gain)| reframe_core::clip::DeflickerGain {
-                at: at(n as i64),
-                gain,
-            })
-            .collect(),
-    });
+    fx.clip_mut(clip).deflicker = Some(measured_light(&fx, &gains));
     fx.check();
     let renderer = fx.renderer();
     for (n, want) in [(0, 25), (1, 75), (2, 50), (3, 100)] {

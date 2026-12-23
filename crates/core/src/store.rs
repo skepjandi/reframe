@@ -8,6 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
+use crate::analysis::{ANALYSIS_DIR, AnalysisKey};
 use crate::apply::apply;
 use crate::facts::AssetFacts;
 use crate::history::{GestureId, History, HistoryLimits, Step};
@@ -275,7 +276,9 @@ impl ProjectStore {
                 fs::copy(&source, &destination)
                     .map_err(io_error(destination.display().to_string()))?;
             }
-            Self::create(folder, self.project.clone())
+            let copy = Self::create(folder, self.project.clone())?;
+            self.copy_analysis(folder);
+            Ok(copy)
         };
         match copy() {
             Ok(mut store) => {
@@ -291,6 +294,22 @@ impl ProjectStore {
                     let _ = fs::remove_dir_all(folder);
                 }
                 Err(error)
+            }
+        }
+    }
+
+    /// Saves measuring the copy again; what cannot be copied is measured when it is needed.
+    fn copy_analysis(&self, folder: &Path) {
+        let Ok(entries) = fs::read_dir(self.root.join(ANALYSIS_DIR)) else {
+            return;
+        };
+        let to = folder.join(ANALYSIS_DIR);
+        if fs::create_dir_all(&to).is_err() {
+            return;
+        }
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                let _ = fs::copy(entry.path(), to.join(entry.file_name()));
             }
         }
     }
@@ -623,6 +642,12 @@ impl ProjectStore {
         {
             asset.facts = Some(facts);
         }
+    }
+
+    /// Points a clip's setting at its new measurement. Not an edit, like
+    /// [`ProjectStore::record_facts`]: it can be measured again at any time.
+    pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
+        self.project.record_analysis(clip, key);
     }
 
     /// The kind of media a file name's extension stands for, if any.

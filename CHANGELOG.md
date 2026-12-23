@@ -8,6 +8,19 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(core): stabilization no longer fills the project file
+
+**Area:** `fix(core)`, `feat(app)`
+
+- What stabilization and flicker removal measured is kept in the folder `analysis` beside the project. An hour of stabilized video used to add over 20 MB to the project file and now adds less than 1 KB.
+- The folder can be deleted. The app measures again in the background, and does the same when a clip is made longer than what was measured. Until then Smart tools says so and an export waits.
+- Clips cut from one recording share the measurement, so stabilizing the second one is immediate.
+- Stabilization has a strength, and it and flicker removal can be switched off in the inspector.
+- A clip can be trimmed or split while it is being stabilized.
+- Projects from version 1.1 and older are measured again when they are opened.
+
+Not verified: videos longer than a few seconds.
+
 ### feat(media): iPhone photos, and a switch for HDR conversion
 
 **Area:** `feat(media)`, `feat(core)`, `feat(app)`
