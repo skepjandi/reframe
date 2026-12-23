@@ -21,9 +21,9 @@ pub const STILL_DURATION: Ticks = Ticks(5 * reframe_core::TICKS_PER_SECOND);
 pub const POSTER_HEIGHT: u32 = 120;
 /// A waveform has this many peaks per second of sound, within the limits below: enough to stay
 /// sharp when a long file is cut into short clips.
-const PEAKS_PER_SECOND: f64 = 20.0;
+const PEAKS_PER_SECOND: f64 = 100.0;
 pub const MIN_WAVEFORM_BUCKETS: usize = 400;
-pub const MAX_WAVEFORM_BUCKETS: usize = 48_000;
+pub const MAX_WAVEFORM_BUCKETS: usize = 1_000_000;
 
 /// Facts about one asset, from probing its file.
 #[derive(Debug, Clone, PartialEq)]

@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### perf(ui): a timeline that stays quick with hundreds of clips
+
+**Area:** `perf(ui)`, `perf(session)`
+
+- Moving the playhead, selecting and zooming no longer send the whole timeline to the interface again. In a project with 500 clips a playhead step went from 244 KB to 0.4 KB, and changing a clip sends that clip only.
+- Waveforms are drawn for the part of the clip that is on screen, one bar per pixel, so they stay sharp at any zoom. Before, a clip had at most 600 bars however long it was.
+- Zooming a timeline of 500 clips takes about a third of the time per step.
+
+Not verified: the frame rate on a phone.
+
 ### fix(core): captions stay in sync when you cut
 
 **Area:** `fix(core)`, `feat(app)`, `feat(cli)`

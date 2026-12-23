@@ -5,7 +5,7 @@ import QtQuick
 // overlay colour) and "audio" (waveform). The kind is also an icon, so colour is never the only cue.
 //
 // Properties: clipId, kind, label, start, duration (ticks), pixelsPerSecond, fpsNum, fpsDen,
-//   selected, dragging, locked, muted, peaks (audio waveform), thumb (image url), thumbnails
+//   selected, dragging, locked, muted, waveform (audio waveform image url), thumb (image url), thumbnails
 //   (Component slot drawn over the clip body), trimmingStart / trimmingEnd.
 // Signals (pixel deltas are from the press point; the host does the tick maths):
 //   tapped(mode)            "replace" | "extend" (Shift) | "toggle" (Ctrl/Cmd)
@@ -29,7 +29,10 @@ Item {
     property bool dragging: false
     property bool locked: false
     property bool muted: false
-    property var peaks: []
+    property url waveform: ""
+    // What the window shows of this clip, in its own pixels.
+    property real viewFrom: 0
+    property real viewTo: width
     property url thumb: ""
     property Component thumbnails: null
     property bool trimmingStart: false
@@ -88,9 +91,11 @@ Item {
         Loader {
             anchors.fill: parent
             anchors.topMargin: Theme.space3 + Theme.space2
-            active: root.peaks.length > 0
+            active: root.waveform != ""
             sourceComponent: WaveformView {
-                peaks: root.peaks
+                base: root.waveform
+                viewFrom: root.viewFrom
+                viewTo: root.viewTo
                 color: Theme.text
                 opacity: 0.7
             }

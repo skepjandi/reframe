@@ -34,6 +34,7 @@ use crate::selection::{SelectMode, Selection};
 use crate::shortcuts::{self, Keymap};
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
+use crate::snapshots::TimelineBase;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::voiceover::{InputFactory, default_input_factory};
 
@@ -154,6 +155,10 @@ pub struct Changed {
     pub export: bool,
     /// Only the playhead moved (playback); the timeline structure is unchanged.
     pub playhead: bool,
+    /// The selection changed (which clips and track are selected).
+    pub selection: bool,
+    /// The zoom changed.
+    pub zoom: bool,
     /// The keyboard-shortcut keymap changed (a rebind or a reset).
     pub shortcuts: bool,
     /// Proxy-generation status changed.
@@ -193,6 +198,8 @@ impl Changed {
             preview: true,
             export: true,
             playhead: true,
+            selection: true,
+            zoom: true,
             shortcuts: true,
             proxy: true,
             transcribe: true,
@@ -292,6 +299,8 @@ pub struct EditorState {
     recovery_pending: usize,
     missing_media: Vec<(Id, String)>,
     pub(crate) changed: Changed,
+    /// What the last timeline publish sent, so the next one sends only what changed.
+    pub(crate) timeline_base: Option<TimelineBase>,
     last_preview_frame: Option<(i64, u64)>,
     last_error: Option<String>,
     error_count: u64,
@@ -389,6 +398,7 @@ impl EditorState {
             snapshot: None,
             recovery_pending: 0,
             missing_media: Vec::new(),
+            timeline_base: None,
             changed: Changed::all(),
             last_preview_frame: None,
             last_error: None,
@@ -598,6 +608,7 @@ impl EditorState {
         self.stop_document_jobs();
         self.audio.invalidate();
         self.selection.reset();
+        self.forget_timeline_base();
         self.playhead = Ticks::ZERO;
         self.loop_enabled = false;
         self.loop_range = None;
@@ -990,6 +1001,8 @@ impl EditorState {
         self.changed.project = true;
         self.changed.timeline = true;
         self.changed.inspector = true;
+        self.changed.playhead = true;
+        self.changed.selection = true;
         self.changed.assets = true;
         self.changed.history = true;
         self.last_preview_frame = None;
@@ -1051,7 +1064,7 @@ impl EditorState {
     pub fn select(&mut self, ids: &[Id], mode: SelectMode) {
         let project = self.doc.project();
         self.selection.select(project, ids, mode);
-        self.changed.timeline = true;
+        self.changed.selection = true;
         self.changed.inspector = true;
     }
 
@@ -1059,13 +1072,13 @@ impl EditorState {
         if !self.selection.select_track(self.doc.project(), track) {
             return Err(AppError::missing("that track does not exist"));
         }
-        self.changed.timeline = true;
+        self.changed.selection = true;
         Ok(())
     }
 
     pub fn clear_selection(&mut self) {
         self.selection.clear();
-        self.changed.timeline = true;
+        self.changed.selection = true;
         self.changed.inspector = true;
     }
 
@@ -1089,11 +1102,15 @@ impl EditorState {
     /// Moves the playhead (clamped to the timeline) and, while playing, the audio clock.
     pub fn seek(&mut self, t: Ticks) -> Result<()> {
         let t = self.clamp_time(t);
+        let rate = self.project().canvas.frame_rate;
+        if t != self.playhead {
+            self.changed.playhead = true;
+        }
+        if rate.frame_index(t) != rate.frame_index(self.playhead) {
+            self.changed.inspector = true;
+        }
         self.playhead = t;
         self.audio.seek(t)?;
-        self.changed.timeline = true;
-        self.changed.playhead = true;
-        self.changed.inspector = true;
         self.request_preview();
         Ok(())
     }
@@ -1154,7 +1171,7 @@ impl EditorState {
             return Err(AppError::invalid(format!("{pps} is not a zoom")));
         }
         self.pps = pps.clamp(MIN_PPS, MAX_PPS);
-        self.changed.timeline = true;
+        self.changed.zoom = true;
         Ok(())
     }
 
@@ -1228,7 +1245,7 @@ impl EditorState {
         } else {
             None
         })?;
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         Ok(())
     }
 
@@ -1284,7 +1301,7 @@ impl EditorState {
         self.audio.seek(self.playhead)?;
         self.audio.play()?;
         self.playing = true;
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         Ok(())
     }
 
@@ -1298,7 +1315,7 @@ impl EditorState {
             self.follow_audio_clock();
         }
         self.pause_playback();
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         self.changed.inspector = true;
     }
 
@@ -1799,9 +1816,10 @@ impl EditorState {
         if let Some(position) = self.audio.position() {
             let position = Ticks(position.0.clamp(0, duration.0));
             if position != self.playhead {
-                self.playhead = position;
+                let rate = self.project().canvas.frame_rate;
+                let frame = rate.frame_index(position);
                 self.changed.playhead = true;
-                let frame = self.project().canvas.frame_rate.frame_index(position);
+                self.playhead = position;
                 if self.last_preview_frame != Some((frame, self.revision)) {
                     self.request_preview();
                 }
@@ -1810,7 +1828,7 @@ impl EditorState {
         if self.audio.finished() && !self.loop_enabled {
             self.pause_playback();
             self.playhead = duration;
-            self.changed.timeline = true;
+            self.changed.playhead = true;
             self.changed.inspector = true;
             self.request_preview();
         }

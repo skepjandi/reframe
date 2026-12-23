@@ -294,7 +294,7 @@ FocusScope {
                         ClipItem { label: "Intro"; kind: "video"; duration: 2 * Format.ticksPerSecond; selected: true }
                         ClipItem { label: "Sticker"; kind: "overlay"; duration: 2 * Format.ticksPerSecond }
                         ClipItem { label: "Title"; kind: "text"; duration: 2 * Format.ticksPerSecond }
-                        ClipItem { label: "Music"; kind: "audio"; duration: 3 * Format.ticksPerSecond; peaks: [0.2, 0.7, 0.4, 0.9, 0.3, 0.6, 0.2, 0.8, 0.5, 0.3] }
+                        ClipItem { label: "Music"; kind: "audio"; duration: 3 * Format.ticksPerSecond }
                         ClipItem { label: "Locked"; kind: "video"; duration: 2 * Format.ticksPerSecond; locked: true }
                     }
                     Row {
@@ -303,7 +303,6 @@ FocusScope {
                         Timecode { ticks: 5 * Format.ticksPerSecond + 7 * 23520000; large: true }
                         Item { width: 20; height: 64; Playhead { height: 64 } }
                         Item { width: 20; height: 64; SnapGuide { height: 64; visible: true } }
-                        WaveformView { width: 160; height: 40; peaks: [0.2, 0.8, 0.5, 1, 0.3, 0.6, 0.9, 0.4] }
                     }
                 }
                 TimelineView {

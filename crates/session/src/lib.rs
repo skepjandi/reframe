@@ -28,3 +28,4 @@ pub mod templates;
 pub mod text;
 pub mod transcribe;
 pub mod voiceover;
+pub mod waveform;

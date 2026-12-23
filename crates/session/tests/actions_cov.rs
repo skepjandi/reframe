@@ -497,12 +497,14 @@ fn timeline_edit_actions_keep_their_state_on_undo_and_redo() {
         "set_loop",
         json!({"enabled": true, "start": 0, "end": TICKS_PER_SECOND}),
     );
+    let playhead: Value = serde_json::from_str(&state.playhead_json()).unwrap();
+    assert_eq!(playhead["loop_enabled"], true);
+    assert_eq!(playhead["loop_start"], 0);
+    assert_eq!(playhead["loop_end"], TICKS_PER_SECOND);
     let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
-    assert_eq!(timeline["loop_enabled"], true);
-    assert_eq!(timeline["loop_start"], 0);
-    assert_eq!(timeline["loop_end"], TICKS_PER_SECOND);
     assert_eq!(timeline["snapping"], false);
-    assert!(timeline["pps"].as_f64().unwrap() > 0.0);
+    let zoom: Value = serde_json::from_str(&state.zoom_json()).unwrap();
+    assert!(zoom["pps"].as_f64().unwrap() > 0.0);
 }
 
 #[test]

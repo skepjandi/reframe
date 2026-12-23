@@ -8,7 +8,7 @@ import QtQuick
 // Data shapes (plain JSON, what the host's model produces):
 //   track  {id, kind: "main"|"overlay"|"audio", name, locked, muted, hidden, solo, magnetic, clips: [clip]}
 //          a magnetic track keeps its clips packed: trims push the later clips, moves reorder them
-//   clip   {id, start, duration, label, kind?, sourceOffset?, sourceDuration?, peaks?, thumb?}
+//   clip   {id, start, duration, label, kind?, sourceOffset?, sourceDuration?, waveform?, thumb?}
 //   marker {id, at, label?}
 QtObject {
     readonly property real tps: Format.ticksPerSecond

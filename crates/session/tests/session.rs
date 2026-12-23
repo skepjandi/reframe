@@ -25,8 +25,8 @@ use reframe_session::dispatch::ACTIONS;
 use reframe_session::export_job::{ExportSettings, ExportState};
 use reframe_session::preview::{ImageId, parse_image_id};
 use reframe_session::schema::{
-    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, ProjectJson, RegistriesJson,
-    TimelineJson,
+    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, PlayheadJson, ProjectJson,
+    RegistriesJson, SelectionJson, TimelineJson,
 };
 use reframe_session::state::{EditorState, MAX_PPS, MIN_PPS};
 use serde_json::{Value, json};
@@ -338,27 +338,33 @@ fn full_editing_session() {
     // Transport and snapping, back at the start of the timeline.
     must(&mut state, "seek", &json!({ "time": 0 }).to_string());
     let timeline: TimelineJson = serde_json::from_str(&state.timeline_json()).unwrap();
-    assert_eq!(timeline.playhead, 0);
-    assert!(timeline.snapping);
+    let playhead: PlayheadJson = serde_json::from_str(&state.playhead_json()).unwrap();
+    assert_eq!(playhead.playhead, 0);
+    assert!(timeline.header.snapping);
     let main = timeline
         .tracks
         .iter()
-        .find(|t| t.kind == "main")
+        .find(|t| t.row.kind == "main")
         .expect("the main track");
     assert_eq!(main.clips.len(), 2);
     assert_eq!(
         timeline
             .tracks
             .iter()
-            .filter(|t| t.kind == "overlay")
+            .filter(|t| t.row.kind == "overlay")
             .count(),
         1
     );
     assert_eq!(
-        timeline.tracks.iter().filter(|t| t.kind == "audio").count(),
+        timeline
+            .tracks
+            .iter()
+            .filter(|t| t.row.kind == "audio")
+            .count(),
         1
     );
-    assert_eq!(timeline.selection.clips, vec![clip_b.0]);
+    let selection: SelectionJson = serde_json::from_str(&state.selection_json()).unwrap();
+    assert_eq!(selection.clips, vec![clip_b.0]);
     let clip_json = main
         .clips
         .iter()
@@ -1730,7 +1736,7 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
         "add_to_timeline",
         &format!(r#"{{"asset":"{}","start":"0"}}"#, asset.0),
     );
-    let mut peaks = Vec::new();
+    let mut ink = 0_u64;
     for _ in 0..20 {
         let snapshot: Value = serde_json::from_str(&state.timeline_json()).unwrap();
         // The audio clip lands on an audio track, not on the (first) main track.
@@ -1741,15 +1747,23 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
             .flat_map(|track| track["clips"].as_array().cloned().unwrap_or_default())
             .find(|clip| clip["asset"].as_u64() == Some(asset.0))
             .expect("the imported asset has no timeline clip");
-        peaks = clip["peaks"].as_array().unwrap().clone();
-        if !peaks.is_empty() {
-            break;
+        if let Some(url) = clip["waveform"].as_str() {
+            let id = format!("{}/0/64/64/32/ffffff", url.trim_start_matches("image://"));
+            if let Ok(frame) = state.provider_hub().image(&id) {
+                ink = frame
+                    .data()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|px| u64::from(px[3]))
+                    .sum();
+                break;
+            }
         }
         state.wait_for_event(Duration::from_millis(500));
         state.poll();
     }
-    assert!(!peaks.is_empty(), "worker peaks were not published");
-    assert!(peaks.iter().any(|peak| peak.as_f64().unwrap() > 0.3));
+    assert!(ink > 0, "the worker's waveform was not drawn");
 }
 
 #[test]
@@ -2666,6 +2680,11 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
 
     let mut state = new_state();
     state.open_project(&folder, false).unwrap();
+    let picture = |state: &EditorState, clip: &reframe_session::schema::ClipJson| {
+        let url = clip.waveform.as_deref()?;
+        let id = format!("{}/0/64/64/32/ffffff", url.trim_start_matches("image://"));
+        state.provider_hub().image(&id).ok()
+    };
     poll_until(&mut state, |s| {
         let assets: AssetsJson = serde_json::from_str(&s.assets_json()).unwrap();
         assets
@@ -2674,17 +2693,30 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
             .any(|a| a.has_video && a.poster.is_some())
             && timeline_clips(s)
                 .iter()
-                .any(|c| c.has_audio && !c.peaks.is_empty())
+                .filter(|c| c.asset == Some(sound.0))
+                .all(|c| picture(s, c).is_some())
     });
     let halves: Vec<_> = timeline_clips(&state)
         .into_iter()
         .filter(|c| c.asset == Some(sound.0))
         .collect();
     assert_eq!(halves.len(), 2);
-    let top = |peaks: &[f64]| peaks.iter().fold(0.0f64, |a, b| a.max(*b));
-    assert!(top(&halves[0].peaks) > 0.4, "the tone's half is loud");
-    let quiet = &halves[1].peaks;
-    assert!(top(&quiet[1..]) < 0.05, "the silent half is flat");
+    // Ink is the drawn alpha: a loud half fills its columns, a silent half is a flat line.
+    let ink = |clip: &reframe_session::schema::ClipJson| {
+        let frame = picture(&state, clip).expect("the waveform renders");
+        frame
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| u64::from(px[3]))
+            .sum::<u64>()
+    };
+    let (loud, quiet) = (ink(&halves[0]), ink(&halves[1]));
+    assert!(
+        loud > 4 * quiet,
+        "the tone's half ({loud}) is drawn louder than the silent half ({quiet})"
+    );
     // How far each half can be drawn out again.
     assert_eq!(halves[1].source_offset, Some(TICKS_PER_SECOND));
     assert_eq!(halves[0].source_duration, Some(2 * TICKS_PER_SECOND));

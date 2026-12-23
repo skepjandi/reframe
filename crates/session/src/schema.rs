@@ -3,8 +3,8 @@
 //! deserialize every published string back into these types.
 //!
 //! Conventions: ids and times are integers (`Ticks` are 1/705,600,000 s); a time is never
-//! converted to seconds for arithmetic in QML: pixel geometry (`x`, `width`, `playhead_x`) is
-//! computed in Rust from the zoom (`pps`, pixels per second).
+//! converted to seconds for arithmetic in QML. The timeline publishes no pixel geometry: QML maps
+//! ticks to pixels with the zoom (`pps`, pixels per second) it gets from the `zoom` snapshot.
 
 use reframe_core::caption::CaptionStyle;
 use serde::{Deserialize, Serialize};
@@ -51,27 +51,39 @@ pub struct MissingMediaJson {
 // ---------------------------------------------------------------- timeline
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TimelineJson {
-    /// Zoom in pixels per second.
-    pub pps: f64,
-    pub playhead: i64,
-    pub playhead_x: f64,
+pub struct TimelineHeaderJson {
     pub duration: i64,
-    pub duration_x: f64,
     pub snapping: bool,
     pub magnet: bool,
-    pub playing: bool,
-    pub loop_enabled: bool,
     /// The player's picture size relative to the canvas (1 is full quality).
     pub preview_scale: f64,
-    pub loop_start: i64,
-    pub loop_end: i64,
+    pub markers: Vec<MarkerJson>,
+    pub teleprompter: TeleprompterJson,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimelineJson {
+    #[serde(flatten)]
+    pub header: TimelineHeaderJson,
+    pub captions: Vec<CueJson>,
     /// Overlay tracks top to bottom, then the main track, then audio tracks.
     pub tracks: Vec<TrackJson>,
-    pub markers: Vec<MarkerJson>,
-    pub captions: Vec<CueJson>,
-    pub teleprompter: TeleprompterJson,
-    pub selection: SelectionJson,
+}
+
+/// The playhead and transport. Published on its own: moving it never resends the timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayheadJson {
+    pub playhead: i64,
+    pub playing: bool,
+    pub loop_enabled: bool,
+    pub loop_start: i64,
+    pub loop_end: i64,
+}
+
+/// Zoom in pixels per second. Published on its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ZoomJson {
+    pub pps: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,20 +106,27 @@ pub struct TeleprompterLiveJson {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TrackJson {
+pub struct TrackRowJson {
     pub id: u64,
     /// `"overlay"`, `"main"` or `"audio"`.
     pub kind: String,
     /// Position within its group.
     pub index: usize,
     pub name: String,
-    pub selected: bool,
     pub locked: bool,
     pub muted: bool,
     pub hidden: bool,
     pub solo: bool,
     /// The track keeps its clips packed: trims ripple and moves reorder.
     pub magnetic: bool,
+    /// Clip ids in timeline order: the order a view lays the clips out in.
+    pub clip_ids: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackJson {
+    #[serde(flatten)]
+    pub row: TrackRowJson,
     pub clips: Vec<ClipJson>,
 }
 
@@ -127,11 +146,8 @@ pub struct ClipJson {
     /// showing all of its source. `None` when nothing limits it (text, images).
     pub source_offset: Option<i64>,
     pub source_duration: Option<i64>,
-    pub x: f64,
-    pub width: f64,
     pub speed: f64,
     pub reversed: bool,
-    pub selected: bool,
     pub muted: bool,
     pub has_audio: bool,
     pub missing: bool,
@@ -139,13 +155,12 @@ pub struct ClipJson {
     pub has_keyframes: bool,
     pub transition_in: Option<TransitionJson>,
     pub transition_out: Option<TransitionJson>,
-    /// `image://thumbs/clip/<id>/<count>/<height>/<revision>`: a strip of `thumb_count` pictures.
+    /// `image://thumbs/clip/<id>/<count>/<height>/<key>`: a strip of `thumb_count` pictures, stretched over the clip.
     pub thumb: Option<String>,
     pub thumb_count: usize,
-    /// Display peaks are empty until the media worker has analyzed the source.
-    pub peaks: Vec<f64>,
-    /// Peaks for this clip are available through `waveform` (see the wiki).
-    pub waveform: bool,
+    /// `image://waveforms/clip/<id>/<key>/<asset_duration>`: QML appends bars, height and colour.
+    /// `None` when the clip has no audio or its asset is not probed yet.
+    pub waveform: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,7 +173,6 @@ pub struct TransitionJson {
 pub struct MarkerJson {
     pub id: u64,
     pub time: i64,
-    pub x: f64,
     pub label: String,
     pub color: String,
 }
@@ -173,8 +187,6 @@ pub struct CueJson {
     /// The cue's timing in seconds, for the fields that edit it (QML never converts ticks).
     pub start_secs: f64,
     pub end_secs: f64,
-    pub x: f64,
-    pub width: f64,
     pub text: String,
     pub lane: u8,
     /// The cue's effective style: its own, or the default when it has none.

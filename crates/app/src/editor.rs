@@ -2,8 +2,9 @@
 //! own) and publishes the JSON snapshots as properties; no project logic lives here.
 //!
 //! * Properties are JSON strings (`project`, `timeline`, `teleprompter`, `inspector`, `assets`,
-//!   `history`, `registries`, `exportStatus`, `recent`), the legacy `snapshot`, the last error
-//!   `message`, `previewUrl`, `playing` and `playhead` (ticks).
+//!   `history`, `registries`, `exportStatus`, `recent`, `playhead`, `selection`, `zoom`), the
+//!   legacy `snapshot`, the last error `message`, `previewUrl` and `playing`. After its first
+//!   full copy `timeline` is a delta (see `EditorState::timeline_delta`).
 //! * `invoke(action, argsJson)` runs any action by name and returns `{ok, error, created, data}`
 //!   as JSON; a few hot paths also have their own invokables (`undo`, `redo`, `play`, `pause`,
 //!   `togglePlay`, `seek`).
@@ -38,7 +39,9 @@ pub mod qobject {
         #[qproperty(QString, shortcuts)]
         #[qproperty(QString, preview_url, cxx_name = "previewUrl")]
         #[qproperty(bool, playing)]
-        #[qproperty(i64, playhead)]
+        #[qproperty(QString, playhead)]
+        #[qproperty(QString, selection)]
+        #[qproperty(QString, zoom)]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -150,20 +153,22 @@ pub struct EditorRust {
     shortcuts: QString,
     preview_url: QString,
     playing: bool,
-    playhead: i64,
+    playhead: QString,
+    selection: QString,
+    zoom: QString,
     /// Tells the ticker thread whether to wake the GUI thread.
     ticking: Arc<AtomicBool>,
 }
 
 impl Default for EditorRust {
     fn default() -> Self {
-        let state = EditorState::new();
+        let mut state = EditorState::new();
         EditorRust {
             snapshot: QString::from(&state.snapshot_json()),
             message: QString::default(),
             announced_errors: 0,
             project: QString::from(&state.project_json()),
-            timeline: QString::from(&state.timeline_json()),
+            timeline: QString::from(&state.timeline_delta()),
             inspector: QString::from(&state.inspector_json()),
             teleprompter: QString::from(&state.teleprompter_live_json()),
             assets: QString::from(&state.assets_json()),
@@ -178,7 +183,9 @@ impl Default for EditorRust {
             shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),
             playing: false,
-            playhead: 0,
+            playhead: QString::from(&state.playhead_json()),
+            selection: QString::from(&state.selection_json()),
+            zoom: QString::from(&state.zoom_json()),
             ticking: Arc::new(AtomicBool::new(false)),
             state,
         }
@@ -233,20 +240,24 @@ impl qobject::Editor {
             self.as_mut().set_shortcuts(QString::from(&json));
         }
         if changed.timeline {
-            let json = self.rust().state.timeline_json();
-            self.as_mut().set_timeline(QString::from(&json));
+            let delta = self.as_mut().rust_mut().state.timeline_delta();
+            self.as_mut().set_timeline(QString::from(&delta));
         }
         if changed.teleprompter || changed.timeline {
             let json = self.rust().state.teleprompter_live_json();
             self.as_mut().set_teleprompter(QString::from(&json));
         }
         if changed.inspector {
-            let json = self.rust().state.inspector_json();
-            self.as_mut().set_inspector(QString::from(&json));
+            let json = QString::from(&self.rust().state.inspector_json());
+            if json != self.rust().inspector {
+                self.as_mut().set_inspector(json);
+            }
         }
         if changed.assets {
-            let json = self.rust().state.assets_json();
-            self.as_mut().set_assets(QString::from(&json));
+            let json = QString::from(&self.rust().state.assets_json());
+            if json != self.rust().assets {
+                self.as_mut().set_assets(json);
+            }
         }
         if changed.history {
             let json = self.rust().state.history_json();
@@ -276,23 +287,33 @@ impl qobject::Editor {
                 frame.generation
             )));
         }
-        let (playing, playhead, error, recording, errors) = {
+        let (playing, error, recording, errors) = {
             let state = &self.rust().state;
             (
                 state.is_playing(),
-                state.playhead().0,
                 state.last_error().unwrap_or_default().to_owned(),
                 state.is_recording(),
                 state.error_count(),
             )
         };
+        if changed.playhead {
+            let json = QString::from(&self.rust().state.playhead_json());
+            self.as_mut().set_playhead(json);
+        }
+        if changed.selection {
+            let json = QString::from(&self.rust().state.selection_json());
+            self.as_mut().set_selection(json);
+        }
+        if changed.zoom {
+            let json = QString::from(&self.rust().state.zoom_json());
+            self.as_mut().set_zoom(json);
+        }
         // a recording is collected, and the teleprompter scrolled, on the tick that follows the playhead
         let prompting = self.rust().state.prompter_playing();
         self.rust()
             .ticking
             .store(playing || recording || prompting, Ordering::Relaxed);
         self.as_mut().set_playing(playing);
-        self.as_mut().set_playhead(playhead);
         self.as_mut().set_recording(recording);
         // the same text twice in a row does not change the property, so clear it first
         if errors != self.rust().announced_errors {
@@ -331,6 +352,7 @@ impl qobject::Editor {
 
     pub fn refresh(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().state.poll();
+        self.as_mut().rust_mut().state.forget_timeline_base();
         let registries = QString::from(self.rust().state.registries_json());
         self.as_mut().set_registries(registries);
         self.publish(all_changed());
@@ -423,5 +445,7 @@ fn all_changed() -> Changed {
         smart: true,
         recording: true,
         teleprompter: true,
+        selection: true,
+        zoom: true,
     }
 }

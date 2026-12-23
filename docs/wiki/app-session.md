@@ -28,8 +28,8 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `snapshot` | string (JSON) | With `project`; the legacy small summary the first shell skeleton binds to (name, canvas, fps, `duration_secs`, track/clip counts). Kept so existing QML keeps working |
 | `message` | string | Every action: empty on success, the error text of the last failed action (cleared by the next successful one) |
 | `project` | string (JSON) | Any project change: edits, undo/redo, open/save/rename, recovery |
-| `timeline` | string (JSON) | Timeline edits, selection, playhead/zoom/loop changes |
-| `inspector` | string (JSON) | Selection or playhead-in-clip changes, edits to the selected clip |
+| `timeline` | string (JSON) | Timeline edits, waveforms and thumbnails that got ready. Not the timeline but [what changed in it](#timeline); `TimelineStore.qml` puts it together |
+| `inspector` | string (JSON) | When its content changed: another selection, an edit of the selected clip, or a keyframed value at the playhead |
 | `assets` | string (JSON) | Import/remove, media-worker results (probe, posters, waveforms, failures) |
 | `history` | string (JSON) | Every undoable change or undo/redo |
 | `registries` | string (JSON) | Never after startup (static tables); published by `refresh()` |
@@ -38,7 +38,9 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `recent` | string (JSON array) | When the recent list changes (open/new/save-as touch it) |
 | `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
 | `playing` | bool | Play/pause |
-| `playhead` | i64 | Seek, playback (the audio clock), pause |
+| `playhead` | string (JSON) | `{playhead, playing, loop_enabled, loop_start, loop_end}`, ticks: seek, playback (the audio clock), pause, loop |
+| `selection` | string (JSON) | `{clips: [ids], primary: id or null, track: id or null}` |
+| `zoom` | string (JSON) | `{pps}`, pixels per second |
 | `teleprompter` | string (JSON) | `{position_lines, countdown_seconds, playing, time, duration}` while the script runs; it has its own clock (`run_teleprompter`), independent of the playhead |
 | `smartStatus` | string (JSON) | The running smart tool: `{state, tool, done, total, fraction, data, error}` |
 
@@ -327,22 +329,27 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 
 ### `timeline`
 
+`EditorState::timeline_json()` is the whole timeline, for tests and tools. The window gets `timeline_delta()`, which holds only what changed since the last one:
+
+```
+{ full: bool, header: {…}|null, captions: […]|null, tracks: […]|null, clips: […], removed: [ids] }
+```
+
+`null` means unchanged. `header` has the fields below without `tracks` and `captions`; `tracks` come without their clips; `clips` are the new and changed ones. The first one after a project is opened has `full: true` and replaces everything. Moving the playhead, selecting and zooming never send a timeline. A test holds a playhead step under 500 bytes and the change of one clip to that clip, in a project with 500 clips.
+
+No pixel positions are published: QML computes them from ticks and `zoom.pps`.
+
 | Field | Type | Meaning |
 |-------|------|---------|
-| `pps` | f64 | Zoom, pixels per second |
-| `playhead` | i64, `playhead_x` | f64 | The playhead in ticks and pixels |
-| `duration` | i64, `duration_x` | f64 | Timeline length, ticks and pixels |
+| `duration` | i64 | Timeline length in ticks |
 | `snapping` | bool | Drag snapping on |
 | `magnet` | bool | |
-| `playing` | bool | |
-| `loop_enabled`, `loop_start`, `loop_end` | bool, i64, i64 | Loop range in ticks (0/0 when off) |
 | `tracks` | array | Overlay tracks top to bottom, then the main track, then audio tracks |
-| `markers` | array | `{id, time, x, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
-| `captions` | array | `{id, clip, start, end, start_secs, end_secs, x, width, text, lane, language, style}` as shown; `clip` is the clip the caption moves with, or `null`. Two clips that play the same words give two rows of one `id`; ticks and seconds are both published, `style` is the effective cue style |
-| `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
+| `markers` | array | `{id, time, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
+| `captions` | array | `{id, clip, start, end, start_secs, end_secs, text, lane, language, style}` as shown; `clip` is the clip the caption moves with, or `null`. Two clips that play the same words give two rows of one `id`; ticks and seconds are both published, `style` is the effective cue style |
 | `teleprompter` | object | `{script, speed, font_size, mirror, countdown_seconds}` project settings
 
-A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), name, selected, locked, muted, hidden, solo, clips}`.
+A track is `{id, kind ("overlay"|"main"|"audio"), index (position within its group), name, locked, muted, hidden, solo, magnetic, clip_ids, clips}`; `clip_ids` is the order of its clips.
 
 A clip:
 
@@ -353,16 +360,14 @@ A clip:
 | `name` | string | Media name, the text's first 40 characters, or the kind's label |
 | `asset` | u64 or null | |
 | `start`, `duration`, `end`, `trim_in` | i64 | Ticks; `end = start + duration` |
-| `x`, `width` | f64 | Pixel geometry at the current zoom |
 | `speed` | f64, `reversed` | bool | |
-| `selected`, `muted`, `has_audio`, `missing` | bool | |
+| `muted`, `has_audio`, `missing` | bool | |
 | `effect_count` | usize | |
 | `has_keyframes` | bool | |
 | `transition_in`, `transition_out` | object or null | `{kind, duration}` (ticks) |
 | `thumb` | string or null | `image://thumbs/clip/<id>/<count>/<height>/<key>` |
-| `thumb_count` | usize | How many pictures the strip holds (1..64, sized by the clip's pixel width) |
-| `waveform` | bool | Peaks are available through `clip_waveform` |
-| `peaks` | array of f64 | Absolute per-bucket source peak magnitudes; empty until the media worker finishes |
+| `thumb_count` | usize | How many pictures the strip holds (1..64, sized by the clip's width at the default zoom) |
+| `waveform` | string or null | `image://waveforms/clip/<id>/<key>/<asset duration>`. The view adds `/<from>/<columns>/<clip width>/<height>/<rrggbb>`: the part it needs of the clip at the present zoom, in pixels |
 
 The thumbnail URL's `<height>` is 56 px; `<key>` is a hash of the clip's trim, duration, speed and count, so the URL changes (and the `Image` reloads) whenever the strip's content would change. A trailing extra segment (a cache-buster QML appends) is accepted and ignored.
 
@@ -473,6 +478,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
 - The C++ side (`cpp/frame_provider.cpp`) registers two `QQuickImageProvider`s, `frames` and `thumbs`, before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
   - `frames/<generation>` — the preview picture.
+  - `waveforms/clip/<id>/<key>/<asset duration>/<from>/<columns>/<clip width>/<height>/<rrggbb>` — a part of a clip's waveform, one bar per column, drawn from the peaks of the whole file (100 per second, `waveform.rs`). Coarser levels above them keep a picture of an hour as cheap as one of a second. Trim, speed and direction are applied on the way.
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
   - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).
 

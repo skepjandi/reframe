@@ -17,11 +17,13 @@ use std::time::{Duration, Instant};
 
 use reframe_core::{Id, Project, Ticks};
 use reframe_frame::Frame;
+use reframe_media::Peak;
 use reframe_render::{RenderOptions, Renderer};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 use crate::media::Analysis;
+use crate::waveform::{self, Pyramid, Slice};
 
 /// The preview is never rendered above this scale of the canvas.
 pub const MAX_PREVIEW_SCALE: f64 = 1.0;
@@ -296,18 +298,32 @@ pub struct MediaContext {
 pub struct ProviderHub {
     frames: FrameReader,
     context: Arc<Mutex<MediaContext>>,
+    pyramids: Arc<Mutex<std::collections::HashMap<Id, Arc<Pyramid>>>>,
 }
 
 /// An image request that parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageId {
     Frame(u64),
-    ClipStrip { clip: Id, count: usize, height: u32 },
+    ClipStrip {
+        clip: Id,
+        count: usize,
+        height: u32,
+    },
     AssetPoster(Id),
+    Waveform {
+        clip: Id,
+        asset_duration: Ticks,
+        slice: Slice,
+        height: u32,
+        color: [u8; 3],
+    },
 }
 
-/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]` and
-/// `thumbs/asset/<id>[/<anything>]`. The trailing segment is a cache-buster QML may append.
+/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
+/// `thumbs/asset/<id>[/<anything>]` and
+/// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
+/// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
     let bad = || AppError::invalid(format!("unknown image id {id:?}"));
     let id = id.split('?').next().unwrap_or(id);
@@ -321,8 +337,42 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
         }),
         ["thumbs", "asset", asset, ..] => Ok(ImageId::AssetPoster(Id(number(asset)?))),
+        [
+            "waveforms",
+            "clip",
+            clip,
+            _key,
+            asset_duration,
+            from,
+            bars,
+            width,
+            height,
+            color,
+        ] => {
+            let columns = |s: &str| usize::try_from(number(s)?).map_err(|_| bad());
+            Ok(ImageId::Waveform {
+                clip: Id(number(clip)?),
+                asset_duration: Ticks(i64::try_from(number(asset_duration)?).map_err(|_| bad())?),
+                slice: Slice {
+                    from: columns(from)?,
+                    bars: columns(bars)?,
+                    clip: columns(width)?,
+                },
+                height: u32::try_from(number(height)?).map_err(|_| bad())?,
+                color: parse_color(color).ok_or_else(bad)?,
+            })
+        }
         _ => Err(bad()),
     }
+}
+
+/// Parses six hex digits (`rrggbb`).
+fn parse_color(hex: &str) -> Option<[u8; 3]> {
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let channel = |at: usize| -> Option<u8> { u8::from_str_radix(hex.get(at..at + 2)?, 16).ok() };
+    Some([channel(0)?, channel(2)?, channel(4)?])
 }
 
 /// Lays `frames` side by side into one picture (all frames of a strip share a height).
@@ -354,7 +404,24 @@ pub fn hstack(frames: &[Frame]) -> Result<Frame> {
 
 impl ProviderHub {
     pub fn new(frames: FrameReader, context: Arc<Mutex<MediaContext>>) -> ProviderHub {
-        ProviderHub { frames, context }
+        ProviderHub {
+            frames,
+            context,
+            pyramids: Arc::default(),
+        }
+    }
+
+    /// The pyramid for `asset`'s peaks. It is rebuilt only when the worker replaces the peaks.
+    fn pyramid(&self, asset: Id, peaks: Arc<Vec<Peak>>) -> Arc<Pyramid> {
+        let mut cache = lock(&self.pyramids);
+        if let Some(known) = cache.get(&asset).filter(|known| known.made_from(&peaks)) {
+            return Arc::clone(known);
+        }
+        // Those that nobody else has peaks of belong to a closed project.
+        cache.retain(|_, known| known.is_in_use());
+        let made = Arc::new(Pyramid::new(peaks));
+        cache.insert(asset, Arc::clone(&made));
+        made
     }
 
     /// The pixels for `id` (RGBA8, straight alpha).
@@ -391,6 +458,35 @@ impl ProviderHub {
                 let poster = lock(&analyses).get(&asset).and_then(|a| a.poster.clone());
                 poster.ok_or_else(|| AppError::missing(format!("asset {} has no poster", asset.0)))
             }
+            ImageId::Waveform {
+                clip,
+                asset_duration,
+                slice,
+                height,
+                color,
+            } => {
+                let (project, analyses) = {
+                    let ctx = lock(&self.context);
+                    (ctx.project.clone(), Arc::clone(&ctx.analyses))
+                };
+                let project = project.ok_or_else(|| AppError::state("no project"))?;
+                let clip_ref = project
+                    .clip(clip)
+                    .ok_or_else(|| AppError::missing(format!("clip {} is gone", clip.0)))?;
+                let asset = clip_ref
+                    .asset()
+                    .ok_or_else(|| AppError::missing(format!("clip {} has no media", clip.0)))?;
+                let peaks = lock(&analyses)
+                    .get(&asset)
+                    .and_then(|a| a.peaks.clone())
+                    .ok_or_else(|| {
+                        AppError::missing(format!("asset {} has no waveform yet", asset.0))
+                    })?;
+                let pyramid = self.pyramid(asset, peaks);
+                let picture =
+                    waveform::render(&pyramid, clip_ref, asset_duration, slice, height, color)?;
+                Ok(Arc::new(picture))
+            }
         }
     }
 }
@@ -414,6 +510,20 @@ mod tests {
             parse_image_id("thumbs/asset/3").unwrap(),
             ImageId::AssetPoster(Id(3))
         );
+        assert_eq!(
+            parse_image_id("waveforms/clip/5/9/1000/1024/120/5000/40/ff8800").unwrap(),
+            ImageId::Waveform {
+                clip: Id(5),
+                asset_duration: Ticks(1000),
+                slice: Slice {
+                    from: 1024,
+                    bars: 120,
+                    clip: 5000,
+                },
+                height: 40,
+                color: [0xff, 0x88, 0x00],
+            }
+        );
         for bad in [
             "",
             "frames",
@@ -425,6 +535,9 @@ mod tests {
             "other/1",
             "thumbs/clip/1/99999999999999999999/3",
             "thumbs/clip/1/2/99999999999",
+            "waveforms/clip/1/2/3/4/5",
+            "waveforms/clip/1/2/3/4/5/6/7/zzzzzz",
+            "waveforms/clip/1/2/3/-4/5/6/7/ffffff",
         ] {
             assert!(parse_image_id(bad).is_err(), "{bad:?}");
         }

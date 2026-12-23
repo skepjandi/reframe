@@ -59,6 +59,7 @@ extern "C" void reframe_register_image_providers(void* engine) {
     // The engine takes ownership of the providers.
     e->addImageProvider(QStringLiteral("frames"), new ReframeImageProvider(QStringLiteral("frames")));
     e->addImageProvider(QStringLiteral("thumbs"), new ReframeImageProvider(QStringLiteral("thumbs")));
+    e->addImageProvider(QStringLiteral("waveforms"), new ReframeImageProvider(QStringLiteral("waveforms")));
 }
 
 extern "C" void reframe_set_window_icon() {

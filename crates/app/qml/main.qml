@@ -21,7 +21,14 @@ ApplicationWindow {
     }
     Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
-    readonly property var timelineData: JSON.parse(backend.timeline)
+    TimelineStore {
+        id: timelineStore
+        Component.onCompleted: apply(backend.timeline)
+    }
+    readonly property var timelineData: timelineStore.current
+    readonly property var playheadData: JSON.parse(backend.playhead)
+    readonly property var zoomData: JSON.parse(backend.zoom)
+    readonly property var selectionData: JSON.parse(backend.selection)
     readonly property var teleprompterLive: JSON.parse(backend.teleprompter)
     readonly property var inspectorData: JSON.parse(backend.inspector)
     readonly property var assetData: JSON.parse(backend.assets)
@@ -94,7 +101,7 @@ ApplicationWindow {
     // the parts of the project an export can cover: all of it, or the selected clips' span
     readonly property var exportRanges: {
         var out = [{ label: "Whole timeline", start: 0, end: timelineData.duration }]
-        var chosen = allClips().filter(function (c) { return c.selected })
+        var chosen = allClips().filter(function (c) { return selectionData.clips.indexOf(c.id) >= 0 })
         if (chosen.length > 0)
             out.push({
                 label: chosen.length === 1 ? "Selected clip" : "Selected clips",
@@ -190,7 +197,7 @@ ApplicationWindow {
     function record(on) {
         if (on) {
             // the project plays along from the playhead, so the voice lands on the picture
-            if (act("start_voiceover", {}).ok && backend.playhead < timelineData.duration)
+            if (act("start_voiceover", {}).ok && playheadData.playhead < timelineData.duration)
                 act("play", {})
         } else {
             act("pause", {})
@@ -367,12 +374,12 @@ ApplicationWindow {
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
     function ensureClipSelected() {
-        if (timelineData.selection.clips.length > 0)
+        if (selectionData.clips.length > 0)
             return
         var clips = allClips()
         var pick = null
         for (var i = 0; i < clips.length && pick === null; i++)
-            if (backend.playhead >= clips[i].start && backend.playhead < clips[i].end)
+            if (playheadData.playhead >= clips[i].start && playheadData.playhead < clips[i].end)
                 pick = clips[i]
         if (pick === null && clips.length > 0)
             pick = clips[0]
@@ -587,7 +594,7 @@ ApplicationWindow {
         if (LayoutClass.name !== e2eClass)
             return e2eFail("the " + e2eClass + " layout did not come back at " + win.width + " px: "
                            + LayoutClass.name)
-        var actual = timelineData.selection.clips.map(function (id) { return String(id) })
+        var actual = selectionData.clips.map(function (id) { return String(id) })
         if (actual.length !== selection.length || actual[0] !== selection[0])
             return e2eFail("selection did not survive layout changes")
     }
@@ -671,7 +678,7 @@ ApplicationWindow {
             var dropY = Theme.rulerHeight + Theme.trackGap + Theme.trackHeight / 2
             var target = shell.timeline.mapToItem(null, shell.timeline.headerWidth + dropX, dropY)
             var frame = TimelineMath.frame(shell.timeline.fpsNum, shell.timeline.fpsDen)
-            e2eDropTick = Math.round((dropX / timelineData.pps * TimelineMath.tps) / frame) * frame
+            e2eDropTick = Math.round((dropX / zoomData.pps * TimelineMath.tps) / frame) * frame
             // The spine is magnetic by default: it would compact the dropped clip to 0, so the
             // session drops the way a user with the magnet off does, to check the exact tick.
             e2eAction("set_magnet", { on: false })
@@ -876,9 +883,14 @@ ApplicationWindow {
                 shell.toasts.show(backend.message, "error")
         }
         function onTimelineChanged() {
-            shell.timeline.selection = timelineData.selection.clips.map(function (id) { return String(id) })
-            shell.timeline.pixelsPerSecond = timelineData.pps
+            timelineStore.apply(backend.timeline)
             shell.timeline.snapping = timelineData.snapping
+        }
+        function onSelectionChanged() {
+            shell.timeline.selection = selectionData.clips.map(function (id) { return String(id) })
+        }
+        function onZoomChanged() {
+            shell.timeline.pixelsPerSecond = zoomData.pps
         }
     }
 
@@ -892,12 +904,12 @@ ApplicationWindow {
         fpsDen: project.fps_den
         duration: timelineData.duration
         // the clock's own property: the timeline snapshot is not republished while playing
-        playhead: backend.playhead
+        playhead: playheadData.playhead
         playing: backend.playing
-        pixelsPerSecond: timelineData.pps
+        pixelsPerSecond: zoomData.pps
         snapping: timelineData.snapping
         tracks: displayTimeline.tracks
-        selection: timelineData.selection.clips.map(function (id) { return String(id) })
+        selection: selectionData.clips.map(function (id) { return String(id) })
         markers: displayTimeline.markers
         canExport: project.clip_count > 0
         exportStatus: exportData
@@ -1026,7 +1038,7 @@ ApplicationWindow {
         }
         magnet: project.magnet
         previewScale: timelineData.preview_scale
-        player.looping: timelineData.loop_enabled
+        player.looping: playheadData.loop_enabled
         player.cropping: win.cropping
         player.canCrop: win.canCrop
         player.picking: win.pickingColor
@@ -1044,7 +1056,7 @@ ApplicationWindow {
         onTrackAddRequested: kind => act("add_track", { kind: kind })
         onMarkerActionRequested: (action, marker) => action === "remove"
                 ? act("remove_marker", { marker: marker })
-                : act("move_marker", { marker: marker, time: String(backend.playhead) })
+                : act("move_marker", { marker: marker, time: String(playheadData.playhead) })
         onClipActionRequested: action => {
             if (action === "freeze") act("freeze_frame", {})
             else if (action === "extract_audio") act("extract_audio", {})
@@ -1515,7 +1527,7 @@ ApplicationWindow {
         canvasWidth: project.width
         canvasHeight: project.height
         canvasFps: project.fps
-        playheadTicks: String(backend.playhead)
+        playheadTicks: String(playheadData.playhead)
         ranges: win.exportRanges
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
@@ -1539,7 +1551,7 @@ ApplicationWindow {
             canvasWidth: project.width
             canvasHeight: project.height
             canvasFps: project.fps
-            playheadTicks: String(backend.playhead)
+            playheadTicks: String(playheadData.playhead)
             ranges: win.exportRanges
         }
     }
