@@ -114,6 +114,113 @@ fn gestures_coalesce_by_id_not_by_time() {
     let _ = after;
 }
 
+fn assert_one_gesture_round_trips(project: &mut reframe_core::Project, ops: Vec<Operation>) {
+    let original = project.to_json().unwrap();
+    let mut h = History::default();
+    for op in ops {
+        h.apply(project, op, Some(1)).unwrap();
+    }
+    let edited = project.to_json().unwrap();
+    assert_eq!(h.undo_len(), 1);
+    h.undo(project).unwrap().unwrap();
+    assert_eq!(project.to_json().unwrap(), original);
+    h.redo(project).unwrap().unwrap();
+    assert_eq!(project.to_json().unwrap(), edited);
+    h.undo(project).unwrap().unwrap();
+    assert_eq!(project.to_json().unwrap(), original);
+}
+
+#[test]
+fn a_gesture_across_project_fields_undoes_as_a_whole() {
+    let mut f = fixture();
+    let mut canvas = f.project.canvas.clone();
+    canvas.width = 1080;
+    canvas.height = 1080;
+    assert_ne!(canvas, f.project.canvas);
+    assert_one_gesture_round_trips(
+        &mut f.project,
+        vec![
+            Operation::RenameProject {
+                name: "renamed".into(),
+            },
+            Operation::SetCanvas { canvas },
+            Operation::RenameProject {
+                name: "renamed again".into(),
+            },
+        ],
+    );
+}
+
+#[test]
+fn a_gesture_that_creates_ids_undoes_as_a_whole() {
+    let mut f = fixture();
+    assert_one_gesture_round_trips(
+        &mut f.project,
+        vec![
+            Operation::RenameProject {
+                name: "renamed".into(),
+            },
+            Operation::AddMarker {
+                time: secs(1),
+                label: "m".into(),
+                color: reframe_core::Rgba::GREEN,
+            },
+        ],
+    );
+}
+
+#[test]
+fn a_gesture_across_tracks_undoes_as_a_whole() {
+    use reframe_core::project::{Id, TrackKind};
+    let mut f = fixture();
+    let overlay = add_track(&mut f.project, TrackKind::Overlay);
+    let title = add_media(&mut f.project, overlay, f.image, 0, 5);
+    let added = Id(f.project.next_id());
+    assert_one_gesture_round_trips(
+        &mut f.project,
+        vec![
+            opacity(f.a, 0.5),
+            opacity(title, 0.5),
+            Operation::AddTrack {
+                kind: TrackKind::Overlay,
+                index: None,
+            },
+            Operation::MoveClip {
+                clip: title,
+                track: added,
+                start: secs(2),
+            },
+            Operation::RemoveTrack { track: overlay },
+            Operation::DeleteClip {
+                clip: f.a,
+                ripple: false,
+            },
+        ],
+    );
+}
+
+#[test]
+fn a_growing_gesture_counts_toward_the_weight_limit() {
+    use reframe_core::project::TrackKind;
+    let mut f = fixture();
+    let overlay = add_track(&mut f.project, TrackKind::Overlay);
+    let title = add_media(&mut f.project, overlay, f.image, 0, 5);
+    let mut h = History::new(HistoryLimits {
+        max_entries: 100,
+        max_weight: 6,
+    });
+    h.apply(&mut f.project, opacity(f.a, 0.9), None).unwrap();
+    for i in 1..=50 {
+        let value = 0.9 - f64::from(i) / 100.0;
+        h.apply(&mut f.project, opacity(f.b, value), Some(1))
+            .unwrap();
+    }
+    assert_eq!(h.undo_len(), 2, "a drag on one track does not grow");
+    h.apply(&mut f.project, opacity(title, 0.5), Some(1))
+        .unwrap();
+    assert_eq!(h.undo_len(), 1, "a second track does");
+}
+
 #[test]
 fn coalescing_works_for_relative_operations_too() {
     use reframe_core::op::Edge;

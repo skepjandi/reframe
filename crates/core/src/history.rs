@@ -84,6 +84,12 @@ impl History {
             if let Some(last) = self.undo.last_mut() {
                 last.op = op;
                 last.changes.merge(&applied.changes);
+                if let (Operation::Restore { patch }, Operation::Restore { patch: later }) =
+                    (&mut last.inverse, &applied.inverse)
+                {
+                    patch.absorb(later);
+                }
+                last.weight = weight_of(&last.inverse);
             }
         } else {
             self.undo.push(Entry {

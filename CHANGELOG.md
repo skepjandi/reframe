@@ -7,6 +7,12 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(core): undo takes back a whole gesture
+
+**Area:** `fix(core)`
+
+- A gesture that touched more than one part of the project (two tracks, the name and the canvas, a new marker) kept only its first edit's inverse, so one undo restored part of it or failed with `IdBeyondCounter` and stayed stuck. `History` now merges the inverses (`Patch::absorb`): each part keeps its oldest value. A merged step's weight is counted again, so the history limits hold. A property test undoes and redoes random edit sequences under one gesture.
+
 ### fix: everything the editor offers works; phones can start a project
 
 **Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`
