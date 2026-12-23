@@ -3053,6 +3053,8 @@ fn save_as_copies_a_stored_project_and_goes_on_in_the_copy() {
         "undo reaches back past the copy"
     );
     must(&mut state, "save_project", "");
+    // Windows deletes no file that a session still holds open.
+    drop(state);
     fs::remove_dir_all(second.join("media")).unwrap();
 
     let mut original = new_state();
