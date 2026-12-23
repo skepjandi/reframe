@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): the Windows download no longer contains Qt's QML debugger
+
+**Area:** `fix(build)`, `test(app)`
+
+- The first package built with the licence check failed it: five debugger plug-ins without a licence text were inside. Nothing used them, and they are left out.
+- The scripted window session finds the system's fonts on Windows. All of its 743 checks passed there, but a warning about missing fonts failed the nightly run.
+
 ### feat(agent): talk to the user's own model provider
 
 **Area:** `feat(agent)`
