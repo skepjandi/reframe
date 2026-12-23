@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 
-use reframe_core::Ticks;
 use reframe_core::caption::Cue;
+use reframe_core::{Id, Ticks};
 use reframe_media::CancelToken;
 use reframe_neural::error::NeuralError;
 use reframe_neural::resample::{MODEL_RATE, to_mono_16k};
@@ -25,6 +25,9 @@ use crate::events::{Event, EventSink};
 
 /// A running (or finished, not yet collected) transcription.
 pub struct TranscribeJob {
+    pub id: u64,
+    /// The asset whose sound is transcribed.
+    pub asset: Id,
     handle: Option<JoinHandle<()>>,
     cancel: CancelToken,
 }
@@ -36,6 +39,8 @@ impl TranscribeJob {
     /// [`Event::TranscribeFinished`] with `Err`.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
+        id: u64,
+        asset: Id,
         path: PathBuf,
         range: std::ops::Range<Ticks>,
         models_dir: PathBuf,
@@ -47,11 +52,13 @@ impl TranscribeJob {
         let handle = std::thread::Builder::new()
             .name("reframe-transcribe".into())
             .spawn(move || {
-                let result = run(&path, range, &models_dir, language, &token, &sink);
-                sink.send(Event::TranscribeFinished { result });
+                let result = run(id, &path, range, &models_dir, language, &token, &sink);
+                sink.send(Event::TranscribeFinished { id, result });
             })
             .map_err(|e| AppError::state(format!("could not start transcription: {e}")))?;
         Ok(TranscribeJob {
+            id,
+            asset,
             handle: Some(handle),
             cancel,
         })
@@ -65,13 +72,14 @@ impl TranscribeJob {
 impl Drop for TranscribeJob {
     fn drop(&mut self) {
         self.cancel.cancel();
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
+        // A window being transcribed cannot be interrupted, and nobody waits for its result.
+        drop(self.handle.take());
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
+    id: u64,
     path: &std::path::Path,
     range: std::ops::Range<Ticks>,
     models_dir: &std::path::Path,
@@ -122,6 +130,7 @@ fn run(
         offset_segments(&mut part, start);
         segments.append(&mut part);
         sink.send(Event::TranscribeProgress {
+            id,
             done: done as u64 + 1,
             total: count,
         });

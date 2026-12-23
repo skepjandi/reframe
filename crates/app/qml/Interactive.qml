@@ -70,9 +70,13 @@ FocusScope {
         }
     }
     FocusRing { visible: root.focusVisible }
-    Tip {
-        target: root
-        text: root.tip
-        wanted: root.hovered && root.tip !== ""
+    // made only while pointed at: a popup for every control would be most of the window's objects
+    Loader {
+        active: root.hovered && root.tip !== "" && !Theme.touch
+        sourceComponent: Tip {
+            target: root
+            text: root.tip
+            wanted: true
+        }
     }
 }

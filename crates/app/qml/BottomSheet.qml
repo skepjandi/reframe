@@ -46,6 +46,8 @@ Popup {
         radius: Theme.radiusSheet
         border.width: Theme.borderWidth
         border.color: Theme.border
+        // the controls in front grab passively; without this a tap on them reaches the window behind
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
         Rectangle {  // square the bottom corners
             anchors.bottom: parent.bottom
             width: parent.width
@@ -96,13 +98,22 @@ Popup {
                 onActiveChanged: if (!active && activeTranslation.y > root.height / 4) root.close()
             }
         }
-        Item {
-            id: bodyArea
+        Flickable {  // a body taller than the sheet scrolls
+            id: scroll
             anchors.top: header.bottom
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.safeBottom
             width: parent.width
             clip: true
+            contentHeight: root.autoHeight ? Math.max(height, root._bodyHeight) : height
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ThemedScrollBar { visible: scroll.interactive }
+            Item {
+                id: bodyArea
+                width: scroll.width
+                height: scroll.contentHeight
+            }
         }
     }
 }

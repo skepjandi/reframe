@@ -265,7 +265,7 @@ QtObject {
         s.timeline.select(["A"])
         t.settle()
         t.same(s.clipTools.map(function (e) { return e.id }),
-               ["back", "split", "adjust", "speed", "volume", "filters", "effects", "transitions", "animations", "mask", "chroma", "duplicate", "delete"],
+               ["back", "split", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "duplicate", "crop", "more", "delete"],
                "a selected video clip offers every clip action and tool")
         ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
             t.check(findByName(s, name) !== null, "the toolbar shows " + name)
@@ -397,17 +397,20 @@ QtObject {
         t.eq(importSheet.chosen, "files", "the files row asks for the document picker")
         t.clear()
 
-        var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: o => started = o; onCancelRequested: cancels++;'
-            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60];'
+        var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
+            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
         ex.open()
         t.pause()
-        t.eq(ex.resolutionIndex, 1, "export defaults to the canvas resolution")
-        t.eq(ex.rateIndex, 1, "export defaults to the canvas frame rate")
-        t.tap(t.at(findByName(ex.contentItem, "Export video")))
+        // the button is reachable whatever the height: the sheet scrolls to it
+        var scroll = findByName(ex.contentItem, "Export").parent
+        while (scroll && scroll.contentY === undefined)
+            scroll = scroll.parent
+        scroll.contentY = scroll.contentHeight - scroll.height
+        t.settle()
+        t.tap(t.at(findByName(ex.contentItem, "Export")))
         t.pause()
-        t.same([ex.started.preset, ex.started.short_side, ex.started.fps_num, ex.started.fps_den],
-               ["mp4_h264", 1080, 30, 1], "Export reports the choices")
+        t.same([ex.started.preset, ex.started.crf, ex.started.short_side], ["mp4_h264", 23, undefined], "Export reports the choices")
         ex.status = { state: "running", fraction: 0.4, output: "", error: "" }
         t.pause()
         t.check(ex.running && findByName(ex.contentItem, "Cancel export") !== null, "a running export shows Cancel")
@@ -427,7 +430,7 @@ QtObject {
     function phoneHome() {
         t.setClass("phone")
         var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true}, {path: "/p/b", name: "Old draft", exists: false}];'
-            + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]) }')
+            + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]); onRecentForgotten: p => log.push(["forget", p]); onDeleteRequested: (p, n) => log.push(["delete", p, n]) }')
         t.settle()
         t.tap(t.at(findByName(h, "New project")))
         t.tap(t.at(findByName(h, "Open a project folder")))
@@ -444,7 +447,22 @@ QtObject {
         h.resumeName = ""
         t.settle()
         var missing = findByName(h, "Old draft (folder missing)")
-        t.check(missing !== null && !missing.enabled, "a project whose folder is gone cannot be opened")
+        h.log = []
+        t.tap(t.at(missing, 20, 20))
+        t.same(h.log, [], "a project whose folder is gone cannot be opened")
+        t.tap(t.at(findByName(h, "Actions for Old draft")))
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Return)
+        t.same(h.log, [["forget", "/p/b"]], "but it can be taken off the list")
+        h.library = true
+        h.log = []
+        t.settle()
+        t.check(!findByName(h, "Open a project folder"), "no folder dialog where the app keeps the projects")
+        t.tap(t.at(findByName(h, "Actions for Summer trip")))
+        t.key(Qt.Key_Down)
+        t.key(Qt.Key_Return)
+        t.same(h.log, [["delete", "/p/a", "Summer trip"]], "a project kept by the app can be deleted")
+        h.library = false
         var small = JSON.parse(t.drv.a11yScan()).filter(function (e) { return e.enabled && (e.width < 44 || e.height < 44) })
         t.same(small.map(function (e) { return e.name }), [], "start page: every control is at least 44 px")
         h.recent = []

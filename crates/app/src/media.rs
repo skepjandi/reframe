@@ -2,8 +2,9 @@
 //! the project file), and a background worker that makes each asset's poster picture and waveform
 //! so import returns at once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -18,7 +19,11 @@ use crate::events::{Event, EventSink};
 /// How long a still image or sticker lasts when it is dropped on the timeline.
 pub const STILL_DURATION: Ticks = Ticks(5 * reframe_core::TICKS_PER_SECOND);
 pub const POSTER_HEIGHT: u32 = 120;
-pub const ASSET_WAVEFORM_BUCKETS: usize = 400;
+/// A waveform has this many peaks per second of sound, within the limits below: enough to stay
+/// sharp when a long file is cut into short clips.
+const PEAKS_PER_SECOND: f64 = 20.0;
+pub const MIN_WAVEFORM_BUCKETS: usize = 400;
+pub const MAX_WAVEFORM_BUCKETS: usize = 48_000;
 
 /// Facts about one asset, from probing its file.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +128,11 @@ impl AssetCache {
         self.infos.get(&id)
     }
 
+    /// The facts of every asset, for a worker that outlives this session's borrow.
+    pub fn all(&self) -> &HashMap<Id, AssetInfo> {
+        &self.infos
+    }
+
     pub fn insert(&mut self, info: AssetInfo) {
         self.infos.insert(info.id, info);
     }
@@ -159,15 +169,25 @@ pub struct Analysis {
 pub type Results = Arc<Mutex<HashMap<Id, Analysis>>>;
 
 struct Job {
+    epoch: u64,
     asset: Id,
     kind: AssetKind,
     file: PathBuf,
+}
+
+/// Peaks for `duration` of sound.
+fn waveform_buckets(duration: Ticks) -> usize {
+    ((duration.as_secs_f64() * PEAKS_PER_SECOND) as usize)
+        .clamp(MIN_WAVEFORM_BUCKETS, MAX_WAVEFORM_BUCKETS)
 }
 
 /// One background thread that makes posters and waveforms, one asset at a time.
 pub struct MediaWorker {
     jobs: Option<Sender<Job>>,
     results: Results,
+    /// Bumped by [`MediaWorker::clear`]; a job from an older epoch belongs to a closed project.
+    epoch: Arc<AtomicU64>,
+    queued: Mutex<HashSet<Id>>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -204,7 +224,8 @@ fn analyse(job: &Job) -> Result<Analysis, String> {
     };
     // A video without sound has no waveform; that is not a failure.
     if matches!(job.kind, AssetKind::Audio | AssetKind::Video)
-        && let Ok(peaks) = waveform_peaks(&job.file, ASSET_WAVEFORM_BUCKETS)
+        && let Ok(probed) = probe(&job.file)
+        && let Ok(peaks) = waveform_peaks(&job.file, waveform_buckets(probed.duration))
         && !peaks.is_empty()
     {
         analysis.peaks = Some(Arc::new(peaks));
@@ -217,16 +238,31 @@ impl MediaWorker {
         let (tx, rx) = channel::<Job>();
         let results: Results = Results::default();
         let store = Arc::clone(&results);
+        let epoch = Arc::new(AtomicU64::new(0));
+        let current = Arc::clone(&epoch);
         let handle = std::thread::Builder::new()
             .name("reframe-media".into())
             .spawn(move || {
                 for job in rx {
-                    match analyse(&job) {
+                    let stale = || current.load(Ordering::Acquire) != job.epoch;
+                    if stale() {
+                        continue;
+                    }
+                    let result = analyse(&job);
+                    let mut results = lock(&store);
+                    if stale() {
+                        continue;
+                    }
+                    match result {
                         Ok(analysis) => {
-                            lock(&store).insert(job.asset, analysis);
+                            results.insert(job.asset, analysis);
+                            drop(results);
                             sink.send(Event::MediaReady(job.asset));
                         }
-                        Err(message) => sink.send(Event::MediaFailed(job.asset, message)),
+                        Err(message) => {
+                            drop(results);
+                            sink.send(Event::MediaFailed(job.asset, message));
+                        }
                     }
                 }
             })
@@ -234,16 +270,28 @@ impl MediaWorker {
         MediaWorker {
             jobs: Some(tx),
             results,
+            epoch,
+            queued: Mutex::default(),
             handle,
         }
     }
 
-    /// Queues the poster and waveform of `asset`; returns false when the worker is gone.
+    /// Queues the poster and waveform of `asset` unless that already happened; returns false when
+    /// there was nothing to queue.
     pub fn queue(&self, asset: Id, kind: AssetKind, file: PathBuf) -> bool {
-        match &self.jobs {
-            Some(jobs) => jobs.send(Job { asset, kind, file }).is_ok(),
-            None => false,
-        }
+        let Some(jobs) = &self.jobs else {
+            return false;
+        };
+        let epoch = self.epoch.load(Ordering::Acquire);
+        lock(&self.queued).insert(asset)
+            && jobs
+                .send(Job {
+                    epoch,
+                    asset,
+                    kind,
+                    file,
+                })
+                .is_ok()
     }
 
     /// The shared result map the image providers read posters from.
@@ -256,11 +304,16 @@ impl MediaWorker {
     }
 
     pub fn forget(&self, asset: Id) {
+        lock(&self.queued).remove(&asset);
         lock(&self.results).remove(&asset);
     }
 
+    /// Forgets every result and drops the jobs still waiting or running.
     pub fn clear(&self) {
-        lock(&self.results).clear();
+        let mut results = lock(&self.results);
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        results.clear();
+        lock(&self.queued).clear();
     }
 }
 
@@ -493,7 +546,7 @@ mod tests {
             "posters are never upscaled past the 64 px source"
         );
         let peaks = analysis.peaks.expect("waveform");
-        assert_eq!(peaks.len(), ASSET_WAVEFORM_BUCKETS);
+        assert_eq!(peaks.len(), MIN_WAVEFORM_BUCKETS);
         assert!(peaks.iter().any(|p| p.max > 0.3));
 
         // A second asset analyses too, and forget() drops only what it is told to.

@@ -52,6 +52,8 @@ Popup {
         radius: root.docked ? Theme.radiusSheet : Theme.radius
         border.width: Theme.borderWidth
         border.color: Theme.border
+        // the controls in front grab passively; without this a tap on them reaches the window behind
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
         Rectangle {  // square the bottom corners of the docked sheet
             visible: root.docked
             anchors.bottom: parent.bottom
@@ -88,11 +90,22 @@ Popup {
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            Item {
-                id: bodyArea
+            Flickable {  // a body taller than the window scrolls between the title and the buttons
+                id: scroll
                 width: parent.width
-                height: childrenRect.height + Theme.space2
-                // children manage their own horizontal margins through anchors.margins
+                height: Math.min(contentHeight, (Overlay.overlay ? Overlay.overlay.height : contentHeight)
+                                 - 2 * Theme.controlHeight - 5 * Theme.space4 - root.safeBottom)
+                contentHeight: bodyArea.height
+                clip: interactive
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ThemedScrollBar { visible: scroll.interactive }
+                Item {
+                    id: bodyArea
+                    width: scroll.width
+                    height: childrenRect.height + Theme.space2
+                    // children manage their own horizontal margins through anchors.margins
+                }
             }
             Row {
                 layoutDirection: root.docked ? Qt.LeftToRight : Qt.RightToLeft

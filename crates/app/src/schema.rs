@@ -62,6 +62,8 @@ pub struct TimelineJson {
     pub magnet: bool,
     pub playing: bool,
     pub loop_enabled: bool,
+    /// The player's picture size relative to the canvas (1 is full quality).
+    pub preview_scale: f64,
     pub loop_start: i64,
     pub loop_end: i64,
     /// Overlay tracks top to bottom, then the main track, then audio tracks.
@@ -85,6 +87,10 @@ pub struct TeleprompterJson {
 pub struct TeleprompterLiveJson {
     pub position_lines: f64,
     pub countdown_seconds: u32,
+    pub playing: bool,
+    /// Ticks since the script started, countdown included, and how long all of it takes.
+    pub time: i64,
+    pub duration: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +106,8 @@ pub struct TrackJson {
     pub muted: bool,
     pub hidden: bool,
     pub solo: bool,
+    /// The track keeps its clips packed: trims ripple and moves reorder.
+    pub magnetic: bool,
     pub clips: Vec<ClipJson>,
 }
 
@@ -115,6 +123,10 @@ pub struct ClipJson {
     pub duration: i64,
     pub end: i64,
     pub trim_in: i64,
+    /// How much timeline the clip could still grow into before its start, and how long it would be
+    /// showing all of its source. `None` when nothing limits it (text, images).
+    pub source_offset: Option<i64>,
+    pub source_duration: Option<i64>,
     pub x: f64,
     pub width: f64,
     pub speed: f64,
@@ -198,6 +210,14 @@ pub struct InspectorJson {
     pub animation_loop: Option<AppliedJson>,
     pub mask: Option<MaskJson>,
     pub chroma_key: bool,
+    /// The LUT asset applied to the clip.
+    pub lut: Option<u64>,
+    /// Whether the background is cut away.
+    pub cutout: bool,
+    /// Tone curves `{master, red, green, blue: [{x, y}]}`; a missing channel is untouched.
+    pub curves: Value,
+    /// Colour ranges `[{range, hue, saturation, luminance}]`; a missing range is untouched.
+    pub hsl: Value,
     /// The clip's on-canvas geometry, for the player's transform and mask handles.
     pub stage: Option<StageJson>,
     pub keyframes: Vec<KeyframeLaneJson>,
@@ -257,6 +277,9 @@ pub struct MaskJson {
     pub invert: bool,
     /// The rectangle's corner roundness (0 for every other shape).
     pub roundness: f64,
+    /// The star's points and the inner radius as a part of the outer one (0 for other shapes).
+    pub points: u8,
+    pub inner_ratio: f64,
 }
 
 /// Where the selected clip sits on the canvas, in canvas pixels, so the player can host the
@@ -360,6 +383,7 @@ pub struct RegistriesJson {
     pub animations_in_out: Vec<String>,
     pub animations_loop: Vec<String>,
     pub camera_presets: Vec<String>,
+    pub hsl_ranges: Vec<String>,
     pub blend_modes: Vec<String>,
     pub text_presets: Vec<TextPresetEntry>,
     pub text_animations: TextAnimationsEntry,

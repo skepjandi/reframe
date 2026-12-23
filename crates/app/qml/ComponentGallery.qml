@@ -266,7 +266,7 @@ FocusScope {
                 ImportSheet { id: importSheet }
                 ExportSheet { id: exportSheet
                     presets: [{ id: "mp4_h264", label: "MP4 (H.264)", extension: "mp4", kind: "video" }]
-                    resolutions: [720, 1080, 2160]; frameRates: [24, 30, 60] }
+                    resolutions: [720, 1080, 2160] }
             }
 
             GallerySection {
@@ -328,7 +328,13 @@ FocusScope {
                     onSeekRequested: t => root.playhead = t
                     onClipMoved: (id, from, to, start) => root.tracks = TimelineMath.applyMove(root.tracks, id, to, start)
                     onClipTrimmed: (id, edge, start, duration) => root.tracks = TimelineMath.applyTrim(root.tracks, id, edge, start, duration)
-                    onClipSplit: (id, at) => root.tracks = TimelineMath.applySplit(root.tracks, id, at, id + "-" + at)
+                    onClipsSplit: (ids, at) => ids.forEach(function (id) {
+                        root.tracks = TimelineMath.applySplit(root.tracks, id, at, id + "-" + at)
+                    })
+                    onClipsMoved: (ids, delta) => ids.forEach(function (id) {
+                        var hit = TimelineMath.find(root.tracks, id)
+                        root.tracks = TimelineMath.applyMove(root.tracks, id, root.tracks[hit.track].id, hit.clip.start + delta)
+                    })
                     onDeleteRequested: ids => root.tracks = TimelineMath.applyDelete(root.tracks, ids)
                 }
             }
@@ -366,7 +372,7 @@ FocusScope {
 
             GallerySection {
                 title: "Forms and models"
-                ExportForm { width: 320; duration: 90 * Format.ticksPerSecond }
+                ExportForm { width: 320; presets: [{ id: "mp4-h264", label: "MP4 (H.264)", extension: "mp4", kind: "video" }] }
                 Column {
                     spacing: Theme.space2
                     ModelRow { title: "Speech to text, small"; detail: "466 MB, MIT"; width: 380 }

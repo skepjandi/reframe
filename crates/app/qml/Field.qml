@@ -17,6 +17,24 @@ FocusScope {
     signal edited(string text)
     signal accepted
 
+    // The host's text, when set: shown whenever the field is not being typed in.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined && !input.activeFocus)
+            input.text = String(follows)
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: _follow()
+    // Enter, or leaving the field with a changed text; needs `follows`.
+    signal committed(string text)
+    function _commit() {
+        if (follows !== undefined && input.text !== String(follows))
+            committed(input.text)
+        // what the host made of it: the new value, or the old one when it refused
+        if (follows !== undefined)
+            input.text = String(follows)
+    }
+
     activeFocusOnTab: true
     onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
     implicitHeight: Theme.controlHeight
@@ -69,8 +87,18 @@ FocusScope {
         Accessible.name: root.name
         Accessible.role: Accessible.EditableText
         onTextEdited: root.edited(text)
-        onAccepted: root.accepted()
-        Keys.onEscapePressed: root.focus = false
+        onAccepted: {
+            root.accepted()
+            root._commit()
+        }
+        onActiveFocusChanged: if (!activeFocus) {
+            root._commit()
+        }
+        Keys.onEscapePressed: {
+            if (root.follows !== undefined)
+                input.text = String(root.follows)
+            root.focus = false
+        }
         Txt {
             visible: input.text === "" && !input.preeditText
             text: root.placeholder

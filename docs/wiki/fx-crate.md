@@ -36,7 +36,7 @@ An effect is `fn(frame, resolved params, context) -> Frame`. `ParamSpec` carries
 
 ### Text
 
-- `TextEngine::new()` holds only the bundled fonts (hermetic). `with_system_fonts()` adds installed fonts; `load_font_data` / `load_font_file` add a user font and return the family name to use in `FontSource::Family`. Unknown families fall back to a bundled font.
+- `TextEngine::new()` holds only the bundled fonts (hermetic). `with_system_fonts()` adds installed fonts; `load_font_data` / `load_font_file` add a user font and return the family name to use in `FontSource::Family`. `font_families()` lists the bundled and installed families; installed fonts are looked up once, when a text first names one or the list is asked for. A family that is not there falls back to Noto Sans. Unknown families fall back to a bundled font.
 - Shaping, bidi and complex scripts come from cosmic-text (harfrust). RTL paragraphs are detected automatically (`TextMetrics::rtl`); `TextAlign::Start` follows the paragraph direction.
 - `TextStyle`: font, size (1..=1024 px), weight (100..=900), synthetic italic (12 degree shear), colour, `Stroke`, `Shadow` (offset, gaussian blur, colour), `Background` (padding, corner radius), alignment (start/left/center/right/justify), line height, letter spacing (em), underline, `max_width` wrapping.
 - Compositing order: background, shadow (from stroke + fill), stroke, fill. The stroke is an exact Euclidean distance outline.

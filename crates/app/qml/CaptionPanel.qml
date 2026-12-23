@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Caption tracks are manually entered/imported only; this panel never translates text.
+// Caption tracks are manually entered/imported only; this panel never translates text. Rows are kept
+// by position, so an edit's new snapshot updates the open row instead of replacing it.
 ColumnLayout {
     id: root
     property var formats: []
@@ -25,6 +26,16 @@ ColumnLayout {
     property int fpsNum: 30
     property int fpsDen: 1
     property string expandedCue: ""
+    readonly property var laneCues: cues.filter(function (cue) { return cue.lane === root.lane })
+    readonly property var _noCue: ({ id: "", text: "", start: 0, start_secs: 0, end_secs: 0,
+                                     style: { color: "", size: 48, bold: false } })
+    function _styled(cue, key, value) {
+        var style = Object.assign({}, cue.style)
+        style[key] = value
+        cueStyleEdited(String(cue.id), style)
+    }
+    signal transcribeRequested
+    property bool canTranscribe: false
 
     spacing: Theme.space1
     Segmented {
@@ -41,6 +52,16 @@ ColumnLayout {
         text: root.language
         placeholder: "e.g. es"
         onEdited: value => root.language = value
+    }
+    ActionRow {
+        visible: root.lane === 0
+        Layout.fillWidth: true
+        icon: "mic"
+        title: "Caption the speech"
+        subtitle: root.canTranscribe ? "Writes captions from the selected clip or media" : "Select a clip with sound first"
+        name: "Create captions from speech"
+        enabled: root.canTranscribe
+        onActivated: root.transcribeRequested()
     }
     ActionRow {
         Layout.fillWidth: true
@@ -61,10 +82,9 @@ ColumnLayout {
         Layout.fillWidth: true
         icon: "download"
         title: "Export selected caption track"
-        subtitle: root.cues.filter(function (cue) { return cue.lane === root.lane }).length
-                  + " lines as " + root.format.toUpperCase()
+        subtitle: root.laneCues.length + " lines as " + root.format.toUpperCase()
         name: "Export selected caption track"
-        enabled: root.cues.some(function (cue) { return cue.lane === root.lane })
+        enabled: root.laneCues.length > 0
         onActivated: root.exportRequested(root.lane)
     }
     RowLayout {
@@ -100,11 +120,13 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        model: root.cues.filter(function (cue) { return cue.lane === root.lane })
+        model: root.laneCues.length
         boundsBehavior: Flickable.StopAtBounds
         spacing: Theme.space1
         delegate: ColumnLayout {
-            required property var modelData
+            id: row
+            required property int index
+            readonly property var modelData: root.laneCues[index] || root._noCue
             width: ListView.view ? ListView.view.width : 0
             Rectangle {
                 Layout.fillWidth: true
@@ -130,18 +152,17 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.space1
                 Field {
-                    id: cueTextField
                     Layout.fillWidth: true
                     name: "Caption text"
-                    text: modelData.text
-                    onAccepted: root.cueTextEdited(String(modelData.id), cueTextField.text)
+                    follows: row.modelData.text
+                    onCommitted: text => root.cueTextEdited(String(row.modelData.id), text)
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     Txt { text: "Start (s)"; muted: true }
                     NumberField {
                         name: "Cue start seconds"
-                        value: modelData.start_secs
+                        follows: modelData.start_secs
                         from: 0
                         to: 100000
                         step: 0.01
@@ -151,7 +172,7 @@ ColumnLayout {
                     Txt { text: "End (s)"; muted: true }
                     NumberField {
                         name: "Cue end seconds"
-                        value: modelData.end_secs
+                        follows: modelData.end_secs
                         from: 0
                         to: 100000
                         step: 0.01
@@ -162,12 +183,8 @@ ColumnLayout {
                 ColorPicker {
                     Layout.fillWidth: true
                     alphaEnabled: false
-                    value: Qt.color(modelData.style.color)
-                    onPicked: color => {
-                        var style = Object.assign({}, modelData.style)
-                        style.color = Format.hex(color)
-                        root.cueStyleEdited(String(modelData.id), style)
-                    }
+                    follows: Format.projectColor(row.modelData.style.color, Theme.text)
+                    onPicked: color => root._styled(row.modelData, "color", Format.hex(color))
                 }
                 ParamSlider {
                     Layout.fillWidth: true
@@ -176,22 +193,15 @@ ColumnLayout {
                     to: 4000
                     step: 1
                     decimals: 0
-                    value: modelData.style.size
+                    follows: row.modelData.style.size
                     defaultValue: 48
-                    onMoved: value => {
-                        var style = Object.assign({}, modelData.style)
-                        style.size = value
-                        root.cueStyleEdited(String(modelData.id), style)
-                    }
+                    onMoved: value => root._styled(row.modelData, "size", value)
                 }
                 Check {
+                    text: "Bold"
                     name: "Bold caption"
-                    checked: modelData.style.bold
-                    onToggled: value => {
-                        var style = Object.assign({}, modelData.style)
-                        style.bold = value
-                        root.cueStyleEdited(String(modelData.id), style)
-                    }
+                    follows: row.modelData.style.bold
+                    onToggled: value => root._styled(row.modelData, "bold", value)
                 }
                 RowLayout {
                     Layout.fillWidth: true

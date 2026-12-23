@@ -63,7 +63,7 @@ VideoDecoder::open(path, DecodeOptions { max_dimension: Option<u32>, hardware: H
   .info() .duration() .output_size() .cached_frames()
 thumbnail_strip(path, count, height) -> Vec<Frame>
 rotate_frame(&Frame, Rotation) -> Frame
-ImageSource::open(path) / from_bytes(..)  // PNG, APNG, JPEG (EXIF orientation), GIF, WebP
+ImageSource::open(path) / from_bytes(..)  // PNG, APNG, JPEG (EXIF orientation), GIF, WebP, BMP, TIFF
   .frames() .frame_at(t) .duration() .is_animated()
 
 // audio
@@ -136,7 +136,7 @@ Files are untrusted ([Security](./security.md)):
 | Package | Version | License | Recent downloads | Updated | Role |
 |---------|---------|---------|-----------------:|---------|------|
 | `rusty_ffmpeg` | =0.17.0 (+ffmpeg.8.1 bindings, built against 9.1 headers) | MIT | 189k | 2026-04 | Raw FFmpeg bindings; see the decision above |
-| `image` | 0.25.10 (`png`, `jpeg`, `gif`, `webp` only) | MIT/Apache-2.0 | 91M | 2026-03 | Still and animated image decode, PNG cover encode |
+| `image` | 0.25.10 (`png`, `jpeg`, `gif`, `webp`, `bmp`, `tiff` only) | MIT/Apache-2.0 | 91M | 2026-03 | Still and animated image decode, PNG cover encode |
 | `gif` | 0.14.2 | MIT/Apache-2.0 | 65M | 2026-04 | GIF writing (our quantizer and dither feed it) |
 | `png` (dev) | 0.18.1 | MIT/Apache-2.0 | 130M | 2026-02 | Builds APNG fixtures |
 | `proptest` (dev) | 1.12.0 | MIT/Apache-2.0 | 86M | 2026-10 | Property tests |

@@ -10,6 +10,8 @@ FocusScope {
     property string current: ""
     property string icon: "sparkles"
     property string noneLabel: ""
+    // Whether the clearing tile is marked while nothing is applied (off when `current` is unknown).
+    property bool markNone: true
     property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 1.6)))
     property string name: "Options"
     signal picked(string id)
@@ -34,7 +36,7 @@ FocusScope {
             required property int index
             // the model is replaced wholesale when the selection changes; a dying delegate briefly sees undefined
             readonly property var entry: modelData || ({ id: "", name: "" })
-            readonly property bool on: entry.none === true ? root.current === "" : root.current === entry.id
+            readonly property bool on: entry.none === true ? root.markNone && root.current === "" : root.current === entry.id
             width: grid.cellWidth
             height: grid.cellHeight
             Interactive {

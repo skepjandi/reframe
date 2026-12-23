@@ -2,7 +2,7 @@ import QtQuick
 
 // Keycaps for a shortcut: "Ctrl+B" renders as two caps. Property: keys (string joined by "+").
 // Punctuation is named in words in the keymap ("BracketLeft", not "[", so the separator "+" is
-// never ambiguous); the caps show the symbol. Decorative: the owning menu item or tooltip
+// never ambiguous); the caps show what is on the key (KeyMatch.caps). Decorative: the owning menu item or tooltip
 // carries the text.
 Row {
     id: root
@@ -10,18 +10,10 @@ Row {
     spacing: Theme.space1
 
     Accessible.role: Accessible.StaticText
-    Accessible.name: root.keys.replace(/\+/g, " plus ")
-
-    // "BracketLeft" displays as "[", "Question" as "?" and so on.
-    function symbol(name) {
-        var symbols = { Plus: "+", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
-                        Slash: "/", Question: "?", Comma: ",", Period: ".", Semicolon: ";",
-                        Apostrophe: "'", Backslash: "\\" }
-        return symbols[name] === undefined ? name : symbols[name]
-    }
+    Accessible.name: KeyMatch.caps(root.keys).join(" plus ")
 
     Repeater {
-        model: root.keys === "" ? [] : root.keys.split("+").map(symbol)
+        model: KeyMatch.caps(root.keys)
         delegate: Rectangle {
             required property string modelData
             height: Theme.iconSize

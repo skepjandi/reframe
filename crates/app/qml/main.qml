@@ -31,6 +31,18 @@ ApplicationWindow {
     readonly property var proxyData: JSON.parse(backend.proxyStatus)
     readonly property var transcribeData: JSON.parse(backend.transcribeStatus)
     readonly property var recentData: JSON.parse(backend.recent)
+    readonly property var smartData: JSON.parse(backend.smartStatus)
+    Settings {
+        id: layoutSettings
+        category: "layout"
+        location: (win.e2eArg("config") !== "" ? "file://" + win.e2eArg("config")
+                : StandardPaths.writableLocation(StandardPaths.AppConfigLocation)) + "/layout.ini"
+        property string panes: ""
+    }
+    Connections {
+        target: LayoutStore
+        function onSaved() { layoutSettings.panes = LayoutStore.toJson() }
+    }
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
@@ -68,14 +80,28 @@ ApplicationWindow {
     property int captionImportLane: 0
     property string captionImportLanguage: ""
     property int captionExportLane: 0
-    property var pendingExportOptions: null
-    property int desktopRateMode: 0
-    property int desktopCrf: 23
-    property int desktopBitrateMbps: 12
-    property int desktopShortSide: 0
-    property real desktopUpscale: 1
-    property bool desktopCover: false
-    property bool desktopCoverAtPlayhead: false
+    property var pendingExport: null
+    // where the last file was saved in this session
+    property string saveFolder: String(StandardPaths.writableLocation(StandardPaths.MoviesLocation))
+    // The project's name as a file name.
+    function fileStem() {
+        return project.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/^\.+/, "").trim() || "reframe export"
+    }
+    // The file a save panel starts with, in the last folder used.
+    function suggestedFile(extension) { return saveFolder + "/" + encodeURIComponent(fileStem() + "." + extension) }
+    function rememberFolder(file) { saveFolder = String(file).replace(/\/[^\/]*$/, "") }
+    // the parts of the project an export can cover: all of it, or the selected clips' span
+    readonly property var exportRanges: {
+        var out = [{ label: "Whole timeline", start: 0, end: timelineData.duration }]
+        var chosen = allClips().filter(function (c) { return c.selected })
+        if (chosen.length > 0)
+            out.push({
+                label: chosen.length === 1 ? "Selected clip" : "Selected clips",
+                start: chosen.reduce(function (t, c) { return Math.min(t, c.start) }, chosen[0].start),
+                end: chosen.reduce(function (t, c) { return Math.max(t, c.end) }, 0)
+            })
+        return out
+    }
     onExportDataChanged: {
         if (exportData.state === lastExportState)
             return
@@ -96,6 +122,146 @@ ApplicationWindow {
         lastUpdatePhase = updateData.phase
         if (updateData.phase === "available" && !updateDialog.opened)
             updateToast = shell.toasts.show("reframe " + updateData.latest + " is available", "info", "View")
+    }
+    // smart tools: the outcome of the one that just ended
+    property string lastSmartState: "idle"
+    property var shorts: []
+    onSmartDataChanged: {
+        var state = smartData.state, tool = smartData.tool
+        if (state === lastSmartState)
+            return
+        lastSmartState = state
+        var data = smartData.data || ({})
+        if (state === "failed") {
+            shell.toasts.show(smartData.error || "The tool failed", "error")
+        } else if (state === "finished") {
+            if (tool === "find_shorts") {
+                shorts = data.candidates || []
+                shell.toasts.show(shorts.length === 0 ? "No shorts found in that media"
+                        : shorts.length === 1 ? "Found 1 short" : "Found " + shorts.length + " shorts", "info")
+            } else {
+                shell.toasts.show(({
+                    stabilize: "Stabilized the clip", deflicker: "Removed the flicker",
+                    auto_reframe: "The clip follows its subject", color_match: "Matched the colour",
+                    beat_markers: "Added beat markers", remove_silences: "Removed the silences",
+                    auto_cut: "Cut the videos to the music"
+                })[tool] || "Done", "success")
+            }
+        }
+    }
+    function startSmart(tool) {
+        var args = { tool: tool }
+        if (tool === "auto_reframe")
+            args.aspect = project.width / project.height
+        else if (tool === "color_match")
+            args.reference = mediaSelection
+        else if (tool === "auto_cut")
+            args.music = mediaSelection
+        else if (tool === "find_shorts") {
+            args.asset = mediaSelection
+            shorts = []
+        }
+        act("start_smart", args)
+    }
+    readonly property var transcribeTarget: {
+        // the selected clip's media, else the media chosen in the pool
+        var clip = allClips().filter(function (c) { return c.id === inspectorData.clip })[0]
+        if (clip && clip.has_audio && clip.asset !== null)
+            return { asset: String(clip.asset) }
+        var asset = assetData.assets.filter(function (a) { return String(a.id) === mediaSelection && a.has_audio })[0]
+        return asset ? { asset: String(asset.id) } : null
+    }
+    function transcribe(target) {
+        if (target !== null && act("transcribe", target).ok)
+            shell.toasts.show("Transcribing the speech", "info")
+    }
+    property string lastTranscribeState: "idle"
+    onTranscribeDataChanged: {
+        if (transcribeData.state === lastTranscribeState)
+            return
+        lastTranscribeState = transcribeData.state
+        if (transcribeData.state === "finished")
+            shell.toasts.show(transcribeData.cues === 1 ? "Added 1 caption" : "Added " + transcribeData.cues + " captions", "success")
+        else if (transcribeData.state === "failed")
+            shell.toasts.show(transcribeData.error || "The transcription failed", "error")
+    }
+    readonly property bool canRecord: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+    function record(on) {
+        if (on) {
+            // the project plays along from the playhead, so the voice lands on the picture
+            if (act("start_voiceover", {}).ok && backend.playhead < timelineData.duration)
+                act("play", {})
+        } else {
+            act("pause", {})
+            if (act("stop_voiceover", {}).ok)
+                shell.toasts.show("Added the voice-over to the timeline", "success")
+        }
+    }
+    // The fonts a text can use. Finding the installed ones takes a moment, so only once needed.
+    property var fontFamilies: []
+    readonly property bool wantsFonts: inspectorData.kind === "text"
+    onWantsFontsChanged: if (wantsFonts && fontFamilies.length === 0)
+        Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
+    // Assets imported from the included packs, so using a sticker twice does not copy it twice.
+    property var includedAssets: ({})
+    function includedAsset(key) {
+        var known = includedAssets[key]
+        if (known && assetData.assets.some(function (a) { return String(a.id) === known }))
+            return known
+        var result = act("import_bundled", { key: key })
+        if (!result.ok || result.created.length === 0)
+            return ""
+        var next = Object.assign({}, includedAssets)
+        next[key] = String(result.created[0])
+        includedAssets = next
+        return next[key]
+    }
+    // Media lives in the project folder, so an unsaved project is saved first.
+    property var afterSave: null
+    function withFolder(proceed) {
+        if (project.folder) {
+            proceed()
+        } else if (libraryFolder !== "") {
+            if (act("save_project_as", {}).ok)
+                proceed()
+        } else {
+            afterSave = proceed
+            saveProjectDialog.open()
+        }
+    }
+    // Phones and tablets have no folders to choose from: every project is kept in the app's storage.
+    readonly property string libraryFolder: e2eArg("library") !== "" ? e2eArg("library")
+            : Qt.platform.os === "ios" ? StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Projects"
+            : Qt.platform.os === "android" ? StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/Projects" : ""
+    function save() { project.folder ? act("save_project", {}) : saveAs() }
+    function saveAs() {
+        if (libraryFolder === "")
+            saveProjectDialog.open()
+        else if (act("save_project_as", {}).ok)
+            shell.toasts.show("Saved as “" + project.folder.split("/").pop() + "”", "success")
+    }
+    // the open project changed: nothing chosen in the old one means anything in the new one
+    readonly property string projectFolder: project.folder || ""
+    onProjectFolderChanged: { mediaSelection = ""; shorts = []; includedAssets = ({}) }
+    function removeAsset(id) {
+        if (act("remove_asset", { asset: id }).ok && mediaSelection === id)
+            mediaSelection = ""
+    }
+    property bool cropping: false
+    property bool pickingColor: false
+    readonly property bool canCrop: inspectorData.stage !== null && ["video", "image"].indexOf(inspectorData.kind) >= 0
+    onCanCropChanged: if (!canCrop) cropping = false
+    property bool windowedMaximized: false
+    function setFullscreen(on) {
+        if (on)
+            windowedMaximized = visibility === Window.Maximized
+        shell.fullscreen = on
+        if (on)
+            showFullScreen()
+        else if (windowedMaximized)
+            showMaximized()
+        else
+            showNormal()
     }
     property string mediaSelection: ""
 
@@ -139,14 +305,14 @@ ApplicationWindow {
             }
         return fallback
     }
-    function addMediaAtDrop(asset, x, y) {
+    function addMediaAtDrop(assets, x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
         if (point.x < 0 || point.y < 0
                 || point.x > shell.timeline.width || point.y > shell.timeline.height)
             return
-        var entry = assetData.assets.filter(function (item) { return String(item.id) === String(asset) })[0]
+        var entry = assetData.assets.filter(function (item) { return String(item.id) === String(assets[0]) })[0]
         var target = shell.timeline.dropAt(point.x, point.y, entry ? entry.kind : "")
-        var args = { asset: asset }
+        var args = { assets: assets }
         if (target) {
             args.start = String(target.start)
             if (target.track !== "")
@@ -172,33 +338,30 @@ ApplicationWindow {
     }
     // Media is copied into the project folder, so an unsaved project is saved first and the
     // chosen files wait for it.
-    property var pendingImport: []
-    property var pendingDrop: null
     function importPaths(paths, drop) {
         if (paths.length === 0)
             return
-        if (!project.folder) {
-            pendingImport = paths
-            pendingDrop = drop
-            saveProjectDialog.open()
-        } else {
+        withFolder(function () {
             var result = act("import_media", { paths: paths })
-            if (drop && result.ok)
-                result.created.forEach(function (asset) { win.addMediaAtDrop(asset, drop.x, drop.y) })
-        }
+            var refused = result.ok ? (result.data.failed || []) : []
+            if (refused.length > 0)
+                shell.toasts.show(refused.length === 1 ? refused[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + refused[0].error
+                        : refused.length + " files were not imported. First: " + refused[0].error, "error")
+            // a phone has no media pool in view to drag from: what was picked goes on the timeline
+            if (result.ok && result.created.length > 0) {
+                if (drop)
+                    win.addMediaAtDrop(result.created, drop.x, drop.y)
+                else if (Theme.phone)
+                    act("add_to_timeline", { assets: result.created })
+            }
+        })
     }
     function dropFiles(urls, x, y) {
         var paths = urls.map(function (url) { return url.toString() })
         importPaths(paths, { x: x, y: y })
     }
-    property string pendingIncluded: ""
     function importIncluded(key) {
-        if (!project.folder) {
-            pendingIncluded = key
-            saveProjectDialog.open()
-        } else {
-            act("import_bundled", { key: key })
-        }
+        withFolder(function () { includedAsset(key) })
     }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
@@ -208,7 +371,7 @@ ApplicationWindow {
         var clips = allClips()
         var pick = null
         for (var i = 0; i < clips.length && pick === null; i++)
-            if (timelineData.playhead >= clips[i].start && timelineData.playhead < clips[i].end)
+            if (backend.playhead >= clips[i].start && backend.playhead < clips[i].end)
                 pick = clips[i]
         if (pick === null && clips.length > 0)
             pick = clips[0]
@@ -216,19 +379,11 @@ ApplicationWindow {
             act("select", { clips: [String(pick.id)] })
     }
     function uniqueExportPath(extension) {
-        var name = project.name.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "reframe export"
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
-        return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + name + "-" + stamp + "." + extension
+        return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
     }
-    function startPhoneExport(options) {
-        var extension = "mp4"
-        for (var i = 0; i < registriesData.export_presets.length; i++)
-            if (registriesData.export_presets[i].id === options.preset)
-                extension = registriesData.export_presets[i].extension
-        var args = Object.assign({ output: uniqueExportPath(extension) }, options)
-        if (options.preset === "")
-            delete args.preset
-        act("start_export", args)
+    function startPhoneExport(options, extension) {
+        act("start_export", Object.assign({ output: uniqueExportPath(extension) }, options))
     }
     // the phone opens on its project list; the desktop and the end-to-end session go straight to the editor
     property string page: "editor"
@@ -241,31 +396,58 @@ ApplicationWindow {
     }
     // Replacing the open project (new, open) must never silently drop unsaved work: with changes
     // pending, ask first (save, discard or cancel), then run `proceed`.
+    // `proceed(discard)` is told whether the user chose to drop the unsaved edits.
     property var pendingReplace: null
-    property bool saveThenReplace: false
     function guardedReplace(proceed) {
         if (!project.dirty) {
-            proceed()
+            proceed(false)
             return
         }
         pendingReplace = proceed
         discardDialog.open()
     }
-    function finishReplace() {
+    function finishReplace(discard) {
         var proceed = pendingReplace
         pendingReplace = null
         if (proceed)
-            proceed()
+            proceed(discard)
     }
     function saveFirst() {
         if (project.folder) {
             if (act("save_project", {}).ok)
-                finishReplace()
+                finishReplace(false)
             else
                 pendingReplace = null
         } else {
-            saveThenReplace = true
-            saveProjectDialog.open()
+            withFolder(function () { win.finishReplace(false) })
+        }
+    }
+    function openProject(path) {
+        guardedReplace(function (discard) {
+            win.openEditorWith(act("open_project", { folder: path, discard: discard }))
+        })
+    }
+    function newProject(width, height) {
+        guardedReplace(function (discard) {
+            win.openEditorWith(act("new_project", { width: width, height: height, discard: discard }))
+        })
+    }
+    // Closing the window asks about unsaved work and a running export.
+    property bool closeConfirmed: false
+    onClosing: close => {
+        if (closeConfirmed || Qt.application.arguments.some(function (a) { return a.startsWith("--selftest") }))
+            return
+        if (exportData.state === "running" && !leaveExportDialog.confirmed) {
+            close.accepted = false
+            leaveExportDialog.open()
+        } else if (project.dirty) {
+            close.accepted = false
+            guardedReplace(function (discard) {
+                if (discard && !act("discard_changes", {}).ok)
+                    return
+                win.closeConfirmed = true
+                win.close()
+            })
         }
     }
     property int recoverableOps: 0
@@ -278,13 +460,17 @@ ApplicationWindow {
         if (recoverableOps > 0)
             recoveryDialog.open()
     }
-    function displayTimeline() {
+    readonly property var displayTimeline: {
         return {
             tracks: timelineData.tracks.map(function (track) {
                 return Object.assign({}, track, {
                     id: String(track.id),
                     clips: track.clips.map(function (clip) {
-                        return Object.assign({}, clip, { id: String(clip.id), label: clip.name })
+                        return Object.assign({}, clip, {
+                            id: String(clip.id), label: clip.name,
+                            sourceOffset: clip.source_offset === null ? undefined : clip.source_offset,
+                            sourceDuration: clip.source_duration === null ? undefined : clip.source_duration
+                        })
                     })
                 })
             }),
@@ -435,7 +621,10 @@ ApplicationWindow {
         e2eClass = LayoutClass.name
         e2eAction("new_project", { name: "UI editing test", width: 96, height: 64 })
         e2eDriver.report("E2E project created")
-        e2eAction("save_project_as", { folder: folder })
+        if (libraryFolder === "")
+            e2eAction("save_project_as", { folder: folder })
+        else if (!project.folder || !project.folder.startsWith(libraryFolder))
+            return e2eFail("a new project got no folder in the library: " + project.folder)
         e2eDriver.report("E2E project saved")
         e2eAction("import_media", { paths: [media] })
         e2eDriver.report("E2E import requested")
@@ -588,6 +777,7 @@ ApplicationWindow {
             })
             if (timelineData.teleprompter.script !== "E2E opening\nE2E next line")
                 return e2eFail("teleprompter script was not persisted")
+            e2eAction("run_teleprompter", { play: true, lines: 1000 })
             var bilingualSrt = "1\n00:00:00,000 --> 00:00:01,000\nSegunda lengua\n"
             e2eAction("import_captions", {
                 text: bilingualSrt, format: "srt", lane: 1, language: "es"
@@ -612,6 +802,8 @@ ApplicationWindow {
             e2eWait = 0
             e2eTimer.start()
         } else if (e2eStage === 4 && exportData.state === "finished") {
+            if (!(teleprompterLive.position_lines > 0))
+                return e2eFail("the teleprompter did not scroll by itself")
             e2eReplaceGuard()
             e2eAction("save_project", {})
             e2eTimer.stop()
@@ -634,9 +826,12 @@ ApplicationWindow {
     Component.onCompleted: {
         // the scripted session gets its own config directory, so rebinding keys in the test
         // never touches the real user settings
+        LayoutStore.fromJson(layoutSettings.panes)
         var e2eConfig = e2eArg("config")
         backend.setConfigDir(e2eConfig !== "" ? e2eConfig
                 : StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+        if (libraryFolder !== "")
+            act("set_project_library", { folder: libraryFolder })
         win.includedData = JSON.parse(backend.invoke("bundled_assets", "{}")).data
         if (Qt.application.arguments.indexOf("--selftest") >= 0) {
             Qt.callLater(Qt.quit)
@@ -646,6 +841,15 @@ ApplicationWindow {
             updater.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
             if (LayoutClass.touchPrimary || LayoutClass.phone)
                 page = "home"
+        }
+    }
+    Connections {  // a phone ends suspended apps without asking, so going to the background saves
+        target: Qt.application
+        function onStateChanged() {
+            if (win.libraryFolder !== "" && Qt.application.state !== Qt.ApplicationActive
+                    && Qt.application.state !== Qt.ApplicationInactive
+                    && project.folder && project.dirty && project.recovery_pending === 0)
+                act("save_project", {})
         }
     }
     Connections {
@@ -677,19 +881,20 @@ ApplicationWindow {
         fpsNum: project.fps_num
         fpsDen: project.fps_den
         duration: timelineData.duration
-        playhead: timelineData.playhead
+        // the clock's own property: the timeline snapshot is not republished while playing
+        playhead: backend.playhead
         playing: backend.playing
         pixelsPerSecond: timelineData.pps
         snapping: timelineData.snapping
-        tracks: displayTimeline().tracks
+        tracks: displayTimeline.tracks
         selection: timelineData.selection.clips.map(function (id) { return String(id) })
-        markers: displayTimeline().markers
+        markers: displayTimeline.markers
         canExport: project.clip_count > 0
         exportStatus: exportData
         onExportCancelRequested: act("cancel_export", {})
         updatesSupported: updateData.supported
         stageEmpty: project.clip_count === 0
-        canSaveAs: !project.folder
+        hasMedia: assetData.assets.length > 0
         keySequences: shortcutData.bindings
         shortcutGroups: shortcutData.groups
         shortcutConflictWarning: win.shortcutConflictWarning
@@ -705,6 +910,12 @@ ApplicationWindow {
                 readonly property real canvasOriginX: (width - project.width * canvasScale) / 2
                 readonly property real canvasOriginY: (height - project.height * canvasScale) / 2
                 readonly property var geometry: inspectorData.stage
+                // handles only while editing, on a clip the picture shows
+                readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pickingColor
+                                                && inspectorData.playhead_in_clip !== null
+                // a new mask is as large as the picture, so only one of the two has handles at a time
+                readonly property bool masking: handles && shell.tool === "mask" && (!Theme.phone || shell.toolPanel.opened)
+                                                && !!geometry && !!geometry.mask && !!inspectorData.mask && !win.cropping
                 Image {
                     anchors.fill: parent
                     source: backend.previewUrl
@@ -713,7 +924,9 @@ ApplicationWindow {
                     asynchronous: true
                 }
                 TransformOverlay {
-                    visible: geometry && geometry.clip && inspectorData.kind !== "audio"
+                    visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip
+                             && inspectorData.kind !== "audio"
+                    mode: win.cropping ? "crop" : "transform"
                     reference: stageContent
                     x: geometry && geometry.clip ? canvasOriginX + geometry.clip.x * canvasScale - width / 2 : 0
                     y: geometry && geometry.clip ? canvasOriginY + geometry.clip.y * canvasScale - height / 2 : 0
@@ -738,13 +951,15 @@ ApplicationWindow {
                     }
                 }
                 MaskOverlay {
-                    visible: geometry && geometry.mask && inspectorData.mask
+                    visible: stageContent.masking
                     reference: stageContent
                     shape: inspectorData.mask && inspectorData.mask.shape === "rectangle" ? "rect" :
                            (inspectorData.mask ? inspectorData.mask.shape : "rect")
                     inverted: inspectorData.mask ? inspectorData.mask.invert : false
                     feather: Number(inspectorValue("mask.feather", 0))
                     roundness: inspectorData.mask ? inspectorData.mask.roundness : 0
+                    starPoints: inspectorData.mask ? inspectorData.mask.points : 5
+                    starInner: inspectorData.mask ? inspectorData.mask.inner_ratio : 0.5
                     x: geometry && geometry.mask ? canvasOriginX + geometry.mask.x * canvasScale - width / 2 : 0
                     y: geometry && geometry.mask ? canvasOriginY + geometry.mask.y * canvasScale - height / 2 : 0
                     width: geometry && geometry.mask ? geometry.mask.width * canvasScale : 0
@@ -779,6 +994,7 @@ ApplicationWindow {
             mask: maskPanel,
             chroma: chromaPanel,
             canvas: canvasPanel,
+            color: colorPanel,
             stickers: stickerPanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
@@ -790,24 +1006,66 @@ ApplicationWindow {
         onSeekRequested: ticks => act("seek", { time: String(ticks) })
         onUndoRequested: act("undo", {})
         onRedoRequested: act("redo", {})
-        onExportRequested: Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
+        onExportRequested: {
+            if (project.clip_count === 0)
+                shell.toasts.show("Add something to the timeline before exporting", "info")
+            else if (exportData.state === "running" && !Theme.touch)
+                shell.toasts.show("An export is already running", "info")
+            else
+                Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
+        }
+        magnet: project.magnet
+        previewScale: timelineData.preview_scale
+        player.looping: timelineData.loop_enabled
+        player.cropping: win.cropping
+        player.canCrop: win.canCrop
+        player.picking: win.pickingColor
+        player.onLoopToggled: on => act("set_loop", { enabled: on })
+        player.onCropToggled: on => win.cropping = on && win.canCrop
+        player.onPointPicked: (x, y) => {
+            win.pickingColor = false
+            var result = act("pick_color", { x: x, y: y })
+            if (result.ok)
+                act("set_property", { path: "chroma.color", value: result.data.color })
+        }
+        onFullscreenToggled: on => win.setFullscreen(on)
+        onMagnetToggled: on => act("set_magnet", { on: on })
+        onPreviewScalePicked: scale => act("set_preview_scale", { scale: scale })
+        onTrackAddRequested: kind => act("add_track", { kind: kind })
+        onMarkerActionRequested: (action, marker) => action === "remove"
+                ? act("remove_marker", { marker: marker })
+                : act("move_marker", { marker: marker, time: String(backend.playhead) })
+        onClipActionRequested: action => {
+            if (action === "freeze") act("freeze_frame", {})
+            else if (action === "extract_audio") act("extract_audio", {})
+            else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
+            else if (action === "follow_motion") act("follow_motion", {})
+            else if (action === "group") act("group_clips", {})
+            else if (action === "ungroup") act("ungroup_clip", {})
+            else if (action === "ripple_delete") act("delete_clips", { ripple: true })
+        }
         onImportRequested: win.requestImport()
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
-                : win.guardedReplace(function () { act("new_project", { width: 1080, height: 1920 }) })
+                : win.newProject(1080, 1920)
         onDuplicateRequested: act("duplicate_clips", {})
         onBackRequested: win.page = "home"
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
         onShortcutsResetRequested: win.resetShortcuts()
         onToolPicked: id => {
-            if (["adjust", "speed", "volume", "filters", "effects", "transitions",
+            if (win.pickingColor) {
+                win.pickingColor = false
+                act("start_color_pick", { on: false })
+            }
+            if (["adjust", "speed", "volume", "color", "filters", "effects", "transitions",
                  "animations", "mask", "chroma"].indexOf(id) >= 0)
                 win.ensureClipSelected()
         }
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
-        onSaveRequested: project.folder ? act("save_project", {}) : saveProjectDialog.open()
-        onSaveAsRequested: saveProjectDialog.open()
+        onSaveRequested: win.save()
+        library: win.libraryFolder !== ""
+        onSaveAsRequested: win.saveAs()
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
@@ -818,11 +1076,19 @@ ApplicationWindow {
             act("trim_clip", { clip: clip, edge: edge === "start" ? "head" : "tail",
                                delta: String(delta), snap: timeline.snapping })
         }
-        timeline.onClipSplit: (clip, at) => {
+        timeline.onClipsMoved: (clips, delta) => act("move_clips", { clips: clips, delta: String(delta) })
+        timeline.onClipsSplit: (clips, at) => {
             act("seek", { time: String(at) })
-            act("split_at_playhead", { clip: clip })
+            act("split_at_playhead", { clips: clips })
         }
-        timeline.onDeleteRequested: ids => act("delete_clips", { clips: ids })
+        // other clips stay where they are; the magnet closes the main track's gap by itself
+        timeline.onDeleteRequested: ids => act("delete_clips", { clips: ids, ripple: false })
+        timeline.onTrackReordered: (track, step) => {
+            var entry = timelineData.tracks.filter(function (t) { return String(t.id) === track })[0]
+            if (entry)
+                act("reorder_track", { track: track, index: entry.index + step })
+        }
+        timeline.onTrackRemoveRequested: track => act("remove_track", { track: track })
         timeline.onTrackSwitched: (track, prop, value) =>
             act("set_track_switch", { track: track, switch: prop, on: value })
         timeline.onMarkerRequested: at => act("add_marker", { time: String(at) })
@@ -838,17 +1104,25 @@ ApplicationWindow {
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
-            canSaveAs: !project.folder
             onImportRequested: win.requestImport()
-            onSaveAsRequested: saveProjectDialog.open()
+            library: win.libraryFolder !== ""
+            onSaveAsRequested: win.saveAs()
             onIncludedImported: key => win.importIncluded(key)
             onAssetSelected: id => win.mediaSelection = id
             onAssetAdded: id => {
                 win.mediaSelection = id
                 act("add_to_timeline", { asset: id })
             }
-            onAssetDropped: (id, x, y) => win.addMediaAtDrop(id, x, y)
-            onRecentOpened: path => win.guardedReplace(function () { win.openEditorWith(act("open_project", { folder: path })) })
+            onAssetDropped: (id, x, y) => win.addMediaAtDrop([id], x, y)
+            onAssetRemoveRequested: id => win.removeAsset(id)
+            onAssetActionRequested: (id, action) => {
+                win.mediaSelection = id
+                if (action === "sticker") act("add_sticker", { asset: id })
+                else if (action === "look") { win.ensureClipSelected(); act("set_lut", { lut: id }) }
+                else if (action === "captions") win.transcribe({ asset: id })
+            }
+            onRecentForgotten: path => act("forget_recent", { folder: path })
+            onRecentOpened: path => win.openProject(path)
             onExportCancelRequested: act("cancel_export", {})
         }
     }
@@ -856,6 +1130,7 @@ ApplicationWindow {
         id: inspectorPanel
         InspectorPanel {
             inspector: inspectorData
+            fonts: win.fontFamilies
             focusSection: shell.tool === "speed" ? "speed" : (shell.tool === "volume" ? "audio" : "")
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
             onKeyframeToggled: path => act("toggle_keyframe", { path: path })
@@ -863,120 +1138,37 @@ ApplicationWindow {
     }
     Component {
         id: smartPanel
-        ScrollArea {
-            id: smart
-            name: "Smart tools"
-            property var candidates: []
-            property var templates: []
-            readonly property bool hasClip: !!inspectorData.clip
-            // runs an action and confirms success; failures arrive as error toasts from the backend
-            function run(action, args, done) {
-                var result = win.act(action, args || ({}))
-                if (result.ok && done !== "")
-                    shell.toasts.show(done, "success")
-                return result
+        SmartPanel {
+            readonly property var clip: win.allClips().filter(function (c) { return c.id === inspectorData.clip })[0]
+            hasClip: inspectorData.clip !== null
+            hasPicture: inspectorData.kind === "video"
+            hasSound: clip !== undefined && clip.has_audio
+            cutout: inspectorData.cutout
+            mediaName: {
+                var asset = assetData.assets.filter(function (a) { return String(a.id) === win.mediaSelection })[0]
+                return asset ? asset.name : ""
             }
-            ColumnLayout {
-                width: smart.width - Theme.space3
-                spacing: Theme.space2
-                Btn { Layout.fillWidth: true; text: "Stabilize selected clip"; enabled: smart.hasClip
-                    onActivated: smart.run("stabilize", {}, "Stabilized the selected clip") }
-                Btn { Layout.fillWidth: true; text: "Deflicker selected clip"; enabled: smart.hasClip
-                    onActivated: smart.run("deflicker", {}, "Deflickered the selected clip") }
-                Btn { Layout.fillWidth: true; text: "Half-speed selected clip"; enabled: smart.hasClip
-                    onActivated: smart.run("slowmo", {}, "Set the selected clip to half speed") }
-                Btn { Layout.fillWidth: true; text: "Auto reframe 9:16"; enabled: smart.hasClip
-                    onActivated: smart.run("auto_reframe", { aspect: 9 / 16 }, "Reframed the selected clip to 9:16") }
-                Btn { Layout.fillWidth: true
-                    text: inspectorData.clip && inspectorData.clip.cutout ? "Turn cutout off" : "Turn cutout on"
-                    enabled: smart.hasClip
-                    onActivated: smart.run("set_cutout", { on: !(inspectorData.clip && inspectorData.clip.cutout) }, "") }
-                Btn { Layout.fillWidth: true; text: "Match colour to selected media"; enabled: smart.hasClip && !!win.mediaSelection
-                    onActivated: smart.run("color_match", { reference: win.mediaSelection }, "Matched the colour to the selected media") }
-                Btn { Layout.fillWidth: true; text: "Add beat markers"; enabled: smart.hasClip
-                    onActivated: smart.run("beat_markers", {}, "Added beat markers") }
-                Btn { Layout.fillWidth: true; text: "Remove silences"; enabled: smart.hasClip
-                    onActivated: smart.run("remove_silences", {}, "Removed the silences") }
-                Btn { Layout.fillWidth: true; text: "Auto-cut to selected media"; enabled: !!win.mediaSelection
-                    onActivated: smart.run("auto_cut", { music: win.mediaSelection }, "Auto-cut to the selected media") }
-                Btn { Layout.fillWidth: true; text: "Find shorts in selected media"; enabled: !!win.mediaSelection
-                    onActivated: {
-                        var result = smart.run("find_shorts", { asset: win.mediaSelection }, "")
-                        smart.candidates = result.ok ? (result.data.candidates || []) : []
-                        if (result.ok && smart.candidates.length === 0)
-                            shell.toasts.show("No shorts found in that media", "info")
-                    } }
-                Repeater {
-                    model: smart.candidates
-                    delegate: Btn {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        text: "Add short · " + Math.round(modelData.score * 100) + "%"
-                        onActivated: smart.run("add_short", {
-                            asset: win.mediaSelection,
-                            start: String(modelData.start), end: String(modelData.end)
-                        }, "Added the short to the timeline")
-                    }
-                }
-                Btn { Layout.fillWidth: true; text: "Transcribe selected media"; enabled: !!win.mediaSelection
-                    onActivated: smart.run("transcribe", { asset: win.mediaSelection }, "Transcribing") }
-                Txt {
-                    Layout.fillWidth: true
-                    text: transcribeData.state === "running"
-                        ? "Transcribing " + transcribeData.done + " of " + transcribeData.total
-                        : transcribeData.state === "failed" ? transcribeData.error : ""
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                }
-                Progress {
-                    Layout.fillWidth: true
-                    value: transcribeData.fraction
-                    visible: transcribeData.state === "running"
-                    label: "Transcribing"
-                    cancellable: true
-                    onCanceled: win.act("cancel_transcription", {})
-                }
-                Btn { Layout.fillWidth: true; text: "Generate proxies"
-                    onActivated: smart.run("generate_proxies", {}, "Generating proxies") }
-                Txt {
-                    Layout.fillWidth: true
-                    text: proxyData.state === "running"
-                        ? "Proxying " + proxyData.count + " of " + proxyData.totalAssets
-                        : proxyData.state === "failed" ? proxyData.error : ""
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                }
-                Progress {
-                    Layout.fillWidth: true
-                    value: proxyData.fraction
-                    visible: proxyData.state === "running"
-                    label: "Proxies"
-                    cancellable: true
-                    onCanceled: win.act("cancel_proxies", {})
-                }
-                Toggle { text: "Use proxies"; checked: proxyData.useProxies
-                    onToggled: on => win.act("set_use_proxies", { on: on }) }
-                Btn { Layout.fillWidth: true; text: "Record voice-over"; enabled: !backend.recording
-                    onActivated: smart.run("start_voiceover", {}, "Recording voice-over") }
-                Btn { Layout.fillWidth: true; text: "Stop voice-over"; enabled: backend.recording
-                    onActivated: smart.run("stop_voiceover", {}, "Added the voice-over to the timeline") }
-                Btn { Layout.fillWidth: true; text: "Cancel voice-over"; enabled: backend.recording
-                    onActivated: smart.run("cancel_voiceover", {}, "Voice-over cancelled") }
-                Btn { Layout.fillWidth: true; text: "Load user templates"
-                    onActivated: {
-                        var result = smart.run("list_templates", {}, "")
-                        smart.templates = result.ok ? (result.data.templates || []) : []
-                        if (result.ok && smart.templates.length === 0)
-                            shell.toasts.show("No user templates found", "info")
-                    } }
-                Repeater {
-                    model: smart.templates
-                    delegate: Btn {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        text: "Apply template: " + modelData.name
-                        onActivated: smart.run("apply_template", { path: modelData.path, fills: {} }, "Applied the template")
-                    }
+            status: smartData
+            proxies: proxyData
+            transcription: transcribeData
+            candidates: win.shorts
+            onStartRequested: tool => win.startSmart(tool)
+            onCancelRequested: act("cancel_smart", {})
+            onCutoutToggled: on => act("set_cutout", { on: on })
+            onProxiesToggled: on => act("set_use_proxies", { on: on })
+            onShortPicked: (start, end) => {
+                if (act("add_short", { asset: win.mediaSelection, start: start, end: end }).ok)
+                    shell.toasts.show("Added the short to the timeline", "success")
+            }
+            onActionRequested: action => {
+                if (action === "transcribe") {
+                    win.transcribe(win.transcribeTarget)
+                } else if (action === "templates") {
+                    var listed = act("list_templates", {})
+                    templateDialog.templates = listed.ok ? listed.data.templates : []
+                    templateDialog.open()
+                } else {
+                    act(action, {})
                 }
             }
         }
@@ -1003,20 +1195,29 @@ ApplicationWindow {
             spacing: Theme.space2
             LookPanel {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Theme.rowTall * 4
+                Layout.fillHeight: true
+                Layout.minimumHeight: Theme.rowTall * 2
                 name: "Effects"
                 icon: "sparkles"
                 hasClip: inspectorData.clip !== null
                 model: registriesData.effects
                 onPicked: id => act("add_effect", { effect: id })
             }
-            EffectParams {
+            ScrollArea {
+                id: effectList
+                visible: inspectorData.effects.length > 0
+                name: "Applied effects"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: Theme.rowTall * 2
+            EffectParams {
+                width: effectList.width - Theme.space3
                 effects: inspectorData.effects
                 onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
                 onKeyframeToggled: path => act("toggle_keyframe", { path: path })
                 onRemoveRequested: uid => act("remove_effect", { uid: uid })
+                onMoveRequested: (uid, index) => act("reorder_effect", { uid: uid, index: index })
+            }
             }
         }
     }
@@ -1040,13 +1241,16 @@ ApplicationWindow {
                 hasClip: inspectorData.clip !== null
                 hint: "Select a clip to edit its transition"
                 model: registriesData.transitions
-                current: {
-                    var t = win.transitionEdge === "head" ? inspectorData.transition_in : inspectorData.transition_out
-                    return t ? t.id : ""
-                }
+                current: applied ? applied.id : ""
                 onPicked: id => {
                     act("set_transition", { edge: win.transitionEdge, kind: id })
                 }
+                showLength: true
+                readonly property var applied: win.transitionEdge === "head" ? inspectorData.transition_in : inspectorData.transition_out
+                seconds: applied ? Format.ticksToSeconds(applied.amount) : 0.5
+                maxSeconds: Math.min(5, Format.ticksToSeconds(inspectorData.duration || 0))
+                onLengthMoved: v => act("set_transition", { edge: win.transitionEdge, kind: applied.id,
+                                                            duration: String(Format.secondsToTicks(v)) })
                 onCleared: act("remove_transition", { edge: win.transitionEdge })
             }
         }
@@ -1057,6 +1261,12 @@ ApplicationWindow {
             inspector: inspectorData
             inOut: registriesData.animations_in_out
             loops: registriesData.animations_loop
+            cameras: registriesData.camera_presets
+            onDurationMoved: (slot, animation, seconds) => act("set_animation", {
+                slot: slot, animation: animation, duration: String(Format.secondsToTicks(seconds))
+            })
+            onCameraPicked: id => act("set_camera_move", { preset: id })
+            onCameraCleared: act("remove_camera_move", {})
             onAnimationPicked: (slot, animation) => act("set_animation", { slot: slot, animation: animation })
             onAnimationCleared: slot => act("remove_animation", { slot: slot })
         }
@@ -1075,6 +1285,12 @@ ApplicationWindow {
         id: chromaPanel
         ChromaPanel {
             inspector: inspectorData
+            onEyedropperRequested: {
+                if (!act("start_color_pick", {}).ok)
+                    return
+                win.pickingColor = true
+                shell.toasts.show("Tap the colour to remove in the picture", "info")
+            }
             onToggleRequested: enabled => act(enabled ? "set_chroma_key" : "remove_chroma_key", {})
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
         }
@@ -1085,6 +1301,13 @@ ApplicationWindow {
             project: win.project
             presets: registriesData.aspect_presets
             assets: assetData.assets
+            sizes: registriesData.export_resolutions
+            onSizePicked: side => {
+                var scale = side / Math.min(win.project.width, win.project.height)
+                // even sizes: video formats need them
+                act("set_canvas", { width: 2 * Math.round(win.project.width * scale / 2), height: 2 * Math.round(win.project.height * scale / 2) })
+            }
+            onRatePicked: (num, den) => act("set_canvas", { width: win.project.width, height: win.project.height, fps_num: num, fps_den: den })
             onAspectPicked: id => act("set_aspect", { preset: id })
             onBackgroundPicked: background => act("set_background", { background: background })
         }
@@ -1107,14 +1330,50 @@ ApplicationWindow {
             hasClip: inspectorData.clip !== null
             onImportRequested: win.requestImport()
             onExtractRequested: act("extract_audio", {})
+            recording: backend.recording
+            canRecord: win.canRecord
+            onRecordRequested: win.record(true)
+            onRecordStopRequested: win.record(false)
+            onRecordCancelRequested: { act("pause", {}); act("cancel_voiceover", {}) }
         }
     }
     Component {
         id: stickerPanel
         StickerPanel {
-            canAdd: win.mediaSelection !== ""
-            onAddRequested: act("add_sticker", { asset: win.mediaSelection })
+            included: win.includedEntries.filter(function (e) { return e.icon === "image" })
+            images: assetData.assets.filter(function (a) {
+                return a.kind === "image" && Object.values(win.includedAssets).indexOf(String(a.id)) < 0
+            })
+            canFollow: ["text", "sticker"].indexOf(inspectorData.kind) >= 0
+            onIncludedPicked: key => win.withFolder(function () {
+                var asset = win.includedAsset(key)
+                if (asset !== "")
+                    act("add_sticker", { asset: asset })
+            })
+            onImagePicked: id => act("add_sticker", { asset: id })
             onImportRequested: win.requestImport()
+            onFollowRequested: act("follow_motion", {})
+        }
+    }
+    Component {
+        id: colorPanel
+        ColorPanel {
+            inspector: inspectorData
+            ranges: registriesData.hsl_ranges
+            luts: assetData.assets.filter(function (a) { return a.kind === "lut" })
+            included: win.includedEntries.filter(function (e) {
+                return e.icon === "pipette" && win.includedAssets[e.key] === undefined
+            })
+            onLutPicked: id => act("set_lut", { lut: id })
+            onIncludedPicked: key => win.withFolder(function () {
+                var asset = win.includedAsset(key)
+                if (asset !== "")
+                    act("set_lut", { lut: asset })
+            })
+            onLutCleared: act("set_lut", {})
+            onImportRequested: win.requestImport()
+            onCurvesEdited: curves => act("set_curves", { curves: curves })
+            onHslEdited: shift => act("set_hsl", { shift: shift })
         }
     }
     Component {
@@ -1123,6 +1382,8 @@ ApplicationWindow {
             formats: registriesData.caption_formats
             format: win.captionFormat
             cues: timelineData.captions
+            canTranscribe: win.transcribeTarget !== null
+            onTranscribeRequested: win.transcribe(win.transcribeTarget)
             fpsNum: project.fps_num
             fpsDen: project.fps_den
             lane: win.captionLane
@@ -1135,6 +1396,7 @@ ApplicationWindow {
             }
             onExportRequested: lane => {
                 win.captionExportLane = lane
+                captionExportDialog.selectedFile = win.suggestedFile(win.captionFormat)
                 captionExportDialog.open()
             }
             onAddCueRequested: (text, lane, language) => {
@@ -1155,11 +1417,19 @@ ApplicationWindow {
         id: teleprompterPanel
         TeleprompterPanel {
             settings: timelineData.teleprompter
-            live: teleprompterLive
-            playing: backend.playing
             onSettingsEdited: values => act("set_teleprompter", values)
-            onPlayRequested: playing => act(playing ? "play" : "pause", {})
-            onPresentRequested: teleprompterPresent.open()
+            onPresentRequested: {
+                act("pause", {})
+                act("run_teleprompter", { play: false, time: "0", lines: teleprompterPresent.lines })
+                teleprompterPresent.open()
+            }
+            recording: backend.recording
+            canRecord: win.canRecord
+            onRecordRequested: on => {
+                win.record(on)
+                if (on && backend.recording)
+                    teleprompterPresent.open()
+            }
         }
     }
 
@@ -1168,15 +1438,13 @@ ApplicationWindow {
         script: timelineData.teleprompter.script
         fontSize: timelineData.teleprompter.font_size
         mirror: timelineData.teleprompter.mirror
-        positionLines: teleprompterLive.position_lines
-        countdownSeconds: teleprompterLive.countdown_seconds
-        playing: backend.playing
-        playhead: backend.playhead
-        duration: timelineData.duration
-        fpsNum: project.fps_num
-        fpsDen: project.fps_den
-        onPlayRequested: playing => act(playing ? "play" : "pause", {})
-        onSeekRequested: ticks => act("seek", { time: String(ticks) })
+        live: teleprompterLive
+        recording: backend.recording
+        canRecord: win.canRecord
+        onOpened: if (backend.recording) act("run_teleprompter", { lines: lines })
+        onPlayRequested: (playing, lines) => act("run_teleprompter", { play: playing, lines: lines })
+        onSeekRequested: ticks => act("run_teleprompter", { time: String(ticks) })
+        onRecordRequested: on => win.record(on)
     }
 
     // ---- the phone's start page and sheets ----------------------------------------------------------
@@ -1192,145 +1460,117 @@ ApplicationWindow {
         onResumeRequested: win.page = "editor"
         onNewRequested: newProjectSheet.open()
         onOpenRequested: openProjectDialog.open()
-        onRecentOpened: path => win.guardedReplace(function () { win.openEditorWith(act("open_project", { folder: path })) })
+        onRecentOpened: path => win.openProject(path)
+        library: win.libraryFolder !== ""
+        onRecentForgotten: path => act("forget_recent", { folder: path })
+        onDeleteRequested: (path, name) => {
+            deleteProjectDialog.path = path
+            deleteProjectDialog.name = name
+            deleteProjectDialog.open()
+        }
+    }
+    Modal {
+        id: deleteProjectDialog
+        property string path: ""
+        property string name: ""
+        title: "Delete this project?"
+        acceptText: "Delete"
+        destructive: true
+        onAccepted: act("delete_project", { folder: path })
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: "“" + deleteProjectDialog.name + "” and the media imported into it are deleted from this device. This cannot be undone."
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
     }
     NewProjectSheet {
         id: newProjectSheet
         presets: registriesData.aspect_presets
-        onCreated: (width, height) => win.guardedReplace(function () {
-            win.openEditorWith(act("new_project", { width: width, height: height }))
-        })
+        onCreated: (width, height) => win.newProject(width, height)
     }
     ExportSheet {
         id: exportSheet
         status: exportData
         presets: registriesData.export_presets
         resolutions: registriesData.export_resolutions
-        frameRates: registriesData.export_frame_rates.map(function (f) { return Math.round(f) })
         canvasWidth: project.width
         canvasHeight: project.height
         canvasFps: project.fps
-        playheadTicks: String(timelineData.playhead)
+        playheadTicks: String(backend.playhead)
+        ranges: win.exportRanges
         destination: "Saved to the Movies folder on this device"
-        onStartRequested: options => win.startPhoneExport(options)
+        onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
     }
-
     Modal {
         id: exportOptionsDialog
-        title: "Export video"
+        title: "Export"
         acceptText: "Choose file"
         onAccepted: {
-            win.pendingExportOptions = {
-                short_side: win.desktopUpscale > 1 || win.desktopShortSide === 0 ? undefined : win.desktopShortSide,
-                crf: win.desktopRateMode === 0 ? win.desktopCrf : undefined,
-                bitrate_kbps: win.desktopRateMode === 1 ? win.desktopBitrateMbps * 1000 : undefined,
-                upscale: win.desktopUpscale > 1 ? win.desktopUpscale : undefined,
-                cover: win.desktopCover,
-                cover_time: win.desktopCover && win.desktopCoverAtPlayhead ? String(timelineData.playhead) : undefined
-            }
+            win.pendingExport = exportForm.options()
+            exportDialog.selectedFile = win.suggestedFile(exportForm.extension)
             exportDialog.open()
         }
-        Column {
+        ExportForm {
+            id: exportForm
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
-            spacing: Theme.space3
-            Txt {
-                text: win.desktopUpscale > 1 ? "Output resolution (the upscale sets the size)" : "Output resolution"
-                muted: true; small: true; font.weight: Font.Medium
-            }
-            Dropdown {
-                width: parent.width
-                enabled: win.desktopUpscale === 1
-                name: "Output resolution"
-                current: [0, 480, 720, 1080, 1440, 2160].indexOf(win.desktopShortSide)
-                model: [{ value: 0, label: "Canvas size" }, { value: 480, label: "480p" },
-                        { value: 720, label: "720p" }, { value: 1080, label: "1080p" },
-                        { value: 1440, label: "1440p" }, { value: 2160, label: "2160p" }]
-                onPicked: (index, value) => win.desktopShortSide = value
-            }
-            Txt { text: "Rate control"; muted: true; small: true; font.weight: Font.Medium }
-            Segmented {
-                width: parent.width
-                name: "Rate control"
-                selection: win.desktopRateMode
-                model: [{ value: "crf", label: "Quality (CRF)" }, { value: "bitrate", label: "Bitrate" }]
-                onPicked: index => win.desktopRateMode = index
-            }
-            Segmented {
-                visible: win.desktopRateMode === 0
-                width: parent.width
-                name: "CRF quality"
-                selection: [18, 23, 28].indexOf(win.desktopCrf)
-                model: [{ value: 18, label: "High" }, { value: 23, label: "Balanced" }, { value: 28, label: "Smaller" }]
-                onPicked: (index, value) => win.desktopCrf = value
-            }
-            ParamSlider {
-                visible: win.desktopRateMode === 1
-                width: parent.width
-                label: "Target bitrate"
-                from: 1
-                to: 60
-                step: 1
-                value: win.desktopBitrateMbps
-                suffix: " Mbps"
-                onMoved: value => win.desktopBitrateMbps = value
-            }
-            Txt { text: "Classical upscale (Lanczos-3 + edge-aware sharpening)"; muted: true; small: true; font.weight: Font.Medium }
-            Dropdown {
-                width: parent.width
-                name: "Classical upscale"
-                current: [1, 1.5, 2, 3, 4].indexOf(win.desktopUpscale)
-                model: [{ value: 1, label: "Off" }, { value: 1.5, label: "1.5x" },
-                        { value: 2, label: "2x" }, { value: 3, label: "3x" }, { value: 4, label: "4x" }]
-                onPicked: (index, value) => win.desktopUpscale = value
-            }
-            Check {
-                text: "Embed a cover frame"
-                checked: win.desktopCover
-                onToggled: checked => win.desktopCover = checked
-            }
-            Segmented {
-                visible: win.desktopCover
-                width: parent.width
-                name: "Cover frame time"
-                selection: win.desktopCoverAtPlayhead ? 1 : 0
-                model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
-                onPicked: index => win.desktopCoverAtPlayhead = index === 1
-            }
+            presets: registriesData.export_presets
+            resolutions: registriesData.export_resolutions
+            canvasWidth: project.width
+            canvasHeight: project.height
+            canvasFps: project.fps
+            playheadTicks: String(backend.playhead)
+            ranges: win.exportRanges
+        }
+    }
+    TemplateDialog {
+        id: templateDialog
+        assets: assetData.assets
+        hasClips: project.clip_count > 0
+        onApplied: (path, fills) => {
+            if (act("apply_template", { path: path, fills: fills }).ok)
+                shell.toasts.show("Applied the template", "success")
+        }
+    }
+    Modal {
+        id: leaveExportDialog
+        property bool confirmed: false
+        title: "An export is running"
+        acceptText: "Stop it and close"
+        rejectText: "Keep exporting"
+        destructive: true
+        onAccepted: {
+            confirmed = true
+            act("cancel_export", {})
+            win.close()
+        }
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: "Closing reframe now stops the export."
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
         }
     }
     FolderDialog {
         id: saveProjectDialog
         title: "Choose a project folder"
+        acceptLabel: "Save project here"
         onAccepted: {
-            var path = selectedFolder.toString()
-            var saved = act("save_project_as", { folder: path })
-            backend.refresh()
-            if (win.saveThenReplace) {
-                win.saveThenReplace = false
-                if (saved.ok)
-                    win.finishReplace()
-                else
-                    win.pendingReplace = null
-            }
-            var waiting = win.pendingImport
-            var drop = win.pendingDrop
-            win.pendingImport = []
-            win.pendingDrop = null
-            if (saved.ok)
-                win.importPaths(waiting, drop)
-            var includedKey = win.pendingIncluded
-            win.pendingIncluded = ""
-            if (saved.ok && includedKey !== "")
-                act("import_bundled", { key: includedKey })
+            var saved = act("save_project_as", { folder: selectedFolder.toString() })
+            var next = win.afterSave
+            win.afterSave = null
+            if (saved.ok && next)
+                next()
+            else if (!saved.ok)
+                win.pendingReplace = null
         }
         onRejected: {
-            win.saveThenReplace = false
+            win.afterSave = null
             win.pendingReplace = null
-            win.pendingImport = []
-            win.pendingDrop = null
-            win.pendingIncluded = ""
         }
     }
     ImportSheet {
@@ -1349,8 +1589,7 @@ ApplicationWindow {
         id: openProjectDialog
         title: "Open project folder"
         onAccepted: {
-            var folder = selectedFolder.toString()
-            win.guardedReplace(function () { win.openEditorWith(act("open_project", { folder: folder })) })
+            win.openProject(selectedFolder.toString())
         }
     }
     FileDialog {
@@ -1369,19 +1608,23 @@ ApplicationWindow {
         title: "Export captions"
         fileMode: FileDialog.SaveFile
         defaultSuffix: win.captionFormat
-        onAccepted: act("export_captions", {
-            format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
-        })
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            act("export_captions", {
+                format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
+            })
+        }
     }
     FileDialog {
         id: exportDialog
-        title: "Export video"
+        title: "Export"
         fileMode: FileDialog.SaveFile
-        nameFilters: ["MP4 video (*.mp4)", "MOV video (*.mov)"]
+        defaultSuffix: exportForm.extension
+        nameFilters: [exportForm.preset.label + " (*." + exportForm.extension + ")"]
         onAccepted: {
-            var args = Object.assign({}, win.pendingExportOptions || {}, { output: selectedFile.toString() })
-            win.pendingExportOptions = null
-            act("start_export", args)
+            win.rememberFolder(selectedFile)
+            act("start_export", Object.assign({}, win.pendingExport, { output: selectedFile.toString() }))
+            win.pendingExport = null
         }
     }
     UpdateDialog {
@@ -1399,17 +1642,17 @@ ApplicationWindow {
             })
         }
     }
-    Shortcut { sequences: win.sequencesFor("save"); onActivated: project.folder ? act("save_project", {}) : saveProjectDialog.open() }
+    Shortcut { sequences: win.sequencesFor("save"); onActivated: win.save() }
     Shortcut { sequences: win.sequencesFor("open"); onActivated: openProjectDialog.open() }
     Shortcut { sequences: win.sequencesFor("new")
-               onActivated: win.guardedReplace(function () { act("new_project", { width: 1080, height: 1920 }) }) }
+               onActivated: win.newProject(1080, 1920) }
     Modal {
         id: discardDialog
         title: "Discard unsaved changes?"
         acceptText: "Discard"
         destructive: true
         onRejected: win.pendingReplace = null
-        onAccepted: win.finishReplace()
+        onAccepted: win.finishReplace(true)
         Column {
             anchors.left: parent.left
             anchors.right: parent.right

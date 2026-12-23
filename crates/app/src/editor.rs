@@ -31,6 +31,7 @@ pub mod qobject {
         #[qproperty(QString, registries)]
         #[qproperty(QString, proxy_status, cxx_name = "proxyStatus")]
         #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
+        #[qproperty(QString, smart_status, cxx_name = "smartStatus")]
         #[qproperty(bool, recording)]
         #[qproperty(QString, recent)]
         #[qproperty(QString, export_status, cxx_name = "exportStatus")]
@@ -143,6 +144,7 @@ pub struct EditorRust {
     export_status: QString,
     proxy_status: QString,
     transcribe_status: QString,
+    smart_status: QString,
     recording: bool,
     recent: QString,
     shortcuts: QString,
@@ -170,6 +172,7 @@ impl Default for EditorRust {
             export_status: QString::from(&state.export_json()),
             proxy_status: QString::from(&state.proxy_json()),
             transcribe_status: QString::from(&state.transcribe_json()),
+            smart_status: QString::from(&state.smart_json()),
             recording: false,
             recent: QString::from(&state.recent_json()),
             shortcuts: QString::from(&state.shortcuts_json()),
@@ -233,7 +236,7 @@ impl qobject::Editor {
             let json = self.rust().state.timeline_json();
             self.as_mut().set_timeline(QString::from(&json));
         }
-        if changed.playhead || changed.timeline {
+        if changed.teleprompter || changed.timeline {
             let json = self.rust().state.teleprompter_live_json();
             self.as_mut().set_teleprompter(QString::from(&json));
         }
@@ -261,6 +264,10 @@ impl qobject::Editor {
             let json = self.rust().state.transcribe_json();
             self.as_mut().set_transcribe_status(QString::from(&json));
         }
+        if changed.smart {
+            let json = self.rust().state.smart_json();
+            self.as_mut().set_smart_status(QString::from(&json));
+        }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
         {
@@ -279,7 +286,11 @@ impl qobject::Editor {
                 state.error_count(),
             )
         };
-        self.rust().ticking.store(playing, Ordering::Relaxed);
+        // a recording is collected, and the teleprompter scrolled, on the tick that follows the playhead
+        let prompting = self.rust().state.prompter_playing();
+        self.rust()
+            .ticking
+            .store(playing || recording || prompting, Ordering::Relaxed);
         self.as_mut().set_playing(playing);
         self.as_mut().set_playhead(playhead);
         self.as_mut().set_recording(recording);
@@ -372,7 +383,7 @@ impl qobject::Editor {
         self.run_simple(|state| {
             let [w, h, num, den] = numbers;
             let rate = FrameRate::new(num, den)?;
-            state.new_project(&name, w, h, rate, None)
+            state.new_project(&name, w, h, rate, None, false)
         });
     }
 
@@ -407,6 +418,8 @@ fn all_changed() -> Changed {
         shortcuts: true,
         proxy: true,
         transcribe: true,
+        smart: true,
         recording: true,
+        teleprompter: true,
     }
 }

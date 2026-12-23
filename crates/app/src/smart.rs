@@ -1,19 +1,27 @@
 //! Actions that run the classical analysis in `reframe-ai`: auto-cut to the beat of a song,
 //! beat markers, silence removal, and the one-tap clip tools (stabilize, deflicker, slow
 //! motion, colour match, auto reframe, cutout and the long-video-to-shorts candidates).
-//! Each reads media from the project, plans with the ai crate and applies the result as one
-//! undoable operation.
+//!
+//! Every tool is a *plan* made from a [`SmartContext`] (a snapshot of the project that a worker
+//! thread can own) and then applied to the live project as one undoable operation. The window
+//! runs the plan on a worker through [`EditorState::start_smart`], with progress and cancel; the
+//! direct methods (`stabilize`, `auto_cut`...) plan and apply in one call.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use reframe_ai::beat::{BeatConfig, analyze_beats, beat_markers};
 use reframe_ai::colormatch::reinhard_params;
 use reframe_ai::deflicker::{DeflickerConfig, plan_deflicker};
+use reframe_ai::motion::{MotionEstimate, estimate_path};
 use reframe_ai::planner::{
     AutoCutConfig, ShortsConfig, ShortsInput, SilenceConfig, SourceClip, autocut_to_beats,
     remove_silences, shorts_candidates,
 };
 use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
 use reframe_ai::scene::{SceneConfig, detect_scenes};
-use reframe_ai::stabilize::{StabilizeConfig, plan_stabilization};
+use reframe_ai::stabilize::{StabilizeConfig, plan_from_motion};
 use reframe_ai::vad::{VadConfig, detect_speech};
 use reframe_core::clip::{Deflicker, Stabilization, StabilizeSample};
 use reframe_core::color::Rgba;
@@ -22,67 +30,475 @@ use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
 use reframe_core::speed::TimeMap;
 use reframe_core::time::TICKS_PER_SECOND;
-use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Ticks, TrackKind};
+use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Ticks, TrackKind};
 use reframe_frame::{Audio, Frame};
-use reframe_media::{DecodeOptions, VideoDecoder, decode_audio};
-use serde_json::json;
-use std::str::FromStr;
+use reframe_media::{
+    CancelToken, DecodeOptions, ImageSource, MediaError, VideoDecoder, decode_audio,
+};
+use serde_json::{Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::media::AssetInfo;
 use crate::state::EditorState;
 
 /// Analysis runs on a mono mix at this rate.
 const ANALYSIS_RATE: u32 = 22_050;
-/// Analysis refuses sources longer than this (a one-hour decode is over a gigabyte of samples).
-const MAX_ANALYSIS_SECS: i64 = 20 * 60;
+/// Sound analysis refuses sources longer than this.
+const MAX_ANALYSIS_SECS: i64 = 2 * 60 * 60;
+/// Decoded analysis pictures held at once (four bytes per pixel). A longer clip is analysed at a
+/// smaller size instead of being refused.
+const MAX_ANALYSIS_PIXELS: u64 = 1 << 26;
+const MAX_ANALYSIS_FRAMES: usize = 1_000_000;
+/// The longer side of an analysis picture: what motion estimation gets, and the smallest size at
+/// which finding the subject is still meaningful.
+const MOTION_SIDE: u32 = 480;
+const SMALLEST_SIDE: u32 = 96;
+/// Brightness over time needs very little picture.
+const LUMA_SIDE: u32 = 48;
+/// Frames of motion estimated together; long clips stream through in runs of this many.
+const MOTION_RUN: usize = 48;
 
 const DOWNBEAT_COLOR: Rgba = Rgba::new(255, 196, 0, 255);
 const BEAT_COLOR: Rgba = Rgba::new(150, 150, 150, 255);
 
-impl EditorState {
-    pub(crate) fn media_path(&self, asset: Id) -> Result<std::path::PathBuf> {
-        let a = self
-            .project()
-            .asset(asset)
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
-        let info = self.assets.get(asset);
-        if info.is_some_and(|i| i.missing) {
-            return Err(AppError::state(format!("{} is missing", a.path)));
+/// What a tool is asked to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SmartRequest {
+    Stabilize {
+        clip: Id,
+    },
+    Deflicker {
+        clip: Id,
+    },
+    AutoReframe {
+        clip: Id,
+        aspect: f64,
+    },
+    ColorMatch {
+        clip: Id,
+        reference: Id,
+    },
+    BeatMarkers {
+        clip: Id,
+        beats_per_bar: u32,
+    },
+    RemoveSilences {
+        clip: Id,
+    },
+    AutoCut {
+        music: Id,
+        sources: Option<Vec<Id>>,
+        config: AutoCutConfig,
+    },
+    FindShorts {
+        asset: Id,
+    },
+}
+
+/// The edit a tool worked out. `analysed` is the clip as the analysis saw it: the plan is only
+/// good while the clip is still that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmartPlan {
+    pub ops: Vec<Operation>,
+    pub analysed: Option<Clip>,
+    pub data: Value,
+}
+
+/// Everything a tool reads, detached from the session.
+pub struct SmartContext {
+    project: Arc<Project>,
+    root: PathBuf,
+    assets: HashMap<Id, AssetInfo>,
+    cancel: CancelToken,
+    progress: Box<dyn Fn(u64, u64) + Send>,
+}
+
+impl SmartContext {
+    pub fn new(
+        project: Arc<Project>,
+        root: PathBuf,
+        assets: HashMap<Id, AssetInfo>,
+        cancel: CancelToken,
+        progress: Box<dyn Fn(u64, u64) + Send>,
+    ) -> SmartContext {
+        SmartContext {
+            project,
+            root,
+            assets,
+            cancel,
+            progress,
         }
-        Ok(self.root().join(&a.path))
+    }
+
+    pub fn plan(&self, request: &SmartRequest) -> Result<SmartPlan> {
+        match request {
+            SmartRequest::Stabilize { clip } => self.stabilize(*clip),
+            SmartRequest::Deflicker { clip } => self.deflicker(*clip),
+            SmartRequest::AutoReframe { clip, aspect } => self.auto_reframe(*clip, *aspect),
+            SmartRequest::ColorMatch { clip, reference } => self.color_match(*clip, *reference),
+            SmartRequest::BeatMarkers {
+                clip,
+                beats_per_bar,
+            } => self.beat_markers(*clip, *beats_per_bar),
+            SmartRequest::RemoveSilences { clip } => self.remove_silences(*clip),
+            SmartRequest::AutoCut {
+                music,
+                sources,
+                config,
+            } => self.auto_cut(*music, sources.as_deref(), config),
+            SmartRequest::FindShorts { asset } => self.find_shorts(*asset),
+        }
+    }
+
+    fn check_cancelled(&self) -> Result<()> {
+        if self.cancel.is_cancelled() {
+            return Err(AppError::Media(MediaError::Cancelled));
+        }
+        Ok(())
+    }
+
+    fn clip(&self, id: Id) -> Result<Clip> {
+        self.project
+            .timeline
+            .clip(id)
+            .cloned()
+            .ok_or_else(|| AppError::missing(format!("clip {id} does not exist")))
+    }
+
+    fn info(&self, asset: Id) -> Result<&AssetInfo> {
+        self.assets
+            .get(&asset)
+            .ok_or_else(|| AppError::missing(format!("asset {asset} does not exist")))
+    }
+
+    fn media_path(&self, asset: Id) -> Result<PathBuf> {
+        let info = self.info(asset)?;
+        if info.missing {
+            return Err(AppError::state(format!("{} is missing", info.name)));
+        }
+        Ok(self.root.join(&info.path))
     }
 
     /// Decodes `range` of an asset's sound as mono analysis audio.
-    fn analysis_audio(&self, asset: Id, range: std::ops::Range<Ticks>) -> Result<Audio> {
-        let path = self.media_path(asset)?;
-        if range.end.0 - range.start.0 > MAX_ANALYSIS_SECS * reframe_core::TICKS_PER_SECOND {
-            return Err(AppError::invalid("that is too long to analyse"));
+    fn audio(&self, asset: Id, range: std::ops::Range<Ticks>) -> Result<Audio> {
+        let info = self.info(asset)?;
+        if !info.has_audio && info.kind != AssetKind::Audio {
+            return Err(AppError::invalid(format!("{} has no sound", info.name)));
         }
-        Ok(decode_audio(path, range, ANALYSIS_RATE, 1)?)
+        if range.end.0 - range.start.0 > MAX_ANALYSIS_SECS * TICKS_PER_SECOND {
+            return Err(AppError::invalid(
+                "sound longer than two hours cannot be analysed",
+            ));
+        }
+        Ok(decode_audio(
+            self.media_path(asset)?,
+            range,
+            ANALYSIS_RATE,
+            1,
+        )?)
     }
 
-    fn asset_duration(&self, asset: Id) -> Result<Ticks> {
-        self.assets
-            .get(asset)
-            .map(|i| i.default_duration())
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))
+    fn video(&self, asset: Id) -> Result<&AssetInfo> {
+        let info = self.info(asset)?;
+        if info.kind != AssetKind::Video {
+            return Err(AppError::invalid(format!("{} is not a video", info.name)));
+        }
+        Ok(info)
     }
 
-    /// Cuts the video assets `sources` (default: every video and image in the media pool) into
+    /// Runs `each` over the pictures at `times`, downscaled to `side` on the longer side.
+    /// Returns the factors that turn analysis pixels back into source pixels.
+    fn decode(
+        &self,
+        asset: Id,
+        side: u32,
+        count: usize,
+        time: impl Fn(usize) -> Result<Ticks>,
+        each: &mut dyn FnMut(Frame) -> Result<()>,
+    ) -> Result<(f64, f64)> {
+        if count == 0 {
+            return Err(AppError::state("there are no visible frames to analyse"));
+        }
+        if count > MAX_ANALYSIS_FRAMES {
+            return Err(AppError::state("that is too long to analyse"));
+        }
+        let mut decoder = VideoDecoder::open(
+            self.media_path(asset)?,
+            DecodeOptions {
+                max_dimension: Some(side),
+                ..DecodeOptions::default()
+            },
+        )?;
+        for i in 0..count {
+            self.check_cancelled()?;
+            each(decoder.frame_at(time(i)?)?)?;
+            (self.progress)(i as u64 + 1, count as u64);
+        }
+        let (width, height) = decoder.output_size();
+        Ok((
+            f64::from(decoder.info().width) / f64::from(width),
+            f64::from(decoder.info().height) / f64::from(height),
+        ))
+    }
+
+    /// The largest analysis side (at most `MOTION_SIDE`) at which `count` pictures of `asset`
+    /// fit in memory.
+    fn affordable_side(&self, asset: Id, count: usize) -> Result<u32> {
+        let info = self.video(asset)?;
+        let (long, short) = (
+            f64::from(info.width.max(info.height).max(1)),
+            f64::from(info.width.min(info.height).max(1)),
+        );
+        let per_frame = MAX_ANALYSIS_PIXELS as f64 / count.max(1) as f64;
+        let side = (per_frame * long / short).sqrt().floor() as u32;
+        if side < SMALLEST_SIDE {
+            return Err(AppError::state(
+                "that clip is too long to analyse in one go; split it into shorter clips",
+            ));
+        }
+        Ok(side.min(MOTION_SIDE))
+    }
+
+    /// How many project frames `clip` shows, and the source time of each: one per clip-relative
+    /// timeline frame, through the clip's time map (trim, speed and reverse included).
+    /// Stabilization and deflicker data is indexed exactly this way by the compositor.
+    fn clip_times(&self, clip: &Clip) -> Result<(Id, usize, impl Fn(usize) -> Result<Ticks>)> {
+        let ClipKind::Media { asset } = clip.kind else {
+            return Err(AppError::invalid("that clip has no video to analyse"));
+        };
+        self.video(asset)?;
+        let step = self.project.canvas.frame_rate.ticks_per_frame().0;
+        let count = usize::try_from((clip.duration.0 + step - 1) / step)
+            .map_err(|_| AppError::invalid("that clip has too many frames to analyse"))?;
+        let map = clip
+            .time_map()
+            .map_err(|error| AppError::invalid(error.to_string()))?;
+        let clip = clip.clone();
+        let time = move |i: usize| {
+            let rel = i64::try_from(i)
+                .ok()
+                .and_then(|i| i.checked_mul(step))
+                .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?;
+            shown_source_time(&clip, &map, Ticks(rel))
+        };
+        Ok((asset, count, time))
+    }
+
+    /// Estimates the camera path of the clip and plans the compensating transform per frame.
+    fn stabilize(&self, id: Id) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
+        let (asset, count, time) = self.clip_times(&clip)?;
+        let config = StabilizeConfig::default();
+        let mut run: Vec<Frame> = Vec::with_capacity(MOTION_RUN + 1);
+        let mut motion: Vec<MotionEstimate> = Vec::with_capacity(count);
+        let mut size = (0, 0);
+        let mut seen = 0usize;
+        // Runs overlap by one frame, so the motion across a seam is estimated like any other.
+        let (scale_x, scale_y) = self.decode(asset, MOTION_SIDE, count, time, &mut |frame| {
+            size = (frame.width(), frame.height());
+            run.push(frame);
+            seen += 1;
+            if run.len() > MOTION_RUN || seen == count {
+                let estimates = estimate_path(&run, &config.motion)?;
+                let known = usize::from(!motion.is_empty());
+                motion.extend(estimates.into_iter().skip(known));
+                run.drain(..run.len() - 1);
+            }
+            Ok(())
+        })?;
+        let plan = plan_from_motion(&motion, size.0, size.1, &config)?;
+        let centre_x = f64::from(plan.width) / 2.0;
+        let centre_y = f64::from(plan.height) / 2.0;
+        let stabilization = Stabilization {
+            samples: plan
+                .corrections
+                .iter()
+                .map(|m| {
+                    let (dx, dy) = m.offset_at(centre_x, centre_y);
+                    StabilizeSample {
+                        translate_x: dx * scale_x,
+                        translate_y: dy * scale_y,
+                        rotation: m.angle(),
+                        scale: m.scale(),
+                    }
+                })
+                .collect(),
+            zoom: plan.zoom,
+        };
+        let data = json!({ "samples": stabilization.samples.len(), "zoom": plan.zoom });
+        Ok(SmartPlan {
+            ops: vec![Operation::SetSmartProcessing {
+                clip: id,
+                stabilization: Some(stabilization),
+                deflicker: clip.deflicker.clone(),
+                slowmo: clip.slowmo,
+                cutout: clip.cutout,
+            }],
+            analysed: Some(clip),
+            data,
+        })
+    }
+
+    /// Estimates per-frame brightness gains for the clip.
+    fn deflicker(&self, id: Id) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
+        let (asset, count, time) = self.clip_times(&clip)?;
+        let mut frames = Vec::with_capacity(count);
+        self.decode(asset, LUMA_SIDE, count, time, &mut |frame| {
+            frames.push(frame);
+            Ok(())
+        })?;
+        let plan = plan_deflicker(&frames, &DeflickerConfig::default())?;
+        let gains: Vec<f64> = plan.gains.iter().map(|g| f64::from(*g)).collect();
+        let data = json!({ "gains": gains.len() });
+        Ok(SmartPlan {
+            ops: vec![Operation::SetSmartProcessing {
+                clip: id,
+                stabilization: clip.stabilization.clone(),
+                deflicker: Some(Deflicker { gains }),
+                slowmo: clip.slowmo,
+                cutout: clip.cutout,
+            }],
+            analysed: Some(clip),
+            data,
+        })
+    }
+
+    /// The first picture of a video, or a still.
+    fn first_frame(&self, asset: Id) -> Result<Frame> {
+        let info = self.info(asset)?;
+        let path = self.media_path(asset)?;
+        match info.kind {
+            AssetKind::Video => {
+                Ok(VideoDecoder::open(path, DecodeOptions::default())?.frame_at(Ticks::ZERO)?)
+            }
+            AssetKind::Image => Ok(ImageSource::open(path)?.frame_at(Ticks::ZERO).clone()),
+            AssetKind::Audio | AssetKind::Lut => Err(AppError::invalid(format!(
+                "{} is not a video or picture",
+                info.name
+            ))),
+        }
+    }
+
+    /// Matches the clip's colour to the reference's first picture (Reinhard Lab transfer).
+    fn color_match(&self, id: Id, reference: Id) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
+        let target = self.first_frame(reference)?;
+        let ClipKind::Media { asset } = clip.kind else {
+            return Err(AppError::invalid("that clip has no picture to match"));
+        };
+        let source = if self.info(asset)?.kind == AssetKind::Image {
+            self.first_frame(asset)?
+        } else {
+            let (asset, _, time) = self.clip_times(&clip)?;
+            let mut first = None;
+            self.decode(asset, MOTION_SIDE, 1, time, &mut |frame| {
+                first = Some(frame);
+                Ok(())
+            })?;
+            first.ok_or_else(|| AppError::state("that clip has no visible frame"))?
+        };
+        let params = reinhard_params(&source, &target, 4.0)?;
+        let mut adjustments = clip.adjustments.clone();
+        adjustments.brightness = (params.dst_mean[0] - params.src_mean[0]).clamp(-50.0, 50.0);
+        adjustments.contrast = ((params.scale[0] - 1.0) * 100.0).clamp(-100.0, 100.0);
+        adjustments.tint = (params.dst_mean[1] - params.src_mean[1]).clamp(-100.0, 100.0);
+        adjustments.temperature = (params.dst_mean[2] - params.src_mean[2]).clamp(-100.0, 100.0);
+        let data = json!({
+            "brightness": adjustments.brightness,
+            "contrast": adjustments.contrast,
+            "tint": adjustments.tint,
+            "temperature": adjustments.temperature,
+        });
+        Ok(SmartPlan {
+            ops: vec![Operation::SetAdjustment {
+                clip: id,
+                adjustments,
+            }],
+            analysed: Some(clip),
+            data,
+        })
+    }
+
+    /// Follows the clip's subject into a new aspect ratio with smoothed crop keyframes.
+    fn auto_reframe(&self, id: Id, aspect: f64) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
+        let (asset, count, time) = self.clip_times(&clip)?;
+        let side = self.affordable_side(asset, count)?;
+        let mut frames = Vec::with_capacity(count);
+        self.decode(asset, side, count, time, &mut |frame| {
+            frames.push(frame);
+            Ok(())
+        })?;
+        let config = ReframeConfig {
+            target_aspect: aspect,
+            ..ReframeConfig::default()
+        };
+        let plan = plan_reframe(&frames, self.project.canvas.frame_rate, None, &config)?;
+        // The tolerance is in analysis pixels; keep it the same fraction of the picture.
+        let tolerance = 2.0 * f64::from(side) / 640.0;
+        let keys = simplify_keyframes(&plan.keyframes, tolerance as f32)?;
+        if keys.len().saturating_mul(4) > reframe_core::op::MAX_BATCH - 4 {
+            return Err(AppError::state(
+                "the crop path has too many keyframes to apply atomically",
+            ));
+        }
+        let first = frames
+            .first()
+            .ok_or_else(|| AppError::state("that clip has no visible frame"))?;
+        let (width, height) = (f64::from(first.width()), f64::from(first.height()));
+        let paths = [
+            PropertyPath::CropLeft,
+            PropertyPath::CropTop,
+            PropertyPath::CropRight,
+            PropertyPath::CropBottom,
+        ];
+        let mut ops = Vec::with_capacity(keys.len() * 4);
+        for path in &paths {
+            for key in clip.keyframes.get(path).map_or(&[][..], |t| t.keys()) {
+                ops.push(Operation::RemoveKeyframe {
+                    clip: id,
+                    path: path.clone(),
+                    time: key.time,
+                });
+            }
+        }
+        for key in &keys {
+            let rect = key.rect;
+            let values = [
+                f64::from(rect.x) / width,
+                f64::from(rect.y) / height,
+                1.0 - f64::from(rect.x + rect.w) / width,
+                1.0 - f64::from(rect.y + rect.h) / height,
+            ];
+            for (path, value) in paths.iter().cloned().zip(values) {
+                ops.push(Operation::SetKeyframe {
+                    clip: id,
+                    path,
+                    time: key.time,
+                    value: value.clamp(0.0, 0.99),
+                    interpolation: Interpolation::Linear,
+                });
+            }
+        }
+        Ok(SmartPlan {
+            ops,
+            analysed: Some(clip),
+            data: json!({ "keyframes": keys.len(), "aspect": aspect }),
+        })
+    }
+
+    /// Cuts the picture assets `sources` (default: every video and image in the media pool) into
     /// shots that change on the beat of `music`, replaces the main track with them and puts the
-    /// music on a new audio track. One undo step.
-    pub fn auto_cut(
-        &mut self,
+    /// music on a new audio track.
+    fn auto_cut(
+        &self,
         music: Id,
         sources: Option<&[Id]>,
-        cfg: &AutoCutConfig,
-    ) -> Result<Outcome> {
-        let info = self
-            .assets
-            .get(music)
-            .cloned()
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", music.0)))?;
+        config: &AutoCutConfig,
+    ) -> Result<SmartPlan> {
+        let info = self.info(music)?;
         // the music goes on an audio track, which only takes sound files
         if info.kind != AssetKind::Audio {
             return Err(AppError::invalid(format!(
@@ -94,45 +510,44 @@ impl EditorState {
         if total <= Ticks::ZERO {
             return Err(AppError::state(format!("{} has no length", info.name)));
         }
-        let ids: Vec<Id> = match sources {
-            Some(ids) => ids.to_vec(),
+        let usable = |id: &Id| {
+            self.assets.get(id).is_some_and(|i| {
+                !i.missing
+                    && i.error.is_none()
+                    && matches!(i.kind, AssetKind::Video | AssetKind::Image)
+            })
+        };
+        let used: Vec<Id> = match sources {
+            Some(ids) => ids.iter().copied().filter(usable).collect(),
             None => self
-                .project()
+                .project
                 .assets
                 .iter()
-                .filter(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image) && a.id != music)
                 .map(|a| a.id)
+                .filter(usable)
                 .collect(),
         };
-        let mut clips = Vec::new();
-        let mut used = Vec::new();
-        for id in ids {
-            let source = self
-                .assets
-                .get(id)
-                .filter(|i| !i.missing && i.error.is_none());
-            if let Some(source) = source
-                && matches!(source.kind, AssetKind::Video | AssetKind::Image)
-            {
-                clips.push(SourceClip {
-                    duration: self.asset_duration(id)?,
-                    scene_cuts: Vec::new(),
-                });
-                used.push(id);
-            }
-        }
-        if clips.is_empty() {
+        if used.is_empty() {
             return Err(AppError::state("there are no videos or images to cut"));
         }
-        let audio = self.analysis_audio(music, Ticks::ZERO..total)?;
+        let clips = used
+            .iter()
+            .map(|id| {
+                Ok(SourceClip {
+                    duration: self.info(*id)?.default_duration(),
+                    scene_cuts: Vec::new(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let audio = self.audio(music, Ticks::ZERO..total)?;
+        self.check_cancelled()?;
         let analysis = analyze_beats(&audio, &BeatConfig::default())?;
-        let shots = autocut_to_beats(&clips, &analysis.beats, total, cfg)?;
+        let shots = autocut_to_beats(&clips, &analysis.beats, total, config)?;
         if shots.is_empty() {
             return Err(AppError::state("the sources are too short to cut"));
         }
-        let project = self.project();
-        let mut ops: Vec<Operation> = project
-            .timeline
+        let timeline = &self.project.timeline;
+        let mut ops: Vec<Operation> = timeline
             .main
             .clips
             .iter()
@@ -141,7 +556,7 @@ impl EditorState {
                 ripple: false,
             })
             .collect();
-        let music_track = Id(project.next_id());
+        let music_track = Id(self.project.next_id());
         ops.push(Operation::AddTrack {
             kind: TrackKind::Audio,
             index: None,
@@ -153,10 +568,9 @@ impl EditorState {
             duration: total,
             trim_in: Ticks::ZERO,
         });
-        let main = project.timeline.main.id;
         for shot in &shots {
             ops.push(Operation::AddClip {
-                track: main,
+                track: timeline.main.id,
                 kind: ClipKind::Media {
                     asset: used[shot.clip],
                 },
@@ -165,36 +579,21 @@ impl EditorState {
                 trim_in: shot.source.start,
             });
         }
-        let mut outcome = self.batch_ops(ops)?;
-        outcome.data = json!({
-            "shots": shots.len(),
-            "bpm": analysis.bpm,
-            "on_beat": shots.iter().filter(|s| s.on_beat).count(),
-        });
-        Ok(outcome)
+        Ok(SmartPlan {
+            ops,
+            analysed: None,
+            data: json!({
+                "shots": shots.len(),
+                "bpm": analysis.bpm,
+                "on_beat": shots.iter().filter(|s| s.on_beat).count(),
+            }),
+        })
     }
 
-    fn batch_ops(&mut self, ops: Vec<Operation>) -> Result<Outcome> {
-        let applied = self.apply(Operation::Batch { ops })?;
-        Ok(Outcome::created(&applied.created))
-    }
-
-    /// Puts a marker on every beat of the clip's sound (the downbeats carry the bar position
-    /// as their label). Works for clips of any speed; reversed clips are not supported.
-    pub fn beat_markers(&mut self, clip: Option<Id>, beats_per_bar: u32) -> Result<Outcome> {
-        let id = match clip {
-            Some(c) => c,
-            None => self
-                .selection
-                .primary()
-                .ok_or_else(|| AppError::state("select a clip first"))?,
-        };
-        let clip: Clip = self
-            .project()
-            .timeline
-            .clip(id)
-            .cloned()
-            .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))?;
+    /// A marker on every beat of the clip's sound (the downbeats carry the bar position as their
+    /// label). Works for clips of any constant speed; reversed clips are not supported.
+    fn beat_markers(&self, id: Id, beats_per_bar: u32) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
         let ClipKind::Media { asset } = clip.kind else {
             return Err(AppError::invalid(
                 "only a clip of a video or sound has beats",
@@ -207,7 +606,8 @@ impl EditorState {
         }
         let rate = clip.speed.rate.to_f64();
         let span = Ticks((clip.duration.0 as f64 * rate).round() as i64);
-        let audio = self.analysis_audio(asset, clip.trim_in..clip.trim_in.checked_add(span)?)?;
+        let audio = self.audio(asset, clip.trim_in..clip.trim_in.checked_add(span)?)?;
+        self.check_cancelled()?;
         let analysis = analyze_beats(&audio, &BeatConfig::default())?;
         let markers = beat_markers(&analysis, beats_per_bar);
         let ops: Vec<Operation> = markers
@@ -231,28 +631,19 @@ impl EditorState {
         if ops.is_empty() {
             return Err(AppError::state("no beats were found in that clip"));
         }
-        let count = ops.len();
-        let mut outcome = self.batch_ops(ops)?;
-        outcome.data = json!({ "markers": count, "bpm": analysis.bpm });
-        Ok(outcome)
+        let data = json!({ "markers": ops.len(), "bpm": analysis.bpm });
+        Ok(SmartPlan {
+            ops,
+            analysed: Some(clip),
+            data,
+        })
     }
 
-    /// Cuts the silent stretches out of a clip: the clip is replaced by the parts where someone
-    /// speaks, placed back to back. Speed-changed clips are not supported.
-    pub fn remove_silences(&mut self, clip: Option<Id>) -> Result<Outcome> {
-        let id = match clip {
-            Some(c) => c,
-            None => self
-                .selection
-                .primary()
-                .ok_or_else(|| AppError::state("select a clip first"))?,
-        };
-        let clip: Clip = self
-            .project()
-            .timeline
-            .clip(id)
-            .cloned()
-            .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))?;
+    /// Cuts the silent stretches out of a clip and closes the gaps they leave inside it. The
+    /// parts that stay keep everything the clip had: looks, sound settings and keyframes.
+    /// Speed-changed clips are not supported.
+    fn remove_silences(&self, id: Id) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
         let ClipKind::Media { asset } = clip.kind else {
             return Err(AppError::invalid(
                 "only a clip of a video or sound can be tightened",
@@ -263,41 +654,262 @@ impl EditorState {
                 "remove silences before changing the speed",
             ));
         }
-        let audio = self.analysis_audio(
+        let audio = self.audio(
             asset,
             clip.trim_in..clip.trim_in.checked_add(clip.duration)?,
         )?;
+        self.check_cancelled()?;
         let speech = detect_speech(&audio, &VadConfig::default())?;
         let plan = remove_silences(&speech, clip.duration, &SilenceConfig::default())?;
         if plan.keeps.is_empty() {
             return Err(AppError::state("no speech was found in that clip"));
         }
-        let track = self
-            .project()
-            .timeline
-            .find_clip(id)
-            .map(|l| l.track)
-            .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))?;
-        let mut ops = vec![Operation::DeleteClip {
-            clip: id,
+        let keeps: Vec<(Ticks, Ticks)> = plan
+            .keeps
+            .iter()
+            .map(|keep| (keep.range.start, keep.range.end))
+            .collect();
+        Ok(SmartPlan {
+            ops: keep_only(&self.project, &clip, &keeps)?,
+            data: json!({ "keeps": keeps.len(), "removed": plan.removed.0 }),
+            analysed: Some(clip),
+        })
+    }
+
+    /// Ranks windows of a long video as shorts candidates (speech density, scene pacing, hook
+    /// and clean edges). Changes nothing: the user accepts one with [`EditorState::add_short`].
+    fn find_shorts(&self, asset: Id) -> Result<SmartPlan> {
+        let info = self.video(asset)?;
+        let duration = info.duration;
+        if duration <= Ticks::ZERO {
+            return Err(AppError::state(format!("{} has no length", info.name)));
+        }
+        let config = ShortsConfig::default();
+        if duration.as_secs_f64() < config.min_secs {
+            return Err(AppError::invalid(format!(
+                "{} is shorter than {} seconds, so it is a short already",
+                info.name, config.min_secs
+            )));
+        }
+        let speech = if info.has_audio {
+            detect_speech(
+                &self.audio(asset, Ticks::ZERO..duration)?,
+                &VadConfig::default(),
+            )?
+        } else {
+            Vec::new()
+        };
+        let scene = SceneConfig::default();
+        let rate = self.project.canvas.frame_rate;
+        let step = rate.ticks_per_frame().0;
+        let count = usize::try_from((duration.0 - 1) / step + 1)
+            .map_err(|_| AppError::invalid("that video has too many frames to analyse"))?;
+        // Scene detection shrinks its pictures to this size anyway; long videos are searched in
+        // runs that overlap by the detector's window.
+        let side = scene.analysis_side as u32;
+        let mut cuts = Vec::new();
+        let mut run: Vec<Frame> = Vec::new();
+        let mut run_start = 0usize;
+        let mut seen = 0usize;
+        let overlap = 2 * scene.window;
+        let time = |i: usize| Ok(Ticks(i as i64 * step));
+        self.decode(asset, side, count, time, &mut |frame| {
+            run.push(frame);
+            seen += 1;
+            if run.len() == SCENE_RUN || seen == count {
+                if run.len() > 1 {
+                    for mut cut in detect_scenes(&run, rate, &scene)? {
+                        cut.frame += run_start;
+                        cut.time = rate.frame_start(cut.frame as i64)?;
+                        let fresh = cuts
+                            .last()
+                            .is_none_or(|last: &reframe_ai::scene::SceneCut| {
+                                cut.frame >= last.frame + scene.min_scene_frames
+                            });
+                        if fresh {
+                            cuts.push(cut);
+                        }
+                    }
+                }
+                let kept = overlap.min(run.len());
+                run_start += run.len() - kept;
+                run.drain(..run.len() - kept);
+            }
+            Ok(())
+        })?;
+        let input = ShortsInput {
+            duration,
+            speech: &speech,
+            scenes: &cuts,
+            beats: None,
+            words: &[],
+        };
+        let list: Vec<_> = shorts_candidates(&input, &config)?
+            .iter()
+            .map(|c| {
+                json!({
+                    "start": c.range.start.0,
+                    "end": c.range.end.0,
+                    "score": c.score,
+                    "reasons": c.reasons.iter().map(reason_name).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        Ok(SmartPlan {
+            ops: Vec::new(),
+            analysed: None,
+            data: json!({ "asset": asset.0, "candidates": list }),
+        })
+    }
+}
+
+/// Pictures searched for scene cuts together.
+const SCENE_RUN: usize = 4096;
+
+/// The operations that leave only the clip-relative spans `keeps` of `clip`, packed together from
+/// the clip's start. Splitting (rather than placing new clips) keeps everything set on the clip.
+fn keep_only(project: &Project, clip: &Clip, keeps: &[(Ticks, Ticks)]) -> Result<Vec<Operation>> {
+    let location = project
+        .timeline
+        .find_clip(clip.id)
+        .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip.id)))?;
+    let packs_itself = location.track == project.timeline.main.id && project.timeline.magnet;
+    // Splits allocate ids for the right halves and their effects, so run them on a copy and read
+    // the ids back.
+    let mut scratch = project.clone();
+    scratch.timeline.magnet = false;
+    let mut ops = Vec::new();
+    let mut run = |project: &mut Project, op: Operation| -> Result<Vec<Id>> {
+        let created = reframe_core::apply(project, op.clone())?.created;
+        ops.push(op);
+        Ok(created)
+    };
+    let mut pieces = vec![(clip.id, Ticks::ZERO)];
+    let edges = keeps.iter().flat_map(|(start, end)| [*start, *end]);
+    for edge in edges {
+        let (last, last_start) = pieces[pieces.len() - 1];
+        if edge <= last_start || edge >= clip.duration {
+            continue;
+        }
+        let at = clip.start.checked_add(edge)?;
+        let created = run(&mut scratch, Operation::SplitClip { clip: last, at })?;
+        let right = created
+            .into_iter()
+            .find(|id| scratch.timeline.clip(*id).is_some())
+            .ok_or_else(|| AppError::state("the clip could not be split"))?;
+        pieces.push((right, edge));
+    }
+    let kept = |start: Ticks| keeps.iter().any(|(a, b)| *a <= start && start < *b);
+    for (id, _) in pieces.iter().filter(|(_, start)| !kept(*start)) {
+        let op = Operation::DeleteClip {
+            clip: *id,
             ripple: false,
-        }];
+        };
+        run(&mut scratch, op)?;
+    }
+    if !packs_itself {
         let mut at = clip.start;
-        for keep in &plan.keeps {
-            let duration = keep.range.duration();
-            ops.push(Operation::AddClip {
-                track,
-                kind: ClipKind::Media { asset },
-                start: at,
-                duration,
-                trim_in: clip.trim_in.checked_add(keep.range.start)?,
-            });
+        for (id, _) in pieces.iter().filter(|(_, start)| kept(*start)) {
+            let piece = scratch
+                .timeline
+                .clip(*id)
+                .ok_or_else(|| AppError::state("the clip could not be split"))?;
+            let (start, duration) = (piece.start, piece.duration);
+            if start != at {
+                let op = Operation::MoveClip {
+                    clip: *id,
+                    track: location.track,
+                    start: at,
+                };
+                run(&mut scratch, op)?;
+            }
             at = at.checked_add(duration)?;
         }
-        let keeps = plan.keeps.len();
-        let mut outcome = self.batch_ops(ops)?;
-        outcome.data = json!({ "keeps": keeps, "removed": plan.removed.0 });
+    }
+    Ok(ops)
+}
+
+impl EditorState {
+    pub(crate) fn media_path(&self, asset: Id) -> Result<PathBuf> {
+        let a = self
+            .project()
+            .asset(asset)
+            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
+        let info = self.assets.get(asset);
+        if info.is_some_and(|i| i.missing) {
+            return Err(AppError::state(format!("{} is missing", a.path)));
+        }
+        Ok(self.root().join(&a.path))
+    }
+
+    /// Plans `request` on the calling thread and applies it.
+    fn run_smart(&mut self, request: &SmartRequest) -> Result<Outcome> {
+        let context = SmartContext::new(
+            self.project_arc(),
+            self.root(),
+            self.assets.all().clone(),
+            CancelToken::new(),
+            Box::new(|_, _| ()),
+        );
+        let plan = context.plan(request)?;
+        self.apply_smart(plan)
+    }
+
+    /// Applies a finished plan as one undo step, unless the clip it was made for changed.
+    pub(crate) fn apply_smart(&mut self, plan: SmartPlan) -> Result<Outcome> {
+        if let Some(analysed) = &plan.analysed
+            && self.project().timeline.clip(analysed.id) != Some(analysed)
+        {
+            return Err(AppError::state(
+                "the clip changed while it was being analysed; run the tool again",
+            ));
+        }
+        if plan.ops.is_empty() {
+            return Ok(Outcome::data(plan.data));
+        }
+        let mut outcome = self.batch_ops(plan.ops)?;
+        outcome.data = plan.data;
         Ok(outcome)
+    }
+
+    /// Builds the request for the tool `name` from its named clip or the selection.
+    pub(crate) fn smart_clip(&self, clip: Option<Id>) -> Result<Id> {
+        self.target_clip(clip).map(|c| c.id)
+    }
+
+    /// Cuts the video assets `sources` (default: every video and image in the media pool) into
+    /// shots that change on the beat of `music`. One undo step.
+    pub fn auto_cut(
+        &mut self,
+        music: Id,
+        sources: Option<&[Id]>,
+        cfg: &AutoCutConfig,
+    ) -> Result<Outcome> {
+        self.run_smart(&SmartRequest::AutoCut {
+            music,
+            sources: sources.map(<[Id]>::to_vec),
+            config: cfg.clone(),
+        })
+    }
+
+    fn batch_ops(&mut self, ops: Vec<Operation>) -> Result<Outcome> {
+        let applied = self.apply(Operation::Batch { ops })?;
+        Ok(Outcome::created(&applied.created))
+    }
+
+    /// Puts a marker on every beat of the clip's sound. One undo step.
+    pub fn beat_markers(&mut self, clip: Option<Id>, beats_per_bar: u32) -> Result<Outcome> {
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::BeatMarkers {
+            clip,
+            beats_per_bar,
+        })
+    }
+
+    /// Cuts the silent stretches out of a clip. One undo step.
+    pub fn remove_silences(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::RemoveSilences { clip })
     }
 
     /// Tracks a canvas-space region in a video clip and writes transform keys to a text or
@@ -350,6 +962,78 @@ impl EditorState {
         })))
     }
 
+    /// Makes a text or sticker follow what it is placed on: the picture under it at the playhead
+    /// is tracked through the video clip below, from the playhead on.
+    pub fn follow_motion(&mut self, overlay: Option<Id>) -> Result<Outcome> {
+        let overlay = self.target_clip(overlay)?;
+        if !matches!(overlay.kind, ClipKind::Text(_) | ClipKind::Sticker { .. }) {
+            return Err(AppError::invalid(
+                "select a text or sticker placed over the thing it should follow",
+            ));
+        }
+        let at = self.playhead();
+        let under = |c: &Clip| c.start <= at && c.end().is_ok_and(|end| at < end);
+        if !under(&overlay) {
+            return Err(AppError::state(
+                "move the playhead to where the text or sticker shows",
+            ));
+        }
+        let timeline = &self.project().timeline;
+        let is_video = |c: &&Clip| {
+            under(c)
+                && matches!(c.kind, ClipKind::Media { asset }
+                    if self.assets.get(asset).is_some_and(|i| i.kind == AssetKind::Video))
+        };
+        let target = timeline
+            .overlay
+            .iter()
+            .chain(std::iter::once(&timeline.main))
+            .flat_map(|t| &t.clips)
+            .find(is_video)
+            .map(|c| c.id)
+            .ok_or_else(|| AppError::state("there is no video under the playhead to follow"))?;
+        let region = self.overlay_region(&overlay)?;
+        self.attach_track(target, overlay.id, region, at)
+    }
+
+    /// Where `overlay` is drawn at the playhead: `[x, y, width, height]` in canvas pixels, clamped
+    /// to the canvas.
+    fn overlay_region(&self, overlay: &Clip) -> Result<[f64; 4]> {
+        let renderer = reframe_render::Renderer::new(
+            self.root(),
+            reframe_render::RenderOptions {
+                preview_scale: 0.5,
+                ..reframe_render::RenderOptions::default()
+            },
+        )?;
+        let picture = renderer.clip_layer(self.project(), overlay.id, self.playhead())?;
+        let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+        for y in 0..picture.height() {
+            for x in 0..picture.width() {
+                if picture.pixel(x, y).is_some_and(|p| p[3] > 16) {
+                    left = left.min(x);
+                    top = top.min(y);
+                    right = right.max(x + 1);
+                    bottom = bottom.max(y + 1);
+                }
+            }
+        }
+        if right <= left || bottom <= top {
+            return Err(AppError::state(
+                "the text or sticker is not visible at the playhead",
+            ));
+        }
+        let canvas = &self.project().canvas;
+        let sx = f64::from(canvas.width) / f64::from(picture.width());
+        let sy = f64::from(canvas.height) / f64::from(picture.height());
+        Ok([
+            f64::from(left) * sx,
+            f64::from(top) * sy,
+            f64::from(right - left) * sx,
+            f64::from(bottom - top) * sy,
+        ])
+    }
+
     /// Peaks (`[[min, max], ...]`) of the asset's sound, `buckets` of them.
     pub fn asset_waveform(&self, asset: Id, buckets: usize) -> Result<Outcome> {
         if let Some(peaks) = self.worker.analysis(asset).and_then(|a| a.peaks)
@@ -397,122 +1081,17 @@ impl EditorState {
             .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))
     }
 
-    /// The frames this clip shows, one per clip-relative timeline frame at the project's
-    /// frame rate, decoded through the clip's time map (trim, speed, reverse and source
-    /// frame rate included), downscaled to at most 640 px on the longer side. Stabilization
-    /// and deflicker data is indexed exactly this way by the compositor. The scale factors
-    /// convert motion in analysis pixels back to source pixels.
-    fn analysis_frames(&self, clip: &Clip) -> Result<(Vec<Frame>, f64, f64)> {
-        let ClipKind::Media { asset } = &clip.kind else {
-            return Err(AppError::invalid("that clip has no video to analyse"));
-        };
-        let asset = *asset;
-        let info = self
-            .assets
-            .get(asset)
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
-        if info.kind != AssetKind::Video {
-            return Err(AppError::invalid(format!("{} is not a video", info.name)));
-        }
-        let mut decoder = VideoDecoder::open(
-            self.media_path(asset)?,
-            DecodeOptions {
-                max_dimension: Some(640),
-                ..DecodeOptions::default()
-            },
-        )?;
-        let rate = self.project().canvas.frame_rate;
-        let step = rate.ticks_per_frame();
-        if clip.duration.0 <= 0 {
-            return Err(AppError::state("that clip has no visible frames"));
-        }
-        let count = usize::try_from((clip.duration.0 + step.0 - 1) / step.0)
-            .map_err(|_| AppError::invalid("that clip has too many frames to analyse"))?;
-        let (width, height) = decoder.output_size();
-        let pixels = u64::from(width) * u64::from(height);
-        if count == 0
-            || count > 1_000_000
-            || u64::try_from(count)
-                .unwrap_or(u64::MAX)
-                .saturating_mul(pixels)
-                > 134_217_728
-        {
-            return Err(AppError::state("that clip is too long to analyse"));
-        }
-        let map = clip
-            .time_map()
-            .map_err(|error| AppError::invalid(error.to_string()))?;
-        let frames = (0..count)
-            .map(|i| {
-                let rel = Ticks(
-                    i64::try_from(i)
-                        .map_err(|_| AppError::invalid("frame index overflow"))?
-                        .checked_mul(step.0)
-                        .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?,
-                );
-                let time = shown_source_time(clip, &map, rel)?;
-                decoder.frame_at(time).map_err(AppError::Media)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let scale_x = f64::from(decoder.info().width) / f64::from(width);
-        let scale_y = f64::from(decoder.info().height) / f64::from(height);
-        Ok((frames, scale_x, scale_y))
-    }
-
-    /// Estimates the camera path of the selected clip and stores the compensating
-    /// transform per frame on it. One undo step.
+    /// Estimates the camera path of the selected clip and stores the compensating transform per
+    /// frame on it. One undo step.
     pub fn stabilize(&mut self, clip: Option<Id>) -> Result<Outcome> {
-        let c = self.target_clip(clip)?;
-        let (frames, scale_x, scale_y) = self.analysis_frames(&c)?;
-        let plan = plan_stabilization(&frames, &StabilizeConfig::default())?;
-        if plan.corrections.is_empty() {
-            return Err(AppError::state("no motion was found to stabilise"));
-        }
-        let stabilization = Stabilization {
-            samples: plan
-                .corrections
-                .iter()
-                .map(|m| StabilizeSample {
-                    translate_x: m.tx * scale_x,
-                    translate_y: m.ty * scale_y,
-                    rotation: m.angle(),
-                    scale: m.scale(),
-                })
-                .collect(),
-            zoom: plan.zoom,
-        };
-        let samples = stabilization.samples.len();
-        let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
-            clip: c.id,
-            stabilization: Some(stabilization),
-            deflicker: c.deflicker,
-            slowmo: c.slowmo,
-            cutout: c.cutout,
-        }])?;
-        outcome.data = json!({ "samples": samples, "zoom": plan.zoom });
-        Ok(outcome)
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::Stabilize { clip })
     }
 
-    /// Estimates per-frame brightness gains for the selected clip and stores them. One
-    /// undo step.
+    /// Estimates per-frame brightness gains for the selected clip and stores them. One undo step.
     pub fn deflicker(&mut self, clip: Option<Id>) -> Result<Outcome> {
-        let c = self.target_clip(clip)?;
-        let (frames, _, _) = self.analysis_frames(&c)?;
-        let plan = plan_deflicker(&frames, &DeflickerConfig::default())?;
-        if plan.gains.is_empty() {
-            return Err(AppError::state("no frames to deflicker"));
-        }
-        let gains: Vec<f64> = plan.gains.iter().map(|g| f64::from(*g)).collect();
-        let count = gains.len();
-        let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
-            clip: c.id,
-            stabilization: c.stabilization,
-            deflicker: Some(Deflicker { gains }),
-            slowmo: c.slowmo,
-            cutout: c.cutout,
-        }])?;
-        outcome.data = json!({ "gains": count });
-        Ok(outcome)
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::Deflicker { clip })
     }
 
     /// Half-speed playback with optical-flow interpolation of the in-between frames.
@@ -537,96 +1116,17 @@ impl EditorState {
         ])
     }
 
-    /// Matches the selected clip's colour to the first frame of the reference asset
-    /// (Reinhard Lab transfer). One undo step.
+    /// Matches the selected clip's colour to the reference video or picture. One undo step.
     pub fn color_match(&mut self, clip: Option<Id>, reference: Id) -> Result<Outcome> {
-        let c = self.target_clip(clip)?;
-        let info = self
-            .assets
-            .get(reference)
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", reference.0)))?;
-        if info.kind != AssetKind::Video {
-            return Err(AppError::invalid(format!("{} is not a video", info.name)));
-        }
-        let mut decoder =
-            VideoDecoder::open(self.media_path(reference)?, DecodeOptions::default())?;
-        let target = decoder.frame_at(Ticks::ZERO)?;
-        let (frames, _, _) = self.analysis_frames(&c)?;
-        let source = frames
-            .first()
-            .ok_or_else(|| AppError::state("that clip has no visible frame"))?;
-        let params = reinhard_params(source, &target, 4.0)?;
-        let mut adjustments = c.adjustments;
-        adjustments.brightness = (params.dst_mean[0] - params.src_mean[0]).clamp(-50.0, 50.0);
-        adjustments.contrast = ((params.scale[0] - 1.0) * 100.0).clamp(-100.0, 100.0);
-        adjustments.tint = (params.dst_mean[1] - params.src_mean[1]).clamp(-100.0, 100.0);
-        adjustments.temperature = (params.dst_mean[2] - params.src_mean[2]).clamp(-100.0, 100.0);
-        let data = json!({
-            "brightness": adjustments.brightness,
-            "contrast": adjustments.contrast,
-            "tint": adjustments.tint,
-            "temperature": adjustments.temperature,
-        });
-        let mut outcome = self.batch_ops(vec![Operation::SetAdjustment {
-            clip: c.id,
-            adjustments,
-        }])?;
-        outcome.data = data;
-        Ok(outcome)
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::ColorMatch { clip, reference })
     }
 
-    /// Follows the clip's subject into a new aspect ratio with smoothed crop keyframes.
-    /// One undo step.
+    /// Follows the clip's subject into a new aspect ratio with smoothed crop keyframes. One undo
+    /// step.
     pub fn auto_reframe(&mut self, clip: Option<Id>, aspect: f64) -> Result<Outcome> {
-        let c = self.target_clip(clip)?;
-        let (frames, _, _) = self.analysis_frames(&c)?;
-        let rate = self.project().canvas.frame_rate;
-        let config = ReframeConfig {
-            target_aspect: aspect,
-            ..ReframeConfig::default()
-        };
-        let plan = plan_reframe(&frames, rate, None, &config)?;
-        let keys = simplify_keyframes(&plan.keyframes, 2.0)?;
-        if keys.len().saturating_mul(4) > 10_000 {
-            return Err(AppError::state(
-                "the crop path has too many keyframes to apply atomically",
-            ));
-        }
-        let width = f64::from(frames[0].width());
-        let height = f64::from(frames[0].height());
-        let paths = [
-            PropertyPath::from_str("transform.crop.left")
-                .map_err(|e| AppError::invalid(e.to_string()))?,
-            PropertyPath::from_str("transform.crop.top")
-                .map_err(|e| AppError::invalid(e.to_string()))?,
-            PropertyPath::from_str("transform.crop.right")
-                .map_err(|e| AppError::invalid(e.to_string()))?,
-            PropertyPath::from_str("transform.crop.bottom")
-                .map_err(|e| AppError::invalid(e.to_string()))?,
-        ];
-        let mut ops = Vec::with_capacity(keys.len() * 4);
-        for key in &keys {
-            let rect = key.rect;
-            let values = [
-                f64::from(rect.x) / width,
-                f64::from(rect.y) / height,
-                1.0 - f64::from(rect.x + rect.w) / width,
-                1.0 - f64::from(rect.y + rect.h) / height,
-            ];
-            for (path, value) in paths.iter().cloned().zip(values) {
-                ops.push(Operation::SetKeyframe {
-                    clip: c.id,
-                    path,
-                    time: key.time,
-                    value,
-                    interpolation: Interpolation::Linear,
-                });
-            }
-        }
-        let keys = keys.len();
-        let mut outcome = self.batch_ops(ops)?;
-        outcome.data = json!({ "keyframes": keys, "aspect": aspect });
-        Ok(outcome)
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::AutoReframe { clip, aspect })
     }
 
     /// Turns the U²-Net-P cutout on (or off) for the selected clip. Turning it on needs
@@ -635,15 +1135,7 @@ impl EditorState {
     pub fn set_cutout(&mut self, clip: Option<Id>, on: bool) -> Result<Outcome> {
         let c = self.target_clip(clip)?;
         if on && self.cutout.is_none() {
-            let store = self.model_store()?;
-            if !self.model_installed(crate::models::CUTOUT_MODEL)? {
-                return Err(crate::models::model_missing(
-                    crate::models::CUTOUT_MODEL,
-                    &self.models_dir()?,
-                ));
-            }
-            self.cutout = Some(crate::models::cutout_resolver(&store)?);
-            self.request_preview();
+            self.cutout = Some(self.installed_cutout(false)?);
         }
         let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
             clip: c.id,
@@ -656,88 +1148,10 @@ impl EditorState {
         Ok(outcome)
     }
 
-    /// Ranks windows of a long video as shorts candidates (speech density, scene pacing,
-    /// hook and clean edges). Read-only: the user accepts a candidate with
+    /// Ranks windows of a long video as shorts candidates; the user accepts one with
     /// [`EditorState::add_short`].
     pub fn find_shorts(&mut self, asset: Id) -> Result<Outcome> {
-        let info = self
-            .assets
-            .get(asset)
-            .ok_or_else(|| AppError::missing(format!("asset {} does not exist", asset.0)))?;
-        if info.kind != AssetKind::Video {
-            return Err(AppError::invalid(format!("{} is not a video", info.name)));
-        }
-        let duration = info.duration;
-        if duration <= Ticks::ZERO {
-            return Err(AppError::state(format!("{} has no length", info.name)));
-        }
-        let audio = self.analysis_audio(asset, Ticks::ZERO..duration)?;
-        let speech = detect_speech(&audio, &VadConfig::default())?;
-
-        let mut decoder = VideoDecoder::open(
-            self.media_path(asset)?,
-            DecodeOptions {
-                max_dimension: Some(640),
-                ..DecodeOptions::default()
-            },
-        )?;
-        let rate = self.project().canvas.frame_rate;
-        let end = decoder.duration();
-        if end.0 <= 0 {
-            return Err(AppError::state("that video has no frames"));
-        }
-        let frame_ticks = rate.ticks_per_frame();
-        let count = usize::try_from((end.0 - 1) / frame_ticks.0 + 1)
-            .map_err(|_| AppError::invalid("that video has too many frames to analyse"))?;
-        let (width, height) = decoder.output_size();
-        let pixels = u64::from(width) * u64::from(height);
-        if count == 0
-            || count > 1_000_000
-            || u64::try_from(count)
-                .unwrap_or(u64::MAX)
-                .saturating_mul(pixels)
-                > 134_217_728
-        {
-            return Err(AppError::state("that video is too long to analyse"));
-        }
-        let frames = (0..count)
-            .map(|i| {
-                let time = Ticks(
-                    i64::try_from(i)
-                        .map_err(|_| AppError::invalid("frame index overflow"))?
-                        .checked_mul(frame_ticks.0)
-                        .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?,
-                );
-                decoder.frame_at(time).map_err(AppError::Media)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let cuts = if count > 1 {
-            detect_scenes(&frames, rate, &SceneConfig::default())?
-        } else {
-            Vec::new()
-        };
-        drop(decoder);
-
-        let input = ShortsInput {
-            duration,
-            speech: &speech,
-            scenes: &cuts,
-            beats: None,
-            words: &[],
-        };
-        let candidates = shorts_candidates(&input, &ShortsConfig::default())?;
-        let list: Vec<_> = candidates
-            .iter()
-            .map(|c| {
-                json!({
-                    "start": c.range.start.0,
-                    "end": c.range.end.0,
-                    "score": c.score,
-                    "reasons": c.reasons.iter().map(reason_name).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-        Ok(Outcome::data(json!({ "candidates": list })))
+        self.run_smart(&SmartRequest::FindShorts { asset })
     }
 
     /// Accepts one shorts candidate: the span `[start, end)` of `asset` becomes a clip
@@ -936,7 +1350,14 @@ mod tests {
     fn stored_project(dir: &TempDir) -> EditorState {
         let mut state = EditorState::with_audio(silent_factory());
         state
-            .new_project("Smart", 1080, 1920, FrameRate::FPS_30, Some(dir.path()))
+            .new_project(
+                "Smart",
+                1080,
+                1920,
+                FrameRate::FPS_30,
+                Some(dir.path()),
+                false,
+            )
             .expect("new project");
         state
     }

@@ -3,7 +3,8 @@ import QtQuick
 // The timeline ruler: tick marks and tabular time labels for the visible range, frame-accurate at
 // high zoom. Click or drag anywhere on it (mouse or touch) to seek.
 // Properties: pixelsPerSecond, scrollX (px), playhead (ticks), fpsNum, fpsDen, markers
-// ([{id, at, label}]). Signals: seekRequested(ticks), markerActivated(id).
+// ([{id, at, label}]). Signals: seekRequested(ticks), markerActivated(id),
+//   markerMenuRequested(id, x, y).
 Item {
     id: root
     property real pixelsPerSecond: 80
@@ -14,6 +15,7 @@ Item {
     property real minLabelPx: Theme.touch ? 96 : 80
     signal seekRequested(real ticks)
     signal markerActivated(string id)
+    signal markerMenuRequested(string id, real x, real y)
 
     implicitHeight: Theme.rulerHeight
     clip: true
@@ -70,6 +72,7 @@ Item {
             y: root.height - height
             label: modelData.label || ""
             onActivated: root.markerActivated(modelData.id)
+            onMenuRequested: (x, y) => root.markerMenuRequested(modelData.id, x, y)
         }
     }
     PointerPad {

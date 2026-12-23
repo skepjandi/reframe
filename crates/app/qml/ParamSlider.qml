@@ -18,12 +18,26 @@ FocusScope {
     property bool keyframeable: false
     property string keyframeState: "off"
     property bool dragging: false
+    // In a narrow panel the track goes on its own line under the label and the value.
+    readonly property bool stacked: width > 0 && width < Theme.space6 * 10
+    readonly property real _line: Theme.controlHeight
     readonly property bool hovered: hover.hovered
     readonly property real position: to > from ? Format.clamp((value - from) / (to - from), 0, 1) : 0
     readonly property bool changed: value !== defaultValue
     signal moved(real value)
     signal resetRequested
     signal keyframeToggled
+
+    // The host's state, when set: the control shows it, and returns to it when an edit is refused.
+    // Binding `value` instead would stop following the host after the first edit.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined && !dragging)
+            value = Number(follows)
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: _follow()
+    onDraggingChanged: _follow()
 
     function setValue(v) {
         var c = Format.clamp(v, from, to)
@@ -32,6 +46,7 @@ FocusScope {
         if (snapped !== value) {
             value = snapped
             moved(snapped)
+            _follow()
         }
     }
     function reset() {
@@ -40,7 +55,7 @@ FocusScope {
     }
 
     activeFocusOnTab: true
-    implicitHeight: Theme.controlHeight
+    implicitHeight: stacked ? _line + Theme.controlCompact : _line
     implicitWidth: 320
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.Slider
@@ -68,16 +83,15 @@ FocusScope {
         visible: root.label !== ""
         text: root.label
         muted: true
-        width: visible ? (Theme.phone ? 72 : 96) : 0
-        anchors.verticalCenter: parent.verticalCenter
+        width: !visible ? 0 : (root.stacked ? Math.max(0, numeric.x - Theme.gap) : (Theme.phone ? 72 : 96))
+        y: (root._line - height) / 2
     }
     Item {
         id: track
-        anchors.left: caption.right
-        anchors.leftMargin: caption.visible ? Theme.gap : 0
-        anchors.right: numeric.left
-        anchors.rightMargin: Theme.gap
-        height: parent.height
+        x: root.stacked ? 0 : caption.width + (caption.visible ? Theme.gap : 0)
+        y: root.stacked ? root._line : 0
+        width: root.stacked ? root.width : numeric.x - Theme.gap - x
+        height: root.stacked ? Theme.controlCompact : root._line
         readonly property real handle: Theme.touch ? 24 : 14
         readonly property real usable: Math.max(1, width - handle)
 
@@ -145,7 +159,7 @@ FocusScope {
     NumberField {
         id: numeric
         name: root.label + " value"
-        value: root.value
+        follows: root.value
         from: root.from
         to: root.to
         step: root.step
@@ -154,7 +168,7 @@ FocusScope {
         width: 72
         anchors.right: resetBtn.left
         anchors.rightMargin: Theme.space1
-        anchors.verticalCenter: parent.verticalCenter
+        y: (root._line - height) / 2
         height: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         onEdited: v => root.setValue(v)
     }
@@ -167,7 +181,7 @@ FocusScope {
         enabled: root.changed
         activeFocusOnTab: root.changed
         anchors.right: diamond.left
-        anchors.verticalCenter: parent.verticalCenter
+        y: (root._line - height) / 2
         onActivated: root.reset()
     }
     KeyframeDiamond {
@@ -177,7 +191,7 @@ FocusScope {
         keyframeState: root.keyframeState
         activeFocusOnTab: root.keyframeable
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        y: (root._line - height) / 2
         onToggled: root.keyframeToggled()
     }
     FocusRing { visible: root.activeFocus && !numeric.activeFocus; inset: -1 }

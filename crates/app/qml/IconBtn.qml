@@ -15,6 +15,16 @@ Interactive {
     property bool filled: false
     signal toggled(bool checked)
 
+    // The host's state, when set: the control shows it, and returns to it when an edit is refused.
+    // Binding `checked` instead would stop following the host after the first edit.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined)
+            checked = follows === true
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: _follow()
+
     tip: name
     selected: checked
     implicitWidth: size
@@ -25,6 +35,7 @@ Interactive {
         if (checkable) {
             checked = !checked
             toggled(checked)
+            _follow()
         }
     }
 

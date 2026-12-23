@@ -24,12 +24,14 @@ Item {
         text: root.label
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: visible ? Math.min(captionMetrics.width, root.width * 0.4) : 0
+        // the whole label or none (it stays the accessible name): the bar needs the room more
+        readonly property bool fits: captionMetrics.width + percent.width + cancel.width + Theme.space6 * 2 <= root.width
+        width: visible && fits ? Math.ceil(captionMetrics.advanceWidth) + 1 : 0
     }
     Rectangle {
         id: rail
         anchors.left: caption.right
-        anchors.leftMargin: caption.visible ? Theme.gap : 0
+        anchors.leftMargin: caption.width > 0 ? Theme.gap : 0
         anchors.right: percent.left
         anchors.rightMargin: Theme.gap
         anchors.verticalCenter: parent.verticalCenter

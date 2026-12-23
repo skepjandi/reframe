@@ -21,48 +21,48 @@ ColumnLayout {
         onCleared: root.cleared()
     }
     ParamSlider {
-        visible: root.inspector.mask !== null
+        visible: !!root.inspector.mask
         Layout.fillWidth: true
         label: "Feather"
         from: 0
         to: 100
         step: 1
         decimals: 0
-        value: root.valueFor("mask.feather", 0)
+        follows: root.valueFor("mask.feather", 0)
         defaultValue: 0
         suffix: "%"
         onMoved: value => root.propertyEdited("mask.feather", value)
     }
     ParamSlider {
-        visible: root.inspector.mask !== null
+        visible: !!root.inspector.mask
         Layout.fillWidth: true
         label: "Expansion"
         from: -100
         to: 100
         step: 1
         decimals: 0
-        value: root.valueFor("mask.expansion", 0)
+        follows: root.valueFor("mask.expansion", 0)
         defaultValue: 0
         suffix: "%"
         onMoved: value => root.propertyEdited("mask.expansion", value)
     }
     ParamSlider {
-        visible: root.inspector.mask && root.inspector.mask.shape === "rectangle"
+        visible: !!root.inspector.mask && root.inspector.mask.shape === "rectangle"
         Layout.fillWidth: true
         label: "Roundness"
         from: 0
         to: 1
         step: 0.01
         decimals: 2
-        value: root.valueFor("mask.roundness", 0)
+        follows: root.valueFor("mask.roundness", 0)
         defaultValue: 0
         onMoved: value => root.propertyEdited("mask.roundness", value)
     }
     Check {
-        visible: root.inspector.mask !== null
+        visible: !!root.inspector.mask
         name: "Invert mask"
         text: "Invert mask"
-        checked: root.inspector.mask ? root.inspector.mask.invert : false
+        follows: root.inspector.mask ? root.inspector.mask.invert : false
         onToggled: value => root.propertyEdited("mask.invert", value)
     }
     function valueFor(path, fallback) {

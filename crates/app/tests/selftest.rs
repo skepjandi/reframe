@@ -101,7 +101,13 @@ fn the_scripted_ui_session_passes() {
 fn run_editor_session(window_width: Option<u32>) {
     let dir = tempfile::tempdir().unwrap();
     let media_path = dir.path().join("fixture.mp4");
-    let project_path = dir.path().join("project.reframe");
+    // A phone keeps its projects in one folder of its own and is never asked for one.
+    let library = window_width == Some(393);
+    let project_path = if library {
+        dir.path().join("Projects/UI editing test")
+    } else {
+        dir.path().join("project.reframe")
+    };
     let config_path = dir.path().join("config");
     let export_path = dir.path().join("export.mp4");
     let mut settings =
@@ -124,6 +130,12 @@ fn run_editor_session(window_width: Option<u32>) {
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("QT_QUICK_BACKEND", "software")
         .env("QML_NO_TOUCH_COMPRESSION", "1");
+    if library {
+        command.arg(format!(
+            "--e2e-library={}",
+            dir.path().join("Projects").display()
+        ));
+    }
     if let Some(width) = window_width {
         command.arg(format!("--e2e-width={width}"));
     }

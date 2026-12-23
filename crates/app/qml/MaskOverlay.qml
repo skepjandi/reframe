@@ -2,7 +2,10 @@ import QtQuick
 
 // A mask drawn over the player with handles. The item IS the mask's bounding box (x, y, width,
 // height, rotation in the stage's coordinates, set by the host).
-//   shape "rect" | "circle" | "linear" | "mirror" | "heart" | "star"
+//   shape "rect" | "circle" | "linear" | "mirror" | "heart" | "star" (starPoints, starInner)
+//   The outline is the one the renderer cuts (crates/engine/src/mask.rs): linear keeps the left
+//   half, mirror a band as wide as the box, a heart is as large as the box's longer side and a
+//   star as its shorter one.
 //   rect has a corner-roundness handle; every shape has a feather handle (edge softness) and a
 //   rotate knob; the corners resize; the body moves. `inverted` shades the inside instead.
 // Signals (incremental, one per pointer step; the arrow keys emit the same signals):
@@ -17,6 +20,8 @@ Item {
     property string shape: "rect"
     property real feather: 0
     property real roundness: 0
+    property int starPoints: 5
+    property real starInner: 0.5
     property bool inverted: false
     property Item reference: parent
     property string name: "Mask"
@@ -37,6 +42,22 @@ Item {
     onWidthChanged: outline.requestPaint()
     onHeightChanged: outline.requestPaint()
 
+    // The surface that has the running gesture; see OverlayHandle.
+    property Item _owner: null
+    function claim(item) {
+        if (_owner === null)
+            _owner = item
+        return _owner === item
+    }
+    function letGo(item) {
+        if (_owner === item)
+            _owner = null
+    }
+    // Handles stand around at least this much, so they never cover a small box or each other.
+    readonly property real _span: 3 * (Theme.touch ? Theme.hitMinTouch : Theme.space5)
+    readonly property real _spanX: Math.max(width, _span)
+    readonly property real _spanY: Math.max(height, _span)
+
     function local(p) {
         return root.mapFromItem(root.reference, p.x, p.y)
     }
@@ -47,7 +68,10 @@ Item {
 
     Canvas {
         id: outline
-        anchors.fill: parent
+        readonly property real side: root.shape === "heart" ? Math.max(root.width, root.height) + 2 * Theme.focusWidth : 0
+        anchors.centerIn: parent
+        width: side || root.width
+        height: side || root.height
         renderTarget: Canvas.Image
         Accessible.ignored: true
         function trace(ctx, w, h) {
@@ -55,22 +79,30 @@ Item {
             if (root.shape === "circle") {
                 ctx.ellipse(0, 0, w, h)
             } else if (root.shape === "linear") {
-                ctx.moveTo(0, h / 2)
-                ctx.lineTo(w, h / 2)
+                ctx.moveTo(w / 2, 0)
+                ctx.lineTo(w / 2, h)
             } else if (root.shape === "mirror") {
-                ctx.moveTo(0, h * 0.25); ctx.lineTo(w, h * 0.25)
-                ctx.moveTo(0, h * 0.75); ctx.lineTo(w, h * 0.75)
+                ctx.moveTo(1, 0); ctx.lineTo(1, h)
+                ctx.moveTo(w - 1, 0); ctx.lineTo(w - 1, h)
             } else if (root.shape === "heart") {
-                ctx.moveTo(w / 2, h)
-                ctx.bezierCurveTo(-w * 0.1, h * 0.55, w * 0.1, -h * 0.1, w / 2, h * 0.3)
-                ctx.bezierCurveTo(w * 0.9, -h * 0.1, w * 1.1, h * 0.55, w / 2, h)
+                var heart = [], top = Infinity, bottom = -Infinity
+                for (var k = 0; k < 96; k++) {
+                    var t = k / 96 * 2 * Math.PI
+                    var y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))
+                    heart.push([16 * Math.pow(Math.sin(t), 3), y])
+                    top = Math.min(top, y)
+                    bottom = Math.max(bottom, y)
+                }
+                var zoom = (w - 2 * Theme.focusWidth) / 32 // it is 32 units wide and a little less high
+                heart.forEach(function (p) {
+                    ctx.lineTo(w / 2 + p[0] * zoom, h / 2 + (p[1] - (top + bottom) / 2) * zoom)
+                })
+                ctx.closePath()
             } else if (root.shape === "star") {
-                for (var i = 0; i < 10; i++) {
-                    var r = i % 2 === 0 ? 0.5 : 0.2
-                    var a = -Math.PI / 2 + i * Math.PI / 5
-                    var px = w / 2 + Math.cos(a) * r * w * 2 * 0.5
-                    var py = h / 2 + Math.sin(a) * r * h * 2 * 0.5
-                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
+                for (var i = 0; i < root.starPoints * 2; i++) {
+                    var r = Math.min(w, h) / 2 * (i % 2 === 0 ? 1 : root.starInner)
+                    var a = -Math.PI / 2 + i * Math.PI / root.starPoints
+                    ctx.lineTo(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r)
                 }
                 ctx.closePath()
             } else {
@@ -85,16 +117,23 @@ Item {
             ctx.strokeStyle = Format.css(Theme.accent)
             ctx.fillStyle = Format.css(Theme.selectedFill)
             trace(ctx, width, height)
-            if (root.shape !== "linear" && root.shape !== "mirror")
+            if (root.shape === "linear")
+                ctx.fillRect(0, 0, width / 2, height)
+            else if (root.shape === "mirror")
+                ctx.fillRect(0, 0, width, height)
+            else
                 ctx.fill()
             ctx.stroke()
         }
     }
 
     PointerPad {
+        id: body
         anchors.fill: parent
         cursor: Qt.SizeAllCursor
         onPositioned: (x, y) => {
+            if (!root.claim(body))
+                return
             var p = mapToItem(root.reference, x, y)
             if (root._last === null) {
                 root._last = p
@@ -104,7 +143,13 @@ Item {
                 root._last = p
             }
         }
-        onReleased: { root._last = null; root.gestureEnded() }
+        onReleased: {
+            root.letGo(body)
+            if (root._last === null)
+                return
+            root._last = null
+            root.gestureEnded()
+        }
     }
     FocusScope {
         id: bodyKeys
@@ -139,12 +184,14 @@ Item {
             name: "Resize mask " + modelData.id
             cursor: modelData.sx * modelData.sy > 0 ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
             visible: root.shape !== "linear"
-            x: (modelData.sx + 1) / 2 * root.width - width / 2
-            y: (modelData.sy + 1) / 2 * root.height - height / 2
-            onPressedAt: (px, py) => { last = root.local(Qt.point(px, py)); root.gestureStarted() }
+            arbiter: root
+            x: (root.width + modelData.sx * root._spanX - width) / 2
+            y: (root.height + modelData.sy * root._spanY - height) / 2
+            onPressedAt: (px, py) => { last = Qt.point(px, py); root.gestureStarted() }
             onMovedTo: (px, py) => {
-                var now = root.local(Qt.point(px, py))
-                root.resized((now.x - last.x) * modelData.sx * 2, (now.y - last.y) * modelData.sy * 2)
+                // kept in the stage's coordinates: the box, and with it its own, changes at every step
+                var now = Qt.point(px, py), a = root.local(last), b = root.local(now)
+                root.resized((b.x - a.x) * modelData.sx * 2, (b.y - a.y) * modelData.sy * 2)
                 last = now
             }
             onReleased: { last = null; root.gestureEnded() }
@@ -162,7 +209,8 @@ Item {
         cursor: Qt.SizeVerCursor
         property real lastY: 0
         x: root.width / 2 - width / 2
-        y: root.height + Theme.space2
+        arbiter: root
+        y: (root.height + root._spanY) / 2 + Theme.space2
         onPressedAt: (px, py) => { lastY = root.local(Qt.point(px, py)).y; root.gestureStarted() }
         onMovedTo: (px, py) => {
             var y = root.local(Qt.point(px, py)).y
@@ -179,6 +227,7 @@ Item {
         shape: "circle"
         cursor: Qt.PointingHandCursor
         property real lastX: 0
+        arbiter: root
         x: Theme.space3
         y: Theme.space3
         onPressedAt: (px, py) => { lastX = root.local(Qt.point(px, py)).x; root.gestureStarted() }
@@ -197,7 +246,8 @@ Item {
         cursor: Qt.CrossCursor
         property real lastAngle: 0
         x: root.width / 2 - width / 2
-        y: -height - Theme.space3
+        arbiter: root
+        y: (root.height - root._spanY) / 2 - height - Theme.space3
         onPressedAt: (px, py) => { lastAngle = root.angleAt(px, py); root.gestureStarted() }
         onMovedTo: (px, py) => {
             var a = root.angleAt(px, py)

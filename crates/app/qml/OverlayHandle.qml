@@ -3,12 +3,15 @@ import QtQuick
 // A drag handle for the player overlays. The visible knob is small; the hit area is a full touch
 // target in the touch class. It reports pointer positions in the coordinates of `reference` (the
 // stage the overlay sits in), so the host item moving under the pointer does not skew the gesture.
-// Properties: name (required), reference, shape ("square" | "circle" | "diamond"), cursor, knob.
+// Hit areas overlap on a small box, and every surface under the pointer sees it: `arbiter` (the
+// overlay, with claim(item) and letGo(item)) lets the topmost one have the gesture alone.
+// Properties: name (required), reference, arbiter, shape ("square" | "circle" | "diamond"), cursor, knob.
 // Signals: pressedAt(x, y), movedTo(x, y), released(), nudged(dx, dy, big) from the arrow keys.
 FocusScope {
     id: root
     property string name: ""
     property Item reference: parent
+    property Item arbiter: null
     property string shape: "square"
     property alias cursor: pad.cursor
     property real knob: Theme.touch ? 16 : 10
@@ -57,6 +60,8 @@ FocusScope {
         id: pad
         anchors.fill: parent
         onPositioned: (x, y) => {
+            if (root.arbiter && !root.arbiter.claim(root))
+                return
             root._keyboardFocus = false
             var p = root.mapToItem(root.reference, x, y)
             if (root._first) {
@@ -67,8 +72,12 @@ FocusScope {
             }
         }
         onReleased: {
+            var ours = !root._first
             root._first = true
-            root.released()
+            if (root.arbiter)
+                root.arbiter.letGo(root)
+            if (ours)
+                root.released()
         }
     }
 }

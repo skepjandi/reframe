@@ -10,25 +10,31 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use reframe_core::caption::Cue;
 use reframe_core::history::{GestureId, History, HistoryLimits, Step};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
-    Applied, Asset, Canvas, FrameRate, Id, Operation, Project, TICKS_PER_SECOND, Ticks,
+    Applied, Asset, AssetKind, Canvas, Clip, ClipKind, FrameRate, Id, Operation, Project,
+    TICKS_PER_SECOND, Ticks, Timeline,
 };
+use reframe_media::{CancelToken, ImageSource};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::library;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
 use crate::preview::{FrameProvider, MediaContext, ProviderHub};
 use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
 use crate::shortcuts::{self, Keymap};
+use crate::smart::{SmartContext, SmartPlan, SmartRequest};
+use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::voiceover::{InputFactory, default_input_factory};
 
@@ -102,6 +108,17 @@ impl Doc {
         }
     }
 
+    fn discard_changes(&mut self) -> Result<()> {
+        match self {
+            Doc::Memory(s) => {
+                s.dirty = false;
+                Ok(())
+            }
+            Doc::Stored(store) if store.is_dirty() => Ok(store.discard_recovery()?),
+            Doc::Stored(_) => Ok(()),
+        }
+    }
+
     fn undo(&mut self) -> Result<Option<Step>> {
         match self {
             Doc::Memory(s) => {
@@ -144,8 +161,22 @@ pub struct Changed {
     pub proxy: bool,
     /// Transcription status changed.
     pub transcribe: bool,
+    /// The running smart tool's status changed.
+    pub smart: bool,
     /// A voice-over take started or stopped.
     pub recording: bool,
+    /// The teleprompter moved, started or stopped.
+    pub teleprompter: bool,
+}
+
+/// The teleprompter's own clock. A script is read before there is footage and may be longer than
+/// the timeline, so it does not follow the playhead. `lines` is how many lines the script takes on
+/// the screen it is shown on.
+#[derive(Debug, Default)]
+pub(crate) struct PrompterClock {
+    base: Ticks,
+    since: Option<Instant>,
+    lines: Option<u32>,
 }
 
 impl Changed {
@@ -166,7 +197,9 @@ impl Changed {
             shortcuts: true,
             proxy: true,
             transcribe: true,
+            smart: true,
             recording: true,
+            teleprompter: true,
         }
     }
 }
@@ -211,6 +244,8 @@ impl Gestures {
 pub struct EditorState {
     doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
+    /// The folder that holds every project (phones), with what was found in it.
+    library: Option<(PathBuf, Vec<RecentProject>)>,
     shortcuts: Keymap,
     pub(crate) selection: Selection,
     pub(crate) pps: f64,
@@ -235,10 +270,19 @@ pub struct EditorState {
     pub(crate) export_status: ExportStatus,
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
+    smart: Option<SmartJob>,
+    pub(crate) smart_status: SmartStatus,
+    /// The last worker job number given out; a late event of an older job is ignored.
+    jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
     pub(crate) input_factory: InputFactory,
     pub(crate) recorder: Option<reframe_audio::playback::Recorder>,
+    /// Where the take being recorded goes on the timeline.
+    pub(crate) recording_from: Ticks,
+    prompter: PrompterClock,
+    /// The clip the player shows in its own colours while the one to key out is being picked.
+    unkeyed: Option<Id>,
     context: Arc<Mutex<MediaContext>>,
     snapshot: Option<(u64, Arc<Project>)>,
     recovery_pending: usize,
@@ -259,6 +303,34 @@ impl Default for EditorState {
     }
 }
 
+/// Leaves only `clip` in the picture, without the key and everything the renderer does after it.
+fn show_as_the_key_sees_it(project: &mut Project, clip: Id) {
+    use reframe_core::property::PropertyPath as P;
+    let timeline = &mut project.timeline;
+    for track in timeline.overlay.iter_mut().chain([&mut timeline.main]) {
+        track.clips.retain(|c| c.id == clip);
+        for clip in &mut track.clips {
+            clip.chroma_key = None;
+            clip.filter = None;
+            clip.adjustments = Default::default();
+            clip.lut = None;
+            clip.effects.clear();
+            clip.mask = None;
+            clip.opacity = 1.0;
+            clip.blend = Default::default();
+            (clip.animation_in, clip.animation_out, clip.animation_loop) = (None, None, None);
+            (clip.transition_in, clip.transition_out) = (None, None);
+            clip.keyframes.retain(|path, _| {
+                !matches!(
+                    path,
+                    P::Opacity | P::Adjustment(_) | P::Effect { .. } | P::Mask(_)
+                )
+            });
+        }
+    }
+    project.captions.cues.clear();
+}
+
 impl EditorState {
     /// A scratch 1080x1920 (vertical) 30 fps project in memory. Playback uses the real audio
     /// device when one opens.
@@ -275,6 +347,7 @@ impl EditorState {
         let mut state = EditorState {
             doc: Doc::scratch(Project::untitled()),
             config_dir: None,
+            library: None,
             shortcuts: Keymap::defaults(),
             selection: Selection::default(),
             pps: DEFAULT_PPS,
@@ -297,10 +370,16 @@ impl EditorState {
             export_status: ExportStatus::idle(),
             proxy: None,
             proxy_status: ProxyStatus::idle(),
+            smart: None,
+            smart_status: SmartStatus::default(),
+            jobs: 0,
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
             input_factory: default_input_factory(),
             recorder: None,
+            recording_from: Ticks::ZERO,
+            prompter: PrompterClock::default(),
+            unkeyed: None,
             context,
             snapshot: None,
             recovery_pending: 0,
@@ -458,8 +537,60 @@ impl EditorState {
 
     // ------------------------------------------------------------ project lifecycle
 
+    /// Installs `doc` as the open document. `discard` drops the journal of the one it replaces:
+    /// the user gave those edits up, so reopening that project must not offer them again.
+    fn replace_doc(&mut self, doc: Doc, discard: bool) {
+        let mut old = std::mem::replace(&mut self.doc, doc);
+        if discard && let Err(error) = old.discard_changes() {
+            self.set_error(Some(error.to_string()));
+        }
+        drop(old);
+        self.reset_session();
+    }
+
+    /// Abandons the unsaved edits for good; the window calls it right before it closes.
+    pub fn discard_changes(&mut self) -> Result<()> {
+        self.doc.discard_changes()
+    }
+
+    fn refuse_while_recording(&self) -> Result<()> {
+        if self.is_recording() {
+            return Err(AppError::state(
+                "stop or cancel the voice-over before switching projects",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Ends the workers that read or edit the document that is going away. Their late events are
+    /// dropped here; an export keeps running, it works on its own copy.
+    fn stop_document_jobs(&mut self) {
+        self.preview.cancel_pending();
+        self.unkeyed = None;
+        self.prompter = PrompterClock::default();
+        self.changed.teleprompter = true;
+        self.smart = None;
+        self.smart_status = SmartStatus::default();
+        self.transcribe = None;
+        self.transcribe_status = TranscribeStatus::idle();
+        self.proxy = None;
+        self.proxy_status = ProxyStatus {
+            use_proxies: self.use_proxies,
+            ..ProxyStatus::idle()
+        };
+        for event in self.events.drain() {
+            if matches!(
+                event,
+                Event::ExportProgress { .. } | Event::ExportFinished { .. }
+            ) {
+                self.handle(event);
+            }
+        }
+    }
+
     fn reset_session(&mut self) {
         self.pause_playback();
+        self.stop_document_jobs();
         self.audio.invalidate();
         self.selection.reset();
         self.playhead = Ticks::ZERO;
@@ -479,7 +610,9 @@ impl EditorState {
     }
 
     fn remember(&mut self) {
-        if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
+        if self.library.is_some() {
+            self.refresh_library();
+        } else if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
             let name = self.doc.project().name.clone();
             if let Err(error) = recent::touch(dir, folder, &name) {
                 self.set_error(Some(error.to_string()));
@@ -497,14 +630,20 @@ impl EditorState {
         height: u32,
         fps: FrameRate,
         folder: Option<&Path>,
+        discard: bool,
     ) -> Result<()> {
+        self.refuse_while_recording()?;
+        let own = self.library.as_ref();
+        let own = own.map(|(library, _)| library::free_folder(library, name));
+        // Named as its folder, "Untitled 2" is not one more "Untitled" in the list.
+        let own_name = own.as_ref().and_then(|f| f.file_name()?.to_str());
+        let name = own_name.filter(|_| folder.is_none()).unwrap_or(name);
         let project = Project::new(name, Canvas::new(width, height, fps))?;
-        let doc = match folder {
+        let doc = match folder.or(own.as_deref()) {
             Some(folder) => Doc::Stored(Box::new(ProjectStore::create(folder, project)?)),
             None => Doc::scratch(project),
         };
-        self.doc = doc;
-        self.reset_session();
+        self.replace_doc(doc, discard);
         self.sync_context();
         self.remember();
         self.request_preview();
@@ -513,15 +652,15 @@ impl EditorState {
 
     /// Opens the project in `folder`. Missing media is reported, never dropped; edits from a
     /// crashed session are reported and wait for [`EditorState::recover_project`].
-    pub fn open_project(&mut self, folder: &Path) -> Result<OpenSummary> {
+    pub fn open_project(&mut self, folder: &Path, discard: bool) -> Result<OpenSummary> {
+        self.refuse_while_recording()?;
         if let Some(current) = self.doc.folder()
             && same_folder(current, folder)
         {
             return Err(AppError::state("that project is already open"));
         }
         let (store, report) = ProjectStore::open(folder)?;
-        self.doc = Doc::Stored(Box::new(store));
-        self.reset_session();
+        self.replace_doc(Doc::Stored(Box::new(store)), discard);
         self.recovery_pending = report.recoverable_ops;
         self.missing_media = report
             .missing_media
@@ -546,6 +685,7 @@ impl EditorState {
             Doc::Stored(store) => {
                 store.save()?;
                 self.changed.project = true;
+                self.remember();
                 Ok(())
             }
             Doc::Memory(_) => Err(AppError::state(
@@ -554,10 +694,29 @@ impl EditorState {
         }
     }
 
-    /// Gives a scratch project a folder and saves it there.
-    pub fn save_project_as(&mut self, folder: &Path) -> Result<()> {
-        let Doc::Memory(scratch) = &mut self.doc else {
-            return Err(AppError::state("the project already has a folder"));
+    /// Gives a scratch project a folder and saves it there. A project that has one is copied with
+    /// its media, and editing goes on in the copy; the original keeps what was last saved in it.
+    /// Without a `folder` it goes to a free one in the project library.
+    pub fn save_project_as(&mut self, folder: Option<&Path>) -> Result<()> {
+        self.refuse_while_recording()?;
+        let own = self.library.as_ref();
+        let own = own.map(|(library, _)| library::free_folder(library, &self.doc.project().name));
+        let folder = folder
+            .or(own.as_deref())
+            .ok_or_else(|| AppError::invalid("choose a folder to save the project in"))?;
+        let scratch = match &mut self.doc {
+            Doc::Memory(scratch) => scratch,
+            Doc::Stored(store) => {
+                let copy = store.copy_to(folder)?;
+                self.stop_document_jobs();
+                let mut old = std::mem::replace(&mut self.doc, Doc::Stored(Box::new(copy)));
+                if let Err(error) = old.discard_changes() {
+                    self.set_error(Some(error.to_string()));
+                }
+                self.after_project_replaced();
+                self.remember();
+                return Ok(());
+            }
         };
         let project = scratch.project.clone();
         // The document continues under a folder; what the user can still undo stays undoable.
@@ -593,8 +752,58 @@ impl EditorState {
         Ok(())
     }
 
+    /// Keeps every project in `folder` from now on: new projects get a folder in it by themselves,
+    /// and the recent projects are the ones found there. For devices where the user cannot point
+    /// at folders.
+    pub fn set_project_library(&mut self, folder: &Path) -> Result<()> {
+        std::fs::create_dir_all(folder)
+            .map_err(|e| AppError::io(folder.display().to_string(), e))?;
+        self.library = Some((folder.to_path_buf(), library::list(folder)?));
+        self.changed.project = true;
+        Ok(())
+    }
+
+    fn refresh_library(&mut self) {
+        let Some((folder, projects)) = &mut self.library else {
+            return;
+        };
+        match library::list(folder) {
+            Ok(found) => *projects = found,
+            Err(error) => self.set_error(Some(error.to_string())),
+        }
+        self.changed.project = true;
+    }
+
+    /// Deletes a project of the library with its media. The open project cannot be deleted.
+    pub fn delete_project(&mut self, folder: &Path) -> Result<()> {
+        let listed = self
+            .library
+            .as_ref()
+            .is_some_and(|(_, projects)| projects.iter().any(|p| p.path == folder));
+        if !listed {
+            return Err(AppError::invalid(
+                "only a project kept in the app's own storage can be deleted here",
+            ));
+        }
+        if self
+            .doc
+            .folder()
+            .is_some_and(|open| same_folder(open, folder))
+        {
+            return Err(AppError::state(
+                "this project is open; start or open another one before deleting it",
+            ));
+        }
+        ProjectStore::delete_project(folder)?;
+        self.refresh_library();
+        Ok(())
+    }
+
     /// The recent projects, most recent first (empty without a config directory).
     pub fn recent_projects(&self) -> Vec<RecentProject> {
+        if let Some((_, projects)) = &self.library {
+            return projects.clone();
+        }
         self.config_dir
             .as_deref()
             .map(recent::load)
@@ -603,7 +812,12 @@ impl EditorState {
 
     pub fn forget_recent(&mut self, folder: &Path) -> Result<Vec<RecentProject>> {
         match &self.config_dir {
-            Some(dir) => recent::forget(dir, folder),
+            Some(dir) => {
+                let left = recent::forget(dir, folder)?;
+                // the list is published with the project
+                self.changed.project = true;
+                Ok(left)
+            }
             None => Ok(Vec::new()),
         }
     }
@@ -654,6 +868,10 @@ impl EditorState {
         self.gestures.active = Some(id);
         self.gestures.keyed = None;
         id
+    }
+
+    pub(crate) fn gesture_active(&self) -> bool {
+        self.gestures.active.is_some()
     }
 
     pub fn end_gesture(&mut self) {
@@ -728,20 +946,18 @@ impl EditorState {
         };
         let mut report = ImportReport::default();
         for path in paths {
-            match store.import_media(path) {
+            let imported = inspect_media(path).and_then(|kind| {
+                store
+                    .import_media_as(path, Some(kind))
+                    .map_err(|e| e.to_string())
+            });
+            match imported {
                 Ok(applied) => report.imported.extend(applied.created),
-                Err(error) => report.failed.push((path.clone(), error.to_string())),
+                Err(error) => report.failed.push((path.clone(), error)),
             }
         }
         if !report.imported.is_empty() {
             self.after_project_replaced();
-            let root = self.root();
-            for id in &report.imported {
-                if let Some(asset) = self.project().asset(*id).cloned() {
-                    self.worker
-                        .queue(asset.id, asset.kind, root.join(&asset.path));
-                }
-            }
         }
         Ok(report)
     }
@@ -799,6 +1015,16 @@ impl EditorState {
             .filter(|a| self.assets.get(a.id).is_some_and(|i| i.missing))
             .map(|a| (a.id, a.path.clone()))
             .collect();
+        for asset in &assets {
+            let readable = self
+                .assets
+                .get(asset.id)
+                .is_some_and(|i| !i.missing && i.error.is_none());
+            if readable {
+                self.worker
+                    .queue(asset.id, asset.kind, root.join(&asset.path));
+            }
+        }
     }
 
     // ------------------------------------------------------------ selection
@@ -1091,6 +1317,7 @@ impl EditorState {
             )));
         }
         self.preview_scale = scale;
+        self.changed.timeline = true;
         self.last_preview_frame = None;
         self.request_preview();
         Ok(())
@@ -1098,7 +1325,11 @@ impl EditorState {
 
     /// Asks the preview worker for the picture at the playhead; returns its generation.
     pub fn request_preview(&mut self) -> Option<u64> {
-        let project = self.project_arc();
+        self.load_cutout_if_used();
+        let mut project = self.project_arc();
+        if let Some(unkeyed) = self.unkeyed {
+            show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
+        }
         let result = self.preview.request(
             project,
             self.root(),
@@ -1120,6 +1351,26 @@ impl EditorState {
         }
     }
 
+    /// Shows `clip` alone in the colours its chroma key works on (`None`: everything as it is)
+    /// until told otherwise, so the colour to key out can be picked. The project does not change.
+    pub(crate) fn show_unkeyed(&mut self, clip: Option<Id>) {
+        if self.unkeyed != clip {
+            self.unkeyed = clip;
+            self.request_preview();
+        }
+    }
+
+    /// A project saved with a cutout needs the model in every later session, not only in the one
+    /// that switched the cutout on. Without it the picture's own error says so.
+    fn load_cutout_if_used(&mut self) {
+        if self.cutout.is_none()
+            && uses_cutout(&self.project().timeline)
+            && let Ok(resolver) = self.installed_cutout(false)
+        {
+            self.cutout = Some(resolver);
+        }
+    }
+
     // ------------------------------------------------------------ export
 
     pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
@@ -1137,7 +1388,12 @@ impl EditorState {
         let project = self.project().clone();
         let request = build_request(settings, &project)?;
         let sink = self.events.sink();
-        let job = ExportJob::start(self.root(), project, request, sink, self.cutout.clone())?;
+        let cutout = if uses_cutout(&project.timeline) {
+            Some(self.export_cutout()?)
+        } else {
+            None
+        };
+        let job = ExportJob::start(self.root(), project, request, sink, cutout)?;
         self.export = Some(job);
         self.export_status = ExportStatus {
             state: ExportState::Running,
@@ -1240,7 +1496,10 @@ impl EditorState {
                 return Err(crate::models::model_missing(id, &models_dir));
             }
         }
+        self.jobs += 1;
         let job = TranscribeJob::start(
+            self.jobs,
+            asset,
             self.media_path(asset)?,
             range,
             models_dir,
@@ -1280,7 +1539,52 @@ impl EditorState {
         if self.playing {
             self.follow_audio_clock();
         }
+        if self.prompter.since.is_some() {
+            self.changed.teleprompter = true;
+            if self.prompter_time() >= self.prompter_duration() {
+                self.run_teleprompter(Some(false), None, None);
+            }
+        }
+        // The device writes into a small ring; what is not collected in time is lost.
+        if let Some(recorder) = &mut self.recorder {
+            recorder.poll();
+        }
         self.take_changed()
+    }
+
+    pub fn prompter_time(&self) -> Ticks {
+        let running = self
+            .prompter
+            .since
+            .map_or(0.0, |s| s.elapsed().as_secs_f64());
+        let ticks = Ticks((running * TICKS_PER_SECOND as f64) as i64);
+        Ticks(self.prompter.base.0 + ticks.0).min(self.prompter_duration())
+    }
+
+    /// How long the script takes to scroll by. One that stands still (speed 0) stays for good.
+    pub fn prompter_duration(&self) -> Ticks {
+        let prompter = &self.project().teleprompter;
+        let lines = self.prompter.lines.unwrap_or_else(|| prompter.line_count());
+        if prompter.speed == 0 {
+            return Ticks(i64::MAX / 4);
+        }
+        let scroll = i64::from(lines) * 100 * TICKS_PER_SECOND / i64::from(prompter.speed);
+        Ticks(prompter.countdown.0 + scroll)
+    }
+
+    pub fn prompter_playing(&self) -> bool {
+        self.prompter.since.is_some()
+    }
+
+    /// Starts, stops or moves the teleprompter. Starting one that has ended begins again.
+    pub fn run_teleprompter(&mut self, play: Option<bool>, to: Option<Ticks>, lines: Option<u32>) {
+        let at = to.unwrap_or_else(|| self.prompter_time()).max(Ticks::ZERO);
+        let play = play.unwrap_or(self.prompter.since.is_some());
+        self.prompter.lines = lines.or(self.prompter.lines);
+        let restart = play && self.prompter.since.is_none() && at >= self.prompter_duration();
+        self.prompter.base = if restart { Ticks::ZERO } else { at };
+        self.prompter.since = play.then(Instant::now);
+        self.changed.teleprompter = true;
     }
 
     /// Blocks until the next worker event arrived and was handled (tests and shutdown).
@@ -1333,6 +1637,9 @@ impl EditorState {
                 self.changed.export = true;
             }
             Event::ProxyProgress { asset, done, total } => {
+                if done == total {
+                    self.proxy_status.count += 1;
+                }
                 self.proxy_status.asset = Some(asset);
                 self.proxy_status.done = done;
                 self.proxy_status.total = total;
@@ -1355,15 +1662,34 @@ impl EditorState {
                 }
                 self.changed.proxy = true;
             }
-            Event::TranscribeProgress { done, total } => {
+            Event::SmartProgress { id, done, total } => {
+                if self.smart.as_ref().is_some_and(|job| job.id == id) {
+                    self.smart_status.done = done;
+                    self.smart_status.total = total;
+                    self.changed.smart = true;
+                }
+            }
+            Event::SmartFinished { id, result } => {
+                if self.smart.as_ref().is_some_and(|job| job.id == id) {
+                    self.smart = None;
+                    self.finish_smart(result);
+                }
+            }
+            Event::TranscribeProgress { id, done, total } => {
+                if self.transcribe.as_ref().is_none_or(|job| job.id != id) {
+                    return;
+                }
                 self.transcribe_status.done = done;
                 self.transcribe_status.total = total;
                 self.changed.transcribe = true;
             }
-            Event::TranscribeFinished { result } => {
-                self.transcribe = None;
+            Event::TranscribeFinished { id, result } => {
+                let Some(job) = self.transcribe.take_if(|job| job.id == id) else {
+                    return;
+                };
                 match result {
                     Ok(cues) => {
+                        let cues = cues_on_timeline(self.project(), job.asset, cues);
                         let count = cues.len();
                         match self.apply(Operation::ImportCaptions {
                             cues,
@@ -1390,6 +1716,57 @@ impl EditorState {
                 self.changed.transcribe = true;
             }
         }
+    }
+
+    /// Runs a smart tool on a worker. One at a time; the result is applied as one undo step when
+    /// it arrives, and `smart_json` follows the progress.
+    pub fn start_smart(&mut self, tool: &str, request: SmartRequest) -> Result<()> {
+        if self.smart_status.state == SmartState::Running {
+            return Err(AppError::state("a smart tool is already running"));
+        }
+        self.jobs += 1;
+        let (id, sink) = (self.jobs, self.events.sink());
+        let cancel = CancelToken::new();
+        let context = SmartContext::new(
+            self.project_arc(),
+            self.root(),
+            self.assets.all().clone(),
+            cancel.clone(),
+            progress_events(id, sink.clone()),
+        );
+        self.smart = Some(SmartJob::start(id, context, cancel, request, sink)?);
+        self.smart_status = SmartStatus {
+            state: SmartState::Running,
+            tool: tool.to_owned(),
+            ..SmartStatus::default()
+        };
+        self.changed.smart = true;
+        Ok(())
+    }
+
+    /// Stops the running smart tool; whatever it still reports is ignored.
+    pub fn cancel_smart(&mut self) -> Result<()> {
+        if self.smart.take().is_none() {
+            return Err(AppError::state("no smart tool is running"));
+        }
+        self.smart_status.state = SmartState::Cancelled;
+        self.changed.smart = true;
+        Ok(())
+    }
+
+    fn finish_smart(&mut self, result: std::result::Result<Box<SmartPlan>, String>) {
+        let applied = result.and_then(|plan| self.apply_smart(*plan).map_err(|e| e.to_string()));
+        match applied {
+            Ok(outcome) => {
+                self.smart_status.state = SmartState::Finished;
+                self.smart_status.data = outcome.data;
+            }
+            Err(message) => {
+                self.smart_status.state = SmartState::Failed;
+                self.smart_status.error = Some(message);
+            }
+        }
+        self.changed.smart = true;
     }
 
     fn follow_audio_clock(&mut self) {
@@ -1433,6 +1810,17 @@ impl EditorState {
         .to_string()
     }
 
+    pub fn smart_json(&self) -> String {
+        serde_json::json!({
+            "state": self.smart_status.state.name(),
+            "tool": self.smart_status.tool,
+            "fraction": self.smart_status.fraction(),
+            "data": self.smart_status.data,
+            "error": self.smart_status.error,
+        })
+        .to_string()
+    }
+
     pub fn transcribe_json(&self) -> String {
         serde_json::json!({
             "state": self.transcribe_status.state.name(),
@@ -1452,6 +1840,102 @@ pub struct ImportReport {
     pub imported: Vec<Id>,
     /// Source path and why it was refused.
     pub failed: Vec<(PathBuf, String)>,
+}
+
+/// What kind of media the file at `path` really is, or why it cannot be used. Looking before
+/// importing keeps files nothing can read out of the project.
+fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    if !path.is_file() {
+        return Err(format!("{name} does not exist"));
+    }
+    let kind = ProjectStore::media_kind(path)
+        .ok_or_else(|| format!("{name} is not a video, sound, picture or .cube file"))?;
+    let unreadable =
+        || format!("{name} cannot be read; it may be damaged or in an unsupported format");
+    match kind {
+        AssetKind::Lut => Ok(kind),
+        AssetKind::Image => match ImageSource::open(path) {
+            Ok(_) => Ok(kind),
+            Err(_) if is_heif(path) => Err(format!(
+                "{name} is a HEIC photo, which Reframe cannot read yet; save it as JPEG or PNG first"
+            )),
+            Err(_) => Err(unreadable()),
+        },
+        AssetKind::Video | AssetKind::Audio => {
+            let probed = reframe_media::probe(path).map_err(|_| unreadable())?;
+            match (&probed.video, &probed.audio) {
+                // Cover art makes a song look like a video; the extension settles it.
+                (Some(_), Some(_)) => Ok(kind),
+                (Some(_), None) => Ok(AssetKind::Video),
+                (None, Some(_)) => Ok(AssetKind::Audio),
+                (None, None) => Err(unreadable()),
+            }
+        }
+    }
+}
+
+fn is_heif(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
+}
+
+/// Whether any clip, nested ones included, has its background cut out.
+fn uses_cutout(timeline: &Timeline) -> bool {
+    timeline.tracks().any(|(track, _)| {
+        track.clips.iter().any(|clip| {
+            clip.cutout
+                || matches!(&clip.kind, ClipKind::Compound { timeline } if uses_cutout(timeline))
+        })
+    })
+}
+
+/// Moves cues timed against an asset's own sound to where that sound plays on the timeline: once
+/// per audible clip of the asset, through its trim and speed. An asset that is not on the
+/// timeline keeps its own times.
+fn cues_on_timeline(project: &Project, asset: Id, cues: Vec<Cue>) -> Vec<Cue> {
+    let clips: Vec<&Clip> = project
+        .timeline
+        .tracks()
+        .flat_map(|(track, _)| &track.clips)
+        .filter(|c| matches!(c.kind, ClipKind::Media { asset: a } if a == asset))
+        .filter(|c| !c.audio.mute && !c.speed.reverse)
+        .collect();
+    if clips.is_empty() {
+        return cues;
+    }
+    let mut placed = Vec::new();
+    for clip in clips {
+        let Ok(map) = clip.time_map() else { continue };
+        let from = clip.trim_in.0;
+        let to = from.saturating_add(map.source_span().0);
+        let at = |source: Ticks| {
+            let inside = Ticks(source.0.clamp(from, to) - from);
+            map.timeline_duration(inside)
+                .map(|t| Ticks(clip.start.0.saturating_add(t.0.min(clip.duration.0))))
+        };
+        for cue in cues.iter().filter(|c| c.end.0 > from && c.start.0 < to) {
+            let (Ok(start), Ok(end)) = (at(cue.start), at(cue.end)) else {
+                continue;
+            };
+            let mut cue = cue.clone();
+            cue.words.retain(|w| w.end.0 > from && w.start.0 < to);
+            for word in &mut cue.words {
+                if let (Ok(s), Ok(e)) = (at(word.start), at(word.end)) {
+                    (word.start, word.end) = (s, e);
+                }
+            }
+            (cue.start, cue.end) = (start, end);
+            if cue.end > cue.start {
+                placed.push(cue);
+            }
+        }
+    }
+    placed
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {
@@ -1498,7 +1982,43 @@ mod tests {
 
     /// `new_project` as a 1080x1920 30 fps project, into `folder` or scratch.
     fn new_in(state: &mut EditorState, name: &str, folder: Option<&Path>) -> Result<()> {
-        state.new_project(name, 1080, 1920, FrameRate::FPS_30, folder)
+        state.new_project(name, 1080, 1920, FrameRate::FPS_30, folder, false)
+    }
+
+    /// Speech is captioned where it plays: through each clip's trim, position and speed.
+    #[test]
+    fn cues_land_where_the_sound_plays() {
+        let second = |s: f64| Ticks((s * TICKS_PER_SECOND as f64) as i64);
+        let mut project = Project::new("Cues", Canvas::new(64, 36, FrameRate::FPS_30)).unwrap();
+        let asset = Id(50);
+        let mut clip = Clip::new(
+            Id(60),
+            ClipKind::Media { asset },
+            second(10.0),
+            second(2.0),
+            second(4.0),
+        );
+        clip.speed = reframe_core::speed::Speed::constant(
+            reframe_core::rational::Rational::new(2, 1).unwrap(),
+        );
+        project.timeline.main.clips.push(clip);
+        let cue = |start: f64, end: f64| Cue::new(second(start), second(end), "x");
+        // The clip plays the asset from 4 s to 8 s, twice as fast, from 10 s on.
+        let placed = cues_on_timeline(
+            &project,
+            asset,
+            vec![cue(1.0, 2.0), cue(3.0, 5.0), cue(6.0, 7.0), cue(9.0, 10.0)],
+        );
+        let spans: Vec<(Ticks, Ticks)> = placed.iter().map(|c| (c.start, c.end)).collect();
+        assert_eq!(
+            spans,
+            [(second(10.0), second(10.5)), (second(11.0), second(11.5))]
+        );
+        // An asset that is not on the timeline keeps its own times.
+        assert_eq!(
+            cues_on_timeline(&project, Id(99), vec![cue(1.0, 2.0)]).len(),
+            1
+        );
     }
 
     /// Adds an overlay track holding one `Effect` clip per `(start, duration)` span; returns
@@ -1599,14 +2119,14 @@ mod tests {
         let error = state.save_project().unwrap_err();
         assert!(matches!(error, AppError::State(_)));
         assert!(error.to_string().contains("save_project_as"));
-        state.save_project_as(&folder).unwrap();
+        state.save_project_as(Some(&folder)).unwrap();
         assert_eq!(state.folder(), Some(folder.as_path()));
         assert!(folder.join(PROJECT_FILE).is_file());
         assert!(!state.is_dirty()); // saved on creation
-        // a project with a folder cannot be saved-as again
-        let error = state.save_project_as(&folder).unwrap_err();
-        assert!(matches!(error, AppError::State(_)));
-        assert!(error.to_string().contains("already has a folder"));
+        // a folder that holds a project is never written over
+        let error = state.save_project_as(Some(&folder)).unwrap_err();
+        assert!(error.to_string().contains("already"), "{error}");
+        assert_eq!(state.folder(), Some(folder.as_path()));
         // in-place save works now and clears the dirty flag
         state.apply(rename("Edited")).unwrap();
         assert!(state.is_dirty());
@@ -1620,10 +2140,12 @@ mod tests {
         let folder = dir.path().join("proj");
         let mut state = session();
         new_in(&mut state, "Movie", Some(folder.as_path())).unwrap();
-        let error = state.open_project(&folder).unwrap_err();
+        let error = state.open_project(&folder, false).unwrap_err();
         assert!(matches!(error, AppError::State(_)));
         assert!(error.to_string().contains("already open"));
-        let error = state.open_project(&dir.path().join("missing")).unwrap_err();
+        let error = state
+            .open_project(&dir.path().join("missing"), false)
+            .unwrap_err();
         assert!(matches!(error, AppError::Store(StoreError::NotAProject(_))));
         // the failed opens left the current project open
         assert_eq!(state.folder(), Some(folder.as_path()));
@@ -1646,7 +2168,7 @@ mod tests {
         first.save_project().unwrap();
         drop(first);
         let mut second = session();
-        let summary = second.open_project(&folder).unwrap();
+        let summary = second.open_project(&folder, false).unwrap();
         assert_eq!(
             summary.missing_media,
             vec![(asset, "media/gone.png".to_owned())]
@@ -1667,7 +2189,7 @@ mod tests {
         let folder = dir.path().join("proj");
         crashed(&folder);
         let mut state = session();
-        let summary = state.open_project(&folder).unwrap();
+        let summary = state.open_project(&folder, false).unwrap();
         assert_eq!(summary.recoverable_ops, 1);
         assert_eq!(state.recovery_pending(), 1);
         assert_eq!(state.project().name, "Crashed"); // the saved file, not the journal
@@ -1694,7 +2216,7 @@ mod tests {
         let folder = dir.path().join("proj");
         crashed(&folder);
         let mut state = session();
-        let summary = state.open_project(&folder).unwrap();
+        let summary = state.open_project(&folder, false).unwrap();
         assert_eq!(summary.recoverable_ops, 1);
         assert_eq!(state.recovery_pending(), 1);
         state.discard_recovery().unwrap();
@@ -1740,7 +2262,7 @@ mod tests {
         assert!(late.take_changed().project);
         assert_eq!(list[0].name, "Beta");
         // opening touches the list too
-        state.open_project(&a).unwrap();
+        state.open_project(&a, false).unwrap();
         assert_eq!(state.recent_projects()[0].path, a);
         // forgetting an unknown folder changes nothing
         assert_eq!(

@@ -27,7 +27,7 @@ delete_banned() {
   # -depth lists children first so a banned directory is removed after its contents; the match is on the
   # name below the root only (the root's own path is never matched).
   (cd "$root" && find . -mindepth 1 -depth -print0 | while IFS= read -r -d '' path; do
-    if [ -e "$path" ] && printf '%s\n' "${path#./}" | grep -qiE "$BANNED_PATTERN"; then
+    if { [ -e "$path" ] || [ -L "$path" ]; } && printf '%s\n' "${path#./}" | grep -qiE "$BANNED_PATTERN"; then
       echo "check-qt-licenses: removing ${path#./}"
       rm -rf -- "$path"
     fi

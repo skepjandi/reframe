@@ -6,7 +6,8 @@ import QtQuick
 // from these and emits their results, so the same code is asserted by the UI self-test.
 //
 // Data shapes (plain JSON, what the host's model produces):
-//   track  {id, kind: "video"|"overlay"|"text"|"audio", name, locked, muted, hidden, solo, clips: [clip]}
+//   track  {id, kind: "main"|"overlay"|"audio", name, locked, muted, hidden, solo, magnetic, clips: [clip]}
+//          a magnetic track keeps its clips packed: trims push the later clips, moves reorder them
 //   clip   {id, start, duration, label, kind?, sourceOffset?, sourceDuration?, peaks?, thumb?}
 //   marker {id, at, label?}
 QtObject {
@@ -27,9 +28,9 @@ QtObject {
     function quantize(ticks, frameTicks) {
         return Math.round(finite(ticks, 0) / frameTicks) * frameTicks
     }
-    // "video" and "overlay" clips share lanes; text and audio have their own.
+    // Sound has its own lanes; everything that is seen can go on any picture track.
     function family(kind) {
-        return kind === "audio" ? "audio" : (kind === "text" ? "text" : "visual")
+        return kind === "audio" ? "audio" : "visual"
     }
     function compatible(clipKind, trackKind) {
         return family(clipKind) === family(trackKind)
@@ -143,12 +144,27 @@ QtObject {
         consider(gapStart, Infinity)
         return best
     }
+    // Where a clip that would span [start, start + duration) goes on a packed track: the cut it has
+    // to be dropped at, in the track as it is. A clip changes places with a neighbour once it covers
+    // the neighbour's middle; `from` is where the drag started, or null for a clip from elsewhere.
+    function insertion(clips, excludeIds, start, duration, from) {
+        var others = clips.filter(function (c) { return excludeIds.indexOf(c.id) < 0 })
+            .sort(function (a, b) { return a.start - b.start })
+        var edge = from === null ? start + duration / 2 : (start > from ? start + duration : start)
+        var cut = 0
+        for (var i = 0; i < others.length; i++) {
+            if (others[i].start + others[i].duration / 2 >= edge)
+                break
+            cut = clipEnd(others[i])
+        }
+        return cut
+    }
     // Where trimming the clip's start edge to `proposed` ends up: clamped by the neighbour on the
     // left, by what is left of the clip (>= one frame), and by the media that exists before it.
     function trimStart(clip, track, proposed, frameTicks) {
         var end = clipEnd(clip)
-        var lo = 0
-        for (var i = 0; i < track.clips.length; i++) {
+        var lo = track.magnetic ? -Infinity : 0
+        for (var i = 0; i < track.clips.length && !track.magnetic; i++) {
             var o = track.clips[i]
             if (o.id !== clip.id && clipEnd(o) <= clip.start)
                 lo = Math.max(lo, clipEnd(o))
@@ -160,7 +176,7 @@ QtObject {
     // Same for the end edge; returns the new end.
     function trimEnd(clip, track, proposed, frameTicks) {
         var hi = Infinity
-        for (var i = 0; i < track.clips.length; i++) {
+        for (var i = 0; i < track.clips.length && !track.magnetic; i++) {
             var o = track.clips[i]
             if (o.id !== clip.id && o.start >= clipEnd(clip))
                 hi = Math.min(hi, o.start)

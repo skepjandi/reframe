@@ -1,6 +1,7 @@
 //! The JSON snapshots QML binds to, built from the session. Each has a typed form (the structs
 //! in `schema.rs`) and a `*_json` string form; the QObject publishes the strings.
 
+use reframe_core::visual::MaskShape;
 use reframe_core::{
     AspectPreset, AssetKind, Clip, ClipKind, Id, TICKS_PER_SECOND, Ticks, TrackKind,
 };
@@ -8,47 +9,98 @@ use serde_json::json;
 
 use crate::media::AssetInfo;
 use crate::props;
-use crate::registries::{aspect_id, registries_json};
+use crate::registries::{aspect_id, aspect_label, registries_json};
 use crate::schema::*;
 use crate::shortcuts;
 use crate::state::EditorState;
 
-fn stage_box(
-    canvas_width: u32,
-    canvas_height: u32,
-    source_width: u32,
-    source_height: u32,
-    transform: &reframe_core::visual::Transform,
-    fraction: (f64, f64, f64, f64),
-    rotation: f64,
-) -> StageBoxJson {
-    let (left, top, right, bottom) = fraction;
-    let width = f64::from(source_width) * (1.0 - left - right);
-    let height = f64::from(source_height) * (1.0 - top - bottom);
-    let fit =
-        (f64::from(canvas_width) / width.max(1.0)).min(f64::from(canvas_height) / height.max(1.0));
-    let sx = fit * transform.scale_x;
-    let sy = fit * transform.scale_y;
-    let ax = width * transform.anchor_x;
-    let ay = height * transform.anchor_y;
-    let origin_x = f64::from(canvas_width) / 2.0 + (ax - width / 2.0) * fit + transform.position_x;
-    let origin_y =
-        f64::from(canvas_height) / 2.0 + (ay - height / 2.0) * fit + transform.position_y;
-    let (sin, cos) = transform.rotation.to_radians().sin_cos();
-    let dx = (width / 2.0 - ax) * sx;
-    let dy = (height / 2.0 - ay) * sy;
-    StageBoxJson {
-        x: origin_x + cos * dx - sin * dy,
-        y: origin_y + sin * dx + cos * dy,
-        width: width * sx.abs(),
-        height: height * sy.abs(),
-        rotation: transform.rotation + rotation,
+/// Maps a clip's source picture to the canvas the way the renderer draws it.
+struct Stage<'a> {
+    canvas: (f64, f64),
+    source: (f64, f64),
+    /// Text and stickers are drawn at their own pixel size, everything else fits the canvas.
+    natural_size: bool,
+    transform: &'a reframe_core::visual::Transform,
+}
+
+impl Stage<'_> {
+    /// The part of the source the crop keeps: its left top corner and its size, in source pixels.
+    fn kept(&self) -> ((f64, f64), (f64, f64)) {
+        let crop = &self.transform.crop;
+        let (w, h) = self.source;
+        (
+            (w * crop.left, h * crop.top),
+            (
+                (w * (1.0 - crop.left - crop.right)).max(1.0),
+                (h * (1.0 - crop.top - crop.bottom)).max(1.0),
+            ),
+        )
+    }
+
+    fn fit(&self) -> f64 {
+        let (_, (w, h)) = self.kept();
+        (self.canvas.0 / w).min(self.canvas.1 / h)
+    }
+
+    /// Canvas pixels per source pixel across and down, without flips.
+    fn scale(&self) -> (f64, f64) {
+        let size = if self.natural_size {
+            (self.source.0 / self.canvas.0).max(self.source.1 / self.canvas.1)
+        } else {
+            1.0
+        };
+        let zoom = self.fit() * size;
+        (
+            zoom * self.transform.scale_x.abs(),
+            zoom * self.transform.scale_y.abs(),
+        )
+    }
+
+    /// Where a rectangle of the source, turned by `rotation` degrees, lands on the canvas.
+    fn place(&self, center: (f64, f64), size: (f64, f64), rotation: f64) -> StageBoxJson {
+        let t = self.transform;
+        let ((left, top), (w, h)) = self.kept();
+        let fit = self.fit();
+        let (sx, sy) = self.scale();
+        let sign = |flip: bool, scale: f64| if flip == (scale < 0.0) { 1.0 } else { -1.0 };
+        let (fx, fy) = (sign(t.flip_h, t.scale_x), sign(t.flip_v, t.scale_y));
+        let anchor = (left + w * t.anchor_x, top + h * t.anchor_y);
+        let origin = (
+            self.canvas.0 / 2.0 + w * (t.anchor_x - 0.5) * fit + t.position_x,
+            self.canvas.1 / 2.0 + h * (t.anchor_y - 0.5) * fit + t.position_y,
+        );
+        let dx = (center.0 - anchor.0) * sx * fx;
+        let dy = (center.1 - anchor.1) * sy * fy;
+        let (sin, cos) = t.rotation.to_radians().sin_cos();
+        StageBoxJson {
+            x: origin.0 + cos * dx - sin * dy,
+            y: origin.1 + sin * dx + cos * dy,
+            width: size.0 * sx,
+            height: size.1 * sy,
+            rotation: t.rotation + rotation * fx * fy,
+        }
+    }
+
+    fn picture(&self) -> StageBoxJson {
+        let ((left, top), (w, h)) = self.kept();
+        self.place((left + w / 2.0, top + h / 2.0), (w, h), 0.0)
+    }
+
+    fn mask(&self, mask: &reframe_core::visual::Mask) -> StageBoxJson {
+        let (w, h) = self.source;
+        self.place(
+            (w * mask.center_x, h * mask.center_y),
+            (w * mask.width, h * mask.height),
+            mask.rotation,
+        )
     }
 }
 
 /// Height in pixels of the thumbnails the timeline shows.
 pub const THUMB_HEIGHT: u32 = 56;
 const MAX_THUMBS_PER_CLIP: usize = 64;
+/// Enough bars for a clip wider than most screens; the snapshot is republished often.
+const MAX_CLIP_PEAKS: usize = 600;
 
 fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "{}".to_owned())
@@ -68,6 +120,63 @@ fn asset_kind_name(kind: AssetKind) -> &'static str {
     }
 }
 
+/// How far `clip`'s start and end could be trimmed outwards, in timeline time, before its source
+/// (`length` long) runs out. A clip on a speed curve only grows by changing its speed.
+fn trim_room(clip: &Clip, length: Ticks) -> Option<(Ticks, Ticks)> {
+    if !matches!(clip.kind, ClipKind::Media { .. }) || length <= Ticks::ZERO {
+        return None;
+    }
+    if clip.speed.curve.is_some() {
+        return Some((Ticks::ZERO, Ticks::ZERO));
+    }
+    let span = clip.time_map().ok()?.source_span();
+    let rate = clip.speed.rate;
+    let timeline = |source: i64| {
+        Ticks((i128::from(source.max(0)) * i128::from(rate.den()) / i128::from(rate.num())) as i64)
+    };
+    let before = timeline(clip.trim_in.0);
+    let after = timeline(
+        length
+            .0
+            .saturating_sub(clip.trim_in.0)
+            .saturating_sub(span.0),
+    );
+    Some(if clip.speed.reverse {
+        (after, before)
+    } else {
+        (before, after)
+    })
+}
+
+/// The part of an asset's `peaks` (spread evenly over `length`) that `clip` plays, as at most
+/// [`MAX_CLIP_PEAKS`] magnitudes in playing order.
+fn clip_peaks(clip: &Clip, length: Ticks, peaks: &[reframe_media::Peak]) -> Option<Vec<f64>> {
+    if peaks.is_empty() || length <= Ticks::ZERO {
+        return None;
+    }
+    let map = clip.time_map().ok()?;
+    let index = |t: Ticks| {
+        let at = i128::from(t.0.clamp(0, length.0)) * peaks.len() as i128 / i128::from(length.0);
+        (at as usize).min(peaks.len() - 1)
+    };
+    let span = index(clip.trim_in.checked_add(map.source_span()).ok()?) - index(clip.trim_in) + 1;
+    let bars = span.clamp(1, MAX_CLIP_PEAKS);
+    let edge = |bar: usize| {
+        let rel = i128::from(clip.duration.0) * bar as i128 / bars as i128;
+        map.source_time(Ticks(rel as i64)).ok().map(index)
+    };
+    (0..bars)
+        .map(|bar| {
+            let (a, b) = (edge(bar)?, edge(bar + 1)?);
+            let (from, to) = (a.min(b), a.max(b).max(a.min(b) + 1));
+            let loudest = peaks[from..to.min(peaks.len())]
+                .iter()
+                .fold(0.0f32, |top, p| top.max(p.min.abs()).max(p.max.abs()));
+            Some(f64::from(loudest))
+        })
+        .collect()
+}
+
 fn fnv(values: &[i64]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for v in values {
@@ -85,14 +194,7 @@ impl EditorState {
         let canvas = &project.canvas;
         let aspect = match AspectPreset::detect(canvas.width, canvas.height) {
             AspectPreset::Custom { .. } => "custom".to_owned(),
-            named => {
-                let (w, h) = named.ratio();
-                if matches!(named, AspectPreset::Cinema2_35) {
-                    "47:20".to_owned()
-                } else {
-                    format!("{w}:{h}")
-                }
-            }
+            named => aspect_label(named),
         };
         ProjectJson {
             name: project.name.clone(),
@@ -198,14 +300,13 @@ impl EditorState {
             })
         };
         let peaks = asset
+            .filter(|_| has_audio)
             .and_then(|id| self.worker.analysis(id).and_then(|analysis| analysis.peaks))
-            .map(|peaks| {
-                peaks
-                    .iter()
-                    .map(|peak| f64::from(peak.min.abs().max(peak.max.abs())))
-                    .collect()
-            })
+            .and_then(|peaks| clip_peaks(clip, info?.duration, &peaks))
             .unwrap_or_default();
+        let room = info
+            .filter(|i| matches!(i.kind, AssetKind::Video | AssetKind::Audio))
+            .and_then(|i| trim_room(clip, i.duration));
         ClipJson {
             id: clip.id.0,
             track: track.0,
@@ -216,6 +317,13 @@ impl EditorState {
             duration: clip.duration.0,
             end: clip.start.0.saturating_add(clip.duration.0),
             trim_in: clip.trim_in.0,
+            source_offset: room.map(|(before, _)| before.0),
+            source_duration: room.map(|(before, after)| {
+                before
+                    .0
+                    .saturating_add(clip.duration.0)
+                    .saturating_add(after.0)
+            }),
             x: px(clip.start, pps),
             width,
             speed: clip.speed.rate.to_f64(),
@@ -260,6 +368,7 @@ impl EditorState {
                 muted: track.muted,
                 hidden: track.hidden,
                 solo: track.solo,
+                magnetic: kind == TrackKind::Main && timeline.magnet,
                 clips: track
                     .clips
                     .iter()
@@ -285,6 +394,7 @@ impl EditorState {
             magnet: timeline.magnet,
             playing: self.playing,
             loop_enabled: self.loop_enabled,
+            preview_scale: self.preview_scale(),
             loop_start,
             loop_end,
             tracks,
@@ -345,7 +455,8 @@ impl EditorState {
 
     pub fn teleprompter_live_snapshot(&self) -> TeleprompterLiveJson {
         let prompter = &self.project().teleprompter;
-        let left = prompter.countdown_left(self.playhead);
+        let time = self.prompter_time();
+        let left = prompter.countdown_left(time);
         let countdown_seconds = if left.0 <= 0 {
             0
         } else {
@@ -357,8 +468,11 @@ impl EditorState {
             .unwrap_or(u32::MAX)
         };
         TeleprompterLiveJson {
-            position_lines: prompter.scroll_lines(self.playhead),
+            position_lines: prompter.scroll_lines(time),
             countdown_seconds,
+            playing: self.prompter_playing(),
+            time: time.0,
+            duration: self.prompter_duration().0,
         }
     }
 
@@ -386,6 +500,10 @@ impl EditorState {
             animation_loop: None,
             mask: None,
             chroma_key: false,
+            lut: None,
+            cutout: false,
+            curves: json!({}),
+            hsl: json!([]),
             stage: None,
             keyframes: Vec::new(),
         };
@@ -428,53 +546,35 @@ impl EditorState {
                     .collect(),
             })
             .collect();
-        let (source_width, source_height) = clip
-            .asset()
-            .and_then(|id| self.assets.get(id))
-            .map(|info| (info.width, info.height))
-            .unwrap_or((project.canvas.width, project.canvas.height));
-        let transform = clip.transform;
-        let crop = (
-            transform.crop.left,
-            transform.crop.top,
-            transform.crop.right,
-            transform.crop.bottom,
+        // What the player shows at the playhead, keyframes included, so the handles sit on it.
+        let shown = reframe_render::convert::resolve(clip, at.unwrap_or(Ticks::ZERO));
+        let canvas = (
+            f64::from(project.canvas.width),
+            f64::from(project.canvas.height),
         );
-        let clip_box = stage_box(
-            project.canvas.width,
-            project.canvas.height,
-            source_width,
-            source_height,
-            &transform,
-            crop,
-            0.0,
-        );
-        let fit = (f64::from(project.canvas.width) / f64::from(source_width.max(1)))
-            .min(f64::from(project.canvas.height) / f64::from(source_height.max(1)));
+        let geometry = Stage {
+            canvas,
+            source: match &clip.kind {
+                ClipKind::Text(content) => {
+                    let style = reframe_render::text::style(content, 1.0, project.canvas.width);
+                    reframe_fx::text::measure_text(&style, &content.text)
+                        .map_or(canvas, |m| (f64::from(m.width), f64::from(m.height)))
+                }
+                _ => clip
+                    .asset()
+                    .and_then(|id| self.assets.get(id))
+                    .filter(|info| info.width > 0 && info.height > 0)
+                    .map_or(canvas, |i| (f64::from(i.width), f64::from(i.height))),
+            },
+            natural_size: matches!(clip.kind, ClipKind::Text(_) | ClipKind::Sticker { .. }),
+            transform: &shown.transform,
+        };
+        let (across, down) = geometry.scale();
         let stage = StageJson {
-            clip: Some(clip_box),
-            mask: clip.mask.as_ref().map(|mask| {
-                let mut box_ = stage_box(
-                    project.canvas.width,
-                    project.canvas.height,
-                    source_width,
-                    source_height,
-                    &transform,
-                    (
-                        (1.0 - mask.width) / 2.0,
-                        (1.0 - mask.height) / 2.0,
-                        (1.0 - mask.width) / 2.0,
-                        (1.0 - mask.height) / 2.0,
-                    ),
-                    mask.rotation,
-                );
-                box_.x += (mask.center_x - 0.5) * f64::from(source_width) * fit * transform.scale_x;
-                box_.y +=
-                    (mask.center_y - 0.5) * f64::from(source_height) * fit * transform.scale_y;
-                box_
-            }),
-            source_width: f64::from(source_width) * fit * transform.scale_x.abs(),
-            source_height: f64::from(source_height) * fit * transform.scale_y.abs(),
+            clip: Some(geometry.picture()),
+            mask: shown.mask.as_ref().map(|mask| geometry.mask(mask)),
+            source_width: geometry.source.0 * across,
+            source_height: geometry.source.1 * down,
         };
         InspectorJson {
             clip: Some(clip.id.0),
@@ -512,15 +612,28 @@ impl EditorState {
                 .animation_loop
                 .as_ref()
                 .and_then(|a| applied(&a.id, a.duration.0 as f64)),
-            mask: clip.mask.as_ref().map(|m| MaskJson {
-                shape: props::mask_shape_name(&m.shape).to_owned(),
-                invert: m.invert,
-                roundness: match m.shape {
-                    reframe_core::visual::MaskShape::Rectangle { corner_radius } => corner_radius,
-                    _ => 0.0,
-                },
+            mask: clip.mask.as_ref().map(|m| {
+                let (roundness, points, inner_ratio) = match m.shape {
+                    MaskShape::Rectangle { corner_radius } => (corner_radius, 0, 0.0),
+                    MaskShape::Star {
+                        points,
+                        inner_ratio,
+                    } => (0.0, points, inner_ratio),
+                    _ => (0.0, 0, 0.0),
+                };
+                MaskJson {
+                    shape: props::mask_shape_name(&m.shape).to_owned(),
+                    invert: m.invert,
+                    roundness,
+                    points,
+                    inner_ratio,
+                }
             }),
             chroma_key: clip.chroma_key.is_some(),
+            lut: clip.lut.map(|id| id.0),
+            cutout: clip.cutout,
+            curves: json!(clip.adjustments.curves),
+            hsl: json!(clip.adjustments.hsl),
             stage: Some(stage),
             keyframes,
             ..empty

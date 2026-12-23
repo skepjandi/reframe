@@ -97,7 +97,7 @@ Modal {
         Toggle {
             width: parent.width
             text: "Check for updates when reframe starts"
-            checked: root.status.auto_check
+            follows: root.status.auto_check
             onToggled: on => root.autoCheckToggled(on)
         }
         Txt {

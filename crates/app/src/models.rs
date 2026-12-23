@@ -42,6 +42,20 @@ impl EditorState {
         ModelStore::open(&dir).map_err(|e| AppError::state(e.to_string()))
     }
 
+    /// The cutout resolver from the installed model, or the typed refusal. See
+    /// [`U2NetCutout::open`] for `smooth`.
+    pub(crate) fn installed_cutout(&self, smooth: bool) -> Result<Arc<dyn CutoutResolver>> {
+        if !self.model_installed(CUTOUT_MODEL)? {
+            return Err(model_missing(CUTOUT_MODEL, &self.models_dir()?));
+        }
+        cutout_resolver(&self.model_store()?, smooth)
+    }
+
+    /// A fresh resolver per export: smoothing starts at its first frame.
+    pub(crate) fn export_cutout(&self) -> Result<Arc<dyn CutoutResolver>> {
+        self.installed_cutout(true)
+    }
+
     /// True when `id` is installed (size checked; hash verification stays the
     /// installer's job).
     pub fn model_installed(&self, id: &str) -> Result<bool> {
@@ -71,16 +85,20 @@ pub fn model_missing(id: &str, dir: &std::path::Path) -> AppError {
 /// temporal smoother per clip so consecutive frames do not flicker at the edges.
 pub struct U2NetCutout {
     matte: U2NetpMatte,
-    smoothers: Mutex<BTreeMap<u64, TemporalSmoother>>,
+    /// `None` for the player: a still, scrubbed-to picture must not carry the last one's edges.
+    smoothers: Option<Mutex<BTreeMap<u64, TemporalSmoother>>>,
 }
 
 impl U2NetCutout {
     /// Loads the installed `u2netp` model. Fails with the typed
     /// [`NeuralError::NotInstalled`] when the store does not have it.
-    pub fn open(store: &ModelStore) -> std::result::Result<U2NetCutout, NeuralError> {
+    ///
+    /// `smooth` blends each matte with the previous frame's, which needs frames in order: an
+    /// export asks for it, the player does not.
+    pub fn open(store: &ModelStore, smooth: bool) -> std::result::Result<U2NetCutout, NeuralError> {
         Ok(U2NetCutout {
             matte: U2NetpMatte::load(store.path(CUTOUT_MODEL)?)?,
-            smoothers: Mutex::new(BTreeMap::new()),
+            smoothers: smooth.then(Mutex::default),
         })
     }
 }
@@ -95,14 +113,17 @@ impl CutoutResolver for U2NetCutout {
             .matte
             .matte(frame)
             .map_err(|e| reframe_render::RenderError::InvalidOptions(e.to_string()))?;
-        let smoothed = {
-            let mut smoothers = self.smoothers.lock().unwrap_or_else(|e| e.into_inner());
-            let smoother = TemporalSmoother::new(0.6).map_err(invalid_options)?;
-            smoothers
-                .entry(clip)
-                .or_insert(smoother)
-                .smooth(&alpha)
-                .map_err(invalid_options)?
+        let smoothed = match &self.smoothers {
+            None => alpha,
+            Some(smoothers) => {
+                let mut smoothers = smoothers.lock().unwrap_or_else(|e| e.into_inner());
+                let smoother = TemporalSmoother::new(0.6).map_err(invalid_options)?;
+                smoothers
+                    .entry(clip)
+                    .or_insert(smoother)
+                    .smooth(&alpha)
+                    .map_err(invalid_options)?
+            }
         };
         reframe_neural::matte::refine(&smoothed, 48, 200).map_err(invalid_options)
     }
@@ -113,8 +134,8 @@ fn invalid_options(error: NeuralError) -> reframe_render::RenderError {
 }
 
 /// Loads the cutout resolver from the installed model, or the typed refusal.
-pub fn cutout_resolver(store: &ModelStore) -> Result<Arc<dyn CutoutResolver>> {
-    let resolver = U2NetCutout::open(store).map_err(|e| AppError::state(e.to_string()))?;
+pub fn cutout_resolver(store: &ModelStore, smooth: bool) -> Result<Arc<dyn CutoutResolver>> {
+    let resolver = U2NetCutout::open(store, smooth).map_err(|e| AppError::state(e.to_string()))?;
     Ok(Arc::new(resolver) as Arc<dyn CutoutResolver>)
 }
 
@@ -127,7 +148,7 @@ mod tests {
     fn a_missing_model_is_a_typed_readable_refusal() {
         let dir = TempDir::new().expect("tempdir");
         let store = ModelStore::open(dir.path().join("models")).expect("store");
-        let error = match U2NetCutout::open(&store) {
+        let error = match U2NetCutout::open(&store, false) {
             Err(error) => error,
             Ok(_) => panic!("model absent"),
         };

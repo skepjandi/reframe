@@ -14,10 +14,10 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
 use reframe_core::property::PropertyPath;
-use reframe_core::visual::{Animation, ChromaKey, Filter, Mask, Transition};
+use reframe_core::visual::{Animation, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
-    TICKS_PER_SECOND, Ticks, TrackKind,
+    TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -28,6 +28,7 @@ use crate::error::{AppError, Result};
 use crate::export_job::size_for_short_side;
 use crate::props;
 use crate::registries::{DEFAULT_TRANSITION_SECS, aspect_from_id};
+use crate::selection::SelectMode;
 use crate::state::EditorState;
 use crate::text::content_from_preset;
 
@@ -228,6 +229,34 @@ impl EditorState {
             .map(|t| t.id)
     }
 
+    /// The start closest to what was asked for where `[start, start + duration)` can go on
+    /// `track`. The magnetic main track takes a clip at any cut, so inside a clip the nearer of its
+    /// two edges is used; elsewhere the clip goes after whatever is in its way.
+    fn place_on(&self, track: Id, start: Ticks, duration: Ticks) -> Ticks {
+        let timeline = &self.project().timeline;
+        let Some((t, kind)) = timeline.track(track) else {
+            return start;
+        };
+        let end_of = |c: &Clip| c.start.0.saturating_add(c.duration.0);
+        if kind == TrackKind::Main && timeline.magnet {
+            let hit = t
+                .clips
+                .iter()
+                .find(|c| c.start < start && start.0 < end_of(c));
+            return hit.map_or(start, |c| {
+                if start.0 - c.start.0 < c.duration.0 / 2 {
+                    c.start
+                } else {
+                    Ticks(end_of(c))
+                }
+            });
+        }
+        t.clips.iter().fold(start, |at, c| {
+            let blocked = c.start.0 < at.0.saturating_add(duration.0) && at.0 < end_of(c);
+            if blocked { Ticks(end_of(c)) } else { at }
+        })
+    }
+
     // ------------------------------------------------------------ placing clips
 
     /// Puts an imported asset on the timeline: video and images on the main track (or the given
@@ -265,12 +294,18 @@ impl EditorState {
             return Err(AppError::state(format!("{} has no length", info.name)));
         }
         let kind = ClipKind::Media { asset };
+        if let Some(target) = track
+            && self.project().timeline.track(target).is_none()
+        {
+            return Err(AppError::missing("that track does not exist"));
+        }
         match info.kind {
             AssetKind::Lut => Err(AppError::invalid(
                 "a LUT is applied to a clip's color settings, it is not placed on the timeline",
             )),
             AssetKind::Video | AssetKind::Image => {
                 let track = track.unwrap_or(self.project().timeline.main.id);
+                let start = self.place_on(track, start, duration);
                 self.batch(vec![Operation::AddClip {
                     track,
                     kind,
@@ -283,6 +318,7 @@ impl EditorState {
                 if let Some(track) =
                     track.or_else(|| self.free_track(TrackKind::Audio, start, duration))
                 {
+                    let start = self.place_on(track, start, duration);
                     return self.batch(vec![Operation::AddClip {
                         track,
                         kind,
@@ -306,6 +342,57 @@ impl EditorState {
                     },
                 ])
             }
+        }
+    }
+
+    /// [`EditorState::add_to_timeline`] for several assets, as one undo step: pictures follow one
+    /// another from `start`, sounds all begin there. `track` takes the assets of its kind; what has
+    /// no place on a timeline (a LUT) is left out, and one unreadable file does not stop the rest.
+    pub fn add_all_to_timeline(
+        &mut self,
+        assets: &[Id],
+        track: Option<Id>,
+        start: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let start = start.unwrap_or(self.playhead);
+        let track_kind = track.and_then(|t| self.project().timeline.track(t).map(|(_, k)| k));
+        let grouped = self.gesture_active();
+        if !grouped {
+            self.begin_gesture();
+        }
+        let mut next = start;
+        let mut all = Outcome::none();
+        let mut failure = None;
+        for &asset in assets {
+            let kind = self.assets.get(asset).map(|i| i.kind);
+            if kind == Some(AssetKind::Lut) {
+                continue;
+            }
+            let sound = kind == Some(AssetKind::Audio);
+            let track = track.filter(|_| (track_kind == Some(TrackKind::Audio)) == sound);
+            let at = if sound { start } else { next };
+            match self.add_to_timeline(asset, track, Some(at)) {
+                Ok(made) => {
+                    let timeline = &self.project().timeline;
+                    let clip = made.created.iter().find_map(|id| timeline.clip(Id(*id)));
+                    if let Some(clip) = clip.filter(|_| !sound) {
+                        next = Ticks(clip.start.0.saturating_add(clip.duration.0));
+                    }
+                    all.created.extend(made.created);
+                }
+                Err(error) => failure = failure.or(Some(error)),
+            }
+        }
+        if !grouped {
+            self.end_gesture();
+        }
+        match failure {
+            Some(error) if all.created.is_empty() => Err(error),
+            Some(error) => {
+                self.set_error(Some(error.to_string()));
+                Ok(all)
+            }
+            None => Ok(all),
         }
     }
 
@@ -352,7 +439,8 @@ impl EditorState {
             start,
             duration,
         });
-        self.batch(ops)
+        let made = self.batch(ops)?;
+        Ok(self.selecting(made))
     }
 
     pub fn add_sticker(
@@ -379,7 +467,8 @@ impl EditorState {
             start,
             duration,
         });
-        self.batch(ops)
+        let made = self.batch(ops)?;
+        Ok(self.selecting(made))
     }
 
     // ------------------------------------------------------------ cutting
@@ -387,7 +476,6 @@ impl EditorState {
     /// Cuts at the playhead: the selected clips under it, else every clip under it. One undo
     /// step. The playhead must be strictly inside each clip.
     pub fn split_at_playhead(&mut self, clip: Option<Id>) -> Result<Outcome> {
-        let at = self.playhead;
         let candidates: Vec<Id> = match clip {
             Some(c) => {
                 self.clip(c)?;
@@ -398,11 +486,19 @@ impl EditorState {
                 .project()
                 .timeline
                 .tracks()
+                .filter(|(t, _)| !t.locked)
                 .flat_map(|(t, _)| t.clips.iter().map(|c| c.id))
                 .collect(),
         };
-        let ops: Vec<Operation> = candidates
-            .into_iter()
+        self.split_clips(&candidates)
+    }
+
+    /// Cuts those of `clips` that are under the playhead there, as one step.
+    pub fn split_clips(&mut self, clips: &[Id]) -> Result<Outcome> {
+        let at = self.playhead;
+        let ops: Vec<Operation> = clips
+            .iter()
+            .copied()
             .filter(|id| {
                 self.project()
                     .timeline
@@ -428,17 +524,52 @@ impl EditorState {
         self.batch(ops)
     }
 
+    /// Copies the clips (default the selection) to the first free place behind each on its own
+    /// track, and selects the copies.
     pub fn duplicate_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
         let ids = self.targets(clips)?;
-        let ops = ids
-            .into_iter()
-            .map(|clip| Operation::DuplicateClip {
+        let timeline = &self.project().timeline;
+        // Where the copies made so far go; they are not on the timeline yet.
+        let mut taken: Vec<(Id, i64, i64)> = Vec::new();
+        let mut ops = Vec::with_capacity(ids.len());
+        for clip in ids {
+            let c = self.clip(clip)?;
+            let at = timeline
+                .find_clip(clip)
+                .ok_or_else(|| AppError::missing(format!("clip {clip} does not exist")))?;
+            let packed = timeline.magnet && at.track == timeline.main.id;
+            let start = if packed {
+                None // inserted right behind; the later clips make room
+            } else {
+                let mut spans: Vec<(i64, i64)> = timeline
+                    .track(at.track)
+                    .map(|(t, _)| t.clips.as_slice())
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|c| (c.start.0, c.start.0.saturating_add(c.duration.0)))
+                    .chain(
+                        taken
+                            .iter()
+                            .filter(|(track, _, _)| *track == at.track)
+                            .map(|(_, start, end)| (*start, *end)),
+                    )
+                    .collect();
+                spans.sort_unstable();
+                let free = spans.iter().fold(c.end()?.0, |free, (start, end)| {
+                    let blocked = *start < free.saturating_add(c.duration.0) && free < *end;
+                    if blocked { *end } else { free }
+                });
+                taken.push((at.track, free, free.saturating_add(c.duration.0)));
+                Some(Ticks(free))
+            };
+            ops.push(Operation::DuplicateClip {
                 clip,
                 track: None,
-                start: None,
-            })
-            .collect();
-        self.batch(ops)
+                start,
+            });
+        }
+        let copies = self.batch(ops)?;
+        Ok(self.selecting(copies))
     }
 
     /// Moves one edge of a clip by `delta` ticks (positive is later). With `snap` the edge is
@@ -504,7 +635,86 @@ impl EditorState {
                 .map(|l| l.track)
                 .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip.0)))?,
         };
+        let main = &self.project().timeline.main;
+        if track == main.id && self.project().timeline.magnet {
+            start = self.place_on(track, start, c.duration);
+        }
         self.batch(vec![Operation::MoveClip { clip, track, start }])
+    }
+
+    /// Moves several clips by the same `delta`, as one step. They keep their tracks and their
+    /// distances; the move is refused as a whole when any of them has no room. On a magnetic main
+    /// track, which has no gaps to move into, they change places with the clips they are moved
+    /// past.
+    pub fn move_clips(&mut self, clips: &[Id], delta: Ticks) -> Result<Outcome> {
+        let ids = self.targets(Some(clips))?;
+        let timeline = &self.project().timeline;
+        let mut moves = Vec::with_capacity(ids.len());
+        let mut packed = Vec::new();
+        for id in ids {
+            let clip = self.clip(id)?;
+            let at = timeline
+                .find_clip(id)
+                .ok_or_else(|| AppError::missing(format!("clip {id} does not exist")))?;
+            if timeline.magnet && at.track == timeline.main.id {
+                packed.push(id);
+            } else {
+                moves.push((clip.start, id, at.track));
+            }
+        }
+        // The clip in front moves first, into free space, so the group never runs into itself.
+        moves.sort_by_key(|(start, _, _)| if delta.0 > 0 { -start.0 } else { start.0 });
+        let mut ops = reorder(&timeline.main, &packed, delta);
+        for (start, clip, track) in moves {
+            ops.push(Operation::MoveClip {
+                clip,
+                track,
+                start: start.checked_add(delta)?,
+            });
+        }
+        self.batch(ops)
+    }
+
+    /// Selects the clips an edit just made, so the next edit applies to them.
+    fn selecting(&mut self, made: Outcome) -> Outcome {
+        let timeline = &self.project().timeline;
+        let clips: Vec<Id> = made
+            .created
+            .iter()
+            .map(|id| Id(*id))
+            .filter(|id| timeline.clip(*id).is_some())
+            .collect();
+        if !clips.is_empty() {
+            self.select(&clips, SelectMode::Replace);
+        }
+        made
+    }
+
+    /// Joins the clips (default the selection) into one compound clip.
+    pub fn group_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
+        let clips = self.targets(clips)?;
+        let made = self.batch(vec![Operation::CreateCompound { clips }])?;
+        Ok(self.selecting(made))
+    }
+
+    /// Takes a compound clip apart again.
+    pub fn ungroup_clip(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        if !matches!(self.clip(clip)?.kind, ClipKind::Compound { .. }) {
+            return Err(AppError::invalid("only a grouped clip can be ungrouped"));
+        }
+        let ids = |state: &EditorState| -> Vec<Id> {
+            let tracks = state.project().timeline.tracks();
+            tracks
+                .flat_map(|(t, _)| t.clips.iter().map(|c| c.id))
+                .collect()
+        };
+        let before = ids(self);
+        let outcome = self.batch(vec![Operation::Ungroup { clip }])?;
+        let mut parts = ids(self);
+        parts.retain(|id| !before.contains(id));
+        self.select(&parts, SelectMode::Replace);
+        Ok(outcome)
     }
 
     // ------------------------------------------------------------ properties and keyframes
@@ -653,6 +863,41 @@ impl EditorState {
         }])
     }
 
+    /// Applies a `.cube` look from the media pool to the clip, or takes it off (`None`).
+    pub fn set_lut(&mut self, clip: Option<Id>, lut: Option<Id>) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        self.batch(vec![Operation::SetLut { clip, lut }])
+    }
+
+    /// Replaces the clip's tone curves. One undo step per drag, like a property.
+    pub fn set_curves(&mut self, clip: Option<Id>, curves: Curves) -> Result<Outcome> {
+        let id = self.primary_or(clip)?;
+        let mut adjustments = self.clip(id)?.adjustments;
+        adjustments.curves = curves;
+        let op = Operation::SetAdjustment {
+            clip: id,
+            adjustments,
+        };
+        self.apply_keyed(op, &format!("curves:{id}"))?;
+        Ok(Outcome::none())
+    }
+
+    /// Sets how one colour range is shifted; a range at rest is not stored.
+    pub fn set_hsl(&mut self, clip: Option<Id>, shift: HslQualifier) -> Result<Outcome> {
+        let id = self.primary_or(clip)?;
+        let mut adjustments = self.clip(id)?.adjustments;
+        adjustments.hsl.retain(|h| h.range != shift.range);
+        if shift.hue != 0.0 || shift.saturation != 0.0 || shift.luminance != 0.0 {
+            adjustments.hsl.push(shift);
+        }
+        let op = Operation::SetAdjustment {
+            clip: id,
+            adjustments,
+        };
+        self.apply_keyed(op, &format!("hsl:{id}"))?;
+        Ok(Outcome::none())
+    }
+
     pub fn add_effect(
         &mut self,
         clip: Option<Id>,
@@ -792,12 +1037,22 @@ impl EditorState {
         self.batch(ops)
     }
 
+    /// Gives the clip a mask of this shape. One it has already keeps its place, size and softness;
+    /// a new one covers the middle, since one as large as the picture would show no change.
     pub fn set_mask(&mut self, clip: Option<Id>, shape: &str) -> Result<Outcome> {
         let id = self.primary_or(clip)?;
         let shape = props::mask_shape_from_name(shape)?;
+        let mask = match self.clip(id)?.mask.clone() {
+            Some(mask) => Mask { shape, ..mask },
+            None => Mask {
+                width: 0.6,
+                height: 0.6,
+                ..Mask::new(shape)
+            },
+        };
         self.batch(vec![Operation::SetMask {
             clip: id,
-            mask: Some(Mask::new(shape)),
+            mask: Some(mask),
         }])
     }
 
@@ -807,6 +1062,39 @@ impl EditorState {
             clip: id,
             mask: None,
         }])
+    }
+
+    /// Starts (or, with `on` false, gives up) picking a colour from the player: the clip is shown
+    /// without its chroma key until [`EditorState::pick_color`].
+    pub fn start_color_pick(&mut self, clip: Option<Id>, on: bool) -> Result<Outcome> {
+        let clip = if on {
+            Some(self.primary_or(clip)?)
+        } else {
+            None
+        };
+        self.show_unkeyed(clip);
+        Ok(Outcome::none())
+    }
+
+    /// The colour of the picture in the player at `x`, `y` (0..1 across and down). Ends the pick.
+    pub fn pick_color(&mut self, x: f64, y: f64) -> Result<Outcome> {
+        let shown = self.preview().latest_generation();
+        let picture = self
+            .preview()
+            .wait_for(shown, std::time::Duration::from_secs(2))
+            .or_else(|| self.preview().latest())
+            .and_then(|p| p.frame.ok());
+        self.show_unkeyed(None);
+        let picture =
+            picture.ok_or_else(|| AppError::state("there is no picture to pick a colour from"))?;
+        let at = |fraction: f64, size: u32| {
+            ((fraction * f64::from(size)).max(0.0) as u32).min(size.saturating_sub(1))
+        };
+        let pixel = picture
+            .pixel(at(x, picture.width()), at(y, picture.height()))
+            .ok_or_else(|| AppError::state("there is no picture to pick a colour from"))?;
+        let color = Rgba::new(pixel[0], pixel[1], pixel[2], 255);
+        Ok(Outcome::data(json!({ "color": color.to_string() })))
     }
 
     pub fn set_chroma_key(
@@ -1027,8 +1315,10 @@ impl EditorState {
             .iter()
             .position(|item| item.id == cue)
             .ok_or_else(|| AppError::missing(format!("caption cue {cue:?} does not exist")))?;
-        let second = cues
-            .get(index + 1)
+        let lane = cues[index].lane;
+        let second = cues[index + 1..]
+            .iter()
+            .find(|item| item.lane == lane)
             .ok_or_else(|| AppError::state("there is no next caption cue to merge"))?
             .id;
         self.batch(vec![Operation::MergeCues { first: cue, second }])
@@ -1128,6 +1418,46 @@ impl EditorState {
         let canvas = &self.project().canvas;
         size_for_short_side(canvas.width, canvas.height, short_side)
     }
+}
+
+/// The moves that take the clips `ids` of a gapless track, shifted by `delta`, past the
+/// neighbours whose middle they cross. The clips end up side by side, in their order.
+fn reorder(track: &Track, ids: &[Id], delta: Ticks) -> Vec<Operation> {
+    let (block, others): (Vec<&Clip>, Vec<&Clip>) =
+        track.clips.iter().partition(|c| ids.contains(&c.id));
+    let (Some(first), false) = (block.first(), delta == Ticks::ZERO) else {
+        return Vec::new();
+    };
+    let length: i64 = block.iter().map(|c| c.duration.0).sum();
+    let lead = first.start.0.saturating_add(delta.0);
+    let edge = if delta.0 > 0 {
+        lead.saturating_add(length)
+    } else {
+        lead
+    };
+    let before = others
+        .iter()
+        .take_while(|c| c.start.0 + c.duration.0 / 2 < edge)
+        .count();
+    let mut wanted = others;
+    wanted.splice(before..before, block);
+    // One move at a time, each to the place its clip has in the end.
+    let mut order: Vec<Id> = track.clips.iter().map(|c| c.id).collect();
+    let mut start = 0i64;
+    let mut ops = Vec::new();
+    for (place, clip) in wanted.iter().enumerate() {
+        if order[place] != clip.id {
+            order.retain(|id| *id != clip.id);
+            order.insert(place, clip.id);
+            ops.push(Operation::MoveClip {
+                clip: clip.id,
+                track: track.id,
+                start: Ticks(start),
+            });
+        }
+        start = start.saturating_add(clip.duration.0);
+    }
+    ops
 }
 
 #[cfg(test)]

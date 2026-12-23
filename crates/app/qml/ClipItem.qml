@@ -11,6 +11,7 @@ import QtQuick
 //   tapped(mode)            "replace" | "extend" (Shift) | "toggle" (Ctrl/Cmd)
 //   doubleTapped()
 //   moveBegan() moveDelta(dx, dy) moveEnded()
+//   menuRequested(x, y)     right click or long press, in window coordinates
 //   trimBegan(edge) trimDelta(edge, dx) trimEnded(edge)     edge is "start" | "end"
 // Touch: only a selected clip moves or trims (an unselected clip is panned over, not dragged), and
 // the trim handles are wider. Keyboard handling belongs to the timeline (arrows, [ ], Ctrl+B).
@@ -50,6 +51,7 @@ Item {
     signal trimBegan(string edge)
     signal trimDelta(string edge, real dx)
     signal trimEnded(string edge)
+    signal menuRequested(real x, real y)
 
     width: Math.max(1, TimelineMath.toX(duration, pixelsPerSecond))
     height: Theme.trackHeight
@@ -186,6 +188,14 @@ Item {
         acceptedModifiers: Qt.MetaModifier
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: root.tapped("toggle")
+    }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: root.menuRequested(point.scenePosition.x, point.scenePosition.y)
+    }
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onLongPressed: root.menuRequested(point.scenePosition.x, point.scenePosition.y)
     }
     // The body drag lives on the middle of the clip: while the trim handles show, they own the edges,
     // so a handle and the body never compete for the same press.

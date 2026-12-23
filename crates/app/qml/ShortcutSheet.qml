@@ -110,7 +110,8 @@ Modal {
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: row.modelData.label + ", "
                                                  + (row.modelData.keys.length
-                                                    ? row.modelData.keys.join(", ") : "Unassigned")
+                                                    ? row.modelData.keys.map(k => KeyMatch.caps(k).join(" plus ")).join(" or ")
+                                                    : "Unassigned")
                                 Txt {
                                     text: row.modelData.label
                                     anchors.left: parent.left
@@ -129,10 +130,21 @@ Modal {
                                     }
                                     Repeater {
                                         model: row.modelData.keys
-                                        delegate: ShortcutHint {
+                                        delegate: Row {
+                                            id: way
+                                            required property int index
                                             required property string modelData
-                                            keys: modelData
+                                            spacing: Theme.space1
                                             Layout.alignment: Qt.AlignVCenter
+                                            Txt {
+                                                visible: way.index > 0
+                                                text: "or"
+                                                small: true
+                                                muted: true
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                Accessible.ignored: true
+                                            }
+                                            ShortcutHint { keys: way.modelData }
                                         }
                                     }
                                     Badge {

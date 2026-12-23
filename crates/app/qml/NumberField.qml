@@ -18,6 +18,16 @@ Interactive {
     property real _scrubStart: 0
     signal edited(real value)
 
+    // The host's state, when set: the control shows it, and returns to it when an edit is refused.
+    // Binding `value` instead would stop following the host after the first edit.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined)
+            value = Number(follows)
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: _follow()
+
     implicitWidth: Theme.touch ? 88 : 72
     keyActivates: false
     Accessible.role: Accessible.EditableText
@@ -42,6 +52,7 @@ Interactive {
         if (s !== value) {
             value = s
             edited(s)
+            _follow()
         }
     }
     function beginEdit() {

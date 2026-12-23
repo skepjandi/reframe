@@ -77,6 +77,17 @@ QtObject {
         }
     }
 
+    // What is printed on the keys of a sequence: "BracketLeft" is "[", and on a Mac "Ctrl" is the
+    // command key and "Backspace" the one labelled delete.
+    readonly property bool _apple: Qt.platform.os === "osx" || Qt.platform.os === "ios"
+    readonly property var _caps: Object.assign({
+        Plus: "+", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Slash: "/", Question: "?",
+        Comma: ",", Period: ".", Semicolon: ";", Apostrophe: "'", Backslash: "\\"
+    }, _apple ? { Ctrl: "Cmd", Alt: "Option", Backspace: "Delete", Delete: "Fn Delete" } : {})
+    function caps(sequence) {
+        return sequence === "" ? [] : sequence.split("+").map(function (k) { return _caps[k] === undefined ? k : _caps[k] })
+    }
+
     // Key names whose character already implies the shift state.
     function punctuation(name) {
         return ["Plus", "Minus", "Equal", "BracketLeft", "BracketRight", "Slash", "Question",
