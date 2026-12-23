@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status: Partially implemented.** `core` (integer time, project model, validation), `cli` and the Qt shell skeleton (`app`) exist under `crates/` and are tested. `media`, `engine`, `audio`, `ai` and `xtask` are design only. Cargo packages are `reframe-<name>`; library names are `reframe_<name>`.
+> **Status: Implemented, except the GPU compositor.** Every crate in the table below exists under `crates/` and is tested; pictures are composited on the CPU. Cargo packages are `reframe-<name>`; library names are `reframe_<name>`.
 
 ## What this solves
 
@@ -52,16 +52,24 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 
 ## Crates
 
-| Crate | Responsibility | Depends on Qt? | Status |
-|-------|----------------|----------------|--------|
-| `core` | `Ticks`/`FrameRate` integer time, `Project`/`Timeline`/`Track`/`Clip`/`Asset`, validation, JSON round trip. Next: operations, history, autosave ([Project Format](./project-format.md)) | no | built (time, model) |
-| `cli` | The `reframe` command: `new`, `info`; later `export`, `ops` | no | built |
-| `app` | The Qt Quick editor: the `Editor` QObject, the Qt-free `EditorState`, the QML ([Qt Shell](./qt-shell.md#layers)) | **yes** | skeleton |
-| `media` | Probe, decode with seek, encode, mux; pinned LGPL FFmpeg; hardware codecs ([Media Engine](./media-engine.md)) | no | Phase 0 spike |
-| `engine` | Frame graph built from the timeline at time `t`, GPU compositor, transforms, masks, blend modes, effects, transitions, text, LUTs. The **same** code serves preview and export | no | Phase 0 spike |
-| `audio` | Mixer, playback clock, resampling, time-stretch, peaks and waveforms, loudness | no | design |
-| `ai` | On-device models behind one trait: speech to text, cutout, denoise, stabilization, tracking, scene and beat detection ([AI Features](./ai-features.md)) | no | design |
-| `xtask` | `cargo xtask`: fetch pinned FFmpeg and models with checksums, package per platform | no | design |
+| Crate | Responsibility | Depends on Qt? |
+|-------|----------------|----------------|
+| `core` | Integer time, the project model, operations, history, validation, the project store with autosave, caption files ([Project Format](./project-format.md)) | no |
+| `frame` | The picture and sound buffers the other crates pass around | no |
+| `media` | Probe, decode with seek, encode and mux over the pinned LGPL FFmpeg; hardware codecs ([Media Crate](./media-crate.md)). One of the two crates that may use `unsafe` | no |
+| `engine` | The compositor: transforms, masks, blend modes ([Engine Crate](./engine-crate.md)) | no |
+| `fx` | Effects, filters, transitions, text, LUTs, backgrounds ([FX Crate](./fx-crate.md)) | no |
+| `audio` | Mixer, playback clock, resampling, time-stretch, waveforms, loudness ([Audio Crate](./audio-crate.md)) | no |
+| `ai` | Classical analysis: motion, scenes, beats, speech, reframing, colour ([AI Crate](./ai-crate.md)) | no |
+| `neural` | On-device models the user installs: transcription, cutout ([Neural Crate](./neural-crate.md)) | no |
+| `render` | Turns a project and a time into a picture or sound, for the preview and for export alike ([Render Crate](./render-crate.md)) | no |
+| `session` | The editor session: the open project, its named actions, snapshots, previews, exports and jobs ([App Session](./app-session.md)) | no |
+| `agent` | The built-in agent's connection to the user's own model provider ([Agent Crate](./agent-crate.md)) | no |
+| `update` | Signed self-updates for Windows and Linux ([Update Crate](./update-crate.md)) | no |
+| `cli` | The `reframe` command, on `core` and, with the `render` feature, on `render` and `session` | no |
+| `app` | The window: the `Editor` QObject, image providers, the media picker and the QML ([Qt Shell](./qt-shell.md#layers)). The other crate that may use `unsafe` | **yes** |
+| `mobile` | The static library that the iOS app links | through `app` |
+| `xtask` | `cargo xtask`: the pinned FFmpeg, starter packs, licence texts, release keys, benchmarks, the project schema | no |
 
 Platform shims (share sheet, photo-library picker, background export, permissions, hardware-codec glue) live in small per-OS source trees under `platform/{ios,android,macos,windows,linux}/`, never in `core` or `engine`. They are the only non-Rust, non-QML code besides the Qt bridge.
 

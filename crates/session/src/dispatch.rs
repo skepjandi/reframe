@@ -159,6 +159,8 @@ pub const ACTIONS: &[&str] = &[
     "auto_cut",
     "beat_markers",
     "remove_silences",
+    "mark_silences",
+    "mark_scenes",
     "attach_track",
     "stabilize",
     "deflicker",
@@ -475,6 +477,11 @@ impl EditorState {
                 beats_per_bar: a.opt_u32("beats_per_bar")?.unwrap_or(4),
             },
             "remove_silences" => SmartRequest::RemoveSilences { clip: clip()? },
+            "mark_silences" => SmartRequest::MarkSilences {
+                clip: clip()?,
+                min_seconds: a.opt_f64("min_seconds")?.unwrap_or(0.5),
+            },
+            "mark_scenes" => SmartRequest::MarkScenes { clip: clip()? },
             "auto_cut" => SmartRequest::AutoCut {
                 music: a.id("music")?,
                 sources: a.ids("sources")?,
@@ -1064,6 +1071,10 @@ impl EditorState {
                 self.beat_markers(a.opt_id("clip")?, a.opt_u32("beats_per_bar")?.unwrap_or(4))
             }
             "remove_silences" => self.remove_silences(a.opt_id("clip")?),
+            "mark_silences" => {
+                self.mark_silences(a.opt_id("clip")?, a.opt_f64("min_seconds")?.unwrap_or(0.5))
+            }
+            "mark_scenes" => self.mark_scenes(a.opt_id("clip")?),
             "attach_track" => self.attach_track(
                 a.id("target")?,
                 a.id("overlay")?,

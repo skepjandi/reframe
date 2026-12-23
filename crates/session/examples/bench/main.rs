@@ -1,11 +1,11 @@
-//! Editor benchmarks for the app layer: time to first sound, edit latency during playback,
+//! Editor benchmarks for the session: time to first sound, edit latency during playback,
 //! timeline JSON, operation apply, import and memory.
 //!
-//! Run through `cargo xtask bench`, or directly (Qt must be installed):
-//! `QMAKE=/opt/homebrew/bin/qmake cargo run -p reframe-app --example bench -- [--quick] [--case NAME]`
+//! Run through `cargo xtask bench`, or directly:
+//! `cargo run --release -p reframe-session --features audio-device --example bench -- [--quick] [--case NAME]`
 //!
 //! Prints one JSON object on stdout: `{"cases":[{"name","unit","samples","extra"}]}`. Media is
-//! generated under `.cache/bench/app/` and deleted after each case.
+//! generated under `.cache/bench/session/` and deleted after each case.
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -72,7 +72,7 @@ fn main() -> BenchResult<()> {
         return Err(format!("unknown case `{name}`; cases: {}", CASES.join(", ")).into());
     }
 
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cache/bench/app");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cache/bench/session");
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(&base)?;
     let mut cases = Vec::new();

@@ -1301,6 +1301,8 @@ fn every_action_errors_typed() {
         ("auto_cut", json!({ "music": 999_999 }).to_string()),
         ("beat_markers", json!({ "clip": 999_999 }).to_string()),
         ("remove_silences", json!({ "clip": 999_999 }).to_string()),
+        ("mark_silences", json!({ "clip": 999_999 }).to_string()),
+        ("mark_scenes", json!({ "clip": 999_999 }).to_string()),
         ("attach_track", json!({}).to_string()),
         ("stabilize", json!({ "clip": 999_999 }).to_string()),
         ("deflicker", json!({ "clip": 999_999 }).to_string()),

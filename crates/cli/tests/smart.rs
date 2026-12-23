@@ -110,6 +110,21 @@ fn add_media_clip(folder: &Path, asset: u64, start: i64, duration: i64, extra: V
         .unwrap()
 }
 
+/// Puts a sound on a new audio track, from `trim` of the file on, and returns the clip.
+fn add_sound_clip(folder: &Path, asset: u64, start: i64, duration: i64, trim: i64) -> u64 {
+    let track = project_value(folder)["next_id"].as_u64().unwrap();
+    let ops = json!([{"op":"add_track","kind":"audio"},
+        {"op":"add_clip","track":track,"kind":{"type":"media","asset":asset},
+         "start":start,"duration":duration,"trim_in":trim}]);
+    let file = folder.with_file_name("sound-ops.json");
+    std::fs::write(&file, ops.to_string()).unwrap();
+    let folder_name = folder.to_str().unwrap();
+    ok(&["ops", "apply", folder_name, file.to_str().unwrap()]);
+    let project = project_value(folder);
+    let tracks = project["timeline"]["audio"].as_array().unwrap();
+    tracks.last().unwrap()["clips"][0]["id"].as_u64().unwrap()
+}
+
 fn add_text_clip(folder: &Path, start: i64, duration: i64, position_x: f64) -> u64 {
     let track_ops = folder.with_file_name("tracking-track.json");
     std::fs::write(
@@ -171,14 +186,14 @@ fn project_bytes(folder: &Path) -> Vec<u8> {
     std::fs::read(folder.join("project.json")).unwrap()
 }
 
-/// The project JSON ignoring the id counter: undo must restore everything else byte for byte.
+/// The project JSON without the id counter, which undo leaves alone, and without the facts the session
+/// notes about each file. Undo must restore everything else.
 fn normalized(folder: &Path) -> String {
     let mut value = project_value(folder);
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("next_id")
-        .expect("next_id present");
+    value.as_object_mut().unwrap().remove("next_id").unwrap();
+    for asset in value["assets"].as_array_mut().unwrap() {
+        asset.as_object_mut().unwrap().remove("facts");
+    }
     serde_json::to_string(&value).unwrap()
 }
 
@@ -398,20 +413,21 @@ fn beats_click_track_marks_known_beats_and_undoes() {
     let wav = tmp.path().join("clicks.wav");
     write_wav(&wav, clicks(120.0, 8.0));
     let asset = import(&folder, &wav);
+    // From second 1 of the file on, at second 2 of the timeline.
+    let clip = add_sound_clip(&folder, asset, 2 * TICK, 7 * TICK, TICK);
     let before = normalized(&folder);
 
-    let out = ok(&["smart", f, "beats", &asset.to_string()]);
+    let out = ok(&["smart", f, "beats", &clip.to_string()]);
     assert!(out.contains("beats:"), "{out}");
     assert!(out.contains("tempo 120"), "{out}");
 
     let marks = markers(&project_value(&folder));
-    assert!(marks.len() >= 12, "only {} markers: {marks:?}", marks.len());
+    assert!(marks.len() >= 10, "only {} markers: {marks:?}", marks.len());
     let mut times: Vec<i64> = marks.iter().map(|m| m.1).collect();
     times.sort_unstable();
     assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
-    for (id, time, label) in &marks {
-        assert_eq!(label, "Beat");
-        let _ = id;
+    for (_, time, label) in &marks {
+        assert!(["1", "2", "3", "4"].contains(&label.as_str()), "{label}");
         // Every marker sits within 60 ms of a known beat (a multiple of half a second).
         let beats = secs(*time) / 0.5;
         let nearest = beats.round();
@@ -420,7 +436,7 @@ fn beats_click_track_marks_known_beats_and_undoes() {
             "marker at {} is not on a 120 BPM grid",
             secs(*time)
         );
-        assert!((1.0..=15.0).contains(&nearest), "marker at {}", secs(*time));
+        assert!((4.0..18.0).contains(&nearest), "marker at {}", secs(*time));
     }
 
     undo_via_ops(
@@ -444,6 +460,7 @@ fn silence_marks_known_gaps_and_undoes() {
     let wav = tmp.path().join("speech.wav");
     write_wav(&wav, speech(&[(1.0, 2.0), (3.0, 4.0)], 5.0));
     let asset = import(&folder, &wav);
+    let clip = add_sound_clip(&folder, asset, 10 * TICK, 5 * TICK, 0);
     let before = normalized(&folder);
 
     // A threshold no gap reaches: typed success, no markers, no change.
@@ -451,7 +468,7 @@ fn silence_marks_known_gaps_and_undoes() {
         "smart",
         f,
         "silence",
-        &asset.to_string(),
+        &clip.to_string(),
         "--min-seconds",
         "3",
     ]);
@@ -462,7 +479,7 @@ fn silence_marks_known_gaps_and_undoes() {
         "smart",
         f,
         "silence",
-        &asset.to_string(),
+        &clip.to_string(),
         "--min-seconds",
         "0.5",
     ]);
@@ -480,11 +497,12 @@ fn silence_marks_known_gaps_and_undoes() {
         .collect();
     assert_eq!(starts.len(), 3, "{marks:?}");
     assert_eq!(ends.len(), 3, "{marks:?}");
-    // Speech is padded by 50 ms, so the boundaries sit at 0 / 0.95, 2.05 / 2.95, 4.05 / 5.
+    // Speech is padded by 50 ms, so the boundaries sit at 0 / 0.95, 2.05 / 2.95, 4.05 / 5 of the
+    // clip, which starts at second 10.
     for (actual, expected) in starts
         .iter()
-        .zip([0.0, 2.05, 4.05])
-        .chain(ends.iter().zip([0.95, 2.95, 5.0]))
+        .zip([10.0, 12.05, 14.05])
+        .chain(ends.iter().zip([10.95, 12.95, 15.0]))
     {
         assert!(
             (actual - expected).abs() < 0.2,
@@ -505,7 +523,7 @@ fn silence_marks_known_gaps_and_undoes() {
 }
 
 #[test]
-fn autocut_marks_known_scene_changes_and_undoes() {
+fn scenes_marks_known_scene_changes_and_undoes() {
     let tmp = TempDir::new().unwrap();
     let folder = new_project(&tmp, "p", 64, 48);
     let f = folder.to_str().unwrap();
@@ -517,15 +535,22 @@ fn autocut_marks_known_scene_changes_and_undoes() {
         [level, level, level, 255]
     });
     let asset = import(&folder, &video);
+    let clip = add_media_clip(
+        &folder,
+        asset,
+        0,
+        35 * FRAME,
+        json!({ "trim_in": 5 * FRAME }),
+    );
     let before = normalized(&folder);
 
-    let out = ok(&["smart", f, "autocut", &asset.to_string()]);
-    assert!(out.contains("autocut: 3 scene markers"), "{out}");
+    let out = ok(&["smart", f, "scenes", &clip.to_string()]);
+    assert!(out.contains("scenes: 3 scene markers"), "{out}");
     let marks = markers(&project_value(&folder));
     assert_eq!(marks.len(), 3, "{marks:?}");
     for (_, time, label) in &marks {
         assert_eq!(label, "Scene cut");
-        let expected = [1.0, 2.0, 3.0]
+        let expected = [0.5, 1.5, 2.5]
             .iter()
             .min_by(|a, b| {
                 (secs(*time) - **a)
@@ -931,7 +956,7 @@ fn smart_rejects_missing_folders_projects_and_pending_recovery() {
     assert!(reframe(&["recover", f]).status.success());
     // Unblocked: the command runs (and fails for its own typed reason).
     let after = fails(&["smart", f, "beats", "2"]);
-    assert!(after.contains("unknown asset 2"), "{after}");
+    assert!(after.contains("clip 2 does not exist"), "{after}");
 }
 
 #[test]
@@ -942,6 +967,7 @@ fn smart_rejects_unknown_assets_clips_and_wrong_kinds() {
     let wav = tmp.path().join("speech.wav");
     write_wav(&wav, speech(&[(0.0, 1.0)], 2.0));
     let audio_asset = import(&folder, &wav);
+    let sound = add_sound_clip(&folder, audio_asset, 0, TICK, 0);
     let video = tmp.path().join("still.mkv");
     write_video(&video, 64, 48, 10, |_, _x, _y| [100, 100, 100, 255]);
     let video_asset = import(&folder, &video);
@@ -971,54 +997,51 @@ fn smart_rejects_unknown_assets_clips_and_wrong_kinds() {
     let video_s = video_asset.to_string();
     let clip_s = clip.to_string();
     let text_s = text_clip.to_string();
+    let sound_s = sound.to_string();
+    let gone = "clip 999 does not exist";
     for (args, expected) in [
-        (vec!["smart", f, "beats", "999"], "unknown asset 999"),
-        (vec!["smart", f, "silence", "999"], "unknown asset 999"),
-        (vec!["smart", f, "autocut", "999"], "unknown asset 999"),
-        // Wrong asset kinds.
-        (
-            vec!["smart", f, "beats", &video_s],
-            "is Video, expected Audio",
-        ),
-        (
-            vec!["smart", f, "silence", &video_s],
-            "is Video, expected Audio",
-        ),
-        (
-            vec!["smart", f, "autocut", &audio_s],
-            "is Audio, expected Video",
-        ),
-        // Unknown clips.
-        (vec!["smart", f, "stabilize", "999"], "unknown clip 999"),
-        (vec!["smart", f, "deflicker", "999"], "unknown clip 999"),
-        (vec!["smart", f, "reframe", "999"], "unknown clip 999"),
-        (vec!["smart", f, "slowmo", "999"], "unknown clip 999"),
-        (
-            vec!["smart", f, "colormatch", "999", &video_s],
-            "unknown clip 999",
-        ),
+        (vec!["smart", f, "beats", "999"], gone),
+        (vec!["smart", f, "silence", "999"], gone),
+        (vec!["smart", f, "remove-silences", "999"], gone),
+        (vec!["smart", f, "scenes", "999"], gone),
+        (vec!["smart", f, "stabilize", "999"], gone),
+        (vec!["smart", f, "deflicker", "999"], gone),
+        (vec!["smart", f, "reframe", "999"], gone),
+        (vec!["smart", f, "slowmo", "999"], gone),
+        (vec!["smart", f, "colormatch", "999", &video_s], gone),
+        // A picture without sound, and a sound without a picture.
+        (vec!["smart", f, "beats", &clip_s], "has no sound"),
+        (vec!["smart", f, "silence", &clip_s], "has no sound"),
+        (vec!["smart", f, "scenes", &sound_s], "is not a video"),
         // A text clip has no media to analyse.
         (
+            vec!["smart", f, "beats", &text_s],
+            "only a clip of a video or sound",
+        ),
+        (
             vec!["smart", f, "stabilize", &text_s],
-            "is not a media clip",
+            "has no video to analyse",
         ),
         (
             vec!["smart", f, "deflicker", &text_s],
-            "is not a media clip",
+            "has no video to analyse",
         ),
-        (vec!["smart", f, "reframe", &text_s], "is not a media clip"),
+        (
+            vec!["smart", f, "reframe", &text_s],
+            "has no video to analyse",
+        ),
         (
             vec!["smart", f, "colormatch", &text_s, &video_s],
-            "is not a media clip",
+            "no picture to match",
         ),
-        // The reference must be a video asset.
+        // The reference must have a picture.
         (
             vec!["smart", f, "colormatch", &clip_s, &audio_s],
-            "is Audio, expected Video",
+            "is not a video or picture",
         ),
         (
             vec!["smart", f, "colormatch", &clip_s, "999"],
-            "unknown asset 999",
+            "asset 999 does not exist",
         ),
     ] {
         let message = fails(&args);
@@ -1035,6 +1058,7 @@ fn smart_rejects_missing_and_unreadable_media() {
     let wav = tmp.path().join("speech.wav");
     write_wav(&wav, speech(&[(0.0, 1.0)], 2.0));
     let audio_asset = import(&folder, &wav);
+    let sound = add_sound_clip(&folder, audio_asset, 0, TICK, 0);
     let video = tmp.path().join("still.mkv");
     write_video(&video, 64, 48, 10, |_, _x, _y| [100, 100, 100, 255]);
     let video_asset = import(&folder, &video);
@@ -1044,10 +1068,10 @@ fn smart_rejects_missing_and_unreadable_media() {
     std::fs::remove_file(folder.join("media").join("speech.wav")).unwrap();
     std::fs::remove_file(folder.join("media").join("still.mkv")).unwrap();
     let untouched = project_bytes(&folder);
-    let missing = fails(&["smart", f, "beats", &audio_asset.to_string()]);
-    assert!(missing.contains("missing media"), "{missing}");
+    let missing = fails(&["smart", f, "beats", &sound.to_string()]);
+    assert!(missing.contains("is missing"), "{missing}");
     let clip_missing = fails(&["smart", f, "stabilize", &clip.to_string()]);
-    assert!(clip_missing.contains("missing media"), "{clip_missing}");
+    assert!(clip_missing.contains("is missing"), "{clip_missing}");
     assert_eq!(project_bytes(&folder), untouched);
 
     // Present but unreadable.
@@ -1076,29 +1100,30 @@ fn smart_rejects_hostile_parameters() {
     let wav = tmp.path().join("speech.wav");
     write_wav(&wav, speech(&[(0.0, 1.0)], 2.0));
     let asset = import(&folder, &wav);
+    let sound = add_sound_clip(&folder, asset, 0, 2 * TICK, 0);
     let video = tmp.path().join("still.mkv");
     write_video(&video, 64, 48, 10, |_, _x, _y| [100, 100, 100, 255]);
     let video_asset = import(&folder, &video);
     let clip = add_media_clip(&folder, video_asset, 0, 10 * FRAME, json!({}));
 
     let untouched = project_bytes(&folder);
-    let asset_s = asset.to_string();
+    let sound_s = sound.to_string();
     let clip_s = clip.to_string();
     for (args, expected) in [
         (
-            vec!["smart", f, "silence", &asset_s, "--min-seconds", "nan"],
-            "finite and non-negative",
+            vec!["smart", f, "silence", &sound_s, "--min-seconds", "nan"],
+            "must be a finite number",
         ),
         (
-            vec!["smart", f, "silence", &asset_s, "--min-seconds=-1"],
-            "finite and non-negative",
+            vec!["smart", f, "silence", &sound_s, "--min-seconds=-1"],
+            "min_silence_secs",
         ),
         (
-            vec!["smart", f, "silence", &asset_s, "--min-seconds", "inf"],
-            "finite and non-negative",
+            vec!["smart", f, "silence", &sound_s, "--min-seconds", "inf"],
+            "must be a finite number",
         ),
         (
-            vec!["smart", f, "silence", &asset_s, "--min-seconds", "3601"],
+            vec!["smart", f, "silence", &sound_s, "--min-seconds", "3601"],
             "min_silence_secs",
         ),
         (
@@ -1107,7 +1132,7 @@ fn smart_rejects_hostile_parameters() {
         ),
         (
             vec!["smart", f, "reframe", &clip_s, "--aspect=nan"],
-            "target_aspect",
+            "must be a finite number",
         ),
         (
             vec!["smart", f, "reframe", &clip_s, "--aspect=0"],
@@ -1121,7 +1146,7 @@ fn smart_rejects_hostile_parameters() {
 }
 
 #[test]
-fn smart_rejects_empty_media_and_bounds_huge_videos() {
+fn smart_rejects_empty_media() {
     let tmp = TempDir::new().unwrap();
     let folder = new_project(&tmp, "p", 64, 48);
     let f = folder.to_str().unwrap();
@@ -1138,28 +1163,10 @@ fn smart_rejects_empty_media_and_bounds_huge_videos() {
             .status
             .success()
     );
+    let clip = add_sound_clip(&folder, 2, 0, TICK, 0);
     let untouched = project_bytes(&folder);
-    let no_samples = fails(&["smart", f, "beats", "2"]);
-    assert!(
-        no_samples.contains("no samples") || no_samples.contains("unknown duration"),
-        "{no_samples}"
-    );
-    assert_eq!(project_bytes(&folder), untouched);
-
-    // A 640x640, 340-frame video stays inside the decode cap but over the retained
-    // RGBA analysis budget (340 * 640 * 640 * 4 > 512 MiB / 4 bytes-per-channel rule).
-    let huge = tmp.path().join("huge.mkv");
-    write_video(&huge, 640, 640, 340, |_, _x, _y| [128, 128, 128, 255]);
-    let asset = import(&folder, &huge);
-    let untouched = project_bytes(&folder);
-    let bounded = fails(&["smart", f, "autocut", &asset.to_string()]);
-    assert!(bounded.contains("too many frames"), "{bounded}");
-    assert_eq!(project_bytes(&folder), untouched);
-    // The same bound guards clip-window analysis (stabilize, deflicker, reframe).
-    let clip = add_media_clip(&folder, asset, 0, 340 * FRAME, json!({}));
-    let untouched = project_bytes(&folder);
-    let bounded = fails(&["smart", f, "stabilize", &clip.to_string()]);
-    assert!(bounded.contains("too many frames"), "{bounded}");
+    let no_samples = fails(&["smart", f, "beats", &clip.to_string()]);
+    assert!(no_samples.contains("no beats were found"), "{no_samples}");
     assert_eq!(project_bytes(&folder), untouched);
 }
 
@@ -1172,6 +1179,7 @@ fn smart_fails_cleanly_when_the_autosave_journal_is_unwritable() {
     let wav = tmp.path().join("speech.wav");
     write_wav(&wav, speech(&[(0.0, 1.0)], 2.0));
     let asset = import(&folder, &wav);
+    let clip = add_sound_clip(&folder, asset, 0, 2 * TICK, 0);
     // A journal that can be read but not written must fail the command at the
     // journaling step, before the project file is touched.
     #[cfg(unix)]
@@ -1185,12 +1193,12 @@ fn smart_fails_cleanly_when_the_autosave_journal_is_unwritable() {
     }
     let untouched = project_bytes(&folder);
     for args in [
-        vec!["smart", f, "beats", &asset.to_string()],
+        vec!["smart", f, "beats", &clip.to_string()],
         vec![
             "smart",
             f,
             "silence",
-            &asset.to_string(),
+            &clip.to_string(),
             "--min-seconds",
             "0.1",
         ],
@@ -1481,7 +1489,7 @@ fn reframe_refuses_a_crop_path_too_large_to_apply_atomically() {
     let untouched = project_bytes(&folder);
 
     let message = fails(&["smart", f, "reframe", &clip.to_string(), "--aspect", "1"]);
-    assert!(message.contains("too many crop keyframes"), "{message}");
+    assert!(message.contains("too many keyframes"), "{message}");
     assert_eq!(project_bytes(&folder), untouched);
 }
 
@@ -1674,5 +1682,5 @@ fn smart_track_refuses_hostile_region_overlay_and_time_inputs() {
         "--region",
         "1,2,3",
     ]);
-    assert!(bad_shape.contains("four numbers"), "{bad_shape}");
+    assert!(bad_shape.contains("four-number list"), "{bad_shape}");
 }

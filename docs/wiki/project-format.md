@@ -224,8 +224,9 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
-| `reframe smart <folder> beats <asset>` / `silence <asset>` / `autocut <asset>` | analyze imported audio or video and add beat, silence-boundary or scene-cut markers |
-| `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |
+| `reframe smart <folder> beats <clip>` / `silence <clip> [--min-seconds n]` / `scenes <clip>` | mark the beats, the edges of silent stretches or the scene changes a clip plays, where they are on the timeline |
+| `reframe smart <folder> remove-silences <clip>` | cut the silent stretches out of a clip |
+| `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | the same actions as the app's Smart panel (`reframe-session`): analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |
 | `reframe smart <folder> track <clip> --overlay <id> --region x,y,w,h [--start seconds]` | Track the selected canvas rectangle through the target clip's shown frames and attach position/scale/rotation keys to a text or sticker overlay |
 | `reframe projects list <directory>` | list direct child project folders |
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |

@@ -2391,8 +2391,8 @@ dependencies = [
  "reframe-core",
  "reframe-frame",
  "reframe-media",
- "reframe-neural",
  "reframe-render",
+ "reframe-session",
  "serde_json",
  "tempfile",
 ]

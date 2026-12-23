@@ -55,13 +55,17 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo deny check
 
+# The editor session (no Qt; needs the vendored FFmpeg)
+cargo clippy -p reframe-session --all-targets -- -D warnings
+cargo test -p reframe-session
+
 # The Qt shell (`app` crate). Needs Qt 6 and QMAKE, e.g. QMAKE=$(brew --prefix qt)/bin/qmake
 cargo clippy -p reframe-app --all-targets -- -D warnings
 cargo test -p reframe-app   # unit tests, plus the offscreen load of the real window
 ```
 
 - **Never push failing checks.** The commands above are the contract. The pre-commit hook runs fmt and clippy; GitHub CI runs the tests, `cargo deny`, and the Qt shell checks on every pull request.
-- New module → tests beside the code (`#[cfg(test)]` in Rust); integration tests in each crate's `tests/`. The shell's logic lives in `app/src/state.rs` (no Qt) and is tested there; `crates/app/tests/selftest.rs` loads the real window offscreen. QML holds presentation only.
+- New module → tests beside the code (`#[cfg(test)]` in Rust); integration tests in each crate's `tests/`. The editor's logic lives in `crates/session` (no Qt) and is tested there; `crates/app/tests/selftest.rs` loads the real window offscreen. QML holds presentation only.
 - **The compositor is tested against golden images** compared programmatically (per-pixel tolerance), the project format against round-trip and hostile-file fixtures, and time against exact-tick tables. Preview and export frames for the same time must be equal.
 - Mock the network. Never put a real key, token or personal media in a fixture; fixtures are generated or redistributable.
 - Do not use screenshots or LLM visual inspection as test evidence. Verify behavior programmatically. Manual on-device checks (each OS, each phone) are the owner's; state clearly in the PR what remains unverified.

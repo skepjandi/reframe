@@ -20,9 +20,9 @@ use reframe_ai::planner::{
     remove_silences, shorts_candidates,
 };
 use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
-use reframe_ai::scene::{SceneConfig, detect_scenes};
+use reframe_ai::scene::{SceneConfig, SceneCut, detect_scenes};
 use reframe_ai::stabilize::{StabilizeConfig, plan_from_motion};
-use reframe_ai::vad::{VadConfig, detect_speech};
+use reframe_ai::vad::{VadConfig, detect_silences, detect_speech};
 use reframe_core::clip::{
     Deflicker, DeflickerGain, Stabilization, StabilizeSample, keyed_by_source_time,
 };
@@ -87,6 +87,13 @@ pub enum SmartRequest {
     RemoveSilences {
         clip: Id,
     },
+    MarkSilences {
+        clip: Id,
+        min_seconds: f64,
+    },
+    MarkScenes {
+        clip: Id,
+    },
     AutoCut {
         music: Id,
         sources: Option<Vec<Id>>,
@@ -143,6 +150,10 @@ impl SmartContext {
                 beats_per_bar,
             } => self.beat_markers(*clip, *beats_per_bar),
             SmartRequest::RemoveSilences { clip } => self.remove_silences(*clip),
+            SmartRequest::MarkSilences { clip, min_seconds } => {
+                self.mark_silences(*clip, *min_seconds)
+            }
+            SmartRequest::MarkScenes { clip } => self.mark_scenes(*clip),
             SmartRequest::AutoCut {
                 music,
                 sources,
@@ -610,32 +621,16 @@ impl SmartContext {
     /// A marker on every beat of the clip's sound (the downbeats carry the bar position as their
     /// label). Works for clips of any constant speed; reversed clips are not supported.
     fn beat_markers(&self, id: Id, beats_per_bar: u32) -> Result<SmartPlan> {
-        let clip = self.clip(id)?;
-        let ClipKind::Media { asset } = clip.kind else {
-            return Err(AppError::invalid(
-                "only a clip of a video or sound has beats",
-            ));
-        };
-        if clip.speed.reverse || clip.speed.curve.is_some() {
-            return Err(AppError::invalid(
-                "beats cannot be found in a reversed or speed-ramped clip",
-            ));
-        }
-        let rate = clip.speed.rate.to_f64();
-        let span = Ticks((clip.duration.0 as f64 * rate).round() as i64);
-        let audio = self.audio(asset, clip.trim_in..clip.trim_in.checked_add(span)?)?;
-        self.check_cancelled()?;
+        let (clip, audio) = self.clip_sound(id)?;
         let analysis = analyze_beats(&audio, &BeatConfig::default())?;
         let markers = beat_markers(&analysis, beats_per_bar);
+        let end = clip.end()?;
         let ops: Vec<Operation> = markers
             .iter()
             .filter_map(|m| {
-                let at = clip
-                    .start
-                    .0
-                    .checked_add((m.time.0 as f64 / rate).round() as i64)?;
-                (at < clip.start.0.saturating_add(clip.duration.0)).then(|| Operation::AddMarker {
-                    time: Ticks(at),
+                let at = sound_on_timeline(&clip, m.time)?;
+                (at < end).then(|| Operation::AddMarker {
+                    time: at,
                     label: (m.beat_in_bar + 1).to_string(),
                     color: if m.is_downbeat {
                         DOWNBEAT_COLOR
@@ -653,6 +648,73 @@ impl SmartContext {
             ops,
             analysed: Some(clip),
             data,
+        })
+    }
+
+    /// What a clip lets hear, at its source's speed. [`sound_on_timeline`] places a moment of it.
+    fn clip_sound(&self, id: Id) -> Result<(Clip, Audio)> {
+        let clip = self.clip(id)?;
+        let ClipKind::Media { asset } = clip.kind else {
+            return Err(AppError::invalid(
+                "only a clip of a video or sound has sound",
+            ));
+        };
+        if clip.speed.reverse || clip.speed.curve.is_some() {
+            return Err(AppError::invalid(
+                "a reversed or speed-ramped clip cannot be listened to",
+            ));
+        }
+        let span = Ticks((clip.duration.0 as f64 * clip.speed.rate.to_f64()).round() as i64);
+        let audio = self.audio(asset, clip.trim_in..clip.trim_in.checked_add(span)?)?;
+        self.check_cancelled()?;
+        Ok((clip, audio))
+    }
+
+    /// Marks where each silent stretch of a clip starts and ends. Cuts nothing.
+    fn mark_silences(&self, id: Id, min_seconds: f64) -> Result<SmartPlan> {
+        let (clip, audio) = self.clip_sound(id)?;
+        let config = VadConfig {
+            min_pause_secs: min_seconds,
+            ..VadConfig::default()
+        };
+        let gaps = detect_silences(&audio, &config, min_seconds)?;
+        let ops: Vec<Operation> = gaps
+            .iter()
+            .flat_map(|gap| [(gap.start, "Silence start"), (gap.end, "Silence end")])
+            .filter_map(|(time, label)| {
+                Some(Operation::AddMarker {
+                    time: sound_on_timeline(&clip, time)?,
+                    label: label.to_owned(),
+                    color: Rgba::GREEN,
+                })
+            })
+            .collect();
+        Ok(SmartPlan {
+            data: json!({ "markers": ops.len() }),
+            ops,
+            analysed: Some(clip),
+        })
+    }
+
+    /// Marks every scene change that a clip shows.
+    fn mark_scenes(&self, id: Id) -> Result<SmartPlan> {
+        let clip = self.clip(id)?;
+        let (asset, count, time) = self.clip_times(&clip)?;
+        let ops = self
+            .scene_cuts(asset, count, time)?
+            .iter()
+            .map(|cut| {
+                Ok(Operation::AddMarker {
+                    time: clip.start.checked_add(cut.time)?,
+                    label: "Scene cut".to_owned(),
+                    color: Rgba::GREEN,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(SmartPlan {
+            data: json!({ "markers": ops.len() }),
+            ops,
+            analysed: Some(clip),
         })
     }
 
@@ -693,6 +755,49 @@ impl SmartContext {
         })
     }
 
+    /// The scene changes among the pictures of `asset` at `time(0..count)`, as frames and times
+    /// counted from the first of them.
+    fn scene_cuts(
+        &self,
+        asset: Id,
+        count: usize,
+        time: impl Fn(usize) -> Result<Ticks>,
+    ) -> Result<Vec<SceneCut>> {
+        let scene = SceneConfig::default();
+        let rate = self.project.canvas.frame_rate;
+        // Scene detection shrinks its pictures to this size anyway; long videos are searched in
+        // runs that overlap by the detector's window.
+        let side = scene.analysis_side as u32;
+        let mut cuts = Vec::new();
+        let mut run: Vec<Frame> = Vec::new();
+        let mut run_start = 0usize;
+        let mut seen = 0usize;
+        let overlap = 2 * scene.window;
+        self.decode(asset, side, count, time, &mut |frame| {
+            run.push(frame);
+            seen += 1;
+            if run.len() == SCENE_RUN || seen == count {
+                if run.len() > 1 {
+                    for mut cut in detect_scenes(&run, rate, &scene)? {
+                        cut.frame += run_start;
+                        cut.time = rate.frame_start(cut.frame as i64)?;
+                        let fresh = cuts.last().is_none_or(|last: &SceneCut| {
+                            cut.frame >= last.frame + scene.min_scene_frames
+                        });
+                        if fresh {
+                            cuts.push(cut);
+                        }
+                    }
+                }
+                let kept = overlap.min(run.len());
+                run_start += run.len() - kept;
+                run.drain(..run.len() - kept);
+            }
+            Ok(())
+        })?;
+        Ok(cuts)
+    }
+
     /// Ranks windows of a long video as shorts candidates (speech density, scene pacing, hook
     /// and clean edges). Changes nothing: the user accepts one with [`EditorState::add_short`].
     fn find_shorts(&self, asset: Id) -> Result<SmartPlan> {
@@ -716,44 +821,10 @@ impl SmartContext {
         } else {
             Vec::new()
         };
-        let scene = SceneConfig::default();
-        let rate = self.project.canvas.frame_rate;
-        let step = rate.ticks_per_frame().0;
+        let step = self.project.canvas.frame_rate.ticks_per_frame().0;
         let count = usize::try_from((duration.0 - 1) / step + 1)
             .map_err(|_| AppError::invalid("that video has too many frames to analyse"))?;
-        // Scene detection shrinks its pictures to this size anyway; long videos are searched in
-        // runs that overlap by the detector's window.
-        let side = scene.analysis_side as u32;
-        let mut cuts = Vec::new();
-        let mut run: Vec<Frame> = Vec::new();
-        let mut run_start = 0usize;
-        let mut seen = 0usize;
-        let overlap = 2 * scene.window;
-        let time = |i: usize| Ok(Ticks(i as i64 * step));
-        self.decode(asset, side, count, time, &mut |frame| {
-            run.push(frame);
-            seen += 1;
-            if run.len() == SCENE_RUN || seen == count {
-                if run.len() > 1 {
-                    for mut cut in detect_scenes(&run, rate, &scene)? {
-                        cut.frame += run_start;
-                        cut.time = rate.frame_start(cut.frame as i64)?;
-                        let fresh = cuts
-                            .last()
-                            .is_none_or(|last: &reframe_ai::scene::SceneCut| {
-                                cut.frame >= last.frame + scene.min_scene_frames
-                            });
-                        if fresh {
-                            cuts.push(cut);
-                        }
-                    }
-                }
-                let kept = overlap.min(run.len());
-                run_start += run.len() - kept;
-                run.drain(..run.len() - kept);
-            }
-            Ok(())
-        })?;
+        let cuts = self.scene_cuts(asset, count, |i| Ok(Ticks(i as i64 * step)))?;
         let input = ShortsInput {
             duration,
             speech: &speech,
@@ -778,6 +849,12 @@ impl SmartContext {
             data: json!({ "asset": asset.0, "candidates": list }),
         })
     }
+}
+
+/// When a moment of [`SmartContext::clip_sound`] is heard; `None` past the end of time.
+fn sound_on_timeline(clip: &Clip, time: Ticks) -> Option<Ticks> {
+    let offset = (time.0 as f64 / clip.speed.rate.to_f64()).round() as i64;
+    clip.start.checked_add(Ticks(offset)).ok()
 }
 
 /// Pictures searched for scene cuts together.
@@ -927,6 +1004,18 @@ impl EditorState {
     pub fn remove_silences(&mut self, clip: Option<Id>) -> Result<Outcome> {
         let clip = self.smart_clip(clip)?;
         self.run_smart(&SmartRequest::RemoveSilences { clip })
+    }
+
+    /// Marks the silent stretches of a clip that last at least `min_seconds`. One undo step.
+    pub fn mark_silences(&mut self, clip: Option<Id>, min_seconds: f64) -> Result<Outcome> {
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::MarkSilences { clip, min_seconds })
+    }
+
+    /// Marks the scene changes a clip shows. One undo step.
+    pub fn mark_scenes(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.smart_clip(clip)?;
+        self.run_smart(&SmartRequest::MarkScenes { clip })
     }
 
     /// Tracks a canvas-space region in a video clip and writes transform keys to a text or
