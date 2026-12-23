@@ -1283,6 +1283,7 @@ fn every_action_errors_typed() {
             json!({ "cue": 999_999, "text": "x" }).to_string(),
         ),
         ("remove_all_captions", String::new()), // there are no captions
+        ("attach_captions", "{}".to_owned()),   // none to attach
         // prompter
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
@@ -3052,6 +3053,8 @@ fn save_as_copies_a_stored_project_and_goes_on_in_the_copy() {
         "undo reaches back past the copy"
     );
     must(&mut state, "save_project", "");
+    // Windows deletes no file that a session still holds open.
+    drop(state);
     fs::remove_dir_all(second.join("media")).unwrap();
 
     let mut original = new_state();
@@ -3389,4 +3392,135 @@ fn an_effect_from_a_newer_version_is_named_and_kept() {
     must(&mut state, "save_project", "{}");
     let saved = fs::read_to_string(folder.join("project.json")).unwrap();
     assert!(saved.contains("from.the.future"));
+}
+
+/// The captions on the timeline as (clip, start in frames, text).
+fn captions(state: &EditorState) -> Vec<(Option<u64>, i64, String)> {
+    let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+    let cues = timeline["captions"].as_array().unwrap().iter();
+    cues.map(|cue| {
+        let text = cue["text"].as_str().unwrap().to_owned();
+        (
+            cue["clip"].as_u64(),
+            cue["start"].as_i64().unwrap() / FRAME,
+            text,
+        )
+    })
+    .collect()
+}
+
+/// Captions imported for a finished cut are tied to its clips on request, after saying what that
+/// will do, and follow them from then on.
+#[test]
+fn captions_can_be_attached_to_the_clips_they_are_heard_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Attach", &tmp.path().join("project"));
+    let sound = write_test_audio(tmp.path(), "voice.wav", 4.0);
+    let voice = state.import_media(&[sound]).unwrap().imported[0];
+    must(
+        &mut state,
+        "add_to_timeline",
+        &json!({ "asset": voice.0 }).to_string(),
+    );
+    let (_, clip) = state
+        .project()
+        .timeline
+        .tracks()
+        .find_map(|(track, _)| track.clips.first().map(|clip| (track.id, clip.id)))
+        .unwrap();
+
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\ninside\n\n\
+               2\n00:00:03,000 --> 00:00:04,900\nlonger\n\n\
+               3\n00:00:09,000 --> 00:00:10,000\nnobody\n";
+    must(
+        &mut state,
+        "import_captions",
+        &json!({ "text": srt, "format": "srt" }).to_string(),
+    );
+    let before = captions(&state);
+    assert!(before.iter().all(|cue| cue.0.is_none()));
+    let plan = must(&mut state, "attach_captions", r#"{"preview":true}"#).data;
+    assert_eq!(
+        plan,
+        json!({ "attached": 2, "shortened": 1, "left": 1, "clips": 1 })
+    );
+    assert_eq!(captions(&state), before, "a preview changes nothing");
+    must(&mut state, "attach_captions", "{}");
+    let owners: Vec<Option<u64>> = captions(&state).iter().map(|cue| cue.0).collect();
+    assert_eq!(owners, [Some(clip.0), Some(clip.0), None]);
+
+    // A caption written while a clip sounds belongs to it, one written elsewhere does not.
+    let add = |text: &str, start: f64| json!({ "text": text, "start": start, "end": start + 0.5 });
+    must(&mut state, "add_cue", &add("typed", 2.2).to_string());
+    must(&mut state, "add_cue", &add("alone", 7.0).to_string());
+    let owner = |state: &EditorState, text: &str| {
+        let cues = captions(state);
+        cues.into_iter().find(|cue| cue.2 == text).unwrap().0
+    };
+    assert_eq!(owner(&state, "typed"), Some(clip.0));
+    assert_eq!(owner(&state, "alone"), None);
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    assert_eq!(captions(&state).len(), 3, "each took one step to undo");
+
+    let exported = must(&mut state, "export_captions", r#"{"format":"srt"}"#);
+    let exported = exported.data["text"].as_str().unwrap().to_owned();
+    for (_, _, text) in captions(&state) {
+        assert!(
+            exported.contains(&text),
+            "{text} is on screen but not in the file"
+        );
+    }
+    must(&mut state, "remove_all_captions", "");
+    assert!(captions(&state).is_empty());
+    must(&mut state, "undo", "");
+    assert_eq!(captions(&state).len(), 3);
+}
+
+/// A clip cut inside a caption shows a part of it. Editing that part keeps the rest.
+#[test]
+fn editing_a_cut_caption_keeps_what_the_clip_hides() {
+    use reframe_core::Operation;
+    use reframe_core::caption::{Cue, Word};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Cut", &tmp.path().join("project"));
+    let (_, left) = import_video_clip(&mut state, tmp.path(), 40);
+    let at = |frame: i64| Ticks(frame * FRAME);
+    let word = |start, end, text: &str| Word {
+        start: at(start),
+        end: at(end),
+        text: text.into(),
+    };
+    let mut said = Cue::new(at(10), at(30), "good morning");
+    said.words = vec![word(10, 20, "good"), word(20, 30, "morning")];
+    let (clips, cues) = (vec![left], vec![said]);
+    state
+        .apply(Operation::CaptionClips { clips, cues })
+        .unwrap();
+    let split = Operation::SplitClip {
+        clip: left,
+        at: at(20),
+    };
+    let right = state.apply(split).unwrap().created[0];
+    let rows = |state: &EditorState| -> Vec<(i64, String)> {
+        captions(state)
+            .into_iter()
+            .map(|(_, start, text)| (start, text))
+            .collect()
+    };
+    assert_eq!(rows(&state), [(10, "good".into()), (20, "morning".into())]);
+
+    let cue = state.project().captions.sets[0].cues[0].id.0;
+    let edit = json!({ "cue": cue, "clip": right.0, "text": "evening" });
+    must(&mut state, "update_cue", &edit.to_string());
+    assert_eq!(rows(&state), [(10, "good".into()), (20, "evening".into())]);
+    // Only the start moves; the end stays where it is stored, which the left clip does not show.
+    let edit = json!({ "cue": cue, "clip": left.0, "start": 12.0 * FRAME as f64 / TICKS_PER_SECOND as f64,
+        "end": 20.0 * FRAME as f64 / TICKS_PER_SECOND as f64 });
+    must(&mut state, "update_cue", &edit.to_string());
+    let stored = &state.project().captions.sets[0].cues[0];
+    assert_eq!((stored.start, stored.end), (at(12), at(30)));
+    assert_eq!(rows(&state), [(12, "good".into()), (20, "evening".into())]);
 }

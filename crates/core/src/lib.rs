@@ -2,7 +2,8 @@
 //! toolkit; the Qt app, the CLI and any future front end are all clients of this crate.
 
 pub mod apply;
-pub(crate) mod apply_helpers;
+pub(crate) mod apply_captions;
+mod apply_helpers;
 pub mod audio;
 pub mod camera;
 pub mod canvas;
@@ -20,6 +21,7 @@ pub mod journal;
 pub mod keyframe;
 pub mod migrate;
 pub mod op;
+pub mod placed;
 pub mod project;
 pub mod property;
 pub mod rational;

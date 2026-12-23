@@ -80,7 +80,7 @@ pub enum TemplateError {
     FillTooLong(String),
 }
 
-fn visit_clips(timeline: &mut Timeline, f: &mut dyn FnMut(&mut Clip)) {
+pub(crate) fn visit_clips(timeline: &mut Timeline, f: &mut dyn FnMut(&mut Clip)) {
     let tracks = std::iter::once(&mut timeline.main)
         .chain(timeline.overlay.iter_mut())
         .chain(timeline.audio.iter_mut());
@@ -203,6 +203,8 @@ pub(crate) fn instantiate(
     let remap = |id: Id| asset_map.get(&id).copied().unwrap_or(id);
     visit_clips(&mut timeline, &mut |clip| {
         if let Some(asset) = asset_fills.get(&clip.id) {
+            // What was said in the template's own file is not said in the new one.
+            clip.captions = None;
             match &mut clip.kind {
                 ClipKind::Media { asset: a }
                 | ClipKind::Sticker { asset: a }
@@ -242,9 +244,18 @@ pub(crate) fn instantiate(
         marker.id = target.alloc_id();
     }
     let mut captions = template.project.captions.clone();
-    for cue in &mut captions.cues {
+    let mut set_ids = BTreeMap::new();
+    for set in &mut captions.sets {
+        let id = target.alloc_id();
+        set_ids.insert(std::mem::replace(&mut set.id, id), id);
+    }
+    let in_sets = captions.sets.iter_mut().flat_map(|set| &mut set.cues);
+    for cue in captions.cues.iter_mut().chain(in_sets) {
         cue.id = target.alloc_id();
     }
+    visit_clips(&mut timeline, &mut |clip| {
+        clip.captions = clip.captions.and_then(|set| set_ids.get(&set).copied());
+    });
 
     target.assets.extend(new_assets);
     target.canvas = template.project.canvas.clone();

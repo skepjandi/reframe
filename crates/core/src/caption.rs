@@ -127,6 +127,30 @@ impl Cue {
         }
     }
 
+    /// Changes the text and keeps the word times where they still fit: with as many words as before,
+    /// each new word takes the time of the one it replaces. Otherwise the times say nothing about the
+    /// new text and go.
+    pub fn set_text(&mut self, text: &str) {
+        let words = text.split_whitespace();
+        if words.clone().count() == self.words.len() {
+            for (timed, word) in self.words.iter_mut().zip(words) {
+                word.clone_into(&mut timed.text);
+            }
+        } else {
+            self.words.clear();
+        }
+        text.clone_into(&mut self.text);
+    }
+
+    /// Changes when the cue shows. Word times are held to the new range.
+    pub fn set_times(&mut self, start: Ticks, end: Ticks) {
+        (self.start, self.end) = (start, end);
+        for word in &mut self.words {
+            word.start = word.start.max(start).min(end);
+            word.end = word.end.max(start).min(end);
+        }
+    }
+
     pub fn validate(&self) -> FieldResult {
         check(
             self.start >= Ticks::ZERO && self.end > self.start,
@@ -169,31 +193,84 @@ impl Cue {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Captions {
-    /// Sorted by `(start, id)`; cues may overlap (bilingual or speaker tracks).
+    /// Cues fixed to the timeline. Sorted by `(start, id)`; cues may overlap (bilingual or speaker
+    /// tracks).
     #[serde(default)]
     pub cues: Vec<Cue>,
+    /// Cues that belong to clips.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<CaptionSet>,
+}
+
+/// Cues timed in the source of the clips that name the set in `captions`. Clips cut from one
+/// recording share a set, and each shows the words it plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CaptionSet {
+    pub id: Id,
+    pub cues: Vec<Cue>,
+}
+
+impl From<Vec<Cue>> for Captions {
+    fn from(cues: Vec<Cue>) -> Captions {
+        Captions {
+            cues,
+            sets: Vec::new(),
+        }
+    }
+}
+
+/// The order cues are kept in.
+pub(crate) fn sort_cues(cues: &mut [Cue]) {
+    cues.sort_by_key(|cue| (cue.start, cue.id));
+}
+
+fn validate_cues(cues: &[Cue]) -> FieldResult {
+    for cue in cues {
+        cue.validate()?;
+    }
+    check(
+        cues.windows(2)
+            .all(|w| (w[0].start, w[0].id) <= (w[1].start, w[1].id)),
+        "captions.order",
+    )
 }
 
 impl Captions {
     pub fn is_empty(&self) -> bool {
-        self.cues.is_empty()
+        self.cues.is_empty() && self.sets.is_empty()
+    }
+
+    pub fn set(&self, id: Id) -> Option<&CaptionSet> {
+        self.sets.iter().find(|set| set.id == id)
+    }
+
+    /// The cue `id` as it is stored: in timeline time, or in the source time of its clips.
+    pub fn cue(&self, id: Id) -> Option<&Cue> {
+        let sets = self.sets.iter().flat_map(|set| &set.cues);
+        self.cues.iter().chain(sets).find(|cue| cue.id == id)
+    }
+
+    /// The list that holds the cue `id`.
+    pub(crate) fn list_mut(&mut self, id: Id) -> Option<&mut Vec<Cue>> {
+        let sets = self.sets.iter_mut().map(|set| &mut set.cues);
+        std::iter::once(&mut self.cues)
+            .chain(sets)
+            .find(|cues| cues.iter().any(|cue| cue.id == id))
     }
 
     pub fn sort(&mut self) {
-        self.cues.sort_by_key(|cue| (cue.start, cue.id));
+        sort_cues(&mut self.cues);
     }
 
     pub fn validate(&self) -> FieldResult {
-        check(self.cues.len() <= MAX_CUES, "captions")?;
-        for cue in &self.cues {
-            cue.validate()?;
-        }
-        check(
-            self.cues
-                .windows(2)
-                .all(|w| (w[0].start, w[0].id) <= (w[1].start, w[1].id)),
-            "captions.order",
-        )
+        let in_sets: usize = self.sets.iter().map(|set| set.cues.len()).sum();
+        check(self.cues.len() + in_sets <= MAX_CUES, "captions")?;
+        validate_cues(&self.cues)?;
+        self.sets
+            .iter()
+            .try_for_each(|set| validate_cues(&set.cues))
     }
 }
 
@@ -318,9 +395,7 @@ mod tests {
         over.lane = MAX_LANES - 1;
         assert_eq!(over.validate(), Ok(()));
         // cues may overlap across lanes, and the overlap stays valid
-        let captions = Captions {
-            cues: vec![plain, second],
-        };
+        let captions = Captions::from(vec![plain, second]);
         assert_eq!(captions.validate(), Ok(()));
     }
 }

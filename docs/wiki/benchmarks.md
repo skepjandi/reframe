@@ -106,7 +106,7 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `layers-1` | ms | 19.8 | 20.0 |  |
 | `layers-2` | ms | 38.6 | 38.4 |  |
 | `layers-3` | ms | 58.7 | 57.8 |  |
-| `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames (#134) |
+| `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames; about 25 ms since #134 |
 | `layers-3-text` | ms | 59.9 | 60.2 |  |
 | `preview-100` | ms | 20.8 | 20.7 |  |
 | `preview-50` | ms | 19.9 | 19.8 |  |
@@ -114,7 +114,7 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; budget 2x: **missed** (#139) |
 | `export-4k30` | s | 25.1 | 25.0 | 0.40x real time |
 | `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; budget 1x: **missed** (#139) |
-| `open-20-files` | MiB | 591 | 591 | 20 decoders stay open (#134) |
+| `open-20-files` | MiB | 591 | 591 | 20 decoders stay open; at most 8 since #134 |
 | `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
 | `play-first-sound-10min` | ms | 60.2 | 59.5 |  |
 | `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; about ten times the 1-minute timeline (#136) |

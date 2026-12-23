@@ -261,12 +261,13 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|----------------|-------|
 | `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false), `lane?` (0..3, default 0), `language?` | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
-| `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id | |
-| `update_cue` | `cue` (id), `text?`, `start?`/`end?` (seconds) | | |
+| `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id. Inside a clip with sound the caption belongs to that clip | |
+| `update_cue` | `cue` (id), `clip?`, `text?`, `start?`/`end?` (seconds on the timeline) | | `clip` says on which clip the caption was edited, when several show it |
 | `remove_cue` | `cue` (id) | | |
-| `split_cue` | `cue` (id), `at?` (seconds, default playhead) | created: new cue id | The split point must be strictly inside the cue |
+| `split_cue` | `cue` (id), `clip?`, `at?` (seconds, default playhead) | created: new cue id | The split point must be strictly inside the cue |
 | `merge_cues` | `cue` (id) | | Merges this cue with the next cue |
 | `style_cues` | `cues?` (ids, default all), `style?` (CaptionStyle or null to clear) | | |
+| `attach_captions` | `preview?` (default false) | data: `{attached, shortened, left, clips}`. Ties timeline cues to the clip they are heard on: main track first, then sound tracks, then overlays, none that is muted. `preview` only counts | "no caption lies on a clip with sound" |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
 | `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings |
 | `run_teleprompter` | `play?`, `time?` (ticks), `lines?` (how many the script takes on this screen) | | Runs the script's own clock: a script is read before there is footage and may be longer than the timeline. It stops at the end, and starting again begins anew. Recording a voice-over starts it when there is a script |
@@ -337,7 +338,7 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `loop_enabled`, `loop_start`, `loop_end` | bool, i64, i64 | Loop range in ticks (0/0 when off) |
 | `tracks` | array | Overlay tracks top to bottom, then the main track, then audio tracks |
 | `markers` | array | `{id, time, x, label, color}`; `color` is `#RRGGBBAA` (the alpha is always written) |
-| `captions` | array | `{id, start, end, start_secs, end_secs, x, width, text, lane, language, style}`; ticks and seconds are both published, `style` is the effective cue style |
+| `captions` | array | `{id, clip, start, end, start_secs, end_secs, x, width, text, lane, language, style}` as shown; `clip` is the clip the caption moves with, or `null`. Two clips that play the same words give two rows of one `id`; ticks and seconds are both published, `style` is the effective cue style |
 | `selection` | object | `{clips: [ids], primary: id or null, track: id or null}` |
 | `teleprompter` | object | `{script, speed, font_size, mirror, countdown_seconds}` project settings
 

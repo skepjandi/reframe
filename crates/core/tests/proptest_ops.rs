@@ -26,7 +26,7 @@ struct Step {
 
 fn step() -> impl Strategy<Value = Step> {
     (
-        0u8..40,
+        0u8..44,
         any::<usize>(),
         any::<usize>(),
         -3i64..40,
@@ -256,6 +256,18 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
             start,
             duration: dur,
         },
+        39 => Operation::CaptionClips {
+            clips: vec![clip],
+            cues: spoken(1),
+        },
+        40 => Operation::AttachCues {
+            clip,
+            cues: vec![p.captions.cues.first()?.id],
+        },
+        41 => Operation::ReleaseCaptions { clip },
+        42 => Operation::RemoveCue {
+            cue: p.captions.sets.first()?.cues.first()?.id,
+        },
         _ => Operation::AddClip {
             track: other_track,
             kind: ClipKind::Effect,
@@ -272,7 +284,110 @@ fn base() -> Fixture {
         add_track(&mut f.project, TrackKind::Overlay);
     }
     add_track(&mut f.project, TrackKind::Audio);
+    for clip in [f.a, f.b] {
+        let cues = spoken(0);
+        let clips = vec![clip];
+        ok(&mut f.project, Operation::CaptionClips { clips, cues });
+    }
     f
+}
+
+/// Twelve seconds of speech in source time: cues of three words, and every fourth without words.
+fn spoken(lane: u8) -> Vec<Cue> {
+    let word = |n: i64| {
+        let start = n * SEC / 3 + 1000 * n;
+        let end = start + SEC / 4;
+        reframe_core::caption::Word {
+            start: Ticks(start),
+            end: Ticks(end),
+            text: format!("w{n}"),
+        }
+    };
+    let cue = |k: i64| {
+        let words = vec![word(3 * k), word(3 * k + 1), word(3 * k + 2)];
+        let text = format!("w{}, w{} w{}.", 3 * k, 3 * k + 1, 3 * k + 2);
+        let mut cue = Cue::new(words[0].start, words[2].end, &text);
+        cue.lane = lane;
+        cue.words = if k % 4 == 3 { Vec::new() } else { words };
+        cue
+    };
+    (0..12).map(cue).collect()
+}
+
+/// Every word of a clip's captions is shown exactly while the clip plays it.
+fn captions_follow_the_sound(p: &Project) {
+    for clip in p.timeline.tracks().flat_map(|(t, _)| &t.clips) {
+        let Some(set) = clip.captions.and_then(|id| p.captions.set(id)) else {
+            continue;
+        };
+        let map = clip.time_map().unwrap();
+        let end = clip.end().unwrap();
+        let source = |t: Ticks| map.source_time(Ticks(t.0 - clip.start.0)).unwrap();
+        let to = clip.trim_in.0 + map.source_span().0;
+        let plays_middle = |s: Ticks, e: Ticks| {
+            let middle = s.0 + (e.0 - s.0) / 2;
+            clip.trim_in.0 <= middle && middle < to
+        };
+        // Whether the span is heard at the timeline time `t`. Backwards, a moment is heard after it.
+        let heard = |t: Ticks, s: Ticks, e: Ticks| {
+            let at = source(t);
+            if clip.speed.reverse {
+                s < at && at <= e
+            } else {
+                s <= at && at < e
+            }
+        };
+        let exact = |shown: (Ticks, Ticks), s: Ticks, e: Ticks| {
+            assert!(clip.start <= shown.0 && shown.0 < shown.1 && shown.1 <= end);
+            assert!(heard(shown.0, s, e) && heard(Ticks(shown.1.0 - 1), s, e));
+            assert!(shown.0 == clip.start || !heard(Ticks(shown.0.0 - 1), s, e));
+            assert!(shown.1 == end || !heard(shown.1, s, e));
+        };
+        for cue in &set.cues {
+            let kept: Vec<_> = cue
+                .words
+                .iter()
+                .filter(|w| plays_middle(w.start, w.end))
+                .collect();
+            let shown = clip.place_cue(cue);
+            let expected = if cue.words.is_empty() {
+                plays_middle(cue.start, cue.end)
+            } else {
+                !kept.is_empty()
+            };
+            assert_eq!(shown.is_some(), expected);
+            let Some(shown) = shown else { continue };
+            assert_eq!(shown.id, cue.id);
+            shown.validate().unwrap();
+            exact((shown.start, shown.end), cue.start, cue.end);
+            let names = |text: &str| -> Vec<String> {
+                let words = text.split_whitespace();
+                words
+                    .map(|w| w.trim_end_matches([',', '.']).to_owned())
+                    .collect()
+            };
+            if !cue.words.is_empty() {
+                let kept: Vec<_> = kept.iter().map(|w| w.text.clone()).collect();
+                assert_eq!(names(&shown.text), kept);
+            }
+            if !clip.speed.reverse {
+                assert_eq!(shown.words.len(), kept.len());
+                for (word, source) in shown.words.iter().zip(&kept) {
+                    exact((word.start, word.end), source.start, source.end);
+                }
+            }
+        }
+    }
+    // What is on screen at a moment is what the whole list says.
+    let placed = p.placed_captions();
+    placed.validate().unwrap();
+    for cue in &placed.cues {
+        for t in [cue.start, Ticks(cue.end.0 - 1), cue.end] {
+            let on = placed.cues.iter().filter(|c| c.start <= t && t < c.end);
+            let on: Vec<Cue> = on.cloned().collect();
+            assert_eq!(p.captions_at(t), on);
+        }
+    }
 }
 
 fn first_diff(a: &serde_json::Value, b: &serde_json::Value, path: String) -> String {
@@ -315,6 +430,7 @@ fn invariants(p: &Project) {
             first_diff(&a, &b, String::new())
         );
     }
+    captions_follow_the_sound(p);
     for (track, _) in p.timeline.tracks() {
         assert!(
             track

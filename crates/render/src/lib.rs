@@ -15,6 +15,7 @@ pub mod convert;
 pub mod error;
 pub mod export;
 pub mod options;
+mod pool;
 pub mod renderer;
 mod source;
 pub mod text;
@@ -31,6 +32,7 @@ pub use export::{
     AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport, export,
 };
 pub use options::RenderOptions;
+pub use pool::{BUDGET, Budget};
 #[cfg(feature = "neural")]
 pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, RenderCounters, RenderedFrame, Renderer};

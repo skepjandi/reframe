@@ -12,11 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use reframe_core::caption::Cue;
 use reframe_core::history::{GestureId, History, HistoryLimits, Step};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
-    Applied, Asset, AssetKind, Canvas, Clip, ClipKind, FrameRate, Id, Operation, Project,
+    Applied, Asset, AssetKind, Canvas, ClipKind, FrameRate, Id, Operation, Project,
     TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
@@ -333,7 +332,7 @@ fn show_as_the_key_sees_it(project: &mut Project, clip: Id) {
             });
         }
     }
-    project.captions.cues.clear();
+    project.captions = Default::default();
 }
 
 impl EditorState {
@@ -1709,12 +1708,18 @@ impl EditorState {
                 };
                 match result {
                     Ok(cues) => {
-                        let cues = cues_on_timeline(self.project(), job.asset, cues);
                         let count = cues.len();
-                        match self.apply(Operation::ImportCaptions {
-                            cues,
-                            replace: false,
-                        }) {
+                        let clips = clips_that_sound(self.project(), job.asset);
+                        // Without a clip to follow, the captions keep the file's own times.
+                        let op = if clips.is_empty() {
+                            Operation::ImportCaptions {
+                                cues,
+                                replace: false,
+                            }
+                        } else {
+                            Operation::CaptionClips { clips, cues }
+                        };
+                        match self.apply(op) {
                             Ok(_) => {
                                 self.transcribe_status.state = TranscribeState::Finished;
                                 self.transcribe_status.cues = count;
@@ -1919,48 +1924,17 @@ fn uses_cutout(timeline: &Timeline) -> bool {
     })
 }
 
-/// Moves cues timed against an asset's own sound to where that sound plays on the timeline: once
-/// per audible clip of the asset, through its trim and speed. An asset that is not on the
-/// timeline keeps its own times.
-fn cues_on_timeline(project: &Project, asset: Id, cues: Vec<Cue>) -> Vec<Cue> {
-    let clips: Vec<&Clip> = project
+/// The clips of the timeline in which `asset` can be heard.
+fn clips_that_sound(project: &Project, asset: Id) -> Vec<Id> {
+    let clips = project
         .timeline
         .tracks()
-        .flat_map(|(track, _)| &track.clips)
+        .flat_map(|(track, _)| &track.clips);
+    clips
         .filter(|c| matches!(c.kind, ClipKind::Media { asset: a } if a == asset))
-        .filter(|c| !c.audio.mute && !c.speed.reverse)
-        .collect();
-    if clips.is_empty() {
-        return cues;
-    }
-    let mut placed = Vec::new();
-    for clip in clips {
-        let Ok(map) = clip.time_map() else { continue };
-        let from = clip.trim_in.0;
-        let to = from.saturating_add(map.source_span().0);
-        let at = |source: Ticks| {
-            let inside = Ticks(source.0.clamp(from, to) - from);
-            map.timeline_duration(inside)
-                .map(|t| Ticks(clip.start.0.saturating_add(t.0.min(clip.duration.0))))
-        };
-        for cue in cues.iter().filter(|c| c.end.0 > from && c.start.0 < to) {
-            let (Ok(start), Ok(end)) = (at(cue.start), at(cue.end)) else {
-                continue;
-            };
-            let mut cue = cue.clone();
-            cue.words.retain(|w| w.end.0 > from && w.start.0 < to);
-            for word in &mut cue.words {
-                if let (Ok(s), Ok(e)) = (at(word.start), at(word.end)) {
-                    (word.start, word.end) = (s, e);
-                }
-            }
-            (cue.start, cue.end) = (start, end);
-            if cue.end > cue.start {
-                placed.push(cue);
-            }
-        }
-    }
-    placed
+        .filter(|c| !c.audio.mute)
+        .map(|c| c.id)
+        .collect()
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {
@@ -2008,42 +1982,6 @@ mod tests {
     /// `new_project` as a 1080x1920 30 fps project, into `folder` or scratch.
     fn new_in(state: &mut EditorState, name: &str, folder: Option<&Path>) -> Result<()> {
         state.new_project(name, 1080, 1920, FrameRate::FPS_30, folder, false)
-    }
-
-    /// Speech is captioned where it plays: through each clip's trim, position and speed.
-    #[test]
-    fn cues_land_where_the_sound_plays() {
-        let second = |s: f64| Ticks((s * TICKS_PER_SECOND as f64) as i64);
-        let mut project = Project::new("Cues", Canvas::new(64, 36, FrameRate::FPS_30)).unwrap();
-        let asset = Id(50);
-        let mut clip = Clip::new(
-            Id(60),
-            ClipKind::Media { asset },
-            second(10.0),
-            second(2.0),
-            second(4.0),
-        );
-        clip.speed = reframe_core::speed::Speed::constant(
-            reframe_core::rational::Rational::new(2, 1).unwrap(),
-        );
-        project.timeline.main.clips.push(clip);
-        let cue = |start: f64, end: f64| Cue::new(second(start), second(end), "x");
-        // The clip plays the asset from 4 s to 8 s, twice as fast, from 10 s on.
-        let placed = cues_on_timeline(
-            &project,
-            asset,
-            vec![cue(1.0, 2.0), cue(3.0, 5.0), cue(6.0, 7.0), cue(9.0, 10.0)],
-        );
-        let spans: Vec<(Ticks, Ticks)> = placed.iter().map(|c| (c.start, c.end)).collect();
-        assert_eq!(
-            spans,
-            [(second(10.0), second(10.5)), (second(11.0), second(11.5))]
-        );
-        // An asset that is not on the timeline keeps its own times.
-        assert_eq!(
-            cues_on_timeline(&project, Id(99), vec![cue(1.0, 2.0)]).len(),
-            1
-        );
     }
 
     /// Adds an overlay track holding one `Effect` clip per `(start, duration)` span; returns

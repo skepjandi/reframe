@@ -491,6 +491,7 @@ impl Project {
         self.validate_ids()?;
         let ctx = Ctx {
             assets: &self.assets,
+            captions: &self.captions,
             registry,
         };
         validate_timeline(&ctx, &self.timeline, 0)?;
@@ -553,6 +554,10 @@ impl Project {
         self.timeline.collect_ids(&mut ids);
         ids.extend(self.markers.iter().map(|m| m.id));
         ids.extend(self.captions.cues.iter().map(|c| c.id));
+        for set in &self.captions.sets {
+            ids.push(set.id);
+            ids.extend(set.cues.iter().map(|c| c.id));
+        }
         ids
     }
 
@@ -594,6 +599,7 @@ fn check_markers(markers: &[Marker]) -> Result<(), ProjectError> {
 
 pub(crate) struct Ctx<'a> {
     pub assets: &'a [Asset],
+    pub captions: &'a Captions,
     pub registry: &'a dyn EffectRegistry,
 }
 
@@ -695,6 +701,13 @@ fn validate_clip(
         }
         ClipKind::Compound { timeline } => validate_timeline(ctx, timeline, depth + 1)?,
         ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Effect => {}
+    }
+    if let Some(set) = clip.captions {
+        let media = matches!(clip.kind, ClipKind::Media { .. });
+        field(
+            id,
+            check(media && ctx.captions.set(set).is_some(), "captions"),
+        )?;
     }
     validate_timing_props(clip)?;
     validate_visual_props(ctx, clip)?;

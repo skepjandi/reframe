@@ -30,6 +30,7 @@
 //! Export calls exactly this function for every frame, so preview and export cannot disagree.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use reframe_ai::interp::{InterpConfig, interpolate_frame};
@@ -50,7 +51,8 @@ use crate::anim::{self, Delta, Slot};
 use crate::convert;
 use crate::error::{RenderError, Result};
 use crate::options::RenderOptions;
-use crate::source::{self, State, lock};
+use crate::pool::{BUDGET, Pool};
+use crate::source::{self, Resolved, State, VideoReader, lock};
 use crate::text;
 use crate::unavailable;
 
@@ -95,6 +97,9 @@ pub struct Renderer {
     pub(crate) root: PathBuf,
     pub(crate) options: RenderOptions,
     pub(crate) state: Mutex<State>,
+    pub(crate) pool: Pool,
+    /// Numbers the renders, so a decoder read can tell how old it is.
+    render_seq: AtomicU64,
     #[cfg(feature = "neural")]
     cutout_resolver: Option<Arc<dyn CutoutResolver>>,
 }
@@ -103,6 +108,8 @@ pub(crate) struct Ctx<'a> {
     pub project: &'a Project,
     pub w: u32,
     pub h: u32,
+    /// The number of this render. Decoder reads carry it so the pool can tell old reads from new.
+    pub frame: u64,
 }
 
 /// A clip's picture before the effect chain, and whether it is placed at its pixel size.
@@ -261,6 +268,8 @@ impl Renderer {
             root: project_root.into(),
             options,
             state: Mutex::new(State::new()),
+            pool: Pool::new(BUDGET.decoders),
+            render_seq: AtomicU64::new(0),
             #[cfg(feature = "neural")]
             cutout_resolver: None,
         })
@@ -292,37 +301,35 @@ impl Renderer {
     }
 
     pub fn cache_stats(&self) -> CacheStats {
-        let mut state = lock(&self.state);
-        let decoders = state.videos.len();
-        let cache = state.frame_cache();
+        let decoders = self.pool.open_count();
+        let state = lock(&self.state);
         CacheStats {
-            pictures: cache.len(),
-            bytes: cache.bytes(),
-            hits: cache.hits(),
-            misses: cache.misses(),
+            pictures: state.frames.len(),
+            bytes: state.frames.bytes(),
+            hits: state.frames.hits(),
+            misses: state.frames.misses(),
             decoders,
         }
     }
 
+    /// Decode work since the caches were last cleared. A decoder that is reading now counts once
+    /// its read returns.
     pub fn counters(&self) -> RenderCounters {
-        let state = lock(&self.state);
-        state.videos.values().fold(
-            RenderCounters {
-                decoders_opened: state.opened,
-                ..RenderCounters::default()
-            },
-            |mut total, decoder| {
-                let counters = decoder.counters();
-                total.seeks += counters.seeks;
-                total.frames_converted += counters.frames_converted;
-                total
-            },
-        )
+        self.pool.counters()
     }
 
-    /// Drops every cached picture, decoder, image, LUT and text bitmap.
+    /// Drops every cached picture, decoder, image, LUT, probe and text bitmap, and resets the
+    /// counters.
     pub fn clear_caches(&self) {
         *lock(&self.state) = State::new();
+        self.pool.clear();
+    }
+
+    /// Closes the idle decoders and drops the cached pictures. Images, LUTs, probes, text bitmaps
+    /// and the counters stay. Decoders that are reading now stay open and return to the pool.
+    pub fn release_memory(&self) {
+        lock(&self.state).frames.clear();
+        self.pool.close_idle();
     }
 
     /// The picture of `project` at timeline time `t`, including any active caption cues.
@@ -331,22 +338,23 @@ impl Renderer {
             return Err(RenderError::NegativeTime(t.0));
         }
         let (w, h) = self.canvas_size(project);
-        let ctx = Ctx { project, w, h };
+        let ctx = Ctx {
+            project,
+            w,
+            h,
+            frame: self.next_render(),
+        };
+        self.prefetch(&ctx, t);
         let canvas = self.background(&ctx, t)?;
         let mut frame = self.render_timeline(&ctx, &project.timeline, t, canvas, 0)?;
-        let mut active: Vec<&Cue> = project
-            .captions
-            .cues
-            .iter()
-            .filter(|cue| cue.start <= t && t < cue.end)
-            .collect();
+        let mut active = project.captions_at(t);
         active.sort_by_key(|cue| (cue.lane, cue.start, cue.id));
         let margin = (32.0 * self.options.preview_scale).round() as u32;
         let mut band_bottom = frame.height().saturating_sub(margin);
         for cue in active {
             draw_caption(
                 &mut frame,
-                cue,
+                &cue,
                 self.options.preview_scale,
                 &mut band_bottom,
             )?;
@@ -663,6 +671,83 @@ impl Renderer {
         let map = clip.time_map()?;
         Ok(clip.shown_source_time(&map, rel)?)
     }
+
+    /// The number of a new render.
+    fn next_render(&self) -> u64 {
+        self.render_seq.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// A reader for the video pictures of render `frame`.
+    fn reader(&self, frame: u64) -> VideoReader<'_> {
+        VideoReader {
+            root: &self.root,
+            state: &self.state,
+            pool: &self.pool,
+            hardware: self.options.hardware,
+            hdr_to_sdr: self.options.hdr_to_sdr,
+            use_proxies: self.options.use_proxies,
+            frame,
+        }
+    }
+
+    /// Decodes the video pictures of the visible clips in parallel, so two layers of one file, or
+    /// layers from many files, do not decode one after another. The results go to the picture cache
+    /// and are not returned: the normal pass reads them from there, so the output does not depend
+    /// on this step.
+    fn prefetch(&self, ctx: &Ctx<'_>, t: Ticks) {
+        let timeline = &ctx.project.timeline;
+        let tracks = std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev());
+        let mut wanted: Vec<(Resolved, Ticks)> = Vec::new();
+        for track in tracks.filter(|track| !track.hidden) {
+            let Some(idx) = active(track, t) else {
+                continue;
+            };
+            let clip = &track.clips[idx];
+            let ClipKind::Media { asset } = &clip.kind else {
+                continue;
+            };
+            if clip.slowmo || clip.transition_in.is_some() || clip.transition_out.is_some() {
+                continue;
+            }
+            let rel = Ticks(t.0 - clip.start.0);
+            let (Ok(time), Ok(resolved)) = (
+                self.query_time(clip, rel),
+                source::resolve(&self.root, &self.state, ctx.project, clip.id.0, *asset),
+            ) else {
+                continue;
+            };
+            if !matches!(resolved.kind, AssetKind::Video) {
+                continue;
+            }
+            if !wanted
+                .iter()
+                .any(|(seen, at)| seen.path == resolved.path && *at == time)
+            {
+                wanted.push((resolved, time));
+            }
+        }
+        let reader = self.reader(ctx.frame);
+        wanted.retain(|(asset, time)| !reader.is_cached(asset, *time));
+        if wanted.len() < 2 {
+            return;
+        }
+        let next = AtomicUsize::new(0);
+        let work = || {
+            while let Some((asset, time)) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) {
+                // The normal pass finds the picture in the cache, and reports any error.
+                let _ = reader.frame(asset, *time);
+            }
+        };
+        // Ordinary threads, not rayon: see `Pool::read`. One that does not start leaves its work to
+        // the others.
+        std::thread::scope(|scope| {
+            for _ in 1..wanted.len().min(BUDGET.decoders) {
+                let _ = std::thread::Builder::new().spawn_scoped(scope, work);
+            }
+            work();
+        });
+    }
+
     fn decode(
         &self,
         ctx: &Ctx<'_>,
@@ -672,15 +757,7 @@ impl Renderer {
     ) -> Result<Option<Arc<Frame>>> {
         let a = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, asset)?;
         match a.kind {
-            AssetKind::Video => Ok(Some(source::video_frame(
-                &self.root,
-                &self.state,
-                self.options.hardware,
-                self.options.hdr_to_sdr,
-                self.options.use_proxies,
-                &a,
-                t,
-            )?)),
+            AssetKind::Video => Ok(Some(self.reader(ctx.frame).frame(&a, t)?)),
             AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
             AssetKind::Audio => Ok(None),
             AssetKind::Lut => Err(RenderError::WrongAsset {
@@ -847,7 +924,12 @@ impl Renderer {
         t: Ticks,
     ) -> Result<Frame> {
         let (w, h) = self.canvas_size(project);
-        let ctx = Ctx { project, w, h };
+        let ctx = Ctx {
+            project,
+            w,
+            h,
+            frame: self.next_render(),
+        };
         let clip = project
             .timeline
             .clip(clip)
@@ -869,7 +951,12 @@ impl Renderer {
         rel: Ticks,
     ) -> Result<Option<Arc<Frame>>> {
         let (w, h) = self.canvas_size(project);
-        let ctx = Ctx { project, w, h };
+        let ctx = Ctx {
+            project,
+            w,
+            h,
+            frame: self.next_render(),
+        };
         Ok(self.source(&ctx, clip, rel, 0)?.map(|s| s.frame))
     }
 }

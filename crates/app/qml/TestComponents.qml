@@ -235,6 +235,22 @@ QtObject {
         t.same(kd.log, ["t"], "KeyframeDiamond toggles")
         t.clear()
 
+        var cap = t.make('CaptionPanel { width: 320; height: 700; property var log: [];'
+            + ' cues: [{ id: 5, clip: 9, start: 0, end: 1, start_secs: 0, end_secs: 1, text: "good", lane: 0, style: {} },'
+            + ' { id: 5, clip: 10, start: 1, end: 2, start_secs: 1, end_secs: 2, text: "morning", lane: 0, style: {} },'
+            + ' { id: 6, clip: null, start: 3, end: 4, start_secs: 3, end_secs: 4, text: "loose", lane: 0, style: {} }];'
+            + ' onAttachPlanRequested: attachPlan = { attached: 1, shortened: 1, left: 2, clips: 1 }; onAttachRequested: log.push("attach") }')
+        t.check(cap._loose, "CaptionPanel offers to attach timeline captions")
+        t.check(cap._key(cap.cues[0]) !== cap._key(cap.cues[1]), "one caption on two clips is two rows")
+        cap.attachPlanRequested()
+        t.eq(cap._planText(cap.attachPlan), "1 caption will move with its clip. 1 reaches past the end of the clip and will be shortened."
+             + " 2 have no clip with sound and will stay in place.", "CaptionPanel says what attaching does")
+        cap.attachRequested()
+        t.same(cap.log, ["attach"], "CaptionPanel attaches")
+        cap.cues = cap.cues.slice(0, 2)
+        t.check(!cap._loose && cap.attachPlan === null, "nothing is left to attach")
+        t.clear()
+
         var fld = t.make('Field { name: "Search"; x: 20; y: 20; width: 240; clearable: true; property var log: []; onEdited: s => log.push(s); onAccepted: log.push("enter") }')
         t.click(t.at(fld))
         t.key(Qt.Key_A, 0, "a")

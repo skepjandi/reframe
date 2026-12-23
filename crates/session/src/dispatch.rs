@@ -148,6 +148,7 @@ pub const ACTIONS: &[&str] = &[
     "split_cue",
     "merge_cues",
     "style_cues",
+    "attach_captions",
     "remove_all_captions",
     // prompter
     "set_teleprompter",
@@ -1012,7 +1013,13 @@ impl EditorState {
                     .opt_f64("end")?
                     .map(crate::props::secs_to_ticks)
                     .transpose()?;
-                self.update_cue(a.id("cue")?, a.opt_str("text")?, start, end)
+                self.update_cue(
+                    a.id("cue")?,
+                    a.opt_id("clip")?,
+                    a.opt_str("text")?,
+                    start,
+                    end,
+                )
             }
             "remove_cue" => self.remove_cue(a.id("cue")?),
             "split_cue" => {
@@ -1020,9 +1027,10 @@ impl EditorState {
                     .opt_f64("at")?
                     .map(crate::props::secs_to_ticks)
                     .transpose()?;
-                self.split_cue(a.id("cue")?, at)
+                self.split_cue(a.id("cue")?, a.opt_id("clip")?, at)
             }
             "merge_cues" => self.merge_cues(a.id("cue")?),
+            "attach_captions" => self.attach_captions(a.flag("preview", false)?),
             "style_cues" => {
                 let style = a
                     .get("style")

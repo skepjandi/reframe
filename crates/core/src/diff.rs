@@ -70,6 +70,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     if old.captions != new.captions {
         patch.captions = Some(old.captions.clone());
         kinds.insert(ChangeKind::Captions);
+        if old.captions.sets != new.captions.sets {
+            let end = old.duration().max(new.duration());
+            widen(&mut changes.time_range, Ticks::ZERO, end);
+        }
         for cue in old.captions.cues.iter().chain(&new.captions.cues) {
             if !old.captions.cues.contains(cue) || !new.captions.cues.contains(cue) {
                 widen(&mut changes.time_range, cue.start, cue.end);

@@ -7,12 +7,13 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use reframe_core::camera;
-use reframe_core::caption::{CaptionStyle, Captions, Cue};
+use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
+use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{Animation, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
@@ -1265,60 +1266,167 @@ impl EditorState {
                 ..CaptionStyle::default()
             });
         }
-        self.batch(vec![Operation::AddCue { cue }])
+        // Written for what is heard there, the caption stays with that clip.
+        let host = self
+            .heard_at(start)
+            .filter(|clip| clip.end().is_ok_and(|last| end <= last));
+        let id = Id(self.project().next_id());
+        let attach = host.map(|clip| Operation::AttachCues {
+            clip: clip.id,
+            cues: vec![id],
+        });
+        let ops = std::iter::once(Operation::AddCue { cue }).chain(attach);
+        self.batch(ops.collect())
     }
 
+    /// Edits a caption as the timeline shows it. `clip` names the clip it is shown on when more than
+    /// one plays the same words; the edit itself reaches all of them.
     pub fn update_cue(
         &mut self,
         id: Id,
+        clip: Option<Id>,
         text: Option<&str>,
         start: Option<Ticks>,
         end: Option<Ticks>,
     ) -> Result<Outcome> {
-        let mut cue = self
-            .project()
-            .captions
-            .cues
-            .iter()
-            .find(|cue| cue.id == id)
-            .cloned()
-            .ok_or_else(|| AppError::missing(format!("caption cue {id:?} does not exist")))?;
-        if let Some(text) = text {
-            cue.text = text.to_owned();
+        let shown = self.placed_cue(id, clip)?;
+        let mut cue = self.stored_cue(id)?.clone();
+        if let Some(text) = text.filter(|text| *text != shown.cue.text) {
+            // A clip that was cut inside the caption shows, and edits, only a part of the text.
+            let whole = cue.text.replacen(&shown.cue.text, text, 1);
+            cue.set_text(if whole == cue.text { text } else { &whole });
         }
-        if let Some(start) = start {
-            cue.start = start;
-        }
-        if let Some(end) = end {
-            cue.end = end;
+        // An edge that was not moved keeps its stored time: the clip may hide a part of the caption.
+        let moved = |edge: Option<Ticks>, now: Ticks| edge.filter(|edge| *edge != now);
+        let edges = (moved(start, shown.cue.start), moved(end, shown.cue.end));
+        if edges != (None, None) {
+            let (mut from, mut to) = (cue.start, cue.end);
+            let owner = shown.clip.map(|id| self.clip(id)).transpose()?;
+            let stored = |time| match &owner {
+                Some(clip) => source_time(clip, time),
+                None => Ok(time),
+            };
+            let reverse = owner.as_ref().is_some_and(|clip| clip.speed.reverse);
+            let (first, last) = if reverse {
+                (&mut to, &mut from)
+            } else {
+                (&mut from, &mut to)
+            };
+            if let Some(start) = edges.0 {
+                *first = stored(start)?;
+            }
+            if let Some(end) = edges.1 {
+                *last = stored(end)?;
+            }
+            cue.set_times(from, to);
         }
         self.batch(vec![Operation::UpdateCue { cue }])
+    }
+
+    fn stored_cue(&self, id: Id) -> Result<&Cue> {
+        self.project()
+            .captions
+            .cue(id)
+            .ok_or_else(|| AppError::missing(format!("caption cue {} does not exist", id.0)))
+    }
+
+    /// The cue `id` as shown on `clip`, or where it is shown first.
+    fn placed_cue(&self, id: Id, clip: Option<Id>) -> Result<PlacedCue> {
+        self.stored_cue(id)?;
+        self.project()
+            .placed_cues()
+            .into_iter()
+            .find(|placed| placed.cue.id == id && (clip.is_none() || placed.clip == clip))
+            .ok_or_else(|| AppError::state("no clip on the timeline plays that caption"))
     }
 
     pub fn remove_cue(&mut self, cue: Id) -> Result<Outcome> {
         self.batch(vec![Operation::RemoveCue { cue }])
     }
 
-    pub fn split_cue(&mut self, cue: Id, at: Option<Ticks>) -> Result<Outcome> {
-        self.batch(vec![Operation::SplitCue {
-            cue,
-            at: at.unwrap_or(self.playhead),
-        }])
+    pub fn split_cue(&mut self, cue: Id, clip: Option<Id>, at: Option<Ticks>) -> Result<Outcome> {
+        let at = at.unwrap_or(self.playhead);
+        let at = match self.placed_cue(cue, clip)?.clip {
+            Some(clip) => source_time(&self.clip(clip)?, at)?,
+            None => at,
+        };
+        self.batch(vec![Operation::SplitCue { cue, at }])
     }
 
+    /// Joins a caption with the next one of its lane, on the same clip when it belongs to one.
     pub fn merge_cues(&mut self, cue: Id) -> Result<Outcome> {
-        let cues = &self.project().captions.cues;
-        let index = cues
-            .iter()
-            .position(|item| item.id == cue)
-            .ok_or_else(|| AppError::missing(format!("caption cue {cue:?} does not exist")))?;
-        let lane = cues[index].lane;
-        let second = cues[index + 1..]
-            .iter()
-            .find(|item| item.lane == lane)
+        let captions = &self.project().captions;
+        let lane = self.stored_cue(cue)?.lane;
+        let sets = captions.sets.iter().map(|set| &set.cues);
+        let second = std::iter::once(&captions.cues)
+            .chain(sets)
+            .find_map(|cues| {
+                let index = cues.iter().position(|item| item.id == cue)?;
+                cues[index + 1..].iter().find(|item| item.lane == lane)
+            })
             .ok_or_else(|| AppError::state("there is no next caption cue to merge"))?
             .id;
         self.batch(vec![Operation::MergeCues { first: cue, second }])
+    }
+
+    /// Ties timeline captions to the clips they are heard on, so that they move with them. With
+    /// `preview` it only counts: `attached`, `shortened` (reaches past its clip and loses that
+    /// part) and `left` (no clip with sound under it).
+    pub fn attach_captions(&mut self, preview: bool) -> Result<Outcome> {
+        let project = self.project();
+        let mut by_clip: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        let (mut shortened, mut left) = (0, 0);
+        for cue in &project.captions.cues {
+            let Some(clip) = self.heard_at(Ticks(cue.start.0 + (cue.end.0 - cue.start.0) / 2))
+            else {
+                left += 1;
+                continue;
+            };
+            if cue.start < clip.start || cue.end > clip.end()? {
+                shortened += 1;
+            }
+            by_clip.entry(clip.id).or_default().push(cue.id);
+        }
+        let attached: usize = by_clip.values().map(Vec::len).sum();
+        let data = json!({
+            "attached": attached,
+            "shortened": shortened,
+            "left": left,
+            "clips": by_clip.len(),
+        });
+        if preview {
+            return Ok(Outcome::data(data));
+        }
+        if attached == 0 {
+            return Err(AppError::state("no caption lies on a clip with sound"));
+        }
+        let ops = by_clip.into_iter();
+        let ops = ops.map(|(clip, cues)| Operation::AttachCues { clip, cues });
+        let mut outcome = self.batch(ops.collect())?;
+        outcome.data = data;
+        Ok(outcome)
+    }
+
+    /// The clip whose sound a caption at `time` most likely belongs to: the main track first, then
+    /// the sound tracks, then the overlays.
+    fn heard_at(&self, time: Ticks) -> Option<&Clip> {
+        let timeline = &self.project().timeline;
+        let tracks = std::iter::once(&timeline.main)
+            .chain(&timeline.audio)
+            .chain(&timeline.overlay);
+        tracks
+            .filter(|track| !track.muted)
+            .flat_map(|track| &track.clips)
+            .filter(|clip| clip.start <= time && clip.end().is_ok_and(|end| time < end))
+            .find(|clip| {
+                let ClipKind::Media { asset } = clip.kind else {
+                    return false;
+                };
+                !clip.audio.mute
+                    && self
+                        .asset_info(asset)
+                        .is_some_and(|info| info.has_audio || info.kind == AssetKind::Audio)
+            })
     }
 
     pub fn style_cues(
@@ -1328,12 +1436,9 @@ impl EditorState {
     ) -> Result<Outcome> {
         let ids = cues.map_or_else(
             || {
-                self.project()
-                    .captions
-                    .cues
-                    .iter()
-                    .map(|cue| cue.id)
-                    .collect()
+                let captions = &self.project().captions;
+                let sets = captions.sets.iter().flat_map(|set| &set.cues);
+                captions.cues.iter().chain(sets).map(|cue| cue.id).collect()
             },
             ToOwned::to_owned,
         );
@@ -1347,18 +1452,14 @@ impl EditorState {
     pub fn export_captions(&self, format: &str, lane: Option<u8>) -> Result<Outcome> {
         let format = CaptionFormat::from_name(format)
             .ok_or_else(|| AppError::missing(format!("there is no caption format {format:?}")))?;
-        let cues: Vec<Cue> = self
-            .project()
-            .captions
+        let mut captions = self.project().placed_captions();
+        captions
             .cues
-            .iter()
-            .filter(|cue| lane.is_none_or(|lane| cue.lane == lane))
-            .cloned()
-            .collect();
-        if cues.is_empty() {
+            .retain(|cue| lane.is_none_or(|lane| cue.lane == lane));
+        if captions.is_empty() {
             return Err(AppError::state("the selected caption lane has no captions"));
         }
-        let text = caption_io::write(format, &Captions { cues });
+        let text = caption_io::write(format, &captions);
         Ok(Outcome::data(
             json!({ "format": format.extension(), "text": text }),
         ))
@@ -1399,15 +1500,13 @@ impl EditorState {
     }
 
     pub fn remove_all_captions(&mut self) -> Result<Outcome> {
-        let ids: Vec<Id> = self.project().captions.cues.iter().map(|c| c.id).collect();
-        if ids.is_empty() {
+        if self.project().captions.is_empty() {
             return Err(AppError::state("the project has no captions"));
         }
-        self.batch(
-            ids.into_iter()
-                .map(|cue| Operation::RemoveCue { cue })
-                .collect(),
-        )
+        self.batch(vec![Operation::ImportCaptions {
+            cues: Vec::new(),
+            replace: true,
+        }])
     }
 
     /// The output size an export at `short_side` would have.
@@ -1415,6 +1514,17 @@ impl EditorState {
         let canvas = &self.project().canvas;
         size_for_short_side(canvas.width, canvas.height, short_side)
     }
+}
+
+/// The source time of a caption's clip at the timeline time `time`.
+fn source_time(clip: &Clip, time: Ticks) -> Result<Ticks> {
+    if matches!(clip.kind, ClipKind::Compound { .. }) {
+        return Err(AppError::state(
+            "ungroup the compound clip to change when its captions show",
+        ));
+    }
+    clip.source_time_at(time)
+        .ok_or_else(|| AppError::state("that clip cannot be timed"))
 }
 
 /// The moves that take the clips `ids` of a gapless track, shifted by `delta`, past the

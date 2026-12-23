@@ -488,7 +488,7 @@ fn info(folder: &Path) -> Result<(), String> {
     println!("clips:    {}", project.clip_count());
     println!("assets:   {}", project.assets.len());
     println!("markers:  {}", project.markers.len());
-    println!("captions: {}", project.captions.cues.len());
+    println!("captions: {}", project.placed_cues().len());
     println!(
         "magnet:   {}",
         if project.timeline.magnet { "on" } else { "off" }
@@ -659,13 +659,14 @@ fn captions_export(
 ) -> Result<(), String> {
     let format = format_for(file, explicit)?;
     let store = open(folder)?;
-    let text = caption_io::write(format, &store.project().captions);
+    let captions = store.project().placed_captions();
+    let text = caption_io::write(format, &captions);
     let part = file.with_extension(format!("{}.part", format.extension()));
     fs::write(&part, text).map_err(|e| format!("{}: {e}", part.display()))?;
     fs::rename(&part, file).map_err(|e| format!("{}: {e}", file.display()))?;
     println!(
         "exported {} cue(s) to {}",
-        store.project().captions.cues.len(),
+        captions.cues.len(),
         file.display()
     );
     Ok(())

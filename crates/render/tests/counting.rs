@@ -9,17 +9,16 @@ mod common;
 use common::*;
 use reframe_core::clip::ClipKind;
 use reframe_media::HwPolicy;
-use reframe_render::{RenderCounters, RenderOptions, Renderer};
+use reframe_render::{BUDGET, RenderCounters, RenderOptions, Renderer};
 
 /// Two clips of one file, both starting at timeline zero for 100 frames, the second trimmed
-/// 40 frames into the source. Seeks while playing 100 frames. Lowered by #134 (decoder reuse).
-const ONE_FILE_SEEKS_MAX: u64 = 80;
-/// Decoders opened for the same two clips on one file. #134.
-const ONE_FILE_OPENS_MAX: u64 = 1;
+/// 40 frames into the source. Each layer has its own decoder, and each decoder seeks once to
+/// its start and then reads forward. #134.
+const ONE_FILE_SEEKS_MAX: u64 = 4;
+/// Decoders opened for the same two clips on one file: one per layer, as for two files. #134.
+const ONE_FILE_OPENS_MAX: u64 = 2;
 /// Decoders opened when the second clip is on a second file. #134 must keep this at two.
 const TWO_FILES_OPENS_MAX: u64 = 2;
-/// Decoders still open after one frame from each of 20 one-second files. #134.
-const TWENTY_FILES_DECODERS_MAX: usize = 20;
 /// Pixels converted for one preview frame of a 1080p file at half scale (converted frames times
 /// the scaled frame area, 960 by 540). #135 lowers this by converting only what is shown.
 const HALF_SCALE_PREVIEW_PIXELS_MAX: u64 = 518_400;
@@ -71,7 +70,7 @@ fn two_clips_on_two_files_open_two_decoders() {
 }
 
 #[test]
-fn twenty_files_leave_their_decoders_open() {
+fn twenty_files_keep_decoders_within_budget() {
     let mut fx = Fixture::new();
     for k in 0..20i64 {
         let asset = fx.video(&format!("f{k}.mkv"), 10);
@@ -84,8 +83,9 @@ fn twenty_files_leave_their_decoders_open() {
     }
     let open = renderer.cache_stats().decoders;
     assert!(
-        open <= TWENTY_FILES_DECODERS_MAX,
-        "decoders left open {open} > {TWENTY_FILES_DECODERS_MAX}"
+        open <= BUDGET.decoders,
+        "decoders left open {open} > {}",
+        BUDGET.decoders
     );
 }
 
