@@ -4,6 +4,7 @@
 pub mod build;
 pub mod error;
 pub mod fetch;
+pub mod licenses;
 pub mod manifest;
 pub mod platform;
 pub mod starter;
@@ -50,6 +51,21 @@ pub enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Write the licences/ folder that every package carries, or check a finished package.
+    Licenses {
+        /// Target triple of the package (default: the host).
+        #[arg(long)]
+        target: Option<String>,
+        /// The Qt version inside the package, for example 6.8.3.
+        #[arg(long, required_unless_present = "check")]
+        qt_version: Option<String>,
+        /// The folder to write; replaced when it exists.
+        #[arg(long, required_unless_present = "check")]
+        out: Option<PathBuf>,
+        /// Check that every shared library in this package folder is explained by a text.
+        #[arg(long, conflicts_with_all = ["target", "qt_version", "out"])]
+        check: Option<PathBuf>,
+    },
 }
 
 pub fn repo_root() -> PathBuf {
@@ -91,6 +107,30 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
             println!("starter packs written to {}", out.display());
             Ok(())
         }
+        Command::Licenses {
+            target,
+            qt_version,
+            out,
+            check,
+        } => match (check, qt_version, out) {
+            (Some(package), _, _) => {
+                let count = licenses::check(&package)?;
+                println!("licences: all {count} shared libraries are explained");
+                Ok(())
+            }
+            (None, Some(qt_version), Some(out)) => {
+                let target = target.map_or_else(build::host_triple, Ok)?;
+                let count = licenses::collect(&root, &target, &qt_version, &out)?;
+                println!(
+                    "licences of {count} components written to {}",
+                    out.display()
+                );
+                Ok(())
+            }
+            _ => Err(XtaskError::Licences(
+                "--qt-version and --out are needed".to_owned(),
+            )),
+        },
     }
 }
 

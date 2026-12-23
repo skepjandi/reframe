@@ -125,6 +125,13 @@ jobs:
           for dll in *.dll; do
             ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
           done | sort -u | xargs -r -I{} cp -v {} .
+          # Their licence texts, for scripts/package-windows.sh: one file per library, from the package that owns it.
+          mkdir -p ../share/licenses/system
+          for dll in *.dll; do
+            [ -f "/ucrt64/bin/$dll" ] || continue
+            package="$(pacman -Qqo "/ucrt64/bin/$dll")"
+            pacman -Qlq "$package" | grep "/share/licenses/.*[^/]\$" | xargs -r cat > "../share/licenses/system/$dll.txt"
+          done
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:

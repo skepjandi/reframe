@@ -50,6 +50,7 @@ ApplicationWindow {
         onDropped: drop => win.dropFiles(drop.urls, drop.x, drop.y)
     }
     property var includedData: ({ installed: false, packs: [] })
+    property var licencesData: ({ installed: false, components: [] })
     readonly property var includedEntries: {
         var entries = []
         if (!includedData.installed)
@@ -833,6 +834,7 @@ ApplicationWindow {
         if (libraryFolder !== "")
             act("set_project_library", { folder: libraryFolder })
         win.includedData = JSON.parse(backend.invoke("bundled_assets", "{}")).data
+        win.licencesData = JSON.parse(backend.invoke("licences", "{}")).data
         if (Qt.application.arguments.indexOf("--selftest") >= 0) {
             Qt.callLater(Qt.quit)
         } else if (Qt.application.arguments.indexOf("--selftest-e2e") >= 0) {
@@ -1063,6 +1065,7 @@ ApplicationWindow {
         }
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
+        onLicencesRequested: licencesDialog.open()
         onSaveRequested: win.save()
         library: win.libraryFolder !== ""
         onSaveAsRequested: win.saveAs()
@@ -1640,6 +1643,14 @@ ApplicationWindow {
                 if (updater.restart())
                     Qt.quit()
             })
+        }
+    }
+    LicencesDialog {
+        id: licencesDialog
+        catalog: win.licencesData
+        readText: function (file) {
+            var reply = JSON.parse(backend.invoke("licence_text", JSON.stringify({ file: file })))
+            return reply.ok ? reply.data.text : "Could not read " + file + ": " + reply.error
         }
     }
     Shortcut { sequences: win.sequencesFor("save"); onActivated: win.save() }

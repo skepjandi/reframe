@@ -36,6 +36,14 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 - New check **Contributor agreement**: fails while an author of a pull request is missing from `.github/agreements.txt` (account names only). It runs from `main` and never checks out the pull request. Tested by `scripts/tests/test-check-agreement.sh`.
 - `LICENSING.md` compares the three options for the owner and a lawyer; `MAINTAINERS.md` says who can release and what happens if the owner is unavailable. The choice itself is still open.
 
+### fix(build): every download carries the licences of what is inside
+
+**Area:** `fix(build)`, `feat(app)`
+
+- Packages now have a `licenses/` folder with the texts for reframe, Qt, FFmpeg and its codecs, fonts, icons, system libraries and every Rust crate. Downloads up to 1.1.2 had none. `cargo xtask licenses` generates it, and packaging fails when a library inside has no text or a crate has a licence we do not allow.
+- **More actions, Licences** shows the texts in the app, offline, with search. Phone builds have them compiled in.
+- `scripts/check-qt-licenses.sh` also finds programs that link a GPL-only Qt module, and no longer removes Qt's print plug-in on macOS by mistake.
+
 ### fix: everything the editor offers works; phones can start a project
 
 **Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`

@@ -1116,6 +1116,10 @@ fn every_action_errors_typed() {
         ),
         ("set_magnet", json!({ "on": 3 }).to_string()),
         // assets
+        (
+            "licence_text",
+            json!({ "file": "../../etc/passwd" }).to_string(),
+        ), // not in the index
         ("import_media", json!({ "paths": [42] }).to_string()),
         (
             "import_bundled",
@@ -1339,6 +1343,7 @@ fn every_action_errors_typed() {
         "pause",
         "recent_projects",
         "bundled_assets",
+        "licences",
         "discard_changes",
         "fonts",
         "shortcuts",

@@ -18,6 +18,17 @@ touch "$tmp/clean/Frameworks/QtCore.framework/QtCore" "$tmp/clean/PlugIns/platfo
   "$tmp/clean/Frameworks/libQt6Quick_arm64-v8a.so" "$tmp/clean/qml/QtQuick/Controls/libqtquickcontrols2plugin.dylib"
 expect 0 "clean bundle passes" "$tmp/clean"
 
+touch "$tmp/clean/PlugIns/libcocoaprintersupport.dylib"
+printf 'x\0libQt6Quick.so.6\0QtQuick.framework/QtQuick\0Qt6Qml.dll\0' > "$tmp/clean/program.so"
+expect 0 "the print plug-in and ordinary linked modules pass" "$tmp/clean"
+
+for name in libQt6Quick3D.so.6 Qt6Mqtt.dll @rpath/QtGraphs.framework/Versions/A/QtGraphs QT6HTTPSERVER.dll; do
+  rm -rf "$tmp/bad"; mkdir -p "$tmp/bad"; printf 'ELF\0%s\0' "$name" > "$tmp/bad/program.so"
+  expect 1 "a library that links $name fails" "$tmp/bad"
+  mv "$tmp/bad/program.so" "$tmp/bad/program"; chmod +x "$tmp/bad/program"
+  expect 1 "a program that links $name fails" "$tmp/bad"
+done
+
 for name in libQt6Quick3D.so QtGraphs.framework libQt6Graphs_arm64-v8a.so libqtquicktimelineplugin.dylib \
   QtVirtualKeyboard libQt6Lottie.so Qt6Mqtt.dll libQt6Grpc.so Qt6HttpServer.dll QtNetworkAuth libQt6CoAP.so \
   libQt6QmlCompiler.a QtWaylandCompositor Qt6Quick3DPhysics.dll Qt6CanvasPainter.dll; do

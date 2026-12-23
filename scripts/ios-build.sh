@@ -54,6 +54,11 @@ VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | se
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 profile_dir=debug; cargo_release=()
 if [ "${ARCHIVE:-0}" = 1 ]; then profile_dir=release; cargo_release=(--release); fi
+# The licence folder the app embeds (issue #129): build.rs compiles it in, so the dialog works offline on the phone.
+# The path is absolute because build.rs runs in its crate directory.
+LICENSES_OUT="$PWD/target/licenses/$RUST_TARGET"
+cargo xtask licenses --target "$RUST_TARGET" --qt-version "$REFRAME_QT_VERSION" --out "$LICENSES_OUT"
+export REFRAME_LICENSES_DIR="$LICENSES_OUT"
 cargo rustc --locked -p reframe-mobile --lib --crate-type staticlib --target "$RUST_TARGET" ${cargo_release[@]+"${cargo_release[@]}"}
 LIB="$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/$RUST_TARGET/$profile_dir/libreframe_mobile.a"
 

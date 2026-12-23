@@ -170,6 +170,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `remove_asset` | `asset` (id) | created: none | Core refuses when clips still use it |
 | `asset_waveform` | `asset` (id), `buckets?` (u32, default 400) | data: `{peaks: [[min, max], …]}` | Uses the worker's peaks when they match, else decodes. Missing file or asset fails |
 | `bundled_assets` | none | data: `{installed, packs}` | Lists the local generated starter packs and their asset keys; `installed` is false when the pack directory is unavailable |
+| `licences` | none | data: `{installed, error, target, components}` | Lists the licence texts in the `licenses/` folder beside the app (`components` sorted by kind then name, each with `name, version, license, kind, source, files, libraries`); without a usable folder it lists the built-in reframe licence with `installed` false, and `error` is set when the index itself is broken |
+| `licence_text` | `file` (a path listed in the catalogue) | data: `{text}` | Reads one licence file as UTF-8; a path not listed in the index is refused, so the dialog cannot read arbitrary files |
 | `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT, WAV or PNG into `media/` through `import_media`; templates are data files and are not imported as media |
 | `clip_waveform` | `clip` (id), `buckets?` (default 200) | data: `{peaks: …}` | The span the clip plays (trim, speed, reverse applied). "that clip makes no sound" |
 

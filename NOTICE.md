@@ -13,3 +13,8 @@ Third-party software keeps its own licences:
 - **Rust crates** are used under their permissive or MPL-2.0 licences, enforced by `cargo deny` (`deny.toml`).
 - **Fonts, icons, effects, sounds, LUTs and models** bundled with the app carry their own licences, recorded
   with their source (for example `crates/app/assets/icons/LICENSE`).
+
+Every package carries the full texts in its `licenses/` folder, and the app shows them under **More actions,
+Licences**. `cargo xtask licenses` writes that folder from `Cargo.lock`, `vendor/ffmpeg.toml` and the bundled
+folders; nothing in it is kept by hand. Its `README.txt` says which Qt and FFmpeg are inside, where their
+sources are and how to replace the libraries.
