@@ -3,9 +3,9 @@
 //! `None` and nothing in this crate runs.
 //!
 //! The flow ([`check`], then [`apply`]): ask the GitHub API for the latest release, build the
-//! package and `SHA256SUMS.txt` URLs from the pinned repository and the validated tag, download the
-//! package with a size cap, verify its SHA-256 against the release's checksum file, and replace the
-//! installation ([`Target`]). Everything network-facing sits behind [`Fetch`]; the real transport
+//! package and `SHA256SUMS.txt` URLs from the pinned repository and the validated tag, check that a trusted key
+//! signed the checksum file for exactly this version ([`signature`]), download the package with a
+//! size cap, verify its SHA-256 against that file, and replace the installation ([`Target`]). Everything network-facing sits behind [`Fetch`]; the real transport
 //! ([`Http`], feature `http`) is HTTPS with the operating system's trust store. Nothing runs
 //! unless the user turned update checks on or asked for one ([`Prefs`]).
 //!
@@ -18,6 +18,7 @@ mod fetch;
 mod install;
 mod prefs;
 mod release;
+pub mod signature;
 mod version;
 
 pub use apply::{apply, check};

@@ -7,12 +7,22 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+
 ### feat(agent): talk to the user's own model provider
 
 **Area:** `feat(agent)`
 
 - New crate `reframe-agent`, model layer only: streamed conversations with tools, pictures and reasoning through Anthropic, OpenAI, Gemini and any OpenAI-compatible server (OpenRouter, Ollama, LM Studio, vLLM). Nothing in the app uses it yet.
 - Reasoning items return byte for byte, a request is never repeated after its first event, and a blocked stream stops at once when cancelled. The key never appears in an error or in debug output, and addresses that would expose it are refused. Tested against a loopback server; not yet confirmed with real keys ([Agent Crate](docs/wiki/agent-crate.md)).
+
+### feat(update): updates must be signed by the owner
+
+**Area:** `feat(update)`, `feat(build)`, `docs(wiki)`
+
+- An installed app downloads an update only when `SHA256SUMS.txt` carries an Ed25519 signature, for exactly that version, by one of two public keys compiled into the app. Before, anyone able to publish a GitHub release could send any program to everyone who had turned updates on.
+- `cargo xtask release-key new|sign|check` creates keys outside the repository and signs. `scripts/sign-release.sh` checks a draft release's checksums and build provenance on the owner's computer, signs it and publishes it.
+- Releases start as drafts, with GitHub's build provenance for every package. A tag whose app lacks the update keys is refused before anything is built. The Rust version is pinned in `rust-toolchain.toml` for everyone, CI included.
+- `docs/wiki/store-release.md` explains losing and replacing a key, and compares ways to sign the Windows program. Neither the real keys nor a Windows certificate exist yet; both are the owner's to create.
 
 ### fix(core): undo takes back a whole gesture
 
@@ -33,7 +43,7 @@ Two more faults that only Linux and Windows builds had:
 - The Windows and Linux releases were built with Qt 6.8.3, which lacks the `SafeArea` the interface uses, so menus, dialogs and the start page logged errors. They now use Qt 6.9.3, like the phone builds.
 - Optimised files of very small videos failed on computers without a hardware encoder, because OpenH264 takes no side under 16 pixels. They are no longer made smaller than that, and an export below it says why it cannot be done.
 
-Not verified: the workflows have not run on GitHub runners, so the 20-minute pull-request budget, the warm cache, the Windows and macOS builds, the nightly and Android jobs and the release gate are unproven. Branch protection on `main` is an owner setting and has not been changed. Issue #132.
+Not verified: that a pull request with a warm cache finishes within 20 minutes, and the nightly macOS and Android jobs, which GitHub had no macOS computer free for.
 
 ### docs(repo): code from others waits for a settled agreement, and a check enforces it
 
@@ -49,6 +59,7 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 
 - Stabilization and flicker removal were stored per frame of the clip, so splitting, trimming, changing speed or reversing it applied the correction of another frame. They are now stored by the time in the source video and stay with the picture they were measured on.
 - Project format v7. Older projects are upgraded on opening: results that still fit are kept, and clips where they no longer do are named on opening, in Smart tools and in `reframe info`, to run the tool again. Not detectable: a v6 clip whose start was trimmed by as much as its end was extended after the analysis.
+
 ### fix(media): iPhone HDR videos are no longer overexposed
 
 **Area:** `fix(media)`
@@ -56,6 +67,7 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 - Videos recorded in HDR (HLG from iPhones, Dolby Vision 8.4, HDR10) or in wide colour (BT.2020, Display P3) are converted to normal colours in the player, exports, thumbnails, proxies and smart tools. Eight test patches stored the way an iPhone does it match Apple's own conversion within 6 levels, greys within 2, with software and with macOS hardware decoding. Other videos do not change.
 - Optimised files of such videos have to be made again: the old ones were overexposed and are no longer used.
 - Dolby Vision files without an ordinary picture inside (profile 5) are refused on import with the reason. A switch per clip for files with wrong labels follows with the next project format.
+
 ### fix(build): every download carries the licences of what is inside
 
 **Area:** `fix(build)`, `feat(app)`
@@ -199,6 +211,7 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 **Area:** `docs(repo)`
 
 - `LICENSING.md` no longer implies LGPL Qt is covered by the Owner's grant: dependencies keep their own licences. `CLA.md` drops the patent-termination sentence (it ended the wrong party's rights) and lists it as an open point for counsel. The copyright grant (section 2) now goes to the Owner only; other recipients get contributions under the distribution licence.
+
 ### feat(app): add project-backed teleprompter and bilingual caption lanes
 
 **Area:** `feat(app)`, `feat(core)`, `feat(render)`
@@ -249,6 +262,7 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 
 - `LICENSE` is now the Mozilla Public License 2.0 (was all rights reserved). `Cargo.toml` and every crate use `license = "MPL-2.0"`; third-party notices moved to `NOTICE.md`.
 - README, CONTRIBUTING (inbound = outbound, no CLA), AGENTS.md, `deny.toml` and the wiki say so. GPL-only Qt modules stay banned.
+
 ### feat(timeline): wire media drops, waveforms and track switches
 
 **Area:** `feat(timeline)`, `feat(app)`, `feat(core)`
@@ -274,6 +288,7 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 - The README and development guide now say that the editor needs the pinned LGPL FFmpeg (`cargo xtask ffmpeg`) before `cargo run -p reframe-app`, and how to point `FFMPEG_PKG_CONFIG_PATH` at a non-Apple-Silicon build.
 - The development guide's repository layout lists all thirteen crates and its status line matches what is built where.
 - `.gitignore` ignores `target-ci/` and drops duplicated entries.
+
 ### feat(app): customizable keyboard shortcuts
 
 **Area:** `feat(app)`, `docs(wiki)`
@@ -383,6 +398,7 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 - **Intentional empty states.** The player stage shows an import action when the project has no clips (wired to the import dialog), and the empty timeline shows a dashed drop hint (`DashedOutline`). The transport is one cluster with a tabular timecode and a prominent play control.
 - **Tests.** The scripted suite checks design tokens, button-family membership, accessible names and phone hit targets; shell tests cover stage/timeline empty states and import wiring. The offscreen end-to-end editing and export session runs at 393 px, 834 px and 1280 px.
 - **Not verified:** on-device screens (iOS/Android); screen-reader speech output; tablet-class layouts were exercised offscreen only.
+
 ### feat: logo and app icon
 
 **Area:** `feat(ui)`, `feat(mobile)`, `feat(build)`, `docs(repo)`

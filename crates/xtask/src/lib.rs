@@ -7,6 +7,7 @@ pub mod fetch;
 pub mod licenses;
 pub mod manifest;
 pub mod platform;
+pub mod release_key;
 pub mod starter;
 pub mod verify;
 
@@ -66,6 +67,32 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["target", "qt_version", "out"])]
         check: Option<PathBuf>,
     },
+    /// The Ed25519 key that updates are signed with (docs/wiki/store-release.md). Owner only.
+    #[command(subcommand)]
+    ReleaseKey(ReleaseKeyCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReleaseKeyCommand {
+    /// Create a private key file outside the repository and print its public line for
+    /// crates/update/keys/release.txt.
+    New {
+        /// `current` or `spare`.
+        name: String,
+        /// Where to write the private key; the file must not exist.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Sign a release's SHA256SUMS.txt; writes SHA256SUMS.txt.sig beside it.
+    Sign {
+        #[arg(long)]
+        key: PathBuf,
+        /// The release version, for example 1.2.0.
+        version: String,
+        checksums: PathBuf,
+    },
+    /// Fail unless the app is built with two different public keys.
+    Check,
 }
 
 pub fn repo_root() -> PathBuf {
@@ -131,7 +158,33 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
                 "--qt-version and --out are needed".to_owned(),
             )),
         },
+        Command::ReleaseKey(command) => release_key(&root, command),
     }
+}
+
+fn release_key(root: &Path, command: ReleaseKeyCommand) -> Result<(), XtaskError> {
+    match command {
+        ReleaseKeyCommand::New { name, out } => {
+            let public = release_key::create(&out, root)?;
+            println!("{}", release_key::list_entry(&name, public));
+        }
+        ReleaseKeyCommand::Sign {
+            key,
+            version,
+            checksums,
+        } => {
+            let version = version
+                .parse()
+                .map_err(|e: reframe_update::UpdateError| XtaskError::ReleaseKey(e.to_string()))?;
+            let trusted = release_key::check_list()?;
+            let out = release_key::sign(&key, version, &checksums, &trusted)?;
+            println!("wrote {}", out.display());
+        }
+        ReleaseKeyCommand::Check => {
+            println!("{} release keys", release_key::check_list()?.len());
+        }
+    }
+    Ok(())
 }
 
 fn ffmpeg(

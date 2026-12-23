@@ -16,6 +16,9 @@ pub enum UpdateError {
     /// The downloaded file is not the file the release checksums describe.
     #[error("the download does not match the published checksum")]
     ChecksumMismatch,
+    /// The release is not signed by a key compiled into this app.
+    #[error("the update is not trusted: {0}")]
+    Signature(&'static str),
     /// A response or package is larger than the updater accepts.
     #[error("{what} is larger than the {limit} byte limit")]
     TooLarge { what: &'static str, limit: u64 },

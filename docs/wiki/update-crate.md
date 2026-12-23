@@ -14,8 +14,8 @@
 ```mermaid
 flowchart LR
   A[GET api.github.com/.../releases/latest] --> B[parse_offer: tag, draft, sizes]
-  B -->|newer| C[GET SHA256SUMS.txt]
-  C --> D[download package, size-capped, SHA-256 on the fly]
+  B -->|newer| C[GET SHA256SUMS.txt and its signature]
+  C -->|a trusted key signed it for this version| D[download package, size-capped, SHA-256 on the fly]
   D -->|hash equals the published one| E[Target::install]
   D -->|anything else| F[delete the download, change nothing]
   E --> G[relaunch, quit]
@@ -26,6 +26,7 @@ flowchart LR
 | `release` | `Platform` (asset names), `parse_offer`, `checksum_for`. Only the tag, the draft/prerelease flags, asset sizes and notes are read from the API JSON; the package and checksum URLs are **built** from the pinned repository and the validated `v<MAJOR.MINOR.PATCH>` tag, never copied from the response. |
 | `fetch` | `Fetch` trait (open an https URL, read bytes), `get` with a size cap, and `Http` (feature `http`): `ureq` over `rustls` (ring) with the operating system's trust store (`rustls-platform-verifier`), https only, five redirects, one-hour overall timeout. |
 | `apply` | `check` and `apply`: the two jobs. `apply` refuses a download longer or shorter than the published size or whose SHA-256 differs from `SHA256SUMS.txt`, and the downloaded file never outlives the call. |
+| `signature` | The compiled-in public keys, the signed message and `verify`. |
 | `install` | `Target::detect/install/relaunch/clean_leftovers`. |
 | `prefs` | `updates.json` in the app config directory: `auto_check`, `last_check`. Damaged files read as the defaults. |
 | `controller` | The Qt-free state machine (`idle`, `checking`, `up_to_date`, `available`, `downloading`, `ready`, `failed`) and the JSON snapshot QML reads. |
@@ -44,8 +45,18 @@ The zip is unpacked into `<install>/.update-staging/` (same volume, so installin
 
 ## Trust
 
-The download is trusted because it came over TLS from `github.com/skepjandi/reframe/releases/download/<tag>/` (certificates checked against the operating system's store) **and** its SHA-256 equals the one in the same release's `SHA256SUMS.txt`. That catches corruption, truncation and a hostile CDN or mirror. It does **not** protect against someone who can publish to the repository's releases, because they would publish matching checksums. [Security](./security.md#network) calls the update channel "signed"; a detached signature (ed25519 over `SHA256SUMS.txt`, public key compiled in, private key a CI secret) needs the owner's key and a release-workflow step and is **not** implemented. Windows Authenticode signing is likewise not done ([Store Release](./store-release.md#desktop-releases-github)).
+An update is installed only when all of these hold, in this order:
+
+1. The release data and files come over TLS from the pinned repository (certificates checked against the operating system's store).
+2. The offered version is newer than the running one.
+3. `SHA256SUMS.txt.sig` is an Ed25519 signature by one of the keys in `crates/update/keys/release.txt`, compiled into the app, over the text `reframe update v1`, the offered version and the exact bytes of `SHA256SUMS.txt` (`signature::signed_message`). **Nothing is downloaded before this passes.**
+4. The package has the published size and the SHA-256 that file lists.
+
+The private key is only on the owner's computer, never on GitHub. So someone who takes over the repository, its workflows or a maintainer's account can publish a release but cannot make an installed app accept it. Because the version is signed too, an old, genuinely signed release cannot be offered again as a new one. What remains: a stolen private key together with the right to publish, and holding updates back (an app simply sees no newer version). Two keys are compiled in, so a lost one can be replaced: [Store Release](./store-release.md#signing-a-release).
+
+`ring` checks the signature. It was already part of the build through `rustls`. Windows Authenticode signing is a separate question and not done ([options](./store-release.md#windows-code-signing-not-decided)).
+
 
 ## Tests
 
-`cargo test -p reframe-update` (no Qt, no network): version parsing and ordering, release JSON including hostile tags/sizes/JSON and the "URLs are built, not copied" rule, checksum-file parsing, tampered/short/long downloads leave the old install intact, the Windows folder swap (replace, stale files from the manifest, user files preserved across two updates, damaged manifest, rollback after a failed move, leftovers cleanup), hostile zips (`..`, absolute, outside `Reframe/`, empty, missing executable or marker), `Target::detect` for dev builds, the state machine and the preferences throttle. The transport is faked through `Fetch`; `cargo clippy -p reframe-update --features http` compiles the real one.
+`cargo test -p reframe-update` (no Qt, no network): version parsing and ordering, release JSON including hostile tags/sizes/JSON and the "URLs are built, not copied" rule, checksum-file parsing, refusal of a missing signature, a foreign key, a changed list and an old release under a new version before anything is downloaded, tampered/short/long downloads leave the old install intact, the Windows folder swap (replace, stale files from the manifest, user files preserved across two updates, damaged manifest, rollback after a failed move, leftovers cleanup), hostile zips (`..`, absolute, outside `Reframe/`, empty, missing executable or marker), `Target::detect` for dev builds, the state machine and the preferences throttle. The transport is faked through `Fetch`; `cargo clippy -p reframe-update --features http` compiles the real one.

@@ -11,9 +11,10 @@ use crate::error::{Result, UpdateError};
 use crate::fetch::{self, Fetch};
 use crate::install::Target;
 use crate::release::{
-    CHECKSUMS_ASSET, LATEST_RELEASE_URL, MAX_CHECKSUMS_BYTES, MAX_RELEASE_BYTES, Offer, Platform,
-    checksum_for, parse_offer,
+    CHECKSUMS_ASSET, LATEST_RELEASE_URL, MAX_CHECKSUMS_BYTES, MAX_RELEASE_BYTES,
+    MAX_SIGNATURE_BYTES, Offer, Platform, SIGNATURE_ASSET, checksum_for, parse_offer,
 };
+use crate::signature::{self, PublicKey};
 use crate::version::Version;
 
 /// The newer release for `platform`, or `None` when `current` is the latest.
@@ -27,10 +28,21 @@ pub fn check(fetch: &dyn Fetch, current: Version, platform: Platform) -> Result<
     parse_offer(&json, current, platform)
 }
 
-/// Downloads the offer's package, checks it against the release's `SHA256SUMS.txt` and installs it.
-/// `progress` receives the bytes downloaded so far. Nothing is installed unless the checksum
-/// matches; the downloaded file never outlives the call.
+/// Checks that a trusted key signed the release's `SHA256SUMS.txt` for the offered version,
+/// downloads the offer's package, checks it against that file and installs it. `progress` receives
+/// the bytes downloaded so far. Nothing is downloaded without a valid signature and nothing is
+/// installed unless the checksum matches; the downloaded file never outlives the call.
 pub fn apply(
+    fetch: &dyn Fetch,
+    offer: &Offer,
+    target: &Target,
+    progress: &mut dyn FnMut(u64),
+) -> Result<()> {
+    apply_trusting(&signature::trusted_keys()?, fetch, offer, target, progress)
+}
+
+fn apply_trusting(
+    keys: &[PublicKey],
     fetch: &dyn Fetch,
     offer: &Offer,
     target: &Target,
@@ -42,6 +54,13 @@ pub fn apply(
         CHECKSUMS_ASSET,
         MAX_CHECKSUMS_BYTES,
     )?;
+    let signed = fetch::get(
+        fetch,
+        &offer.signature_url,
+        SIGNATURE_ASSET,
+        MAX_SIGNATURE_BYTES,
+    )?;
+    signature::verify(offer.version, &sums, &signed, keys)?;
     let expected =
         checksum_for(&String::from_utf8_lossy(&sums), offer.asset.name).ok_or_else(|| {
             UpdateError::Release(format!(
@@ -109,6 +128,23 @@ mod tests {
     use super::*;
     use crate::fetch::fake::Fake;
     use crate::release::Asset;
+    use crate::signature::testing::Signer;
+
+    /// `apply` as a build that trusts only the test signer.
+    fn apply(
+        fetch: &dyn Fetch,
+        offer: &Offer,
+        target: &Target,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<()> {
+        apply_trusting(&[Signer::new(1).public()], fetch, offer, target, progress)
+    }
+
+    fn serve(fake: Fake, signer: &Signer, version: &str, sums: &str) -> Fake {
+        let signature = signer.sign(version.parse().unwrap(), sums.as_bytes());
+        fake.with("https://dl/sums", sums)
+            .with("https://dl/sums.sig", signature)
+    }
 
     fn sha(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
@@ -127,6 +163,7 @@ mod tests {
                 size: package.len() as u64,
             },
             checksums_url: "https://dl/sums".into(),
+            signature_url: "https://dl/sums.sig".into(),
         }
     }
 
@@ -135,9 +172,12 @@ mod tests {
         let image = dir.path().join("Reframe.AppImage");
         fs::write(&image, "old image").unwrap();
         let sums = format!("{sums_hash}  {}\n", offer(package).asset.name);
-        let fake = Fake::default()
-            .with("https://dl/app", served)
-            .with("https://dl/sums", sums);
+        let fake = serve(
+            Fake::default().with("https://dl/app", served),
+            &Signer::new(1),
+            "1.1.0",
+            &sums,
+        );
         (dir, Target::AppImage(image), fake)
     }
 
@@ -190,20 +230,54 @@ mod tests {
     fn a_missing_checksum_entry_stops_before_downloading() {
         let package = b"new image bytes";
         let (dir, target, _) = setup(package, package, &sha(package));
-        let fake = Fake::default()
-            .with("https://dl/app", package.to_vec())
-            .with("https://dl/sums", format!("{}  other-file\n", sha(package)));
+        let fake = serve(
+            Fake::default().with("https://dl/app", package.to_vec()),
+            &Signer::new(1),
+            "1.1.0",
+            &format!("{}  other-file\n", sha(package)),
+        );
         assert!(matches!(
             apply(&fake, &offer(package), &target, &mut |_| ()),
             Err(UpdateError::Release(_))
         ));
-        assert_eq!(*fake.requested.lock().unwrap(), ["https://dl/sums"]);
+        assert_eq!(
+            *fake.requested.lock().unwrap(),
+            ["https://dl/sums", "https://dl/sums.sig"]
+        );
         assert_eq!(contents(&dir), "old image");
     }
 
     #[test]
+    fn an_untrusted_release_is_refused_before_anything_is_downloaded() {
+        let package = b"evil image bytes";
+        let name = offer(package).asset.name;
+        let sums = format!("{}  {name}\n", sha(package));
+        let genuine = Signer::new(1).sign("1.1.0".parse().unwrap(), b"another list");
+        let releases = [
+            // The publisher's account is taken over: valid checksums, signed by someone else.
+            serve(Fake::default(), &Signer::new(9), "1.1.0", &sums),
+            // An old, genuinely signed release offered as the new version.
+            serve(Fake::default(), &Signer::new(1), "1.0.0", &sums),
+            // The checksum list was changed after signing.
+            Fake::default()
+                .with("https://dl/sums", sums.clone())
+                .with("https://dl/sums.sig", genuine),
+            // No signature at all.
+            Fake::default().with("https://dl/sums", sums.clone()),
+        ];
+        for fake in releases {
+            let (dir, target, _) = setup(package, package, &sha(package));
+            let fake = fake.with("https://dl/app", package.to_vec());
+            assert!(apply(&fake, &offer(package), &target, &mut |_| ()).is_err());
+            let requested = fake.requested.lock().unwrap().clone();
+            assert!(!requested.contains(&"https://dl/app".to_owned()));
+            assert_eq!(contents(&dir), "old image");
+        }
+    }
+
+    #[test]
     fn check_reads_the_latest_release_url_only() {
-        let json = r#"{"tag_name":"v1.1.0","assets":[{"name":"Reframe-linux-x86_64.AppImage","size":5},{"name":"SHA256SUMS.txt","size":5}]}"#;
+        let json = r#"{"tag_name":"v1.1.0","assets":[{"name":"Reframe-linux-x86_64.AppImage","size":5},{"name":"SHA256SUMS.txt","size":5},{"name":"SHA256SUMS.txt.sig","size":128}]}"#;
         let fake = Fake::default().with(LATEST_RELEASE_URL, json);
         let current: Version = "1.0.0".parse().unwrap();
         let found = check(&fake, current, Platform::LinuxX64).unwrap().unwrap();
