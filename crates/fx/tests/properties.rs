@@ -27,7 +27,7 @@ fn frame(w: u32, h: u32, seed: u8) -> Frame {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(ProptestConfig::with_cases(24 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn effects_with_arbitrary_in_range_params_keep_size_and_never_panic(

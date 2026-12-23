@@ -37,7 +37,7 @@ fn render(sources: Vec<AudioSource>, ch: u16, frames: i64) -> Vec<f32> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(64 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn impulse_lands_on_exactly_its_start_frame(start in 0i64..5000, len in 1usize..50) {

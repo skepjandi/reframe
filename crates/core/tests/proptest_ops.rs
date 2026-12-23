@@ -335,7 +335,7 @@ fn invariants(p: &Project) {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 120, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig::with_cases(120 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn random_sequences_keep_invariants_and_undo_exactly(steps in proptest::collection::vec(step(), 1..40)) {

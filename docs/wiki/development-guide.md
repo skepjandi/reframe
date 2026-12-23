@@ -64,6 +64,9 @@ Run the editor offscreen the way the test does: `QT_QPA_PLATFORM=offscreen QT_QU
 - **Performance** budgets from the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) become benchmarks (`cargo bench` or an `examples/bench`) with results recorded there.
 - Mock the network. Screenshots and LLM visual inspection are not test evidence.
 - Manual on-device checks (each OS, each phone) are the owner's; say in the PR which were not run.
+- **Continuous integration** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: `cargo fmt --check` and `cargo deny`; `scripts/ci-scope.sh` picks the heavy jobs a change needs; clippy with `-D warnings` and the tests on the default members (Linux, Windows, macOS); the FFmpeg media, render and CLI tests (Linux, against the pinned FFmpeg build); and the `reframe-app` clippy and tests (Linux, Qt 6.8.3, offscreen). A change to documentation or packaging scripts runs no heavy job, a change inside `crates/app` only the Qt job. `CI passed` sums them up and is the one required check. `release.yml` calls `ci.yml` first, so a tag cannot ship unless the same checks pass on that commit.
+- **Nightly** (`.github/workflows/nightly.yml`, daily and on demand): the Qt shell and media tests on Windows and macOS, the Android build, and the long property tests (`PROPTEST_FACTOR=50` multiplies every suite's own case count).
+- **Owner-only tests** are `#[ignore]`d because CI runners have no VideoToolbox hardware path and no sound device. Run them by hand on the machine they describe: `cargo test -p reframe-media --test export -- --ignored` and `cargo test -p reframe-media --test video -- --ignored` (VideoToolbox, macOS); `cargo test -p reframe-audio --features device -- --ignored` (real output and input device smoke tests).
 
 ## Repository layout
 

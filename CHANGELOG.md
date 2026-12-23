@@ -12,6 +12,13 @@ All notable changes to reframe are documented here.
 **Area:** `fix(core)`
 
 - A gesture that touched more than one part of the project (two tracks, the name and the canvas, a new marker) kept only its first edit's inverse, so one undo restored part of it or failed with `IdBeyondCounter` and stayed stuck. `History` now merges the inverses (`Patch::absorb`): each part keeps its oldest value. A merged step's weight is counted again, so the history limits hold. A property test undoes and redoes random edit sequences under one gesture.
+### ci: tests run on GitHub for every pull request
+
+**Area:** `ci`, `build`, `docs`
+
+Pull requests run clippy and the tests on Linux, Windows and macOS, the FFmpeg media, render and CLI tests and the Qt shell tests on Linux, and `cargo deny`. Jobs a change cannot affect are skipped (`scripts/ci-scope.sh`), and one job, `CI passed`, sums up the rest. Actions are pinned to commits. The release tag waits for the same checks. A nightly run covers the Qt shell on Windows and macOS, the Android build and the property tests with 50 times their usual cases (their counts were fixed in code, so `PROPTEST_CASES` had no effect; `PROPTEST_FACTOR` multiplies them). The pre-commit hook now runs fmt and clippy only. Hardware and sound-device tests are `#[ignore]`d and run by the owner.
+
+Not verified: the workflows have not run on GitHub runners, so the 20-minute pull-request budget, the warm cache, the Windows and macOS builds, the nightly and Android jobs and the release gate are unproven. Branch protection on `main` is an owner setting and has not been changed. Issue #132.
 
 ### docs(repo): code from others waits for a settled agreement, and a check enforces it
 

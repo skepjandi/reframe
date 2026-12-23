@@ -434,7 +434,7 @@ mod tests {
         use proptest::prelude::*;
 
         proptest! {
-            #![proptest_config(ProptestConfig::with_cases(24))]
+            #![proptest_config(ProptestConfig::with_cases(24 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
             #[test]
             fn never_panics_and_length_holds(
                 samples in proptest::collection::vec(proptest::num::f32::ANY, 0..3000),

@@ -1,30 +1,67 @@
 name: CI
 
-# Deliberately small. Clippy, tests and the Qt editor checks are heavy and run in the pre-commit hook
-# (.githooks/pre-commit, installed with scripts/install-hooks.sh). Windows and Linux packages are built by
-# release.yml. Keep this file to checks that take seconds.
+# Runs on every pull request and every push to main, and is reused by release.yml (workflow_call), so a tag
+# cannot ship unless these checks pass on that commit. scripts/ci-scope.sh decides which heavy jobs a change
+# needs; a documentation change needs none. "CI passed" is the one check that `main` requires.
+# Hardware encoders and sound devices are not on GitHub's machines; their tests are #[ignore]d and listed in
+# docs/wiki/development-guide.md for the owner to run by hand.
+# Nightly and long-running checks (Qt on Windows and macOS, Android, longer property tests) are in nightly.yml.
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QT_VERSION: 6.8.3
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.scope.outputs.core }}
+      app: ${{ steps.scope.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Script tests
+        run: for test in scripts/tests/test-*.sh; do echo "== $test"; bash "$test"; done
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          # Only pull requests and pushes to main are narrowed by their diff. A release tag, or a base commit
+          # that cannot be found, runs everything.
+          files="everything"
+          if [ "$EVENT" = pull_request ] || [ "$REF" = refs/heads/main ]; then
+            files="$(git diff --name-only "$BASE...$HEAD")" || files="everything"
+          fi
+          printf '%s\n' "$files" | scripts/ci-scope.sh | tee -a "$GITHUB_OUTPUT"
+
   fmt:
     name: Formatting
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: rustfmt
       - run: cargo fmt --all --check
 
@@ -33,5 +70,173 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+
+  linux-core:
+    name: Linux, default members
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake libclang-dev
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+  linux-media:
+    name: Linux, media, render and CLI with rendering
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      FFMPEG_PKG_CONFIG_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config nasm yasm cmake curl file patchelf xz-utils zlib1g-dev libclang-dev libva-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdbus-1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2-dev
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: cargo xtask ffmpeg --jobs "$(nproc)"
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
+      - name: Clippy
+        run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-cli --features reframe-cli/render --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-cli --features reframe-cli/render
+
+  linux-app:
+    name: Linux, Qt app (self-tests without a screen)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      FFMPEG_PKG_CONFIG_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config nasm yasm cmake curl file patchelf xz-utils zlib1g-dev libclang-dev libva-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdbus-1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2-dev
+      - name: Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - name: QMAKE
+        run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: cargo xtask ffmpeg --jobs "$(nproc)"
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
+      - name: Clippy
+        run: cargo clippy --locked -p reframe-app --all-targets -- -D warnings
+      - name: Tests (includes the offscreen self-test)
+        run: cargo test --locked -p reframe-app
+
+  windows-core:
+    name: Windows, default members
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+  macos-core:
+    name: macOS, default members
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cmake
+        run: command -v cmake >/dev/null || brew install cmake
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+  passed:
+    name: CI passed
+    needs: [changes, fmt, deny, linux-core, linux-media, linux-app, windows-core, macos-core]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # The first three always run; the others may be skipped by the change's scope.
+          echo "$RESULTS" | jq -e '
+            (.changes.result == "success") and (.fmt.result == "success") and (.deny.result == "success")
+            and all(.[]; .result == "success" or .result == "skipped")' > /dev/null

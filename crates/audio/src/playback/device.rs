@@ -248,8 +248,9 @@ use Sample as _;
 mod tests {
     use super::*;
 
-    /// Smoke test against the real device. Prints why and returns when there is none (CI).
+    /// Smoke test against the real device. Prints why and returns when there is none.
     #[test]
+    #[ignore = "needs a real sound device; GitHub runners have none. Owner runs: cargo test -p reframe-audio --features device -- --ignored"]
     fn real_device_smoke() {
         let Ok(mut out) = CpalOutput::open_default(48_000, 2) else {
             println!("SKIPPED real_device_smoke: no usable output device/config on this machine");
@@ -274,6 +275,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a real sound input device; GitHub runners have none. Owner runs: cargo test -p reframe-audio --features device -- --ignored"]
     fn real_input_smoke() {
         let Ok(mut input) = CpalInput::open_default(48_000, 1) else {
             println!("SKIPPED real_input_smoke: no usable input device/config on this machine");
