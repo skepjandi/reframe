@@ -458,9 +458,6 @@ fn an_empty_project_cannot_be_exported_but_renders_the_background() {
 }
 
 #[test]
-    assert!(text(&invalid.stderr).contains("finite and non-negative"));
-    assert!(text(&unknown.stderr).contains("unknown clip 999"));
-    assert!(text(&missing.stderr).contains("missing media"));
 fn render_rejects_oversized_projects_and_half_open_ranges_export() {
     let tmp = tempfile::tempdir().unwrap();
     // Over the format's size limit: refused before the file is read.
