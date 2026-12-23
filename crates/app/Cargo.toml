@@ -52,6 +52,7 @@ audio-device = ["reframe-audio/device"]
 
 [build-dependencies]
 cxx-qt-build = "=0.10.0"
+serde_json.workspace = true
 
 # Compiles the icon and version resource into the Windows executable (build.rs).
 [target.'cfg(windows)'.build-dependencies]

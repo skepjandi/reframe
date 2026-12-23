@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 // The smart tools. The ones that look at every picture or sound run in the background: `status`
 // reports them, one at a time, with a cancel. The rest act at once.
-// Properties: hasClip, hasSound, cutout, mediaName ("" = no media chosen), status ({state, tool, fraction}),
+// Properties: hasClip, hasSound, cutout, again ({stabilize, deflicker}: lost in a format upgrade), mediaName ("" = no media chosen), status ({state, tool, fraction}),
 //   proxies and transcription (their status snapshots), candidates (shorts found), reference (what
 //   the colour match uses).
 // Signals: startRequested(tool), cancelRequested(), actionRequested(action), shortPicked(start, end),
@@ -15,6 +15,7 @@ ScrollArea {
     property bool hasPicture: false
     property bool hasSound: false
     property bool cutout: false
+    property var again: ({})
     property string mediaName: ""
     property var status: ({ state: "idle", tool: "", fraction: 0 })
     property var proxies: ({ state: "idle", fraction: 0, count: 0, totalAssets: 0, useProxies: false })
@@ -56,9 +57,17 @@ ScrollArea {
             onCanceled: root.cancelRequested()
         }
         Heading { text: root.hasClip ? "Selected clip" : "Select a clip on the timeline to use these" }
-        Btn { Layout.fillWidth: true; text: "Stabilize"; name: "Stabilize selected clip"; enabled: root.hasPicture && !root.busy
+        Txt {
+            objectName: "analyseAgain"
+            visible: root.again.stabilize === true || root.again.deflicker === true
+            Layout.fillWidth: true
+            text: "This clip was changed after it was analysed, so the old result no longer fits. Run the tool again to get it back."
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+        Btn { Layout.fillWidth: true; text: root.again.stabilize ? "Stabilize again" : "Stabilize"; name: "Stabilize selected clip"; enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("stabilize") }
-        Btn { Layout.fillWidth: true; text: "Remove flicker"; name: "Deflicker selected clip"; enabled: root.hasPicture && !root.busy
+        Btn { Layout.fillWidth: true; text: root.again.deflicker ? "Remove flicker again" : "Remove flicker"; name: "Deflicker selected clip"; enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("deflicker") }
         Btn { Layout.fillWidth: true; text: "Follow the subject in this canvas"; name: "Auto reframe selected clip"; enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("auto_reframe") }

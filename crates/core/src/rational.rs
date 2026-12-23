@@ -250,10 +250,10 @@ mod tests {
 
         #[test]
         fn floor_is_within_one(n in 1i64..1000, d in 1i64..1000, t in 0i64..1_000_000_000) {
-            let r = Rational::new(n, d).unwrap();
-            let got = r.mul_ticks_floor(Ticks(t)).unwrap().0 as f64;
-            let exact = r.to_f64() * t as f64;
-            prop_assert!(got <= exact + 1e-6 && exact - got < 1.0 + 1e-6);
+            let got = Rational::new(n, d).unwrap().mul_ticks_floor(Ticks(t)).unwrap().0;
+            // In whole numbers: a float cannot tell results this large apart.
+            let (exact, floor) = (n * t, got * d);
+            prop_assert!(floor <= exact && exact - floor < d);
         }
     }
 }

@@ -79,15 +79,13 @@ fn the_scripted_ui_session_passes() {
     }
     let output = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let failures: Vec<&str> = stdout
-        .lines()
-        .filter(|line| line.starts_with("UITEST FAIL"))
-        .collect();
+    // From the first failure on: a failure's details are on the lines after it.
+    let failure = stdout.find("UITEST FAIL").map(|at| &stdout[at..]);
     assert!(
-        failures.is_empty() && output.status.success(),
+        failure.is_none() && output.status.success(),
         "exit {:?}\n{}",
         output.status,
-        failures.join("\n")
+        failure.unwrap_or_default()
     );
     assert!(
         stdout.contains("UITEST RESULT passed="),

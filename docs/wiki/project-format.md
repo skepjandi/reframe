@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Implemented** in `crates/core` (`reframe-core`): the v6 model (v1–v5 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v7 model (v1–v6 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,7 +8,7 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below (format_version 6)
+├── project.json        # the model below (format_version 7)
 ├── media/              # imported sources; the only place assets may live
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
@@ -24,10 +24,10 @@ CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `sm
 
 All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
 
-## Model (format version 6)
+## Model (format version 7)
 
 ```
-Project   { format_version: 6, name, canvas, assets[], timeline, markers[], captions, teleprompter, next_id }
+Project   { format_version: 7, name, canvas, assets[], timeline, markers[], captions, teleprompter, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
@@ -64,13 +64,14 @@ Clip {
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
                  enhance_voice, vocal_isolation: off|isolate|remove, loudness_normalize,
                  voice_effect?, duck?: {amount_db 1..60, attack, release}, extracted_from? }
-  stabilization { samples: [{translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded per-frame correction path)
-  deflicker     { gains[] }? (bounded per-frame linear gain path)
+  stabilization { samples: [{at, translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded correction path, keyed by source time)
+  deflicker     { gains: [{at, gain}] }? (bounded linear gain path, keyed by source time)
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
+  analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Stabilization samples and deflicker gains are keyed by source time (`at`, a `Ticks` value in the source asset's timeline), strictly ascending. A clip frame uses the last value whose `at` is at or before the source frame it shows (the first value when the frame precedes them all), so the value follows its source frame through trims, splits, moves, speed changes, reversal and freezes. Clip `analyse_again` is an optional v7 flag, false by default, that the v6 → v7 migration sets when it drops analysis; any new stabilization or deflicker write clears it. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -121,7 +122,9 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 ### Migration
 
-`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v6 and checked for idempotence; files newer than this build are refused, never guessed.
+`migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v7 and checked for idempotence; files newer than this build are refused, never guessed.
+
+**v6 → v7:** a clip's `stabilization` and `deflicker` samples were keyed by clip frame index. The migration re-keys each kind to source time: for every clip frame it computes the source time the renderer shows there (speed, trim-in, reverse with its 1 ms step), so the converted samples follow later splits, trims and re-times. A kind is converted only when its sample count equals the clip's frame count at the project frame rate and the result validates. A kind that fails is dropped, and the clip gets `analyse_again: {"stabilize": true}` and/or `{"deflicker": true}` naming only the kinds that need analysis again; the other kind is kept. Plain clips without analysis are untouched. Compound clips are converted recursively against the project frame rate. Known limit: v6 stored no analysis trim-in, so a trim-in change that keeps the duration and frame count cannot be detected, and such samples convert as if the trim were unchanged.
 
 ## Operations
 

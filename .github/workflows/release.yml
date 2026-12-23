@@ -4,8 +4,9 @@ name: Release
 # they ship through the Mac App Store, the App Store and Google Play (AGENTS.md, docs/wiki/store-release.md).
 #
 # Push a tag `v<version>` (the version in the workspace Cargo.toml) to build both desktop packages (Windows:
-# a setup .exe and a zip) and publish them on a GitHub Release. Run it by hand (Actions > Release > Run
-# workflow, pick the branch) to build them as workflow artifacts without publishing anything.
+# a setup .exe and a zip) and leave them on a draft GitHub Release, which the owner signs and publishes
+# with scripts/sign-release.sh. Run it by hand (Actions > Release > Run workflow, pick the branch) to build them as
+# workflow artifacts without publishing anything.
 
 on:
   push:
@@ -27,16 +28,36 @@ jobs:
   # build or a broken QML file stops the release before anything is packaged.
   ci:
     uses: ./.github/workflows/ci.yml
+  # Nothing is built for a tag that could not be released: a wrong version, or an app without the keys that every
+  # later update has to be signed with (docs/wiki/update-crate.md#trust).
+  release-ready:
+    name: Version and update keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Check the tag matches the workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${version}" >&2
+            exit 1
+          fi
+      - name: Check the update keys
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cargo xtask release-key check
   linux:
     name: Linux x86_64 (AppImage)
     runs-on: ubuntu-22.04
-    needs: ci
+    needs: [ci, release-ready]
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: System packages
         run: |
@@ -80,15 +101,14 @@ jobs:
   windows:
     name: Windows x86_64 (setup.exe and zip)
     runs-on: windows-2022
-    needs: ci
+    needs: [ci, release-ready]
     timeout-minutes: 180
     env:
       TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build the xtask
         run: cargo build --release --locked -p reframe-xtask
@@ -125,6 +145,13 @@ jobs:
           for dll in *.dll; do
             ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
           done | sort -u | xargs -r -I{} cp -v {} .
+          # Their licence texts, for scripts/package-windows.sh: one file per library, from the package that owns it.
+          mkdir -p ../share/licenses/system
+          for dll in *.dll; do
+            [ -f "/ucrt64/bin/$dll" ] || continue
+            package="$(pacman -Qqo "/ucrt64/bin/$dll")"
+            pacman -Qlq "$package" | grep "/share/licenses/.*[^/]\$" | xargs -r cat > "../share/licenses/system/$dll.txt"
+          done
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
@@ -154,44 +181,45 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
+    name: Draft the GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
+      # Lets GitHub sign a statement of which workflow, commit and tag built these files.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
-      - name: Check the tag matches the workspace version
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${version}" >&2
-            exit 1
-          fi
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
       - name: Checksums
         working-directory: artifacts
         run: |
           ls -l
           sha256sum Reframe-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Create the release
+      - name: Build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifacts/Reframe-*
+      # A draft: nobody sees it and no app is offered it until the owner has signed it (scripts/sign-release.sh).
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
           # Only these files: Linux and Windows packages plus checksums. Never a macOS, iOS or Android binary.
           cat > notes.md <<NOTES
           Reframe ${VERSION}, desktop builds for **Windows** and **Linux** (x86_64).
 
           - Windows: run \`Reframe-windows-x86_64-setup.exe\` (per-user install, no administrator needed), or unzip \`Reframe-windows-x86_64.zip\` and run \`reframe-app.exe\`. The installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway.
           - Linux: \`chmod +x Reframe-linux-x86_64.AppImage && ./Reframe-linux-x86_64.AppImage\`.
-          - Verify downloads with \`SHA256SUMS.txt\`.
+          - Verify downloads with \`SHA256SUMS.txt\`, or see where a file was built with \`gh attestation verify <file> --repo skepjandi/reframe\`.
 
           macOS, iOS and Android ship only through the Mac App Store, the App Store and Google Play, not as downloads here.
           Reframe is early software. Everything runs on your device: no account, no analytics, no watermark.
@@ -200,6 +228,7 @@ jobs:
             --title "Reframe ${VERSION}" \
             --notes-file notes.md \
             --verify-tag \
+            --draft \
             artifacts/Reframe-linux-x86_64.AppImage \
             artifacts/Reframe-windows-x86_64-setup.exe \
             artifacts/Reframe-windows-x86_64.zip \

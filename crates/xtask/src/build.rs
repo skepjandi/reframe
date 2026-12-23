@@ -5,6 +5,7 @@ use std::process::Command;
 
 use crate::error::XtaskError;
 use crate::fetch;
+use crate::licenses::FFMPEG_TEXTS;
 use crate::manifest::{BuildKind, Lib, Manifest};
 use crate::platform;
 
@@ -169,6 +170,59 @@ fn extract(archive: &Path, into: &Path) -> Result<(), XtaskError> {
         .arg(tool_path(archive))
         .arg("-C")
         .arg(tool_path(into)))
+}
+
+/// Copies a component's licence files from its unpacked source to where `licenses` finds them.
+fn keep_licences(
+    work: &Path,
+    prefix: &Path,
+    dir: &str,
+    files: &[String],
+) -> Result<(), XtaskError> {
+    let from = work.join(dir);
+    let to = prefix.join(FFMPEG_TEXTS).join(dir);
+    for file in files {
+        let (source, target) = (from.join(file), to.join(file));
+        let folder = target.parent().unwrap_or(&to);
+        std::fs::create_dir_all(folder).map_err(io_error(folder))?;
+        std::fs::copy(&source, &target).map_err(io_error(&source))?;
+    }
+    Ok(())
+}
+
+/// The licence texts of every pinned source, without building anything.
+#[cfg(test)]
+pub(crate) fn keep_all_licences(
+    manifest: &Manifest,
+    root: &Path,
+    target: &str,
+    prefix: &Path,
+) -> Result<(), XtaskError> {
+    let layout = Layout::new(root, target);
+    let work = prefix.join("sources");
+    let keep = |name: &str, url: &str, sha256: &str, dir: &str, files: &[String]| {
+        let archive = fetch::fetch(name, url, sha256, &layout.downloads)?;
+        extract(&archive, &work)?;
+        keep_licences(&work, prefix, dir, files)
+    };
+    let main = &manifest.ffmpeg;
+    keep(
+        "ffmpeg",
+        &main.url,
+        &main.sha256,
+        &main.dir,
+        &main.license_files,
+    )?;
+    for lib in &manifest.lib {
+        keep(
+            &lib.name,
+            &lib.url,
+            &lib.sha256,
+            &lib.dir,
+            &lib.license_files,
+        )?;
+    }
+    Ok(())
 }
 
 fn build_lib(
@@ -641,6 +695,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             &toolchain,
             &pkg_path,
         )?;
+        keep_licences(&layout.work, &layout.prefix, &lib.dir, &lib.license_files)?;
     }
 
     println!("==> ffmpeg {}", manifest.ffmpeg.version);
@@ -663,6 +718,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         .current_dir(&dir)
         .env("PATH", &toolchain.path)
         .arg("install"))?;
+    keep_licences(&layout.work, &layout.prefix, &src.dir, &src.license_files)?;
 
     if platform::os_of(&options.target)? == platform::Os::Ios {
         package_ffmpeg_frameworks(

@@ -20,15 +20,18 @@ path = "src/main.rs"
 clap.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 reframe-core = { path = "../core" }
+reframe-update = { path = "../update" }
+# Signs releases with the same library the updater checks them with.
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+tempfile.workspace = true
 thiserror.workspace = true
 toml = "1"
 
 [dev-dependencies]
 reframe-fx = { path = "../fx" }
-tempfile.workspace = true
 
 [lints]
 workspace = true

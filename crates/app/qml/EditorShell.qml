@@ -100,6 +100,7 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
     signal undoRequested
@@ -113,6 +114,7 @@ FocusScope {
     signal duplicateRequested
     signal backRequested
     signal updatesRequested
+    signal licencesRequested
     // the timeline toolbar's and the clip menu's edits (ids of the session's actions)
     signal clipActionRequested(string action)
     signal markerActionRequested(string action, string marker)
@@ -220,6 +222,7 @@ FocusScope {
         else if (id === "open") root.openRequested()
         else if (id === "save") root.saveRequested()
         else if (id === "saveas") root.saveAsRequested()
+        else if (id === "licences") root.licencesRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -735,14 +738,14 @@ FocusScope {
             { id: "magnet", label: "Keep the main track packed", icon: "link", checked: root.magnet },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
-                 root.updatesSupported ? [updatesEntry] : []) : [
+                 [licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: "New project", icon: "folder-plus" }
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
-                 root.updatesSupported ? [updatesEntry] : [])
+                 [licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

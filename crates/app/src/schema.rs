@@ -214,6 +214,9 @@ pub struct InspectorJson {
     pub lut: Option<u64>,
     /// Whether the background is cut away.
     pub cutout: bool,
+    /// `{stabilize, deflicker}`: smart tools whose result an older project format could not carry
+    /// over. A tool that is fine is left out.
+    pub analyse_again: Value,
     /// Tone curves `{master, red, green, blue: [{x, y}]}`; a missing channel is untouched.
     pub curves: Value,
     /// Colour ranges `[{range, hue, saturation, luminance}]`; a missing range is untouched.

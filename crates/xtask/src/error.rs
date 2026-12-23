@@ -17,6 +17,10 @@ pub enum XtaskError {
     },
     #[error("starter packs: {0}")]
     Starter(String),
+    #[error("licences: {0}")]
+    Licences(String),
+    #[error("release key: {0}")]
+    ReleaseKey(String),
     #[error("`{command}` failed ({status})")]
     CommandFailed { command: String, status: String },
     #[error("cannot start `{command}`: {source}")]

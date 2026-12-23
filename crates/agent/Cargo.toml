@@ -1,0 +1,28 @@
+[package]
+name = "reframe-agent"
+description = "The built-in editing agent: conversations with the user's own model provider. No Qt, no server of ours"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_agent"
+
+[dependencies]
+base64 = "0.22"
+serde.workspace = true
+# `raw_value` keeps a provider's opaque items byte for byte.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+# The same HTTPS stack as the updater (crates/update). 3.5.2 is the first version with
+# `Agent::shutdown`, which is how a blocked stream is cancelled.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+zeroize = "1"
+
+[lints]
+workspace = true

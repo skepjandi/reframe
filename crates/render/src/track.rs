@@ -29,7 +29,6 @@ use reframe_core::keyframe::MAX_KEYFRAMES;
 use reframe_core::op::TrackKey;
 use reframe_core::project::Project;
 use reframe_core::property::PropertyPath;
-use reframe_core::time::TICKS_PER_SECOND;
 use reframe_core::time::Ticks;
 use reframe_core::{AssetKind, Clip, Id};
 use reframe_frame::Frame;
@@ -164,20 +163,6 @@ impl View {
     }
 }
 
-/// The source time the compositor decodes for clip-relative timeline time `rel`, including
-/// the reverse step (the renderer's `query_time`).
-fn shown_source_time(c: &Clip, map: &reframe_core::speed::TimeMap, rel: Ticks) -> Result<Ticks> {
-    let t = match map.source_time(rel) {
-        Ok(t) => t,
-        Err(_) => map.source_time(c.duration)?,
-    };
-    Ok(if c.speed.reverse {
-        Ticks(t.0.saturating_sub(TICKS_PER_SECOND / 1000))
-    } else {
-        t
-    })
-}
-
 /// The frames this clip shows from clip-relative frame `first` to its end, one per timeline
 /// frame at the project's frame rate, decoded through the clip's time map.
 fn clip_frames(
@@ -231,7 +216,7 @@ fn clip_frames(
                     .checked_mul(step.0)
                     .ok_or_else(|| bad("frame timestamp overflow"))?,
             );
-            let time = shown_source_time(c, &map, rel)?;
+            let time = c.shown_source_time(&map, rel)?;
             decoder.frame_at(time).map_err(|e| RenderError::Media {
                 asset,
                 path: media.to_owned(),

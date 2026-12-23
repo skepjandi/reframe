@@ -50,6 +50,7 @@ ApplicationWindow {
         onDropped: drop => win.dropFiles(drop.urls, drop.x, drop.y)
     }
     property var includedData: ({ installed: false, packs: [] })
+    property var licencesData: ({ installed: false, components: [] })
     readonly property var includedEntries: {
         var entries = []
         if (!includedData.installed)
@@ -459,6 +460,10 @@ ApplicationWindow {
         recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
         if (recoverableOps > 0)
             recoveryDialog.open()
+        var again = result.data && result.data.analyse_again ? result.data.analyse_again.length : 0
+        if (again > 0)
+            shell.toasts.show(again === 1 ? "1 clip has to be stabilized or freed of flicker again, in Smart tools"
+                                          : again + " clips have to be stabilized or freed of flicker again, in Smart tools", "info")
     }
     readonly property var displayTimeline: {
         return {
@@ -833,6 +838,7 @@ ApplicationWindow {
         if (libraryFolder !== "")
             act("set_project_library", { folder: libraryFolder })
         win.includedData = JSON.parse(backend.invoke("bundled_assets", "{}")).data
+        win.licencesData = JSON.parse(backend.invoke("licences", "{}")).data
         if (Qt.application.arguments.indexOf("--selftest") >= 0) {
             Qt.callLater(Qt.quit)
         } else if (Qt.application.arguments.indexOf("--selftest-e2e") >= 0) {
@@ -1063,6 +1069,7 @@ ApplicationWindow {
         }
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
+        onLicencesRequested: licencesDialog.open()
         onSaveRequested: win.save()
         library: win.libraryFolder !== ""
         onSaveAsRequested: win.saveAs()
@@ -1144,6 +1151,7 @@ ApplicationWindow {
             hasPicture: inspectorData.kind === "video"
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
+            again: inspectorData.analyse_again
             mediaName: {
                 var asset = assetData.assets.filter(function (a) { return String(a.id) === win.mediaSelection })[0]
                 return asset ? asset.name : ""
@@ -1640,6 +1648,14 @@ ApplicationWindow {
                 if (updater.restart())
                     Qt.quit()
             })
+        }
+    }
+    LicencesDialog {
+        id: licencesDialog
+        catalog: win.licencesData
+        readText: function (file) {
+            var reply = JSON.parse(backend.invoke("licence_text", JSON.stringify({ file: file })))
+            return reply.ok ? reply.data.text : "Could not read " + file + ": " + reply.error
         }
     }
     Shortcut { sequences: win.sequencesFor("save"); onActivated: win.save() }

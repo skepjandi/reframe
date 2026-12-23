@@ -1116,6 +1116,10 @@ fn every_action_errors_typed() {
         ),
         ("set_magnet", json!({ "on": 3 }).to_string()),
         // assets
+        (
+            "licence_text",
+            json!({ "file": "../../etc/passwd" }).to_string(),
+        ), // not in the index
         ("import_media", json!({ "paths": [42] }).to_string()),
         (
             "import_bundled",
@@ -1339,6 +1343,7 @@ fn every_action_errors_typed() {
         "pause",
         "recent_projects",
         "bundled_assets",
+        "licences",
         "discard_changes",
         "fonts",
         "shortcuts",
@@ -2453,7 +2458,7 @@ fn proxy_job_and_fake_voiceover_create_project_media() {
         "generate_proxies",
         &json!({"scale": 0.5}).to_string(),
     );
-    let proxy = reframe_app::proxy_job::proxy_path(&project, asset);
+    let proxy = reframe_render::proxy_path(&project, asset, false);
     for _ in 0..500 {
         state.poll();
         if proxy.exists() {
@@ -3233,4 +3238,35 @@ fn colour_and_speed_tools_round_trip() {
         "trying curves moved the end by {drift} ticks"
     );
     assert!(!call(&mut state, "set_property", &curve("warp")).ok);
+}
+
+#[test]
+fn opening_an_old_project_names_the_clips_to_analyse_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("old");
+    fs::create_dir_all(folder.join("media")).unwrap();
+    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
+    fs::write(folder.join("project.json"), v6).unwrap();
+
+    let mut state = new_state();
+    let opened = must(
+        &mut state,
+        "open_project",
+        &json!({ "folder": folder }).to_string(),
+    );
+    assert_eq!(opened.data["migrated_from"], 6);
+    assert_eq!(opened.data["analyse_again"], json!([4]));
+
+    let mut flagged = |clip: u64| {
+        must(
+            &mut state,
+            "select",
+            &json!({ "clips": [clip] }).to_string(),
+        );
+        let inspector: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
+        assert_eq!(inspector.clip, Some(clip));
+        inspector.analyse_again
+    };
+    assert_eq!(flagged(4), json!({ "stabilize": true }));
+    assert_eq!(flagged(3), json!({}));
 }

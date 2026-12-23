@@ -38,6 +38,7 @@ flowchart LR
   Audio --> Media
   UI --> AI
   AI --> Core
+  Agent["agent (the user's own model provider)"]
 ```
 
 ## The central rule: the core is UI-agnostic

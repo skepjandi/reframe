@@ -14,11 +14,15 @@ pub const LATEST_RELEASE_URL: &str =
 const DOWNLOAD_PREFIX: &str = "https://github.com/skepjandi/reframe/releases/download/";
 /// The checksum file the release workflow publishes next to the packages.
 pub const CHECKSUMS_ASSET: &str = "SHA256SUMS.txt";
+/// The signature over it, made by the owner after the packages were built.
+pub const SIGNATURE_ASSET: &str = "SHA256SUMS.txt.sig";
 
 /// Largest release JSON read (2 MiB).
 pub const MAX_RELEASE_BYTES: u64 = 2 * 1024 * 1024;
 /// Largest checksum file read (64 KiB).
 pub const MAX_CHECKSUMS_BYTES: u64 = 64 * 1024;
+/// Largest signature file read.
+pub const MAX_SIGNATURE_BYTES: u64 = 256;
 /// Largest package downloaded (1 GiB).
 pub const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_NOTES_CHARS: usize = 2000;
@@ -68,6 +72,7 @@ pub struct Offer {
     pub notes: String,
     pub asset: Asset,
     pub checksums_url: String,
+    pub signature_url: String,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +103,7 @@ fn release_error(message: impl Into<String>) -> UpdateError {
 ///
 /// # Errors
 /// [`UpdateError::Release`] for malformed JSON, a tag that is not `v<MAJOR.MINOR.PATCH>`, or a
-/// newer release that lacks this platform's package or the checksum file.
+/// newer release that lacks this platform's package, the checksum file or its signature.
 pub fn parse_offer(json: &[u8], current: Version, platform: Platform) -> Result<Option<Offer>> {
     let release: ApiRelease =
         serde_json::from_slice(json).map_err(|e| release_error(e.to_string()))?;
@@ -124,10 +129,10 @@ pub fn parse_offer(json: &[u8], current: Version, platform: Platform) -> Result<
     if package.size == 0 || package.size > MAX_PACKAGE_BYTES {
         return Err(release_error(format!("{name} has an unusable size")));
     }
-    if !release.assets.iter().any(|a| a.name == CHECKSUMS_ASSET) {
-        return Err(release_error(format!(
-            "v{version} has no {CHECKSUMS_ASSET}"
-        )));
+    for required in [CHECKSUMS_ASSET, SIGNATURE_ASSET] {
+        if !release.assets.iter().any(|a| a.name == required) {
+            return Err(release_error(format!("v{version} has no {required}")));
+        }
     }
     let tag = &release.tag_name;
     Ok(Some(Offer {
@@ -145,6 +150,7 @@ pub fn parse_offer(json: &[u8], current: Version, platform: Platform) -> Result<
             size: package.size,
         },
         checksums_url: format!("{DOWNLOAD_PREFIX}{tag}/{CHECKSUMS_ASSET}"),
+        signature_url: format!("{DOWNLOAD_PREFIX}{tag}/{SIGNATURE_ASSET}"),
     }))
 }
 
@@ -182,6 +188,7 @@ mod tests {
         ("Reframe-windows-x86_64.zip", 100),
         ("Reframe-linux-x86_64.AppImage", 200),
         ("SHA256SUMS.txt", 300),
+        ("SHA256SUMS.txt.sig", 128),
     ];
 
     #[test]
@@ -200,6 +207,7 @@ mod tests {
             offer.checksums_url,
             "https://github.com/skepjandi/reframe/releases/download/v1.1.0/SHA256SUMS.txt"
         );
+        assert_eq!(offer.signature_url, format!("{}.sig", offer.checksums_url));
         assert_eq!(offer.notes, "notes");
     }
 
@@ -245,6 +253,9 @@ mod tests {
         assert!(parse_offer(&no_package, current(), Platform::LinuxX64).is_err());
         let no_sums = release("v1.1.0", "", &[("Reframe-linux-x86_64.AppImage", 1)]);
         assert!(parse_offer(&no_sums, current(), Platform::LinuxX64).is_err());
+        let unsigned = release("v1.1.0", "", &FULL[..3]);
+        let error = parse_offer(&unsigned, current(), Platform::LinuxX64).unwrap_err();
+        assert!(error.to_string().contains("SHA256SUMS.txt.sig"), "{error}");
     }
 
     #[test]
@@ -262,13 +273,18 @@ mod tests {
             &[
                 ("Reframe-linux-x86_64.AppImage", u64::MAX),
                 ("SHA256SUMS.txt", 1),
+                ("SHA256SUMS.txt.sig", 1),
             ],
         );
         assert!(parse_offer(&huge, current(), Platform::LinuxX64).is_err());
         let empty = release(
             "v1.1.0",
             "",
-            &[("Reframe-linux-x86_64.AppImage", 0), ("SHA256SUMS.txt", 1)],
+            &[
+                ("Reframe-linux-x86_64.AppImage", 0),
+                ("SHA256SUMS.txt", 1),
+                ("SHA256SUMS.txt.sig", 1),
+            ],
         );
         assert!(parse_offer(&empty, current(), Platform::LinuxX64).is_err());
         for junk in ["", "{", "[]", "null", r#"{"tag_name":5}"#] {
@@ -283,7 +299,7 @@ mod tests {
     fn long_notes_are_cut() {
         let long = "x".repeat(10_000);
         let json = format!(
-            r#"{{"tag_name":"v1.1.0","body":"{long}","assets":[{{"name":"Reframe-linux-x86_64.AppImage","size":1}},{{"name":"SHA256SUMS.txt","size":1}}]}}"#
+            r#"{{"tag_name":"v1.1.0","body":"{long}","assets":[{{"name":"Reframe-linux-x86_64.AppImage","size":1}},{{"name":"SHA256SUMS.txt","size":1}},{{"name":"SHA256SUMS.txt.sig","size":1}}]}}"#
         );
         let offer = parse_offer(json.as_bytes(), current(), Platform::LinuxX64)
             .unwrap()

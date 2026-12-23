@@ -2,11 +2,11 @@ name: Contributor agreement
 
 # Fails while a pull request contains work by someone not listed in .github/agreements.txt.
 #
-# `pull_request_target` runs this file and the list from `main`, so a pull request cannot change its own
-# check. It is safe only because nothing from the pull request is checked out or run: the job reads account
-# names from the API. Never add a checkout of the pull request here.
+# The list and the script come from `main`, so a pull request cannot add its own author. It can change this
+# file, which shows in its diff: never merge an outside change to it without reading it. (GitHub does not
+# start `pull_request_target`, which would close that gap, on public repositories unless a policy allows it.)
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:

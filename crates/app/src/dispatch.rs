@@ -79,6 +79,8 @@ pub const ACTIONS: &[&str] = &[
     // assets
     "bundled_assets",
     "fonts",
+    "licences",
+    "licence_text",
     "import_bundled",
     "import_media",
     "remove_asset",
@@ -555,6 +557,7 @@ impl EditorState {
                 Ok(Outcome::data(json!({
                     "missing_media": summary.missing_media.iter().map(|(id, p)| json!({"asset": id.0, "path": p})).collect::<Vec<_>>(),
                     "migrated_from": summary.migrated_from,
+                    "analyse_again": summary.analyse_again.iter().map(|id| id.0).collect::<Vec<_>>(),
                     "recoverable_ops": summary.recoverable_ops,
                     "journal_damaged": summary.journal_damaged,
                 })))
@@ -757,6 +760,12 @@ impl EditorState {
                 })
             }
             "bundled_assets" => Ok(Outcome::data(crate::bundled::catalog_json())),
+            "licences" => Ok(Outcome::data(crate::licenses::catalog_json())),
+            "licence_text" => {
+                let text = crate::licenses::text(a.str("file")?)
+                    .map_err(|e| AppError::state(e.to_string()))?;
+                Ok(Outcome::data(json!({"text": text})))
+            }
             "fonts" => Ok(Outcome::data(
                 json!({"families": reframe_fx::text::font_families()}),
             )),

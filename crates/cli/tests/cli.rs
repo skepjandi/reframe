@@ -388,6 +388,20 @@ fn info_reports_missing_media_migrations_and_recoverable_edits() {
 }
 
 #[test]
+fn info_names_the_clips_whose_analysis_an_upgrade_dropped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("old");
+    std::fs::create_dir_all(folder.join("media")).unwrap();
+    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
+    std::fs::write(folder.join("project.json"), v6).unwrap();
+    let text = stdout(&reframe(&["info", folder.to_str().unwrap()]));
+    assert!(
+        text.contains("analyse:  stabilize or deflicker again: clip 4\n"),
+        "{text}"
+    );
+}
+
+#[test]
 fn projects_commands_list_duplicate_and_delete_folders() {
     let tmp = tempfile::tempdir().unwrap();
     let source = tmp.path().join("source");

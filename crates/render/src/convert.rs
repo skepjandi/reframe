@@ -505,6 +505,7 @@ mod tests {
     #[test]
     fn stabilization_moves_the_picture_by_source_pixels_on_any_canvas() {
         let sample = StabilizeSample {
+            at: reframe_core::Ticks::ZERO,
             translate_x: 10.0,
             translate_y: -4.0,
             rotation: 0.0,

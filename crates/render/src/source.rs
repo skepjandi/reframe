@@ -10,7 +10,9 @@ use reframe_core::project::{AssetKind, Id, Project};
 use reframe_core::time::Ticks;
 use reframe_frame::Frame;
 use reframe_fx::lut::Lut;
-use reframe_media::{DecodeOptions, HwPolicy, ImageSource, MediaError, Probe, VideoDecoder};
+use reframe_media::{
+    DecodeOptions, HdrToSdr, HwPolicy, ImageSource, MediaError, Probe, VideoDecoder,
+};
 
 use crate::cache::FrameCache;
 use crate::error::{RenderError, Result};
@@ -32,7 +34,7 @@ pub struct Resolved {
 #[derive(Default)]
 pub struct State {
     pub resolved: HashMap<String, PathBuf>,
-    pub videos: HashMap<PathBuf, VideoDecoder>,
+    pub videos: HashMap<(PathBuf, HdrToSdr), VideoDecoder>,
     pub images: HashMap<PathBuf, Arc<ImageSource>>,
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
@@ -122,17 +124,22 @@ pub fn video_frame(
     root: &Path,
     state: &Mutex<State>,
     hardware: HwPolicy,
+    hdr_to_sdr: HdrToSdr,
     use_proxies: bool,
     asset: &Resolved,
     t: Ticks,
 ) -> Result<Arc<Frame>> {
-    let path = proxy_or_original(root, use_proxies, asset);
+    let path = if use_proxies {
+        proxy_or_original(root, state, hdr_to_sdr, asset)?
+    } else {
+        asset.path.clone()
+    };
     let mut guard = lock(state);
     let st = &mut *guard;
-    if let Some(hit) = st.frame_cache().get(&path, t.0) {
+    if let Some(hit) = st.frame_cache().get(&path, t.0, hdr_to_sdr) {
         return Ok(hit);
     }
-    let decoder = match st.videos.entry(path.clone()) {
+    let decoder = match st.videos.entry((path.clone(), hdr_to_sdr)) {
         Entry::Occupied(open) => open.into_mut(),
         Entry::Vacant(slot) => slot.insert(
             VideoDecoder::open(
@@ -140,6 +147,7 @@ pub fn video_frame(
                 DecodeOptions {
                     max_dimension: None,
                     hardware,
+                    hdr_to_sdr,
                 },
             )
             .map_err(|e| media_error(asset.id, &path, e))?,
@@ -156,21 +164,38 @@ pub fn video_frame(
         Err(e) => return Err(media_error(asset.id, &path, e)),
     };
     let frame = Arc::new(frame);
-    st.frame_cache().insert(path, t.0, Arc::clone(&frame));
+    st.frame_cache()
+        .insert(path, t.0, hdr_to_sdr, Arc::clone(&frame));
     Ok(frame)
 }
 
-fn proxy_or_original(root: &Path, use_proxies: bool, asset: &Resolved) -> PathBuf {
-    if use_proxies && asset.kind == AssetKind::Video {
-        let proxy = root
-            .join("cache")
-            .join("proxies")
-            .join(format!("{}.mp4", asset.id.0));
-        if proxy.is_file() {
-            return proxy;
-        }
-    }
-    asset.path.clone()
+/// Where the proxy of `asset` lies. The proxy of an HDR or wide-colour video holds converted pictures, which
+/// its name says, so one made before the conversion existed is not mistaken for it.
+pub fn proxy_path(root: &Path, asset: Id, converted: bool) -> PathBuf {
+    let suffix = if converted { "-sdr" } else { "" };
+    root.join("cache")
+        .join("proxies")
+        .join(format!("{}{suffix}.mp4", asset.0))
+}
+
+fn proxy_or_original(
+    root: &Path,
+    state: &Mutex<State>,
+    hdr_to_sdr: HdrToSdr,
+    asset: &Resolved,
+) -> Result<PathBuf> {
+    let probed = probe(state, asset)?;
+    let converted = probed
+        .video
+        .as_ref()
+        .is_some_and(|video| video.colour.needs_conversion());
+    let proxy = proxy_path(root, asset.id, converted);
+    let usable = !(converted && hdr_to_sdr == HdrToSdr::Off);
+    Ok(if usable && proxy.is_file() {
+        proxy
+    } else {
+        asset.path.clone()
+    })
 }
 
 /// A still or animated image asset at animation time `t`.

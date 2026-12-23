@@ -12,11 +12,12 @@ use std::path::Path;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Frame, MAX_DIMENSION};
 
+use crate::colour::Conversion;
 use crate::error::{MediaError, Result};
 use crate::ffi::{Decoder, Input, Packet, RawFrame, Scaler, StreamDesc, sys};
 use crate::probe::describe_file;
 use crate::timing::TimeBase;
-use crate::types::{HwPolicy, Rotation, StreamKind, VideoInfo};
+use crate::types::{HdrToSdr, HwPolicy, Rotation, StreamKind, VideoInfo};
 
 /// Source pictures larger than this many pixels are refused before any buffer is allocated.
 const MAX_SOURCE_PIXELS: u64 = 64 * 1024 * 1024;
@@ -30,6 +31,8 @@ pub struct DecodeOptions {
     /// Scale pictures down so neither side exceeds this (aspect kept, never upscaled).
     pub max_dimension: Option<u32>,
     pub hardware: HwPolicy,
+    /// How HDR and wide-gamut pictures are converted to 8-bit sRGB.
+    pub hdr_to_sdr: HdrToSdr,
 }
 
 impl Default for DecodeOptions {
@@ -37,6 +40,7 @@ impl Default for DecodeOptions {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Auto,
+            hdr_to_sdr: HdrToSdr::Automatic,
         }
     }
 }
@@ -115,6 +119,8 @@ pub struct VideoDecoder {
     /// Size of the scaled picture before rotation.
     scaled: (u32, u32),
     scaler: Scaler,
+    /// Set when the stream needs HDR or wide-gamut conversion; `None` keeps the legacy path.
+    conversion: Option<Conversion>,
     packet: Packet,
     lookahead: Option<Decoded>,
     /// Presentation timestamp of the newest decoded frame, in stream units.
@@ -161,10 +167,16 @@ impl VideoDecoder {
             path.as_ref(),
             options.hardware,
             Fit::Max(options.max_dimension),
+            options.hdr_to_sdr,
         )
     }
 
-    pub(crate) fn open_fit(path: &Path, hardware: HwPolicy, fit: Fit) -> Result<VideoDecoder> {
+    pub(crate) fn open_fit(
+        path: &Path,
+        hardware: HwPolicy,
+        fit: Fit,
+        hdr_to_sdr: HdrToSdr,
+    ) -> Result<VideoDecoder> {
         let input = Input::open(path)?;
         let probe = describe_file(path, &input)?;
         let desc =
@@ -188,6 +200,10 @@ impl VideoDecoder {
         let time_base = TimeBase::new(desc.time_base.0, desc.time_base.1)?;
         let decoder = Decoder::open(&input, desc.index, desc.time_base, hardware)?;
         let scaled = scaled_dimensions(&info, fit);
+        let conversion = match hdr_to_sdr {
+            HdrToSdr::Automatic => Conversion::new(&info.colour),
+            HdrToSdr::Off => None,
+        };
         let start_pts = desc.start_time.unwrap_or(0);
         let frame_pts = nominal_frame_pts(&info, time_base);
         Ok(VideoDecoder {
@@ -199,6 +215,7 @@ impl VideoDecoder {
             hardware,
             scaled,
             scaler: Scaler::new()?,
+            conversion,
             packet: Packet::new()?,
             lookahead: None,
             previous_pts: None,
@@ -397,6 +414,19 @@ impl VideoDecoder {
                 ),
             });
         }
+        if let Some(conversion) = &self.conversion {
+            raw.set_color(conversion.colorspace(), conversion.full_range());
+            let mut wide = RawFrame::video(sys::AV_PIX_FMT_RGB48LE, self.scaled.0, self.scaled.1)?;
+            wide.copy_light_tags(&raw);
+            self.scaler.convert(&raw, &mut wide)?;
+            let frame = conversion.convert(
+                wide.plane0(),
+                wide.linesize(0),
+                self.scaled.0,
+                self.scaled.1,
+            )?;
+            return rotate_frame(&frame, self.info.rotation);
+        }
         raw.ensure_colorspace(raw.height() >= 720 || raw.width() >= 1280);
         let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
         self.scaler.convert(&raw, &mut rgba)?;
@@ -470,7 +500,12 @@ pub fn thumbnail_strip(path: impl AsRef<Path>, count: usize, height: u32) -> Res
             "thumbnail height {height} is outside 1..={MAX_DIMENSION}"
         )));
     }
-    let mut decoder = VideoDecoder::open_fit(path.as_ref(), HwPolicy::Auto, Fit::Height(height))?;
+    let mut decoder = VideoDecoder::open_fit(
+        path.as_ref(),
+        HwPolicy::Auto,
+        Fit::Height(height),
+        HdrToSdr::Automatic,
+    )?;
     let duration = i128::from(decoder.duration().0);
     let mut strip = Vec::with_capacity(count);
     for i in 0..count {

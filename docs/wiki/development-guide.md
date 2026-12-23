@@ -6,7 +6,7 @@
 
 | Tool | Needed for |
 |------|------------|
-| Rust stable ≥ 1.90 with `rustfmt` and `clippy` (`rust-toolchain.toml` pins `stable`) | Everything |
+| `rustup`; it installs the Rust version, `rustfmt` and `clippy` that `rust-toolchain.toml` names | Everything |
 | `cargo-deny` | Licenses, advisories, sources |
 | Qt 6 with Qt Quick Controls 2 and its `qmake` (`brew install qt`) | The `app` crate only |
 | A C++17 compiler: Xcode command line tools, MSVC, or GCC/Clang | `cxx-qt` compiles generated C++ |

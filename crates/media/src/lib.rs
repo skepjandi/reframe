@@ -2,6 +2,7 @@
 
 mod audio;
 mod cancel;
+mod colour;
 mod encode;
 mod error;
 mod ffi;

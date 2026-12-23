@@ -19,7 +19,7 @@ use reframe_core::{
     Applied, Asset, AssetKind, Canvas, Clip, ClipKind, FrameRate, Id, Operation, Project,
     TICKS_PER_SECOND, Ticks, Timeline,
 };
-use reframe_media::{CancelToken, ImageSource};
+use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
@@ -211,6 +211,8 @@ pub struct OpenSummary {
     pub missing_media: Vec<(Id, String)>,
     /// The format version the file had, if it was older and was upgraded in memory.
     pub migrated_from: Option<u32>,
+    /// Clips whose stabilization or deflicker result the upgrade could not carry over.
+    pub analyse_again: Vec<Id>,
     /// Journal operations from a crashed session waiting for `recover_project`.
     pub recoverable_ops: usize,
     pub journal_damaged: bool,
@@ -671,9 +673,11 @@ impl EditorState {
         self.sync_context();
         self.remember();
         self.request_preview();
+        let analyse_again = self.project().clips_to_analyse_again();
         Ok(OpenSummary {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
+            analyse_again,
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
         })
@@ -1866,7 +1870,12 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
             Err(_) => Err(unreadable()),
         },
         AssetKind::Video | AssetKind::Audio => {
-            let probed = reframe_media::probe(path).map_err(|_| unreadable())?;
+            let probed = reframe_media::probe(path).map_err(|error| match error {
+                MediaError::UnsupportedColour(reason) => {
+                    format!("{name} cannot be shown: {reason}")
+                }
+                _ => unreadable(),
+            })?;
             match (&probed.video, &probed.audio) {
                 // Cover art makes a song look like a video; the extension settles it.
                 (Some(_), Some(_)) => Ok(kind),
