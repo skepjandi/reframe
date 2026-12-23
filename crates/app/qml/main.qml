@@ -459,6 +459,10 @@ ApplicationWindow {
         recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
         if (recoverableOps > 0)
             recoveryDialog.open()
+        var again = result.data && result.data.analyse_again ? result.data.analyse_again.length : 0
+        if (again > 0)
+            shell.toasts.show(again === 1 ? "1 clip has to be stabilized or freed of flicker again, in Smart tools"
+                                          : again + " clips have to be stabilized or freed of flicker again, in Smart tools", "info")
     }
     readonly property var displayTimeline: {
         return {
@@ -1144,6 +1148,7 @@ ApplicationWindow {
             hasPicture: inspectorData.kind === "video"
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
+            again: inspectorData.analyse_again
             mediaName: {
                 var asset = assetData.assets.filter(function (a) { return String(a.id) === win.mediaSelection })[0]
                 return asset ? asset.name : ""

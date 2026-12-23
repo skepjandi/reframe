@@ -11,11 +11,13 @@ use reframe_ai::{
 };
 use reframe_core::{
     AssetKind, Id, Operation, Project,
-    clip::{Clip, ClipKind, Deflicker, Stabilization, StabilizeSample},
+    clip::{
+        Clip, ClipKind, Deflicker, DeflickerGain, Stabilization, StabilizeSample,
+        keyed_by_source_time,
+    },
     keyframe::Interpolation,
     property::PropertyPath,
     rational::Rational,
-    speed::TimeMap,
     store::{ProjectStore, StoreError},
     time::TICKS_PER_SECOND,
     time::Ticks,
@@ -144,24 +146,37 @@ fn asset_frames(
     ))
 }
 
-/// The source time the compositor decodes for clip-relative timeline time `rel`: the
-/// renderer's `query_time`, including the reverse step.
-fn shown_source_time(c: &Clip, map: &TimeMap, rel: Ticks) -> Result<Ticks, String> {
-    let t = match map.source_time(rel) {
-        Ok(t) => t,
-        Err(_) => map.source_time(c.duration).map_err(|e| e.to_string())?,
-    };
-    Ok(if c.speed.reverse {
-        Ticks(t.0.saturating_sub(TICKS_PER_SECOND / 1000))
-    } else {
-        t
-    })
+/// The source time of each frame this clip shows: one per clip-relative timeline frame at the
+/// project's frame rate, through the clip's time map (trim, speed, reverse and source frame
+/// rate included). Analysis is keyed by these times, so the compositor finds it at any timing.
+fn clip_frame_times(store: &ProjectStore, c: &Clip) -> Result<Vec<Ticks>, String> {
+    let step = store.project().canvas.frame_rate.ticks_per_frame();
+    if c.duration.0 <= 0 {
+        return Err(format!("clip {:?} has no visible frames", c.id));
+    }
+    let count = usize::try_from((c.duration.0 + step.0 - 1) / step.0)
+        .map_err(|_| "video frame count is out of range".to_owned())?;
+    if count > 1_000_000 {
+        return Err(format!(
+            "video has too many frames for bounded smart analysis ({count})"
+        ));
+    }
+    let map = c.time_map().map_err(|e| e.to_string())?;
+    (0..count)
+        .map(|i| {
+            let rel = Ticks(
+                i64::try_from(i)
+                    .map_err(|_| "frame index overflow".to_owned())?
+                    .checked_mul(step.0)
+                    .ok_or_else(|| "frame timestamp overflow".to_owned())?,
+            );
+            c.shown_source_time(&map, rel).map_err(|e| e.to_string())
+        })
+        .collect()
 }
 
-/// The frames this clip shows, one per clip-relative timeline frame at the project's
-/// frame rate, decoded through the clip's time map (trim, speed, reverse and source
-/// frame rate included). Stabilization and deflicker data is indexed exactly this way
-/// by the compositor, and reframe keyframe times are clip-relative timeline times.
+/// The frames this clip shows, decoded at the times of `clip_frame_times`, with the factors
+/// that turn analysis pixels back into source pixels.
 fn clip_frames(
     store: &ProjectStore,
     c: &Clip,
@@ -176,31 +191,18 @@ fn clip_frames(
     )
     .map_err(|e| e.to_string())?;
     let rate = store.project().canvas.frame_rate;
-    let step = rate.ticks_per_frame();
-    if c.duration.0 <= 0 {
-        return Err(format!("clip {:?} has no visible frames", c.id));
-    }
-    let map = c.time_map().map_err(|e| e.to_string())?;
-    let count = usize::try_from((c.duration.0 + step.0 - 1) / step.0)
-        .map_err(|_| "video frame count is out of range".to_owned())?;
+    let times = clip_frame_times(store, c)?;
     let (width, height) = decoder.output_size();
     let pixels = u64::from(width) * u64::from(height);
-    if count == 0 || count > 1_000_000 || (count as u64).saturating_mul(pixels) > 134_217_728 {
+    let count = times.len();
+    if (count as u64).saturating_mul(pixels) > 134_217_728 {
         return Err(format!(
             "video has too many frames for bounded smart analysis ({count})"
         ));
     }
-    let frames = (0..count)
-        .map(|i| {
-            let rel = Ticks(
-                i64::try_from(i)
-                    .map_err(|_| "frame index overflow")?
-                    .checked_mul(step.0)
-                    .ok_or("frame timestamp overflow")?,
-            );
-            let time = shown_source_time(c, &map, rel)?;
-            decoder.frame_at(time).map_err(|e| e.to_string())
-        })
+    let frames = times
+        .into_iter()
+        .map(|time| decoder.frame_at(time).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, String>>()?;
     Ok((
         frames,
@@ -216,7 +218,9 @@ fn clip_first_frame(store: &ProjectStore, c: &Clip) -> Result<Frame, String> {
     let mut decoder =
         VideoDecoder::open(path, DecodeOptions::default()).map_err(|e| e.to_string())?;
     let map = c.time_map().map_err(|e| e.to_string())?;
-    let time = shown_source_time(c, &map, Ticks::ZERO)?;
+    let time = c
+        .shown_source_time(&map, Ticks::ZERO)
+        .map_err(|e| e.to_string())?;
     decoder.frame_at(time).map_err(|e| e.to_string())
 }
 
@@ -317,31 +321,35 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
         SmartCommand::Stabilize { clip: id } => {
             let c = clip(&store, id)?;
             let (frames, _, scale_x, scale_y) = clip_frames(&store, &c)?;
+            let times = clip_frame_times(&store, &c)?;
             let plan = plan_stabilization(&frames, &StabilizeConfig::default())
                 .map_err(|e| e.to_string())?;
             let centre_x = f64::from(plan.width) / 2.0;
             let centre_y = f64::from(plan.height) / 2.0;
-            let stabilization = Some(Stabilization {
-                samples: plan
-                    .corrections
-                    .iter()
-                    .map(|m| {
-                        let (dx, dy) = m.offset_at(centre_x, centre_y);
-                        StabilizeSample {
-                            translate_x: dx * scale_x,
-                            translate_y: dy * scale_y,
-                            rotation: m.angle(),
-                            scale: m.scale(),
-                        }
-                    })
-                    .collect(),
+            let samples: Vec<StabilizeSample> = times
+                .iter()
+                .zip(plan.corrections.iter())
+                .map(|(&at, m)| {
+                    let (dx, dy) = m.offset_at(centre_x, centre_y);
+                    StabilizeSample {
+                        at,
+                        translate_x: dx * scale_x,
+                        translate_y: dy * scale_y,
+                        rotation: m.angle(),
+                        scale: m.scale(),
+                    }
+                })
+                .collect();
+            let stabilization = Stabilization {
+                samples: keyed_by_source_time(samples, |s| s.at),
                 zoom: plan.zoom,
-            });
+            };
+            let count = stabilization.samples.len();
             store
                 .apply(
                     Operation::SetSmartProcessing {
                         clip: Id(id),
-                        stabilization,
+                        stabilization: Some(stabilization),
                         deflicker: c.deflicker,
                         slowmo: c.slowmo,
                         cutout: c.cutout,
@@ -350,26 +358,32 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
                 )
                 .map_err(|e| e.to_string())?;
             store.save().map_err(|e| e.to_string())?;
-            format!(
-                "stabilize: {} samples, zoom {:.3}",
-                plan.corrections.len(),
-                plan.zoom
-            )
+            format!("stabilize: {} samples, zoom {:.3}", count, plan.zoom)
         }
         SmartCommand::Deflicker { clip: id } => {
             let c = clip(&store, id)?;
             let (frames, _, _, _) = clip_frames(&store, &c)?;
+            let times = clip_frame_times(&store, &c)?;
             let plan =
                 plan_deflicker(&frames, &DeflickerConfig::default()).map_err(|e| e.to_string())?;
-            let deflicker = Some(Deflicker {
-                gains: plan.gains.iter().map(|g| f64::from(*g)).collect(),
-            });
+            let gains: Vec<DeflickerGain> = times
+                .iter()
+                .zip(plan.gains.iter())
+                .map(|(&at, g)| DeflickerGain {
+                    at,
+                    gain: f64::from(*g),
+                })
+                .collect();
+            let deflicker = Deflicker {
+                gains: keyed_by_source_time(gains, |g| g.at),
+            };
+            let count = deflicker.gains.len();
             store
                 .apply(
                     Operation::SetSmartProcessing {
                         clip: Id(id),
                         stabilization: c.stabilization,
-                        deflicker,
+                        deflicker: Some(deflicker),
                         slowmo: c.slowmo,
                         cutout: c.cutout,
                     },
@@ -377,7 +391,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
                 )
                 .map_err(|e| e.to_string())?;
             store.save().map_err(|e| e.to_string())?;
-            format!("deflicker: {} gains", plan.gains.len())
+            format!("deflicker: {} gains", count)
         }
         SmartCommand::Reframe { clip: id, aspect } => {
             let c = clip(&store, id)?;

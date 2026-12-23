@@ -3234,3 +3234,34 @@ fn colour_and_speed_tools_round_trip() {
     );
     assert!(!call(&mut state, "set_property", &curve("warp")).ok);
 }
+
+#[test]
+fn opening_an_old_project_names_the_clips_to_analyse_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("old");
+    fs::create_dir_all(folder.join("media")).unwrap();
+    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
+    fs::write(folder.join("project.json"), v6).unwrap();
+
+    let mut state = new_state();
+    let opened = must(
+        &mut state,
+        "open_project",
+        &json!({ "folder": folder }).to_string(),
+    );
+    assert_eq!(opened.data["migrated_from"], 6);
+    assert_eq!(opened.data["analyse_again"], json!([4]));
+
+    let mut flagged = |clip: u64| {
+        must(
+            &mut state,
+            "select",
+            &json!({ "clips": [clip] }).to_string(),
+        );
+        let inspector: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
+        assert_eq!(inspector.clip, Some(clip));
+        inspector.analyse_again
+    };
+    assert_eq!(flagged(4), json!({ "stabilize": true }));
+    assert_eq!(flagged(3), json!({}));
+}

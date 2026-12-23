@@ -135,7 +135,16 @@ fn deflicker_gains_are_applied_per_project_frame() {
     });
     let clip = fx.main_clip(asset, 0, 2, 0);
     fx.project.timeline.main.clips[0].deflicker = Some(reframe_core::Deflicker {
-        gains: vec![0.5, 1.0],
+        gains: vec![
+            reframe_core::clip::DeflickerGain {
+                at: at(0),
+                gain: 0.5,
+            },
+            reframe_core::clip::DeflickerGain {
+                at: at(1),
+                gain: 1.0,
+            },
+        ],
     });
     fx.check();
     let renderer = fx.renderer();
@@ -144,6 +153,37 @@ fn deflicker_gains_are_applied_per_project_frame() {
     assert_eq!(px(&first, 32, 24), [50, 40, 30, 255]);
     assert_eq!(px(&second, 32, 24), [100, 80, 60, 255]);
     assert_eq!(fx.project.timeline.main.clips[0].id, clip);
+}
+
+#[test]
+fn deflicker_follows_the_source_frame_a_trimmed_or_reversed_clip_shows() {
+    let mut fx = Fixture::new();
+    let asset = fx.video_with("keyed.mkv", W, H, 6, |_| {
+        Frame::filled(W, H, [100, 80, 60, 255]).unwrap()
+    });
+    let gains = [0.5, 1.0, 0.25, 0.75, 0.5, 1.0];
+    let clip = fx.main_clip(asset, 0, 4, 2);
+    fx.clip_mut(clip).deflicker = Some(reframe_core::Deflicker {
+        gains: gains
+            .iter()
+            .enumerate()
+            .map(|(n, &gain)| reframe_core::clip::DeflickerGain {
+                at: at(n as i64),
+                gain,
+            })
+            .collect(),
+    });
+    fx.check();
+    let renderer = fx.renderer();
+    for (n, want) in [(0, 25), (1, 75), (2, 50), (3, 100)] {
+        let f = renderer.render_frame(&fx.project, at(n)).unwrap();
+        assert_eq!(px(&f, 32, 24)[0], want, "trimmed clip at {n}");
+    }
+    fx.clip_mut(clip).speed.reverse = true;
+    for (n, want) in [(0, 100), (1, 50), (2, 75), (3, 25)] {
+        let f = renderer.render_frame(&fx.project, at(n)).unwrap();
+        assert_eq!(px(&f, 32, 24)[0], want, "reversed trimmed clip at {n}");
+    }
 }
 
 #[test]

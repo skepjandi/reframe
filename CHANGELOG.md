@@ -43,6 +43,13 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 - New check **Contributor agreement**: fails while an author of a pull request is missing from `.github/agreements.txt` (account names only). It runs from `main` and never checks out the pull request. Tested by `scripts/tests/test-check-agreement.sh`.
 - `LICENSING.md` compares the three options for the owner and a lawyer; `MAINTAINERS.md` says who can release and what happens if the owner is unavailable. The choice itself is still open.
 
+### fix(core): stabilization stays with the picture when a clip is cut
+
+**Area:** `fix(core)`, `feat(core)`
+
+- Stabilization and flicker removal were stored per frame of the clip, so splitting, trimming, changing speed or reversing it applied the correction of another frame. They are now stored by the time in the source video and stay with the picture they were measured on.
+- Project format v7. Older projects are upgraded on opening: results that still fit are kept, and clips where they no longer do are named on opening, in Smart tools and in `reframe info`, to run the tool again. Not detectable: a v6 clip whose start was trimmed by as much as its end was extended after the analysis.
+
 ### fix: everything the editor offers works; phones can start a project
 
 **Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`

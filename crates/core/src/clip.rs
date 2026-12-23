@@ -11,7 +11,7 @@ use crate::project::{Id, Timeline};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, SpeedError, TimeMap};
 use crate::text::TextContent;
-use crate::time::{Ticks, TimeError};
+use crate::time::{TICKS_PER_SECOND, Ticks, TimeError};
 use crate::visual::{
     Adjustments, Animation, BlendMode, ChromaKey, Filter, Mask, Transform, Transition, is_default,
 };
@@ -44,6 +44,8 @@ pub enum ClipKind {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StabilizeSample {
+    /// The source time of the frame this correction is for.
+    pub at: Ticks,
     /// Source pixels the picture's centre moves right.
     pub translate_x: f64,
     /// Source pixels the picture's centre moves down.
@@ -56,6 +58,7 @@ pub struct StabilizeSample {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stabilization {
+    /// One correction per measured source time, in ascending `at` order.
     pub samples: Vec<StabilizeSample>,
     pub zoom: f64,
 }
@@ -65,6 +68,7 @@ impl Stabilization {
         (1..=1_000_000).contains(&self.samples.len())
             && self.zoom.is_finite()
             && (1.0..=10.0).contains(&self.zoom)
+            && ascending(self.samples.iter().map(|s| s.at))
             && self.samples.iter().all(|s| {
                 s.translate_x.is_finite()
                     && s.translate_y.is_finite()
@@ -73,22 +77,75 @@ impl Stabilization {
                     && (0.1..=10.0).contains(&s.scale)
             })
     }
+
+    /// The correction for the source frame shown at `at`: the last measured one at or before it,
+    /// else the first.
+    pub fn sample_at(&self, at: Ticks) -> Option<&StabilizeSample> {
+        latest_at_or_before(&self.samples, |s| s.at, at)
+    }
+}
+
+/// The deflicker gain of one measured source time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeflickerGain {
+    pub at: Ticks,
+    pub gain: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Deflicker {
-    pub gains: Vec<f64>,
+    /// One gain per measured source time, in ascending `at` order.
+    pub gains: Vec<DeflickerGain>,
 }
 
 impl Deflicker {
     pub fn validate(&self) -> bool {
         (1..=1_000_000).contains(&self.gains.len())
+            && ascending(self.gains.iter().map(|g| g.at))
             && self
                 .gains
                 .iter()
-                .all(|gain| gain.is_finite() && (0.0..=16.0).contains(gain))
+                .all(|g| g.gain.is_finite() && (0.0..=16.0).contains(&g.gain))
     }
+
+    /// The gain for the source frame shown at `at`: the last measured one at or before it, else
+    /// the first.
+    pub fn gain_at(&self, at: Ticks) -> Option<f64> {
+        latest_at_or_before(&self.gains, |g| g.at, at).map(|g| g.gain)
+    }
+}
+
+/// Whether every time is non-negative and each is later than the one before it.
+fn ascending(times: impl Iterator<Item = Ticks>) -> bool {
+    let mut previous = None;
+    for at in times {
+        if at < Ticks::ZERO || previous.is_some_and(|p| at <= p) {
+            return false;
+        }
+        previous = Some(at);
+    }
+    true
+}
+
+/// The last item whose time is at or before `at` in a list sorted by time. Before the first item
+/// the first item is used, so a query earlier than the analysis still has a value.
+fn latest_at_or_before<T>(items: &[T], time: impl Fn(&T) -> Ticks, at: Ticks) -> Option<&T> {
+    let after = items.partition_point(|item| time(item) <= at);
+    after
+        .checked_sub(1)
+        .and_then(|i| items.get(i))
+        .or(items.first())
+}
+
+/// Orders items by source time and keeps the first item for each time. `Stabilization` and
+/// `Deflicker` accept only strictly ascending times, so a freeze (one source frame shown many
+/// times) and a reverse (times running backwards) are both brought into that order here.
+pub fn keyed_by_source_time<T>(mut items: Vec<T>, at: impl Fn(&T) -> Ticks) -> Vec<T> {
+    items.sort_by_key(|item| at(item));
+    items.dedup_by_key(|item| at(&*item));
+    items
 }
 
 fn is_false(value: &bool) -> bool {
@@ -158,6 +215,51 @@ pub struct Clip {
     pub slowmo: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub cutout: bool,
+    /// Analysis that must be run again because a format upgrade could not carry its saved values
+    /// over (they were keyed by clip frame). Each kind is flagged on its own.
+    #[serde(default, skip_serializing_if = "AnalyseAgain::is_empty")]
+    pub analyse_again: AnalyseAgain,
+}
+
+/// How far before the consumed end of a reversed clip the picture is looked up: 1 ms, because
+/// containers such as Matroska store timestamps in milliseconds.
+pub const REVERSE_STEP: Ticks = Ticks(TICKS_PER_SECOND / 1000);
+
+/// The analysis kinds a clip must run again after a format upgrade dropped their saved values.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnalyseAgain {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stabilize: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deflicker: bool,
+}
+
+impl AnalyseAgain {
+    pub fn is_empty(&self) -> bool {
+        !self.stabilize && !self.deflicker
+    }
+}
+
+/// The source time whose frame is shown at clip-relative time `rel` of a clip lasting
+/// `duration`: the map's time (the clip's last source time when the map cannot reach `rel`),
+/// stepped back by [`REVERSE_STEP`] when reversed. Analysis is sampled with this same function,
+/// so saved values and the renderer's lookup always agree.
+pub fn shown_source_time(
+    map: &TimeMap,
+    duration: Ticks,
+    reverse: bool,
+    rel: Ticks,
+) -> Result<Ticks, TimeError> {
+    let t = match map.source_time(rel) {
+        Ok(t) => t,
+        Err(_) => map.source_time(duration)?,
+    };
+    Ok(if reverse {
+        Ticks(t.0.saturating_sub(REVERSE_STEP.0).max(0))
+    } else {
+        t
+    })
 }
 
 impl Clip {
@@ -189,6 +291,7 @@ impl Clip {
             deflicker: None,
             slowmo: false,
             cutout: false,
+            analyse_again: AnalyseAgain::default(),
         }
     }
 
@@ -198,6 +301,11 @@ impl Clip {
 
     pub fn end(&self) -> Result<Ticks, TimeError> {
         self.start.checked_add(self.duration)
+    }
+
+    /// The source time whose frame is shown at clip-relative time `rel`; see [`shown_source_time`].
+    pub fn shown_source_time(&self, map: &TimeMap, rel: Ticks) -> Result<Ticks, TimeError> {
+        shown_source_time(map, self.duration, self.speed.reverse, rel)
     }
 
     /// The asset a media, sticker or freeze clip draws from.
