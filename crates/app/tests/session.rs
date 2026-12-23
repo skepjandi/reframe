@@ -2453,7 +2453,7 @@ fn proxy_job_and_fake_voiceover_create_project_media() {
         "generate_proxies",
         &json!({"scale": 0.5}).to_string(),
     );
-    let proxy = reframe_app::proxy_job::proxy_path(&project, asset);
+    let proxy = reframe_render::proxy_path(&project, asset, false);
     for _ in 0..500 {
         state.poll();
         if proxy.exists() {

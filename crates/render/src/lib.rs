@@ -33,4 +33,5 @@ pub use options::RenderOptions;
 #[cfg(feature = "neural")]
 pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, RenderedFrame, Renderer};
+pub use source::proxy_path;
 pub use timeline_media::ClipWaveform;

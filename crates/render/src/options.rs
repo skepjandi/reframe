@@ -1,7 +1,7 @@
 //! How a [`crate::Renderer`] trades quality for speed. Export always renders with the defaults
 //! (full scale, original media), so the options only ever apply to preview.
 
-use reframe_media::HwPolicy;
+use reframe_media::{HdrToSdr, HwPolicy};
 
 use crate::error::{RenderError, Result};
 
@@ -18,6 +18,9 @@ pub struct RenderOptions {
     pub use_proxies: bool,
     /// Hardware decode policy for video assets.
     pub hardware: HwPolicy,
+    /// HDR and wide-colour conversion for video assets. `Automatic` gives SDR BT.709 pictures
+    /// from HLG, PQ and wide-gamut sources; `Off` hands the decoder's raw 8-bit values through.
+    pub hdr_to_sdr: HdrToSdr,
 }
 
 impl Default for RenderOptions {
@@ -26,6 +29,7 @@ impl Default for RenderOptions {
             preview_scale: 1.0,
             use_proxies: false,
             hardware: HwPolicy::Auto,
+            hdr_to_sdr: HdrToSdr::Automatic,
         }
     }
 }
@@ -38,6 +42,7 @@ impl RenderOptions {
             preview_scale: 1.0,
             use_proxies: false,
             hardware: HwPolicy::Off,
+            hdr_to_sdr: HdrToSdr::Automatic,
         }
     }
 
@@ -72,6 +77,7 @@ mod tests {
         assert!(!o.use_proxies);
         assert_eq!(o.validate().ok(), Some(()));
         assert_eq!(RenderOptions::exact().hardware, HwPolicy::Off);
+        assert_eq!(RenderOptions::exact().hdr_to_sdr, HdrToSdr::Automatic);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use reframe_core::{
     Applied, Asset, AssetKind, Canvas, Clip, ClipKind, FrameRate, Id, Operation, Project,
     TICKS_PER_SECOND, Ticks, Timeline,
 };
-use reframe_media::{CancelToken, ImageSource};
+use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
@@ -1870,7 +1870,12 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
             Err(_) => Err(unreadable()),
         },
         AssetKind::Video | AssetKind::Audio => {
-            let probed = reframe_media::probe(path).map_err(|_| unreadable())?;
+            let probed = reframe_media::probe(path).map_err(|error| match error {
+                MediaError::UnsupportedColour(reason) => {
+                    format!("{name} cannot be shown: {reason}")
+                }
+                _ => unreadable(),
+            })?;
             match (&probed.video, &probed.audio) {
                 // Cover art makes a song look like a video; the extension settles it.
                 (Some(_), Some(_)) => Ok(kind),

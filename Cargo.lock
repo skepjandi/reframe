@@ -2251,6 +2251,7 @@ dependencies = [
  "image",
  "png",
  "proptest",
+ "rayon",
  "reframe-core",
  "reframe-frame",
  "rusty_ffmpeg",

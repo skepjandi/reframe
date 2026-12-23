@@ -5,9 +5,12 @@ use std::path::Path;
 use reframe_core::time::Ticks;
 
 use crate::error::{MediaError, Result};
-use crate::ffi::{Input, StreamDesc};
+use crate::ffi::{Input, StreamColour, StreamDesc};
 use crate::timing::{TimeBase, frame_rate_from};
-use crate::types::{AudioInfo, Probe, Rotation, StreamInfo, StreamKind, VideoInfo};
+use crate::types::{
+    AudioInfo, ColourInfo, ColourMatrix, ColourPrimaries, ColourRange, ColourTransfer, DolbyVision,
+    Probe, Rotation, StreamInfo, StreamKind, VideoInfo,
+};
 
 /// `AV_TIME_BASE`: the container duration is in microseconds.
 const MICROS: TimeBase = TimeBase {
@@ -208,8 +211,98 @@ fn video_info(desc: &StreamDesc) -> Result<VideoInfo> {
         pixel_format: desc.pixel_format_name.clone(),
         has_alpha: desc.has_alpha,
         bit_depth: desc.bit_depth,
+        colour: colour_info(&desc.colour)?,
         duration: stream_duration(desc)?,
     })
+}
+
+/// `AVCOL_*` codes from libavutil/pixfmt.h, as carried by `StreamColour`.
+const PRI_BT709: i32 = 1;
+const PRI_BT2020: i32 = 9;
+const PRI_DISPLAY_P3: i32 = 12;
+const TRC_BT709: i32 = 1;
+const TRC_SRGB: i32 = 13;
+const TRC_PQ: i32 = 16;
+const TRC_HLG: i32 = 18;
+const SPC_BT709: i32 = 1;
+const SPC_BT470BG: i32 = 5;
+const SPC_SMPTE170M: i32 = 6;
+const SPC_BT2020_NCL: i32 = 9;
+const RANGE_JPEG: i32 = 2;
+const UNSPECIFIED: i32 = 2;
+
+/// Resolves the stream's colour tags. An unspecified transfer comes from the Dolby Vision base
+/// layer when there is one; an HDR transfer implies BT.2020 primaries and matrix; anything else
+/// implies BT.709. An unspecified SDR matrix stays `Unspecified`, so the size rule still applies.
+fn colour_info(stream: &StreamColour) -> Result<ColourInfo> {
+    let dolby_vision = stream
+        .dolby_vision
+        .map(|(profile, compatibility_id)| DolbyVision {
+            profile,
+            compatibility_id,
+        });
+    if let Some(dv) = dolby_vision
+        && !dolby_vision_supported(dv)
+    {
+        return Err(MediaError::UnsupportedColour(format!(
+            "it uses Dolby Vision profile {}, which holds no ordinary picture; export it as HDR10, HLG or a normal video first",
+            dv.profile
+        )));
+    }
+    let transfer = match stream.transfer {
+        TRC_BT709 => ColourTransfer::Bt709,
+        TRC_SRGB => ColourTransfer::Srgb,
+        TRC_PQ => ColourTransfer::Pq,
+        TRC_HLG => ColourTransfer::Hlg,
+        UNSPECIFIED => match dolby_vision.map(|dv| dv.compatibility_id) {
+            Some(4) => ColourTransfer::Hlg,
+            Some(1 | 6) => ColourTransfer::Pq,
+            _ => ColourTransfer::Bt709,
+        },
+        _ => ColourTransfer::Other,
+    };
+    let hdr = matches!(transfer, ColourTransfer::Pq | ColourTransfer::Hlg);
+    let primaries = match stream.primaries {
+        PRI_BT709 => ColourPrimaries::Bt709,
+        PRI_BT2020 => ColourPrimaries::Bt2020,
+        PRI_DISPLAY_P3 => ColourPrimaries::DisplayP3,
+        UNSPECIFIED if hdr => ColourPrimaries::Bt2020,
+        UNSPECIFIED => ColourPrimaries::Bt709,
+        _ => ColourPrimaries::Other,
+    };
+    let matrix = match stream.matrix {
+        SPC_BT709 => ColourMatrix::Bt709,
+        SPC_BT470BG | SPC_SMPTE170M => ColourMatrix::Bt601,
+        SPC_BT2020_NCL => ColourMatrix::Bt2020Ncl,
+        UNSPECIFIED if hdr || primaries == ColourPrimaries::Bt2020 => ColourMatrix::Bt2020Ncl,
+        UNSPECIFIED if primaries == ColourPrimaries::DisplayP3 => ColourMatrix::Bt709,
+        UNSPECIFIED => ColourMatrix::Unspecified,
+        _ => ColourMatrix::Other,
+    };
+    let range = if stream.range == RANGE_JPEG {
+        ColourRange::Full
+    } else {
+        ColourRange::Limited
+    };
+    Ok(ColourInfo {
+        primaries,
+        transfer,
+        matrix,
+        range,
+        dolby_vision,
+        max_cll_nits: stream.max_cll_nits,
+        mastering_max_nits: stream.mastering_max_nits,
+    })
+}
+
+/// Without a compatible base picture (profile 5, and compatibility id 0 of the single-layer profiles 8,
+/// 9 and 10) the colours only make sense to a Dolby Vision decoder.
+fn dolby_vision_supported(dv: DolbyVision) -> bool {
+    match dv.profile {
+        5 => false,
+        8..=10 => dv.compatibility_id != 0,
+        _ => true,
+    }
 }
 
 fn audio_info(desc: &StreamDesc) -> Result<AudioInfo> {
@@ -223,4 +316,123 @@ fn audio_info(desc: &StreamDesc) -> Result<AudioInfo> {
         codec: desc.codec_name.clone(),
         duration: stream_duration(desc)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RANGE_UNSPECIFIED: i32 = 0;
+
+    fn stream(primaries: i32, transfer: i32, matrix: i32, range: i32) -> StreamColour {
+        StreamColour {
+            primaries,
+            transfer,
+            matrix,
+            range,
+            dolby_vision: None,
+            max_cll_nits: None,
+            mastering_max_nits: None,
+        }
+    }
+
+    fn resolved(stream: &StreamColour) -> ColourInfo {
+        colour_info(stream).expect("colour resolves")
+    }
+
+    #[test]
+    fn tagged_bt2020_hlg_keeps_its_tags() {
+        let info = resolved(&stream(PRI_BT2020, TRC_HLG, SPC_BT2020_NCL, 1));
+        assert_eq!(info.primaries, ColourPrimaries::Bt2020);
+        assert_eq!(info.transfer, ColourTransfer::Hlg);
+        assert_eq!(info.matrix, ColourMatrix::Bt2020Ncl);
+        assert_eq!(info.range, ColourRange::Limited);
+    }
+
+    #[test]
+    fn untagged_hdr_transfer_implies_bt2020_primaries_and_matrix() {
+        let info = resolved(&stream(UNSPECIFIED, TRC_PQ, UNSPECIFIED, RANGE_UNSPECIFIED));
+        assert_eq!(info.primaries, ColourPrimaries::Bt2020);
+        assert_eq!(info.transfer, ColourTransfer::Pq);
+        assert_eq!(info.matrix, ColourMatrix::Bt2020Ncl);
+        assert_eq!(info.range, ColourRange::Limited);
+    }
+
+    #[test]
+    fn untagged_sdr_keeps_the_matrix_unspecified_for_the_size_rule() {
+        let info = resolved(&stream(
+            UNSPECIFIED,
+            UNSPECIFIED,
+            UNSPECIFIED,
+            RANGE_UNSPECIFIED,
+        ));
+        assert_eq!(info.primaries, ColourPrimaries::Bt709);
+        assert_eq!(info.transfer, ColourTransfer::Bt709);
+        assert_eq!(info.matrix, ColourMatrix::Unspecified);
+    }
+
+    #[test]
+    fn tagged_display_p3_srgb_is_wide_colour_sdr() {
+        let info = resolved(&stream(PRI_DISPLAY_P3, TRC_SRGB, SPC_BT709, RANGE_JPEG));
+        assert_eq!(info.primaries, ColourPrimaries::DisplayP3);
+        assert_eq!(info.transfer, ColourTransfer::Srgb);
+        assert_eq!(info.matrix, ColourMatrix::Bt709);
+        assert_eq!(info.range, ColourRange::Full);
+    }
+
+    #[test]
+    fn dolby_vision_compatibility_selects_an_untagged_transfer() {
+        for (compatibility_id, expected) in [
+            (4, ColourTransfer::Hlg),
+            (1, ColourTransfer::Pq),
+            (6, ColourTransfer::Pq),
+            (2, ColourTransfer::Bt709),
+        ] {
+            let mut hdr = stream(UNSPECIFIED, UNSPECIFIED, UNSPECIFIED, UNSPECIFIED);
+            hdr.dolby_vision = Some((8, compatibility_id));
+            assert_eq!(
+                resolved(&hdr).transfer,
+                expected,
+                "compatibility id {compatibility_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn dolby_vision_profile_five_is_refused() {
+        let mut dv = stream(UNSPECIFIED, UNSPECIFIED, UNSPECIFIED, UNSPECIFIED);
+        dv.dolby_vision = Some((5, 0));
+        assert!(matches!(
+            colour_info(&dv),
+            Err(MediaError::UnsupportedColour(message)) if message.contains("profile 5")
+        ));
+    }
+
+    #[test]
+    fn dolby_vision_without_a_base_picture_is_refused() {
+        let mut dv = stream(UNSPECIFIED, UNSPECIFIED, UNSPECIFIED, RANGE_UNSPECIFIED);
+        dv.dolby_vision = Some((8, 0));
+        assert!(matches!(
+            colour_info(&dv),
+            Err(MediaError::UnsupportedColour(message)) if message.contains("profile 8")
+        ));
+    }
+
+    #[test]
+    fn unspecified_range_is_limited() {
+        let info = resolved(&stream(PRI_BT709, TRC_BT709, SPC_BT709, RANGE_UNSPECIFIED));
+        assert_eq!(info.range, ColourRange::Limited);
+    }
+
+    #[test]
+    fn peak_skips_zero_metadata_and_falls_back_to_1000_nits() {
+        let mut meta = stream(PRI_BT2020, TRC_PQ, SPC_BT2020_NCL, 1);
+        meta.max_cll_nits = Some(0);
+        meta.mastering_max_nits = Some(600);
+        assert_eq!(resolved(&meta).peak_nits(), 600);
+        meta.mastering_max_nits = None;
+        assert_eq!(resolved(&meta).peak_nits(), 1000);
+        meta.max_cll_nits = Some(900);
+        assert_eq!(resolved(&meta).peak_nits(), 900);
+    }
 }

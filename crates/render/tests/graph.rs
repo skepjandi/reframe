@@ -24,7 +24,7 @@ use reframe_core::speed::Speed;
 use reframe_core::text::TextContent;
 use reframe_core::time::Ticks;
 use reframe_core::visual::{Animation, BlendMode, ChromaKey, Filter, Mask, MaskShape, Transition};
-use reframe_media::{DecodeOptions, HwPolicy, VideoDecoder};
+use reframe_media::{DecodeOptions, HdrToSdr, HwPolicy, VideoDecoder};
 use reframe_render::{RenderError, RenderOptions, Renderer};
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -35,6 +35,7 @@ fn decoder(fx: &Fixture, name: &str) -> VideoDecoder {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Off,
+            ..DecodeOptions::default()
         },
     )
     .unwrap()
@@ -1525,24 +1526,27 @@ fn text_scales_with_the_preview() {
     );
 }
 
+/// Six frames of one grey, where a proxy belongs.
+fn flat_proxy(path: &std::path::Path, grey: u8) {
+    use reframe_media::{Container, Encoder, ExportSettings, VideoCodec};
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut settings = ExportSettings::new(32, 24, fps(), VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Off;
+    let mut encoder = Encoder::create(path, &settings).unwrap();
+    let frame = Frame::filled(32, 24, [grey, grey, grey, 255]).unwrap();
+    for n in 0..6 {
+        encoder.push_video(&frame, n).unwrap();
+    }
+    encoder.finish().unwrap();
+}
+
 #[test]
 fn proxies_are_used_only_when_asked_and_present() {
     let mut fx = Fixture::new();
     let a = fx.video("a.mkv", 6);
     fx.main_clip(a, 0, 6, 0);
-    std::fs::create_dir_all(fx.root().join("cache/proxies")).unwrap();
     let proxy = fx.root().join(format!("cache/proxies/{}.mp4", a.0));
-    {
-        use reframe_media::{Container, Encoder, ExportSettings, VideoCodec};
-        let mut s = ExportSettings::new(32, 24, fps(), VideoCodec::H264, Container::Mp4);
-        s.hardware = HwPolicy::Off;
-        let mut e = Encoder::create(&proxy, &s).unwrap();
-        for n in 0..6 {
-            e.push_video(&Frame::filled(32, 24, [250, 250, 250, 255]).unwrap(), n)
-                .unwrap();
-        }
-        e.finish().unwrap();
-    }
+    flat_proxy(&proxy, 250);
     let plain = fx.renderer().render_frame(&fx.project, at(2)).unwrap();
     assert_eq!(px(&plain, 5, 5), palette(2), "proxies off: the original");
     let with = Renderer::new(
@@ -1575,6 +1579,44 @@ fn proxies_are_used_only_when_asked_and_present() {
         px(&missing, 5, 5),
         palette(2),
         "no proxy file: falls back to the original"
+    );
+}
+
+#[test]
+fn an_hdr_clip_never_uses_a_proxy_from_before_the_conversion() {
+    let hdr = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../media/tests/fixtures/hdr/hlg-bt2020-10bit.mkv"
+    );
+    let mut fx = Fixture::new();
+    std::fs::copy(hdr, fx.media("hdr.mkv")).unwrap();
+    let a = fx.asset(AssetKind::Video, "hdr.mkv");
+    fx.main_clip(a, 0, 6, 0);
+    let render = |hdr_to_sdr| {
+        let options = RenderOptions {
+            use_proxies: true,
+            hardware: HwPolicy::Off,
+            hdr_to_sdr,
+            ..RenderOptions::default()
+        };
+        let renderer = Renderer::new(fx.root(), options).unwrap();
+        px(&renderer.render_frame(&fx.project, at(0)).unwrap(), 32, 24)
+    };
+    let grey = [200, 200, 200, 255];
+    let original = render(HdrToSdr::Automatic);
+    flat_proxy(&reframe_render::proxy_path(fx.root(), a, false), 200);
+    assert_eq!(render(HdrToSdr::Automatic), original, "an old proxy");
+
+    flat_proxy(&reframe_render::proxy_path(fx.root(), a, true), 200);
+    let used = render(HdrToSdr::Automatic);
+    assert!(
+        used.iter().zip(grey).all(|(a, b)| a.abs_diff(b) <= 8),
+        "{used:?}"
+    );
+    let off = render(HdrToSdr::Off);
+    assert!(
+        off.iter().zip(grey).any(|(a, b)| a.abs_diff(b) > 8),
+        "{off:?}"
     );
 }
 

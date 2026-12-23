@@ -653,6 +653,7 @@ impl Renderer {
                 &self.root,
                 &self.state,
                 self.options.hardware,
+                self.options.hdr_to_sdr,
                 self.options.use_proxies,
                 &a,
                 t,

@@ -73,6 +73,94 @@ impl Rotation {
     }
 }
 
+/// Colour primaries after unspecified values are resolved (see `probe`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourPrimaries {
+    Bt709,
+    Bt2020,
+    DisplayP3,
+    Other,
+}
+
+/// Transfer characteristic. `Pq` and `Hlg` are the HDR transfers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourTransfer {
+    Bt709,
+    Srgb,
+    Pq,
+    Hlg,
+    Other,
+}
+
+/// YCbCr matrix. `Unspecified` is kept only for untagged SD and HD content, which keeps the
+/// size-based rule of the SDR path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourMatrix {
+    Bt709,
+    Bt601,
+    Bt2020Ncl,
+    Unspecified,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourRange {
+    Limited,
+    Full,
+}
+
+/// Dolby Vision configuration. `compatibility_id` selects the base layer: 1 is PQ, 2 is SDR, 4 is HLG.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DolbyVision {
+    pub profile: u8,
+    pub compatibility_id: u8,
+}
+
+/// Colour description of a video stream, with unspecified tags resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColourInfo {
+    pub primaries: ColourPrimaries,
+    pub transfer: ColourTransfer,
+    pub matrix: ColourMatrix,
+    pub range: ColourRange,
+    pub dolby_vision: Option<DolbyVision>,
+    pub max_cll_nits: Option<u32>,
+    pub mastering_max_nits: Option<u32>,
+}
+
+impl ColourInfo {
+    pub fn is_hdr(&self) -> bool {
+        matches!(self.transfer, ColourTransfer::Pq | ColourTransfer::Hlg)
+    }
+
+    /// Whether decoding converts this stream to BT.709: HDR or wide colour with labels that say how.
+    pub fn needs_conversion(&self) -> bool {
+        let labelled = self.primaries != ColourPrimaries::Other
+            && self.transfer != ColourTransfer::Other
+            && !matches!(self.matrix, ColourMatrix::Unspecified | ColourMatrix::Other);
+        labelled && (self.is_hdr() || self.primaries != ColourPrimaries::Bt709)
+    }
+
+    /// Content peak in nits: MaxCLL, else mastering maximum, else 1000. Zero counts as absent.
+    pub fn peak_nits(&self) -> u32 {
+        [self.max_cll_nits, self.mastering_max_nits]
+            .into_iter()
+            .flatten()
+            .find(|&nits| nits > 0)
+            .unwrap_or(1000)
+    }
+}
+
+/// Whether HDR video is converted to SDR when it is decoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum HdrToSdr {
+    /// Convert HDR streams to BT.709 SDR; leave other streams unchanged.
+    #[default]
+    Automatic,
+    /// Keep the legacy conversion for every stream.
+    Off,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct VideoInfo {
     /// Displayed size: the stored size with `rotation` applied.
@@ -88,6 +176,7 @@ pub struct VideoInfo {
     pub has_alpha: bool,
     pub bit_depth: u8,
     pub duration: Option<Ticks>,
+    pub colour: ColourInfo,
 }
 
 #[derive(Debug, Clone, PartialEq)]

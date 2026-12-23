@@ -49,6 +49,13 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 
 - Stabilization and flicker removal were stored per frame of the clip, so splitting, trimming, changing speed or reversing it applied the correction of another frame. They are now stored by the time in the source video and stay with the picture they were measured on.
 - Project format v7. Older projects are upgraded on opening: results that still fit are kept, and clips where they no longer do are named on opening, in Smart tools and in `reframe info`, to run the tool again. Not detectable: a v6 clip whose start was trimmed by as much as its end was extended after the analysis.
+### fix(media): iPhone HDR videos are no longer overexposed
+
+**Area:** `fix(media)`
+
+- Videos recorded in HDR (HLG from iPhones, Dolby Vision 8.4, HDR10) or in wide colour (BT.2020, Display P3) are converted to normal colours in the player, exports, thumbnails, proxies and smart tools. Eight test patches stored the way an iPhone does it match Apple's own conversion within 6 levels, greys within 2, with software and with macOS hardware decoding. Other videos do not change.
+- Optimised files of such videos have to be made again: the old ones were overexposed and are no longer used.
+- Dolby Vision files without an ordinary picture inside (profile 5) are refused on import with the reason. A switch per clip for files with wrong labels follows with the next project format.
 
 ### fix: everything the editor offers works; phones can start a project
 

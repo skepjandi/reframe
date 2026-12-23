@@ -229,6 +229,7 @@ fn max_dimension_scales_down_and_never_up() {
             DecodeOptions {
                 max_dimension: max,
                 hardware: HwPolicy::Off,
+                ..DecodeOptions::default()
             },
         )
         .unwrap()
@@ -452,6 +453,7 @@ fn hardware_and_software_decoding_agree() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Off,
+            ..DecodeOptions::default()
         },
     )
     .unwrap();
@@ -460,6 +462,7 @@ fn hardware_and_software_decoding_agree() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Auto,
+            ..DecodeOptions::default()
         },
     )
     .unwrap();
@@ -492,6 +495,7 @@ fn videotoolbox_decodes_h264_when_required() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Off,
+            ..DecodeOptions::default()
         },
     )
     .unwrap();
@@ -500,6 +504,7 @@ fn videotoolbox_decodes_h264_when_required() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Required,
+            ..DecodeOptions::default()
         },
     )
     .unwrap();
@@ -528,6 +533,7 @@ fn hardware_required_fails_for_codecs_without_a_hardware_path() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Required,
+            ..DecodeOptions::default()
         },
     )
     .and_then(|mut d| d.frame_at(Ticks(0)));

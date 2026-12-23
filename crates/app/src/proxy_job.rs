@@ -1,6 +1,6 @@
 //! Proxy generation: `reframe_media::generate_proxy` on a worker thread, with
 //! progress and cancel, one asset at a time. The proxies land exactly where the
-//! renderer looks for them (`cache/proxies/<asset id>.mp4`), so the preview and
+//! renderer looks for them (`reframe_render::proxy_path`), so the preview and
 //! export pick them up through `RenderOptions::use_proxies`.
 
 use std::path::{Path, PathBuf};
@@ -8,20 +8,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use reframe_core::Id;
-use reframe_media::{CancelToken, Progress, generate_proxy};
+use reframe_media::{CancelToken, Progress, generate_proxy, probe};
+use reframe_render::proxy_path;
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 
 /// Progress events are throttled to this (the last one always is).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
-
-/// Where the renderer reads proxies from.
-pub fn proxy_path(root: &Path, asset: Id) -> PathBuf {
-    root.join("cache")
-        .join("proxies")
-        .join(format!("{}.mp4", asset.0))
-}
 
 /// A running (or finished, not yet collected) proxy pass.
 pub struct ProxyJob {
@@ -31,7 +25,7 @@ pub struct ProxyJob {
 
 impl ProxyJob {
     /// Generates a proxy for every `(asset, source)` pair into
-    /// `root/cache/proxies/<asset>.mp4` at `scale`. Finished (or failed, or
+    /// `root/cache/proxies` at `scale`. Finished (or failed, or
     /// cancelled) reports through [`Event::ProxyFinished`].
     pub fn start(
         root: PathBuf,
@@ -80,7 +74,11 @@ fn run(
         if token.is_cancelled() {
             return Err("cancelled".to_owned());
         }
-        let out = proxy_path(root, *asset);
+        let converted = probe(source)
+            .map_err(|e| e.to_string())?
+            .video
+            .is_some_and(|video| video.colour.needs_conversion());
+        let out = proxy_path(root, *asset, converted);
         if let Some(parent) = out.parent()
             && let Err(e) = std::fs::create_dir_all(parent)
         {
