@@ -35,6 +35,8 @@ pub struct Source {
     pub license: String,
     /// Directory the archive extracts to.
     pub dir: String,
+    /// Files in the archive that carry the licence texts, relative to its top directory.
+    pub license_files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -54,6 +56,8 @@ pub struct Lib {
     pub license: String,
     /// Directory the archive extracts to.
     pub dir: String,
+    /// Files in the archive that carry the licence texts, relative to its top directory.
+    pub license_files: Vec<String>,
     pub build: BuildKind,
     #[serde(default)]
     pub args: Vec<String>,
@@ -89,6 +93,7 @@ impl Manifest {
             &self.ffmpeg.sha256,
             &self.ffmpeg.license,
             &self.ffmpeg.dir,
+            &self.ffmpeg.license_files,
         )?;
         let mut names = HashSet::new();
         for lib in &self.lib {
@@ -99,6 +104,7 @@ impl Manifest {
                 &lib.sha256,
                 &lib.license,
                 &lib.dir,
+                &lib.license_files,
             )?;
             if !names.insert(lib.name.as_str()) {
                 return Err(bad(format!("duplicate library {}", lib.name)));
@@ -132,6 +138,12 @@ fn bad(message: String) -> XtaskError {
     XtaskError::Manifest(message)
 }
 
+fn unsafe_archive_path(file: &str) -> bool {
+    file.is_empty()
+        || file.starts_with('/')
+        || file.split('/').any(|part| part.is_empty() || part == "..")
+}
+
 fn check_source(
     name: &str,
     version: &str,
@@ -139,6 +151,7 @@ fn check_source(
     sha256: &str,
     license: &str,
     dir: &str,
+    license_files: &[String],
 ) -> Result<(), XtaskError> {
     if name.is_empty() || version.is_empty() || dir.is_empty() {
         return Err(bad(format!("{name}: name, version and dir are required")));
@@ -158,6 +171,11 @@ fn check_source(
     if !ALLOWED_LICENSES.contains(&license) {
         return Err(bad(format!("{name}: license {license} is not allowed")));
     }
+    if license_files.is_empty() || license_files.iter().any(|file| unsafe_archive_path(file)) {
+        return Err(bad(format!(
+            "{name}: license_files must be relative paths inside the archive"
+        )));
+    }
     Ok(())
 }
 
@@ -172,6 +190,7 @@ url = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
 sha256 = "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
 license = "LGPL-2.1-or-later"
 dir = "ffmpeg-9.1"
+license_files = ["COPYING.LGPLv2.1"]
 
 [[lib]]
 name = "opus"
@@ -180,6 +199,7 @@ url = "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz"
 sha256 = "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
 license = "BSD-3-Clause"
 dir = "opus-1.5.2"
+license_files = ["COPYING"]
 build = "autotools"
 args = ["--disable-doc"]
 ffmpeg_flag = "--enable-libopus"

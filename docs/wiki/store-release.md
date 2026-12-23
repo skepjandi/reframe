@@ -18,7 +18,7 @@ Both IDs are permanent once published. They are set in `ios/CMakeLists.txt`, `an
 - **Executables for macOS, iOS and Android are never attached to a GitHub Release** (`.app`, `.pkg`, `.dmg`, `.ipa`, `.aab`, `.apk`), and no GitHub Release is ever created for those platforms. They are distributed through the App Store, the Mac App Store and Google Play only. The repository ignores them. GitHub Releases carry the Windows and Linux builds only ([Desktop releases](#desktop-releases-github)).
 - **Signing material is never committed**: certificates, `.p12`, provisioning profiles, keystores, API keys. They reach the scripts through the environment variables below.
 - **The Apple App Store is blocked** until the iOS licensing decision is made ([roadmap risk 1](./roadmap.md#risks)). `scripts/release.sh ios` builds an `.ipa` locally; do not upload it to App Store Connect before the decision.
-- Every shipped bundle passes `scripts/check-qt-licenses.sh` and, on Apple platforms, `scripts/check-ffmpeg-bundle.sh` (invariants 7 and 11).
+- Every shipped bundle passes `scripts/check-qt-licenses.sh` (file names, and the libraries each program links) and, on Apple platforms, `scripts/check-ffmpeg-bundle.sh` (invariants 7 and 11).
 
 ## Build everything: `scripts/release.sh`
 
@@ -108,6 +108,18 @@ Windows and Linux are the only platforms published as GitHub Release files. `.gi
 | `SHA256SUMS.txt` | the `publish` job | checksums of the three files |
 
 The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build and installer (needs the owner's certificate; SmartScreen warns until then), Linux arm64, and any run of either package on a real machine.
+
+**Licence texts.** Every package has a `licenses/` folder (Windows: in the app folder; AppImage: `usr/bin/licenses`; macOS: `Contents/Resources/licenses`; phones: compiled into the app). `cargo xtask licenses` writes it and nothing in it is kept by hand:
+
+| What | Where the text comes from |
+|---|---|
+| Rust crates | `cargo metadata` for the package's target; each crate's own files. A crate without one gets the standard text of its licence (`crates/xtask/spdx`) with its name, authors and address on top. A licence that `deny.toml` does not allow stops the build |
+| FFmpeg and its codecs | `license_files` in `vendor/ffmpeg.toml`, copied from the unpacked sources by `cargo xtask ffmpeg` |
+| Qt, ICU | `crates/xtask/spdx` |
+| Fonts, icons | the licence files beside them in the repository |
+| Libraries from the build system | `licenses/system/<library>.txt`: the Debian copyright file on Linux, the MSYS2 package's licence on Windows |
+
+`cargo xtask licenses --check <package>` then opens the finished folder and fails when a shared library has no text or a listed text is missing or empty. The packaging scripts run it before they pack. `licenses/README.txt` names the Qt and FFmpeg versions, links their exact sources and explains how to replace them.
 
 The Windows zip carries `reframe-package.txt` (the version) next to `reframe-app.exe`; the in-app updater ([Update Crate](./update-crate.md)) rewrites only a folder that has it, so a development build is never replaced. The updater reads these same asset names and `SHA256SUMS.txt` from the latest release: renaming either breaks updating for every installed copy.
 

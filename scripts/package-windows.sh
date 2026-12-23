@@ -45,6 +45,22 @@ mkdir -p "$APP/platforms"
 cp "$(dirname "$QMAKE")/../plugins/platforms/qoffscreen.dll" "$APP/platforms/"
 scripts/check-qt-licenses.sh --delete "$APP"
 
+# Licence texts of everything inside. The MinGW libraries that FFmpeg needs bring theirs from MSYS2, copied beside
+# the FFmpeg build by the workflow; Microsoft's runtime has terms instead of a licence text.
+cargo xtask licenses --target "$TARGET" --qt-version "$("$QMAKE" -query QT_VERSION | tr -d '\r')" --out "$APP/licenses"
+mkdir -p "$APP/licenses/system"
+if [ -d "$FFMPEG_PREFIX/share/licenses/system" ]; then
+  cp "$FFMPEG_PREFIX"/share/licenses/system/*.txt "$APP/licenses/system/"
+fi
+for library in "$APP"/{msvcp,vcruntime,concrt}*.dll; do
+  [ -f "$library" ] || continue
+  cat > "$APP/licenses/system/$(basename "$library").txt" <<TERMS
+$(basename "$library") is part of the Microsoft Visual C++ runtime, distributed unchanged under the Microsoft
+Software License Terms for Visual Studio: https://visualstudio.microsoft.com/license-terms/
+TERMS
+done
+cargo xtask licenses --check "$APP"
+
 # Run from the folder with the build machine's Qt and FFmpeg off PATH.
 # /usr/bin/timeout is GNU's; a bare `timeout` finds Windows' own TIMEOUT.EXE (different syntax) once PATH is scrubbed.
 selftest() {

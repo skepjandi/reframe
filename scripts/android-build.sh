@@ -60,6 +60,11 @@ FFMPEG_LIBS="$(ls "$FFMPEG_PREFIX"/lib/lib*-reframe.so | paste -sd, -)"
 cargo_profile_args=()
 profile_dir=debug
 if [ "$PROFILE" = release ]; then cargo_profile_args=(--release); profile_dir=release; fi
+# The licence folder the app embeds (issue #129): build.rs compiles it in, so the dialog works offline on the phone.
+# The path is absolute because build.rs runs in its crate directory.
+LICENSES_OUT="$PWD/target/licenses/$RUST_TARGET"
+cargo xtask licenses --target "$RUST_TARGET" --qt-version "$REFRAME_QT_VERSION" --out "$LICENSES_OUT"
+export REFRAME_LICENSES_DIR="$LICENSES_OUT"
 cargo build --locked -p reframe-mobile --target "$RUST_TARGET" "${cargo_profile_args[@]}"
 SO="${CARGO_TARGET_DIR:-target}/$RUST_TARGET/$profile_dir/libreframe_mobile.so"
 

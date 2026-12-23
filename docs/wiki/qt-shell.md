@@ -80,7 +80,7 @@ Qt's open-source licensing: most modules are available under LGPLv3 or GPLv3; so
 | Rule | Why |
 |------|-----|
 | Link Qt **dynamically**, never statically (desktop and Android) | LGPLv3 relinking |
-| Ship license texts and a Qt attribution in the app (About dialog, `THIRD_PARTY`) | LGPLv3 |
+| Ship licence texts and a Qt attribution with the app: the `licenses/` folder and **More actions, Licences** ([Store Release](./store-release.md#desktop-releases-github)) | LGPLv3 |
 | Use only modules offered under LGPLv3 | GPL-only code would force the app to GPL |
 | The linked-module list in `crates/app/build.rs` and the QML imports above are an allowlist reviewed in PRs | [Invariant 11](../../AGENTS.md#architecture-invariants) |
 
@@ -95,6 +95,10 @@ Qt's current "Obligations of the GPL and LGPL" page (*read* 2026-11-28) says, am
 A September 2026 Stack Overflow question describes building Qt 6.10.3 as shared frameworks for iOS and wrapping plug-ins as frameworks, with the licensing side asked separately and **no answers** (*read*). We treat that as unproven.
 
 So: **Android and desktop (direct downloads, Flatpak, and Google Play once its rules are checked against the LGPL in Phase 0) use LGPL Qt dynamically. The Apple App Store is blocked until a decision is made.** Because reframe is closed source for now, the "static linking pulls the app under the LGPL" risk is a larger problem than it would be for an open project, which makes option 1 the likely answer. Options, in order of cost: (1) a commercial Qt licence for iOS builds only, which leaves everything else on LGPL; (2) distribute iOS outside the App Store where the platform permits it; (3) a native iOS shell (SwiftUI) over the same Rust core, which the UI-agnostic core allows and which gives up "one UI codebase" on iOS. This is a Phase 0 decision ([Roadmap](./roadmap.md#risks) risk 1); none of this page is legal advice.
+
+### Licence texts
+
+The project menu has a Licences entry that opens `LicencesDialog.qml`, a popup that lists every component in the package with its licence and shows the licence texts offline. The dialog reads the `licences` and `licence_text` ops (see [App Session](./app-session.md#assets)). `licenses.rs` resolves the texts in this order: the `licenses/` folder beside the executable (Windows `<app folder>/licenses`, Linux AppImage `usr/bin/licenses`), `../Resources/licenses` in a macOS bundle (`Contents/Resources/licenses`), then the working directory's ancestors for development; then the copy embedded at build time when `REFRAME_LICENSES_DIR` named a folder (`crates/app/build.rs` reads its `index.json` and every listed text, and a missing or invalid file fails the build); then the built-in reframe licence (`LICENSE`, `NOTICE.md`). A folder that exists but cannot be read falls back to the embedded copy and the dialog shows the error. Only the built-in fallback shows the "not installed" notice. `scripts/android-build.sh` and `scripts/ios-build.sh` run `cargo xtask licenses` into `target/licenses/<triple>` and export `REFRAME_LICENSES_DIR` to it, so phone builds carry the texts inside the binary. On a phone the dialog is a full-screen sheet with a Back button and shows one pane at a time: Back, Escape or the Android Back key return from a text to the list, and Escape or Back from the list closes it. On desktop and tablet the component list sits beside the text, and Escape closes the dialog.
 
 ## Mobile
 

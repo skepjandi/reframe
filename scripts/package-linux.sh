@@ -64,6 +64,19 @@ rm -rf "$APPDIR/usr/plugins/sqldrivers"
 scripts/check-qt-licenses.sh --delete "$APPDIR"
 chmod -R u+rwX,go+rX "$APPDIR"
 
+# Licence texts of everything inside. A library that came from this system brings its own from there.
+LICENSES="$APPDIR/usr/bin/licenses"
+cargo xtask licenses --target "$TARGET" --qt-version "$("$QMAKE" -query QT_VERSION)" --out "$LICENSES"
+mkdir -p "$LICENSES/system"
+for library in "$APPDIR"/usr/lib/*.so*; do
+  name="$(basename "$library")"
+  package="$(dpkg -S "*/$name" 2> /dev/null | head -n 1 | cut -d: -f1 || true)"
+  copyright="/usr/share/doc/$package/copyright"
+  if [ -n "$package" ] && [ -f "$copyright" ]; then cp -L "$copyright" "$LICENSES/system/$name.txt"; fi
+done
+chmod -R u+rwX,go+rX "$LICENSES"
+cargo xtask licenses --check "$APPDIR"
+
 # The bundle must run with the build machine's Qt and FFmpeg hidden.
 env -i HOME="$HOME" PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   timeout 180 "$APPDIR/usr/bin/reframe-app" --selftest

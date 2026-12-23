@@ -93,6 +93,11 @@ rm -rf "$APP/Contents/PlugIns/sqldrivers"
 # macdeployqt copies plug-ins whether or not anything imports them (sibling-project finding).
 scripts/check-qt-licenses.sh --delete "$APP"
 
+# Licence texts of everything inside, for the Licences page and for anyone who opens the bundle.
+cargo xtask licenses --target aarch64-apple-darwin --qt-version "$("$QMAKE" -query QT_VERSION)" \
+  --out "$APP/Contents/Resources/licenses"
+cargo xtask licenses --check "$APP"
+
 # Deleting files invalidates the signature macdeployqt applied: sign again ad hoc and verify.
 # First normalise what the packaging step would otherwise record: modes readable by everyone, and no
 # extended attributes (they become AppleDouble `._*` files inside the installer).

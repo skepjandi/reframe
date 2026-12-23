@@ -23,6 +23,7 @@ QtObject {
         phoneControls()
         renameProject()
         stageStates()
+        licences()
         gallery()
     }
     function shell(w, h) {
@@ -650,6 +651,110 @@ QtObject {
         t.click(t.at(importBtn))
         t.same(s.log, ["import"], "the stage Import button triggers the import action")
         t.clear()
+    }
+
+    function findWhere(root, pred) {
+        var found = null
+        function walk(it) {
+            if (found) return
+            if (pred(it)) {
+                found = it
+                return
+            }
+            for (var i = 0; i < it.children.length; i++) walk(it.children[i])
+        }
+        walk(root)
+        return found
+    }
+    function findText(root, prefix) {
+        return findWhere(root, function (it) { return it.visible && it.width > 0 && String(it.Accessible.name).indexOf(prefix) === 0 })
+    }
+    function shownRow(root, title) {
+        return findWhere(root, function (it) { return it.title === title && it.visible && it.width > 0 })
+    }
+    function licenceCatalog(installed) {
+        return { installed: installed, error: "", target: "aarch64-apple-darwin", components: [
+            { name: "FFmpeg", version: "9.1", license: "LGPL-2.1-or-later", kind: "library", source: "https://ffmpeg.org", files: ["ffmpeg/COPYING.LGPLv2.1"] },
+            { name: "Inter", version: "4.0", license: "OFL-1.1", kind: "font", source: "https://rsms.me/inter", files: ["inter/OFL.txt"] },
+            { name: "Qt", version: "6.9.3", license: "LGPL-3.0-only", kind: "library", source: "https://www.qt.io", files: ["qt/LICENSE.txt"] }
+        ] }
+    }
+    function licencesDialog(installed) {
+        var d = t.make("LicencesDialog {}")
+        d.catalog = licenceCatalog(installed)
+        d.readText = function (file) { return "text of " + file }
+        d.open()
+        t.pause()
+        return d
+    }
+
+    // The Licences entry asks the host for the dialog. Desktop: the list filters, a row opens its text
+    // beside the list, Escape closes. Phone: the dialog docks full-window, one pane at a time; Back
+    // returns to the list and Escape closes from the list.
+    function licences() {
+        t.setClass("desktop")
+        var s = shell(1280, 800)
+        s.log = []
+        s.licencesRequested.connect(function () { s.log.push("licences") })
+        s.projectMenuPicked("licences")
+        t.same(s.log, ["licences"], "the Licences entry asks the host to open the dialog")
+        t.clear()
+        licencesDesktop()
+        licencesPhone()
+    }
+    function licencesDesktop() {
+        t.setClass("desktop")
+        var d = licencesDialog(true)
+        t.check(d.opened, "desktop: the dialog opens")
+        t.check(!d.docked, "desktop: the dialog is an overlay, not docked")
+        t.near(d.width, t.width - 2 * Theme.space4, 1, "desktop: the overlay is inset from the window")
+        t.check(findText(d.contentItem, "The full licence folder") === null, "an installed folder shows no notice")
+        t.check(findByName(d.contentItem, "Close licences") !== null, "the dialog has a named Close button")
+        t.check(findByAccessibleName(d.contentItem, "Licence text") !== null, "desktop: the text pane sits beside the list")
+        var search = findByName(d.contentItem, "Search licences")
+        t.check(search !== null, "the search field is named")
+        t.same(d.shown.map(function (c) { return c.name }), ["FFmpeg", "Inter", "Qt"], "all components are listed")
+        search.forceActiveFocus()
+        "ffm".split("").forEach(function (ch) { t.key(Qt["Key_" + ch.toUpperCase()], 0, ch) })
+        t.same(d.shown.map(function (c) { return c.name }), ["FFmpeg"], "typing filters the list")
+        for (var i = 0; i < 3; i++) t.key(Qt.Key_Backspace, 0, "")
+        t.eq(d.query, "", "clearing the search restores the list")
+        t.click(t.at(shownRow(d.contentItem, "Inter")))
+        t.eq(d.current ? d.current.name : "", "Inter", "a row click selects the component")
+        t.same(d.licenceText, "== inter/OFL.txt ==\n\ntext of inter/OFL.txt", "the selected component shows its licence text")
+        t.check(shownRow(d.contentItem, "Inter").checked, "the selected row is marked")
+        d.catalog = { installed: true, error: "qt/LICENSE.txt is missing", components: d.catalog.components }
+        t.check(findText(d.contentItem, "The licence folder could not be read. qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(!d.opened, "desktop: Escape closes the dialog")
+    }
+    function licencesPhone() {
+        t.setClass("phone")
+        var d = licencesDialog(false)
+        t.check(d.opened && d.docked, "phone: the dialog opens docked")
+        t.near(d.width, t.width, 1, "phone: the dialog spans the window width")
+        t.near(d.height, t.height, 1, "phone: the dialog spans the window height")
+        t.check(findText(d.contentItem, "The full licence folder is not installed") !== null, "phone: a missing folder says so")
+        t.check(!d.showText, "phone: the list comes first")
+        t.tap(t.at(shownRow(d.contentItem, "Qt")))
+        t.pause()
+        t.check(d.showText && d.current.name === "Qt", "phone: tapping a row shows its text alone")
+        t.tap(t.at(findByName(d.contentItem, "Back to licence list")))
+        t.pause()
+        t.check(!d.showText && d.opened, "phone: Back returns to the list and keeps the dialog open")
+        var lv = findByAccessibleName(d.contentItem, "Licence components")
+        lv.forceActiveFocus()
+        var highlighted = d.shown[lv.currentIndex].name
+        t.key(Qt.Key_Return)
+        t.pause()
+        t.check(d.showText && d.current.name === highlighted, "phone: Return opens the highlighted component")
+        t.key(Qt.Key_Back)
+        t.pause()
+        t.check(!d.showText && d.opened, "phone: the Back key returns to the list")
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(!d.opened, "phone: Escape closes the dialog from the list")
     }
 
     function gallery() {

@@ -56,6 +56,13 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 - Videos recorded in HDR (HLG from iPhones, Dolby Vision 8.4, HDR10) or in wide colour (BT.2020, Display P3) are converted to normal colours in the player, exports, thumbnails, proxies and smart tools. Eight test patches stored the way an iPhone does it match Apple's own conversion within 6 levels, greys within 2, with software and with macOS hardware decoding. Other videos do not change.
 - Optimised files of such videos have to be made again: the old ones were overexposed and are no longer used.
 - Dolby Vision files without an ordinary picture inside (profile 5) are refused on import with the reason. A switch per clip for files with wrong labels follows with the next project format.
+### fix(build): every download carries the licences of what is inside
+
+**Area:** `fix(build)`, `feat(app)`
+
+- Packages now have a `licenses/` folder with the texts for reframe, Qt, FFmpeg and its codecs, fonts, icons, system libraries and every Rust crate. Downloads up to 1.1.2 had none. `cargo xtask licenses` generates it, and packaging fails when a library inside has no text or a crate has a licence we do not allow.
+- **More actions, Licences** shows the texts in the app, offline, with search. Phone builds have them compiled in.
+- `scripts/check-qt-licenses.sh` also finds programs that link a GPL-only Qt module, and no longer removes Qt's print plug-in on macOS by mistake.
 
 ### fix: everything the editor offers works; phones can start a project
 
