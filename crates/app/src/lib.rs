@@ -1,39 +1,12 @@
 //! Reframe editor: a Qt Quick window over the Rust core. The binary is a thin `main` over
 //! [`run`]; the code lives in this library so tests link the generated Qt glue.
 
-pub mod actions;
 pub mod app_args;
-pub mod audio_engine;
-pub mod bundled;
-pub mod dispatch;
 pub mod editor;
-pub mod error;
-pub mod events;
-pub mod export_job;
-pub mod library;
-pub mod licenses;
-pub mod media;
 pub mod media_picker;
-pub mod models;
-pub mod preview;
-pub mod props;
 pub mod providers;
-pub mod proxy_job;
-pub mod recent;
-pub mod registries;
-pub mod schema;
-pub mod selection;
-pub mod shortcuts;
-pub mod smart;
-pub mod smart_job;
-pub mod snapshots;
-pub mod state;
-pub mod templates;
-pub mod text;
-pub mod transcribe;
 pub mod ui_driver;
 pub mod updater;
-pub mod voiceover;
 
 use cxx_qt_lib::{QFont, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 

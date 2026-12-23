@@ -123,7 +123,7 @@ use reframe_core::{FrameRate, Ticks};
 
 use crate::media_picker::{self, PickerKind};
 use crate::providers;
-use crate::state::{Changed, EditorState};
+use reframe_session::state::{Changed, EditorState};
 
 /// How often the playhead is read while playing (about 60 Hz).
 const TICK: Duration = Duration::from_millis(16);
@@ -311,7 +311,7 @@ impl qobject::Editor {
 
     fn run_simple(
         self: Pin<&mut Self>,
-        f: impl FnOnce(&mut EditorState) -> crate::error::Result<()>,
+        f: impl FnOnce(&mut EditorState) -> reframe_session::error::Result<()>,
     ) {
         self.run_state(|state| {
             let result = f(state);
@@ -366,7 +366,9 @@ impl qobject::Editor {
     pub fn set_config_dir(self: Pin<&mut Self>, dir: &QString) {
         let dir = dir.to_string();
         self.run_state(|state| {
-            state.set_config_dir((!dir.is_empty()).then(|| crate::dispatch::path_from_url(&dir)));
+            state.set_config_dir(
+                (!dir.is_empty()).then(|| reframe_session::dispatch::path_from_url(&dir)),
+            );
         });
     }
 

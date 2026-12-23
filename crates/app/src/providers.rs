@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use reframe_frame::Frame;
 
-use crate::error::{AppError, Result};
-use crate::preview::ProviderHub;
+use reframe_session::error::{AppError, Result};
+use reframe_session::preview::ProviderHub;
 
 fn slot() -> &'static Mutex<Option<ProviderHub>> {
     static HUB: OnceLock<Mutex<Option<ProviderHub>>> = OnceLock::new();
@@ -87,9 +87,9 @@ pub unsafe extern "C" fn reframe_provider_free(data: *mut u8, len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::Events;
-    use crate::preview::{FrameProvider, MediaContext};
     use reframe_core::{Project, Ticks};
+    use reframe_session::events::Events;
+    use reframe_session::preview::{FrameProvider, MediaContext};
     use std::path::PathBuf;
     use std::sync::Mutex;
     use std::time::Duration;

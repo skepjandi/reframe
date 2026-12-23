@@ -17,8 +17,6 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use reframe_app::audio_engine::{BackendFactory, default_factory, silent_factory};
-use reframe_app::state::EditorState;
 use reframe_audio::playback::backend::{DeviceConfig, OutputBackend, OutputCallback};
 use reframe_core::Operation;
 use reframe_core::clip::ClipKind;
@@ -26,6 +24,8 @@ use reframe_core::project::Id;
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
+use reframe_session::audio_engine::{BackendFactory, default_factory, silent_factory};
+use reframe_session::state::EditorState;
 
 type BenchResult<T> = Result<T, Box<dyn Error>>;
 

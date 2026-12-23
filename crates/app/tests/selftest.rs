@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 fn the_editor_window_loads_without_qml_warnings() {
     // Referencing the library makes the test binary link the generated Qt glue it depends on.
     assert!(
-        !reframe_app::state::EditorState::new()
+        !reframe_session::state::EditorState::new()
             .snapshot_json()
             .is_empty()
     );
@@ -54,7 +54,7 @@ fn the_editor_window_loads_without_qml_warnings() {
 #[test]
 fn the_scripted_ui_session_passes() {
     assert!(
-        !reframe_app::state::EditorState::new()
+        !reframe_session::state::EditorState::new()
             .snapshot_json()
             .is_empty()
     );

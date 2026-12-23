@@ -1,0 +1,42 @@
+[package]
+name = "reframe-session"
+description = "The editor session behind the app, the command line and the agent; no Qt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_session"
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+reframe-media = { path = "../media" }
+reframe-render = { path = "../render", features = ["neural"] }
+reframe-audio = { path = "../audio" }
+reframe-engine = { path = "../engine" }
+reframe-fx = { path = "../fx" }
+reframe-ai = { path = "../ai" }
+reframe-neural = { path = "../neural" }
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[features]
+# The real audio device (cpal). Without it, or when no device opens, playback runs on a silent
+# real-time clock so the playhead still advances.
+audio-device = ["reframe-audio/device"]
+
+[lints]
+workspace = true

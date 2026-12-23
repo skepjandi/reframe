@@ -82,7 +82,7 @@ jobs:
           export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
           source scripts/windows-ffmpeg-env.sh
           export PATH="$FFMPEG_PREFIX/bin:$PATH"
-          cargo test --locked -p reframe-media -p reframe-render -p reframe-app
+          cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   macos-qt:
     name: macOS, Qt app and media tests
@@ -115,7 +115,7 @@ jobs:
       - name: Tests (hardware-encoder tests are #[ignore]d and stay on the owner's list)
         run: |
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
-          cargo test --locked -p reframe-media -p reframe-render -p reframe-app
+          cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   android:
     name: Android arm64 build (no APK published)

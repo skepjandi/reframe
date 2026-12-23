@@ -21,14 +21,8 @@ path = "src/main.rs"
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }
-reframe-render = { path = "../render", features = ["neural"] }
-reframe-audio = { path = "../audio" }
-reframe-engine = { path = "../engine" }
-reframe-fx = { path = "../fx" }
-reframe-ai = { path = "../ai" }
+reframe-session = { path = "../session" }
 reframe-update = { path = "../update" }
-reframe-neural = { path = "../neural" }
-thiserror.workspace = true
 cxx = "1"
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
@@ -42,17 +36,15 @@ reframe-update = { path = "../update", features = ["http"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-proptest.workspace = true
 
 [features]
 # The real audio device (cpal). Without it, or when no device opens, playback runs on a silent
 # real-time clock so the playhead still advances.
 default = ["audio-device"]
-audio-device = ["reframe-audio/device"]
+audio-device = ["reframe-session/audio-device"]
 
 [build-dependencies]
 cxx-qt-build = "=0.10.0"
-serde_json.workspace = true
 
 # Compiles the icon and version resource into the Windows executable (build.rs).
 [target.'cfg(windows)'.build-dependencies]

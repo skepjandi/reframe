@@ -13,15 +13,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reframe_app::audio_engine::silent_factory;
-use reframe_app::dispatch::ACTIONS;
-use reframe_app::export_job::{ExportSettings, ExportState};
-use reframe_app::preview::{ImageId, parse_image_id};
-use reframe_app::schema::{
-    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, ProjectJson, RegistriesJson,
-    TimelineJson,
-};
-use reframe_app::state::{EditorState, MAX_PPS, MIN_PPS};
 use reframe_core::{FrameRate, Id, TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{AudioCodec, AudioExport, ExportSettings as EncodeSettings};
@@ -29,6 +20,15 @@ use reframe_media::{
     AudioFileSettings, AudioFormat, Container, DecodeOptions, Encoder, HwPolicy, RateControl,
     VideoCodec, VideoDecoder, export_audio, probe,
 };
+use reframe_session::audio_engine::silent_factory;
+use reframe_session::dispatch::ACTIONS;
+use reframe_session::export_job::{ExportSettings, ExportState};
+use reframe_session::preview::{ImageId, parse_image_id};
+use reframe_session::schema::{
+    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, ProjectJson, RegistriesJson,
+    TimelineJson,
+};
+use reframe_session::state::{EditorState, MAX_PPS, MIN_PPS};
 use serde_json::{Value, json};
 
 /// Ticks of one 30 fps frame; every project and fixture here runs at exactly 30 fps.
@@ -2041,7 +2041,7 @@ fn keymap_rebinding_persists_and_survives_damage() {
     must(&mut state, "reset_shortcuts", "");
     assert_eq!(
         state.shortcuts(),
-        &reframe_app::shortcuts::Keymap::defaults()
+        &reframe_session::shortcuts::Keymap::defaults()
     );
     let mut reopened = new_state();
     reopened.set_config_dir(Some(config.clone()));
@@ -2053,7 +2053,7 @@ fn keymap_rebinding_persists_and_survives_damage() {
     hostile.set_config_dir(Some(config));
     assert_eq!(
         hostile.shortcuts(),
-        &reframe_app::shortcuts::Keymap::defaults()
+        &reframe_session::shortcuts::Keymap::defaults()
     );
 }
 
@@ -2109,7 +2109,7 @@ fn clip_editing_panels_round_trip_render_and_undo() {
         "set_animation",
         r#"{"slot":"in","animation":"zoom"}"#,
     );
-    let inspector: reframe_app::schema::InspectorJson =
+    let inspector: reframe_session::schema::InspectorJson =
         serde_json::from_str(&state.inspector_json()).unwrap();
     assert_eq!(
         inspector.transition_out.as_ref().map(|t| t.id.as_str()),
@@ -2142,7 +2142,7 @@ fn clip_editing_panels_round_trip_render_and_undo() {
     must(&mut state, "undo", "");
     must(&mut state, "undo", "");
     must(&mut state, "undo", "");
-    let inspector: reframe_app::schema::InspectorJson =
+    let inspector: reframe_session::schema::InspectorJson =
         serde_json::from_str(&state.inspector_json()).unwrap();
     assert!(inspector.transition_out.is_none());
     assert!(inspector.animation_in.is_none());
@@ -2185,7 +2185,7 @@ fn clip_editing_panels_round_trip_render_and_undo() {
     for _ in 0..5 {
         must(&mut state, "undo", "");
     }
-    let inspector: reframe_app::schema::InspectorJson =
+    let inspector: reframe_session::schema::InspectorJson =
         serde_json::from_str(&state.inspector_json()).unwrap();
     assert!(!inspector.chroma_key);
     assert!(inspector.mask.is_none());
@@ -2203,7 +2203,7 @@ fn clip_editing_panels_round_trip_render_and_undo() {
     must(&mut state, "undo", "");
 
     must(&mut state, "add_effect", r#"{"effect":"gaussian_blur"}"#);
-    let inspector: reframe_app::schema::InspectorJson =
+    let inspector: reframe_session::schema::InspectorJson =
         serde_json::from_str(&state.inspector_json()).unwrap();
     let effect = inspector.effects.first().unwrap();
     let radius = effect
@@ -2440,7 +2440,7 @@ fn cutout_and_transcription_refuse_missing_models_with_typed_errors() {
     let cutout = state.set_cutout(Some(clip), true).unwrap_err();
     assert!(matches!(
         cutout,
-        reframe_app::error::AppError::ModelMissing { ref model, .. }
+        reframe_session::error::AppError::ModelMissing { ref model, .. }
             if model == "u2netp"
     ));
 
@@ -2455,7 +2455,7 @@ fn cutout_and_transcription_refuse_missing_models_with_typed_errors() {
         .unwrap_err();
     assert!(matches!(
         whisper,
-        reframe_app::error::AppError::ModelMissing { ref model, .. }
+        reframe_session::error::AppError::ModelMissing { ref model, .. }
             if model == "whisper-tiny-q5_1"
     ));
 }
@@ -2580,7 +2580,7 @@ fn shorts_candidates_are_shown_for_acceptance_as_an_undoable_clip() {
 }
 
 /// The clips of the published timeline.
-fn timeline_clips(state: &EditorState) -> Vec<reframe_app::schema::ClipJson> {
+fn timeline_clips(state: &EditorState) -> Vec<reframe_session::schema::ClipJson> {
     let timeline: TimelineJson = serde_json::from_str(&state.timeline_json()).unwrap();
     timeline.tracks.into_iter().flat_map(|t| t.clips).collect()
 }
