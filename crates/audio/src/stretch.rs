@@ -147,11 +147,41 @@ pub fn time_stretch(audio: &Audio, rate: f64) -> Result<Audio> {
         return Ok(sanitised(audio));
     }
 
+    stretch(audio, out_frames, |out| (out as f64 * rate).round() as i64)
+}
+
+/// Like [`time_stretch`] with a rate that changes along the way: the result is `out_frames` long
+/// and plays, at output frame `n`, what `audio` has around frame `source_at(n)`. Any rate goes; the
+/// pitch is kept. `source_at` must not decrease and is also asked about a few frames before 0.
+pub fn time_stretch_along(
+    audio: &Audio,
+    out_frames: usize,
+    source_at: impl Fn(i64) -> i64,
+) -> Result<Audio> {
+    let ch = usize::from(audio.channels());
+    let frames = audio.frames().max(out_frames);
+    if frames.saturating_mul(ch) > MAX_STRETCH_SAMPLES {
+        return Err(AudioError::TooLong {
+            frames: frames as u64,
+        });
+    }
+    if audio.frames() == 0 || out_frames == 0 {
+        return Ok(Audio::silence(
+            audio.sample_rate(),
+            audio.channels(),
+            out_frames,
+        )?);
+    }
+    stretch(audio, out_frames, source_at)
+}
+
+fn stretch(audio: &Audio, out_frames: usize, source_at: impl Fn(i64) -> i64) -> Result<Audio> {
+    let ch = usize::from(audio.channels());
+    let frames = audio.frames();
     let n = window_len(audio.sample_rate());
     let hs = n / 2;
     let window = crate::fft::hann(n);
     let guide = Guide::new(audio.samples(), ch);
-    let ha = hs as f64 * rate;
     let tol = (hs / 2) as i64;
     let src = audio.samples();
 
@@ -160,7 +190,7 @@ pub fn time_stretch(audio: &Audio, rate: f64) -> Result<Audio> {
     let mut acc = vec![0.0f64; (out_frames + 2 * n) * ch];
     let mut prev: Option<i64> = None;
     for k in 0..segments {
-        let ideal = ((k as f64 - 1.0) * ha).round() as i64;
+        let ideal = source_at((k as i64 - 1) * hs as i64);
         let pos = match prev {
             None => ideal,
             Some(p) => guide.best(p + hs as i64, ideal, tol, hs),

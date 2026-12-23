@@ -30,6 +30,22 @@ Item {
     Accessible.role: Accessible.Grouping
     Accessible.name: name + (cropping ? " crop box" : " transform box")
 
+    // The surface that has the running gesture; see OverlayHandle.
+    property Item _owner: null
+    function claim(item) {
+        if (_owner === null)
+            _owner = item
+        return _owner === item
+    }
+    function letGo(item) {
+        if (_owner === item)
+            _owner = null
+    }
+    // Handles stand around at least this much, so they never cover a small box or each other.
+    readonly property real _span: 3 * (Theme.touch ? Theme.hitMinTouch : Theme.space5)
+    readonly property real _spanX: Math.max(width, _span)
+    readonly property real _spanY: Math.max(height, _span)
+
     // pointer position in this box's own (rotated) coordinates
     function local(p) {
         return root.mapFromItem(root.reference, p.x, p.y)
@@ -49,6 +65,8 @@ Item {
         enabled: !root.cropping
         cursor: Qt.SizeAllCursor
         onPositioned: (x, y) => {
+            if (!root.claim(body))
+                return
             var p = mapToItem(root.reference, x, y)
             if (root._last === null) {
                 root._last = p
@@ -59,6 +77,9 @@ Item {
             }
         }
         onReleased: {
+            root.letGo(body)
+            if (root._last === null)
+                return
             root._last = null
             root.gestureEnded()
         }
@@ -100,12 +121,14 @@ Item {
             shape: corner ? "square" : "diamond"
             cursor: corner ? ((modelData.sx * modelData.sy > 0) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                            : (modelData.sx !== 0 ? Qt.SizeHorCursor : Qt.SizeVerCursor)
-            x: (modelData.sx + 1) / 2 * root.width - width / 2
-            y: (modelData.sy + 1) / 2 * root.height - height / 2
-            onPressedAt: (px, py) => { last = root.local(Qt.point(px, py)); root.gestureStarted() }
+            arbiter: root
+            x: (root.width + modelData.sx * root._spanX - width) / 2
+            y: (root.height + modelData.sy * root._spanY - height) / 2
+            onPressedAt: (px, py) => { last = Qt.point(px, py); root.gestureStarted() }
             onMovedTo: (px, py) => {
-                var now = root.local(Qt.point(px, py))
-                root.apply(modelData, last, now)
+                // kept in the stage's coordinates: the box, and with it its own, changes at every step
+                var now = Qt.point(px, py)
+                root.apply(modelData, root.local(last), root.local(now))
                 last = now
             }
             onReleased: { last = null; root.gestureEnded() }
@@ -126,7 +149,8 @@ Item {
         cursor: Qt.CrossCursor
         property real lastAngle: 0
         x: root.width / 2 - width / 2
-        y: -height - Theme.space3
+        arbiter: root
+        y: (root.height - root._spanY) / 2 - height - Theme.space3
         onPressedAt: (px, py) => { lastAngle = root.angleAt(px, py); root.gestureStarted() }
         onMovedTo: (px, py) => {
             var a = root.angleAt(px, py)

@@ -4,9 +4,10 @@ import QtQuick.Layouts
 // The media pool: import, the project's assets and (off the phone) the recent projects.
 // Desktop and tablet: tap selects, double tap or "Add selected" adds, dragging onto the timeline
 // drops. Phone: a tap adds the clip at the playhead, and the pool is a three-column grid.
-// Properties: assets, selectedId, recent, exportStatus, canSaveAs.
+// Properties: assets, selectedId, recent, exportStatus.
 // Signals: importRequested(), saveAsRequested(), assetSelected(id), assetAdded(id),
-//   assetDropped(id, x, y), recentOpened(path), exportCancelRequested().
+//   assetDropped(id, x, y), assetRemoveRequested(id), assetActionRequested(id, action) ("sticker" |
+//   "look" | "captions"), recentOpened(path), recentForgotten(path), exportCancelRequested().
 ColumnLayout {
     id: root
     property var assets: []
@@ -36,14 +37,30 @@ ColumnLayout {
     }
     property var recent: []
     property var exportStatus: ({ state: "idle", fraction: 0 })
-    property bool canSaveAs: false
     signal importRequested
     signal includedImported(string key)
+    property bool library: false // projects are kept in the app's storage, not in chosen folders
     signal saveAsRequested
     signal assetSelected(string id)
     signal assetAdded(string id)
     signal assetDropped(string id, real x, real y)
+    signal assetRemoveRequested(string id)
+    signal assetActionRequested(string id, string action)
     signal recentOpened(string path)
+    signal recentForgotten(string path)
+    readonly property var _noAsset: ({ id: "", kind: "video", name: "", duration: 0, missing: false, poster: "",
+                                       uses: 0, has_audio: false })
+    function _cellMenu(asset) {
+        var look = asset.kind === "lut"
+        var menu = look ? [{ action: "look", label: "Apply look to the selected clip", icon: "pipette" }]
+                        : [{ action: "add", label: "Add to timeline", icon: "plus" }]
+        if (asset.kind === "image" || asset.kind === "video")
+            menu.push({ action: "sticker", label: "Add as sticker", icon: "sticker" })
+        if (asset.has_audio)
+            menu.push({ action: "captions", label: "Create captions from speech", icon: "captions" })
+        return menu.concat([{ separator: true },
+                { action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
+    }
     signal exportCancelRequested
 
     spacing: Theme.space2
@@ -60,10 +77,9 @@ ColumnLayout {
         }
         Btn {
             visible: !Theme.phone
-            text: "Save as"
+            text: root.library ? "Save a copy" : "Save as"
             icon: "save"
-            name: "Save project as"
-            enabled: root.canSaveAs
+            name: root.library ? "Save a copy of the project" : "Save project as"
             onActivated: root.saveAsRequested()
         }
         Btn {
@@ -108,14 +124,25 @@ ColumnLayout {
     }
     Repeater {
         model: Theme.phone ? [] : root.recent
-        delegate: Btn {
+        delegate: RowLayout {
+            id: recentRow
             required property var modelData
-            Layout.fillWidth: true
-            visible: modelData.exists
-            text: modelData.folder !== "" && modelData.folder !== modelData.name
+            readonly property string label: modelData.folder !== "" && modelData.folder !== modelData.name
                   ? modelData.name + " (" + modelData.folder + ")" : modelData.name
-            name: "Open recent project " + text
-            onActivated: root.recentOpened(modelData.path)
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Btn {
+                Layout.fillWidth: true
+                enabled: recentRow.modelData.exists
+                text: recentRow.modelData.exists ? recentRow.label : recentRow.label + " (not found)"
+                name: "Open recent project " + recentRow.label
+                onActivated: root.recentOpened(recentRow.modelData.path)
+            }
+            IconBtn {
+                icon: "x"
+                name: "Remove " + recentRow.label + " from recent projects"
+                onActivated: root.recentForgotten(recentRow.modelData.path)
+            }
         }
     }
     GridView {
@@ -127,12 +154,14 @@ ColumnLayout {
         readonly property int columns: Theme.phone ? 3 : Math.max(1, Math.floor(width / (Theme.touch ? 144 : 128)))
         cellWidth: Math.floor(width / columns)
         cellHeight: Theme.phone ? cellWidth + Theme.controlCompact + Theme.space1 : (Theme.touch ? 120 : 104)
-        model: root.assets
+        model: root.assets.length  // cells are kept by position, so a new poster does not end a drag
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         Accessible.name: "Media assets"
         delegate: MediaCell {
-            required property var modelData
+            id: cell
+            required property int index
+            readonly property var modelData: root.assets[index] || root._noAsset
             width: GridView.view.cellWidth - Theme.space1
             height: GridView.view.cellHeight - Theme.space1
             selected: !Theme.phone && String(modelData.id) === root.selectedId
@@ -146,6 +175,30 @@ ColumnLayout {
             onOpened: root.assetAdded(String(modelData.id))
             onDragStarted: root.assetSelected(String(modelData.id))
             onDragDropped: (x, y) => root.assetDropped(String(modelData.id), x, y)
+            Accessible.description: "Open the menu for more actions"
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Menu) {
+                    var at = cell.mapToItem(null, cell.width / 2, cell.height / 2)
+                    cellMenu.open(at.x, at.y)
+                } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                    root.assetRemoveRequested(String(cell.modelData.id))
+                } else {
+                    return
+                }
+                event.accepted = true
+            }
+            ContextMenu {
+                id: cellMenu
+                target: cell
+                name: cell.modelData.name
+                model: root._cellMenu(cell.modelData)
+                onTriggered: (index, entry) => {
+                    var id = String(cell.modelData.id)
+                    if (entry.action === "add") root.assetAdded(id)
+                    else if (entry.action === "remove") root.assetRemoveRequested(id)
+                    else root.assetActionRequested(id, entry.action)
+                }
+            }
         }
     }
     EmptyState {
@@ -164,7 +217,7 @@ ColumnLayout {
         }
     }
     Btn {
-        visible: !Theme.phone
+        visible: !Theme.phone && root.assets.length > 0
         text: "Add selected to timeline"
         icon: "plus"
         name: "Add selected media to timeline"

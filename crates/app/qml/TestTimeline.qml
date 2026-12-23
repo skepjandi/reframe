@@ -12,6 +12,7 @@ QtObject {
         t.setClass("desktop")
         selection()
         moves()
+        packed()
         trims()
         splits()
         reboundKeys()
@@ -40,7 +41,8 @@ QtObject {
             + '; pixelsPerSecond: 100; fpsNum: 30; fpsDen: 1; property var log: [];'
             + ' onClipMoved: (id, from, to, start) => log.push(["move", id, from, to, start]);'
             + ' onClipTrimmed: (id, edge, start, dur) => log.push(["trim", id, edge, start, dur]);'
-            + ' onClipSplit: (id, at) => log.push(["split", id, at]);'
+            + ' onClipsSplit: (ids, at) => ids.forEach(id => log.push(["split", id, at]));'
+            + ' onClipsMoved: (ids, delta) => log.push(["moves", ids, delta]);'
             + ' onSelectionEdited: ids => log.push(["select", ids.slice()]);'
             + ' onDeleteRequested: ids => log.push(["delete", ids.slice()]);'
             + ' onSeekRequested: ticks => log.push(["seek", ticks]);'
@@ -50,6 +52,40 @@ QtObject {
         view.tracks = tracks()
         t.settle()
         return view
+    }
+    // A magnetic main track has no gaps: its clips change places, and trims push what follows.
+    function packed() {
+        var view = make()
+        var data = [{ id: "v1", kind: "main", name: "Main", magnetic: true, clips: [
+            { id: "A", start: 0, duration: 2 * tps, label: "A", sourceOffset: 0, sourceDuration: 3 * tps },
+            { id: "B", start: 2 * tps, duration: 2 * tps, label: "B", sourceOffset: 1 * tps, sourceDuration: 3 * tps },
+            { id: "C", start: 4 * tps, duration: 1 * tps, label: "C" }] }]
+        view.tracks = data
+        t.settle()
+        function moved() { return view.log.filter(function (e) { return e[0] === "move" }) }
+        // the host answers the selection made by the press with new data; the drag must survive it
+        view.selectionEdited.connect(function () { view.tracks = JSON.parse(JSON.stringify(data)) })
+        var a = center(view, "A")
+        t.drag(a, Qt.point(a.x + 120, a.y))
+        t.same(moved(), [["move", "A", "v1", "v1", 4 * tps]], "a clip dragged over the middle of the next one goes behind it")
+        view.log = []
+        var c = center(view, "C")
+        t.drag(c, Qt.point(c.x - 420, c.y))
+        t.same(moved(), [["move", "C", "v1", "v1", 0]], "and to the front when dragged there")
+        view.log = []
+        t.drag(center(view, "A"), Qt.point(a.x + 40, a.y))
+        t.eq(moved().length, 0, "a short drag changes no order")
+        view.log = []
+        var tail = edge(view, "A", "end")
+        t.drag(tail, Qt.point(tail.x + 300, tail.y))
+        t.same(view.log.filter(function (e) { return e[0] === "trim" }), [["trim", "A", "end", 0, 3 * tps]],
+               "a packed clip's end can be drawn out over its neighbour, up to the end of its media")
+        view.log = []
+        var head = edge(view, "B", "start")
+        t.drag(head, Qt.point(head.x - 300, head.y))
+        t.same(view.log.filter(function (e) { return e[0] === "trim" }), [["trim", "B", "start", 1 * tps, 3 * tps]],
+               "and its start, back to the beginning of its media")
+        t.clear()
     }
     function center(view, id) {
         var r = view.clipRect(id)
@@ -159,8 +195,8 @@ QtObject {
         view.select(["A", "C"])
         a = center(view, "A")
         t.drag(a, Qt.point(a.x + 80, a.y))
-        var group = view.log.filter(function (e) { return e[0] === "move" })
-        t.same(group, [["move", "A", "v1", "v1", 0.8 * tps], ["move", "C", "o1", "o1", 0.8 * tps]], "a selected group moves together by one delta")
+        var group = view.log.filter(function (e) { return e[0] === "move" || e[0] === "moves" })
+        t.same(group, [["moves", ["A", "C"], 0.8 * tps]], "a selected group moves together, as one edit")
         t.clear()
     }
 

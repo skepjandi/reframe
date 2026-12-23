@@ -22,6 +22,11 @@ use crate::schema::*;
 pub const EXPORT_RESOLUTIONS: [u32; 5] = [480, 720, 1080, 1440, 2160];
 pub const EXPORT_FRAME_RATES: [f64; 5] = [24.0, 25.0, 30.0, 50.0, 60.0];
 
+/// The colour ranges HSL adjustments work on, as the project file names them.
+pub const HSL_RANGES: [&str; 8] = [
+    "red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta",
+];
+
 /// A new transition lasts this long unless the picker says otherwise.
 pub const DEFAULT_TRANSITION_SECS: f64 = 0.5;
 
@@ -219,6 +224,7 @@ pub fn build() -> RegistriesJson {
         animations_in_out: IN_OUT.iter().map(|s| (*s).to_owned()).collect(),
         animations_loop: LOOPS.iter().map(|s| (*s).to_owned()).collect(),
         camera_presets: CAMERA_PRESETS.iter().map(|id| (*id).to_owned()).collect(),
+        hsl_ranges: HSL_RANGES.iter().map(|s| (*s).to_owned()).collect(),
         blend_modes: BlendMode::ALL.into_iter().map(blend_name).collect(),
         text_presets,
         text_animations: TextAnimationsEntry {

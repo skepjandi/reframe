@@ -24,6 +24,17 @@ FocusScope {
     signal edited(var values)
     signal committed
 
+    // The host's values, when set: shown whenever no handle is being dragged.
+    property var follows: undefined
+    property bool dragging: false
+    function _follow() {
+        if (follows !== undefined && !dragging)
+            values = follows
+    }
+    onFollowsChanged: _follow()
+    onDraggingChanged: _follow()
+    Component.onCompleted: _follow()
+
     activeFocusOnTab: true
     implicitWidth: 240
     implicitHeight: 200
@@ -57,20 +68,44 @@ FocusScope {
                            y: 3 * u * u * t * h[0].y + 3 * u * t * t * h[1].y + t * t * t })
             }
         } else if (h.length > 1) {
-            // Catmull-Rom through the handles
+            // the spline the renderer uses (crates/fx/src/curves.rs): monotone between the points
+            var m = _slopes(h)
             for (var k = 0; k < h.length - 1; k++) {
-                var p0 = h[Math.max(0, k - 1)], p1 = h[k], p2 = h[k + 1], p3 = h[Math.min(h.length - 1, k + 2)]
+                var p1 = h[k], p2 = h[k + 1], w = p2.x - p1.x
                 for (var s = 0; s < 12; s++) {
                     var f = s / 12, f2 = f * f, f3 = f2 * f
-                    out.push({ x: p1.x + (p2.x - p1.x) * f,
-                               y: Format.clamp(0.5 * ((2 * p1.y) + (-p0.y + p2.y) * f
-                                   + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * f2
-                                   + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * f3), minY, maxY) })
+                    out.push({ x: p1.x + w * f,
+                               y: Format.clamp((2 * f3 - 3 * f2 + 1) * p1.y + (f3 - 2 * f2 + f) * w * m[k]
+                                   + (3 * f2 - 2 * f3) * p2.y + (f3 - f2) * w * m[k + 1], minY, maxY) })
                 }
             }
             out.push(h[h.length - 1])
         }
         return out
+    }
+
+    // Fritsch-Carlson slopes at the points.
+    function _slopes(p) {
+        var n = p.length, h = [], d = [], m = []
+        for (var i = 0; i < n - 1; i++) {
+            h.push(p[i + 1].x - p[i].x)
+            d.push((p[i + 1].y - p[i].y) / h[i])
+        }
+        if (n === 2)
+            return [d[0], d[0]]
+        function end(h0, h1, d0, d1) {
+            var s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+            if (s * d0 <= 0)
+                return 0
+            return d0 * d1 <= 0 && Math.abs(s) > Math.abs(3 * d0) ? 3 * d0 : s
+        }
+        m.push(end(h[0], h[1], d[0], d[1]))
+        for (var k = 1; k < n - 1; k++) {
+            var w1 = 2 * h[k] + h[k - 1], w2 = h[k] + 2 * h[k - 1]
+            m.push(d[k - 1] * d[k] > 0 ? (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]) : 0)
+        }
+        m.push(end(h[n - 2], h[n - 3], d[n - 2], d[n - 3]))
+        return m
     }
 
     function toScreen(x, y) {
@@ -243,6 +278,7 @@ FocusScope {
                     root.selectedHandle = active
                     root.forceActiveFocus()
                     tapActive = true
+                    root.dragging = true
                 }
                 if (active >= 0) {
                     var p = root.fromScreen(x, y)
@@ -254,6 +290,7 @@ FocusScope {
                 if (active >= 0)
                     root.committed()
                 active = -1
+                root.dragging = false
             }
             onDoubleTapped: (x, y) => {
                 var near = root._nearest(x, y)

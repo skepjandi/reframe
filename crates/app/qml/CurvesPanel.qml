@@ -1,22 +1,32 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Tone curves for color grading: a channel tab strip (Luma, Red, Green, Blue) over a points-mode
+// Tone curves for color grading: a channel tab strip (All, Red, Green, Blue) over a points-mode
 // CurveEditor, with a reset. `curves` maps channel id -> flat [x0,y0,...] points (identity when
-// absent). Signals: curveChanged(string channel, var points) on every edit,
+// absent); `follows` is the same from the host's state. Signals: curveChanged(string channel, var points) on every edit,
 // curveCommitted(string channel) when the drag ends, curveReset(string channel).
 ColumnLayout {
     id: root
     property var curves: ({})
+    property var follows: undefined
+    onFollowsChanged: if (follows !== undefined) curves = follows
+    Component.onCompleted: if (follows !== undefined) curves = follows
     property int channel: 0
     readonly property var channels: [
-        { id: "luma", label: "Luma" }, { id: "red", label: "Red" },
+        { id: "master", label: "All" }, { id: "red", label: "Red" },
         { id: "green", label: "Green" }, { id: "blue", label: "Blue" }
     ]
+    readonly property string channelId: channels[channel].id
     readonly property var identity: [0, 0, 1, 1]
     signal curveChanged(string channel, var points)
     signal curveCommitted(string channel)
     signal curveReset(string channel)
+
+    function _set(points) {
+        var next = Object.assign({}, curves)
+        next[channelId] = points
+        curves = next
+    }
 
     spacing: Theme.gap
     implicitWidth: 260
@@ -35,27 +45,29 @@ ColumnLayout {
         id: editor
         name: root.channels[root.channel].label + " curve"
         mode: "points"
-        values: root.curves[root.channels[root.channel].id] !== undefined ? root.curves[root.channels[root.channel].id] : root.identity
+        follows: root.curves[root.channelId] !== undefined ? root.curves[root.channelId] : root.identity
         Layout.fillWidth: true
         Layout.fillHeight: true
         onEdited: points => {
-            var next = Object.assign({}, root.curves)
-            next[root.channels[root.channel].id] = points
-            root.curves = next
-            root.curveChanged(root.channels[root.channel].id, points)
+            root._set(points)
+            root.curveChanged(root.channelId, points)
         }
-        onCommitted: root.curveCommitted(root.channels[root.channel].id)
+        onCommitted: root.curveCommitted(root.channelId)
+    }
+    Txt {
+        Layout.fillWidth: true
+        text: "Double-tap the curve to add a point, a point to remove it"
+        small: true
+        muted: true
+        wrapMode: Text.WordWrap
     }
     Btn {
         text: "Reset curve"
         icon: "rotate-ccw"
         Layout.alignment: Qt.AlignRight
         onActivated: {
-            var id = root.channels[root.channel].id
-            var next = Object.assign({}, root.curves)
-            next[id] = root.identity
-            root.curves = next
-            root.curveReset(id)
+            root._set(root.identity)
+            root.curveReset(root.channelId)
         }
     }
 }

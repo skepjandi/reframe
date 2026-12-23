@@ -8,6 +8,8 @@ Item {
     id: root
     property color value: Theme.accent
     property bool alphaEnabled: false
+    // Whether the host can sample a colour from the picture.
+    property bool eyedropper: false
     property var swatches: []
     property real hue: 0
     property real sat: 0
@@ -16,6 +18,19 @@ Item {
     property bool _internal: false
     signal picked(color color)
     signal eyedropperRequested
+
+    // The host's state, when set: the control shows it, and returns to it when an edit is refused.
+    // Binding `value` instead would stop following the host after the first edit.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined)
+            value = follows
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: {
+        _follow()
+        _syncFromValue()
+    }
 
     implicitWidth: 240
     implicitHeight: col.implicitHeight
@@ -39,7 +54,6 @@ Item {
         alpha = value.a
     }
     onValueChanged: _syncFromValue()
-    Component.onCompleted: _syncFromValue()
 
     Column {
         id: col
@@ -165,7 +179,7 @@ Item {
             step: 1
             suffix: "%"
             defaultValue: 100
-            value: root.alpha * 100
+            follows: root.alpha * 100
             onMoved: v => { root.alpha = v / 100; root._emit() }
         }
         Row {
@@ -179,7 +193,7 @@ Item {
             Field {
                 id: hexField
                 name: "Hex color"
-                width: parent.width - 2 * (Theme.controlHeight + Theme.gap)
+                width: parent.width - (root.eyedropper ? 2 : 1) * (Theme.controlHeight + Theme.gap)
                 text: Format.hex(root.value)
                 invalid: false
                 onEdited: t => {
@@ -201,6 +215,7 @@ Item {
                 }
             }
             IconBtn {
+                visible: root.eyedropper
                 icon: "pipette"
                 name: "Eyedropper"
                 onActivated: root.eyedropperRequested()

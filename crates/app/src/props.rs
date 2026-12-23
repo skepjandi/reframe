@@ -15,6 +15,8 @@ use reframe_core::effects::ParamValue;
 use reframe_core::op::{AnimationSlot, Edge};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::rational::Rational;
+use reframe_core::speed::{SpeedCurve, SpeedPreset};
+use reframe_core::text::CharAnimation;
 use reframe_core::visual::{AdjustmentParam, Filter, Mask, MaskShape, Transition};
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, TICKS_PER_SECOND, Ticks};
 use reframe_fx::effects::{self, ParamKind};
@@ -86,6 +88,29 @@ fn is_text(clip: &Clip) -> bool {
 
 // ------------------------------------------------------------------ reading
 
+const NONE: &str = "none";
+
+/// The preset a clip's speed curve was made from, `"custom"` for any other curve.
+fn speed_curve_name(clip: &Clip) -> &'static str {
+    let Some(curve) = &clip.speed.curve else {
+        return NONE;
+    };
+    let Ok(span) = clip.time_map().map(|m| m.source_span()) else {
+        return "custom";
+    };
+    // The span is measured through the curve, so its points come out a rounding step apart.
+    let alike = |other: &SpeedCurve| {
+        curve.points.len() == other.points.len()
+            && curve.points.iter().zip(&other.points).all(|(a, b)| {
+                a.speed == b.speed && (a.time.0 - b.time.0).abs() <= TICKS_PER_SECOND / 100
+            })
+    };
+    SpeedPreset::ALL
+        .into_iter()
+        .find(|preset| preset.curve_for_source(span).is_ok_and(|c| alike(&c)))
+        .map_or("custom", SpeedPreset::name)
+}
+
 /// The current value of `path` on `clip`, sampled from the keyframes at `at` (clip-relative)
 /// when the property is animated.
 pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
@@ -116,6 +141,7 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "crop.bottom" => json!(t.crop.bottom),
         "speed" => json!(clip.speed.rate.to_f64()),
         "reverse" => json!(clip.speed.reverse),
+        "speed.curve" => json!(speed_curve_name(clip)),
         "audio.volume" => json!(audio.gain_db),
         "audio.pan" => json!(audio.pan),
         "audio.mute" => json!(audio.mute),
@@ -123,6 +149,7 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "audio.fade_out" => json!(ticks_to_secs(audio.fade_out)),
         "audio.noise_reduction" => json!(audio.noise_reduction),
         "audio.enhance_voice" => json!(audio.enhance_voice),
+        "audio.hum_removal" => json!(audio.hum_removal),
         "audio.vocal_isolation" => json!(audio.vocal_isolation.name()),
         "audio.loudness_normalize" => json!(audio.loudness_normalize),
         "audio.duck" => json!(audio.duck.is_some()),
@@ -287,6 +314,7 @@ fn get_text(clip: &Clip, path: &str, name: &str) -> Result<Value> {
     Ok(match name {
         "text" => json!(text.text),
         "font_family" => json!(text.font_family),
+        "animation" => json!(text.char_animation.as_ref().map_or(NONE, |a| a.id.as_str())),
         "size" => json!(text.size),
         "color" => json!(text.color.to_string()),
         "bold" => json!(text.bold),
@@ -384,6 +412,25 @@ pub fn set_operation(
                     .map_err(|e| AppError::invalid(e.to_string()))?,
             }
         }
+        "speed.curve" => Operation::SetSpeedCurve {
+            clip: c,
+            curve: match string(path, value)? {
+                NONE => None,
+                name => {
+                    let preset = SpeedPreset::from_name(name).ok_or_else(|| {
+                        AppError::missing(format!("there is no speed curve {name:?}"))
+                    })?;
+                    let span = clip
+                        .time_map()
+                        .map_err(|e| AppError::invalid(e.to_string()))?
+                        .source_span();
+                    let curve = preset
+                        .curve_for_source(span)
+                        .map_err(|e| AppError::invalid(e.to_string()))?;
+                    Some(curve)
+                }
+            },
+        },
         "reverse" => Operation::Reverse {
             clip: c,
             reverse: boolean(path, value)?,
@@ -407,6 +454,7 @@ pub fn set_operation(
                 "audio.fade_out" => audio.fade_out = secs_to_ticks(number(p, value)?)?,
                 "audio.noise_reduction" => audio.noise_reduction = boolean(p, value)?,
                 "audio.enhance_voice" => audio.enhance_voice = boolean(p, value)?,
+                "audio.hum_removal" => audio.hum_removal = boolean(p, value)?,
                 "audio.vocal_isolation" => {
                     let name = string(p, value)?;
                     audio.vocal_isolation = VocalIsolation::from_name(name).ok_or_else(|| {
@@ -608,6 +656,20 @@ fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
     match name {
         "text" => t.text = string(path, value)?.to_owned(),
         "font_family" => t.font_family = string(path, value)?.to_owned(),
+        "animation" => {
+            t.char_animation = match string(path, value)? {
+                NONE => None,
+                id if text_animation_ids().any(|known| known == id) => Some(CharAnimation {
+                    id: id.to_owned(),
+                    stagger: t.char_animation.map_or(TEXT_STAGGER, |a| a.stagger),
+                }),
+                id => {
+                    return Err(AppError::missing(format!(
+                        "there is no text animation {id:?}"
+                    )));
+                }
+            }
+        }
         "size" => t.size = number(path, value)?,
         "color" => t.color = color(path, value)?,
         "bold" => t.bold = boolean(path, value)?,
@@ -870,6 +932,15 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
     ) {
         let speed = vec![
             num("speed", "Speed", (0.01, 100.0), 0.01, 1.0, Some("x")),
+            choice(
+                "speed.curve",
+                "Speed curve",
+                std::iter::once(NONE)
+                    .chain(SpeedPreset::ALL.into_iter().map(SpeedPreset::name))
+                    .map(str::to_owned)
+                    .collect(),
+                NONE,
+            ),
             flag("reverse", "Reverse", false),
         ];
         out.push(section("speed", "Speed", speed));
@@ -905,6 +976,7 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 secs("audio.fade_out", "Fade out", fade_max, 0.0),
                 flag("audio.noise_reduction", "Noise reduction", false),
                 flag("audio.enhance_voice", "Enhance voice", false),
+                flag("audio.hum_removal", "Remove mains hum", false),
                 flag("audio.duck", "Auto-duck under speech", false),
                 num(
                     "audio.duck.amount_db",
@@ -1003,15 +1075,31 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
         ));
     }
     if is_text(clip) {
-        out.push(section("text", "Text", text_defs()));
+        // the words come before where they stand
+        out.insert(0, section("text", "Text", text_defs()));
     }
     out
+}
+
+/// How long a text animation spreads the starts of its letters, words or lines over.
+const TEXT_STAGGER: Ticks = Ticks(TICKS_PER_SECOND / 2);
+
+/// Every text animation a clip can carry: each effect by letter, word and line.
+fn text_animation_ids() -> impl Iterator<Item = String> {
+    use reframe_fx::text::{Effect, Unit};
+    [Unit::Character, Unit::Word, Unit::Line]
+        .into_iter()
+        .flat_map(|unit| {
+            Effect::ALL
+                .into_iter()
+                .map(move |effect| crate::text::char_animation_id(unit, effect))
+        })
 }
 
 fn text_defs() -> Vec<Def> {
     vec![
         def("text.text", "Text", "text", json!("")),
-        def("text.font_family", "Font", "text", json!("sans-serif")),
+        def("text.font_family", "Font", "font", json!("sans-serif")),
         num("text.size", "Size", (1.0, 4000.0), 1.0, 64.0, Some("px")),
         def("text.color", "Color", "color", json!("#FFFFFFFF")),
         flag("text.bold", "Bold", false),
@@ -1025,6 +1113,14 @@ fn text_defs() -> Vec<Def> {
                 .map(str::to_owned)
                 .collect(),
             "center",
+        ),
+        choice(
+            "text.animation",
+            "Animation",
+            std::iter::once(NONE.to_owned())
+                .chain(text_animation_ids())
+                .collect(),
+            NONE,
         ),
         num(
             "text.letter_spacing",

@@ -68,6 +68,15 @@ QtObject {
         var text = String(id).replace(/_/g, " ")
         return text.charAt(0).toUpperCase() + text.slice(1)
     }
+    // A number for a text field: no trailing zeros, no float noise.
+    function number(v) {
+        return String(Number(Number(v).toFixed(3)))
+    }
+    // The number typed into a field (a comma works as the decimal point), or NaN.
+    function parseNumber(text) {
+        var t = String(text).trim().replace(",", ".")
+        return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN
+    }
     function clamp(v, lo, hi) {
         return Math.min(hi, Math.max(lo, v))
     }
@@ -77,15 +86,25 @@ QtObject {
         function pad2(n) { var s = n.toString(16); return s.length < 2 ? "0" + s : s }
         return "#" + h(c.r) + h(c.g) + h(c.b)
     }
-    // Parses "#rgb", "#rrggbb" or "rrggbb"; returns null when invalid.
+    // "#rrggbbaa", the form the project uses when transparency matters.
+    function hexAlpha(c) {
+        var a = Math.round(c.a * 255).toString(16)
+        return hex(c) + (a.length < 2 ? "0" + a : a)
+    }
+    // The project's "#rrggbb[aa]" as a color. Not Qt.color(): that reads eight digits as "#aarrggbb".
+    function projectColor(text, fallback) {
+        var c = parseHex(text)
+        return c !== null ? c : fallback
+    }
+    // Parses "#rgb", "#rrggbb[aa]" or "rrggbb[aa]"; returns null when invalid.
     function parseHex(text) {
         var t = String(text).trim().replace(/^#/, "")
         if (/^[0-9a-fA-F]{3}$/.test(t))
             t = t[0] + t[0] + t[1] + t[1] + t[2] + t[2]
-        if (!/^[0-9a-fA-F]{6}$/.test(t))
+        if (!/^([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(t))
             return null
         return Qt.rgba(parseInt(t.substr(0, 2), 16) / 255, parseInt(t.substr(2, 2), 16) / 255,
-                       parseInt(t.substr(4, 2), 16) / 255, 1)
+                       parseInt(t.substr(4, 2), 16) / 255, t.length === 8 ? parseInt(t.substr(6, 2), 16) / 255 : 1)
     }
     // WCAG relative luminance and contrast ratio.
     function luminance(color) {

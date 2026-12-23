@@ -22,6 +22,17 @@ FocusScope {
     signal moved(real value)
     signal keyframeToggled
 
+    // The host's state, when set: the control shows it, and returns to it when an edit is refused.
+    // Binding `value` instead would stop following the host after the first edit.
+    property var follows: undefined
+    function _follow() {
+        if (follows !== undefined && !dragging)
+            value = Number(follows)
+    }
+    onFollowsChanged: _follow()
+    Component.onCompleted: _follow()
+    onDraggingChanged: _follow()
+
     function setValue(v) {
         var c = Format.clamp(v, from, to)
         var snapped = step > 0 ? from + Math.round((c - from) / step) * step : c
@@ -29,6 +40,7 @@ FocusScope {
         if (snapped !== value) {
             value = snapped
             moved(snapped)
+            _follow()
         }
     }
 

@@ -12,6 +12,13 @@ Popup {
     property var model: []
     property int highlighted: -1
     property real minWidth: 200
+    // the widest row; the rows themselves are as wide as the menu, so the column cannot tell
+    readonly property real _natural: {
+        var widest = 0
+        for (var i = 0; i < rows.count; i++)
+            widest = Math.max(widest, rows.itemAt(i) ? rows.itemAt(i).implicitWidth : 0)
+        return widest
+    }
     property string name: "Menu"
     readonly property bool sheet: Theme.phone
     readonly property real safeBottom: Overlay.overlay ? Overlay.overlay.SafeArea.margins.bottom : 0
@@ -66,11 +73,17 @@ Popup {
         open()
     }
 
-    modal: sheet
+    onHighlightedChanged: {
+        var row = highlighted >= 0 ? rows.itemAt(highlighted) : null
+        if (row)
+            list.contentY = Format.clamp(list.contentY, row.y + row.height - list.height, row.y)
+    }
+    onAboutToShow: list.contentY = 0
+    modal: true // a tap beside it closes it and does nothing else
     focus: true
     padding: sheet ? 0 : Theme.space1
     margins: sheet ? 0 : Theme.space1
-    width: sheet ? (Overlay.overlay ? Overlay.overlay.width : 0) : Math.max(minWidth, col.implicitWidth + 2 * padding)
+    width: sheet ? (Overlay.overlay ? Overlay.overlay.width : 0) : Math.max(minWidth, _natural + 2 * padding)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     readonly property Transition _fade: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durationFast } }
     readonly property Transition _rise: Transition {
@@ -79,13 +92,15 @@ Popup {
     }
     enter: sheet ? _rise : _fade
     exit: null
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: Rectangle { color: root.sheet ? Theme.scrim : Theme.transparent }
 
     background: Rectangle {
         color: Theme.overlay
         radius: root.sheet ? Theme.radiusSheet : Theme.radius
         border.width: Theme.borderWidth
         border.color: Theme.border
+        // the controls in front grab passively; without this a tap on them reaches the window behind
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
         Rectangle {  // square the bottom corners of the sheet
             visible: root.sheet
             anchors.bottom: parent.bottom
@@ -97,8 +112,10 @@ Popup {
     contentItem: FocusScope {
         Accessible.role: Accessible.PopupMenu
         Accessible.name: root.name
-        implicitWidth: col.implicitWidth
-        implicitHeight: sheetHeader.height + col.implicitHeight
+        implicitWidth: root._natural
+        // a list longer than the window scrolls
+        implicitHeight: Math.min(sheetHeader.height + col.implicitHeight,
+                                 (Overlay.overlay ? Overlay.overlay.height : col.implicitHeight) - 2 * Theme.space5)
         focus: true
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Down) root._move(1)
@@ -133,84 +150,95 @@ Popup {
                 Accessible.ignored: true
             }
         }
-        Column {
-            id: col
+        Flickable {
+            id: list
             y: sheetHeader.height
             width: parent.width
-            bottomPadding: root.sheet ? root.safeBottom + Theme.space2 : 0
-            Repeater {
-                model: root.model
-                delegate: Item {
-                    id: row
-                    required property int index
-                    required property var modelData
-                    readonly property bool sep: modelData.separator === true
-                    readonly property bool live: !sep && modelData.enabled !== false
-                    width: col.width
-                    height: sep ? Theme.space2 + 1 : root.rowHeight
-                    implicitWidth: sep ? 0 : lead.width + label.implicitWidth + shortcut.implicitWidth + 4 * Theme.space3
-                    Accessible.role: sep ? Accessible.Separator : Accessible.MenuItem
-                    Accessible.name: sep ? "" : modelData.label
-                    Accessible.checkable: modelData.checked !== undefined
-                    Accessible.checked: modelData.checked === true
-                    Accessible.onPressAction: root.choose(index)
-                    Rectangle {
-                        visible: row.sep
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: 1
-                        color: Theme.border
-                    }
-                    Rectangle {
-                        visible: !row.sep
-                        anchors.fill: parent
-                        anchors.leftMargin: root.sheet ? Theme.space2 : 0
-                        anchors.rightMargin: root.sheet ? Theme.space2 : 0
-                        radius: Theme.radiusSmall
-                        color: (root.highlighted === index || tap.pressed) && row.live ? Theme.hover : Theme.transparent
-                    }
-                    Item {
-                        id: lead
-                        visible: !row.sep
-                        width: Theme.iconSize + Theme.space2
-                        height: parent.height
-                        x: Theme.space2
-                        Icon {
-                            anchors.centerIn: parent
-                            name: row.modelData.checked === true ? "check" : (row.modelData.icon ? row.modelData.icon : "")
-                            size: root.sheet ? Theme.iconSize : Theme.iconSizeSmall + 2
-                            color: row.modelData.danger === true ? Theme.danger : (row.modelData.checked === true ? Theme.accent : Theme.text)
+            height: parent.height - y
+            contentHeight: col.implicitHeight
+            clip: true
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ThemedScrollBar { visible: list.interactive }
+            Column {
+                id: col
+                width: parent.width
+                bottomPadding: root.sheet ? root.safeBottom + Theme.space2 : 0
+                Repeater {
+                    id: rows
+                    model: root.model
+                    delegate: Item {
+                        id: row
+                        required property int index
+                        required property var modelData
+                        readonly property bool sep: modelData.separator === true
+                        readonly property bool live: !sep && modelData.enabled !== false
+                        width: col.width
+                        height: sep ? Theme.space2 + 1 : root.rowHeight
+                        implicitWidth: sep ? 0 : lead.width + label.implicitWidth + shortcut.implicitWidth + 4 * Theme.space3
+                        Accessible.role: sep ? Accessible.Separator : Accessible.MenuItem
+                        Accessible.name: sep ? "" : modelData.label
+                        Accessible.checkable: modelData.checked !== undefined
+                        Accessible.checked: modelData.checked === true
+                        Accessible.onPressAction: root.choose(index)
+                        Rectangle {
+                            visible: row.sep
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            height: 1
+                            color: Theme.border
                         }
-                    }
-                    Txt {
-                        id: label
-                        visible: !row.sep
-                        text: row.sep ? "" : row.modelData.label
-                        color: row.modelData.danger === true ? Theme.danger : Theme.text
-                        x: lead.x + lead.width + Theme.space1
-                        height: parent.height
-                    }
-                    Txt {
-                        id: shortcut
-                        visible: !row.sep
-                        text: row.modelData.shortcut ? row.modelData.shortcut : ""
-                        muted: true
-                        small: true
-                        mono: true
-                        anchors.right: parent.right
-                        anchors.rightMargin: Theme.space3
-                        height: parent.height
-                    }
-                    opacity: row.sep || row.live ? 1 : Theme.disabledOpacity
-                    HoverHandler {
-                        enabled: row.live
-                        onHoveredChanged: if (hovered) root.highlighted = row.index
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        id: tap
-                        enabled: row.live
-                        onTapped: root.choose(row.index)
+                        Rectangle {
+                            visible: !row.sep
+                            anchors.fill: parent
+                            anchors.leftMargin: root.sheet ? Theme.space2 : 0
+                            anchors.rightMargin: root.sheet ? Theme.space2 : 0
+                            radius: Theme.radiusSmall
+                            color: (root.highlighted === index || tap.pressed) && row.live ? Theme.hover : Theme.transparent
+                        }
+                        Item {
+                            id: lead
+                            visible: !row.sep
+                            width: Theme.iconSize + Theme.space2
+                            height: parent.height
+                            x: Theme.space2
+                            Icon {
+                                anchors.centerIn: parent
+                                name: row.modelData.checked === true ? "check" : (row.modelData.icon ? row.modelData.icon : "")
+                                size: root.sheet ? Theme.iconSize : Theme.iconSizeSmall + 2
+                                color: row.modelData.danger === true ? Theme.danger : (row.modelData.checked === true ? Theme.accent : Theme.text)
+                            }
+                        }
+                        Txt {
+                            id: label
+                            visible: !row.sep
+                            text: row.sep ? "" : row.modelData.label
+                            color: row.modelData.danger === true ? Theme.danger : Theme.text
+                            x: lead.x + lead.width + Theme.space1
+                            height: parent.height
+                        }
+                        Txt {
+                            id: shortcut
+                            visible: !row.sep
+                            text: row.modelData.shortcut ? row.modelData.shortcut : ""
+                            muted: true
+                            small: true
+                            mono: true
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.space3
+                            height: parent.height
+                        }
+                        opacity: row.sep || row.live ? 1 : Theme.disabledOpacity
+                        HoverHandler {
+                            enabled: row.live
+                            onHoveredChanged: if (hovered) root.highlighted = row.index
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            id: tap
+                            enabled: row.live
+                            onTapped: root.choose(row.index)
+                        }
                     }
                 }
             }

@@ -7,6 +7,41 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix: everything the editor offers works; phones can start a project
+
+**Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`
+
+An audit of every feature, by session tests, sample and pixel measurements, and real mouse and keyboard input in the macOS app in a VM.
+
+**Projects**
+- On iOS and Android the first import asked for a project folder, which those systems do not offer, so nothing could be edited. Projects are now kept in the app's own storage, picked media goes on the timeline, going to the background saves, and a project can be deleted from its card.
+- "Save as" works for a saved project: it copies the project and its media and goes on in the copy.
+- Closing the window or leaving a running export asks first; discarded edits no longer come back as a recovery; panel sizes are remembered.
+
+**Player and timeline**
+- A tap in a dialog or a menu also reached the window behind it and could start playback or clear the selection.
+- The handles sit on what is drawn: text and stickers at their own size, masks inside a cropped or turned clip, keyframed clips. The outline of a linear, mirror, heart or star mask is the shape that is cut. Small items can be grabbed, and one drag does one thing.
+- Clips move as a group, keep their order on the packed main track and are trimmed no further than their media; a dragged slider or field follows undo and other changes.
+- New: loop, crop mode, full screen, preview quality, clip, track and marker menus, grouping.
+
+**Looks, text and sound**
+- New controls: colour looks, curves and colour ranges, camera moves, speed-curve and text-animation pickers, installed fonts, effect order, transition length, canvas size and frame rate, follow motion, templates.
+- The eyedropper takes the clip's own colour, not the one after the key or a look.
+- Sliders in the side panels had no track to drag.
+- Speed curves faster than 4x or slower than 0.25x failed to export and every curve clicked four times a second. Aligned text was drawn off centre. Stabilization was wrong on canvases of another size than the clip.
+- BMP, TIFF and AIFF files import; HEIC is refused with the reason.
+
+**Teleprompter and voice-over**
+- The teleprompter scrolls by itself, so it works without footage and to the end of the script, and records while you read.
+- Voice-over takes any microphone. Before, only one offering 48 kHz mono worked. Playback likewise adapts to mono, multichannel and other-rate outputs. Takes are kept whole and placed where recording started. The macOS app asks for the microphone.
+
+**Smart tools and export**
+- Smart tools run in the background with progress and cancel; before, a long clip froze the window.
+- One export form on every device with all formats, sizes, frame rates, range, loudness, cover and upscale; the save panel suggests the project's name. An export cannot overwrite a file of its own project.
+- CLI: `export --upscale` and `--size` are refused together.
+
+Not verified here: Windows, Linux, real phones and tablets, a physical microphone and speakers.
+
 ### fix(ui): the Windows app has an icon; panels keep their content off the edges; scroll bars stay out of the way; a designed installer
 
 **Area:** `fix(ui)`, `fix(app)`, `fix(build)`

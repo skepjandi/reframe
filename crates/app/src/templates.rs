@@ -4,10 +4,11 @@
 //! the template's, re-allocating every id, so it is one undo step like any other edit.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use reframe_core::ClipKind;
 use reframe_core::project::MAX_PROJECT_JSON_BYTES;
-use reframe_core::template::{SlotFill, Template, apply_template};
+use reframe_core::template::{SlotFill, SlotKind, Template, apply_template};
 use serde_json::json;
 
 use crate::actions::Outcome;
@@ -15,22 +16,30 @@ use crate::error::{AppError, Result};
 use crate::state::EditorState;
 
 impl EditorState {
-    /// The templates in `folder` (default: `<config dir>/templates`), sorted by name.
-    /// Damaged files are skipped, never fatal.
+    /// The templates that come with the app and the ones in `folder` (default:
+    /// `<config dir>/templates`, which need not exist), sorted by name. Damaged files are skipped,
+    /// never fatal.
     pub fn list_templates(&self, folder: Option<&Path>) -> Result<Outcome> {
-        let dir = match folder {
-            Some(dir) => dir.to_path_buf(),
-            None => self
-                .config_dir
-                .as_ref()
-                .map(|c| c.join("templates"))
-                .ok_or_else(|| AppError::state("give a folder or set the config directory"))?,
+        let mut paths: Vec<(PathBuf, bool)> = match folder {
+            Some(_) => Vec::new(),
+            None => crate::bundled::files_of_kind("template")
+                .into_iter()
+                .map(|path| (path, true))
+                .collect(),
         };
-        let entries =
-            std::fs::read_dir(&dir).map_err(|e| AppError::io(dir.display().to_string(), e))?;
+        let own = match folder {
+            Some(dir) => Some(dir.to_path_buf()),
+            None => self.config_dir.as_ref().map(|c| c.join("templates")),
+        };
+        if let Some(dir) = own {
+            match std::fs::read_dir(&dir) {
+                Ok(entries) => paths.extend(entries.flatten().map(|e| (e.path(), false))),
+                Err(e) if folder.is_none() && e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(AppError::io(dir.display().to_string(), e)),
+            }
+        }
         let mut templates = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
+        for (path, bundled) in paths {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
@@ -38,11 +47,16 @@ impl EditorState {
                 templates.push(json!({
                     "name": template.name,
                     "path": path.display().to_string(),
+                    "bundled": bundled,
                     "slots": template.slots.iter().map(|s| json!({
                         "name": s.name,
                         "kind": match s.kind {
-                            reframe_core::template::SlotKind::Media => "media",
-                            reframe_core::template::SlotKind::Text => "text",
+                            SlotKind::Media => "media",
+                            SlotKind::Text => "text",
+                        },
+                        "text": match template.project.timeline.clip(s.clip).map(|c| &c.kind) {
+                            Some(ClipKind::Text(text)) => text.text.as_str(),
+                            _ => "",
                         },
                     })).collect::<Vec<_>>(),
                 }));

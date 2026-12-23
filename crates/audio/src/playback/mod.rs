@@ -8,6 +8,8 @@
 //! * [`clock`]: video-frame-for-audio-clock helpers and drift monitoring.
 //! * `device` (feature `device`): the real `cpal` backends.
 
+#[cfg(any(feature = "device", test))]
+mod adapt;
 pub mod backend;
 pub mod clock;
 #[cfg(feature = "device")]

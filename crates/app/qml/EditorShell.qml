@@ -30,7 +30,6 @@ FocusScope {
     // the export in flight ({state, fraction}); the top bar shows its progress on every tool
     property var exportStatus: ({ state: "idle", fraction: 0 })
     signal exportCancelRequested
-    property bool canSaveAs: false
     property bool canUndo: false
     property bool canRedo: false
     property bool updatesSupported: false
@@ -46,6 +45,7 @@ FocusScope {
     property bool playing: false
     property real aspect: 9 / 16
     property bool stageEmpty: true
+    property bool hasMedia: false // imported, though nothing is on the timeline yet
     property string tool: "media"
     property var tools: [
         { id: "media", icon: "folder", label: "Media" },
@@ -59,6 +59,7 @@ FocusScope {
         { id: "mask", icon: "vector-square", label: "Mask" },
         { id: "chroma", icon: "droplet", label: "Chroma key" },
         { id: "canvas", icon: "ratio", label: "Canvas" },
+        { id: "color", icon: "palette", label: "Colour" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
         { id: "teleprompter", icon: "monitor-play", label: "Prompter" },
@@ -96,6 +97,9 @@ FocusScope {
     signal newRequested
     signal openRequested
     signal saveRequested
+    // every project is kept in the app's storage: there are no folders to open or save to
+    property bool library: false
+    readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
     signal undoRequested
@@ -109,7 +113,50 @@ FocusScope {
     signal duplicateRequested
     signal backRequested
     signal updatesRequested
-
+    // the timeline toolbar's and the clip menu's edits (ids of the session's actions)
+    signal clipActionRequested(string action)
+    signal markerActionRequested(string action, string marker)
+    signal trackAddRequested(string kind)
+    signal magnetToggled(bool on)
+    signal previewScalePicked(real scale)
+    signal closePanelsRequested
+    property bool magnet: true
+    property real previewScale: 0.5
+    // The clip's menu: what applies to the kind of clip that is selected.
+    function clipMenu() {
+        var kind = selectedClip ? selectedClip.kind : ""
+        var many = timelineView.selection.length > 1
+        var media = kind === "video" || kind === "audio"
+        var list = [
+            { action: "split", label: "Split at playhead", icon: "scissors" },
+            { action: "duplicate", label: "Duplicate", icon: "copy" }
+        ]
+        if (kind === "video" && !many) {
+            list.push({ action: "freeze", label: "Freeze the frame at the playhead", icon: "pause" })
+            list.push({ action: "extract_audio", label: "Extract audio", icon: "audio-lines", enabled: selectedClip.has_audio === true })
+        }
+        if (media && !many)
+            list.push({ action: "reverse", label: "Play backwards", icon: "rewind", checked: selectedClip.reversed === true })
+        if ((kind === "text" || kind === "sticker") && !many)
+            list.push({ action: "follow_motion", label: "Follow what is under it", icon: "crosshair" })
+        if (kind === "compound" && !many)
+            list.push({ action: "ungroup", label: "Take the compound clip apart", icon: "ungroup" })
+        if (many)
+            list.push({ action: "group", label: "Make a compound clip", icon: "group" })
+        return list.concat([
+            { separator: true },
+            { action: "delete", label: "Delete", icon: "trash", danger: true },
+            { action: "ripple_delete", label: "Delete and close the gap", icon: "trash", danger: true }
+        ])
+    }
+    function _clipMenuPicked(action) {
+        if (action === "split") timelineView.splitAt(timelineView.playhead)
+        else if (action === "duplicate") root.duplicateRequested()
+        else if (action === "delete") timelineView.deleteRequested(timelineView.selection.slice())
+        else root.clipActionRequested(action)
+    }
+    property alias fullscreen: playerFrame.fullscreen
+    signal fullscreenToggled(bool on)
 
     // the actions and tools of the selected clip, by its kind (the phone's toolbar when a clip is
     // selected); the first entry steps back to the tools
@@ -127,6 +174,7 @@ FocusScope {
         if (kind === "video" || audio)
             list.push({ id: "volume", icon: "volume-2", label: "Volume" })
         if (picture) {
+            list.push({ id: "color", icon: "palette", label: "Colour" })
             list.push({ id: "filters", icon: "blend", label: "Filters" })
             list.push({ id: "effects", icon: "sparkles", label: "Effects" })
             list.push({ id: "transitions", icon: "split", label: "Transitions" })
@@ -135,6 +183,9 @@ FocusScope {
             list.push({ id: "chroma", icon: "droplet", label: "Chroma key" })
         }
         list.push({ id: "duplicate", icon: "copy", label: "Duplicate" })
+        if (kind === "video" || kind === "image")
+            list.push({ id: "crop", icon: "crop", label: "Crop" })
+        list.push({ id: "more", icon: "ellipsis", label: "More" })
         list.push({ id: "delete", icon: "trash", label: "Delete" })
         return list
     }
@@ -154,6 +205,10 @@ FocusScope {
             timelineView.deleteRequested(timelineView.selection.slice())
         } else if (id === "duplicate") {
             root.duplicateRequested()
+        } else if (id === "crop") {
+            playerFrame.cropToggled(!playerFrame.cropping)
+        } else if (id === "more") {
+            clipMenuPopup.openAt(null)
         } else {
             root.tool = id
             root.toolPicked(id)
@@ -167,6 +222,12 @@ FocusScope {
         else if (id === "saveas") root.saveAsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
+        else if (id === "magnet") root.magnetToggled(!root.magnet)
+        else if (id === "loop") playerFrame.loopToggled(!playerFrame.looping)
+        else if (id === "fullscreen") root.fullscreenToggled(true)
+        else if (id === "marker") timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks))
+        else if (id === "overlay" || id === "audio") root.trackAddRequested(id)
+        else if (String(id).startsWith("scale:")) root.previewScalePicked(Number(id.slice(6)))
         else if (id === "canvas") {
             root.tool = "canvas"
             root.toolPicked("canvas")
@@ -192,6 +253,8 @@ FocusScope {
         else if (id === "redo") root.redoRequested()
         else if (id === "export") root.exportRequested()
         else if (id === "sheet") shortcuts.open()
+        else if (event.key === Qt.Key_Escape && playerFrame.fullscreen) root.fullscreenToggled(false)
+        else if (event.key === Qt.Key_Back && playerFrame.fullscreen) root.fullscreenToggled(false)
         else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
         else if (event.key === Qt.Key_Back && Theme.phone) root.backRequested()
         else return
@@ -203,12 +266,25 @@ FocusScope {
         color: Theme.ground
     }
 
+    TapHandler {  // a click outside a text field ends the typing in it
+        onPressedChanged: {
+            var item = root.Window.activeFocusItem
+            if (!pressed || !item || item.cursorPosition === undefined)
+                return
+            var p = item.mapFromItem(root, point.position.x, point.position.y)
+            if (p.x < 0 || p.y < 0 || p.x > item.width || p.y > item.height)
+                root.forceActiveFocus()
+        }
+    }
+
     readonly property Component toolPanelSlot: toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
 
     PlayerFrame {
         id: playerFrame
-        parent: Theme.phone ? phonePlayerHost : deskPlayerHost
+        parent: fullscreen ? fullHost : (Theme.phone ? phonePlayerHost : deskPlayerHost)
         anchors.fill: parent
+        onFullscreenChanged: forceActiveFocus()
+        onFullscreenToggled: on => root.fullscreenToggled(on)
         aspect: root.aspect
         playing: root.playing
         position: root.playhead
@@ -216,8 +292,9 @@ FocusScope {
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
         stageEmpty: root.stageEmpty
+        hasMedia: root.hasMedia
         keySequences: root.keySequences
-        compact: Theme.phone
+        compact: Theme.phone && !fullscreen
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
@@ -228,8 +305,19 @@ FocusScope {
             y: playerFrame.stageRect.y
             width: playerFrame.stageRect.width
             height: playerFrame.stageRect.height
+            visible: !root.stageEmpty // an empty project renders a black frame over the way to start
             sourceComponent: root.stageSlot
         }
+    }
+
+    Rectangle {  // the player over the whole window
+        id: fullHost
+        anchors.fill: parent
+        z: 10
+        visible: playerFrame.fullscreen
+        color: Theme.stage
+        // nothing under it takes the pointer
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
     }
 
     // ---- the timeline with its toolbar ------------------------------------------------------------
@@ -273,8 +361,30 @@ FocusScope {
                     enabled: root.hasSelection
                     onActivated: timelineView.deleteRequested(timelineView.selection.slice())
                 }
-                IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: "Snapping"; checkable: true; checked: timelineView.snapping
+                IconBtn { size: timelineTools.toolSize; icon: "copy"; name: "Duplicate selection"; enabled: root.hasSelection
+                          onActivated: root.duplicateRequested() }
+                IconBtn {
+                    id: moreClipActions
+                    size: timelineTools.toolSize
+                    icon: "ellipsis"
+                    name: "More clip actions"
+                    enabled: root.hasSelection
+                    onActivated: clipMenuPopup.openAt(moreClipActions)
+                }
+                Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
+                IconBtn { size: timelineTools.toolSize; icon: "bookmark"; name: "Add a marker at the playhead"
+                          onActivated: timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks)) }
+                IconBtn {
+                    id: addTrackButton
+                    size: timelineTools.toolSize
+                    icon: "list-plus"
+                    name: "Add a track"
+                    onActivated: addTrackMenu.openAt(addTrackButton)
+                }
+                IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: "Snapping"; checkable: true; follows: timelineView.snapping
                           onToggled: v => timelineView.snapping = v }
+                IconBtn { size: timelineTools.toolSize; icon: "link"; name: "Keep the main track packed"; checkable: true; follows: root.magnet
+                          onToggled: v => root.magnetToggled(v) }
                 Item { Layout.fillWidth: true }
                 IconBtn { icon: "minus"; name: "Zoom out"; visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
                 IconBtn { icon: "plus"; name: "Zoom in"; visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
@@ -294,6 +404,11 @@ FocusScope {
                 snapping: root.snapping
                 selection: root.selection
                 keySequences: root.keySequences
+                onClipMenuRequested: (clip, x, y) => clipMenuPopup.popupAt(x, y)
+                onMarkerMenuRequested: (id, x, y) => {
+                    markerMenu.marker = id
+                    markerMenu.popupAt(x, y)
+                }
             }
         }
     }
@@ -578,6 +693,30 @@ FocusScope {
         onRebindRequested: (action, keys) => root.shortcutRebindRequested(action, keys)
         onResetRequested: root.shortcutsResetRequested()
     }
+    PopupMenu {
+        id: clipMenuPopup
+        name: "Clip"
+        model: root.hasSelection ? root.clipMenu() : []
+        onTriggered: (index, entry) => root._clipMenuPicked(entry.action)
+    }
+    PopupMenu {
+        id: markerMenu
+        property string marker: ""
+        name: "Marker"
+        model: [{ action: "move", label: "Move to the playhead", icon: "arrow-left-right" },
+                { action: "remove", label: "Remove marker", icon: "trash", danger: true }]
+        onTriggered: (index, entry) => root.markerActionRequested(entry.action, marker)
+    }
+    PopupMenu {
+        id: addTrackMenu
+        name: "Add a track"
+        model: [{ kind: "overlay", label: "Picture and text track", icon: "layers" },
+                { kind: "audio", label: "Sound track", icon: "audio-lines" }]
+        onTriggered: (index, entry) => root.trackAddRequested(entry.kind)
+    }
+    readonly property var previewEntries: [{ scale: 1, label: "Full" }, { scale: 0.5, label: "Half" }, { scale: 0.25, label: "Quarter" }]
+            .map(function (s) { return { id: "scale:" + s.scale, label: "Preview quality: " + s.label, icon: "monitor",
+                                         checked: root.previewScale === s.scale ? true : undefined } })
     readonly property var updatesEntry: ({ id: "updates", label: "Check for updates", icon: "download" })
     PopupMenu {
         id: projectActions
@@ -585,17 +724,25 @@ FocusScope {
         model: Theme.phone ? [
             { id: "canvas", label: "Canvas", icon: "ratio" },
             { id: "save", label: "Save project", icon: "save" },
-            { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
+            saveAsEntry,
+            { separator: true },
+            { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
+            { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
+            { id: "marker", label: "Add a marker at the playhead", icon: "bookmark" },
+            { id: "overlay", label: "Add a picture and text track", icon: "layers" },
+            { id: "audio", label: "Add a sound track", icon: "audio-lines" },
             { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },
-            { id: "fit", label: "Fit timeline to screen", icon: "scan-line" },
+            { id: "magnet", label: "Keep the main track packed", icon: "link", checked: root.magnet },
+            { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
+        ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
+                 root.updatesSupported ? [updatesEntry] : []) : [
             { id: "new", label: "New project", icon: "folder-plus" }
-        ].concat(root.updatesSupported ? [updatesEntry] : []) : [
-            { id: "new", label: "New project", icon: "folder-plus" },
-            { id: "open", label: "Open project", icon: "folder-open" },
+        ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
-            { id: "saveas", label: "Save project as", icon: "file-text", enabled: root.canSaveAs },
-            { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }
-        ].concat(root.updatesSupported ? [updatesEntry] : [])
+            saveAsEntry,
+            { separator: true }
+        ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
+                 root.updatesSupported ? [updatesEntry] : [])
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

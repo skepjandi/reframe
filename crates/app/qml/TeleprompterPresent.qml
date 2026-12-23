@@ -2,21 +2,32 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Full-window reading surface. Scroll position and countdown are computed in Rust.
+// Full-window reading surface. Rust runs its clock: scroll position, countdown and end. Closing it
+// ends the reading, and with it a recording.
+// Properties: script, fontSize, mirror, live (the `teleprompter` property of the bridge),
+// recording, canRecord. Signals: playRequested(playing, lines), seekRequested(ticks),
+// recordRequested(on).
 Popup {
     id: root
     property string script: ""
     property real fontSize: 64
     property bool mirror: false
-    property bool playing: false
-    property real positionLines: 0
-    property int countdownSeconds: 0
-    property real playhead: 0
-    property real duration: 0
-    property int fpsNum: 30
-    property int fpsDen: 1
-    signal playRequested(bool playing)
+    property var live: ({})
+    property bool recording: false
+    property bool canRecord: true
+    readonly property bool playing: !!live.playing
+    readonly property int countdownSeconds: live.countdown_seconds || 0
+    // how many lines the script takes at this width, which decides when it ends
+    readonly property int lines: scriptText.lineCount
+    signal playRequested(bool playing, int lines)
     signal seekRequested(real ticks)
+    signal recordRequested(bool on)
+    onClosed: {
+        if (recording)
+            recordRequested(false)
+        else if (playing)
+            playRequested(false, lines)
+    }
 
     parent: Overlay.overlay
     width: Overlay.overlay.width
@@ -25,10 +36,15 @@ Popup {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { color: Theme.ground }
+    background: Rectangle {
+        color: Theme.ground
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds } // see Modal.qml
+    }
 
     contentItem: ColumnLayout {
         spacing: Theme.space3
+        focus: true
+        Keys.onSpacePressed: root.playRequested(!root.playing, root.lines)
         RowLayout {
             Layout.fillWidth: true
             Txt { Layout.fillWidth: true; text: "Teleprompter"; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
@@ -43,10 +59,9 @@ Popup {
                 anchors.fill: parent
                 contentWidth: width
                 contentHeight: scriptText.implicitHeight
-                interactive: true
-                boundsBehavior: Flickable.StopAtBounds
-                contentY: Math.min(Math.max(0, root.positionLines * scriptText.font.pixelSize * 1.4),
-                                    Math.max(0, contentHeight - height))
+                interactive: false // the clock moves it; the slider below seeks
+                contentY: Math.min((root.live.position_lines || 0) * scriptText.implicitHeight / Math.max(1, root.lines),
+                                   Math.max(0, contentHeight - height))
                 Text {
                     id: scriptText
                     width: scrollArea.width
@@ -54,6 +69,7 @@ Popup {
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
                     color: Theme.text
+                    opacity: root.countdownSeconds > 0 && root.playing ? Theme.disabledOpacity : 1
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fontSize
                     lineHeight: 1.4
@@ -63,7 +79,7 @@ Popup {
             }
             Txt {
                 anchors.centerIn: parent
-                visible: root.countdownSeconds > 0
+                visible: root.countdownSeconds > 0 && root.playing
                 text: String(root.countdownSeconds)
                 color: Theme.text
                 font.pixelSize: Math.min(root.fontSize * 2, 180)
@@ -77,14 +93,19 @@ Popup {
                 text: root.playing ? "Pause" : "Play"
                 icon: root.playing ? "pause" : "play"
                 name: root.playing ? "Pause teleprompter scroll" : "Play teleprompter scroll"
-                onActivated: root.playRequested(!root.playing)
+                onActivated: root.playRequested(!root.playing, root.lines)
+            }
+            Btn {
+                visible: root.canRecord
+                text: root.recording ? "Stop" : "Record"
+                icon: root.recording ? "square" : "mic"
+                name: root.recording ? "Stop and add the voice-over" : "Record while reading"
+                onActivated: root.recordRequested(!root.recording)
             }
             Scrubber {
                 Layout.fillWidth: true
-                value: root.playhead
-                duration: root.duration
-                fpsNum: root.fpsNum
-                fpsDen: root.fpsDen
+                value: root.live.time || 0
+                duration: root.live.duration || 0
                 name: "Scrub teleprompter position"
                 onSeekRequested: ticks => root.seekRequested(ticks)
             }

@@ -57,13 +57,15 @@ pub struct PreviewStats {
     pub rendered: u64,
     /// Dropped before rendering: a newer request was already waiting.
     pub skipped: u64,
-    /// Rendered but dropped: a newer request arrived meanwhile.
+    /// Rendered but dropped: the request was cancelled meanwhile.
     pub discarded: u64,
 }
 
 #[derive(Default)]
 struct Shared {
     latest_requested: AtomicU64,
+    /// Requests up to this generation belong to a project that is gone.
+    cancelled: AtomicU64,
     published: Mutex<Option<Published>>,
     ready: Condvar,
     stats: Mutex<PreviewStats>,
@@ -150,7 +152,9 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
             continue;
         }
         let result = render(&mut cached, &newest);
-        if newest.generation != shared.latest_requested.load(Ordering::Acquire) {
+        // A picture that a newer request overtook is still newer than the one on screen: showing it
+        // keeps playback and scrubbing moving when a frame takes longer to render than to play.
+        if newest.generation <= shared.cancelled.load(Ordering::Acquire) {
             lock(&shared.stats).discarded += 1;
             continue;
         }
@@ -211,7 +215,8 @@ impl FrameProvider {
 
     /// Makes every request so far stale without asking for a new picture.
     pub fn cancel_pending(&self) {
-        self.shared.latest_requested.fetch_add(1, Ordering::AcqRel);
+        let next = self.shared.latest_requested.fetch_add(1, Ordering::AcqRel) + 1;
+        self.shared.cancelled.store(next, Ordering::Release);
     }
 
     /// The generation of the newest request.

@@ -39,7 +39,8 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
 | `playing` | bool | Play/pause |
 | `playhead` | i64 | Seek, playback (the audio clock), pause |
-| `teleprompter` | string (JSON) | Live scroll position and remaining countdown, refreshed with the playhead |
+| `teleprompter` | string (JSON) | `{position_lines, countdown_seconds, playing, time, duration}` while the script runs; it has its own clock (`run_teleprompter`), independent of the playhead |
+| `smartStatus` | string (JSON) | The running smart tool: `{state, tool, done, total, fraction, data, error}` |
 
 Only the snapshots that changed are republished; `poll()` decides which by comparing a `Changed` set the state keeps.
 
@@ -165,6 +166,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
 | `import_media` | `paths` (array of paths, or one string) | created: the new asset ids; data: `{failed: [{path, error}]}` | Copies into `media/` and registers the asset; one bad file never stops the others. Scratch project: "save the project to a folder before importing media". Probing, posters and waveforms happen on the media worker |
+| `fonts` | none | data: `{families}` | The bundled families and the ones installed on the device (looked up once, on the first call) |
 | `remove_asset` | `asset` (id) | created: none | Core refuses when clips still use it |
 | `asset_waveform` | `asset` (id), `buckets?` (u32, default 400) | data: `{peaks: [[min, max], …]}` | Uses the worker's peaks when they match, else decodes. Missing file or asset fails |
 | `bundled_assets` | none | data: `{installed, packs}` | Lists the local generated starter packs and their asset keys; `installed` is false when the pack directory is unavailable |
@@ -184,12 +186,15 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
-| `add_to_timeline` | `asset` (id), `track?`, `start?` (ticks, default the playhead) | created: the clip id | Video/images onto the main (or given) track; sounds onto the given track or a free audio track, else a new one; stills last 5 s. A LUT is refused ("a LUT is applied to a clip's color settings"); missing or unreadable assets are refused |
+| `add_to_timeline` | `asset` (id) or `assets` (ids), `track?`, `start?` (ticks, default the playhead) | created: the clip ids | Several assets are one undo step: pictures follow one another, sounds all begin at `start`. Video/images onto the main (or given) track; sounds onto the given track or a free audio track, else a new one; stills last 5 s. A LUT is refused ("a LUT is applied to a clip's color settings"); missing or unreadable assets are refused |
 | `add_text` | `text?` (default "Text"), `preset?` (text-preset id), `track?`, `start?` (default the playhead), `duration?` (default 3 s) | created: the clip id | Font size defaults to 7% of the canvas's shorter side; the overlay track is a free one, else a new one on top |
 | `add_sticker` | `asset` (id, image or video), `track?`, `start?`, `duration?` | created: the clip id | |
-| `split_at_playhead` | `clip?` | created: the new clip ids | `clip`, else the selected clips under the playhead, else every clip under it; only strictly inside cuts. "there is no clip under the playhead to split" |
+| `split_at_playhead` | `clip?` or `clips?` (ids) | created: the new clip ids | `clips` cuts exactly those; otherwise `clip`, else the selected clips under the playhead, else every clip under it; only strictly inside cuts. "there is no clip under the playhead to split" |
 | `delete_clips` | `clips?` (ids, default the selection), `ripple?` (default true) | | "select a clip first" |
-| `duplicate_clips` | `clips?` | created: the new ids | |
+| `duplicate_clips` | `clips?` | created: the new ids | Each copy goes to the first free place after its original |
+| `move_clips` | `clips` (ids), `delta` (ticks) | | Moves them together, keeping their distances |
+| `group_clips` | `clips?` | created: the compound clip | Turns the clips into one compound clip |
+| `ungroup_clip` | `clip?` | created: the clips | Puts the parts of a compound clip back |
 | `trim_clip` | `clip` (id), `edge` `"head"` \| `"tail"`, `delta` (ticks), `ripple?` (default false), `snap?` (default false) | | With `snap`, the edge is pulled to a nearby clip edge, marker or the playhead first (8 screen pixels at the current zoom) |
 | `move_clip` | `clip` (id), `track?` (default its own), `start` (ticks), `snap?` | | With `snap`, either edge is pulled to a nearby target |
 
@@ -214,16 +219,22 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `add_effect` | `clip?`, `effect` (effect id), `params?` (object `{name: number or bool}`) | Params are validated against the effect's schema: `bool` takes a number or bool (non-zero is true), `int`/`seed` need whole numbers, `float`/`angle` any finite number. Unknown effect or parameter, or out of range, is refused. The instance's `uid` is in `created` |
 | `remove_effect` | `clip?`, `uid` (the effect instance id) | |
 | `reorder_effect` | `clip?`, `uid`, `index` (u32) | Effects render in list order |
-| `set_transition` | `clip?`, `edge` (`"head"` \| `"tail"`), `kind` (transition id), `duration?` (seconds, default 0.5 s, shortened to fit the clip) | "there is no transition …" |
+| `set_transition` | `clip?`, `edge` (`"head"` \| `"tail"`), `kind` (transition id), `duration?` (ticks, default 0.5 s, shortened to fit the clip) | "there is no transition …" |
 | `remove_transition` | `clip?`, `edge` | |
-| `set_animation` | `clip?`, `slot` (`"in"` \| `"out"` \| `"loop"`), `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (seconds, default 0.5 s, clamped to the clip) | "there is no In animation …" |
+| `set_animation` | `clip?`, `slot` (`"in"` \| `"out"` \| `"loop"`), `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
 | `remove_animation` | `clip?`, `slot` | |
 | `set_camera_move` | `clip?`, `preset` (id from `camera_presets`) | Applies the preset's transform keys as one undoable `set_keyframe` batch; repeated presets replace the tracks they touch, while other transform tracks remain |
 | `remove_camera_move` | `clip?` | Removes all transform keyframes; a clip with none is unchanged |
-| `set_mask` | `clip?`, `shape` (`linear`, `mirror`, `circle`, `rectangle`, `heart`, `star`) | |
+| `set_lut` | `clip?`, `lut?` (asset id; none removes it) | |
+| `set_curves` | `clip?`, `curves` (`{master, red, green, blue}`, each a list of `{x, y}`) | |
+| `set_hsl` | `clip?`, `shift` (`{range, hue, saturation, luminance}`) | One colour range at a time |
+| `follow_motion` | `overlay?` (default the primary selection) | Moves a sticker or text with what is under it |
+| `set_mask` | `clip?`, `shape` (`linear`, `mirror`, `circle`, `rectangle`, `heart`, `star`) | An existing mask keeps its place, size and softness; a new one covers the middle 60% |
 | `remove_mask` | `clip?` | |
 | `set_chroma_key` | `clip?`, `color?` (default green), `intensity?` (0..100, default 40), `shadow?` (0..100, default 0) | |
 | `remove_chroma_key` | `clip?` | |
+| `start_color_pick` | `clip?`, `on?` (default true) | The player shows the clip alone in the colours its key works on, until `pick_color` or `on: false`. The project does not change |
+| `pick_color` | `x`, `y` (0..1 across the player's picture) | data: `{color}`; ends the pick |
 
 ### Speed and audio
 
@@ -255,11 +266,25 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `merge_cues` | `cue` (id) | | Merges this cue with the next cue |
 | `style_cues` | `cues?` (ids, default all), `style?` (CaptionStyle or null to clear) | | |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
-| `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings; QML presents the docked and full-screen script scroll. Recording is a separate, unwired seam |
+| `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings |
+| `run_teleprompter` | `play?`, `time?` (ticks), `lines?` (how many the script takes on this screen) | | Runs the script's own clock: a script is read before there is footage and may be longer than the timeline. It stops at the end, and starting again begins anew. Recording a voice-over starts it when there is a script |
+
+### Voice-over
+
+| Action | Arguments | created / data | Notes |
+|--------|-----------|----------------|-------|
+| `start_voiceover` | — | | Needs a saved project. The microphone is opened at 48 kHz mono when it offers that, else in its own format. Not available on iOS and Android yet |
+| `stop_voiceover` | — | created: asset, clip; data: `{asset, frames, secs, truncated}` | One channel, mixed from the inputs that carry sound, placed where the playhead was when the recording started |
+| `cancel_voiceover` | — | | Throws the take away |
 
 ### Smart
 
-Analysis runs on the worker-free calling thread as a mono 22.05 kHz decode and refuses sources over 20 minutes ("that is too long to analyse").
+The editor uses `start_smart`: the analysis runs on a worker, progress is in `smartStatus`, and the result is applied on the session thread as one undo step; `cancel_smart` leaves the project as it was. The single actions below do the same work on the calling thread, for scripts and tests. Sound is analysed as a mono 22.05 kHz decode and sources over 20 minutes are refused ("that is too long to analyse").
+
+| Action | Arguments | Notes |
+|--------|-----------|-------|
+| `start_smart` | `tool` (`stabilize`, `deflicker`, `auto_reframe`, `color_match`, `beat_markers`, `remove_silences`, `auto_cut`, `find_shorts`) and that tool's arguments | One at a time |
+| `cancel_smart` | — | |
 
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
@@ -353,9 +378,10 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
 | `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
 | `transition_in`, `transition_out`, `animation_in`, `animation_out`, `animation_loop` | `{id, amount}` or null | For transitions and animations `amount` is the length in ticks |
-| `mask` | `{shape, invert, roundness}` or null | `roundness` is the rectangle corner radius; mask parameters are in the `mask` inspector section |
+| `mask` | `{shape, invert, roundness, points, inner_ratio}` or null | `roundness` is the rectangle corner radius, `points` and `inner_ratio` describe a star; mask parameters are in the `mask` inspector section |
 | `chroma_key` | bool | Set (the parameters are the `chroma` section) |
-| `stage` | object or null | `clip`/`mask` boxes in canvas pixels (`x`/`y` are centers; width, height and rotation are included), plus source dimensions used to convert handle drags |
+| `lut`, `curves`, `hsl`, `cutout` | id or null, objects, bool | The colour tools and the background cutout as set |
+| `stage` | object or null | `clip`/`mask` boxes in canvas pixels as the renderer places them at the playhead, keyframes included (`x`/`y` are centers; stickers and text at their own size), plus source dimensions used to convert handle drags |
 | `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
 
 #### Inspector sections
@@ -366,7 +392,7 @@ A section is `{id, label, properties}`; a property is:
 |-------|------|---------|
 | `path` | string | What `set_property`/`get_property`/`set_keyframe` take |
 | `label` | string | |
-| `type` | string | `"number"`, `"seconds"`, `"bool"`, `"choice"`, `"color"`, `"text"` |
+| `type` | string | `"number"`, `"seconds"`, `"bool"`, `"choice"`, `"color"`, `"text"`, `"font"` |
 | `value`, `default` | JSON | `value` samples keyframes at the playhead when animated |
 | `min`, `max`, `step` | f64 or null | For numbers and seconds |
 | `unit` | string or null | `"px"`, `"deg"`, `"dB"`, `"x"` |
@@ -410,7 +436,7 @@ Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; e
 
 ### `recent`
 
-`[{path, name, exists}]`, most recent first; `exists` is whether `project.json` is still there.
+`[{path, name, folder, exists}]`, most recent first; `folder` is the project folder's own name, `exists` whether `project.json` is still there. With a project library, the projects found in it, last saved first.
 
 ### `registries`
 
@@ -454,9 +480,10 @@ Progress events are coalesced to at most one per 50 ms (the last one always arri
 
 ## Session lifecycle
 
+- **Project library**: `set_project_library {folder}` keeps every project in one folder. Phones and tablets have no usable folder dialog, so there the shell sets it to the app's own storage: a new project gets a folder by itself (so autosave covers it from the first edit), `save_project_as` without a folder makes a copy in it, the recent list is what is found there (an app's storage path can change with an update), `delete_project {folder}` deletes one that is not open, and going to the background saves.
 - **New**: `new_project` with a folder creates a real project there (`project.json`, `media/`, the lock); without one it is a scratch project in memory (the session starts with a scratch 1080x1920 vertical 30 fps project). On failure the current project stays open.
 - **Open**: `open_project` reports missing media (kept, flagged) and any journal operations a crashed session left behind; `recover_project` replays them (`recovery_pending` in `project` says how many), `discard_recovery` throws them away. A file reappearing on disk clears its `missing` flag on the next refresh.
-- **Save / save as**: `save_project` writes `project.json` atomically and starts a fresh autosave journal; `save_project_as` gives a scratch project a folder.
+- **Save / save as**: `save_project` writes `project.json` atomically and starts a fresh autosave journal; `save_project_as` gives a scratch project a folder. For a project that has one it copies the project with its media and unsaved edits, and editing goes on in the copy; the original keeps its last save. A folder that already holds a project is never written over. `new_project` and `open_project` take `discard` (true when the user gave the unsaved edits up, so they are not offered for recovery later); `discard_changes` does the same when the window closes.
 - **The autosave journal** is owned by the core `ProjectStore`: every applied operation is journaled, so a crash loses nothing that was not already saved. This crate only reads the counters and drives the two recovery actions.
 - **Recent projects**: `recent-projects.json` in the config directory (`setConfigDir`, or `REFRAME_CONFIG_DIR` at startup), at most 20 entries, most recent first. A missing or damaged file reads as an empty list: losing a convenience list never stops the editor.
 - **Keyboard shortcuts**: `keymap.json` in that same config directory. `shortcuts` publishes `{groups: [{title, items: [{id, label, keys, custom}]}], bindings: {actionId: [sequence]}}`; key sequences use `Ctrl+Alt+Shift+Key` names. `rebind_shortcut` atomically persists a validated sequence and reports stolen bindings; `reset_shortcuts` restores registry defaults. A damaged, oversized or wrong-version file falls back to defaults.
@@ -476,10 +503,10 @@ The session is tested without a window, because it has no Qt in it:
 `main.qml` instantiates `Editor`, parses its snapshots and routes these interactions through `invoke` or the transport invokables:
 
 - Project: new scratch project (on a phone with a canvas shape from `aspect_presets`), open folder, save/save-as, recent-project opening, undo/redo.
-- Media: import through the file dialog or OS-file drop; asset posters; drag or tap selected media into a frame-quantized timeline tick/compatible track; add selected media by double-click/button (a tap on a phone); import generated starter WAV/PNG/LUT assets from Media's Included with Reframe menu via `bundled_assets` and `import_bundled`.
+- Media: import through the file dialog or OS-file drop (on a phone what was picked goes straight on the timeline); asset posters; drag or tap selected media into a frame-quantized timeline tick/compatible track; add selected media by double-click/button (a tap on a phone); import generated starter WAV/PNG/LUT assets from Media's Included with Reframe menu via `bundled_assets` and `import_bundled`.
 - Player: preview provider, play/pause, seek and frame stepping.
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
-- Tools: filter/effect parameter and keyframe controls, transition-in/out, clip animation in/out/loop, chroma-key and mask shape/feather/invert/expansion editors; canvas ratio and solid/blur-main/image backgrounds; transform and mask handles on the player. Caption cues can be added, edited, split, merged, styled and removed; files can be imported/exported by lane and language. The project-backed text-scroll teleprompter and shortcut customization are also wired. Desktop and phone export options expose CRF/bitrate, classical scale and cover frame; desktop writes through its file dialog, while phone export writes to Movies and shows progress, cancellation and the outcome.
+- Tools: filter/effect parameter and keyframe controls, transition-in/out, clip animation in/out/loop, chroma-key and mask shape/feather/invert/expansion editors; canvas ratio and solid/blur-main/image backgrounds; transform and mask handles on the player. Caption cues can be added, edited, split, merged, styled and removed; files can be imported/exported by lane and language. The full-screen teleprompter (with recording) and shortcut customization are also wired. A dialog or menu keeps the pointer to itself; the mask's handles show only while the Mask tool is open, the clip's otherwise. Desktop and phone export options expose CRF/bitrate, classical scale and cover frame; desktop writes through its file dialog, while phone export writes to Movies and shows progress, cancellation and the outcome.
 - Crash recovery: opening a project that reports `recoverable_ops` shows a dialog to recover or discard the journal; the desktop top bar shows export progress with a cancel button on every tool, and failed or cancelled exports raise a toast. Verified by hand in a macOS 27 VM; other OSes and phones are not.
 - Waveform rendering, media drag-and-drop into a timeline position and the track lock/mute controls are wired (see Media and Timeline above). Session tests cover clip editing, bilingual caption lanes, shortcuts, export options and the other flows. Phone and other OS editing workflows remain unverified.

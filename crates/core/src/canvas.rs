@@ -125,13 +125,15 @@ impl AspectPreset {
         }
     }
 
-    /// The named preset whose ratio exactly matches `width:height`, else `Custom`.
+    /// The named preset whose ratio matches `width:height`, exactly or after the even rounding of
+    /// [`AspectPreset::size_for_long_side`], else `Custom`.
     pub fn detect(width: u32, height: u32) -> AspectPreset {
         AspectPreset::NAMED
             .into_iter()
             .find(|p| {
                 let (rw, rh) = p.ratio();
                 u64::from(width) * u64::from(rh) == u64::from(height) * u64::from(rw)
+                    || p.size_for_long_side(width.max(height)) == Ok((width, height))
             })
             .unwrap_or(AspectPreset::Custom { width, height })
     }
@@ -252,9 +254,7 @@ mod tests {
             if w == 0 {
                 continue;
             }
-            let detected = AspectPreset::detect(w, h);
-            let (rw, rh) = detected.ratio();
-            assert_eq!(u64::from(w) * u64::from(rh), u64::from(h) * u64::from(rw));
+            assert_eq!(AspectPreset::detect(w, h), preset);
         }
         assert_eq!(AspectPreset::detect(1080, 1920), AspectPreset::Vertical9x16);
         assert_eq!(AspectPreset::detect(1000, 1000), AspectPreset::Square1x1);

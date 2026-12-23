@@ -59,6 +59,13 @@ impl Similarity {
         )
     }
 
+    /// How far the transform moves the point `(x, y)`: its translation when it is described about
+    /// that point.
+    pub fn offset_at(self, x: f64, y: f64) -> (f64, f64) {
+        let (mx, my) = self.apply(x, y);
+        (mx - x, my - y)
+    }
+
     /// `self` after `first`: `(self ∘ first)(p) = self(first(p))`.
     pub fn compose(self, first: Similarity) -> Similarity {
         Similarity {

@@ -1,37 +1,57 @@
 import QtQuick
 import QtQuick.Layouts
 
+// The clip's motion: an entrance, an exit, a loop, or a camera move over the whole clip.
+// Properties: inspector, inOut, loops, cameras (preset ids), slot. Signals: animationPicked(slot, id),
+//   animationCleared(slot), durationMoved(slot, id, seconds), cameraPicked(id), cameraCleared().
 ColumnLayout {
     id: root
     property var inspector: ({})
     property var inOut: []
     property var loops: []
+    property var cameras: []
     property string slot: "in"
     signal animationPicked(string slot, string id)
     signal animationCleared(string slot)
-    signal durationMoved(string path, real seconds)
+    signal durationMoved(string slot, string id, real seconds)
+    signal cameraPicked(string id)
+    signal cameraCleared
+    readonly property bool _camera: slot === "camera"
+    readonly property var _applied: _camera ? null : (inspector["animation_" + slot] || null)
     spacing: Theme.space2
     Segmented {
         Layout.fillWidth: true
         name: "Animation slot"
-        model: [{value: "in", label: "In"}, {value: "out", label: "Out"}, {value: "loop", label: "Loop"}]
-        selection: root.slot === "in" ? 0 : (root.slot === "out" ? 1 : 2)
+        model: [{value: "in", label: "In"}, {value: "out", label: "Out"}, {value: "loop", label: "Loop"},
+                {value: "camera", label: "Camera"}]
+        selection: ["in", "out", "loop", "camera"].indexOf(root.slot)
         onPicked: (index, value) => root.slot = value
+    }
+    StackedSlider {
+        visible: root._applied !== null
+        Layout.fillWidth: true
+        label: root.slot === "loop" ? "Length of one cycle" : "Length"
+        from: 0.1
+        to: Math.max(0.2, Math.min(10, Format.ticksToSeconds(root.inspector.duration || 0)))
+        step: 0.1
+        decimals: 1
+        suffix: " s"
+        defaultValue: 0.5
+        follows: root._applied ? Format.ticksToSeconds(root._applied.amount) : 0.5
+        onMoved: v => root.durationMoved(root.slot, root._applied.id, v)
     }
     OptionGrid {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: "Clip animation"
-        icon: "wand-sparkles"
+        name: root._camera ? "Camera moves" : "Clip animation"
+        icon: root._camera ? "camera" : "wand-sparkles"
         noneLabel: "None"
-        model: (root.slot === "loop" ? root.loops : root.inOut).map(function(id) {
+        model: (root._camera ? root.cameras : (root.slot === "loop" ? root.loops : root.inOut)).map(function(id) {
             return {id: id, name: Format.label(id)}
         })
-        current: {
-            var a = root.inspector["animation_" + root.slot]
-            return a ? a.id : ""
-        }
-        onPicked: id => root.animationPicked(root.slot, id)
-        onCleared: root.animationCleared(root.slot)
+        current: root._applied ? root._applied.id : ""
+        markNone: !root._camera
+        onPicked: id => root._camera ? root.cameraPicked(id) : root.animationPicked(root.slot, id)
+        onCleared: root._camera ? root.cameraCleared() : root.animationCleared(root.slot)
     }
 }

@@ -26,6 +26,7 @@ use crate::error::{AppError, Result};
 use crate::export_job::ExportSettings;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
+use crate::smart::SmartRequest;
 use crate::state::EditorState;
 
 /// Every action name `invoke` understands.
@@ -35,10 +36,13 @@ pub const ACTIONS: &[&str] = &[
     "open_project",
     "save_project",
     "save_project_as",
+    "set_project_library",
+    "delete_project",
     "recover_project",
     "discard_recovery",
     "recent_projects",
     "forget_recent",
+    "discard_changes",
     "shortcuts",
     "rebind_shortcut",
     "reset_shortcuts",
@@ -74,6 +78,7 @@ pub const ACTIONS: &[&str] = &[
     "set_magnet",
     // assets
     "bundled_assets",
+    "fonts",
     "import_bundled",
     "import_media",
     "remove_asset",
@@ -93,6 +98,9 @@ pub const ACTIONS: &[&str] = &[
     "duplicate_clips",
     "trim_clip",
     "move_clip",
+    "move_clips",
+    "group_clips",
+    "ungroup_clip",
     // properties
     "set_property",
     "get_property",
@@ -102,6 +110,9 @@ pub const ACTIONS: &[&str] = &[
     // looks
     "apply_filter",
     "remove_filter",
+    "set_lut",
+    "set_curves",
+    "set_hsl",
     "add_effect",
     "remove_effect",
     "reorder_effect",
@@ -115,6 +126,8 @@ pub const ACTIONS: &[&str] = &[
     "remove_mask",
     "set_chroma_key",
     "remove_chroma_key",
+    "start_color_pick",
+    "pick_color",
     // speed, audio
     "set_speed",
     "reverse",
@@ -136,7 +149,11 @@ pub const ACTIONS: &[&str] = &[
     "remove_all_captions",
     // prompter
     "set_teleprompter",
+    "run_teleprompter",
     // smart
+    "start_smart",
+    "cancel_smart",
+    "follow_motion",
     "auto_cut",
     "beat_markers",
     "remove_silences",
@@ -422,7 +439,56 @@ fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
     })
 }
 
+fn auto_cut_config(a: &Args<'_>) -> Result<AutoCutConfig> {
+    let mut config = AutoCutConfig::default();
+    if let Some(v) = a.opt_f64("min_shot_secs")? {
+        config.min_shot_secs = v;
+    }
+    if let Some(v) = a.opt_f64("max_shot_secs")? {
+        config.max_shot_secs = v;
+    }
+    if let Some(v) = a.opt_f64("target_shot_secs")? {
+        config.target_shot_secs = v;
+    }
+    Ok(config)
+}
+
 impl EditorState {
+    /// The background form of a smart action: the same arguments as the action named `tool`.
+    fn smart_request(&self, tool: &str, a: &Args<'_>) -> Result<SmartRequest> {
+        let clip = || self.smart_clip(a.opt_id("clip")?);
+        Ok(match tool {
+            "stabilize" => SmartRequest::Stabilize { clip: clip()? },
+            "deflicker" => SmartRequest::Deflicker { clip: clip()? },
+            "auto_reframe" => SmartRequest::AutoReframe {
+                clip: clip()?,
+                aspect: a.opt_f64("aspect")?.unwrap_or(9.0 / 16.0),
+            },
+            "color_match" => SmartRequest::ColorMatch {
+                clip: clip()?,
+                reference: a.id("reference")?,
+            },
+            "beat_markers" => SmartRequest::BeatMarkers {
+                clip: clip()?,
+                beats_per_bar: a.opt_u32("beats_per_bar")?.unwrap_or(4),
+            },
+            "remove_silences" => SmartRequest::RemoveSilences { clip: clip()? },
+            "auto_cut" => SmartRequest::AutoCut {
+                music: a.id("music")?,
+                sources: a.ids("sources")?,
+                config: auto_cut_config(a)?,
+            },
+            "find_shorts" => SmartRequest::FindShorts {
+                asset: a.id("asset")?,
+            },
+            other => {
+                return Err(AppError::missing(format!(
+                    "there is no smart tool {other:?}"
+                )));
+            }
+        })
+    }
+
     /// Runs the action `name` with `args` (a JSON object; `null` means no arguments) and returns
     /// its result. On failure the message is also kept as [`EditorState::last_error`].
     pub fn invoke(&mut self, name: &str, args: &Value) -> ActionResult {
@@ -480,11 +546,12 @@ impl EditorState {
                     a.u32("height")?,
                     fps,
                     folder.as_deref(),
+                    a.flag("discard", false)?,
                 )?;
                 none
             }
             "open_project" => {
-                let summary = self.open_project(&a.path("folder")?)?;
+                let summary = self.open_project(&a.path("folder")?, a.flag("discard", false)?)?;
                 Ok(Outcome::data(json!({
                     "missing_media": summary.missing_media.iter().map(|(id, p)| json!({"asset": id.0, "path": p})).collect::<Vec<_>>(),
                     "migrated_from": summary.migrated_from,
@@ -497,7 +564,16 @@ impl EditorState {
                 none
             }
             "save_project_as" => {
-                self.save_project_as(&a.path("folder")?)?;
+                let folder = a.opt_str("folder")?.map(path_from_url);
+                self.save_project_as(folder.as_deref())?;
+                none
+            }
+            "set_project_library" => {
+                self.set_project_library(&a.path("folder")?)?;
+                none
+            }
+            "delete_project" => {
+                self.delete_project(&a.path("folder")?)?;
                 none
             }
             "recover_project" => {
@@ -515,6 +591,10 @@ impl EditorState {
             "recent_projects" => Ok(Outcome::data(
                 serde_json::from_str(&self.recent_json()).unwrap_or(Value::Null),
             )),
+            "discard_changes" => {
+                self.discard_changes()?;
+                none
+            }
             "forget_recent" => {
                 self.forget_recent(&a.path("folder")?)?;
                 none
@@ -677,6 +757,9 @@ impl EditorState {
                 })
             }
             "bundled_assets" => Ok(Outcome::data(crate::bundled::catalog_json())),
+            "fonts" => Ok(Outcome::data(
+                json!({"families": reframe_fx::text::font_families()}),
+            )),
             "import_bundled" => self.import_bundled(a.str("key")?),
             "remove_asset" => self.remove_asset(a.id("asset")?),
             "asset_waveform" => self.asset_waveform(
@@ -710,7 +793,11 @@ impl EditorState {
             }
             // ---------------- clips
             "add_to_timeline" => {
-                self.add_to_timeline(a.id("asset")?, a.opt_id("track")?, a.opt_ticks("start")?)
+                let (track, start) = (a.opt_id("track")?, a.opt_ticks("start")?);
+                match a.ids("assets")? {
+                    Some(assets) => self.add_all_to_timeline(&assets, track, start),
+                    None => self.add_to_timeline(a.id("asset")?, track, start),
+                }
             }
             "add_text" => self.add_text(
                 a.opt_str("text")?.unwrap_or("Text"),
@@ -725,7 +812,10 @@ impl EditorState {
                 a.opt_ticks("start")?,
                 a.opt_ticks("duration")?,
             ),
-            "split_at_playhead" => self.split_at_playhead(a.opt_id("clip")?),
+            "split_at_playhead" => match a.ids("clips")? {
+                Some(clips) => self.split_clips(&clips),
+                None => self.split_at_playhead(a.opt_id("clip")?),
+            },
             "delete_clips" => {
                 self.delete_clips(a.ids("clips")?.as_deref(), a.flag("ripple", true)?)
             }
@@ -743,6 +833,12 @@ impl EditorState {
                 a.ticks("start")?,
                 a.flag("snap", false)?,
             ),
+            "move_clips" => {
+                let clips = a.ids("clips")?.unwrap_or_default();
+                self.move_clips(&clips, a.ticks("delta")?)
+            }
+            "group_clips" => self.group_clips(a.ids("clips")?.as_deref()),
+            "ungroup_clip" => self.ungroup_clip(a.opt_id("clip")?),
             // ---------------- properties
             "set_property" => self.set_property(a.opt_id("clip")?, a.str("path")?, a.req("value")?),
             "get_property" => self.get_property(a.opt_id("clip")?, a.str("path")?),
@@ -759,6 +855,17 @@ impl EditorState {
                 self.apply_filter(a.opt_id("clip")?, a.str("filter")?, a.opt_f64("intensity")?)
             }
             "remove_filter" => self.remove_filter(a.opt_id("clip")?),
+            "set_lut" => self.set_lut(a.opt_id("clip")?, a.opt_id("lut")?),
+            "set_curves" => {
+                let curves = serde_json::from_value(a.req("curves")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not tone curves: {e}")))?;
+                self.set_curves(a.opt_id("clip")?, curves)
+            }
+            "set_hsl" => {
+                let shift = serde_json::from_value(a.req("shift")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not a colour range: {e}")))?;
+                self.set_hsl(a.opt_id("clip")?, shift)
+            }
             "add_effect" => {
                 let effect = a.str("effect")?;
                 let mut params = BTreeMap::new();
@@ -795,6 +902,8 @@ impl EditorState {
             "remove_camera_move" => self.remove_camera_move(a.opt_id("clip")?),
             "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
+            "start_color_pick" => self.start_color_pick(a.opt_id("clip")?, a.flag("on", true)?),
+            "pick_color" => self.pick_color(a.f64("x")?, a.f64("y")?),
             "set_chroma_key" => self.set_chroma_key(
                 a.opt_id("clip")?,
                 a.color("color")?,
@@ -919,20 +1028,28 @@ impl EditorState {
                     countdown,
                 )
             }
-            // ---------------- smart
-            "auto_cut" => {
-                let mut cfg = AutoCutConfig::default();
-                if let Some(v) = a.opt_f64("min_shot_secs")? {
-                    cfg.min_shot_secs = v;
-                }
-                if let Some(v) = a.opt_f64("max_shot_secs")? {
-                    cfg.max_shot_secs = v;
-                }
-                if let Some(v) = a.opt_f64("target_shot_secs")? {
-                    cfg.target_shot_secs = v;
-                }
-                self.auto_cut(a.id("music")?, a.ids("sources")?.as_deref(), &cfg)
+            "run_teleprompter" => {
+                let (play, time) = (a.opt_bool("play")?, a.opt_ticks("time")?);
+                self.run_teleprompter(play, time, a.opt_u32("lines")?);
+                none
             }
+            // ---------------- smart
+            "start_smart" => {
+                let tool = a.str("tool")?;
+                let request = self.smart_request(tool, &a)?;
+                self.start_smart(tool, request)?;
+                none
+            }
+            "cancel_smart" => {
+                self.cancel_smart()?;
+                none
+            }
+            "follow_motion" => self.follow_motion(a.opt_id("overlay")?),
+            "auto_cut" => self.auto_cut(
+                a.id("music")?,
+                a.ids("sources")?.as_deref(),
+                &auto_cut_config(&a)?,
+            ),
             "beat_markers" => {
                 self.beat_markers(a.opt_id("clip")?, a.opt_u32("beats_per_bar")?.unwrap_or(4))
             }

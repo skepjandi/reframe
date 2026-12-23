@@ -555,7 +555,11 @@ impl Run {
                     return Err(OpError::Invalid("cue merge"));
                 }
                 let other = cue_mut(p, *second)?.clone();
-                let merged = merge_cues(cue_mut(p, *first)?, &other);
+                let kept = cue_mut(p, *first)?;
+                if kept.lane != other.lane {
+                    return Err(OpError::Invalid("cue merge across caption lanes"));
+                }
+                let merged = merge_cues(kept, &other);
                 *cue_mut(p, *first)? = merged;
                 p.captions.cues.retain(|c| c.id != *second);
                 p.captions.sort();

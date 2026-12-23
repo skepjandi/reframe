@@ -44,8 +44,11 @@ pub enum ClipKind {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StabilizeSample {
+    /// Source pixels the picture's centre moves right.
     pub translate_x: f64,
+    /// Source pixels the picture's centre moves down.
     pub translate_y: f64,
+    /// Clockwise radians about the picture's centre.
     pub rotation: f64,
     pub scale: f64,
 }

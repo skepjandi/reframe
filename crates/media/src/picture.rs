@@ -1,12 +1,14 @@
-//! Still and animated images (PNG, APNG, JPEG, GIF, WebP) behind one [`ImageSource`].
+//! Still and animated images (PNG, APNG, JPEG, GIF, WebP, BMP, TIFF) behind one [`ImageSource`].
 
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::Path;
 
+use image::codecs::bmp::BmpDecoder;
 use image::codecs::gif::GifDecoder;
 use image::codecs::jpeg::JpegDecoder;
 use image::codecs::png::PngDecoder;
+use image::codecs::tiff::TiffDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use reframe_core::time::Ticks;
@@ -168,6 +170,8 @@ fn decode<R: std::io::BufRead + std::io::Seek>(
             }
         }
         ImageFormat::Jpeg => still(JpegDecoder::new(reader)?),
+        ImageFormat::Bmp => still(BmpDecoder::new(reader)?),
+        ImageFormat::Tiff => still(TiffDecoder::new(reader)?),
         ImageFormat::Gif => animated(GifDecoder::new(reader)?, budget),
         ImageFormat::WebP => {
             let decoder = WebPDecoder::new(reader)?;
@@ -259,6 +263,23 @@ pub(crate) fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bmp_and_tiff_stills_decode() {
+        for format in [ImageFormat::Bmp, ImageFormat::Tiff] {
+            let mut bytes = Cursor::new(Vec::new());
+            image::RgbImage::from_fn(4, 2, |x, _| image::Rgb([x as u8 * 60, 10, 200]))
+                .write_to(&mut bytes, format)
+                .unwrap();
+            let picture = ImageSource::from_bytes(bytes.get_ref()).unwrap();
+            assert_eq!((picture.width(), picture.height()), (4, 2));
+            assert_eq!(
+                picture.frames[0].frame.pixel(3, 1),
+                Some([180, 10, 200, 255]),
+                "{format:?}"
+            );
+        }
+    }
 
     fn gif_of(frames: usize, side: u16) -> Vec<u8> {
         let mut out = Vec::new();

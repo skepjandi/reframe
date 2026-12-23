@@ -1,13 +1,15 @@
 //! Voice-over recording wraps the audio recorder. The app opens cpal input when
-//! built with `audio-device`; tests inject `NullInput`. Platform microphone-permission
-//! prompts are out of scope.
+//! built with `audio-device`; tests inject `NullInput`. macOS asks for the microphone itself (the
+//! bundle says why); the phone builds carry no such request yet, so recording is refused there.
 //!
 //! A finished take is written as a WAV into the project's media folder, imported as
-//! an asset and placed at the playhead as an audio clip.
+//! an asset and placed where the playhead was when the recording started, so the project can play
+//! along while the voice is recorded.
 
 use std::sync::Arc;
 
 use reframe_audio::playback::{InputBackend, Recorder, RecorderConfig};
+use reframe_frame::Audio;
 use reframe_media::{AudioFileSettings, AudioFormat, export_audio};
 
 use crate::actions::Outcome;
@@ -22,15 +24,60 @@ pub type InputFactory =
 /// Opens a real capture device, or returns an error without the `audio-device` feature.
 pub fn default_input_factory() -> InputFactory {
     Arc::new(|| {
-        #[cfg(feature = "audio-device")]
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return Err(
+            "recording is not available on this device yet; record in another app and import the file"
+                .to_owned(),
+        );
+        #[cfg(all(
+            feature = "audio-device",
+            not(any(target_os = "ios", target_os = "android"))
+        ))]
         {
             reframe_audio::playback::device::CpalInput::open_default(48_000, 1)
                 .map(|input| Box::new(input) as Box<dyn InputBackend>)
                 .map_err(|e| e.to_string())
         }
-        #[cfg(not(feature = "audio-device"))]
+        #[cfg(all(
+            not(feature = "audio-device"),
+            not(any(target_os = "ios", target_os = "android"))
+        ))]
         Err("voice-over recording requires the audio-device feature".to_owned())
     })
+}
+
+/// A voice is one channel. Interfaces deliver every input they have, usually with the microphone on
+/// one of them, so the channels that carry sound are averaged and silent ones do not count.
+fn one_voice(audio: Audio) -> Result<Audio> {
+    const SILENT: f32 = 0.001;
+    let channels = usize::from(audio.channels());
+    if channels == 1 {
+        return Ok(audio);
+    }
+    let mut peaks = vec![0.0f32; channels];
+    for frame in audio.samples().chunks_exact(channels) {
+        for (peak, sample) in peaks.iter_mut().zip(frame) {
+            *peak = peak.max(sample.abs());
+        }
+    }
+    let loudest = peaks.iter().copied().fold(0.0, f32::max);
+    let live: Vec<bool> = peaks.iter().map(|p| *p > loudest * SILENT).collect();
+    let count = live.iter().filter(|l| **l).count().max(1) as f32;
+    let mono = audio
+        .samples()
+        .chunks_exact(channels)
+        .map(|frame| {
+            let sum: f32 = frame
+                .iter()
+                .zip(&live)
+                .filter(|(_, l)| **l)
+                .map(|(s, _)| s)
+                .sum();
+            sum / count
+        })
+        .collect();
+    Audio::from_interleaved(audio.sample_rate(), 1, mono)
+        .map_err(|e| AppError::state(e.to_string()))
 }
 
 impl EditorState {
@@ -48,24 +95,36 @@ impl EditorState {
         }
         self.pause();
         let backend = (self.input_factory)().map_err(AppError::state)?;
-        let recorder = Recorder::start(backend, RecorderConfig::default())?;
+        let recorder = Recorder::start(
+            backend,
+            RecorderConfig {
+                // Ten seconds of slack, so a busy moment on this thread drops nothing.
+                ring_frames: 480_000,
+                ..RecorderConfig::default()
+            },
+        )?;
         self.recorder = Some(recorder);
+        self.recording_from = self.playhead();
         self.changed.recording = true;
+        if !self.project().teleprompter.script.is_empty() {
+            self.run_teleprompter(Some(true), Some(reframe_core::Ticks::ZERO), None);
+        }
         Ok(Outcome::none())
     }
 
     /// Stops the take, writes it as `media/voiceover-N.wav`, imports it and adds an
-    /// audio clip at the playhead. The import and the clip are ordinary undoable
+    /// audio clip where the take started. The import and the clip are ordinary undoable
     /// edits.
     pub fn stop_voiceover(&mut self) -> Result<Outcome> {
         let mut recorder = self
             .recorder
             .take()
             .ok_or_else(|| AppError::state("no voice-over is recording"))?;
+        self.run_teleprompter(Some(false), None, None);
         self.changed.recording = true;
         recorder.poll();
         let stats = recorder.stats();
-        let audio = recorder.finish()?;
+        let audio = one_voice(recorder.finish()?)?;
         if stats.frames == 0 {
             return Err(AppError::state("the voice-over was empty"));
         }
@@ -92,7 +151,7 @@ impl EditorState {
             .copied()
             .ok_or_else(|| AppError::state("the voice-over could not be imported"))?;
 
-        let placed = self.add_to_timeline(asset, None, Some(self.playhead))?;
+        let placed = self.add_to_timeline(asset, None, Some(self.recording_from))?;
         let mut outcome = Outcome {
             created: placed.created,
             data: json!({
@@ -112,6 +171,7 @@ impl EditorState {
             .recorder
             .take()
             .ok_or_else(|| AppError::state("no voice-over is recording"))?;
+        self.run_teleprompter(Some(false), None, None);
         recorder.poll();
         recorder.finish()?;
         self.changed.recording = true;

@@ -4,7 +4,8 @@ import QtQuick
 // Everything on this page is local; there is no account or sign-in. It grows by the safe areas.
 // Properties: recent ([{path, name, exists}]), resumeName (the project still open in the editor,
 // "" for none) and resumeUnsaved. Signals: resumeRequested(), newRequested(), openRequested(),
-// recentOpened(path).
+// recentOpened(path), recentForgotten(path), deleteRequested(path, name). With `library` the
+// projects are the ones in the app's own storage: they can be deleted, and no folder opened.
 Item {
     id: root
     property var recent: []
@@ -13,7 +14,10 @@ Item {
     signal resumeRequested
     signal newRequested
     signal openRequested
+    property bool library: false
     signal recentOpened(string path)
+    signal recentForgotten(string path)
+    signal deleteRequested(string path, string name)
 
     readonly property real _gutter: Theme.space4
     readonly property real _cardWidth: Math.floor((width - 2 * _gutter - Theme.gap) / 2)
@@ -54,6 +58,7 @@ Item {
                     }
                 }
                 IconBtn {
+                    visible: !root.library
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     icon: "folder-open"
@@ -107,10 +112,10 @@ Item {
                         readonly property bool present: modelData.exists !== false
                         width: root._cardWidth
                         height: root._cardWidth * 0.62 + Theme.rowTall
-                        enabled: present
+                        excluded: more
                         name: modelData.name + (present ? "" : " (folder missing)")
                         Accessible.role: Accessible.Button
-                        onActivated: root.recentOpened(modelData.path)
+                        onActivated: if (present) root.recentOpened(modelData.path)
                         Rectangle {
                             anchors.fill: parent
                             radius: Theme.radiusSheet
@@ -135,8 +140,8 @@ Item {
                         }
                         Column {
                             anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.margins: Theme.space3
+                            anchors.right: more.left
+                            anchors.leftMargin: Theme.space3
                             anchors.top: thumb.bottom
                             anchors.topMargin: Theme.space2
                             Txt {
@@ -156,6 +161,17 @@ Item {
                             radius: Theme.radiusSheet
                             color: card.stateLayer
                         }
+                        IconBtn {
+                            id: more
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            icon: "ellipsis"
+                            name: "Actions for " + card.modelData.name
+                            onActivated: {
+                                cardMenu.project = card.modelData
+                                cardMenu.openAt(more)
+                            }
+                        }
                     }
                 }
             }
@@ -168,5 +184,13 @@ Item {
                 hint: "Create one to start cutting. Your projects are listed here."
             }
         }
+    }
+    PopupMenu {
+        id: cardMenu
+        property var project: ({})
+        name: project.name || "Project"
+        model: root.library ? [{ label: "Delete project", icon: "trash", danger: true }]
+                            : [{ label: "Remove from this list", icon: "x" }]
+        onTriggered: root.library ? root.deleteRequested(project.path, project.name) : root.recentForgotten(project.path)
     }
 }

@@ -93,7 +93,8 @@ enum Command {
         /// End of the exported range (default: the end of the timeline).
         #[arg(long, value_parser = render_cmd::parse_time)]
         end: Option<render_cmd::TimeArg>,
-        /// Normalize the master mix to this loudness in LUFS (-70 to 0).
+        /// Normalize the master mix to this loudness in LUFS (-70 to 0). Peaks stay under -1 dBTP,
+        /// so a very dynamic mix can end up quieter than asked.
         #[arg(long, allow_hyphen_values = true)]
         loudness: Option<f64>,
         /// Constant quality, 0 (best) to 51 (worst); replaces the preset's rate control.
@@ -103,8 +104,9 @@ enum Command {
         #[arg(long)]
         bitrate: Option<u64>,
         /// Scale the canvas by this factor (1.0 to 4.0) with the classical upscaler
-        /// (Lanczos-3 plus edge-aware sharpening).
-        #[arg(long)]
+        /// (Lanczos-3 plus edge-aware sharpening). It sets the size, so it cannot be given with
+        /// `--size`.
+        #[arg(long, conflicts_with = "size")]
         upscale: Option<f64>,
         /// Embed an MP4 cover picture: the frame at `cover_at`, else the first frame.
         #[arg(long)]
@@ -228,7 +230,7 @@ enum SmartCommand {
     },
     /// Enable optical-flow slow motion on a clip.
     Slowmo { clip: u64 },
-    /// Match this clip's colour to a reference clip.
+    /// Match this clip's colour to a reference video or image asset.
     Colormatch { clip: u64, reference: u64 },
     /// Track a canvas-space region in a video clip and attach its motion to text or a sticker.
     Track {

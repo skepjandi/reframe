@@ -2,15 +2,15 @@ import QtQuick.Controls
 import QtQuick
 import QtQuick.Layouts
 
-// Script and settings are saved through the Rust project operation; playback position is a Rust snapshot.
+// Script and settings, saved with the project. TeleprompterPresent.qml shows the script.
 ColumnLayout {
     id: root
     property var settings: ({})
-    property var live: ({})
-    property bool playing: false
     signal settingsEdited(var values)
-    signal playRequested(bool playing)
     signal presentRequested
+    property bool recording: false
+    property bool canRecord: true
+    signal recordRequested(bool on)
 
     spacing: Theme.space2
     TextArea {
@@ -33,8 +33,12 @@ ColumnLayout {
             border.width: script.activeFocus ? Theme.focusWidth : Theme.borderWidth
             border.color: script.activeFocus ? Theme.accent : Theme.outline
         }
-        text: root.settings.script || ""
-        onTextChanged: if (activeFocus) root.settingsEdited({ script: text })
+        // follows the project (undo, another project) except while it is being typed in
+        readonly property string saved: root.settings.script || ""
+        onSavedChanged: if (text !== saved && !activeFocus) text = saved
+        Component.onCompleted: text = saved
+        onTextChanged: if (activeFocus && text !== saved) root.settingsEdited({ script: text })
+        Keys.onEscapePressed: focus = false
     }
     StackedSlider {
         Layout.fillWidth: true
@@ -44,7 +48,7 @@ ColumnLayout {
         step: 0.25
         decimals: 2
         suffix: " lines/s"
-        value: (typeof root.settings.speed === "number" ? root.settings.speed : 100) / 100
+        follows: (typeof root.settings.speed === "number" ? root.settings.speed : 100) / 100
         onMoved: value => root.settingsEdited({ speed: Math.round(value * 100) })
     }
     StackedSlider {
@@ -55,7 +59,7 @@ ColumnLayout {
         step: 1
         decimals: 0
         suffix: " px"
-        value: root.settings.font_size || 64
+        follows: root.settings.font_size || 64
         onMoved: value => root.settingsEdited({ font_size: value })
     }
     StackedSlider {
@@ -66,39 +70,32 @@ ColumnLayout {
         step: 1
         decimals: 0
         suffix: " s"
-        value: root.settings.countdown_seconds || 0
+        follows: root.settings.countdown_seconds || 0
         onMoved: value => root.settingsEdited({ countdown_seconds: Math.round(value) })
     }
     Toggle {
         text: "Mirror script"
-        checked: root.settings.mirror || false
+        follows: root.settings.mirror || false
         onToggled: value => root.settingsEdited({ mirror: value })
     }
-    RowLayout {
+    Btn {
         Layout.fillWidth: true
-        Btn {
-            Layout.fillWidth: true
-            text: root.playing ? "Pause" : "Play"
-            icon: root.playing ? "pause" : "play"
-            name: root.playing ? "Pause teleprompter scroll" : "Play teleprompter scroll"
-            onActivated: root.playRequested(!root.playing)
-        }
-        Btn {
-            Layout.fillWidth: true
-            text: "Present"
-            icon: "maximize-2"
-            name: "Open full-screen teleprompter"
-            variant: "primary"
-            onActivated: root.presentRequested()
-        }
+        text: "Present"
+        icon: "maximize-2"
+        name: "Open full-screen teleprompter"
+        variant: "primary"
+        enabled: !!root.settings.script
+        onActivated: root.presentRequested()
     }
     ActionRow {
         Layout.fillWidth: true
-        icon: "mic"
-        title: "Voice-over recording hook"
-        subtitle: "Recorder integration seam: crates/audio Recorder is not wired to the app yet"
-        name: "Voice-over recording integration seam"
-        enabled: false
+        icon: root.recording ? "square" : "mic"
+        title: root.recording ? "Stop and add the voice-over" : "Record while reading"
+        enabled: root.canRecord && (root.recording || !!root.settings.script)
+        subtitle: !root.canRecord ? "Not on this device yet; import a recording instead" : root.recording ? "Recording from the microphone" : "Records a voice-over while the script scrolls"
+        name: title
+        danger: root.recording
         chevron: false
+        onActivated: root.recordRequested(!root.recording)
     }
 }

@@ -18,7 +18,7 @@ reframe-frame = { path = "../frame" }
 thiserror.workspace = true
 # Raw FFmpeg bindings (MIT), generated from the vendored headers; the safe layer is `src/ffi`.
 rusty_ffmpeg = "=0.17.0"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 gif = "0.14"
 
 [dev-dependencies]

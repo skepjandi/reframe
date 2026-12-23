@@ -7,10 +7,12 @@ import QtQuick.Layouts
 // Space plays and pauses, Left/Right step a frame, Home/End jump.
 //
 // Properties: aspect (width / height of the project canvas), playing, position and duration
-//   (ticks), fpsNum, fpsDen, showSafeAreas, fullscreen, stageEmpty, name.
+//   (ticks), fpsNum, fpsDen, showSafeAreas, fullscreen, stageEmpty,
+//   hasMedia (changes what the empty stage says), name.
 //   Read-only: stageRect (the fitted frame inside this item, in this item's coordinates).
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
-//   fullscreenToggled(bool), safeAreasToggled(bool), importRequested().
+//   fullscreenToggled(bool) (the host sets `fullscreen`), safeAreasToggled(bool), loopToggled(bool),
+//   cropToggled(bool), pointPicked(x, y) while `picking`, importRequested().
 // `compact` (the phone) drops the scrub bar and the transport: the host shows its own transport, the
 //   timeline is the scrub surface, and the stage runs edge to edge. `keySequences` (id ->
 //   sequences, the session's `shortcuts` snapshot) drives the keys; the defaults are the session's.
@@ -25,6 +27,7 @@ FocusScope {
     property bool showSafeAreas: false
     property bool fullscreen: false
     property bool stageEmpty: true
+    property bool hasMedia: false
     property string name: "Player"
     property bool compact: false
     // the keymap the keys below dispatch against; the defaults are the session's
@@ -36,6 +39,15 @@ FocusScope {
     signal stepRequested(int frames)
     signal fullscreenToggled(bool fullscreen)
     signal safeAreasToggled(bool show)
+    // the host's states behind the loop and crop buttons; `canCrop` shows the latter
+    property bool looping: false
+    property bool cropping: false
+    property bool canCrop: false
+    signal loopToggled(bool on)
+    signal cropToggled(bool on)
+    // while the host waits for a point of the picture: a tap reports it (0..1) instead of playing
+    property bool picking: false
+    signal pointPicked(real x, real y)
     signal importRequested
 
     // The largest rectangle of this aspect inside w x h.
@@ -97,13 +109,29 @@ FocusScope {
                     }
                 }
             }
+            Item {  // eyedropper: over the frame and its handles
+                visible: root.picking
+                z: 20
+                x: canvas.x
+                y: canvas.y
+                width: canvas.width
+                height: canvas.height
+                Accessible.role: Accessible.Button
+                Accessible.name: "Pick a colour from the picture"
+                HoverHandler { cursorShape: Qt.CrossCursor }
+                TapHandler {
+                    gesturePolicy: TapHandler.WithinBounds
+                    onTapped: point => root.pointPicked(point.position.x / canvas.width, point.position.y / canvas.height)
+                }
+            }
             EmptyState {
                 anchors.centerIn: parent
                 visible: root.stageEmpty
                 width: Math.min(parent.width - Theme.space4, 320)
                 icon: "film"
-                title: "No media yet"
-                hint: "Import a video to start editing"
+                title: root.hasMedia ? "Nothing on the timeline" : "No media yet"
+                hint: !root.hasMedia ? "Import a video to start editing"
+                      : Theme.touch ? "Tap Media and add what you imported" : "Drag media to the timeline, or double-click it"
                 Btn {
                     text: "Import media"
                     icon: "download"
@@ -113,7 +141,7 @@ FocusScope {
                 }
             }
             TapHandler {
-                enabled: !root.stageEmpty
+                enabled: !root.stageEmpty && !root.picking
                 onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
             }
         }
@@ -169,18 +197,34 @@ FocusScope {
             IconBtn { icon: "skip-forward"; name: "Go to end"; visible: !Theme.phone; onActivated: root.seekRequested(root.duration) }
             Item { visible: !Theme.phone; Layout.fillWidth: true }
             IconBtn {
+                icon: "repeat"
+                name: "Loop playback"
+                visible: !Theme.phone
+                checkable: true
+                follows: root.looping
+                onToggled: v => root.loopToggled(v)
+            }
+            IconBtn {
+                icon: "crop"
+                name: "Crop the clip"
+                visible: !Theme.phone && root.canCrop
+                checkable: true
+                follows: root.cropping
+                onToggled: v => root.cropToggled(v)
+            }
+            IconBtn {
                 icon: "frame"
                 name: "Safe areas"
                 visible: !Theme.phone
                 checkable: true
-                checked: root.showSafeAreas
+                follows: root.showSafeAreas
                 onToggled: v => { root.showSafeAreas = v; root.safeAreasToggled(v) }
             }
             IconBtn {
                 icon: root.fullscreen ? "minimize" : "maximize"
                 name: root.fullscreen ? "Exit full screen" : "Full screen"
-                visible: !Theme.phone
-                onActivated: { root.fullscreen = !root.fullscreen; root.fullscreenToggled(root.fullscreen) }
+                visible: !Theme.phone || root.fullscreen
+                onActivated: root.fullscreenToggled(!root.fullscreen)
             }
         }
     }

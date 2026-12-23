@@ -485,12 +485,16 @@ impl Renderer {
             (rel_vis.0 / ctx.project.canvas.frame_rate.ticks_per_frame().0).max(0) as usize;
         if let Some(stabilization) = &clip.stabilization
             && let Some(sample) = stabilization.samples.get(frame_index)
+            && let Some(source) = self.source_size(ctx, clip)?
         {
-            res.transform.position_x += sample.translate_x;
-            res.transform.position_y += sample.translate_y;
-            res.transform.rotation += sample.rotation.to_degrees();
-            res.transform.scale_x *= sample.scale * stabilization.zoom;
-            res.transform.scale_y *= sample.scale * stabilization.zoom;
+            let canvas = &ctx.project.canvas;
+            convert::stabilize(
+                &mut res.transform,
+                sample,
+                stabilization.zoom,
+                source,
+                (f64::from(canvas.width), f64::from(canvas.height)),
+            );
         }
         let delta = self.animation_delta(clip, rel_vis, neighbour)?;
         res.opacity = (res.opacity * delta.opacity).clamp(0.0, 1.0);
@@ -680,6 +684,19 @@ impl Renderer {
         }
     }
 
+    /// The upright pixel size of the original video behind `clip` (never a proxy's).
+    fn source_size(&self, ctx: &Ctx<'_>, clip: &Clip) -> Result<Option<(f64, f64)>> {
+        let Some(asset) = clip.asset() else {
+            return Ok(None);
+        };
+        let asset = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, asset)?;
+        let probe = source::probe(&self.state, &asset)?;
+        Ok(probe
+            .video
+            .as_ref()
+            .map(|v| (f64::from(v.width), f64::from(v.height))))
+    }
+
     fn slowmo_frame(
         &self,
         ctx: &Ctx<'_>,
@@ -808,6 +825,28 @@ impl Renderer {
 }
 
 impl Renderer {
+    /// One clip as the canvas shows it at `t`, over nothing: its looks, transform and opacity, but
+    /// no neighbours and no background. Transparent where the clip is not.
+    pub fn clip_layer(
+        &self,
+        project: &Project,
+        clip: reframe_core::project::Id,
+        t: Ticks,
+    ) -> Result<Frame> {
+        let (w, h) = self.canvas_size(project);
+        let ctx = Ctx { project, w, h };
+        let clip = project
+            .timeline
+            .clip(clip)
+            .ok_or(RenderError::NoSuchClip(clip.0))?;
+        let mut canvas = Frame::new(w, h)?;
+        let rel = Ticks(t.0 - clip.start.0);
+        if rel >= Ticks::ZERO && rel < clip.duration {
+            self.draw_clip(&ctx, clip, rel, rel, &mut canvas, 0, false)?;
+        }
+        Ok(canvas)
+    }
+
     /// A clip's own picture (no effects, transform or neighbours) at clip-relative `rel`: what
     /// a timeline thumbnail shows. `None` for clips without a picture (audio, effect layers).
     pub(crate) fn clip_picture(

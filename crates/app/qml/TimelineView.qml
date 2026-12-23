@@ -15,9 +15,12 @@ import QtQuick
 //   selection         selected clip ids (writable; changes made by the user also emit selectionEdited)
 //   follow            keep the playhead inside the view while it moves
 // Signals (all times are integer ticks)
-//   clipMoved(clipId, fromTrackId, toTrackId, start)       a drag ended on a different place
+//   clipMoved(clipId, fromTrackId, toTrackId, start)       a drag of one clip ended on a different place
+//   clipsMoved(ids, delta)                                 a drag or nudge of several clips
 //   clipTrimmed(clipId, edge, start, duration)             edge "start" | "end"
-//   clipSplit(clipId, at)                                  Ctrl/Cmd+B or S at the playhead
+//   clipsSplit(ids, at)                                    Ctrl/Cmd+B or S at the playhead
+//   clipMenuRequested(clipId, x, y)                        right click or long press (window coordinates)
+//   trackReordered(trackId, step)   trackRemoveRequested(trackId)   markerMenuRequested(id, x, y)
 //   selectionEdited(ids)   deleteRequested(ids)   clipOpened(clipId)
 //   seekRequested(ticks)    markerRequested(ticks)   trackSwitched(trackId, prop, value)
 // Pointer: click selects (Shift extends, Ctrl/Cmd toggles); drag a clip to move, drag its edges to
@@ -76,12 +79,19 @@ FocusScope {
     readonly property int renderedClips: lane.items.length
     // the tick a drag snapped to, or -1 when it did not snap (the guide line shows at it)
     readonly property real guideAt: _drag !== null ? _drag.guide : -1
+    readonly property var _noTrack: ({ id: "", kind: "overlay", name: "", clips: [] })
+    readonly property var _noItem: ({ ti: 0, clip: { id: "", start: 0, duration: 0 } })
     property var _drag: null
     property var _marquee: null
 
     signal clipMoved(string clipId, string fromTrackId, string toTrackId, real start)
     signal clipTrimmed(string clipId, string edge, real start, real duration)
-    signal clipSplit(string clipId, real at)
+    signal clipsMoved(var ids, real delta)
+    signal clipsSplit(var ids, real at)
+    signal clipMenuRequested(string clipId, real x, real y)
+    signal trackReordered(string trackId, int step)
+    signal trackRemoveRequested(string trackId)
+    signal markerMenuRequested(string id, real x, real y)
     signal selectionEdited(var ids)
     signal deleteRequested(var ids)
     signal clipOpened(string clipId)
@@ -242,8 +252,16 @@ FocusScope {
         var to = d.home
         if (single)
             to = _acceptingTrack(d.kind, Format.clamp(d.home + Math.round(dy / trackPitch), 0, tracks.length - 1), d.home)
-        var start = d.start, delta = d.delta
-        if (single) {
+        var start = d.start, delta = d.delta, drop = -1
+        if (tracks[to].magnetic === true) {
+            // the clip follows the pointer; the guide shows the cut it will go to
+            start = proposed
+            delta = proposed - d.start0
+            if (single) {
+                drop = TimelineMath.insertion(tracks[to].clips, d.ids, proposed, d.duration, to === d.home ? d.start0 : null)
+                guide = drop
+            }
+        } else if (single) {
             var fitted = TimelineMath.fit(tracks[to].clips, d.ids, proposed, d.duration)
             if (fitted !== proposed)
                 guide = -1
@@ -255,13 +273,15 @@ FocusScope {
         } else {
             guide = -1
         }
-        _drag = Object.assign({}, d, { to: to, start: start, delta: delta, guide: guide })
+        _drag = Object.assign({}, d, { to: to, start: start, delta: delta, guide: guide, drop: drop })
     }
     function _groupFits(ids, delta) {
         for (var i = 0; i < ids.length; i++) {
             var hit = TimelineMath.find(tracks, ids[i])
             if (!hit || _isLocked(hit.track))
                 return false
+            if (tracks[hit.track].magnetic === true)
+                continue
             var s = hit.clip.start + delta
             if (s < 0 || TimelineMath.fit(tracks[hit.track].clips, ids, s, hit.clip.duration) !== s)
                 return false
@@ -271,18 +291,20 @@ FocusScope {
     function _endMove() {
         var d = _drag
         _drag = null
-        if (!d || d.type !== "move")
+        if (!d || d.type !== "move" || d.drop === undefined)
             return
-        for (var i = 0; i < d.ids.length; i++) {
-            var hit = TimelineMath.find(tracks, d.ids[i])
-            if (!hit)
-                continue
-            var single = d.ids.length === 1
-            var toTrack = single ? d.to : hit.track
-            var start = single ? d.start : hit.clip.start + d.delta
-            if (start !== hit.clip.start || toTrack !== hit.track)
-                clipMoved(hit.clip.id, tracks[hit.track].id, tracks[toTrack].id, start)
+        if (d.ids.length > 1) {
+            if (d.delta !== 0)
+                clipsMoved(d.ids, d.delta)
+            return
         }
+        var hit = TimelineMath.find(tracks, d.lead)
+        if (!hit)
+            return
+        // a cut at either end of the clip itself leaves it where it is
+        var same = d.drop === hit.clip.start || d.drop === hit.clip.start + hit.clip.duration
+        if (d.drop >= 0 ? (d.to !== hit.track || !same) : (d.to !== hit.track || d.start !== hit.clip.start))
+            clipMoved(hit.clip.id, tracks[hit.track].id, tracks[d.to].id, d.drop >= 0 ? d.drop : d.start)
     }
 
     function _beginTrim(clipId, edge) {
@@ -337,20 +359,20 @@ FocusScope {
 
     // Splits the selected clips (all clips when none is selected) that span `at`. Returns the count.
     function splitAt(at) {
-        var n = 0
+        var ids = []
         for (var t = 0; t < tracks.length; t++) {
             if (_isLocked(t))
                 continue
             for (var c = 0; c < tracks[t].clips.length; c++) {
                 var clip = tracks[t].clips[c]
                 if ((selection.length === 0 || selection.indexOf(clip.id) >= 0)
-                        && TimelineMath.canSplit(clip, at, frameTicks)) {
-                    clipSplit(clip.id, at)
-                    n++
-                }
+                        && TimelineMath.canSplit(clip, at, frameTicks))
+                    ids.push(clip.id)
             }
         }
-        return n
+        if (ids.length > 0)
+            clipsSplit(ids, at)
+        return ids.length
     }
     function trimToPlayhead(edge) {
         var n = 0
@@ -368,14 +390,19 @@ FocusScope {
         return n
     }
     function nudge(frames) {
-        for (var i = 0; i < selection.length; i++) {
-            var hit = TimelineMath.find(tracks, selection[i])
-            if (!hit || _isLocked(hit.track))
-                continue
-            var s = Math.max(0, hit.clip.start + frames * frameTicks)
-            var fitted = TimelineMath.fit(tracks[hit.track].clips, selection, s, hit.clip.duration)
-            if (fitted === s && s !== hit.clip.start)
-                clipMoved(hit.clip.id, tracks[hit.track].id, tracks[hit.track].id, s)
+        // clips on a packed track have no room to be nudged into
+        var ids = selection.filter(function (id) {
+            var hit = TimelineMath.find(tracks, id)
+            return hit !== null && !_isLocked(hit.track) && tracks[hit.track].magnetic !== true
+        })
+        var delta = frames * frameTicks
+        if (ids.length === 1) {
+            var hit = TimelineMath.find(tracks, ids[0])
+            var s = Math.max(0, hit.clip.start + delta)
+            if (s !== hit.clip.start && TimelineMath.fit(tracks[hit.track].clips, ids, s, hit.clip.duration) === s)
+                clipMoved(ids[0], tracks[hit.track].id, tracks[hit.track].id, s)
+        } else if (ids.length > 1 && _groupFits(ids, delta)) {
+            clipsMoved(ids, delta)
         }
     }
     function _stepTrack(dir) {
@@ -434,7 +461,11 @@ FocusScope {
             nudge(big ? -10 : -1)
         else if (id === "nudge_forward")
             nudge(big ? 10 : 1)
-        else if (event.key === Qt.Key_Up)
+        else if (event.key === Qt.Key_Menu && selection.length > 0) {
+            var box = clipRect(selection[0])
+            var at = box ? mapToItem(null, box.x, box.y + box.height) : mapToItem(null, headerWidth, 0)
+            clipMenuRequested(selection[0], at.x, at.y)
+        } else if (event.key === Qt.Key_Up)
             _stepTrack(-1)
         else if (event.key === Qt.Key_Down)
             _stepTrack(1)
@@ -483,10 +514,10 @@ FocusScope {
             height: root.contentHeight
 
             Repeater {
-                model: root.tracks
+                model: root.tracks.length
                 delegate: Rectangle {
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: root.tracks[index] || root._noTrack
                     y: Theme.trackGap + index * root.trackPitch
                     x: root.scrollX
                     width: root.laneWidth
@@ -501,12 +532,15 @@ FocusScope {
                 }
             }
             Repeater {
-                model: lane.items
+                // Rows are kept by position: a snapshot that arrives between press and release must not
+                // replace the item whose handler holds the drag.
+                model: lane.items.length
                 delegate: ClipItem {
                     id: clipItem
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: lane.items[index] || root._noItem
                     readonly property var src: modelData.clip
-                    readonly property var track: root.tracks[modelData.ti]
+                    readonly property var track: root.tracks[modelData.ti] || root._noTrack
                     readonly property var shown: root._shown(src, modelData.ti)
                     clipId: src.id
                     kind: src.kind || track.kind
@@ -535,6 +569,11 @@ FocusScope {
                     onTrimBegan: edge => root._beginTrim(src.id, edge)
                     onTrimDelta: (edge, dx) => root._trimBy(edge, dx)
                     onTrimEnded: edge => root._endTrim(edge)
+                    onMenuRequested: (x, y) => {
+                        if (root.selection.indexOf(src.id) < 0)
+                            root._tapClip(src.id, "replace")
+                        root.clipMenuRequested(src.id, x, y)
+                    }
                 }
             }
             Rectangle {  // marquee
@@ -665,10 +704,14 @@ FocusScope {
             width: parent.width
             height: root.contentHeight
             Repeater {
-                model: root.tracks
+                model: root.tracks.length
                 delegate: TrackHeader {
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: root.tracks[index] || root._noTrack
+                    canMoveUp: index > 0 && root.tracks[index - 1] !== undefined && root.tracks[index - 1].kind === modelData.kind
+                    canMoveDown: root.tracks[index + 1] !== undefined && root.tracks[index + 1].kind === modelData.kind
+                    onReordered: step => root.trackReordered(modelData.id, step)
+                    onRemoveRequested: root.trackRemoveRequested(modelData.id)
                     y: Theme.trackGap + index * root.trackPitch
                     width: root.headerWidth
                     height: Theme.trackHeight
@@ -713,6 +756,7 @@ FocusScope {
         fpsDen: root.fpsDen
         markers: root.markers
         onSeekRequested: ticks => root.seekRequested(ticks)
+        onMarkerMenuRequested: (id, x, y) => root.markerMenuRequested(id, x, y)
         onMarkerActivated: id => {
             for (var i = 0; i < root.markers.length; i++)
                 if (root.markers[i].id === id)

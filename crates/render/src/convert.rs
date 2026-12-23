@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use reframe_core::clip::Clip;
+use reframe_core::clip::{Clip, StabilizeSample};
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::property::{MaskParam, PropertyPath};
@@ -91,6 +91,38 @@ pub fn resolve(clip: &Clip, rel: Ticks) -> Resolved {
         adjustments,
         mask,
     }
+}
+
+/// Adds one stabilization sample to a clip's transform. The sample moves the source picture about
+/// its own centre in source pixels; the transform moves the fitted, cropped picture about the
+/// user's anchor in canvas pixels, so the correction is carried through that mapping.
+pub fn stabilize(
+    t: &mut CoreTransform,
+    sample: &StabilizeSample,
+    zoom: f64,
+    source: (f64, f64),
+    canvas: (f64, f64),
+) {
+    let (w, h) = source;
+    let kept_w = w * (1.0 - t.crop.left - t.crop.right);
+    let kept_h = h * (1.0 - t.crop.top - t.crop.bottom);
+    let fit = (canvas.0 / kept_w.max(1.0)).min(canvas.1 / kept_h.max(1.0));
+    // From the picture's centre to the anchor, and where the correction sends that point.
+    let ax = w * t.crop.left + kept_w * t.anchor_x - w / 2.0;
+    let ay = h * t.crop.top + kept_h * t.anchor_y - h / 2.0;
+    let grow = zoom * sample.scale;
+    let (sin, cos) = sample.rotation.sin_cos();
+    let moved_x = grow * (cos * ax - sin * ay) + zoom * sample.translate_x - ax;
+    let moved_y = grow * (sin * ax + cos * ay) + zoom * sample.translate_y - ay;
+    let flip = |on: bool| if on { -1.0 } else { 1.0 };
+    let dx = moved_x * fit * t.scale_x * flip(t.flip_h);
+    let dy = moved_y * fit * t.scale_y * flip(t.flip_v);
+    let (sin, cos) = t.rotation.to_radians().sin_cos();
+    t.position_x += cos * dx - sin * dy;
+    t.position_y += sin * dx + cos * dy;
+    t.rotation += sample.rotation.to_degrees() * flip(t.flip_h) * flip(t.flip_v);
+    t.scale_x *= grow;
+    t.scale_y *= grow;
 }
 
 /// The engine transform for a clip layer. `position` is in canvas pixels scaled by
@@ -469,6 +501,43 @@ mod tests {
     use reframe_core::Rgba;
     use reframe_core::visual::{CurvePoint, HslQualifier, HslRange, PathPoint, Point};
     use reframe_fx::effects;
+
+    #[test]
+    fn stabilization_moves_the_picture_by_source_pixels_on_any_canvas() {
+        let sample = StabilizeSample {
+            translate_x: 10.0,
+            translate_y: -4.0,
+            rotation: 0.0,
+            scale: 1.0,
+        };
+        for (canvas, factor) in [
+            ((1280.0, 720.0), 1.0),
+            ((640.0, 360.0), 0.5),
+            ((2560.0, 1440.0), 2.0),
+        ] {
+            let mut t = CoreTransform::default();
+            stabilize(&mut t, &sample, 1.0, (1280.0, 720.0), canvas);
+            assert!(
+                (t.position_x - 10.0 * factor).abs() < 1e-9,
+                "{canvas:?}: {t:?}"
+            );
+            assert!(
+                (t.position_y + 4.0 * factor).abs() < 1e-9,
+                "{canvas:?}: {t:?}"
+            );
+        }
+        // Turning about the centre leaves the centre, and so a centred anchor, where it was.
+        let turn = StabilizeSample {
+            translate_x: 0.0,
+            translate_y: 0.0,
+            rotation: 0.1,
+            ..sample
+        };
+        let mut t = CoreTransform::default();
+        stabilize(&mut t, &turn, 1.1, (1280.0, 720.0), (640.0, 360.0));
+        assert!(t.position_x.abs() < 1e-9 && t.position_y.abs() < 1e-9);
+        assert!((t.scale_x - 1.1).abs() < 1e-9 && (t.rotation - 0.1f64.to_degrees()).abs() < 1e-9);
+    }
 
     #[test]
     fn blend_modes_map_one_to_one() {

@@ -78,23 +78,23 @@ pub struct TrackKey {
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum OpError {
-    #[error("clip {0:?} does not exist")]
+    #[error("clip {0} does not exist")]
     MissingClip(Id),
-    #[error("track {0:?} does not exist")]
+    #[error("track {0} does not exist")]
     MissingTrack(Id),
-    #[error("asset {0:?} does not exist")]
+    #[error("asset {0} does not exist")]
     MissingAsset(Id),
-    #[error("marker {0:?} does not exist")]
+    #[error("marker {0} does not exist")]
     MissingMarker(Id),
-    #[error("caption cue {0:?} does not exist")]
+    #[error("caption cue {0} does not exist")]
     MissingCue(Id),
-    #[error("clip {clip:?} has no effect {uid:?}")]
+    #[error("clip {clip} has no effect {uid}")]
     MissingEffect { clip: Id, uid: Id },
     #[error("the main track cannot be added, removed or reordered")]
     MainTrack,
-    #[error("track {0:?} is locked")]
+    #[error("track {0} is locked")]
     TrackLocked(Id),
-    #[error("clip {clip:?} would overlap {other:?} on track {track:?}")]
+    #[error("clip {clip} would overlap clip {other} on track {track}")]
     Overlap { track: Id, clip: Id, other: Id },
     #[error("invalid {0}")]
     Invalid(&'static str),

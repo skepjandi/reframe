@@ -220,7 +220,7 @@ fn import_media_copies_safely_and_names_collisions() {
         .collect();
     assert_eq!(
         paths,
-        vec!["media/My_Holiday__1_.mp4", "media/My_Holiday__1_-1.mp4"]
+        vec!["media/My Holiday (1).mp4", "media/My Holiday (1)-1.mp4"]
     );
     assert_ne!(first.created, second.created);
     assert_eq!(
@@ -248,13 +248,21 @@ fn import_media_copies_safely_and_names_collisions() {
     store.import_media(&weird).unwrap();
     assert_eq!(
         store.project().assets.last().unwrap().path,
-        "media/hidden_name.png"
+        "media/hidden name.png"
     );
+    // Other scripts keep their names.
+    let accented = write_media(&src, "spaß & ünï 日本.png", b"x");
+    store.import_media(&accented).unwrap();
+    assert_eq!(
+        store.project().assets.last().unwrap().path,
+        "media/spaß & ünï 日本.png"
+    );
+    store.undo().unwrap();
     // Importing is undoable (the file stays: user media is never deleted).
     let count = store.project().assets.len();
     store.undo().unwrap();
     assert_eq!(store.project().assets.len(), count - 1);
-    assert!(store.folder().join("media/hidden_name.png").exists());
+    assert!(store.folder().join("media/hidden name.png").exists());
 }
 
 #[test]

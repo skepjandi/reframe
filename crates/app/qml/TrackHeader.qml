@@ -4,10 +4,11 @@ import QtQuick
 // name plus lock / mute-or-hide / solo buttons. Narrow (phone): one button that toggles the kind's
 // main switch (hide for picture tracks, mute for audio); every switch is also in the context menu.
 // Properties: kind, title, locked, muted, hidden, solo, compact. Signal: switched(string prop, bool value)
-// with prop one of "locked" | "muted" | "hidden" | "solo".
+// with prop one of "locked" | "muted" | "hidden" | "solo"; reordered(step) (-1 up, 1 down) and
+// removeRequested() from the menu (`canMoveUp`, `canMoveDown`; the main track stays).
 Rectangle {
     id: root
-    property string kind: "video"
+    property string kind: "main"
     property string title: ""
     property bool locked: false
     property bool muted: false
@@ -15,8 +16,12 @@ Rectangle {
     property bool solo: false
     property bool compact: width < 100
     readonly property bool isAudio: kind === "audio"
-    readonly property string kindIcon: isAudio ? "audio-lines" : (kind === "text" ? "type" : (kind === "overlay" ? "layers" : "video"))
+    readonly property string kindIcon: isAudio ? "audio-lines" : (kind === "overlay" ? "layers" : "video")
+    property bool canMoveUp: false
+    property bool canMoveDown: false
     signal switched(string prop, bool value)
+    signal reordered(int step)
+    signal removeRequested
 
     color: Theme.panel
     Accessible.role: Accessible.Pane
@@ -33,7 +38,7 @@ Rectangle {
         height: parent.height - Theme.space2
         anchors.verticalCenter: parent.verticalCenter
         radius: Math.min(width, height) / 2
-        color: root.isAudio ? Theme.clipAudio : (root.kind === "video" ? Theme.clipVideo : Theme.clipOverlay)
+        color: root.isAudio ? Theme.clipAudio : (root.kind === "overlay" ? Theme.clipOverlay : Theme.clipVideo)
     }
 
     // wide layout
@@ -60,7 +65,7 @@ Rectangle {
             name: root.locked ? "Unlock " + root.title : "Lock " + root.title
             size: root.switchSize
             checkable: true
-            checked: root.locked
+            follows: root.locked
             anchors.verticalCenter: parent.verticalCenter
             onToggled: v => root.switched("locked", v)
         }
@@ -70,7 +75,7 @@ Rectangle {
                                : (root.hidden ? "Show " + root.title : "Hide " + root.title)
             size: root.switchSize
             checkable: true
-            checked: root.isAudio ? root.muted : root.hidden
+            follows: root.isAudio ? root.muted : root.hidden
             anchors.verticalCenter: parent.verticalCenter
             onToggled: v => root.switched(root.isAudio ? "muted" : "hidden", v)
         }
@@ -80,7 +85,7 @@ Rectangle {
             name: root.solo ? "Unsolo " + root.title : "Solo " + root.title
             size: root.switchSize
             checkable: true
-            checked: root.solo
+            follows: root.solo
             anchors.verticalCenter: parent.verticalCenter
             onToggled: v => root.switched("solo", v)
         }
@@ -96,7 +101,7 @@ Rectangle {
                            : (root.hidden ? "Show " + root.title : "Hide " + root.title)
         size: Theme.hitMinTouch
         checkable: true
-        checked: root.isAudio ? root.muted : root.hidden
+        follows: root.isAudio ? root.muted : root.hidden
         onToggled: v => root.switched(root.isAudio ? "muted" : "hidden", v)
     }
 
@@ -108,11 +113,19 @@ Rectangle {
             { label: root.isAudio ? (root.muted ? "Unmute track" : "Mute track") : (root.hidden ? "Show track" : "Hide track"),
               icon: root.isAudio ? "volume-x" : "eye-off" },
             { label: root.solo ? "Unsolo track" : "Solo track", icon: "headphones", enabled: root.isAudio }
-        ]
+        ].concat(root.kind === "main" ? [] : [
+            { separator: true },
+            { label: "Move track up", icon: "arrow-up", enabled: root.canMoveUp },
+            { label: "Move track down", icon: "arrow-down", enabled: root.canMoveDown },
+            { label: "Remove track", icon: "trash", danger: true, enabled: !root.locked }
+        ])
         onTriggered: (i, entry) => {
             if (i === 0) root.switched("locked", !root.locked)
             else if (i === 1) root.switched(root.isAudio ? "muted" : "hidden", !(root.isAudio ? root.muted : root.hidden))
-            else root.switched("solo", !root.solo)
+            else if (i === 2) root.switched("solo", !root.solo)
+            else if (i === 4) root.reordered(-1)
+            else if (i === 5) root.reordered(1)
+            else root.removeRequested()
         }
     }
 }

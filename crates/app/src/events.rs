@@ -22,6 +22,17 @@ pub enum Event {
     ExportFinished {
         result: Result<String, String>,
     },
+    /// A smart tool's analysis: pictures done of the total. `id` names the job.
+    SmartProgress {
+        id: u64,
+        done: u64,
+        total: u64,
+    },
+    /// A smart tool finished planning, failed, or was cancelled (`"cancelled"`).
+    SmartFinished {
+        id: u64,
+        result: Result<Box<crate::smart::SmartPlan>, String>,
+    },
     ProxyProgress {
         asset: u64,
         done: u64,
@@ -31,10 +42,12 @@ pub enum Event {
         result: Result<usize, String>,
     },
     TranscribeProgress {
+        id: u64,
         done: u64,
         total: u64,
     },
     TranscribeFinished {
+        id: u64,
         result: Result<Vec<reframe_core::caption::Cue>, String>,
     },
 }

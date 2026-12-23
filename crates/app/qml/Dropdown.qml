@@ -10,6 +10,16 @@ Interactive {
     readonly property string currentLabel: current >= 0 && current < model.length ? _label(model[current]) : placeholder
     signal picked(int index, var value)
 
+    // The host's choice, when set, as in Segmented: the control shows it, and returns to it when the
+    // host does not accept a pick.
+    property var selection: undefined
+    function _follow() {
+        if (selection !== undefined)
+            current = selection
+    }
+    onSelectionChanged: _follow()
+    Component.onCompleted: _follow()
+
     function _label(item) { return typeof item === "string" ? item : item.label }
     function _value(item) { return typeof item === "string" ? item : item.value }
 
@@ -65,6 +75,7 @@ Interactive {
         onTriggered: (index, entry) => {
             root.current = index
             root.picked(index, root._value(root.model[index]))
+            root._follow()
         }
     }
 }

@@ -185,6 +185,7 @@ QtObject {
 
         // a host-driven control follows the host: accepted picks, refused picks, outside changes
         var host = t.make('Item { id: h; x: 20; y: 80; width: 300; height: 40; property int state: 0; property bool accept: true; property alias seg: s; Segmented { id: s; anchors.fill: parent; model: [{value: "a", label: "A"}, {value: "b", label: "B"}, {value: "c", label: "C"}]; name: "Host Seg"; selection: h.state; onPicked: (i, v) => { if (h.accept) h.state = i } } }')
+        t.settle()  // a Row places its children when it is polished
         t.click(t.at(host.seg, 150, host.seg.height / 2))
         t.eq(host.state, 1, "Segmented accepted pick reaches the host")
         t.eq(host.seg.current, 1, "Segmented shows the accepted pick")
@@ -345,6 +346,43 @@ QtObject {
         t.same(ctx.log, ["Delete"], "ContextMenu opens on right click and skips separators")
         t.clear()
 
+        // a popup has the pointer to itself: nothing behind it reacts to a tap on or beside it
+        var behind = t.make('Item { anchors.fill: parent; property int taps: 0; TapHandler { onTapped: parent.taps++ } }')
+        t.click(Qt.point(300, 300))
+        t.eq(behind.taps, 1, "the surface reacts while nothing covers it")
+        var over = t.make('Modal { title: "Over"; Dropdown { x: 16; width: 300; model: ["A", "B"]; name: "Inside" } }')
+        over.open()
+        t.settle()
+        t.click(t.at(over.contentItem, 20, 20))
+        t.eq(behind.taps, 1, "a dialog's title keeps its taps")
+        t.click(t.at(over.body[0]))
+        t.eq(behind.taps, 1, "a dialog's control keeps its taps")
+        t.key(Qt.Key_Escape)
+        t.check(over.visible, "Esc closes the list and not the dialog")
+        t.key(Qt.Key_Escape)
+        t.check(!over.visible, "the next Esc closes the dialog")
+        over.open()
+        t.settle()
+        t.click(Qt.point(10, 10))
+        t.check(!over.visible, "a tap beside the dialog closes it")
+        t.eq(behind.taps, 1, "and does nothing else")
+        var list = t.make('PopupMenu { model: [{ label: "One" }, { label: "Two" }]; property var log: []; onTriggered: (i, e) => log.push(e.label) }')
+        list.popupAt(200, 200)
+        t.settle()
+        t.click(t.at(list.contentItem, 40, 20))
+        t.same(list.log, ["One"], "a menu entry is chosen")
+        list.model = [{ label: "A label that is a good deal wider than the narrowest menu there is" }]
+        t.settle()
+        t.check(list.width > 300, "a menu is as wide as its longest entry: " + list.width)
+        list.model = [{ label: "One" }, { label: "Two" }]
+        t.eq(behind.taps, 1, "a menu keeps its taps")
+        list.popupAt(200, 200)
+        t.settle()
+        t.click(Qt.point(20, 20))
+        t.check(!list.visible, "a tap beside the menu closes it")
+        t.eq(behind.taps, 1, "and does nothing else")
+        t.clear()
+
         var md = t.make('Modal { title: "Delete clip?"; acceptText: "Delete"; destructive: true; property var log: []; onAccepted: log.push("ok"); onRejected: log.push("no") }')
         md.open()
         t.pause()
@@ -411,16 +449,47 @@ QtObject {
         t.same(sec.log, [false], "Section toggles")
         t.clear()
 
-        var ef = t.make('ExportForm { x: 20; y: 20; width: 320; duration: 7056000000; property var log: [] ; onEdited: v => log.push(v) }')
-        t.near(ef.estimateMb, 15, 1e-9, "12 Mbps for 10 s is 15 MB")
-        ef._with("height", 2160)
-        ef._with("bitrateMbps", 40)
-        ef._with("audio", false)
-        t.eq(ef.log.length, 3, "ExportForm emits per change")
-        t.same([ef.value.height, ef.value.bitrateMbps, ef.value.audio, ef.value.codec], [2160, 40, false, "h264"], "ExportForm value")
-        t.near(ef.estimateMb, 50, 1e-9, "estimate follows bitrate")
-        t.eq(ef._index(ef.resolutions, 1440), 2, "ExportForm index lookup")
-        t.eq(ef._index(ef.resolutions, 999), -1, "ExportForm unknown value")
+        // what the form sends follows the format: nothing that format would refuse
+        var ef = t.make('ExportForm { x: 20; y: 20; width: 320; playheadTicks: "42"; ranges: [{ label: "All", start: 0, end: 9 }, { label: "Clip", start: 3, end: 6 }];'
+            + ' presets: [{ id: "mp4-h264", label: "MP4", extension: "mp4", kind: "video" }, { id: "webm-vp9", label: "WebM", extension: "webm", kind: "video" },'
+            + ' { id: "mkv-ffv1", label: "MKV", extension: "mkv", kind: "video" }, { id: "gif", label: "GIF", extension: "gif", kind: "gif" }, { id: "wav", label: "WAV", extension: "wav", kind: "audio" }] }')
+        t.same(ef.options(), { preset: "mp4-h264", crf: 23 }, "the default export is the canvas as it is")
+        ef.resolutionIndex = 1
+        ef.rateIndex = 0
+        ef.rangeIndex = 1
+        ef.normalize = true
+        ef.includeCover = true
+        ef.coverAtPlayhead = true
+        t.same(ef.options(), { preset: "mp4-h264", start: "3", end: "6", loudness: -14, short_side: 720, fps_num: 24, fps_den: 1,
+                               crf: 23, cover: true, cover_time: "42" }, "every setting is sent")
+        ef.upscale = 2
+        ef.byBitrate = true
+        ef.presetIndex = 1
+        t.same(ef.options(), { preset: "webm-vp9", start: "3", end: "6", loudness: -14, upscale: 2, fps_num: 24, fps_den: 1,
+                               bitrate_kbps: 12000 }, "an upscale replaces the size, and WebM has no cover")
+        ef.presetIndex = 2
+        t.check(ef.options().bitrate_kbps === undefined && ef.options().crf === undefined, "a lossless export has no quality")
+        ef.presetIndex = 3
+        t.check(ef.options().loudness === undefined && ef.options().bitrate_kbps === undefined, "a GIF has no sound and no bitrate")
+        ef.presetIndex = 4
+        t.same(ef.options(), { preset: "wav", start: "3", end: "6", loudness: -14 }, "a sound export has no picture settings")
+        t.clear()
+
+        // a control bound to the host follows it after edits, and returns to it when an edit is refused
+        var fo = t.make('Item { width: 400; height: 300; property real level: 10; property bool on: false; property bool accept: true;'
+            + ' property alias slider: s; property alias check: c; property alias field: f;'
+            + ' ParamSlider { id: s; width: 360; label: "Level"; follows: parent.level; onMoved: v => { if (parent.accept) parent.level = v } }'
+            + ' Check { id: c; y: 60; text: "On"; follows: parent.on; onToggled: v => { if (parent.accept) parent.on = v } }'
+            + ' Field { id: f; y: 120; name: "Level text"; follows: String(parent.level); onCommitted: x => { if (parent.accept) parent.level = Number(x) } } }')
+        fo.slider.setValue(30)
+        fo.check.activate()
+        fo.level = 55
+        fo.on = false
+        t.same([fo.slider.value, fo.check.checked, fo.field.text], [55, false, "55"], "bound controls follow the host after an edit")
+        fo.accept = false
+        fo.slider.setValue(80)
+        fo.check.activate()
+        t.same([fo.slider.value, fo.check.checked], [55, false], "a refused edit returns to the host's state")
         t.clear()
 
         var mr = t.make('ModelRow { title: "Whisper"; detail: "466 MB"; x: 20; y: 20; width: 360; property var log: []; onInstallRequested: log.push("i"); onCancelRequested: log.push("c"); onRemoveRequested: log.push("r"); onRetryRequested: log.push("t") }')
@@ -432,6 +501,7 @@ QtObject {
                 if (it.name === name && it.visible) { found = it; return }
                 for (var i = 0; i < it.children.length; i++) walk(it.children[i])
             }
+            t.settle() // the row places its buttons when it is laid out
             walk(t.stage)
             if (found) t.click(t.at(found))
             return found !== null
@@ -517,6 +587,34 @@ QtObject {
         var total = 1
         scales.forEach(function (e) { total *= e[1]; t.near(e[1], e[2], 1e-9, "corner scale is uniform") })
         t.near(total, Math.hypot(200, 100) / Math.hypot(100, 50), 1e-6, "corner drag scales by the distance ratio from the center")
+        ov.log = []
+        // the same drag when the host applies every step to the box, as the editor does
+        var live = t.make('Item { width: 600; height: 400; property alias box: b; TransformOverlay { id: b; x: 200; y: 150; width: 200; height: 100;'
+            + ' onScaled: (sx, sy) => { x -= width * (sx - 1) / 2; y -= height * (sy - 1) / 2; width *= sx; height *= sy } } }')
+        t.settle()
+        var grip = t.at(live, 400, 250)
+        t.drag(grip, Qt.point(grip.x + 100, grip.y + 50))
+        t.near(live.box.width, 400, 1, "the box follows the corner while it grows")
+        t.near(live.box.x, 100, 1, "about its centre")
+        // on a box smaller than its handles a drag still does one thing
+        live.box.width = 30
+        live.box.height = 20
+        live.box.x = 285
+        live.box.y = 190
+        t.settle()
+        var moved = [0, 0], scaled = 0
+        live.box.translated.connect(function (dx, dy) { moved = [moved[0] + dx, moved[1] + dy] })
+        live.box.scaled.connect(function () { scaled++ })
+        var mid = t.at(live, 300, 200)
+        t.drag(mid, Qt.point(mid.x + 20, mid.y + 10))
+        t.near(moved[0], 20, 1e-6, "a small box can be moved")
+        t.eq(scaled, 0, "and is not scaled by it")
+        moved = [0, 0]
+        var small = t.at(live, 300 + 36, 200 + 36)
+        t.drag(small, Qt.point(small.x + 36, small.y + 36))
+        t.same(moved, [0, 0], "a small box's corner does not move it")
+        t.near(live.box.width, 60, 1, "it scales it by the pointer's distance")
+        live.destroy()
         ov.log = []
         // rotate knob: swing from straight above to the right of the center
         var knob = t.at(holder, 300, 150 - 12 - 24 / 2 - 4)

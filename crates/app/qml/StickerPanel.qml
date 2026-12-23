@@ -1,35 +1,52 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Stickers: reframe ships none (nothing is bundled that it cannot redistribute), so a sticker is an
-// image or clip from the media pool placed on an overlay track.
-// Properties: canAdd (a pool item is chosen). Signals: addRequested(), importRequested().
+// Stickers: the ones included with reframe and the project's own images. Tapping one places it on an
+// overlay track at the playhead.
+// Properties: included [{key, name}], images [{id, name}], canFollow (a text or sticker is
+//   selected). Signals: includedPicked(key), imagePicked(id), importRequested(), followRequested().
 ColumnLayout {
     id: root
-    property bool canAdd: false
-    signal addRequested
+    property var included: []
+    property var images: []
+    property bool canFollow: false
+    signal includedPicked(string key)
+    signal imagePicked(string id)
     signal importRequested
+    signal followRequested
 
     spacing: Theme.space2
+    OptionGrid {
+        visible: root.included.length + root.images.length > 0
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        name: "Stickers"
+        icon: "sticker"
+        model: root.included.map(function (s) { return { id: "key:" + s.key, name: s.name } })
+                .concat(root.images.map(function (a) { return { id: String(a.id), name: a.name } }))
+        onPicked: id => id.startsWith("key:") ? root.includedPicked(id.slice(4)) : root.imagePicked(id)
+    }
     EmptyState {
+        visible: root.included.length + root.images.length === 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: "sticker"
         title: "Use your own stickers"
-        hint: "Pick an image from your media, or import a transparent PNG."
-        Btn {
-            text: "Import image"
-            icon: "plus"
-            name: "Import sticker image"
-            onActivated: root.importRequested()
-        }
+        hint: "Import a transparent PNG to place it over your video."
     }
     Btn {
         Layout.fillWidth: true
-        text: "Add selected media as sticker"
-        icon: "sticker"
-        name: "Add selected media as sticker"
-        enabled: root.canAdd
-        onActivated: root.addRequested()
+        text: "Follow what is under it"
+        icon: "crosshair"
+        name: "Make the selected sticker or text follow the motion under it"
+        enabled: root.canFollow
+        onActivated: root.followRequested()
+    }
+    Btn {
+        Layout.fillWidth: true
+        text: "Import image"
+        icon: "plus"
+        name: "Import sticker image"
+        onActivated: root.importRequested()
     }
 }
