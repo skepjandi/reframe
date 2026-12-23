@@ -598,9 +598,13 @@ impl ProjectStore {
         }
         let part = self.root.join(format!("project.v{version}.json.part"));
         let context = |p: &Path| p.display().to_string();
-        fs::copy(current, &part).map_err(io_error(context(&part)))?;
-        File::open(&part)
-            .and_then(|file| file.sync_all())
+        // Windows flushes only a file that is open for writing, which `fs::copy` does not leave.
+        let mut from = File::open(current).map_err(io_error(context(current)))?;
+        File::create(&part)
+            .and_then(|mut to| {
+                std::io::copy(&mut from, &mut to)?;
+                to.sync_all()
+            })
             .map_err(io_error(context(&part)))?;
         fs::rename(&part, &copy).map_err(io_error(context(&copy)))
     }
