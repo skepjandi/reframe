@@ -96,7 +96,7 @@ fn ntsc_frame_boundaries_are_exact() {
 }
 
 #[test]
-fn sequential_scrubbing_hits_the_cache() {
+fn sequential_reads_need_one_seek_and_repeats_decode_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let path = clip(
         dir.path(),
@@ -113,20 +113,18 @@ fn sequential_scrubbing_hits_the_cache() {
             i as u32
         );
     }
-    let cached = decoder.cached_frames();
-    assert_eq!(cached, 30);
-    // Going back is served from the cache: no new entries appear.
-    for i in (0..30).rev() {
-        assert_eq!(
-            read_index(&decoder.frame_at(frame_start(FrameRate::FPS_30, i)).unwrap()),
-            i as u32
-        );
-    }
-    assert_eq!(decoder.cached_frames(), cached);
-    // Repeating the same time returns an identical picture.
+    assert_eq!(decoder.counters().seeks, 1);
+
     let a = decoder.frame_at(Ticks(23_520_000 * 7)).unwrap();
+    let before = decoder.counters();
+    // A time inside the picture just returned is answered from it: no decoding, no seek.
     let b = decoder.frame_at(Ticks(23_520_000 * 7 + 5)).unwrap();
     assert_eq!(a, b);
+    assert_eq!(decoder.counters(), before);
+
+    // The decoder has already read frame 8 to find where frame 7 ends.
+    assert!(decoder.continues_to(frame_start(FrameRate::FPS_30, 8)));
+    assert!(!decoder.continues_to(frame_start(FrameRate::FPS_30, 0)));
 }
 
 #[test]

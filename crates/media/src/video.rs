@@ -2,10 +2,9 @@
 //!
 //! [`VideoDecoder::frame_at`] returns the picture on screen at a time: it seeks to the key frame
 //! at or before the time (or keeps decoding forward when the time is just ahead of the last
-//! decoded picture), decodes to the target and caches the result by presentation interval, so
-//! scrubbing back and forth over the same pictures decodes once.
+//! decoded picture), decodes to the target and keeps that picture, so asking again for the same
+//! picture decodes nothing.
 
-use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::path::Path;
 
@@ -21,8 +20,6 @@ use crate::types::{HdrToSdr, HwPolicy, Rotation, StreamKind, VideoInfo};
 
 /// Source pictures larger than this many pixels are refused before any buffer is allocated.
 const MAX_SOURCE_PIXELS: u64 = 64 * 1024 * 1024;
-/// Decoded-frame cache budget in bytes (always at least two frames).
-const CACHE_BYTES: usize = 128 * 1024 * 1024;
 /// A target further ahead than this keeps seeking instead of decoding forward.
 const FORWARD_DECODE_SECONDS: i64 = 2;
 
@@ -67,44 +64,16 @@ struct Decoded {
     pts: i64,
 }
 
-struct CacheEntry {
+/// The picture the decoder returned last, with the presentation interval it covers.
+struct Held {
+    start: i64,
     end: i64,
     frame: Frame,
 }
 
-/// Decoded pictures keyed by the start of their presentation interval.
-#[derive(Default)]
-struct FrameCache {
-    entries: BTreeMap<i64, CacheEntry>,
-    order: VecDeque<i64>,
-    bytes: usize,
-}
-
-impl FrameCache {
-    fn get(&self, pts: i64) -> Option<&Frame> {
-        let (start, entry) = self.entries.range(..=pts).next_back()?;
-        (pts >= *start && pts < entry.end).then_some(&entry.frame)
-    }
-
-    fn insert(&mut self, start: i64, end: i64, frame: Frame) {
-        let size = frame.data().len();
-        if let Some(old) = self.entries.insert(start, CacheEntry { end, frame }) {
-            self.bytes -= old.frame.data().len();
-        } else {
-            self.order.push_back(start);
-        }
-        self.bytes += size;
-        while self.bytes > CACHE_BYTES && self.order.len() > 2 {
-            if let Some(oldest) = self.order.pop_front()
-                && let Some(old) = self.entries.remove(&oldest)
-            {
-                self.bytes -= old.frame.data().len();
-            }
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.entries.len()
+impl Held {
+    fn covers(&self, pts: i64) -> bool {
+        pts >= self.start && pts < self.end
     }
 }
 
@@ -139,7 +108,7 @@ pub struct VideoDecoder {
     sent_flush: bool,
     at_eof: bool,
     forward_limit: i64,
-    cache: FrameCache,
+    held: Option<Held>,
     duration: Ticks,
     counters: DecodeCounters,
 }
@@ -233,7 +202,7 @@ impl VideoDecoder {
             sent_flush: false,
             at_eof: false,
             forward_limit: time_base.floor_pts(Ticks(FORWARD_DECODE_SECONDS * TICKS_PER_SECOND))?,
-            cache: FrameCache::default(),
+            held: None,
             duration: info.duration.filter(|d| d.0 > 0).unwrap_or(probe.duration),
             info,
             counters: DecodeCounters::default(),
@@ -263,21 +232,39 @@ impl VideoDecoder {
         }
     }
 
-    /// Number of pictures currently cached.
-    pub fn cached_frames(&self) -> usize {
-        self.cache.len()
+    /// Stream position of the decoder: the time of the picture it reads next, or of the held one.
+    pub fn position(&self) -> Option<Ticks> {
+        let pts = self
+            .lookahead
+            .as_ref()
+            .map(|ahead| ahead.pts)
+            .or(self.held.as_ref().map(|held| held.start))?;
+        self.ticks_of(pts).ok()
+    }
+
+    /// Whether `t` can be read without a seek: it is inside the held picture, or the decoder is
+    /// just ahead of it and decodes forward to `t`.
+    pub fn continues_to(&self, t: Ticks) -> bool {
+        let Ok(target) = self.target_pts(t) else {
+            return false;
+        };
+        self.held.as_ref().is_some_and(|held| held.covers(target)) || self.reads_forward_to(target)
     }
 
     /// The picture on screen at `t` (time since the start of the video). Times just past the
     /// last picture give the last picture; times more than a frame past the end are an error.
     pub fn frame_at(&mut self, t: Ticks) -> Result<Frame> {
         let target = self.target_pts(t)?;
-        if let Some(frame) = self.cache.get(target) {
-            return Ok(frame.clone());
+        if let Some(held) = self.held.as_ref().filter(|held| held.covers(target)) {
+            return Ok(held.frame.clone());
         }
         let (current, end) = self.position_at(target)?;
         let frame = self.convert(current.raw)?;
-        self.cache.insert(current.pts, end, frame.clone());
+        self.held = Some(Held {
+            start: current.pts,
+            end,
+            frame: frame.clone(),
+        });
         Ok(frame)
     }
 
@@ -318,15 +305,19 @@ impl VideoDecoder {
     /// Decodes until the frame covering `target` is found. Returns it with the end of its
     /// presentation interval.
     fn position_at(&mut self, target: i64) -> Result<(Decoded, i64)> {
-        let sequential = self
-            .lookahead
-            .as_ref()
-            .is_some_and(|ahead| target >= ahead.pts && target - ahead.pts <= self.forward_limit);
-        if !sequential {
+        if !self.reads_forward_to(target) {
             self.seek_to(target)?;
         }
         self.scan(target)?
             .ok_or_else(|| MediaError::OutOfRange(format!("no picture at pts {target}")))
+    }
+
+    /// Whether `target` is just ahead of the lookahead picture, close enough to decode forward
+    /// instead of seeking.
+    fn reads_forward_to(&self, target: i64) -> bool {
+        self.lookahead
+            .as_ref()
+            .is_some_and(|ahead| target >= ahead.pts && target - ahead.pts <= self.forward_limit)
     }
 
     fn seek_to(&mut self, target: i64) -> Result<()> {

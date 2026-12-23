@@ -8,7 +8,7 @@
 let renderer = Renderer::new(project_root, RenderOptions { preview_scale, use_proxies, hardware })?;
 renderer.render_frame(&project, t: Ticks) -> Result<Frame>           // the one frame graph
 renderer.frame_for_clock(&project, clock: Ticks) -> Result<RenderedFrame { index, time, frame }>
-renderer.canvas_size(&project) / cache_stats() / clear_caches()
+renderer.canvas_size(&project) / cache_stats() / clear_caches() / counters() / release_memory()
 
 renderer.audio_plan(&project, MixOptions { sample_rate, channels }) -> AudioPlan   // .mix(range) -> Audio
 renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo, for playback
@@ -46,7 +46,7 @@ Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path 
 
 Active project caption cues are drawn above the frame at their timeline times. `CaptionStyle.highlight_words` are rendered in `highlight_color` (default yellow); other words retain the caption's ordinary color. Preview and export both use this same frame path.
 
-Caches: a per-file decoder cache, a 256 MiB least-recently-used picture cache keyed by file and source tick, parsed LUTs, decoded images and rendered text. `cache_stats()` reports them.
+Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decoders` open decoders (8 on desktop, 4 on iOS and Android). A read takes the idle decoder of its file that stands closest to the wanted time. A decoder that already served the current frame belongs to another layer and is left alone, so two layers of one file open two decoders, as two files do, and each reads forward. When the pool is full, decoders this frame does not use are closed first, then its own are moved. The lock covers these choices only. Before the layers are drawn, `render_frame` decodes the video layers at the same time on ordinary threads and puts the pictures in the cache; drawing finds them there, so the result does not depend on it. These must not be rayon threads: colour conversion uses rayon, and a rayon worker that waits takes another job, which could then wait for a decoder while its thread holds one. The one picture cache (`BUDGET.picture_bytes`: 256 MiB, 96 MiB on phones) is keyed by file, source tick and HDR conversion and drops the least recently used. Parsed LUTs, decoded images and rendered text are cached too. `release_memory()` drops pictures and idle decoders; `clear_caches()` drops everything and restarts the counters.
 
 ## Audio
 
@@ -78,14 +78,16 @@ Hermetic: every media file is generated at test time with the media crate's own 
 
 | Suite | What it proves |
 |-------|----------------|
-| `src/**` (58 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages |
-| `tests/graph.rs` (56) | identity clip equals the decoded source exactly; empty timeline, gaps and time past the end; letterbox; position, flip, 180 degrees, scale, crop at analytic coordinates; opacity and blend maths; keyframed opacity, position, mask and adjustment at start, middle and end; speed 2x/0.5x, reverse, freeze, trim, source past its end; masks (circle, rectangle, invert, feather); chroma key; adjustments, filters, LUTs, effects with keyframed parameters; text, text animation, stickers; overlay order; transitions (in, out, at a cut, all 34 kinds); animations; effect layers; compound clips; blur and image backgrounds; preview scale; proxies; `frame_for_clock`; caches; 1/2/7-thread equality |
+| `src/**` (67 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages |
+| `tests/graph.rs` (67) | identity clip equals the decoded source exactly; empty timeline, gaps and time past the end; letterbox; position, flip, 180 degrees, scale, crop at analytic coordinates; opacity and blend maths; keyframed opacity, position, mask and adjustment at start, middle and end; speed 2x/0.5x, reverse, freeze, trim, source past its end; masks (circle, rectangle, invert, feather); chroma key; adjustments, filters, LUTs, effects with keyframed parameters; text, text animation, stickers; overlay order; transitions (in, out, at a cut, all 34 kinds); animations; effect layers; compound clips; blur and image backgrounds; preview scale; proxies; `frame_for_clock`; caches; 1/2/7-thread equality |
 | `tests/export.rs` (31) | **a lossless export decodes to exactly the preview frames** (max difference 0) at every frame; H.264, VP9 and AV1 within PSNR thresholds; range, frame rate and resolution; classical upscaling reaches its target dimensions and exactly matches `reframe_ai::upscale::upscale_to`; CRF/bitrate move encoded size in the expected direction; attached-picture probe and clear unsupported-container errors; determinism; cancel before, during (video, audio, GIF) leaves no `.part` and keeps an existing file; failure mid-export; typed errors; audio streams and durations; WAV and FLAC equal the mix; MP3, M4A, Ogg durations; loudness target; GIF frame count, size and rate cap |
 | `tests/audio.rs` (20) | untouched clips are bit-faithful, gain in dB, constant-power pan, fades, keyframed volume in dB, trim and placement, sample-exact ranges, additive mixing, 2x and 0.5x speed keep pitch (FFT) and set the length, varispeed, reverse, video sound, mute, mix formats (44.1 kHz, mono, 5.1), voice presets, loudness normalize, compound audio, error cases |
 | `tests/timeline.rs` (12) | thumbnail slices, trim and speed, cache use, corrupt cache rebuilt, stale media misses, every clip kind; waveforms follow the level, trim and reverse |
 | `tests/errors.rs` (16) | missing, garbage and empty media, symlink escape, wrong asset kinds, corrupt LUT, unknown ids, out-of-range numbers in unvalidated projects, nesting limits |
 | `tests/props.rs` (4) | `proptest`: hostile clip numbers, masks, times and export requests never panic and never leave files |
 | `crates/cli/tests/render.rs` (10) | `render` and `export` end to end on a project built through the CLI; upscale/cover flags and bitrate direction |
+| `tests/pool.rs` (7) | scattered reads of one file reuse one decoder; fifty files never hold more decoders than `BUDGET.decoders`; two layers of one file give the same frames on any thread count; `release_memory()` frees decoders and pictures and keeps the counters |
+| `tests/counting.rs` (4) | seek and decoder counts for one file, two clips of one file, two files and twenty files within the budget; a half-scale preview converts only the scaled frame |
 
 Coverage (`cargo llvm-cov -p reframe-render --summary-only`): **99.07% of lines** (3,014 lines, 28 missed), 96.64% of regions, 97.44% of functions. The missed lines are defensive error conversions that cannot be reached with valid inputs (`Audio::from_interleaved` length errors, `Renderer::new` failing after validation, a non-`OutOfRange` decoder error on a file the demuxer accepted) and the mutex-poisoning recovery.
 

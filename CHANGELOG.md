@@ -19,6 +19,24 @@ All notable changes to reframe are documented here.
 - Subtitle files match what is on screen.
 
 Not verified: a real transcription, which needs the speech models.
+### perf(render): smooth playback of two clips from one recording, and less memory
+
+**Area:** `perf(render)`, `perf(media)`
+
+- A crossfade, picture-in-picture or duplicate of the same video no longer makes playback stutter. Layers of one file used to pull one decoder back and forth on every frame.
+- Video layers are decoded at the same time instead of one after another.
+- At most 8 video decoders stay open (4 on phones), however many files a project has. Decoded pictures share one limit of 256 MiB (96 MiB on phones).
+- When a hardware decoder fails or is taken away, the clip goes on in software instead of showing an error.
+
+| 1080p, time per frame | Before | After |
+|---|---|---|
+| Two layers from one file | about 150 ms, growing as it plays | 25 ms |
+| Two layers from two files | 39 ms | 24 ms |
+| Three layers | 60 ms | 27 ms |
+
+Measured on an M2 Pro in use for other work, old and new builds in turns. Seeking to random places takes as long as before.
+
+Not verified: the phone limits on a phone, and a real loss of a hardware decoder.
 
 ### refactor(session): the editor runs without its window
 

@@ -58,6 +58,11 @@ impl FrameCache {
         }
     }
 
+    /// Whether the picture is here, without counting as a use.
+    pub fn contains(&self, path: &Path, ticks: i64, mode: HdrToSdr) -> bool {
+        self.map.contains_key(&(path.to_path_buf(), ticks, mode))
+    }
+
     pub fn insert(&mut self, path: PathBuf, ticks: i64, mode: HdrToSdr, frame: Arc<Frame>) {
         self.clock += 1;
         let added = weight(&frame);
