@@ -4,8 +4,8 @@
 #   number = max(seconds since 2026-01-01 UTC, last allocated + 1)
 #
 # The last allocated number is kept in $REFRAME_STATE_DIR/build-number (default ~/.reframe), outside every
-# worktree, and updated under an atomic `mkdir` lock with a write-then-rename, so, for everything that shares
-# one state directory on a filesystem with atomic mkdir:
+# worktree, and updated under a lock file with a write-then-rename, so, for everything that shares one
+# state directory on a filesystem with atomic exclusive create:
 #   - two allocations in the same second differ (the second is last + 1);
 #   - a clock that jumps backwards cannot lower the number (last + 1 wins);
 #   - concurrent allocations, from any worktree, never return the same number.
@@ -22,7 +22,11 @@
 # Scope of the guarantee: uniqueness and monotonicity hold for everything that shares one state directory.
 # Two machines with separate state directories only share the clock as a seed; to guarantee uniqueness across
 # machines or CI runners, point REFRAME_STATE_DIR at one shared store (or have one coordinator allocate). A
-# network filesystem whose mkdir is not atomic is not supported.
+# network filesystem without atomic exclusive create is not supported.
+#
+# The lock is one file that bash itself creates with O_EXCL (noclobber) and that one unlink removes. It was a
+# directory made with `mkdir` and removed with `rm -rf`; on Ubuntu 26.04, whose coreutils are a new
+# implementation, two allocators then held it at once and got the same number.
 #
 # Test hooks: REFRAME_BUILD_CLOCK (a Unix time in seconds) replaces `date`; REFRAME_BUILD_TEST_HOLD (seconds)
 # keeps the lock held inside the critical section.
@@ -39,25 +43,30 @@ is_integer() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
 mkdir -p "$STATE_DIR"
 
+owner="pid $$ on $(hostname) since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 WAIT="${REFRAME_LOCK_WAIT:-30}"
 is_integer "$WAIT" || fail "REFRAME_LOCK_WAIT must be an integer number of seconds: '$WAIT'"
+# Set before the lock is taken, so that no signal can fall between taking it and being ready to remove it. The
+# owner record decides: a waiter that is interrupted never removes a lock that another process holds.
+release() { [ "$(cat "$LOCK" 2> /dev/null)" != "$owner" ] || rm -f "$LOCK"; }
+trap release EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 acquired=0
+set -o noclobber
 for _ in $(seq 1 $(( WAIT * 10 + 1 ))); do
-  if mkdir "$LOCK" 2> /dev/null; then
+  if { echo "$owner" > "$LOCK"; } 2> /dev/null; then
     acquired=1
     break
   fi
   sleep 0.1
 done
+set +o noclobber
 if [ "$acquired" != 1 ]; then
-  fail "could not take the lock $LOCK within ${WAIT}s. Owner recorded in it: $(cat "$LOCK/owner" 2> /dev/null || echo unknown). It is never removed automatically: if that process is gone on every host sharing $STATE_DIR, remove the directory by hand and run again"
+  fail "could not take the lock $LOCK within ${WAIT}s. Owner recorded in it: $(cat "$LOCK" 2> /dev/null || echo unknown). It is never removed automatically: if that process is gone on every host sharing $STATE_DIR, remove the file by hand and run again"
 fi
-# Only now is the lock ours, so only now may a trap remove it.
-trap 'rm -rf "$LOCK"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-echo "pid $$ on $(hostname) since $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOCK/owner"
 
 last=0
 if [ -f "$STATE" ]; then

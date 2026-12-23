@@ -44,7 +44,7 @@ git worktree add -b <type>/<scope>-<slug> .worktrees/<scope>-<slug> origin/main
 
 ## Testing
 
-**Heavy checks run locally, in the pre-commit hook; GitHub CI only runs the cheap ones** (formatting and `cargo deny`). Run `scripts/install-hooks.sh` once per clone: `.githooks/pre-commit` then runs fmt, clippy, tests and deny on every commit that touches Rust or manifests, and the Qt shell checks when `crates/app` changed and `QMAKE` is set. A green GitHub run is therefore not proof the code builds or passes tests; the hook is. Do not add clippy, test or build jobs to `ci.yml`.
+**Fast checks run in the pre-commit hook; the full test suite runs in GitHub CI on every pull request.** Run `scripts/install-hooks.sh` once per clone: `.githooks/pre-commit` runs `cargo fmt --check` and clippy on every commit that touches Rust or manifests, and clippy for the Qt shell when `crates/app` changed and `QMAKE` is set. `.github/workflows/ci.yml` runs clippy and the tests on Linux, Windows and macOS, the Linux FFmpeg media, render and CLI tests, the Linux Qt shell tests, and `cargo deny`. `scripts/ci-scope.sh` skips jobs a change cannot affect; `CI passed` is the check `main` requires. Pin every action to a full commit SHA. A passing hook is not proof the tests pass. Tests that need hardware or a sound device are `#[ignore]`d and run by the owner (`docs/wiki/development-guide.md`). `.github/workflows/nightly.yml` covers the Qt shell on Windows and macOS, Android, and the long property tests.
 
 All checks must pass before pushing:
 
@@ -60,7 +60,7 @@ cargo clippy -p reframe-app --all-targets -- -D warnings
 cargo test -p reframe-app   # unit tests, plus the offscreen load of the real window
 ```
 
-- **Never push failing checks.** The commands above are the contract; the pre-commit hook runs them, GitHub CI runs only formatting and `cargo deny`.
+- **Never push failing checks.** The commands above are the contract. The pre-commit hook runs fmt and clippy; GitHub CI runs the tests, `cargo deny`, and the Qt shell checks on every pull request.
 - New module → tests beside the code (`#[cfg(test)]` in Rust); integration tests in each crate's `tests/`. The shell's logic lives in `app/src/state.rs` (no Qt) and is tested there; `crates/app/tests/selftest.rs` loads the real window offscreen. QML holds presentation only.
 - **The compositor is tested against golden images** compared programmatically (per-pixel tolerance), the project format against round-trip and hostile-file fixtures, and time against exact-tick tables. Preview and export frames for the same time must be equal.
 - Mock the network. Never put a real key, token or personal media in a fixture; fixtures are generated or redistributable.

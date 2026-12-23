@@ -34,7 +34,7 @@ fn unit_f64() -> impl Strategy<Value = f64> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(64 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn hostile_clip_numbers_never_panic(

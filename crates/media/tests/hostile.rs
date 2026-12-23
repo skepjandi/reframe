@@ -228,7 +228,7 @@ fn corrupted_files_never_panic() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(48))]
+    #![proptest_config(ProptestConfig::with_cases(48 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn random_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {

@@ -154,7 +154,7 @@ fn oversized_and_deeply_nested_inputs_are_refused() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 400, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig::with_cases(400 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn arbitrary_text_never_panics(text in ".{0,400}") {

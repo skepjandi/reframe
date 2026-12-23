@@ -1,0 +1,183 @@
+name: Nightly
+
+# Checks too slow or too dependent on Qt, the Android SDK or FFmpeg builds for every pull request (ci.yml):
+# the Qt app on Windows and macOS, the Android build, and property tests with many more cases than the
+# default (PROPTEST_FACTOR). Runs every night on main and by hand (Actions > Nightly > Run workflow). It never publishes anything.
+# Not verified yet: this file has not run on GitHub's runners. The first run is the verification.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: 6.9.3
+  PROPTEST_FACTOR: 50
+
+jobs:
+  windows-qt:
+    name: Windows, Qt app and media tests
+    runs-on: windows-2022
+    timeout-minutes: 240
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the xtask
+        run: cargo build --release --locked -p reframe-xtask
+      - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils perl tar xz curl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ffmpeg/x86_64-pc-windows-msvc
+          key: ffmpeg-windows-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        timeout-minutes: 120
+        env:
+          CMAKE_GENERATOR: MSYS Makefiles
+        run: |
+          export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
+          target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)" || {
+            tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
+            exit 1
+          }
+          cd "vendor/ffmpeg/$TARGET/bin"
+          for dll in *.dll; do
+            ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
+          done | sort -u | xargs -r -I{} cp -v {} .
+      - name: Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Tests (FFmpeg linked dynamically; its DLLs on PATH)
+        shell: bash
+        run: |
+          export FFMPEG_PREFIX="$PWD/vendor/ffmpeg/$TARGET"
+          export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
+          source scripts/windows-ffmpeg-env.sh
+          export PATH="$FFMPEG_PREFIX/bin:$PATH"
+          cargo test --locked -p reframe-media -p reframe-render -p reframe-app
+
+  macos-qt:
+    name: macOS, Qt app and media tests
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cmake
+        run: command -v cmake >/dev/null || brew install cmake nasm yasm pkg-config
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ffmpeg/aarch64-apple-darwin
+          key: ffmpeg-macos-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: cargo xtask ffmpeg --jobs "$(sysctl -n hw.ncpu)"
+      - name: Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+      - name: Tests (hardware-encoder tests are #[ignore]d and stay on the owner's list)
+        run: |
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          cargo test --locked -p reframe-media -p reframe-render -p reframe-app
+
+  android:
+    name: Android arm64 build (no APK published)
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+      - name: Qt kits (aqtinstall; scripts/qt-env.sh pins the version)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        id: qt-cache
+        with:
+          path: ~/Qt
+          key: qt-kits-${{ hashFiles('scripts/install-qt.sh', 'scripts/qt-env.sh') }}
+      - name: Install Qt kits
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: scripts/install-qt.sh
+      - name: Android build
+        run: scripts/android-build.sh
+
+  proptest-long:
+    name: Property and hostile-input tests, many more cases
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config nasm yasm cmake curl file \
+            xz-utils zlib1g-dev libclang-dev libva-dev libasound2-dev
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ffmpeg/x86_64-unknown-linux-gnu
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+      - name: Build the pinned LGPL FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: cargo xtask ffmpeg --jobs "$(nproc)"
+      - name: Tests with 50 times as many property cases
+        env:
+          FFMPEG_PKG_CONFIG_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib
+        run: cargo test --locked -p reframe-core -p reframe-ai -p reframe-audio -p reframe-fx -p reframe-engine -p reframe-neural -p reframe-media -p reframe-render

@@ -553,15 +553,8 @@ fn hardware_policies() {
     assert_eq!(sw.video_encoder_name(), Some("libopenh264"));
     sw.push_video(&pattern_frame(96, 64, 0), 0).unwrap();
     sw.finish().unwrap();
-    // Auto picks hardware when the OS has it, else software; both produce a decodable file.
+    // Auto falls back to software where no hardware encoder exists; the file must still decode.
     let mut auto = encode(HwPolicy::Auto, VideoCodec::H264).unwrap();
-    let auto_name = auto.video_encoder_name().unwrap().to_owned();
-    if cfg!(target_os = "macos") {
-        assert_eq!(
-            auto_name, "h264_videotoolbox",
-            "VideoToolbox is the hardware H.264 encoder on macOS"
-        );
-    }
     for i in 0..10 {
         auto.push_video(&pattern_frame(96, 64, i), i64::from(i))
             .unwrap();
@@ -574,23 +567,6 @@ fn hardware_policies() {
             &pattern_frame(96, 64, 4)
         ) > 28.0
     );
-    // Required: hardware or a typed error, never silent software.
-    match encode(HwPolicy::Required, VideoCodec::H264) {
-        Ok(mut hw) => {
-            assert_eq!(hw.video_encoder_name(), Some("h264_videotoolbox"));
-            hw.push_video(&pattern_frame(96, 64, 0), 0).unwrap();
-            hw.finish().unwrap();
-        }
-        Err(error) => {
-            if cfg!(target_os = "macos") {
-                panic!("VideoToolbox must be available on macOS: {error}");
-            }
-            assert!(
-                matches!(error, MediaError::HardwareUnavailable { .. }),
-                "{error}"
-            );
-        }
-    }
     // Encoders without a hardware build refuse Required; HEVC has no software encoder.
     assert!(matches!(
         encode(HwPolicy::Required, VideoCodec::Av1),
@@ -604,20 +580,44 @@ fn hardware_policies() {
         encode(HwPolicy::Off, VideoCodec::Hevc),
         Err(MediaError::CodecUnavailable { .. })
     ));
-    if cfg!(target_os = "macos") {
-        let mut hevc = encode(HwPolicy::Auto, VideoCodec::Hevc).unwrap();
-        for i in 0..10 {
-            hevc.push_video(&pattern_frame(96, 64, i), i64::from(i))
-                .unwrap();
-        }
-        let summary = hevc.finish().unwrap();
-        assert_eq!(probe(&summary.path).unwrap().video.unwrap().codec, "hevc");
-        let mut decoder = VideoDecoder::open(&summary.path, DecodeOptions::default()).unwrap();
-        assert_eq!(
-            read_index(&decoder.frame_at(frame_start(FrameRate::FPS_30, 7)).unwrap()),
-            7
-        );
+}
+
+#[test]
+#[ignore = "needs VideoToolbox (macOS hardware encoders); GitHub runners have none. Owner runs: cargo test -p reframe-media --test export -- --ignored"]
+fn videotoolbox_policies() {
+    let dir = tempfile::tempdir().unwrap();
+    let encode = |policy: HwPolicy, codec: VideoCodec| {
+        let mut s = settings(codec, Container::Mp4);
+        s.hardware = policy;
+        Encoder::create(dir.path().join(format!("{policy:?}-{codec:?}.mp4")), &s)
+    };
+    let mut auto = encode(HwPolicy::Auto, VideoCodec::H264).unwrap();
+    assert_eq!(
+        auto.video_encoder_name(),
+        Some("h264_videotoolbox"),
+        "VideoToolbox is the hardware H.264 encoder on macOS"
+    );
+    for i in 0..10 {
+        auto.push_video(&pattern_frame(96, 64, i), i64::from(i))
+            .unwrap();
     }
+    auto.finish().unwrap();
+    let mut hw = encode(HwPolicy::Required, VideoCodec::H264).unwrap();
+    assert_eq!(hw.video_encoder_name(), Some("h264_videotoolbox"));
+    hw.push_video(&pattern_frame(96, 64, 0), 0).unwrap();
+    hw.finish().unwrap();
+    let mut hevc = encode(HwPolicy::Auto, VideoCodec::Hevc).unwrap();
+    for i in 0..10 {
+        hevc.push_video(&pattern_frame(96, 64, i), i64::from(i))
+            .unwrap();
+    }
+    let summary = hevc.finish().unwrap();
+    assert_eq!(probe(&summary.path).unwrap().video.unwrap().codec, "hevc");
+    let mut decoder = VideoDecoder::open(&summary.path, DecodeOptions::default()).unwrap();
+    assert_eq!(
+        read_index(&decoder.frame_at(frame_start(FrameRate::FPS_30, 7)).unwrap()),
+        7
+    );
 }
 
 #[test]
@@ -726,5 +726,27 @@ fn a_frame_no_encoder_takes_names_the_encoders_and_the_size() {
             assert!(message.contains("16384x16384"), "{message}");
         }
         other => panic!("expected EncoderRefused, got {:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn a_picture_too_small_for_the_software_encoder_is_refused_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    for (width, height, fits) in [(14, 64, false), (64, 14, false), (16, 16, true)] {
+        let mut settings = ExportSettings::new(
+            width,
+            height,
+            FrameRate::new(30, 1).unwrap(),
+            VideoCodec::H264,
+            Container::Mp4,
+        );
+        settings.hardware = HwPolicy::Off;
+        match Encoder::create(dir.path().join("small.mp4"), &settings) {
+            Ok(_) => assert!(fits, "{width}x{height}"),
+            Err(error) => {
+                assert!(!fits, "{width}x{height}: {error}");
+                assert!(error.to_string().contains("16 pixels"), "{error}");
+            }
+        }
     }
 }

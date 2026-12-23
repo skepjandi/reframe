@@ -46,8 +46,8 @@ impl Default for DecodeOptions {
 pub(crate) enum Fit {
     Max(Option<u32>),
     Height(u32),
-    /// Multiply both sides by the factor, rounding each to an even number of at least 2 (for
-    /// 4:2:0 encoders).
+    /// Multiply both sides by the factor, rounding each to an even number (for 4:2:0 encoders). A
+    /// factor that would leave a side under 16 pixels is raised: OpenH264 encodes nothing smaller.
     EvenFactor(f64),
 }
 
@@ -134,10 +134,15 @@ fn pick_video_stream(input: &Input) -> Option<StreamDesc> {
         .find(|d| d.kind == StreamKind::Video && !d.attached_picture)
 }
 
+/// The shortest side OpenH264 accepts.
+pub(crate) const MIN_ENCODED_SIDE: u32 = 16;
+
 fn scaled_dimensions(info: &VideoInfo, fit: Fit) -> (u32, u32) {
     let (display_w, display_h) = (f64::from(info.width), f64::from(info.height));
     if let Fit::EvenFactor(factor) = fit {
-        let even = |v: u32| ((f64::from(v) * factor / 2.0).round() as u32).max(1) * 2;
+        let shorter = info.coded_width.min(info.coded_height).max(1);
+        let factor = factor.max(f64::from(MIN_ENCODED_SIDE) / f64::from(shorter));
+        let even = |v: u32| (f64::from(v) * factor / 2.0).round() as u32 * 2;
         return (even(info.coded_width), even(info.coded_height));
     }
     let factor = match fit {

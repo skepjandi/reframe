@@ -63,7 +63,7 @@ if alloc "$d" 2> /dev/null; then bad "a corrupt state file must be rejected"; el
 # every waiter fails closed with the lock-specific message, nothing is allocated and the lock is left in place.
 lock_fails_closed() {   # $1 label, $2 owner text
   local d; d="$(fresh)"
-  mkdir "$d/build-number.lock"; echo "$2" > "$d/build-number.lock/owner"
+  echo "$2" > "$d/build-number.lock"
   echo 700 > "$d/build-number"
   local i ok=1
   for i in $(seq 1 12); do
@@ -77,8 +77,8 @@ lock_fails_closed() {   # $1 label, $2 owner text
     grep -q "never removed automatically" "$d/err.$i" || ok=0
   done
   [ "$ok" = 1 ] && pass "$1: 12 concurrent waiters all fail closed with the lock message" || bad "$1: waiters must fail closed"
-  [ -d "$d/build-number.lock" ] && pass "$1: the lock directory is left in place" || bad "$1: the lock must not be removed"
-  [ "$(cat "$d/build-number.lock/owner")" = "$2" ] && pass "$1: the owner record is untouched" || bad "$1: the lock must not be rewritten"
+  [ -f "$d/build-number.lock" ] && pass "$1: the lock is left in place" || bad "$1: the lock must not be removed"
+  [ "$(cat "$d/build-number.lock")" = "$2" ] && pass "$1: the owner record is untouched" || bad "$1: the lock must not be rewritten"
   expect_eq "$1: nothing was allocated" "$(cat "$d/build-number")" 700
   LOCKDIR="$d"
 }
@@ -86,7 +86,7 @@ lock_fails_closed "stale lock (owner pid dead)" "pid 999999 on $(hostname) since
 lock_fails_closed "lock owned by a pid that is alive here" "pid $$ on $(hostname) since 2026-01-01T00:00:00Z"
 lock_fails_closed "lock owned by another host" "pid 1 on some-other-host since 2026-01-01T00:00:00Z"
 # After a person removes the stale lock, concurrent allocation works again.
-rmdir "$LOCKDIR/build-number.lock" 2> /dev/null || rm -rf "$LOCKDIR/build-number.lock"
+rm -f "$LOCKDIR/build-number.lock"
 for i in $(seq 1 20); do
   ( alloc "$LOCKDIR" REFRAME_BUILD_CLOCK=$((EPOCH + 100)) > "$LOCKDIR/after.$i" ) &
 done
@@ -98,14 +98,14 @@ expect_eq "after manual removal: 20 concurrent allocations are distinct and cons
 d="$(fresh)"
 ( alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) REFRAME_BUILD_TEST_HOLD=2 > "$d/a.out" ) &
 holder=$!
-for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+for _ in $(seq 1 100); do [ -f "$d/build-number.lock" ] && break; sleep 0.05; done
 err="$(alloc "$d" REFRAME_LOCK_WAIT=0 REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) 2>&1 >/dev/null)"
 case "$err" in *"could not take the lock"*) pass "a live holder blocks a no-wait allocator with the lock message" ;; *) bad "no-wait allocator must report the lock (got: $err)" ;; esac
 b="$(alloc "$d" REFRAME_LOCK_WAIT=20 REFRAME_BUILD_CLOCK=$((EPOCH + 3000)))"
 wait "$holder"
 expect_eq "the holder allocated the clock number" "$(cat "$d/a.out")" 3000
 expect_eq "the waiter got the next number after the holder released" "$b" 3001
-[ ! -d "$d/build-number.lock" ] && pass "the lock is released after a successful allocation" || bad "the lock must be released"
+[ ! -e "$d/build-number.lock" ] && pass "the lock is released after a successful allocation" || bad "the lock must be released"
 
 # The owner removes its own lock when terminated by INT, TERM or HUP, without allocating; SIGKILL leaves it (fail closed).
 # Job control (`set -m`) is needed so the background child does not start with SIGINT ignored, as a
@@ -115,30 +115,33 @@ for sig in TERM INT HUP; do
   d="$(fresh)"; echo 50 > "$d/build-number"
   env REFRAME_STATE_DIR="$d" REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) REFRAME_BUILD_TEST_HOLD=30 "$SCRIPT" > /dev/null 2>&1 &
   pid=$!
-  for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+  for _ in $(seq 1 100); do [ -f "$d/build-number.lock" ] && break; sleep 0.05; done
   kill -s "$sig" "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
-  [ ! -d "$d/build-number.lock" ] && pass "SIG$sig releases the lock" || bad "SIG$sig must release the lock"
+  [ ! -e "$d/build-number.lock" ] && pass "SIG$sig releases the lock" || bad "SIG$sig must release the lock"
   expect_eq "SIG$sig does not allocate" "$(cat "$d/build-number")" 50
 done
 set +m
 d="$(fresh)"; echo 50 > "$d/build-number"
 env REFRAME_STATE_DIR="$d" REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) REFRAME_BUILD_TEST_HOLD=30 "$SCRIPT" > /dev/null 2>&1 &
 pid=$!
-for _ in $(seq 1 100); do [ -d "$d/build-number.lock" ] && break; sleep 0.05; done
+for _ in $(seq 1 100); do [ -f "$d/build-number.lock" ] && break; sleep 0.05; done
 kill -9 "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
-[ -d "$d/build-number.lock" ] && pass "SIGKILL leaves the lock behind" || bad "SIGKILL cannot run cleanup (test assumption)"
+[ -f "$d/build-number.lock" ] && pass "SIGKILL leaves the lock behind" || bad "SIGKILL cannot run cleanup (test assumption)"
 if alloc "$d" REFRAME_LOCK_WAIT=1 REFRAME_BUILD_CLOCK=$((EPOCH + 9000)) 2> /dev/null; then bad "the next run after SIGKILL must fail closed"; else pass "the next run after SIGKILL fails closed instead of stealing the lock"; fi
 
-# Concurrency: 40 simultaneous allocations at the same clock reading are all distinct and consecutive.
-d="$(fresh)"
-for i in $(seq 1 40); do
-  ( alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) > "$d/out.$i" ) &
+# Concurrency: 40 simultaneous allocations at the same clock reading are all distinct and consecutive. A broken
+# lock fails only sometimes, hence the rounds.
+for round in 1 2 3 4 5; do
+  d="$(fresh)"
+  for i in $(seq 1 40); do
+    ( alloc "$d" REFRAME_BUILD_CLOCK=$((EPOCH + 3000)) > "$d/out.$i" ) &
+  done
+  wait
+  sorted="$(cat "$d"/out.* | sort -n | tr '\n' ' ')"
+  expected="$(seq 3000 3039 | tr '\n' ' ')"
+  expect_eq "round $round, 40 concurrent allocations: all distinct and consecutive" "$sorted" "$expected"
+  expect_eq "round $round, the state holds the highest" "$(cat "$d/build-number")" 3039
 done
-wait
-sorted="$(cat "$d"/out.* | sort -n | tr '\n' ' ')"
-expected="$(seq 3000 3039 | tr '\n' ' ')"
-expect_eq "40 concurrent allocations: all distinct and consecutive" "$sorted" "$expected"
-expect_eq "the state holds the highest" "$(cat "$d/build-number")" 3039
 
 if [ "$fails" -ne 0 ]; then echo "$fails failure(s)" >&2; exit 1; fi
 echo "all build-number tests passed"

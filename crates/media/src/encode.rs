@@ -16,6 +16,7 @@ use crate::ffi::{
     Scaler, VideoSpec, sys,
 };
 use crate::types::{HwPolicy, Rotation};
+use crate::video::MIN_ENCODED_SIDE;
 
 /// Video codecs the editor exports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -518,6 +519,13 @@ fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<
         .collect();
     let mut failures: Vec<(&str, MediaError)> = Vec::new();
     for candidate in &usable {
+        // OpenH264 opens at any size and then fails on the first picture without a reason.
+        if candidate.name == "libopenh264" && settings.width.min(settings.height) < MIN_ENCODED_SIDE
+        {
+            let reason = format!("a side is shorter than {MIN_ENCODED_SIDE} pixels");
+            failures.push((candidate.name, MediaError::InvalidArgument(reason)));
+            continue;
+        }
         let (bit_rate, global_quality, options) = video_options(candidate.name, settings);
         let spec = EncoderSpec {
             name: candidate.name.to_owned(),

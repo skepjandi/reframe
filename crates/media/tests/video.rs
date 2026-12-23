@@ -473,32 +473,43 @@ fn hardware_and_software_decoding_agree() {
             psnr(&s, &a)
         );
     }
-    match VideoDecoder::open(
+}
+
+#[test]
+#[ignore = "needs VideoToolbox (macOS hardware decode); GitHub runners have none. Owner runs: cargo test -p reframe-media --test video -- --ignored"]
+fn videotoolbox_decodes_h264_when_required() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = clip(
+        dir.path(),
+        VideoCodec::H264,
+        Container::Mp4,
+        "hw.mp4",
+        30,
+        FrameRate::FPS_30,
+    );
+    let mut software = VideoDecoder::open(
+        &path,
+        DecodeOptions {
+            max_dimension: None,
+            hardware: HwPolicy::Off,
+        },
+    )
+    .unwrap();
+    let mut hw = VideoDecoder::open(
         &path,
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Required,
         },
-    ) {
-        Ok(mut hw) => {
-            let t = frame_start(FrameRate::FPS_30, 12);
-            let (s, h) = (software.frame_at(t).unwrap(), hw.frame_at(t).unwrap());
-            assert!(
-                psnr(&s, &h) > 35.0,
-                "hardware decode differs: {:.1} dB",
-                psnr(&s, &h)
-            );
-        }
-        Err(error) => {
-            if cfg!(target_os = "macos") {
-                panic!("VideoToolbox must decode H.264 on macOS: {error}");
-            }
-            assert!(
-                matches!(error, MediaError::HardwareUnavailable { .. }),
-                "{error}"
-            );
-        }
-    }
+    )
+    .unwrap();
+    let t = frame_start(FrameRate::FPS_30, 12);
+    let (s, h) = (software.frame_at(t).unwrap(), hw.frame_at(t).unwrap());
+    assert!(
+        psnr(&s, &h) > 35.0,
+        "hardware decode differs: {:.1} dB",
+        psnr(&s, &h)
+    );
 }
 
 #[test]

@@ -31,7 +31,7 @@ fn audio(samples: Vec<f32>, rate: u32, channels: u16) -> Option<Audio> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(ProptestConfig::with_cases(24 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
 
     #[test]
     fn video_pipelines(n in 0usize..5, w in 1u32..24, h in 1u32..24, seed in 0u8..=255, constant in any::<bool>()) {

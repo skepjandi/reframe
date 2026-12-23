@@ -1,3 +1,5 @@
 # Checkouts on Windows must not rewrite line endings: shell scripts and the wiki table test read "\n" literally.
 * text=auto eol=lf
 *.ps1 text eol=crlf
+# Every pull request adds an entry at the top; keep both sides when two of them meet in a rebase.
+CHANGELOG.md merge=union
