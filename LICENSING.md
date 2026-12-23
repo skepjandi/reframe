@@ -23,6 +23,21 @@ MPL-2.0 (see [NOTICE.md](NOTICE.md)). A dependency whose licence does not allow 
 stores cannot go into a store build. For that reason the project keeps its bans on GPL-only code and
 GPL-only Qt modules (`AGENTS.md`, invariants 7 and 11; `deny.toml`).
 
+## Open decision: what contributors agree to
+
+Not decided, and not a decision this page can make. The owner chooses, with a lawyer.
+
+| Option | What it allows | What it costs |
+|--------|----------------|---------------|
+| **(a)** Keep the [CLA](CLA.md) | The Owner can distribute contributions under any terms, stores included | Some people do not sign agreements that let one party relicense their work |
+| **(b)** A smaller agreement, for app store distribution only | Store builds, and nothing beyond that | Still something to sign; a later licence change needs every contributor again |
+| **(c)** No agreement: a sign-off on each commit ([DCO](https://developercertificate.org)) and an exception for app stores in this file | The least to ask of contributors | Whether such an exception covers MPL-2.0 code already contributed by others is a legal question |
+
+Questions for the lawyer: which of these do Apple's, Google's and Microsoft's store terms need for MPL-2.0 code;
+does MPL-2.0 section 3.2 already allow store builds without any agreement; and under which legal name the Owner acts.
+
+Until this is settled, only the Owner's own code and automated dependency updates are merged.
+
 ## Status
 
 The store terms question is still open for legal review (`docs/wiki/roadmap.md`, risk 1). This page

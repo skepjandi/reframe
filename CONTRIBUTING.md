@@ -26,4 +26,8 @@ Prerequisites and platform notes are in the [development guide](docs/wiki/develo
 
 ## License
 
-Reframe is licensed under the [Mozilla Public License 2.0](LICENSE) ([LICENSING.md](LICENSING.md)). Before your first pull request is merged you must agree to the [Contributor Licence Agreement](CLA.md) by commenting on the pull request. You keep your copyright; the CLA lets the Owner ship your contribution under other terms too, which is how Reframe can be distributed through the app stores. Do not submit code you cannot license this way (GPL-only code, copied code or assets).
+> **Code from others cannot be merged yet.** The [Contributor Licence Agreement](CLA.md) is a draft no lawyer has reviewed, so nobody can accept it, and code merged without a valid agreement might have to be removed again. Please do not write a large change yet. **Issues, ideas, translations sent as suggestions, and test reports are welcome now.** This note goes away when the agreement is settled ([#149](https://github.com/skepjandi/reframe/issues/149)).
+
+Reframe is licensed under the [Mozilla Public License 2.0](LICENSE) ([LICENSING.md](LICENSING.md)). What the draft agreement asks for, in plain words, is at the top of [CLA.md](CLA.md#in-plain-words). Do not submit code you cannot license this way (GPL-only code, copied code or assets).
+
+The **Contributor agreement** check fails while anyone who wrote a commit in a pull request is not listed in `.github/agreements.txt`. The list holds account names only.

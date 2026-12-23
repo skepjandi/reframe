@@ -116,7 +116,7 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 ## Open questions
 
 - **iOS distribution** (risk 1). Owner decision needed before Phase 5; it may change the licence of the repository's iOS build.
-- **Open-source release.** Decided 2026-11-30: MPL-2.0 ([LICENSE](../../LICENSE)). Contributions need a CLA ([CLA.md](../../CLA.md), a draft that a lawyer must review before the first outside contribution) so the Owner can distribute contributed code through the app stores ([LICENSING.md](../../LICENSING.md)). Still open: a legal review of MPL-2.0, the CLA and Apple's App Store terms, and LGPL Qt (risk 1); whether to add MPL per-file headers or SPDX identifiers; a CLA bot. Bundle `LICENSE` and `NOTICE.md` with GitHub Release binaries.
+- **Open-source release.** Decided 2026-11-30: MPL-2.0 ([LICENSE](../../LICENSE)). Contributions need a CLA ([CLA.md](../../CLA.md), a draft that a lawyer must review before the first outside contribution) so the Owner can distribute contributed code through the app stores ([LICENSING.md](../../LICENSING.md)). Still open: a legal review of MPL-2.0, the CLA and Apple's App Store terms, and LGPL Qt (risk 1); whether to add MPL per-file headers or SPDX identifiers. Until it is settled a check on every pull request (`.github/workflows/contributor-agreement.yml`) refuses authors missing from `.github/agreements.txt`; the options are compared in [LICENSING.md](../../LICENSING.md#open-decision-what-contributors-agree-to). Bundle `LICENSE` and `NOTICE.md` with GitHub Release binaries.
 - **Brand.** "reframe" is a working name; trademark and store-name search not done.
 - **FFmpeg binding** (Phase 0).
 - **Timeline rendering** in QML (Phase 0).

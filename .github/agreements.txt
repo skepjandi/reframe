@@ -1,0 +1,6 @@
+# People whose code may be merged. Read by .github/workflows/contributor-agreement.yml.
+# One GitHub login per line, then the basis: `owner`, `bot`, or the agreement version and the link to the
+# comment that accepted it. Logins only: no names, no email addresses.
+vidwadeseram owner
+dependabot[bot] bot
+github-actions[bot] bot
