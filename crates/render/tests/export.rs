@@ -42,6 +42,7 @@ fn open(path: &Path) -> VideoDecoder {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Off,
+            ..DecodeOptions::default()
         },
     )
     .unwrap()

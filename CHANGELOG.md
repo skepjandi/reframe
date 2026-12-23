@@ -36,6 +36,14 @@ Not verified: the workflows have not run on GitHub runners, so the 20-minute pul
 - New check **Contributor agreement**: fails while an author of a pull request is missing from `.github/agreements.txt` (account names only). It runs from `main` and never checks out the pull request. Tested by `scripts/tests/test-check-agreement.sh`.
 - `LICENSING.md` compares the three options for the owner and a lawyer; `MAINTAINERS.md` says who can release and what happens if the owner is unavailable. The choice itself is still open.
 
+### fix(media): iPhone HDR videos are no longer overexposed
+
+**Area:** `fix(media)`
+
+- Videos recorded in HDR (HLG from iPhones, Dolby Vision 8.4, HDR10) or in wide colour (BT.2020, Display P3) are converted to normal colours in the player, exports, thumbnails, proxies and smart tools. Eight test patches stored the way an iPhone does it match Apple's own conversion within 6 levels, greys within 2, with software and with macOS hardware decoding. Other videos do not change.
+- Optimised files of such videos have to be made again: the old ones were overexposed and are no longer used.
+- Dolby Vision files without an ordinary picture inside (profile 5) are refused on import with the reason. A switch per clip for files with wrong labels follows with the next project format.
+
 ### fix: everything the editor offers works; phones can start a project
 
 **Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`

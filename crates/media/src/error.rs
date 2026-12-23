@@ -41,6 +41,8 @@ pub enum MediaError {
     Finished,
     #[error("{0} cannot be decoded: {1}")]
     Image(PathBuf, String),
+    #[error("this video cannot be shown: {0}")]
+    UnsupportedColour(String),
     #[error("{path}: {source}")]
     Io {
         path: PathBuf,

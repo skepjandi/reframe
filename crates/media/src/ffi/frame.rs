@@ -191,6 +191,15 @@ impl RawFrame {
         unsafe { (*self.ptr).data[plane] }
     }
 
+    /// The whole of plane 0 (`linesize(0) * height()` bytes), for packed formats such as RGB48LE.
+    pub(crate) fn plane0(&self) -> &[u8] {
+        let len = self.linesize(0) * self.height() as usize;
+        let data = self.data_ptr(0).cast_const();
+        // SAFETY: the frame owns its buffers; plane 0 of an allocated frame holds
+        // `linesize(0) * height` readable bytes, and the returned borrow is tied to `&self`.
+        unsafe { std::slice::from_raw_parts(data, len) }
+    }
+
     pub(crate) fn is_hardware(&self) -> bool {
         // SAFETY: the descriptor pointer is null or points to a static table entry.
         let desc = unsafe { sys::av_pix_fmt_desc_get(self.format()) };
@@ -211,6 +220,17 @@ impl RawFrame {
             } else {
                 sys::AVCOL_RANGE_MPEG
             } as _;
+        }
+    }
+
+    /// Takes over the primaries and transfer tags of `source`. `sws_scale_frame` converts between
+    /// them when they differ, so equal tags leave the light as it is and only the matrix is undone.
+    pub(crate) fn copy_light_tags(&mut self, source: &RawFrame) {
+        // SAFETY: both pointers are valid frames, `self` is owned exclusively; the fields are plain
+        // enums.
+        unsafe {
+            (*self.ptr).color_primaries = (*source.ptr).color_primaries;
+            (*self.ptr).color_trc = (*source.ptr).color_trc;
         }
     }
 

@@ -98,6 +98,45 @@ impl Drop for Packet {
     }
 }
 
+/// Colour tags and HDR side data as the stream stores them, before `probe` resolves them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StreamColour {
+    /// Raw `AVColorPrimaries`, `AVColorTransferCharacteristic`, `AVColorSpace` and `AVColorRange`.
+    pub primaries: i32,
+    pub transfer: i32,
+    pub matrix: i32,
+    pub range: i32,
+    /// `(profile, compatibility id)` from the `dvcC` record: profile is bits 7..1 of byte 2,
+    /// compatibility id is bits 7..4 of byte 4.
+    pub dolby_vision: Option<(u8, u8)>,
+    pub max_cll_nits: Option<u32>,
+    pub mastering_max_nits: Option<u32>,
+}
+
+fn ne_bytes<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
+    bytes.get(at..at + N)?.try_into().ok()
+}
+
+fn ne_i32(bytes: &[u8], at: usize) -> Option<i32> {
+    ne_bytes::<4>(bytes, at).map(i32::from_ne_bytes)
+}
+
+fn ne_u32(bytes: &[u8], at: usize) -> Option<u32> {
+    ne_bytes::<4>(bytes, at).map(u32::from_ne_bytes)
+}
+
+/// Peak luminance from an `AVMasteringDisplayMetadata` payload, in whole nits.
+fn mastering_max_nits(bytes: &[u8]) -> Option<u32> {
+    const MAX_LUMINANCE: usize = 72;
+    const HAS_LUMINANCE: usize = 84;
+    if ne_i32(bytes, HAS_LUMINANCE)? == 0 {
+        return None;
+    }
+    let num = ne_i32(bytes, MAX_LUMINANCE)?;
+    let den = ne_i32(bytes, MAX_LUMINANCE + 4)?;
+    u32::try_from(num.checked_div(den)?).ok()
+}
+
 /// Everything the safe layer needs to know about one stream, copied out by value.
 #[derive(Debug, Clone)]
 pub(crate) struct StreamDesc {
@@ -118,6 +157,7 @@ pub(crate) struct StreamDesc {
     pub channels: i32,
     pub attached_picture: bool,
     pub rotation_degrees: f64,
+    pub colour: StreamColour,
 }
 
 /// An opened demuxer.
@@ -239,6 +279,29 @@ impl Input {
                 } else {
                     0.0
                 };
+            let side_data = |kind| {
+                let side = sys::av_packet_side_data_get(
+                    (*par).coded_side_data,
+                    (*par).nb_coded_side_data,
+                    kind,
+                );
+                (!side.is_null() && !(*side).data.is_null())
+                    .then(|| std::slice::from_raw_parts((*side).data, (*side).size))
+            };
+            let dolby_vision = side_data(sys::AV_PKT_DATA_DOVI_CONF)
+                .filter(|record| record.len() >= 5)
+                .map(|record| ((record[2] >> 1) & 0x7F, (record[4] >> 4) & 0x0F));
+            let colour = StreamColour {
+                primaries: (*par).color_primaries as i32,
+                transfer: (*par).color_trc as i32,
+                matrix: (*par).color_space as i32,
+                range: (*par).color_range as i32,
+                dolby_vision,
+                max_cll_nits: side_data(sys::AV_PKT_DATA_CONTENT_LIGHT_LEVEL)
+                    .and_then(|bytes| ne_u32(bytes, 0)),
+                mastering_max_nits: side_data(sys::AV_PKT_DATA_MASTERING_DISPLAY_METADATA)
+                    .and_then(mastering_max_nits),
+            };
             let tb = (*stream).time_base;
             let avg = (*stream).avg_frame_rate;
             let real = (*stream).r_frame_rate;
@@ -261,6 +324,7 @@ impl Input {
                 attached_picture: (*stream).disposition & sys::AV_DISPOSITION_ATTACHED_PIC as c_int
                     != 0,
                 rotation_degrees,
+                colour,
             })
         }
     }

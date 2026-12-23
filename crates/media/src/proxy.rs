@@ -8,7 +8,7 @@ use crate::cancel::{CancelToken, Progress};
 use crate::encode::{Container, Encoder, ExportSettings, ExportSummary, RateControl, VideoCodec};
 use crate::error::{MediaError, Result};
 use crate::timing::frame_index_at;
-use crate::types::HwPolicy;
+use crate::types::{HdrToSdr, HwPolicy};
 use crate::video::{Fit, VideoDecoder};
 
 /// Proxy frame rate for sources that report no constant rate.
@@ -40,7 +40,12 @@ pub fn generate_proxy(
         ));
     }
     cancel.check()?;
-    let mut decoder = VideoDecoder::open_fit(path, HwPolicy::Auto, Fit::EvenFactor(scale))?;
+    let mut decoder = VideoDecoder::open_fit(
+        path,
+        HwPolicy::Auto,
+        Fit::EvenFactor(scale),
+        HdrToSdr::Automatic,
+    )?;
     let rate = decoder.info().frame_rate.unwrap_or(FALLBACK_RATE);
     let duration = decoder.duration();
     let (width, height) = decoder.output_size();
