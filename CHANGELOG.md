@@ -12,6 +12,7 @@ All notable changes to reframe are documented here.
 **Area:** `fix(core)`
 
 - A gesture that touched more than one part of the project (two tracks, the name and the canvas, a new marker) kept only its first edit's inverse, so one undo restored part of it or failed with `IdBeyondCounter` and stayed stuck. `History` now merges the inverses (`Patch::absorb`): each part keeps its oldest value. A merged step's weight is counted again, so the history limits hold. A property test undoes and redoes random edit sequences under one gesture.
+
 ### ci: tests run on GitHub for every pull request
 
 **Area:** `ci`, `build`, `docs`
