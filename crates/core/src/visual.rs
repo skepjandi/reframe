@@ -24,6 +24,7 @@ pub fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct CropRect {
     pub left: f64,
@@ -55,6 +56,7 @@ impl CropRect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Transform {
     /// Offset of the clip's anchor from the canvas center, in canvas pixels.
@@ -109,6 +111,7 @@ impl Transform {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BlendMode {
     #[default]
@@ -154,6 +157,7 @@ impl BlendMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Point {
     pub x: f64,
@@ -163,6 +167,7 @@ pub struct Point {
 /// A vertex of a custom mask path, in clip-normalized coordinates (0..1 spans the clip). Handles
 /// are offsets from the vertex; a vertex with neither handle is a corner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PathPoint {
     pub x: f64,
@@ -176,6 +181,7 @@ pub struct PathPoint {
 pub const MAX_PATH_POINTS: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MaskShape {
     Linear,
@@ -196,6 +202,7 @@ pub enum MaskShape {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Mask {
     pub shape: MaskShape,
@@ -284,6 +291,7 @@ impl Mask {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ChromaKey {
     pub color: Rgba,
@@ -302,6 +310,7 @@ impl ChromaKey {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum HslRange {
     Red,
@@ -315,6 +324,7 @@ pub enum HslRange {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct HslQualifier {
     pub range: HslRange,
@@ -327,6 +337,7 @@ pub struct HslQualifier {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CurvePoint {
     pub x: f64,
@@ -335,6 +346,7 @@ pub struct CurvePoint {
 
 /// Tone curves; an empty list is the identity. Points have strictly increasing `x` in 0..1.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Curves {
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -382,6 +394,7 @@ impl Curves {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Adjustments {
     pub brightness: f64,
@@ -408,6 +421,7 @@ pub struct Adjustments {
 
 /// The scalar adjustment parameters, which are the keyframeable ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AdjustmentParam {
     Brightness,
@@ -530,6 +544,7 @@ impl Adjustments {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Filter {
     pub id: String,
@@ -545,6 +560,7 @@ impl Filter {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Transition {
     pub kind: String,
@@ -567,6 +583,7 @@ impl Transition {
 
 /// An in, out or loop animation preset: an id the engine defines plus how long it runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Animation {
     pub id: String,

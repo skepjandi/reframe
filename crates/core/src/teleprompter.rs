@@ -22,6 +22,7 @@ pub const MAX_COUNTDOWN: Ticks = Ticks(60 * TICKS_PER_SECOND);
 pub const DEFAULT_COUNTDOWN: Ticks = Ticks(3 * TICKS_PER_SECOND);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Teleprompter {
     pub script: String,

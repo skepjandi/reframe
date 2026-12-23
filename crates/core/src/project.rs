@@ -18,6 +18,8 @@ use crate::caption::Captions;
 use crate::clip::{Clip, ClipKind};
 use crate::color::Rgba;
 use crate::effects::{EffectRegistry, SyntaxOnly};
+use crate::extensions::{Extensions, MAX_EXTENSION_BYTES};
+use crate::facts::AssetFacts;
 use crate::keyframe::KeyframeError;
 use crate::speed::SpeedError;
 use crate::teleprompter::Teleprompter;
@@ -40,9 +42,9 @@ pub enum ProjectError {
     #[error("project file is not valid: {0}")]
     Malformed(String),
     #[error(
-        "project format version {found} is newer than this build understands ({FORMAT_VERSION})"
+        "this project needs a newer version of reframe: it has format {found} and can be opened from format {needs} on; this version reads up to {FORMAT_VERSION}"
     )]
-    UnsupportedVersion { found: u32 },
+    UnsupportedVersion { found: u32, needs: u32 },
     #[error("project name must be 1 to {MAX_NAME_CHARS} characters")]
     BadName,
     #[error("canvas {width}x{height} is not allowed: sides are even and 16 to 8192")]
@@ -96,6 +98,7 @@ pub(crate) fn field(owner: Id, result: FieldResult) -> Result<(), ProjectError> 
 
 /// A project-unique identifier. Allocated by [`Project::alloc_id`], never reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Id(pub u64);
 
@@ -106,6 +109,7 @@ impl std::fmt::Display for Id {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
     Video,
@@ -116,15 +120,34 @@ pub enum AssetKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Asset {
     pub id: Id,
     pub kind: AssetKind,
     /// Relative, forward-slash path under `media/` inside the project folder.
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts: Option<AssetFacts>,
+    /// Kept and written back unchanged ([`Extensions`]).
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
+}
+
+impl Asset {
+    pub fn new(id: Id, kind: AssetKind, path: String) -> Asset {
+        Asset {
+            id,
+            kind,
+            path,
+            facts: None,
+            extensions: Extensions::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TrackKind {
     Main,
@@ -133,6 +156,7 @@ pub enum TrackKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Track {
     pub id: Id,
@@ -187,6 +211,7 @@ fn is_true(v: &bool) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Timeline {
     pub overlay: Vec<Track>,
@@ -287,6 +312,7 @@ impl Timeline {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Marker {
     pub id: Id,
@@ -303,9 +329,14 @@ impl Marker {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Project {
+    /// The format of the version that wrote the file; a newer one is kept when this build saves.
     pub format_version: u32,
+    /// The oldest format whose readers understand the file; absent means `format_version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_version: Option<u32>,
     pub name: String,
     pub canvas: Canvas,
     pub assets: Vec<Asset>,
@@ -318,7 +349,27 @@ pub struct Project {
     /// The presenter's script and scroll settings; skipped when all settings are the defaults (v4).
     #[serde(default, skip_serializing_if = "Teleprompter::is_default")]
     pub teleprompter: Teleprompter,
+    /// Kept and written back unchanged ([`Extensions`]).
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
     pub(crate) next_id: u64,
+}
+
+/// Whether this build may open a file with these versions.
+pub(crate) fn check_version(format: u32, min: Option<u32>) -> Result<(), ProjectError> {
+    let needs = min.unwrap_or(format);
+    if needs == 0 || needs > format {
+        return Err(ProjectError::Malformed(
+            "min_version is not between 1 and format_version".into(),
+        ));
+    }
+    if needs > FORMAT_VERSION {
+        return Err(ProjectError::UnsupportedVersion {
+            found: format,
+            needs,
+        });
+    }
+    Ok(())
 }
 
 impl Project {
@@ -336,6 +387,7 @@ impl Project {
     fn empty(name: &str, canvas: Canvas) -> Project {
         Project {
             format_version: FORMAT_VERSION,
+            min_version: None,
             name: name.to_owned(),
             canvas,
             assets: Vec::new(),
@@ -343,6 +395,7 @@ impl Project {
             markers: Vec::new(),
             captions: Captions::default(),
             teleprompter: Teleprompter::default(),
+            extensions: Extensions::default(),
             next_id: 2,
         }
     }
@@ -411,11 +464,7 @@ impl Project {
 
     /// Validate, additionally checking effect ids and parameters against `registry`.
     pub fn validate_with(&self, registry: &dyn EffectRegistry) -> Result<(), ProjectError> {
-        if self.format_version > FORMAT_VERSION {
-            return Err(ProjectError::UnsupportedVersion {
-                found: self.format_version,
-            });
-        }
+        check_version(self.format_version, self.min_version)?;
         let name_chars = self.name.chars().count();
         if name_chars == 0 || name_chars > MAX_NAME_CHARS {
             return Err(ProjectError::BadName);
@@ -432,7 +481,13 @@ impl Project {
         }
         for asset in &self.assets {
             validate_asset_path(&asset.path)?;
+            field(asset.id, asset.extensions.validate())?;
+            if let Some(facts) = &asset.facts {
+                field(asset.id, facts.validate())?;
+            }
         }
+        field(Id(0), self.extensions.validate())?;
+        self.check_extension_size()?;
         self.validate_ids()?;
         let ctx = Ctx {
             assets: &self.assets,
@@ -442,6 +497,35 @@ impl Project {
         check_markers(&self.markers)?;
         field(Id(0), self.captions.validate())?;
         field(Id(0), self.teleprompter.validate())
+    }
+
+    /// Extensions count together, those inside compound clips included, so that many small ones
+    /// cannot fill a file either.
+    fn check_extension_size(&self) -> Result<(), ProjectError> {
+        fn of_timeline(timeline: &Timeline) -> usize {
+            timeline
+                .tracks()
+                .flat_map(|(track, _)| &track.clips)
+                .map(|clip| {
+                    let nested = match &clip.kind {
+                        ClipKind::Compound { timeline } => of_timeline(timeline),
+                        _ => 0,
+                    };
+                    clip.extensions.bytes().saturating_add(nested)
+                })
+                .fold(0, usize::saturating_add)
+        }
+        let assets = self.assets.iter().map(|asset| asset.extensions.bytes());
+        let total = assets
+            .fold(self.extensions.bytes(), usize::saturating_add)
+            .saturating_add(of_timeline(&self.timeline));
+        if total > MAX_EXTENSION_BYTES {
+            return Err(ProjectError::InvalidField {
+                owner: 0,
+                field: "extensions.size",
+            });
+        }
+        Ok(())
     }
 
     fn check_asset_kind(
@@ -656,6 +740,7 @@ fn validate_timing_props(clip: &Clip) -> Result<(), ProjectError> {
 }
 
 fn validate_smart_props(clip: &Clip) -> Result<(), ProjectError> {
+    field(clip.id, clip.extensions.validate())?;
     let media = matches!(&clip.kind, ClipKind::Media { .. });
     field(
         clip.id,
@@ -749,7 +834,7 @@ fn validate_keyframes(clip: &Clip) -> Result<(), ProjectError> {
         }
         let (min, max) = path.range();
         track
-            .validate(min, max)
+            .validate(path.kind(), min, max)
             .map_err(|source| ProjectError::Keyframes {
                 clip: clip.id.0,
                 path: path.to_string(),
@@ -784,11 +869,11 @@ mod tests {
     pub(crate) fn project_with_two_clips() -> Project {
         let mut project = Project::new("Trip", canvas()).unwrap();
         let asset = project.alloc_id();
-        project.assets.push(Asset {
-            id: asset,
-            kind: AssetKind::Video,
-            path: "media/beach.mp4".into(),
-        });
+        project.assets.push(Asset::new(
+            asset,
+            AssetKind::Video,
+            "media/beach.mp4".into(),
+        ));
         let (a, b) = (project.alloc_id(), project.alloc_id());
         let second = Ticks::from_secs(1).unwrap();
         project.timeline.main.clips = vec![
@@ -946,11 +1031,8 @@ mod tests {
         ));
         let mut ok = project_with_two_clips();
         let image = ok.alloc_id();
-        ok.assets.push(Asset {
-            id: image,
-            kind: AssetKind::Image,
-            path: "media/bg.png".into(),
-        });
+        ok.assets
+            .push(Asset::new(image, AssetKind::Image, "media/bg.png".into()));
         ok.canvas.background = crate::canvas::Background::Image { asset: image };
         assert!(ok.validate().is_ok());
     }
@@ -980,7 +1062,8 @@ mod tests {
         assert_eq!(
             Project::from_json(&value.to_string()),
             Err(ProjectError::UnsupportedVersion {
-                found: FORMAT_VERSION + 1
+                found: FORMAT_VERSION + 1,
+                needs: FORMAT_VERSION + 1,
             })
         );
         let mut value = base.clone();
@@ -1149,16 +1232,14 @@ mod tests {
         ));
         let mut ok = project_with_two_clips();
         let lut = ok.alloc_id();
-        ok.assets.push(Asset {
-            id: lut,
-            kind: AssetKind::Lut,
-            path: "media/warm.cube".into(),
-        });
+        ok.assets
+            .push(Asset::new(lut, AssetKind::Lut, "media/warm.cube".into()));
         ok.timeline.main.clips[0].lut = Some(lut);
         assert_eq!(ok.validate(), Ok(()));
 
         let effect = |uid, id: &str| crate::effects::EffectInstance {
             uid: Id(uid),
+            version: 1,
             id: id.into(),
             params: Default::default(),
             enabled: true,
@@ -1194,7 +1275,7 @@ mod tests {
                     .iter()
                     .map(|(t, v)| crate::keyframe::Keyframe {
                         time: Ticks(*t),
-                        value: *v,
+                        value: (*v).into(),
                         interpolation: crate::keyframe::Interpolation::Linear,
                     })
                     .collect(),
@@ -1486,6 +1567,7 @@ mod tests {
         let mut clip = Clip::media(Id(5), Id(1), Ticks::ZERO, Ticks(10), Ticks::ZERO);
         clip.effects = vec![crate::effects::EffectInstance {
             uid: Id(6),
+            version: 1,
             id: "blur".into(),
             params: [("radius".to_owned(), crate::effects::ParamValue::Float(1.0))].into(),
             enabled: true,

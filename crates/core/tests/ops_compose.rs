@@ -762,11 +762,11 @@ fn operations_round_trip_through_json() {
 fn template() -> (Template, Id, Id) {
     let mut p = Project::untitled();
     let bg = p.alloc_id();
-    p.assets.push(Asset {
-        id: bg,
-        kind: AssetKind::Image,
-        path: "media/template_bg.png".into(),
-    });
+    p.assets.push(Asset::new(
+        bg,
+        AssetKind::Image,
+        "media/template_bg.png".into(),
+    ));
     let main = p.timeline.main.id;
     let c1 = p.alloc_id();
     p.timeline.main.clips.push(reframe_core::Clip::media(
@@ -968,16 +968,10 @@ fn template_with_extracted_audio_and_lut_remaps_references() {
     let mut p = Project::untitled();
     let v = p.alloc_id();
     let lut = p.alloc_id();
-    p.assets.push(Asset {
-        id: v,
-        kind: AssetKind::Video,
-        path: "media/v.mp4".into(),
-    });
-    p.assets.push(Asset {
-        id: lut,
-        kind: AssetKind::Lut,
-        path: "media/l.cube".into(),
-    });
+    p.assets
+        .push(Asset::new(v, AssetKind::Video, "media/v.mp4".into()));
+    p.assets
+        .push(Asset::new(lut, AssetKind::Lut, "media/l.cube".into()));
     let c = p.alloc_id();
     let mut video = reframe_core::Clip::media(c, v, Ticks::ZERO, secs(2), Ticks::ZERO);
     video.lut = Some(lut);

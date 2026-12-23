@@ -13,6 +13,8 @@ pub(crate) mod clipedit;
 pub mod color;
 pub(crate) mod diff;
 pub mod effects;
+pub mod extensions;
+pub mod facts;
 pub mod history;
 pub mod journal;
 pub mod keyframe;
@@ -21,6 +23,8 @@ pub mod op;
 pub mod project;
 pub mod property;
 pub mod rational;
+#[cfg(feature = "schema")]
+pub mod schema;
 pub mod snap;
 pub mod speed;
 pub mod store;
@@ -34,6 +38,7 @@ pub use apply::{apply, apply_with};
 pub use canvas::{AspectPreset, Background, Canvas};
 pub use clip::{Clip, ClipKind, Deflicker, Stabilization, StabilizeSample};
 pub use color::Rgba;
+pub use facts::AssetFacts;
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
     Asset, AssetKind, FORMAT_VERSION, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,

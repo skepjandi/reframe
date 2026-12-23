@@ -175,11 +175,8 @@ fn new_project(w: u32, h: u32, rate: u32) -> BenchResult<Project> {
 
 fn add_asset(project: &mut Project, file: &str) -> Id {
     let id = project.alloc_id();
-    project.assets.push(Asset {
-        id,
-        kind: AssetKind::Video,
-        path: format!("{MEDIA}/{file}"),
-    });
+    let path = format!("{MEDIA}/{file}");
+    project.assets.push(Asset::new(id, AssetKind::Video, path));
     id
 }
 

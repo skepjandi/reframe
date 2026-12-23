@@ -726,7 +726,7 @@ fn trim_clamps_decorations_and_rebases_keyframes() {
                 clip: f.a,
                 path: PropertyPath::Opacity,
                 time: secs(t),
-                value: v,
+                value: v.into(),
                 interpolation: Interpolation::Linear,
             },
         );
@@ -765,7 +765,7 @@ fn trim_clamps_decorations_and_rebases_keyframes() {
     );
     let a = clip(&f.project, f.a);
     let track = &a.keyframes[&PropertyPath::Opacity];
-    assert_eq!(track.sample(Ticks::ZERO), Some(0.25));
+    assert_eq!(track.sample(Ticks::ZERO), Some(0.25.into()));
 }
 
 #[test]
@@ -935,7 +935,7 @@ fn duplicating_a_clip_with_effects_gives_fresh_uids() {
                 param: "radius".into(),
             },
             time: Ticks::ZERO,
-            value: 1.0,
+            value: 1.0.into(),
             interpolation: Interpolation::Linear,
         },
     );

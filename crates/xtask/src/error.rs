@@ -4,7 +4,7 @@ use std::path::PathBuf;
 pub enum XtaskError {
     #[error("manifest: {0}")]
     Manifest(String),
-    #[error("cannot read {path}: {source}")]
+    #[error("cannot read or write {path}: {source}")]
     Io {
         path: PathBuf,
         source: std::io::Error,

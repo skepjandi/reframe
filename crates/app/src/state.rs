@@ -213,6 +213,8 @@ pub struct OpenSummary {
     pub migrated_from: Option<u32>,
     /// Clips whose stabilization or deflicker result the upgrade could not carry over.
     pub analyse_again: Vec<Id>,
+    /// Effects, transitions and the like that this build does not have; rendering skips them.
+    pub unavailable: Vec<reframe_render::Unavailable>,
     /// Journal operations from a crashed session waiting for `recover_project`.
     pub recoverable_ops: usize,
     pub journal_damaged: bool,
@@ -678,6 +680,7 @@ impl EditorState {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
             analyse_again,
+            unavailable: reframe_render::unavailable(self.project()),
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
         })
@@ -1012,6 +1015,17 @@ impl EditorState {
         for id in stale {
             if let Some(asset) = assets.iter().find(|a| a.id == id) {
                 self.assets.insert(probe_asset(&root, asset));
+            }
+        }
+        if let Doc::Stored(store) = &mut self.doc {
+            for asset in &assets {
+                let read = self
+                    .assets
+                    .get(asset.id)
+                    .and_then(|info| info.facts.clone());
+                if let Some(facts) = read.filter(|facts| asset.facts.as_ref() != Some(facts)) {
+                    store.record_facts(asset.id, facts);
+                }
             }
         }
         self.missing_media = assets

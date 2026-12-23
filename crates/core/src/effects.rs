@@ -40,6 +40,7 @@ pub fn valid_param_name(name: &str) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ParamValue {
     Float(f64),
@@ -71,15 +72,27 @@ impl ParamValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EffectInstance {
     /// Stable identity of this instance on the clip; keyframe paths refer to it.
     pub uid: Id,
     pub id: String,
+    /// Which meaning of the settings `params` follow; raised when an effect changes them.
+    #[serde(default = "first_version", skip_serializing_if = "is_first_version")]
+    pub version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, ParamValue>,
     #[serde(default = "enabled", skip_serializing_if = "is_true")]
     pub enabled: bool,
+}
+
+fn first_version() -> u32 {
+    1
+}
+
+fn is_first_version(version: &u32) -> bool {
+    *version == 1
 }
 
 fn enabled() -> bool {
@@ -94,6 +107,7 @@ impl EffectInstance {
     /// Syntax and finiteness checks; a registry adds range checks via [`check_against`].
     pub fn validate(&self) -> FieldResult {
         check(valid_identifier(&self.id), "effect.id")?;
+        check(self.version >= 1, "effect.version")?;
         check(self.params.len() <= MAX_PARAMS, "effect.params")?;
         for (name, value) in &self.params {
             check(valid_param_name(name), "effect.param_name")?;
@@ -118,6 +132,7 @@ impl EffectInstance {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ParamSpec {
     Float { min: f64, max: f64, default: f64 },
@@ -154,6 +169,7 @@ impl ParamSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct EffectSpec {
     pub id: String,
     pub params: BTreeMap<String, ParamSpec>,
@@ -214,6 +230,7 @@ mod tests {
     fn instance(id: &str, params: &[(&str, ParamValue)]) -> EffectInstance {
         EffectInstance {
             uid: Id(5),
+            version: 1,
             id: id.into(),
             params: params
                 .iter()

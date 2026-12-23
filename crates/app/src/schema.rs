@@ -263,6 +263,8 @@ pub struct EffectInstanceJson {
     pub id: String,
     pub name: String,
     pub enabled: bool,
+    /// This build has the effect in the version the project uses; otherwise it is kept and skipped.
+    pub available: bool,
     pub properties: Vec<PropertyJson>,
 }
 
@@ -317,7 +319,8 @@ pub struct KeyframeLaneJson {
 pub struct KeyJson {
     /// Relative to the clip's start.
     pub time: i64,
-    pub value: f64,
+    /// A number, `true` or `false`, or a colour as `"#RRGGBBAA"`.
+    pub value: Value,
     pub interpolation: String,
 }
 

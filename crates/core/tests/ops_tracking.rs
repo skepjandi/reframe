@@ -45,7 +45,13 @@ fn keys_of(project: &Project, id: Id, path: &str) -> Vec<(Ticks, f64)> {
         .unwrap_or_else(|| panic!("no clip {id:?}"))
         .keyframes
         .get(&path.parse().unwrap())
-        .map(|track| track.keys().iter().map(|k| (k.time, k.value)).collect())
+        .map(|track| {
+            track
+                .keys()
+                .iter()
+                .map(|k| (k.time, k.value.number().unwrap()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -62,7 +68,7 @@ fn attach_track_replaces_the_transform_keyframes_and_undoes() {
                 clip: text,
                 path: path.parse().unwrap(),
                 time: secs(1),
-                value,
+                value: value.into(),
                 interpolation: Interpolation::Linear,
             },
         );

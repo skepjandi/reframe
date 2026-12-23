@@ -494,7 +494,7 @@ impl SmartContext {
                     clip: id,
                     path,
                     time: key.time,
-                    value: value.clamp(0.0, 0.99),
+                    value: value.clamp(0.0, 0.99).into(),
                     interpolation: Interpolation::Linear,
                 });
             }

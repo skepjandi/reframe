@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::color::Rgba;
 use crate::time::Ticks;
 
 pub const MAX_KEYFRAMES: usize = 4096;
@@ -19,6 +20,8 @@ pub enum KeyframeError {
     TooMany,
     #[error("keyframe value is not finite or out of range")]
     BadValue,
+    #[error("keyframe value is of the wrong kind for this property")]
+    WrongKind,
     #[error("keyframe bezier control points are invalid")]
     BadBezier,
     #[error("keyframe time is negative")]
@@ -27,6 +30,7 @@ pub enum KeyframeError {
 
 /// How the value moves from this key to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Interpolation {
     Linear,
@@ -109,7 +113,99 @@ impl Lerp for f64 {
     }
 }
 
+/// What a key holds. A number is written as before, a colour as `{"color": "#RRGGBBAA"}`, a point
+/// as `{"point": [x, y]}`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum KeyValue {
+    Number(f64),
+    /// On or off: keeps its value until the next key.
+    Switch(bool),
+    Color {
+        color: Rgba,
+    },
+    Point {
+        point: [f64; 2],
+    },
+}
+
+/// Which [`KeyValue`] a property takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueKind {
+    Number,
+    Switch,
+    Color,
+    Point,
+}
+
+impl KeyValue {
+    pub fn kind(self) -> ValueKind {
+        match self {
+            KeyValue::Number(_) => ValueKind::Number,
+            KeyValue::Switch(_) => ValueKind::Switch,
+            KeyValue::Color { .. } => ValueKind::Color,
+            KeyValue::Point { .. } => ValueKind::Point,
+        }
+    }
+
+    pub fn number(self) -> Option<f64> {
+        match self {
+            KeyValue::Number(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn switch(self) -> Option<bool> {
+        match self {
+            KeyValue::Switch(on) => Some(on),
+            _ => None,
+        }
+    }
+
+    pub fn color(self) -> Option<Rgba> {
+        match self {
+            KeyValue::Color { color } => Some(color),
+            _ => None,
+        }
+    }
+}
+
+impl From<f64> for KeyValue {
+    fn from(value: f64) -> KeyValue {
+        KeyValue::Number(value)
+    }
+}
+
+impl From<bool> for KeyValue {
+    fn from(on: bool) -> KeyValue {
+        KeyValue::Switch(on)
+    }
+}
+
+impl From<Rgba> for KeyValue {
+    fn from(color: Rgba) -> KeyValue {
+        KeyValue::Color { color }
+    }
+}
+
+impl Lerp for KeyValue {
+    fn lerp(&self, other: &Self, progress: f64) -> Self {
+        match (*self, *other) {
+            (KeyValue::Number(a), KeyValue::Number(b)) => a.lerp(&b, progress).into(),
+            (KeyValue::Color { color: a }, KeyValue::Color { color: b }) => {
+                a.blend(b, progress).into()
+            }
+            (KeyValue::Point { point: a }, KeyValue::Point { point: b }) => KeyValue::Point {
+                point: [a[0].lerp(&b[0], progress), a[1].lerp(&b[1], progress)],
+            },
+            _ => *self,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Keyframe<T> {
     pub time: Ticks,
@@ -118,6 +214,7 @@ pub struct Keyframe<T> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "Vec<Keyframe<T>>", into = "Vec<Keyframe<T>>")]
 pub struct KeyframeTrack<T: Clone> {
     keys: Vec<Keyframe<T>>,
@@ -279,14 +376,23 @@ impl<T: Clone> KeyframeTrack<T> {
     }
 }
 
-impl KeyframeTrack<f64> {
-    /// Every key time is non-negative and every value is finite and inside `[min, max]`.
-    pub fn validate(&self, min: f64, max: f64) -> Result<(), KeyframeError> {
+impl KeyframeTrack<KeyValue> {
+    /// Every key time is non-negative, every value is of `kind`, and every number is finite and
+    /// inside `[min, max]`.
+    pub fn validate(&self, kind: ValueKind, min: f64, max: f64) -> Result<(), KeyframeError> {
         for key in &self.keys {
             if key.time < Ticks::ZERO {
                 return Err(KeyframeError::NegativeTime);
             }
-            if !key.value.is_finite() || key.value < min || key.value > max {
+            if key.value.kind() != kind {
+                return Err(KeyframeError::WrongKind);
+            }
+            let inside = match key.value {
+                KeyValue::Number(value) => (min..=max).contains(&value),
+                KeyValue::Point { point } => point.iter().all(|v| (min..=max).contains(v)),
+                KeyValue::Switch(_) | KeyValue::Color { .. } => true,
+            };
+            if !inside {
                 return Err(KeyframeError::BadValue);
             }
         }
@@ -445,15 +551,85 @@ mod tests {
         assert!(full.insert(key(3, 1.0, Interpolation::Linear)).is_ok());
     }
 
+    fn typed(keys: Vec<(i64, KeyValue)>) -> KeyframeTrack<KeyValue> {
+        let keys = keys.into_iter().map(|(time, value)| Keyframe {
+            time: Ticks(time),
+            value,
+            interpolation: Interpolation::Linear,
+        });
+        KeyframeTrack::new(keys.collect()).unwrap()
+    }
+
     #[test]
-    fn value_validation_covers_time_range_and_nan() {
-        let ok = two_keys(Interpolation::Linear);
-        assert!(ok.validate(0.0, 100.0).is_ok());
-        assert_eq!(ok.validate(0.0, 15.0), Err(KeyframeError::BadValue));
-        let nan = KeyframeTrack::new(vec![key(1, f64::NAN, Interpolation::Linear)]).unwrap();
-        assert_eq!(nan.validate(-1.0, 1.0), Err(KeyframeError::BadValue));
-        let neg = KeyframeTrack::new(vec![key(-1, 0.0, Interpolation::Linear)]).unwrap();
-        assert_eq!(neg.validate(-1.0, 1.0), Err(KeyframeError::NegativeTime));
+    fn value_validation_covers_time_range_nan_and_kind() {
+        use ValueKind::{Color, Number, Switch};
+        let ok = typed(vec![(100, 10.0.into()), (200, 20.0.into())]);
+        assert!(ok.validate(Number, 0.0, 100.0).is_ok());
+        assert_eq!(ok.validate(Number, 0.0, 15.0), Err(KeyframeError::BadValue));
+        let nan = typed(vec![(1, f64::NAN.into())]);
+        assert_eq!(
+            nan.validate(Number, -1.0, 1.0),
+            Err(KeyframeError::BadValue)
+        );
+        let early = typed(vec![(-1, 0.0.into())]);
+        assert_eq!(
+            early.validate(Number, -1.0, 1.0),
+            Err(KeyframeError::NegativeTime)
+        );
+        let mixed = typed(vec![(0, 1.0.into()), (1, true.into())]);
+        for kind in [Number, Switch, Color] {
+            assert_eq!(
+                mixed.validate(kind, 0.0, 1.0),
+                Err(KeyframeError::WrongKind)
+            );
+        }
+    }
+
+    #[test]
+    fn numbers_are_written_as_before_and_other_kinds_are_told_apart() {
+        for (value, json) in [
+            (KeyValue::Number(0.5), "0.5"),
+            (KeyValue::Switch(true), "true"),
+            (Rgba::new(1, 2, 3, 4).into(), r##"{"color":"#01020304"}"##),
+            (
+                KeyValue::Point { point: [0.5, -2.0] },
+                r#"{"point":[0.5,-2.0]}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(serde_json::from_str::<KeyValue>(json).unwrap(), value);
+        }
+        assert_eq!(serde_json::from_str::<KeyValue>("2").unwrap(), 2.0.into());
+        for bad in [
+            "null",
+            "\"1\"",
+            "[1]",
+            "{}",
+            r##"{"color":"red"}"##,
+            r#"{"point":[1]}"#,
+            r##"{"color":"#01020304","x":1}"##,
+        ] {
+            assert!(serde_json::from_str::<KeyValue>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn colours_and_points_blend_and_switches_hold() {
+        let point = |x, y| KeyValue::Point { point: [x, y] };
+        let path = typed(vec![(0, point(0.0, 10.0)), (100, point(1.0, 20.0))]);
+        assert_eq!(path.sample(Ticks(50)), Some(point(0.5, 15.0)));
+        assert!(path.validate(ValueKind::Point, 0.0, 20.0).is_ok());
+        assert_eq!(
+            path.validate(ValueKind::Point, 0.0, 19.0),
+            Err(KeyframeError::BadValue)
+        );
+        let fade = typed(vec![(0, Rgba::BLACK.into()), (100, Rgba::WHITE.into())]);
+        let grey = fade.sample(Ticks(50)).unwrap().color().unwrap();
+        // Half way to the eye, not half the sRGB number (128).
+        assert_eq!(grey, Rgba::new(99, 99, 99, 255));
+        let flip = typed(vec![(0, false.into()), (100, true.into())]);
+        assert_eq!(flip.sample(Ticks(99)), Some(false.into()));
+        assert_eq!(flip.sample(Ticks(100)), Some(true.into()));
     }
 
     #[test]

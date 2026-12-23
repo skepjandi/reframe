@@ -166,12 +166,12 @@ fn pan_keyframes_animate_constant_power_panning() {
     let track = KeyframeTrack::new(vec![
         Keyframe {
             time: Ticks::ZERO,
-            value: -1.0,
+            value: (-1.0).into(),
             interpolation: Interpolation::Linear,
         },
         Keyframe {
             time: at(10),
-            value: 1.0,
+            value: (1.0).into(),
             interpolation: Interpolation::Linear,
         },
     ])
@@ -216,12 +216,12 @@ fn keyframed_volume_follows_the_curve_in_decibels() {
     let track = KeyframeTrack::new(vec![
         Keyframe {
             time: Ticks(0),
-            value: 0.0,
+            value: (0.0).into(),
             interpolation: Interpolation::Linear,
         },
         Keyframe {
             time: at(10),
-            value: -20.0,
+            value: (-20.0).into(),
             interpolation: Interpolation::Linear,
         },
     ])
@@ -478,11 +478,8 @@ fn voice_effects_change_the_sound_and_unknown_ones_fail() {
         assert_ne!(out.samples(), plain.samples(), "{id} changes the signal");
     }
     fx.clip_mut(c).audio.voice_effect = Some("nope".to_owned());
-    let e = fx
-        .renderer()
-        .audio_mix(&fx.project, Ticks(0)..at(10))
-        .unwrap_err();
-    assert!(matches!(e, RenderError::UnknownVoice { .. }), "{e:?}");
+    assert_eq!(full(&fx, 10).samples(), plain.samples(), "skipped");
+    assert_eq!(reframe_render::unavailable(&fx.project)[0].what, "voice");
 }
 
 #[test]

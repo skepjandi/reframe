@@ -18,6 +18,7 @@ pub const MAX_SLOT_NAME: usize = 64;
 pub const MAX_FILL_TEXT_CHARS: usize = crate::text::MAX_TEXT_CHARS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SlotKind {
     /// A media, sticker or freeze clip whose asset the user replaces.
@@ -27,6 +28,7 @@ pub enum SlotKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
     pub name: String,
@@ -37,6 +39,7 @@ pub struct Slot {
 
 /// What the user puts into a slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SlotFill {
     /// An asset of the project the template is applied to.
@@ -49,6 +52,7 @@ pub enum SlotFill {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Template {
     pub name: String,
@@ -164,8 +168,7 @@ pub(crate) fn instantiate(
         asset_map.insert(asset.id, id);
         new_assets.push(Asset {
             id,
-            kind: asset.kind,
-            path: asset.path.clone(),
+            ..asset.clone()
         });
     }
 

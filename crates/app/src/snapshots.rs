@@ -534,7 +534,7 @@ impl EditorState {
                     .iter()
                     .map(|k| KeyJson {
                         time: k.time.0,
-                        value: k.value,
+                        value: crate::props::key_json(k.value),
                         interpolation: serde_json::to_value(k.interpolation)
                             .ok()
                             .and_then(|v| match v {

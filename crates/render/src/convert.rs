@@ -23,8 +23,6 @@ use reframe_fx::effects::{EffectDef, ParamKind, Params};
 use reframe_fx::lut::Lut;
 use reframe_fx::{Curve, Curves, Hsl, Look, LutLayer};
 
-use crate::error::{RenderError, Result};
-
 pub fn blend_mode(mode: CoreBlend) -> BlendMode {
     match mode {
         CoreBlend::Normal => BlendMode::Normal,
@@ -69,6 +67,13 @@ pub fn resolve(clip: &Clip, rel: Ticks) -> Resolved {
     transform.crop.top = at(PropertyPath::CropTop, transform.crop.top);
     transform.crop.right = at(PropertyPath::CropRight, transform.crop.right);
     transform.crop.bottom = at(PropertyPath::CropBottom, transform.crop.bottom);
+    let on = |path: PropertyPath, base: bool| {
+        clip.key_value_at(&path, rel)
+            .and_then(|value| value.switch())
+            .unwrap_or(base)
+    };
+    transform.flip_h = on(PropertyPath::FlipH, transform.flip_h);
+    transform.flip_v = on(PropertyPath::FlipV, transform.flip_v);
     let mut adjustments = clip.adjustments.clone();
     for param in AdjustmentParam::ALL {
         let value = at(PropertyPath::Adjustment(param), adjustments.get(param));
@@ -216,15 +221,11 @@ pub fn chroma_key(key: &CoreChroma) -> ChromaKey {
     }
 }
 
-/// The engine transition with the given id (`TransitionKind::name`).
-pub fn transition_kind(clip: u64, id: &str) -> Result<TransitionKind> {
+/// The engine transition with the given id (`TransitionKind::name`), if this build has it.
+pub fn transition_kind(id: &str) -> Option<TransitionKind> {
     TransitionKind::catalog()
         .into_iter()
         .find(|k| k.name() == id)
-        .ok_or_else(|| RenderError::UnknownTransition {
-            clip,
-            kind: id.to_owned(),
-        })
 }
 
 /// Shapes a linear `fraction` of a transition with the project's easing curve. The engine then
@@ -623,12 +624,9 @@ mod tests {
     #[test]
     fn transitions_resolve_by_engine_name() {
         for kind in TransitionKind::catalog() {
-            assert_eq!(transition_kind(1, kind.name()).unwrap(), kind);
+            assert_eq!(transition_kind(kind.name()), Some(kind));
         }
-        assert!(matches!(
-            transition_kind(5, "spiral"),
-            Err(RenderError::UnknownTransition { clip: 5, .. })
-        ));
+        assert_eq!(transition_kind("spiral"), None);
     }
 
     #[test]

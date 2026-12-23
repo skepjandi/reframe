@@ -1,0 +1,2172 @@
+{
+  "$defs": {
+    "Adjustments": {
+      "additionalProperties": false,
+      "properties": {
+        "brightness": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "contrast": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "curves": {
+          "$ref": "#/$defs/Curves"
+        },
+        "exposure": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "grain": {
+          "default": 0.0,
+          "description": "0 to 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "highlights": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "hsl": {
+          "items": {
+            "$ref": "#/$defs/HslQualifier"
+          },
+          "type": "array"
+        },
+        "hue": {
+          "default": 0.0,
+          "description": "-180 to 180 degrees.",
+          "format": "double",
+          "type": "number"
+        },
+        "saturation": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "shadows": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "sharpen": {
+          "default": 0.0,
+          "description": "0 to 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "temperature": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "tint": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "vignette": {
+          "default": 0.0,
+          "description": "0 to 100.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Align": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "type": "string"
+    },
+    "AnalyseAgain": {
+      "additionalProperties": false,
+      "description": "The analysis kinds a clip must run again after a format upgrade dropped their saved values.",
+      "properties": {
+        "deflicker": {
+          "type": "boolean"
+        },
+        "stabilize": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Animation": {
+      "additionalProperties": false,
+      "description": "An in, out or loop animation preset: an id the engine defines plus how long it runs.",
+      "properties": {
+        "duration": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "duration"
+      ],
+      "type": "object"
+    },
+    "Asset": {
+      "additionalProperties": false,
+      "properties": {
+        "extensions": {
+          "$ref": "#/$defs/Extensions",
+          "description": "Kept and written back unchanged ([`Extensions`])."
+        },
+        "facts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetFacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssetKind"
+        },
+        "path": {
+          "description": "Relative, forward-slash path under `media/` inside the project folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "path"
+      ],
+      "type": "object"
+    },
+    "AssetFacts": {
+      "additionalProperties": false,
+      "description": "Claims by the file, not measurements: never a basis for memory limits. A value that does not\napply is left out (a photo has no duration, a sound no size).",
+      "properties": {
+        "bytes": {
+          "default": 0,
+          "description": "The file's size.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duration": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "frame_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameRate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when the file has no constant rate."
+        },
+        "has_audio": {
+          "type": "boolean"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rotation": {
+          "description": "Degrees counter-clockwise the stored picture is turned to be shown: 0, 90, 180 or 270.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "description": "The size as shown, with `rotation` applied.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "AssetKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "video",
+            "audio",
+            "image"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "lut",
+          "description": "A `.cube` or Hald LUT used by color-grade clips.",
+          "type": "string"
+        }
+      ]
+    },
+    "AudioProps": {
+      "additionalProperties": false,
+      "properties": {
+        "duck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Auto-ducking under speech on other clips; absent means no ducking."
+        },
+        "enhance_voice": {
+          "default": false,
+          "type": "boolean"
+        },
+        "extracted_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The video clip this audio was extracted from, if any."
+        },
+        "fade_in": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
+        "fade_out": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "hum_removal": {
+          "default": false,
+          "type": "boolean"
+        },
+        "loudness_normalize": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mute": {
+          "default": false,
+          "type": "boolean"
+        },
+        "noise_reduction": {
+          "default": false,
+          "type": "boolean"
+        },
+        "pan": {
+          "default": 0.0,
+          "description": "-1 (left) to 1 (right).",
+          "format": "double",
+          "type": "number"
+        },
+        "vocal_isolation": {
+          "$ref": "#/$defs/VocalIsolation",
+          "default": "off"
+        },
+        "voice_effect": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Background": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "solid": {
+              "$ref": "#/$defs/Rgba"
+            }
+          },
+          "required": [
+            "solid"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A blurred, enlarged copy of the main track; `radius` in percent of the canvas width.",
+          "properties": {
+            "blur_main": {
+              "additionalProperties": false,
+              "properties": {
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "blur_main"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "additionalProperties": false,
+              "properties": {
+                "asset": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "asset"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "image"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BlendMode": {
+      "enum": [
+        "normal",
+        "multiply",
+        "screen",
+        "overlay",
+        "darken",
+        "lighten",
+        "color_dodge",
+        "color_burn",
+        "hard_light",
+        "soft_light",
+        "difference",
+        "exclusion",
+        "add",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity"
+      ],
+      "type": "string"
+    },
+    "Canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "$ref": "#/$defs/Background"
+        },
+        "frame_rate": {
+          "$ref": "#/$defs/FrameRate"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "frame_rate"
+      ],
+      "type": "object"
+    },
+    "CaptionStyle": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/Align",
+          "default": "center"
+        },
+        "bold": {
+          "default": false,
+          "type": "boolean"
+        },
+        "color": {
+          "$ref": "#/$defs/Rgba",
+          "default": "#FFFFFFFF"
+        },
+        "font_family": {
+          "default": "sans-serif",
+          "type": "string"
+        },
+        "highlight_color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "highlight_words": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "italic": {
+          "default": false,
+          "type": "boolean"
+        },
+        "outline_color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "default": 48.0,
+          "format": "double",
+          "type": "number"
+        },
+        "underline": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Captions": {
+      "additionalProperties": false,
+      "properties": {
+        "cues": {
+          "default": [],
+          "description": "Sorted by `(start, id)`; cues may overlap (bilingual or speaker tracks).",
+          "items": {
+            "$ref": "#/$defs/Cue"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CharAnimation": {
+      "additionalProperties": false,
+      "description": "Per-character animation: a preset id the engine defines and the time between characters.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "stagger": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "stagger"
+      ],
+      "type": "object"
+    },
+    "ChromaKey": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "intensity": {
+          "description": "How far from the key color still counts as background, 0 to 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "shadow": {
+          "default": 0.0,
+          "description": "Shadow retention, 0 to 100.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "intensity"
+      ],
+      "type": "object"
+    },
+    "Clip": {
+      "additionalProperties": false,
+      "properties": {
+        "adjustments": {
+          "$ref": "#/$defs/Adjustments"
+        },
+        "analyse_again": {
+          "$ref": "#/$defs/AnalyseAgain",
+          "description": "Analysis that must be run again because a format upgrade could not carry its saved values\nover (they were keyed by clip frame). Each kind is flagged on its own."
+        },
+        "animation_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Animation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "animation_loop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Animation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "animation_out": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Animation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioProps"
+        },
+        "blend": {
+          "$ref": "#/$defs/BlendMode"
+        },
+        "chroma_key": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChromaKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cutout": {
+          "type": "boolean"
+        },
+        "deflicker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Deflicker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "description": "How long it occupies the timeline.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "effects": {
+          "items": {
+            "$ref": "#/$defs/EffectInstance"
+          },
+          "type": "array"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions",
+          "description": "Kept and written back unchanged ([`Extensions`])."
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "keyframes": {
+          "additionalProperties": false,
+          "description": "Animated properties; key times are relative to the clip's start.",
+          "patternProperties": {
+            "^(opacity|transform\\.[a-z_.]+|audio\\.(volume|pan)|adjust\\.[a-z_]+|mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+)$": {
+              "$ref": "#/$defs/KeyframeTrack"
+            }
+          },
+          "type": "object"
+        },
+        "kind": {
+          "$ref": "#/$defs/ClipKind"
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A LUT asset."
+        },
+        "mask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mask"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        },
+        "slowmo": {
+          "type": "boolean"
+        },
+        "speed": {
+          "$ref": "#/$defs/Speed"
+        },
+        "stabilization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stabilization"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start": {
+          "description": "Where the clip begins on the timeline.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform"
+        },
+        "transition_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Transition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition_out": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Transition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trim_in": {
+          "description": "Where in the source (media) or nested timeline (compound) it begins playing.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "start",
+        "duration",
+        "trim_in"
+      ],
+      "type": "object"
+    },
+    "ClipKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A video, image or audio asset.",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "media",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "center"
+            },
+            "background": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextBox"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bold": {
+              "default": false,
+              "type": "boolean"
+            },
+            "char_animation": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CharAnimation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "color": {
+              "$ref": "#/$defs/Rgba",
+              "default": "#FFFFFFFF"
+            },
+            "font_family": {
+              "default": "sans-serif",
+              "type": "string"
+            },
+            "italic": {
+              "default": false,
+              "type": "boolean"
+            },
+            "letter_spacing": {
+              "default": 0.0,
+              "description": "Extra space between characters, in canvas pixels.",
+              "format": "double",
+              "type": "number"
+            },
+            "line_spacing": {
+              "default": 1.0,
+              "description": "Multiplier on the font's line height.",
+              "format": "double",
+              "type": "number"
+            },
+            "preset": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shadow": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Shadow"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "size": {
+              "default": 64.0,
+              "description": "Height in canvas pixels.",
+              "format": "double",
+              "type": "number"
+            },
+            "stroke": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Stroke"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            },
+            "underline": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An image or animated (video) asset placed as a sticker.",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "sticker",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An adjustment layer: its effects, filter and adjustments apply to everything below it.",
+          "properties": {
+            "type": {
+              "const": "effect",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A nested timeline, flattened on demand.",
+          "properties": {
+            "timeline": {
+              "$ref": "#/$defs/Timeline"
+            },
+            "type": {
+              "const": "compound",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "timeline"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A still of `source_time` in a video or image asset held for the clip's duration.",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id"
+            },
+            "source_time": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "freeze",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "asset",
+            "source_time"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CropRect": {
+      "additionalProperties": false,
+      "properties": {
+        "bottom": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "left": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "right": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "top": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Cue": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "default": 0,
+          "description": "Assigned by the project; ignored on input to `SetCaptions` and `AddCue`."
+        },
+        "lane": {
+          "description": "Stacked lane: 0 is the bottom (primary) lane; 1.. stack above it.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "speaker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptionStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "words": {
+          "items": {
+            "$ref": "#/$defs/Word"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text"
+      ],
+      "type": "object"
+    },
+    "CurvePoint": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "Curves": {
+      "additionalProperties": false,
+      "description": "Tone curves; an empty list is the identity. Points have strictly increasing `x` in 0..1.",
+      "properties": {
+        "blue": {
+          "items": {
+            "$ref": "#/$defs/CurvePoint"
+          },
+          "type": "array"
+        },
+        "green": {
+          "items": {
+            "$ref": "#/$defs/CurvePoint"
+          },
+          "type": "array"
+        },
+        "master": {
+          "items": {
+            "$ref": "#/$defs/CurvePoint"
+          },
+          "type": "array"
+        },
+        "red": {
+          "items": {
+            "$ref": "#/$defs/CurvePoint"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Deflicker": {
+      "additionalProperties": false,
+      "properties": {
+        "gains": {
+          "description": "One gain per measured source time, in ascending `at` order.",
+          "items": {
+            "$ref": "#/$defs/DeflickerGain"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "gains"
+      ],
+      "type": "object"
+    },
+    "DeflickerGain": {
+      "additionalProperties": false,
+      "description": "The deflicker gain of one measured source time.",
+      "properties": {
+        "at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "gain": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "gain"
+      ],
+      "type": "object"
+    },
+    "Duck": {
+      "additionalProperties": false,
+      "description": "Auto-ducking: while other clips of the same timeline carry speech (the energy-based\nvoice-activity detector of `reframe-ai`), this clip is attenuated by `amount_db`,\nfading down over `attack` and back up over `release`.",
+      "properties": {
+        "amount_db": {
+          "default": 12.0,
+          "description": "Attenuation while speech is present, in dB (positive depth).",
+          "format": "double",
+          "type": "number"
+        },
+        "attack": {
+          "default": 14112000,
+          "description": "Time to fade from full level down to the ducked level after speech starts.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "release": {
+          "default": 282240000,
+          "description": "Time to fade back to full level after speech ends.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "EffectInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ParamValue"
+          },
+          "type": "object"
+        },
+        "uid": {
+          "$ref": "#/$defs/Id",
+          "description": "Stable identity of this instance on the clip; keyframe paths refer to it."
+        },
+        "version": {
+          "description": "Which meaning of the settings `params` follow; raised when an effect changes them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "uid",
+        "id"
+      ],
+      "type": "object"
+    },
+    "Extensions": {
+      "additionalProperties": true,
+      "description": "Values by namespaced name, for example `com.example.rating`.",
+      "type": "object"
+    },
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "intensity": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "FrameRate": {
+      "description": "A frame rate as the exact fraction `num/den` frames per second whose frame is a whole number\nof ticks. Constructing or deserializing one that is not exact is an error, so every\n`FrameRate` in the program has an exact [`FrameRate::ticks_per_frame`].",
+      "properties": {
+        "den": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "num": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "num",
+        "den"
+      ],
+      "type": "object"
+    },
+    "HslQualifier": {
+      "additionalProperties": false,
+      "properties": {
+        "hue": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "luminance": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "range": {
+          "$ref": "#/$defs/HslRange"
+        },
+        "saturation": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "range"
+      ],
+      "type": "object"
+    },
+    "HslRange": {
+      "enum": [
+        "red",
+        "orange",
+        "yellow",
+        "green",
+        "cyan",
+        "blue",
+        "purple",
+        "magenta"
+      ],
+      "type": "string"
+    },
+    "Id": {
+      "description": "A project-unique identifier. Allocated by [`Project::alloc_id`], never reused.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Interpolation": {
+      "description": "How the value moves from this key to the next.",
+      "oneOf": [
+        {
+          "enum": [
+            "linear",
+            "ease_in",
+            "ease_out",
+            "ease_in_out"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "hold",
+          "description": "Keep this key's value until the next key.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "CSS-style cubic bezier through (0,0) and (1,1); `x1` and `x2` are in `[0, 1]`.",
+          "properties": {
+            "cubic": {
+              "additionalProperties": false,
+              "properties": {
+                "x1": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "x2": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "y1": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "y2": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x1",
+                "y1",
+                "x2",
+                "y2"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cubic"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "KeyValue": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "On or off: keeps its value until the next key.",
+          "type": "boolean"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/Rgba"
+            }
+          },
+          "required": [
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "What a key holds. A number is written as before, a colour as `{\"color\": \"#RRGGBBAA\"}`, a point\nas `{\"point\": [x, y]}`."
+    },
+    "Keyframe": {
+      "additionalProperties": false,
+      "properties": {
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "time": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "value": {
+          "$ref": "#/$defs/KeyValue"
+        }
+      },
+      "required": [
+        "time",
+        "value",
+        "interpolation"
+      ],
+      "type": "object"
+    },
+    "KeyframeTrack": {
+      "items": {
+        "$ref": "#/$defs/Keyframe"
+      },
+      "type": "array"
+    },
+    "Marker": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "time": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "label",
+        "color"
+      ],
+      "type": "object"
+    },
+    "Mask": {
+      "additionalProperties": false,
+      "properties": {
+        "center_x": {
+          "default": 0.5,
+          "description": "Center within the clip, 0..1.",
+          "format": "double",
+          "type": "number"
+        },
+        "center_y": {
+          "default": 0.5,
+          "format": "double",
+          "type": "number"
+        },
+        "expansion": {
+          "default": 0.0,
+          "description": "Grow (positive) or shrink (negative) the mask, in percent of the shorter side.",
+          "format": "double",
+          "type": "number"
+        },
+        "feather": {
+          "default": 0.0,
+          "description": "Edge softness as a percentage of the shorter side, 0 to 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "height": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "invert": {
+          "default": false,
+          "type": "boolean"
+        },
+        "rotation": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "shape": {
+          "$ref": "#/$defs/MaskShape"
+        },
+        "width": {
+          "default": 1.0,
+          "description": "Size as a fraction of the clip.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "type": "object"
+    },
+    "MaskShape": {
+      "oneOf": [
+        {
+          "enum": [
+            "linear",
+            "mirror",
+            "circle",
+            "heart"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "rectangle": {
+              "additionalProperties": false,
+              "properties": {
+                "corner_radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "corner_radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rectangle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "star": {
+              "additionalProperties": false,
+              "properties": {
+                "inner_ratio": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "points": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "points",
+                "inner_ratio"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "star"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A closed polygon or bezier path.",
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "points": {
+                  "items": {
+                    "$ref": "#/$defs/PathPoint"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "points"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ParamValue": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "float": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "float"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "int": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "int"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bool": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "bool"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Straight RGBA components in 0..1.",
+          "properties": {
+            "color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            }
+          },
+          "required": [
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PathPoint": {
+      "additionalProperties": false,
+      "description": "A vertex of a custom mask path, in clip-normalized coordinates (0..1 spans the clip). Handles\nare offsets from the vertex; a vertex with neither handle is a corner.",
+      "properties": {
+        "handle_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handle_out": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "Point": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "Rational": {
+      "additionalProperties": false,
+      "properties": {
+        "den": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "num": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "num",
+        "den"
+      ],
+      "type": "object"
+    },
+    "Rgba": {
+      "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB).",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "type": "string"
+    },
+    "Shadow": {
+      "additionalProperties": false,
+      "properties": {
+        "blur": {
+          "format": "double",
+          "type": "number"
+        },
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "dx": {
+          "format": "double",
+          "type": "number"
+        },
+        "dy": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "dx",
+        "dy",
+        "blur"
+      ],
+      "type": "object"
+    },
+    "Speed": {
+      "additionalProperties": false,
+      "description": "A constant rate or a curve, plus the reverse flag.",
+      "properties": {
+        "curve": {
+          "items": {
+            "$ref": "#/$defs/SpeedPoint"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "curve_offset": {
+          "description": "Where the clip's first tick sits on the curve; head trims move this instead of the points.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "rate": {
+          "$ref": "#/$defs/Rational"
+        },
+        "reverse": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SpeedPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "handle_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rational"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tangent entering this point, in speed units per whole segment; `None` = secant."
+        },
+        "handle_out": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rational"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tangent leaving this point, in speed units per whole segment; `None` = secant."
+        },
+        "speed": {
+          "$ref": "#/$defs/Rational"
+        },
+        "time": {
+          "description": "Offset on the timeline from the curve origin (clip start plus the clip's curve offset).",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "time",
+        "speed"
+      ],
+      "type": "object"
+    },
+    "Stabilization": {
+      "additionalProperties": false,
+      "properties": {
+        "samples": {
+          "description": "One correction per measured source time, in ascending `at` order.",
+          "items": {
+            "$ref": "#/$defs/StabilizeSample"
+          },
+          "type": "array"
+        },
+        "zoom": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "samples",
+        "zoom"
+      ],
+      "type": "object"
+    },
+    "StabilizeSample": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "The source time of the frame this correction is for.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "rotation": {
+          "description": "Clockwise radians about the picture's centre.",
+          "format": "double",
+          "type": "number"
+        },
+        "scale": {
+          "format": "double",
+          "type": "number"
+        },
+        "translate_x": {
+          "description": "Source pixels the picture's centre moves right.",
+          "format": "double",
+          "type": "number"
+        },
+        "translate_y": {
+          "description": "Source pixels the picture's centre moves down.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "translate_x",
+        "translate_y",
+        "rotation",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "Stroke": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "width"
+      ],
+      "type": "object"
+    },
+    "Teleprompter": {
+      "additionalProperties": false,
+      "properties": {
+        "countdown": {
+          "default": 2116800000,
+          "description": "Lead-in before the scroll starts.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "font_size": {
+          "default": 64.0,
+          "description": "Presentation font size in pixels at the canvas scale.",
+          "format": "double",
+          "type": "number"
+        },
+        "mirror": {
+          "default": false,
+          "description": "Mirrored horizontally, for a beam-splitter rig reading the script through the lens.",
+          "type": "boolean"
+        },
+        "script": {
+          "default": "",
+          "type": "string"
+        },
+        "speed": {
+          "default": 100,
+          "description": "Scroll rate in hundredths of a line per second; 0 holds the script still.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "TextBox": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "corner_radius": {
+          "format": "double",
+          "type": "number"
+        },
+        "padding": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "padding",
+        "corner_radius"
+      ],
+      "type": "object"
+    },
+    "Timeline": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "items": {
+            "$ref": "#/$defs/Track"
+          },
+          "type": "array"
+        },
+        "magnet": {
+          "description": "Main-track magnet: operations that touch the main track close its gaps afterwards.",
+          "type": "boolean"
+        },
+        "main": {
+          "$ref": "#/$defs/Track"
+        },
+        "overlay": {
+          "items": {
+            "$ref": "#/$defs/Track"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "overlay",
+        "main",
+        "audio"
+      ],
+      "type": "object"
+    },
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "description": "Sorted by `start`; clips on one track never overlap.",
+          "items": {
+            "$ref": "#/$defs/Clip"
+          },
+          "type": "array"
+        },
+        "hidden": {
+          "description": "The track's clips are not drawn (picture tracks only).",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "locked": {
+          "description": "Editing is refused (move, trim, split, delete, duplicate, placing new clips).",
+          "type": "boolean"
+        },
+        "muted": {
+          "description": "The track's clips make no sound in preview and export.",
+          "type": "boolean"
+        },
+        "solo": {
+          "description": "While any audio track is solo, only soloed audio tracks make sound.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "clips"
+      ],
+      "type": "object"
+    },
+    "Transform": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_x": {
+          "default": 0.5,
+          "description": "Anchor inside the clip, 0..1 on each axis (0.5, 0.5 = center).",
+          "format": "double",
+          "type": "number"
+        },
+        "anchor_y": {
+          "default": 0.5,
+          "format": "double",
+          "type": "number"
+        },
+        "crop": {
+          "$ref": "#/$defs/CropRect",
+          "default": {
+            "bottom": 0.0,
+            "left": 0.0,
+            "right": 0.0,
+            "top": 0.0
+          }
+        },
+        "flip_h": {
+          "default": false,
+          "type": "boolean"
+        },
+        "flip_v": {
+          "default": false,
+          "type": "boolean"
+        },
+        "position_x": {
+          "default": 0.0,
+          "description": "Offset of the clip's anchor from the canvas center, in canvas pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "position_y": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "rotation": {
+          "default": 0.0,
+          "description": "Clockwise degrees.",
+          "format": "double",
+          "type": "number"
+        },
+        "scale_x": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "scale_y": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Transition": {
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "ease": {
+          "$ref": "#/$defs/Interpolation",
+          "default": "linear"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "duration"
+      ],
+      "type": "object"
+    },
+    "VocalIsolation": {
+      "description": "Classical center-channel vocal processing: mid/side extraction, **not** a learned\nsource separator. It assumes the vocals sit in the middle of a stereo mix; anything\npanned off-center is treated as an instrument and survives both modes.",
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "isolate",
+          "description": "Keep the center (the vocals, on a typical mix) and drop the sides.",
+          "type": "string"
+        },
+        {
+          "const": "remove",
+          "description": "Drop the center and keep the sides.",
+          "type": "string"
+        }
+      ]
+    },
+    "Word": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "start": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/Asset"
+      },
+      "type": "array"
+    },
+    "canvas": {
+      "$ref": "#/$defs/Canvas"
+    },
+    "captions": {
+      "$ref": "#/$defs/Captions"
+    },
+    "extensions": {
+      "$ref": "#/$defs/Extensions",
+      "description": "Kept and written back unchanged ([`Extensions`])."
+    },
+    "format_version": {
+      "description": "The format of the version that wrote the file; a newer one is kept when this build saves.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "markers": {
+      "description": "Sorted by `(time, id)`.",
+      "items": {
+        "$ref": "#/$defs/Marker"
+      },
+      "type": "array"
+    },
+    "min_version": {
+      "description": "The oldest format whose readers understand the file; absent means `format_version`.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "next_id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "teleprompter": {
+      "$ref": "#/$defs/Teleprompter",
+      "description": "The presenter's script and scroll settings; skipped when all settings are the defaults (v4)."
+    },
+    "timeline": {
+      "$ref": "#/$defs/Timeline"
+    }
+  },
+  "required": [
+    "format_version",
+    "name",
+    "canvas",
+    "assets",
+    "timeline",
+    "next_id"
+  ],
+  "title": "Reframe project, format 7",
+  "type": "object"
+}

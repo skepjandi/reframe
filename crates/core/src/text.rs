@@ -10,6 +10,7 @@ use crate::visual::{FieldResult, check, in_range};
 pub const MAX_TEXT_CHARS: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Align {
     Left,
@@ -19,6 +20,7 @@ pub enum Align {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Stroke {
     pub color: Rgba,
@@ -26,6 +28,7 @@ pub struct Stroke {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Shadow {
     pub color: Rgba,
@@ -35,6 +38,7 @@ pub struct Shadow {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TextBox {
     pub color: Rgba,
@@ -44,6 +48,7 @@ pub struct TextBox {
 
 /// Per-character animation: a preset id the engine defines and the time between characters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CharAnimation {
     pub id: String,
@@ -51,6 +56,7 @@ pub struct CharAnimation {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TextContent {
     pub text: String,

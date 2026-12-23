@@ -126,8 +126,8 @@ fn reversed(audio: &Audio) -> Result<Audio> {
     )?)
 }
 
-fn voice(clip: u64, id: &str) -> Result<VoicePreset> {
-    Ok(match id {
+pub(crate) fn voice(id: &str) -> Option<VoicePreset> {
+    Some(match id {
         "chipmunk" => VoicePreset::Chipmunk,
         "deep" => VoicePreset::Deep,
         "robot" => VoicePreset::Robot,
@@ -135,12 +135,7 @@ fn voice(clip: u64, id: &str) -> Result<VoicePreset> {
         "telephone" => VoicePreset::Telephone,
         "megaphone" => VoicePreset::Megaphone,
         "cave" => VoicePreset::Cave,
-        _ => {
-            return Err(RenderError::UnknownVoice {
-                clip,
-                id: id.to_owned(),
-            });
-        }
+        _ => return None,
     })
 }
 
@@ -352,7 +347,7 @@ impl Renderer {
             times.dedup();
             src.pan_keyframes = times
                 .into_iter()
-                .filter_map(|t| track.sample(t).map(|pan| (t, pan as f32)))
+                .filter_map(|t| Some((t, track.sample(t)?.number()? as f32)))
                 .collect();
             src.keyframe_interp = Interp::Linear;
         }
@@ -373,7 +368,7 @@ impl Renderer {
                 times.dedup();
                 src.volume_keyframes = times
                     .into_iter()
-                    .filter_map(|t| track.sample(t).map(|db| (t, db_to_lin(db as f32))))
+                    .filter_map(|t| Some((t, db_to_lin(track.sample(t)?.number()? as f32))))
                     .collect();
                 src.keyframe_interp = Interp::Linear;
                 src.gain_db = 0.0;
@@ -449,8 +444,8 @@ impl Renderer {
             audio = reversed(&audio)?;
         }
         let (mut audio, varispeed) = audio_time_map(audio, clip, &map, span, options)?;
-        if let Some(id) = &clip.audio.voice_effect {
-            audio = apply_voice(&audio, voice(clip.id.0, id)?)?;
+        if let Some(preset) = clip.audio.voice_effect.as_deref().and_then(voice) {
+            audio = apply_voice(&audio, preset)?;
         }
         if clip.audio.loudness_normalize {
             match normalize_to(&audio, NORMALIZE_LUFS, Some(NORMALIZE_CEILING_DBTP)) {
@@ -509,12 +504,9 @@ mod tests {
             ("megaphone", VoicePreset::Megaphone),
             ("cave", VoicePreset::Cave),
         ] {
-            assert_eq!(voice(1, id).unwrap(), preset);
+            assert_eq!(voice(id), Some(preset));
         }
-        assert!(matches!(
-            voice(3, "x"),
-            Err(RenderError::UnknownVoice { clip: 3, .. })
-        ));
+        assert_eq!(voice("x"), None);
     }
 
     #[test]

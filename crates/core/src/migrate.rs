@@ -28,7 +28,7 @@ use crate::clip::{
     Deflicker, DeflickerGain, Stabilization, StabilizeSample, keyed_by_source_time,
     shown_source_time,
 };
-use crate::project::{FORMAT_VERSION, ProjectError};
+use crate::project::{FORMAT_VERSION, ProjectError, check_version};
 use crate::speed::{Speed, TimeMap};
 use crate::time::{FrameRate, Ticks};
 
@@ -38,7 +38,10 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
         .and_then(Value::as_u64)
         .ok_or_else(|| ProjectError::Malformed("format_version missing or not a number".into()))?;
     if version > u64::from(FORMAT_VERSION) {
-        return Ok(());
+        // Checked before the fields: a newer file may have some this build has never heard of.
+        let number = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
+        let min = value.get("min_version").and_then(Value::as_u64);
+        return check_version(number(version), min.map(number));
     }
     if version == 0 {
         return Err(ProjectError::Malformed(
@@ -386,8 +389,14 @@ mod tests {
             assert!(matches!(upgrade(&mut v), Err(ProjectError::Malformed(_))));
         }
         let mut future = json!({"format_version": 99});
-        assert_eq!(upgrade(&mut future), Ok(()));
-        assert_eq!(future["format_version"], 99);
+        assert!(matches!(
+            upgrade(&mut future),
+            Err(ProjectError::UnsupportedVersion { found: 99, .. })
+        ));
+        let mut readable = json!({"format_version": 99, "min_version": FORMAT_VERSION});
+        let before = readable.clone();
+        assert_eq!(upgrade(&mut readable), Ok(()));
+        assert_eq!(readable, before);
     }
 
     #[test]

@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioProps;
 use crate::effects::EffectInstance;
-use crate::keyframe::KeyframeTrack;
+use crate::extensions::Extensions;
+use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::project::{Id, Timeline};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, SpeedError, TimeMap};
@@ -17,6 +18,7 @@ use crate::visual::{
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClipKind {
     /// A video, image or audio asset.
@@ -42,6 +44,7 @@ pub enum ClipKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StabilizeSample {
     /// The source time of the frame this correction is for.
@@ -56,6 +59,7 @@ pub struct StabilizeSample {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Stabilization {
     /// One correction per measured source time, in ascending `at` order.
@@ -87,6 +91,7 @@ impl Stabilization {
 
 /// The deflicker gain of one measured source time.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeflickerGain {
     pub at: Ticks,
@@ -94,6 +99,7 @@ pub struct DeflickerGain {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Deflicker {
     /// One gain per measured source time, in ascending `at` order.
@@ -161,6 +167,7 @@ fn is_one(v: &f64) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
     pub id: Id,
@@ -181,7 +188,7 @@ pub struct Clip {
     pub blend: BlendMode,
     /// Animated properties; key times are relative to the clip's start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub keyframes: BTreeMap<PropertyPath, KeyframeTrack<f64>>,
+    pub keyframes: BTreeMap<PropertyPath, KeyframeTrack<KeyValue>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,6 +226,9 @@ pub struct Clip {
     /// over (they were keyed by clip frame). Each kind is flagged on its own.
     #[serde(default, skip_serializing_if = "AnalyseAgain::is_empty")]
     pub analyse_again: AnalyseAgain,
+    /// Kept and written back unchanged ([`Extensions`]).
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
 }
 
 /// How far before the consumed end of a reversed clip the picture is looked up: 1 ms, because
@@ -227,6 +237,7 @@ pub const REVERSE_STEP: Ticks = Ticks(TICKS_PER_SECOND / 1000);
 
 /// The analysis kinds a clip must run again after a format upgrade dropped their saved values.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AnalyseAgain {
     #[serde(default, skip_serializing_if = "is_false")]
@@ -292,6 +303,7 @@ impl Clip {
             slowmo: false,
             cutout: false,
             analyse_again: AnalyseAgain::default(),
+            extensions: Extensions::default(),
         }
     }
 
@@ -333,14 +345,29 @@ impl Clip {
                 .effect(*uid)
                 .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
             PropertyPath::Mask(_) => self.mask.is_some(),
+            PropertyPath::TextColor => matches!(self.kind, ClipKind::Text(_)),
             _ => true,
         }
     }
 
-    /// The un-animated value of a property.
+    /// The un-animated value of a property, whatever its kind.
+    pub fn base_key_value(&self, path: &PropertyPath) -> Option<KeyValue> {
+        match path {
+            PropertyPath::FlipH => Some(self.transform.flip_h.into()),
+            PropertyPath::FlipV => Some(self.transform.flip_v.into()),
+            PropertyPath::TextColor => match &self.kind {
+                ClipKind::Text(content) => Some(content.color.into()),
+                _ => None,
+            },
+            _ => self.base_value(path).map(KeyValue::from),
+        }
+    }
+
+    /// The un-animated value of a property that is a number.
     pub fn base_value(&self, path: &PropertyPath) -> Option<f64> {
         use crate::property::MaskParam as M;
         Some(match path {
+            PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => return None,
             PropertyPath::Opacity => self.opacity,
             PropertyPath::PositionX => self.transform.position_x,
             PropertyPath::PositionY => self.transform.position_y,
@@ -374,15 +401,16 @@ impl Clip {
 
     /// The value at clip-relative time `relative`: the keyframe track if there is one, else the
     /// base value.
-    pub fn value_at(&self, path: &PropertyPath, relative: Ticks) -> Option<f64> {
-        match self
-            .keyframes
+    pub fn key_value_at(&self, path: &PropertyPath, relative: Ticks) -> Option<KeyValue> {
+        self.keyframes
             .get(path)
             .and_then(|track| track.sample(relative))
-        {
-            Some(value) => Some(value),
-            None => self.base_value(path),
-        }
+            .or_else(|| self.base_key_value(path))
+    }
+
+    /// [`Clip::key_value_at`] for a property that is a number.
+    pub fn value_at(&self, path: &PropertyPath, relative: Ticks) -> Option<f64> {
+        self.key_value_at(path, relative)?.number()
     }
 
     /// Append every id owned by this clip (its own, effect uids, nested timeline ids).

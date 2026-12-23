@@ -21,11 +21,12 @@ ColumnLayout {
         delegate: ColumnLayout {
             id: effect
             required property int index
-            readonly property var modelData: root.effects[index] || ({ uid: "", name: "", enabled: false, properties: [] })
+            readonly property var modelData: root.effects[index] || ({ uid: "", name: "", enabled: false, available: true, properties: [] })
             Layout.fillWidth: true
             RowLayout {
                 Layout.fillWidth: true
-                Txt { text: modelData.name; font.weight: Font.Medium; Layout.fillWidth: true }
+                Txt { text: modelData.available ? modelData.name : modelData.name + " (not available here)"
+                    font.weight: Font.Medium; Layout.fillWidth: true }
                 Check {
                     name: "Enable " + modelData.name
                     follows: modelData.enabled

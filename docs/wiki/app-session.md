@@ -107,7 +107,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | Action | Arguments | created / data | Refuses when |
 |--------|-----------|----------------|--------------|
 | `new_project` | `name?` (string, default "Untitled"), `width` (u32), `height` (u32), `fps_num?` (default 30), `fps_den?` (default 1), `folder?` (path) | — | Bad frame rate or canvas. With `folder` the project is created there; without one it is a scratch project in memory. On failure the current project stays open |
-| `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
+| `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `analyse_again` `[clip]`, `unavailable` `[{clip, what, id}]` (effects and animations this build does not have; kept, but not drawn), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
 | `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
 | `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops` |

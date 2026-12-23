@@ -2,7 +2,7 @@
 //! fitting timed decorations to a new length, and placing clips on tracks.
 
 use crate::clip::{Clip, ClipKind};
-use crate::keyframe::KeyframeTrack;
+use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::op::OpError;
 use crate::project::{Id, Timeline, Track, TrackKind};
 use crate::speed::TimeMap;
@@ -226,9 +226,9 @@ pub(crate) fn place(timeline: &mut Timeline, track_id: Id, clip: Clip) -> Result
 /// A keyframe track holding only `key`.
 pub(crate) fn single_key(
     time: Ticks,
-    value: f64,
+    value: KeyValue,
     interpolation: crate::keyframe::Interpolation,
-) -> Result<KeyframeTrack<f64>, OpError> {
+) -> Result<KeyframeTrack<KeyValue>, OpError> {
     Ok(KeyframeTrack::new(vec![crate::keyframe::Keyframe {
         time,
         value,

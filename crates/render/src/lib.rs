@@ -20,6 +20,7 @@ mod source;
 pub mod text;
 pub mod timeline_media;
 pub mod track;
+pub mod unavailable;
 
 pub use audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP, NORMALIZE_LUFS};
 pub use cache::FrameCache;
@@ -35,3 +36,4 @@ pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, RenderCounters, RenderedFrame, Renderer};
 pub use source::proxy_path;
 pub use timeline_media::ClipWaveform;
+pub use unavailable::{Unavailable, unavailable};

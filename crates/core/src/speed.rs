@@ -43,6 +43,7 @@ pub enum SpeedError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SpeedPoint {
     /// Offset on the timeline from the curve origin (clip start plus the clip's curve offset).
@@ -68,6 +69,7 @@ impl SpeedPoint {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct SpeedCurve {
     pub points: Vec<SpeedPoint>,
@@ -210,6 +212,7 @@ impl SpeedCurve {
 
 /// A constant rate or a curve, plus the reverse flag.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Speed {
     #[serde(
@@ -512,6 +515,7 @@ impl CurveTable {
 
 /// Our own speed-curve presets (named after the effects people expect; the data is original).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SpeedPreset {
     Montage,

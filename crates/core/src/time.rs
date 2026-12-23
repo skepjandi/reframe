@@ -38,6 +38,7 @@ pub enum TimeError {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Ticks(pub i64);
 
@@ -96,6 +97,7 @@ fn ticks_per_sample(sample_rate: u32) -> Result<i64, TimeError> {
 /// of ticks. Constructing or deserializing one that is not exact is an error, so every
 /// `FrameRate` in the program has an exact [`FrameRate::ticks_per_frame`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawFrameRate", into = "RawFrameRate")]
 pub struct FrameRate {
     num: u32,
@@ -104,6 +106,7 @@ pub struct FrameRate {
 }
 
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct RawFrameRate {
     num: u32,
     den: u32,

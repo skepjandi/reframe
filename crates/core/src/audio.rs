@@ -20,6 +20,7 @@ pub const MAX_DUCK_FADE: Ticks = Ticks(60 * TICKS_PER_SECOND);
 /// source separator. It assumes the vocals sit in the middle of a stereo mix; anything
 /// panned off-center is treated as an instrument and survives both modes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum VocalIsolation {
     #[default]
@@ -52,6 +53,7 @@ impl VocalIsolation {
 /// voice-activity detector of `reframe-ai`), this clip is attenuated by `amount_db`,
 /// fading down over `attack` and back up over `release`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Duck {
     /// Attenuation while speech is present, in dB (positive depth).
@@ -90,6 +92,7 @@ impl Duck {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct AudioProps {
     pub gain_db: f64,

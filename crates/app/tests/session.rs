@@ -330,7 +330,10 @@ fn full_editing_session() {
     assert_eq!(inspector.keyframes.len(), 1);
     assert_eq!(inspector.keyframes[0].path, "opacity");
     assert_eq!(inspector.keyframes[0].keys.len(), 1);
-    assert!(close(inspector.keyframes[0].keys[0].value, 0.25));
+    assert!(close(
+        inspector.keyframes[0].keys[0].value.as_f64().unwrap(),
+        0.25
+    ));
 
     // Transport and snapping, back at the start of the timeline.
     must(&mut state, "seek", &json!({ "time": 0 }).to_string());
@@ -473,6 +476,54 @@ fn full_editing_session() {
 }
 
 #[test]
+fn colours_and_switches_take_keyframes_like_numbers_do() {
+    let mut state = new_state();
+    let title = json!({ "text": "Title" }).to_string();
+    let clip = Id(*must(&mut state, "add_text", &title).created.last().unwrap());
+    let seek = |state: &mut EditorState, frame: i64| {
+        must(state, "seek", &json!({ "time": frame * FRAME }).to_string());
+    };
+    let row = |state: &EditorState, path: &str| -> Value {
+        let inspector: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+        let sections = inspector["sections"].as_array().unwrap().iter();
+        let mut rows = sections.flat_map(|s| s["properties"].as_array().unwrap());
+        rows.find(|p| p["path"] == path).unwrap().clone()
+    };
+    for (path, first, second) in [
+        ("text.color", json!("#FF0000FF"), json!("#0000FFFF")),
+        ("transform.flip_h", json!(false), json!(true)),
+    ] {
+        // As a person does it: a first key, then a change made elsewhere on the clip.
+        seek(&mut state, 0);
+        let set = |value: &Value| json!({ "path": path, "value": value }).to_string();
+        must(&mut state, "set_property", &set(&first));
+        must(
+            &mut state,
+            "toggle_keyframe",
+            &json!({ "path": path }).to_string(),
+        );
+        seek(&mut state, 10);
+        must(&mut state, "set_property", &set(&second));
+        assert_eq!(row(&state, path)["value"], second);
+        assert_eq!(row(&state, path)["key_here"], true);
+        seek(&mut state, 0);
+        assert_eq!(row(&state, path)["value"], first);
+
+        let wrong = json!({ "path": path, "value": 0.5 }).to_string();
+        let before = state.project().clone();
+        assert!(!call(&mut state, "set_keyframe", &wrong).ok);
+        assert_eq!(*state.project(), before);
+    }
+    // Half way the colour is a blend of both, the mirror still off.
+    seek(&mut state, 5);
+    let middle = row(&state, "text.color")["value"].clone();
+    assert!(middle != json!("#FF0000FF") && middle != json!("#0000FFFF"));
+    assert_eq!(row(&state, "transform.flip_h")["value"], false);
+    let clip = state.project().timeline.clip(clip).unwrap();
+    assert_eq!(clip.keyframes.len(), 2);
+}
+
+#[test]
 fn camera_move_session_action_applies_and_undoes_keyframes() {
     let mut state = new_state();
     let added = must(
@@ -495,11 +546,11 @@ fn camera_move_session_action_applies_and_undoes_keyframes() {
     assert_eq!(scale.keys().len(), 2);
     assert_eq!(
         (scale.keys()[0].time, scale.keys()[0].value),
-        (Ticks::ZERO, 1.0)
+        (Ticks::ZERO, 1.0.into())
     );
     assert_eq!(
         scale.keys()[1].value,
-        1.25,
+        1.25.into(),
         "the clip-end key is the push-in scale"
     );
 
@@ -3269,4 +3320,71 @@ fn opening_an_old_project_names_the_clips_to_analyse_again() {
     };
     assert_eq!(flagged(4), json!({ "stabilize": true }));
     assert_eq!(flagged(3), json!({}));
+}
+
+#[test]
+fn a_project_whose_media_is_gone_still_knows_its_length_and_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("trip");
+    let video = write_test_video(dir.path(), "walk.mp4", 12);
+    let mut state = new_state();
+    state
+        .new_project("Trip", 64, 36, FPS_30, Some(&folder), true)
+        .unwrap();
+    let asset = state.import_media(&[video]).unwrap().imported[0];
+    let known = state.project().asset(asset).unwrap().facts.clone().unwrap();
+    assert_eq!(
+        (known.width, known.height, known.has_audio),
+        (64, 36, false)
+    );
+    assert_eq!(known.frame_rate, Some(FPS_30));
+    assert!(known.bytes > 0);
+    state.save_project().unwrap();
+    assert!(!state.is_dirty());
+    let path = folder.join(&state.project().asset(asset).unwrap().path);
+    drop(state);
+
+    fs::remove_file(path).unwrap();
+    let mut state = new_state();
+    let opened = state.open_project(&folder, false).unwrap();
+    assert_eq!(opened.missing_media.len(), 1);
+    assert!(!state.is_dirty(), "looking at a project does not change it");
+    assert_eq!(
+        state.project().asset(asset).unwrap().facts,
+        Some(known.clone())
+    );
+    let assets: Value = serde_json::from_str(&state.assets_json()).unwrap();
+    assert_eq!(assets["assets"][0]["missing"], true);
+    assert_eq!(assets["assets"][0]["width"], 64);
+    assert_eq!(assets["assets"][0]["duration"], known.duration.0);
+}
+
+#[test]
+fn an_effect_from_a_newer_version_is_named_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("future");
+    fs::create_dir_all(folder.join("media")).unwrap();
+    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
+    let mut file: Value = serde_json::from_str(v6).unwrap();
+    file["timeline"]["main"]["clips"][0]["effects"] =
+        json!([{ "uid": 5, "id": "from.the.future" }]);
+    file["next_id"] = json!(6);
+    fs::write(folder.join("project.json"), file.to_string()).unwrap();
+
+    let mut state = new_state();
+    let opened = must(
+        &mut state,
+        "open_project",
+        &json!({ "folder": folder }).to_string(),
+    );
+    assert_eq!(
+        opened.data["unavailable"],
+        json!([{ "clip": 3, "what": "effect", "id": "from.the.future" }])
+    );
+    must(&mut state, "select", &json!({ "clips": [3] }).to_string());
+    let inspector: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
+    assert!(!inspector.effects[0].available);
+    must(&mut state, "save_project", "{}");
+    let saved = fs::read_to_string(folder.join("project.json")).unwrap();
+    assert!(saved.contains("from.the.future"));
 }

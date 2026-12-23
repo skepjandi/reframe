@@ -228,7 +228,7 @@ pub fn expand(clip: &Clip, canvas: &Canvas, preset: &str) -> Result<Vec<Operatio
                 clip: clip.id,
                 path: path.clone(),
                 time,
-                value,
+                value: value.into(),
                 interpolation,
             });
         }
@@ -272,11 +272,11 @@ mod tests {
         let mut project =
             Project::new("Camera", Canvas::new(1920, 1080, FrameRate::FPS_30)).unwrap();
         let asset = project.alloc_id();
-        project.assets.push(Asset {
-            id: asset,
-            kind: AssetKind::Video,
-            path: "media/camera.mp4".into(),
-        });
+        project.assets.push(Asset::new(
+            asset,
+            AssetKind::Video,
+            "media/camera.mp4".into(),
+        ));
         let id = project.alloc_id();
         let mut clip = Clip::media(id, asset, Ticks::ZERO, duration, Ticks::ZERO);
         clip.transform = transform;
@@ -358,8 +358,14 @@ mod tests {
                     (duration, Interpolation::Linear),
                     "{preset} end key"
                 );
-                assert!((keys[0].value - start).abs() < 1e-9, "{preset} start value");
-                assert!((keys[1].value - end).abs() < 1e-9, "{preset} end value");
+                assert!(
+                    (keys[0].value.number().unwrap() - start).abs() < 1e-9,
+                    "{preset} start value"
+                );
+                assert!(
+                    (keys[1].value.number().unwrap() - end).abs() < 1e-9,
+                    "{preset} end value"
+                );
                 let value = clip.value_at(path, mid).unwrap();
                 let want = start + (end - start) / 2.0;
                 assert!((value - want).abs() < 1e-9, "{preset} midpoint");
@@ -383,7 +389,13 @@ mod tests {
         apply(&mut project, Operation::Batch { ops }).unwrap();
         let clip = clip_of(&project, id);
         let keys = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
-        assert_eq!((keys[0].value, keys[1].value), (10.0, 10.0 + 480.0));
+        assert_eq!(
+            (
+                keys[0].value.number().unwrap(),
+                keys[1].value.number().unwrap()
+            ),
+            (10.0, 10.0 + 480.0)
+        );
 
         let (mut project, id) = project_with_clip(duration, rest);
         let ops = move_of(&project, clip_of(&project, id), "push_in");
@@ -393,7 +405,13 @@ mod tests {
             .get(&PropertyPath::ScaleX)
             .unwrap()
             .keys();
-        assert_eq!((keys[0].value, keys[1].value), (2.0, 2.5));
+        assert_eq!(
+            (
+                keys[0].value.number().unwrap(),
+                keys[1].value.number().unwrap()
+            ),
+            (2.0, 2.5)
+        );
     }
 
     /// Shake walks its table: rest at the start, the first jitter one twelfth of a second in,
@@ -411,10 +429,10 @@ mod tests {
         let y = clip.keyframes.get(&PropertyPath::PositionY).unwrap();
         // 4 s at twelve keys a second: keys at steps 0..=47 plus the settle at the end.
         assert_eq!(x.keys().len(), 49);
-        assert_eq!(x.keys()[0].value, 0.0);
+        assert_eq!(x.keys()[0].value.number().unwrap(), 0.0);
         assert_eq!(x.keys()[1].time, Ticks(SHAKE_STEP));
-        assert!((y.keys()[1].value + 6.642).abs() < 1e-9);
-        assert!((x.keys()[1].value - 20.736).abs() < 1e-9);
+        assert!((y.keys()[1].value.number().unwrap() + 6.642).abs() < 1e-9);
+        assert!((x.keys()[1].value.number().unwrap() - 20.736).abs() < 1e-9);
         // Half the clip is exactly 24 steps: the table's rest entry.
         assert_eq!(
             clip.value_at(&PropertyPath::PositionX, Ticks(duration.0 / 2))
@@ -422,7 +440,7 @@ mod tests {
             0.0
         );
         let last = x.keys().last().unwrap();
-        assert_eq!((last.time, last.value), (duration, 0.0));
+        assert_eq!((last.time, last.value), (duration, 0.0.into()));
         assert_eq!(y.keys().len(), 49);
 
         let odd = Ticks((4 * TICKS_PER_SECOND) + SHAKE_STEP / 2);
@@ -434,7 +452,7 @@ mod tests {
             .get(&PropertyPath::PositionX)
             .unwrap();
         let last = x.keys().last().unwrap();
-        assert_eq!((last.time, last.value), (odd, 0.0));
+        assert_eq!((last.time, last.value), (odd, 0.0.into()));
         assert_eq!(x.keys().len(), 50); // steps 0..=48 plus the settle
     }
 
@@ -465,7 +483,10 @@ mod tests {
         assert_eq!(clip.keyframes.len(), 3);
         let position = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
         assert_eq!(
-            (position[0].value, position[1].value),
+            (
+                position[0].value.number().unwrap(),
+                position[1].value.number().unwrap()
+            ),
             (0.0, -480.0),
             "pan_left replaced the pan"
         );
@@ -476,9 +497,21 @@ mod tests {
         apply(&mut project, Operation::Batch { ops }).unwrap();
         let clip = clip_of(&project, id);
         let position = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
-        assert_eq!((position[0].value, position[1].value), (0.0, 480.0));
+        assert_eq!(
+            (
+                position[0].value.number().unwrap(),
+                position[1].value.number().unwrap()
+            ),
+            (0.0, 480.0)
+        );
         let scale = clip.keyframes.get(&PropertyPath::ScaleX).unwrap().keys();
-        assert_eq!((scale[0].value, scale[1].value), (1.0, 1.25));
+        assert_eq!(
+            (
+                scale[0].value.number().unwrap(),
+                scale[1].value.number().unwrap()
+            ),
+            (1.0, 1.25)
+        );
 
         let removals = clear(clip_of(&project, id));
         assert_eq!(removals.len(), 6, "the pan pair and both scale pairs");
@@ -552,7 +585,7 @@ mod tests {
                 track
                     .insert(Keyframe {
                         time: Ticks(time),
-                        value,
+                        value: value.into(),
                         interpolation: Interpolation::Linear,
                     })
                     .unwrap();

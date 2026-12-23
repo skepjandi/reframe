@@ -558,6 +558,7 @@ impl EditorState {
                     "missing_media": summary.missing_media.iter().map(|(id, p)| json!({"asset": id.0, "path": p})).collect::<Vec<_>>(),
                     "migrated_from": summary.migrated_from,
                     "analyse_again": summary.analyse_again.iter().map(|id| id.0).collect::<Vec<_>>(),
+                    "unavailable": summary.unavailable.iter().map(|part| json!({"clip": part.clip.0, "what": part.what, "id": part.id})).collect::<Vec<_>>(),
                     "recoverable_ops": summary.recoverable_ops,
                     "journal_damaged": summary.journal_damaged,
                 })))
@@ -854,7 +855,7 @@ impl EditorState {
             "set_keyframe" => self.set_keyframe(
                 a.opt_id("clip")?,
                 a.str("path")?,
-                a.opt_f64("value")?,
+                a.get("value"),
                 interpolation(&a)?,
             ),
             "remove_keyframe" => self.remove_keyframe(a.opt_id("clip")?, a.str("path")?),

@@ -429,7 +429,7 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
                         clip: Id(id),
                         path,
                         time: key.time,
-                        value,
+                        value: value.into(),
                         interpolation: Interpolation::Linear,
                     });
                 }

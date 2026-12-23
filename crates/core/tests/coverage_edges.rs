@@ -344,7 +344,7 @@ fn head_trim_extension_rebases_keyframes() {
                 clip: f.b,
                 path: PropertyPath::Opacity,
                 time: secs(t),
-                value: v,
+                value: v.into(),
                 interpolation: Interpolation::Linear,
             },
         );
@@ -423,16 +423,10 @@ fn templates_reach_slots_inside_compounds_and_remap_stickers() {
     let mut p = Project::untitled();
     let img = p.alloc_id();
     let vid = p.alloc_id();
-    p.assets.push(Asset {
-        id: img,
-        kind: AssetKind::Image,
-        path: "media/i.png".into(),
-    });
-    p.assets.push(Asset {
-        id: vid,
-        kind: AssetKind::Video,
-        path: "media/v.mp4".into(),
-    });
+    p.assets
+        .push(Asset::new(img, AssetKind::Image, "media/i.png".into()));
+    p.assets
+        .push(Asset::new(vid, AssetKind::Video, "media/v.mp4".into()));
     let inner_main = p.alloc_id();
     let inner_clip = p.alloc_id();
     let mut inner = reframe_core::project::Timeline::new(inner_main);
@@ -568,7 +562,7 @@ fn time_and_frame_rate_edges() {
         clip: Id(1),
         path: PropertyPath::Opacity,
         time: Ticks::ZERO,
-        value: 0.0,
+        value: 0.0.into(),
         interpolation: Interpolation::Linear,
     };
     assert_eq!(key.name(), "set_keyframe");
