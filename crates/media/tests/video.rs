@@ -495,6 +495,7 @@ fn videotoolbox_decodes_h264_when_required() {
         DecodeOptions {
             max_dimension: None,
             hardware: HwPolicy::Off,
+            ..DecodeOptions::default()
         },
     )
     .unwrap();
