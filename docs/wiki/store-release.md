@@ -106,12 +106,53 @@ Windows and Linux are the only platforms published as GitHub Release files. `.gi
 | `Reframe-windows-x86_64-setup.exe` | `scripts/package-windows.sh` (Inno Setup, `scripts/windows-installer.iss`) | Per-user installer with branded wizard art and the Reframe icon (no administrator prompt, `%LOCALAPPDATA%\Programs\Reframe`, desktop shortcut on by default, license page, uninstaller) of the same verified folder as the zip, including `reframe-package.txt`; installed silently and `--selftest` run from the install folder before upload |
 | `Reframe-windows-x86_64.zip` | `scripts/package-windows.sh` (Windows Server 2022, MSVC, Qt 6.9.3) | `windeployqt`, the vendored LGPL FFmpeg DLLs built with MinGW-w64 under MSYS2 (UCRT64), `--selftest` run from the unpacked folder; the file the in-app updater downloads |
 | `SHA256SUMS.txt` | the `publish` job | checksums of the three files |
+| `SHA256SUMS.txt.sig` | the owner, with `scripts/sign-release.sh` | the Ed25519 signature that installed apps require |
 
 The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build and installer (needs the owner's certificate; SmartScreen warns until then), Linux arm64, and any run of either package on a real machine.
 
-The Windows zip carries `reframe-package.txt` (the version) next to `reframe-app.exe`; the in-app updater ([Update Crate](./update-crate.md)) rewrites only a folder that has it, so a development build is never replaced. The updater reads these same asset names and `SHA256SUMS.txt` from the latest release: renaming either breaks updating for every installed copy.
+The Windows zip carries `reframe-package.txt` (the version) next to `reframe-app.exe`; the in-app updater ([Update Crate](./update-crate.md)) rewrites only a folder that has it, so a development build is never replaced. The updater reads these same asset names, `SHA256SUMS.txt` and its signature from the latest release: renaming any of them breaks updating for every installed copy.
 
-Release steps: bump the version (own PR), merge, then `git tag v<version> && git push origin v<version>` from `main`.
+Release steps: bump the version (own PR), merge, `git tag v<version> && git push origin v<version>` from `main`, wait for the draft, then sign and publish it (next section).
+
+### Signing a release
+
+A release is built by GitHub and signed by the owner, on the owner's own computer. `release.yml` leaves a **draft**; nobody sees it and no app is offered it until this runs:
+
+```sh
+REFRAME_RELEASE_KEY=<private key file> scripts/sign-release.sh 1.2.0
+```
+
+It downloads the draft, checks each package against `SHA256SUMS.txt` and against GitHub's build provenance (built by `release.yml` in this repository from that tag), signs the checksum file for exactly that version, uploads `SHA256SUMS.txt.sig` and publishes. Installed apps refuse a release without a valid signature ([Update Crate](./update-crate.md#trust)).
+
+**Creating the keys, once.** Two are needed: one in use, one spare that is kept somewhere else.
+
+```sh
+cargo xtask release-key new current --out ~/keys/reframe-current.key
+cargo xtask release-key new spare --out ~/keys/reframe-spare.key
+```
+
+Each prints one line with the *public* key; put both lines in `crates/update/keys/release.txt` through a pull request. The private files are readable by their owner only and are not encrypted, so keep them on an encrypted disk or in a password manager, keep the spare offline and apart, and never put either in this repository, a GitHub secret or a chat. The command refuses to write inside the repository. `cargo xtask release-key check` fails unless the app is built with two different keys, and a release build runs it first.
+
+**If the key in use is lost** (nobody else has it): sign the next release with the spare. Every installed app already trusts it. In that release, replace the lost key's line with a new spare.
+
+**If a key may have been copied:** treat its holder as able to sign an update. They still need to publish to this repository, so first secure the GitHub account. Then release at once, signed with the *other* key, with the copied key's line removed. Apps that have not updated yet keep trusting the copied key until they do; say so in the release notes.
+
+**If both are lost:** installed apps can no longer update themselves. Publish a release with new keys and ask people to download it by hand.
+
+**First signed version.** Versions up to 1.1.2 check only the checksum, so they install the first signed release as before. From that version on a signature is required.
+
+### Windows code signing (not decided)
+
+Windows warns about the installer because it carries no Authenticode signature. This is separate from the update signature above. Prices and terms were read on 2026-12-23; check them again before buying.
+
+| Option | Yearly cost | Shown as publisher | To check first |
+|---|---|---|---|
+| [SignPath Foundation](https://signpath.org/terms) | Free for open source | SignPath Foundation | Its terms exclude some dual licensing; ask whether the right the draft [CLA](../../CLA.md) gives the owner is a problem |
+| [Certum Open Source](https://shop.certum.eu/code-signing.html) | From about 49 euros in the cloud, 69 with a card | The developer's own name | Signing in the cloud needs a login, so a person signs, not the workflow |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | About 120 US dollars (9.99 a month) | The verified person or organization | Individuals only in the USA and Canada; organizations in a list of countries |
+| A certificate from Sectigo, DigiCert and others | From about 220 US dollars, plus a token | The verified person or organization | The key must be on certified hardware |
+
+None of them removes the SmartScreen warning at once: [Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) says reputation builds up with downloads. The owner decides, because it costs money or puts a name on the app.
 
 ## Store listing checklist
 

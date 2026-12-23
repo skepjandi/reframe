@@ -2288,6 +2288,7 @@ dependencies = [
 name = "reframe-update"
 version = "1.1.2"
 dependencies = [
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -2306,6 +2307,8 @@ dependencies = [
  "image",
  "reframe-core",
  "reframe-fx",
+ "reframe-update",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",

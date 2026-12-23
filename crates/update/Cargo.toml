@@ -21,6 +21,8 @@ http = ["dep:ureq", "dep:rustls"]
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Checks the release signature; already in the tree through rustls.
+ring = "0.17"
 sha2.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls-no-provider", "platform-verifier"] }

@@ -221,6 +221,7 @@ mod tests {
                 size: 500,
             },
             checksums_url: "https://dl/sums".into(),
+            signature_url: "https://dl/sums.sig".into(),
         }
     }
 

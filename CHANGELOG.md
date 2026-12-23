@@ -7,6 +7,15 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### feat(update): updates must be signed by the owner
+
+**Area:** `feat(update)`, `feat(build)`, `docs(wiki)`
+
+- An installed app downloads an update only when `SHA256SUMS.txt` carries an Ed25519 signature, for exactly that version, by one of two public keys compiled into the app. Before, anyone able to publish a GitHub release could send any program to everyone who had turned updates on.
+- `cargo xtask release-key new|sign|check` creates keys outside the repository and signs. `scripts/sign-release.sh` checks a draft release's checksums and build provenance on the owner's computer, signs it and publishes it.
+- Releases start as drafts, with GitHub's build provenance for every package. A tag whose app lacks the update keys is refused before anything is built. The Rust version is pinned in `rust-toolchain.toml` for everyone, CI included.
+- `docs/wiki/store-release.md` explains losing and replacing a key, and compares ways to sign the Windows program. Neither the real keys nor a Windows certificate exist yet; both are the owner's to create.
+
 ### fix(core): undo takes back a whole gesture
 
 **Area:** `fix(core)`
