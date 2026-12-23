@@ -37,7 +37,8 @@ Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes 
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
-Captions  { cues: Cue[] }                // sorted by (start, id)
+Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
+CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
 Cue       { id, start, end, text, language?, style?, lane? } // lane 0 primary; lanes stack upwards
 Teleprompter { script, speed: u32 hundredths of lines/s, font_size: px, mirror, countdown: Ticks }
 ```
@@ -71,6 +72,7 @@ Clip {
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
   analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
+  captions      caption set id?  (media clips)
   extensions    { <vendor.feature>: any JSON }?
 }
 
@@ -94,6 +96,16 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 ### Captions
 
 `Cue { id, start, end, text, words[]{start,end,text}, style?, speaker?, language? }`, `CaptionStyle { font_family, size, color, outline_color?, highlight_color?, highlight_words[], bold, italic, underline, align }`. `highlight_words` is an optional list of cue word strings emphasized by the renderer; both new style fields default for existing files. At most 100,000 cues of 2,000 characters.
+
+**Captions that follow clips.** A cue in `captions.cues` is fixed to the timeline. A cue in a **caption set** is timed in the *source* of the media clips that name the set, like their trim. Where it shows is computed (`core/src/placed.rs`), so no edit has to move a caption:
+
+- Trimming hides words and extending brings them back. Both halves of a split name the same set, and each shows the words it plays: a word, or a cue without word times, belongs to the clip that plays its middle.
+- Speed, curves, moves, other tracks and compounds need no caption code: they are already in the clip's time map. Played backwards, a caption shows whole and without word times.
+- A caption cut by its clip shows the part of its text that is heard.
+- Editing a cue edits the set, so every clip that plays those words shows the correction.
+- Separating the sound moves the captions to the sound. A set that no clip names is dropped in the same undo step.
+
+`Project::placed_cues()` returns the timeline's own cues and the computed ones together, sorted, each with its clip; `captions_at(t)` does it for one moment. Rendering, subtitle export and the interface use only these. A property test checks, after random edits, that every word shows exactly from the first to the last tick at which its clip plays it.
 
 `caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. ASS `\b1`/`\b0` spans round-trip as `highlight_words`; SRT, VTT and LRC cannot represent emphasis and deterministically drop highlight metadata. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
 
@@ -191,8 +203,11 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
-| `import_captions` | `cues`, `replace?` | |
-| `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent |
+| `import_captions` | `cues`, `replace?` | timeline cues; `replace` removes all captions first, those of clips too |
+| `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent. A cue of a set keeps its times in the source |
+| `caption_clips` | `clips[]`, `cues[]` (source time) | the clips play one asset; replaces what they had in the same lanes, so a translation joins the original |
+| `attach_cues` | `clip`, `cues[]` | moves timeline cues into the clip, where they are heard now |
+| `release_captions` | `clip` | the clip's captions become timeline cues |
 | `set_teleprompter` | `script?`, `speed?`, `font_size?`, `mirror?`, `countdown?` | project-level display settings; validated and undoable |
 | `apply_template` | `template`, `fills?` | see Templates |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
@@ -248,9 +263,9 @@ Errors exit with code 2 and a message on stderr.
 ### New and changed parts
 
 ```
-Project   + color, caption_sets[], groups[]
+Project   + color, groups[]
 Asset     ~ facts: + color?
-Clip      + captions?, link?, group?, follows?, animations[], source_color
+Clip      + link?, group?, follows?, animations[], source_color
           ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
           ~ kind: + graphic
 Marker    + follows?
@@ -258,22 +273,10 @@ Marker    + follows?
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
 ColorFacts  { primaries, transfer, matrix, full_range, bit_depth, dolby_vision? }
 SourceColor automatic | off                                             // HDR to SDR per clip
-CaptionSet  { id, language?, cues: Cue[] }                              // cue times are SOURCE ticks
 Group       { id, name?, parent? }                                      // a parent has no parent
 Link        { id, sync: Ticks }                                         // clips with one id are linked
 Follows     { clip, offset: Ticks }
 ```
-
-**Captions that follow clips (#141).** `Captions.cues` stays for cues fixed to the timeline: imported subtitles, and every cue of an older project. A **caption set** holds cues in the *source time* of a clip's media, and a clip names one in `captions`. Where a cue appears is computed: for each clip with a set, a word shows while the clip plays the source range the word covers. So:
-
-- Trimming hides words and extending brings them back; nothing is deleted.
-- Both halves of a split name the same set, and each shows the words it plays. No cue is copied, however often a recording is cut.
-- Speed, curves, reverse, moves, tracks and compounds need no caption code: they are already in the clip's time map.
-- A cue cut by a clip's edge shows only the words that are heard; a cue without word times shows whole while at least half of it plays.
-- Editing a cue's text or timing edits the set, so every clip playing that sound shows the correction. *Detach* gives one clip its own copy.
-- A set no clip names is dropped by the operation that removed its last user, and undo brings it back.
-
-`Project::placed_captions()` returns the timeline cues and the computed ones together, sorted, and is the only source for rendering, subtitle export, the interface and the agent.
 
 **Links and groups (#142).** Clips with the same link `id` move, trim, split, change speed and are deleted together. `sync` is the timeline position of a clip's source zero when it was linked, measured against the link's first clip; the difference to its present position is how far the clip has drifted. A split gives the right halves a new link of their own. `group` only selects and moves together. `follows` holds an overlay, a sound or a marker at an offset from a main-track clip.
 

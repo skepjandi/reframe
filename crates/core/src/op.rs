@@ -398,6 +398,9 @@ pub enum Operation {
     },
 
     // ---- captions ----
+    // The times of a cue that belongs to clips are in the source of those clips; see
+    // [`crate::caption::CaptionSet`].
+    /// Adds cues in timeline time. `replace` first removes every caption, those of clips too.
     ImportCaptions {
         cues: Vec<Cue>,
         #[serde(default)]
@@ -425,6 +428,22 @@ pub enum Operation {
         cues: Vec<Id>,
         #[serde(default)]
         style: Option<CaptionStyle>,
+    },
+    /// Gives media clips that play one asset the captions `cues`, in source time. They take the
+    /// place of what the clips had in the same lanes; other lanes stay.
+    CaptionClips {
+        clips: Vec<Id>,
+        cues: Vec<Cue>,
+    },
+    /// Moves timeline cues into a media clip, each where it is heard now. A cue outside the clip is
+    /// refused.
+    AttachCues {
+        clip: Id,
+        cues: Vec<Id>,
+    },
+    /// Turns the captions a clip shows into timeline cues and takes them from the clip.
+    ReleaseCaptions {
+        clip: Id,
     },
 
     // ---- teleprompter ----

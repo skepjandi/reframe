@@ -1,6 +1,7 @@
 //! The JSON snapshots QML binds to, built from the session. Each has a typed form (the structs
 //! in `schema.rs`) and a `*_json` string form; the QObject publishes the strings.
 
+use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
 use reframe_core::{
     AspectPreset, AssetKind, Clip, ClipKind, Id, TICKS_PER_SECOND, Ticks, TrackKind,
@@ -208,7 +209,7 @@ impl EditorState {
             clip_count: project.clip_count(),
             asset_count: project.assets.len(),
             marker_count: project.markers.len(),
-            cue_count: project.captions.cues.len(),
+            cue_count: project.placed_cues().len(),
             magnet: project.timeline.magnet,
             background: serde_json::to_value(canvas.background).unwrap_or(json!(null)),
             folder: self.folder().map(|f| f.display().to_string()),
@@ -410,11 +411,11 @@ impl EditorState {
                 })
                 .collect(),
             captions: project
-                .captions
-                .cues
+                .placed_cues()
                 .iter()
-                .map(|c| CueJson {
+                .map(|PlacedCue { clip, cue: c }| CueJson {
                     id: c.id.0,
+                    clip: clip.map(|clip| clip.0),
                     start: c.start.0,
                     end: c.end.0,
                     start_secs: crate::props::ticks_to_secs(c.start),

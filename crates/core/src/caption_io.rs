@@ -84,7 +84,7 @@ fn finish(mut cues: Vec<Cue>) -> Result<Captions, CaptionIoError> {
         return Err(CaptionIoError::Empty);
     }
     cues.sort_by_key(|c| c.start);
-    Ok(Captions { cues })
+    Ok(cues.into())
 }
 
 /// Parse `text` as `format`.
@@ -741,7 +741,7 @@ mod tests {
     }
 
     fn captions(cues: Vec<Cue>) -> Captions {
-        Captions { cues }
+        cues.into()
     }
 
     #[test]

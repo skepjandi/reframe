@@ -334,19 +334,14 @@ impl Renderer {
         let ctx = Ctx { project, w, h };
         let canvas = self.background(&ctx, t)?;
         let mut frame = self.render_timeline(&ctx, &project.timeline, t, canvas, 0)?;
-        let mut active: Vec<&Cue> = project
-            .captions
-            .cues
-            .iter()
-            .filter(|cue| cue.start <= t && t < cue.end)
-            .collect();
+        let mut active = project.captions_at(t);
         active.sort_by_key(|cue| (cue.lane, cue.start, cue.id));
         let margin = (32.0 * self.options.preview_scale).round() as u32;
         let mut band_bottom = frame.height().saturating_sub(margin);
         for cue in active {
             draw_caption(
                 &mut frame,
-                cue,
+                &cue,
                 self.options.preview_scale,
                 &mut band_bottom,
             )?;

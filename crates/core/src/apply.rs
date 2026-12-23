@@ -2,8 +2,9 @@
 //! validated, and only then does it replace the real project: a failed operation leaves the
 //! project untouched, byte for byte.
 
+use crate::apply_captions::{attach_cues, caption_clips, release_captions};
 use crate::apply_helpers::*;
-use crate::caption::Cue;
+use crate::caption::{Captions, Cue, sort_cues};
 use crate::clip::{Clip, ClipKind};
 use crate::clipedit::{
     close_gaps, fit_to_duration, place, shift_from, single_key, sort_track, split, trim_head,
@@ -35,6 +36,7 @@ pub fn apply_with(
     let first_id = work.next_id();
     let mut run = Run::default();
     run.execute(&mut work, &op, 0)?;
+    crate::apply_captions::drop_unused(&mut work);
     work.validate_with(registry)?;
     let (patch, changes) = diff(project, &work);
     let created = (first_id..work.next_id()).map(Id).collect();
@@ -516,10 +518,10 @@ impl Run {
                     fresh.push(cue);
                 }
                 if *replace {
-                    p.captions.cues = fresh;
-                } else {
-                    p.captions.cues.extend(fresh);
+                    p.captions = Captions::default();
+                    crate::template::visit_clips(&mut p.timeline, &mut |clip| clip.captions = None);
                 }
+                p.captions.cues.extend(fresh);
                 p.captions.sort();
                 Ok(())
             }
@@ -531,17 +533,14 @@ impl Run {
                 Ok(())
             }
             O::UpdateCue { cue } => {
-                let slot = cue_mut(p, cue.id)?;
-                *slot = cue.clone();
-                p.captions.sort();
+                let list = cue_list(p, cue.id)?;
+                list.retain(|c| c.id != cue.id);
+                list.push(cue.clone());
+                sort_cues(list);
                 Ok(())
             }
             O::RemoveCue { cue } => {
-                let before = p.captions.cues.len();
-                p.captions.cues.retain(|c| c.id != *cue);
-                if p.captions.cues.len() == before {
-                    return Err(OpError::MissingCue(*cue));
-                }
+                cue_list(p, *cue)?.retain(|c| c.id != *cue);
                 Ok(())
             }
             O::SplitCue { cue, at } => {
@@ -549,8 +548,9 @@ impl Run {
                 let (first, mut second) = split_cue(&original, *at)?;
                 second.id = p.alloc_id();
                 *cue_mut(p, *cue)? = first;
-                p.captions.cues.push(second);
-                p.captions.sort();
+                let list = cue_list(p, *cue)?;
+                list.push(second);
+                sort_cues(list);
                 Ok(())
             }
             O::MergeCues { first, second } => {
@@ -564,8 +564,13 @@ impl Run {
                 }
                 let merged = merge_cues(kept, &other);
                 *cue_mut(p, *first)? = merged;
-                p.captions.cues.retain(|c| c.id != *second);
-                p.captions.sort();
+                let list = cue_list(p, *first)?;
+                let before = list.len();
+                list.retain(|c| c.id != *second);
+                if list.len() == before {
+                    return Err(OpError::Invalid("cue merge across clips"));
+                }
+                sort_cues(list);
                 Ok(())
             }
             O::StyleCues { cues, style } => {
@@ -574,6 +579,9 @@ impl Run {
                 }
                 Ok(())
             }
+            O::CaptionClips { clips, cues } => caption_clips(p, clips, cues),
+            O::AttachCues { clip, cues } => attach_cues(p, *clip, cues),
+            O::ReleaseCaptions { clip } => release_captions(p, *clip),
 
             O::SetTeleprompter { teleprompter } => {
                 p.teleprompter = teleprompter.clone();
@@ -780,8 +788,13 @@ impl Run {
         audio.speed = source.speed.clone();
         audio.audio = source.audio.clone();
         audio.audio.extracted_from = Some(id);
+        // The captions stay with the sound.
+        audio.captions = source.captions;
         self.placed(p, target, audio)?;
-        with_clip(p, id, |c| c.audio.mute = true)
+        with_clip(p, id, |c| {
+            c.audio.mute = true;
+            c.captions = None;
+        })
     }
 
     fn create_compound(&mut self, p: &mut Project, ids: &[Id]) -> Result<(), OpError> {
@@ -906,12 +919,13 @@ fn path_uses_effect(path: &crate::property::PropertyPath, uid: Id) -> bool {
     matches!(path, crate::property::PropertyPath::Effect { uid: u, .. } if *u == uid)
 }
 
+fn cue_list(p: &mut Project, id: Id) -> Result<&mut Vec<Cue>, OpError> {
+    p.captions.list_mut(id).ok_or(OpError::MissingCue(id))
+}
+
 fn cue_mut(p: &mut Project, id: Id) -> Result<&mut Cue, OpError> {
-    p.captions
-        .cues
-        .iter_mut()
-        .find(|c| c.id == id)
-        .ok_or(OpError::MissingCue(id))
+    let mut list = cue_list(p, id)?.iter_mut();
+    list.find(|c| c.id == id).ok_or(OpError::MissingCue(id))
 }
 
 fn reorder_track(timeline: &mut Timeline, track: Id, index: usize) -> Result<(), OpError> {

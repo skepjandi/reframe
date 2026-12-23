@@ -408,6 +408,26 @@
       ],
       "type": "object"
     },
+    "CaptionSet": {
+      "additionalProperties": false,
+      "description": "Cues timed in the source of the clips that name the set in `captions`. Clips cut from one\nrecording share a set, and each shows the words it plays.",
+      "properties": {
+        "cues": {
+          "items": {
+            "$ref": "#/$defs/Cue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "cues"
+      ],
+      "type": "object"
+    },
     "CaptionStyle": {
       "additionalProperties": false,
       "properties": {
@@ -474,9 +494,16 @@
       "properties": {
         "cues": {
           "default": [],
-          "description": "Sorted by `(start, id)`; cues may overlap (bilingual or speaker tracks).",
+          "description": "Cues fixed to the timeline. Sorted by `(start, id)`; cues may overlap (bilingual or speaker\ntracks).",
           "items": {
             "$ref": "#/$defs/Cue"
+          },
+          "type": "array"
+        },
+        "sets": {
+          "description": "Cues that belong to clips.",
+          "items": {
+            "$ref": "#/$defs/CaptionSet"
           },
           "type": "array"
         }
@@ -570,6 +597,17 @@
         },
         "blend": {
           "$ref": "#/$defs/BlendMode"
+        },
+        "captions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The captions of what this clip plays: a [`crate::caption::CaptionSet`] of the project."
         },
         "chroma_key": {
           "anyOf": [

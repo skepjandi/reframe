@@ -226,6 +226,9 @@ pub struct Clip {
     /// over (they were keyed by clip frame). Each kind is flagged on its own.
     #[serde(default, skip_serializing_if = "AnalyseAgain::is_empty")]
     pub analyse_again: AnalyseAgain,
+    /// The captions of what this clip plays: a [`crate::caption::CaptionSet`] of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<Id>,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -303,6 +306,7 @@ impl Clip {
             slowmo: false,
             cutout: false,
             analyse_again: AnalyseAgain::default(),
+            captions: None,
             extensions: Extensions::default(),
         }
     }

@@ -166,6 +166,8 @@ pub struct MarkerJson {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CueJson {
     pub id: u64,
+    /// The clip the caption moves with; `null` when it is fixed to the timeline.
+    pub clip: Option<u64>,
     pub start: i64,
     pub end: i64,
     /// The cue's timing in seconds, for the fields that edit it (QML never converts ticks).

@@ -8,6 +8,18 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(core): captions stay in sync when you cut
+
+**Area:** `fix(core)`, `feat(app)`, `feat(cli)`
+
+- Captions made from speech now belong to the clip that says them. Cutting, trimming, moving, removing pauses, changing speed or deleting an earlier clip no longer puts them out of sync. Before, they kept their place on the timeline while the sound moved.
+- Trimmed words disappear and come back when the clip is extended again. A clip cut inside a caption shows the words it still says.
+- **Attach captions to clips** in the Captions panel does the same for imported subtitles and older projects. It first says how many captions will move with a clip, be shortened or stay.
+- A correction reaches every clip cut from the same recording. Changing a word keeps the times of the others.
+- Subtitle files match what is on screen.
+
+Not verified: a real transcription, which needs the speech models.
+
 ### refactor(session): the editor runs without its window
 
 **Area:** `refactor(session)`, `feat(cli)`, `test`

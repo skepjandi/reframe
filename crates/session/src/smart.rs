@@ -1584,6 +1584,15 @@ mod tests {
         write_wav(&wav, &half_silent(10.0, 5.0));
         let asset = import(&mut state, &wav);
         let old = place(&mut state, asset);
+        // The tone, from 5 to 10 s, is what the caption says.
+        let (from, to) = (Ticks(6 * TPS), Ticks(8 * TPS));
+        let said = reframe_core::caption::Cue::new(from, to, "tone");
+        state
+            .apply(Operation::CaptionClips {
+                clips: vec![old],
+                cues: vec![said],
+            })
+            .expect("captions");
 
         let outcome = state.remove_silences(Some(old)).expect("remove silences");
         assert_eq!(outcome.data["keeps"], json!(1));
@@ -1606,6 +1615,9 @@ mod tests {
             trim_in > 45 * TPS / 10 && trim_in < 51 * TPS / 10,
             "trim_in {trim_in}"
         );
+        let shown = state.project().placed_cues();
+        assert_eq!(shown.len(), 1, "still captioned");
+        assert_eq!(shown[0].cue.start.0, 6 * TPS - trim_in, "and in sync");
         // What was kept plus what was removed is exactly the original length.
         let original = state.asset_info(asset).expect("info").duration.0;
         assert_eq!(duration + removed, original);

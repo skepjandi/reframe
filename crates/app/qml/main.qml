@@ -1416,13 +1416,18 @@ ApplicationWindow {
                 if (language !== "") args.language = language
                 act("add_cue", args)
             }
-            onCueTextEdited: (id, text) => act("update_cue", { cue: id, text: text })
-            onCueTimeEdited: (id, start, end) => act("update_cue", { cue: id, start: start, end: end })
-            onCueSplitRequested: id => act("split_cue", { cue: id })
+            onCueTextEdited: (id, clip, text) => act("update_cue", { cue: id, clip: clip, text: text })
+            onCueTimeEdited: (id, clip, start, end) => act("update_cue", { cue: id, clip: clip, start: start, end: end })
+            onCueSplitRequested: (id, clip) => act("split_cue", { cue: id, clip: clip })
             onCueMergeRequested: id => act("merge_cues", { cue: id })
             onCueRemoveRequested: id => act("remove_cue", { cue: id })
             onCueStyleEdited: (id, style) => act("style_cues", { cues: [id], style: style })
             onRemoveAllRequested: act("remove_all_captions", {})
+            onAttachPlanRequested: attachPlan = act("attach_captions", { preview: true }).data
+            onAttachRequested: {
+                act("attach_captions", {})
+                attachPlan = null
+            }
         }
     }
     Component {
