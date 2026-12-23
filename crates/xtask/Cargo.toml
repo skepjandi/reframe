@@ -25,7 +25,7 @@ reframe-update = { path = "../update" }
 ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile.workspace = true
 thiserror.workspace = true
 toml = "1"
