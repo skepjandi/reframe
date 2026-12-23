@@ -30,6 +30,7 @@ The build needs a C toolchain, `make`, `cmake`, `pkg-config`, `nasm`, `curl`, `t
 
 ```bash
 export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig"   # Linux x86_64 example
+export LD_LIBRARY_PATH="$PWD/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib"   # Linux only: its binaries do not record where the libraries are
 ```
 
 ## Commands
