@@ -381,6 +381,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `mask` | `{shape, invert, roundness, points, inner_ratio}` or null | `roundness` is the rectangle corner radius, `points` and `inner_ratio` describe a star; mask parameters are in the `mask` inspector section |
 | `chroma_key` | bool | Set (the parameters are the `chroma` section) |
 | `lut`, `curves`, `hsl`, `cutout` | id or null, objects, bool | The colour tools and the background cutout as set |
+| `analyse_again` | `{stabilize, deflicker}`, a tool that is fine is left out | Smart tools whose result a format upgrade could not carry over ([Project Format](./project-format.md)). Smart tools says so and offers to run them again; `open_project` returns the ids of all such clips |
 | `stage` | object or null | `clip`/`mask` boxes in canvas pixels as the renderer places them at the playhead, keyframes included (`x`/`y` are centers; stickers and text at their own size), plus source dimensions used to convert handle drags |
 | `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
 

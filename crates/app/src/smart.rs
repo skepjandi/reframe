@@ -23,12 +23,13 @@ use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
 use reframe_ai::scene::{SceneConfig, detect_scenes};
 use reframe_ai::stabilize::{StabilizeConfig, plan_from_motion};
 use reframe_ai::vad::{VadConfig, detect_speech};
-use reframe_core::clip::{Deflicker, Stabilization, StabilizeSample};
+use reframe_core::clip::{
+    Deflicker, DeflickerGain, Stabilization, StabilizeSample, keyed_by_source_time,
+};
 use reframe_core::color::Rgba;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
-use reframe_core::speed::TimeMap;
 use reframe_core::time::TICKS_PER_SECOND;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Ticks, TrackKind};
 use reframe_frame::{Audio, Frame};
@@ -261,9 +262,12 @@ impl SmartContext {
     }
 
     /// How many project frames `clip` shows, and the source time of each: one per clip-relative
-    /// timeline frame, through the clip's time map (trim, speed and reverse included).
-    /// Stabilization and deflicker data is indexed exactly this way by the compositor.
-    fn clip_times(&self, clip: &Clip) -> Result<(Id, usize, impl Fn(usize) -> Result<Ticks>)> {
+    /// timeline frame, through the clip's time map (trim, speed and reverse included). Analysis
+    /// is keyed by these source times, so the compositor finds it whatever the clip's timing.
+    fn clip_times(
+        &self,
+        clip: &Clip,
+    ) -> Result<(Id, usize, impl Fn(usize) -> Result<Ticks> + use<>)> {
         let ClipKind::Media { asset } = clip.kind else {
             return Err(AppError::invalid("that clip has no video to analyse"));
         };
@@ -280,7 +284,8 @@ impl SmartContext {
                 .ok()
                 .and_then(|i| i.checked_mul(step))
                 .ok_or_else(|| AppError::invalid("frame timestamp overflow"))?;
-            shown_source_time(&clip, &map, Ticks(rel))
+            clip.shown_source_time(&map, Ticks(rel))
+                .map_err(|error| AppError::invalid(error.to_string()))
         };
         Ok((asset, count, time))
     }
@@ -289,13 +294,14 @@ impl SmartContext {
     fn stabilize(&self, id: Id) -> Result<SmartPlan> {
         let clip = self.clip(id)?;
         let (asset, count, time) = self.clip_times(&clip)?;
+        let times = (0..count).map(&time).collect::<Result<Vec<Ticks>>>()?;
         let config = StabilizeConfig::default();
         let mut run: Vec<Frame> = Vec::with_capacity(MOTION_RUN + 1);
         let mut motion: Vec<MotionEstimate> = Vec::with_capacity(count);
         let mut size = (0, 0);
         let mut seen = 0usize;
         // Runs overlap by one frame, so the motion across a seam is estimated like any other.
-        let (scale_x, scale_y) = self.decode(asset, MOTION_SIDE, count, time, &mut |frame| {
+        let (scale_x, scale_y) = self.decode(asset, MOTION_SIDE, count, &time, &mut |frame| {
             size = (frame.width(), frame.height());
             run.push(frame);
             seen += 1;
@@ -310,20 +316,22 @@ impl SmartContext {
         let plan = plan_from_motion(&motion, size.0, size.1, &config)?;
         let centre_x = f64::from(plan.width) / 2.0;
         let centre_y = f64::from(plan.height) / 2.0;
+        let samples: Vec<StabilizeSample> = times
+            .iter()
+            .zip(plan.corrections.iter())
+            .map(|(&at, m)| {
+                let (dx, dy) = m.offset_at(centre_x, centre_y);
+                StabilizeSample {
+                    at,
+                    translate_x: dx * scale_x,
+                    translate_y: dy * scale_y,
+                    rotation: m.angle(),
+                    scale: m.scale(),
+                }
+            })
+            .collect();
         let stabilization = Stabilization {
-            samples: plan
-                .corrections
-                .iter()
-                .map(|m| {
-                    let (dx, dy) = m.offset_at(centre_x, centre_y);
-                    StabilizeSample {
-                        translate_x: dx * scale_x,
-                        translate_y: dy * scale_y,
-                        rotation: m.angle(),
-                        scale: m.scale(),
-                    }
-                })
-                .collect(),
+            samples: keyed_by_source_time(samples, |s| s.at),
             zoom: plan.zoom,
         };
         let data = json!({ "samples": stabilization.samples.len(), "zoom": plan.zoom });
@@ -344,13 +352,22 @@ impl SmartContext {
     fn deflicker(&self, id: Id) -> Result<SmartPlan> {
         let clip = self.clip(id)?;
         let (asset, count, time) = self.clip_times(&clip)?;
+        let times = (0..count).map(&time).collect::<Result<Vec<Ticks>>>()?;
         let mut frames = Vec::with_capacity(count);
-        self.decode(asset, LUMA_SIDE, count, time, &mut |frame| {
+        self.decode(asset, LUMA_SIDE, count, &time, &mut |frame| {
             frames.push(frame);
             Ok(())
         })?;
         let plan = plan_deflicker(&frames, &DeflickerConfig::default())?;
-        let gains: Vec<f64> = plan.gains.iter().map(|g| f64::from(*g)).collect();
+        let gains: Vec<DeflickerGain> = times
+            .iter()
+            .zip(plan.gains.iter())
+            .map(|(&at, g)| DeflickerGain {
+                at,
+                gain: f64::from(*g),
+            })
+            .collect();
+        let gains = keyed_by_source_time(gains, |g| g.at);
         let data = json!({ "gains": gains.len() });
         Ok(SmartPlan {
             ops: vec![Operation::SetSmartProcessing {
@@ -1194,22 +1211,6 @@ impl EditorState {
 
 fn peaks_json(peaks: &[reframe_media::Peak]) -> serde_json::Value {
     json!({ "peaks": peaks.iter().map(|p| [p.min, p.max]).collect::<Vec<_>>() })
-}
-
-/// The source time the compositor decodes for clip-relative timeline time `rel`: the
-/// renderer's `query_time`, including the reverse step.
-fn shown_source_time(c: &Clip, map: &TimeMap, rel: Ticks) -> Result<Ticks> {
-    let t = match map.source_time(rel) {
-        Ok(t) => t,
-        Err(_) => map
-            .source_time(c.duration)
-            .map_err(|e| AppError::invalid(e.to_string()))?,
-    };
-    Ok(if c.speed.reverse {
-        Ticks(t.0.saturating_sub(TICKS_PER_SECOND / 1000))
-    } else {
-        t
-    })
 }
 
 fn reason_name(reason: &reframe_ai::planner::ShortReason) -> &'static str {

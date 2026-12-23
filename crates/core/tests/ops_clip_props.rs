@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use reframe_core::audio::AudioProps;
+use reframe_core::clip::DeflickerGain;
 use reframe_core::effects::{EffectSpec, ParamSpec, ParamValue, StaticRegistry};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
@@ -27,6 +28,7 @@ fn smart_processing_is_validated_undoable_and_reported() {
     let before = clip(&f.project, f.a);
     let stabilization = Stabilization {
         samples: vec![StabilizeSample {
+            at: Ticks::ZERO,
             translate_x: 2.0,
             translate_y: -1.0,
             rotation: 0.1,
@@ -35,7 +37,16 @@ fn smart_processing_is_validated_undoable_and_reported() {
         zoom: 1.05,
     };
     let deflicker = Deflicker {
-        gains: vec![0.9, 1.1],
+        gains: vec![
+            DeflickerGain {
+                at: Ticks(0),
+                gain: 0.9,
+            },
+            DeflickerGain {
+                at: Ticks(1),
+                gain: 1.1,
+            },
+        ],
     };
     let applied = ok(
         &mut f.project,
@@ -57,6 +68,7 @@ fn smart_processing_is_validated_undoable_and_reported() {
 
     let invalid = Stabilization {
         samples: vec![StabilizeSample {
+            at: Ticks::ZERO,
             translate_x: f64::NAN,
             translate_y: 0.0,
             rotation: 0.0,

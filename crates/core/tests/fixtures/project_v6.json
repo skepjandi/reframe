@@ -1,0 +1,115 @@
+{
+  "format_version": 6,
+  "name": "Old analysis",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "frame_rate": {
+      "num": 30,
+      "den": 1
+    }
+  },
+  "assets": [
+    {
+      "id": 2,
+      "kind": "video",
+      "path": "media/walk.mp4"
+    }
+  ],
+  "timeline": {
+    "overlay": [],
+    "main": {
+      "id": 1,
+      "clips": [
+        {
+          "id": 3,
+          "start": 0,
+          "duration": 94080000,
+          "trim_in": 235200000,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          },
+          "stabilization": {
+            "samples": [
+              {
+                "translate_x": 0.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 1.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 2.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 3.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              }
+            ],
+            "zoom": 1.1
+          },
+          "deflicker": {
+            "gains": [
+              1.0,
+              0.9,
+              1.1,
+              1.0
+            ]
+          }
+        },
+        {
+          "id": 4,
+          "start": 94080000,
+          "duration": 47040000,
+          "trim_in": 0,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          },
+          "stabilization": {
+            "samples": [
+              {
+                "translate_x": 0.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 1.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 2.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              },
+              {
+                "translate_x": 3.0,
+                "translate_y": 0.0,
+                "rotation": 0.0,
+                "scale": 1.0
+              }
+            ],
+            "zoom": 1.1
+          }
+        }
+      ]
+    },
+    "audio": []
+  },
+  "next_id": 5
+}

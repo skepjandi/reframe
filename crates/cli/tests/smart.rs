@@ -748,7 +748,7 @@ fn deflicker_stores_known_gains_and_stabilises_rendered_luma() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|g| g.as_f64().unwrap())
+        .map(|g| g["gain"].as_f64().unwrap())
         .collect();
     assert_eq!(gains.len(), 20);
     for (i, gain) in gains.iter().enumerate() {
@@ -1283,7 +1283,7 @@ fn smart_analysis_follows_the_clip_window_not_the_source_start() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|g| g.as_f64().unwrap())
+        .map(|g| g["gain"].as_f64().unwrap())
         .collect();
     assert_eq!(gains.len(), 30);
     assert!(

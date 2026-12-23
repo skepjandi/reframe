@@ -24,7 +24,7 @@ use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
 use crate::visual::{FieldResult, check};
 
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -388,6 +388,16 @@ impl Project {
 
     pub fn clip(&self, id: Id) -> Option<&Clip> {
         self.timeline.clip(id)
+    }
+
+    /// The clips whose saved analysis a format upgrade could not carry over ([`AnalyseAgain`]).
+    pub fn clips_to_analyse_again(&self) -> Vec<Id> {
+        self.timeline
+            .tracks()
+            .flat_map(|(track, _)| &track.clips)
+            .filter(|clip| !clip.analyse_again.is_empty())
+            .map(|clip| clip.id)
+            .collect()
     }
 
     /// Marker positions, for snapping.

@@ -53,9 +53,6 @@ use crate::options::RenderOptions;
 use crate::source::{self, State, lock};
 use crate::text;
 
-/// How far before the consumed end of a reversed clip the picture is looked up: 1 ms.
-pub const REVERSE_STEP: Ticks = Ticks(reframe_core::time::TICKS_PER_SECOND / 1000);
-
 /// A rendered picture and the frame slot it belongs to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedFrame {
@@ -481,11 +478,9 @@ impl Renderer {
         neighbour: bool,
     ) -> Result<()> {
         let mut res = convert::resolve(clip, rel_vis);
-        let frame_index =
-            (rel_vis.0 / ctx.project.canvas.frame_rate.ticks_per_frame().0).max(0) as usize;
         if let Some(stabilization) = &clip.stabilization
-            && let Some(sample) = stabilization.samples.get(frame_index)
             && let Some(source) = self.source_size(ctx, clip)?
+            && let Some(sample) = stabilization.sample_at(self.query_time(clip, rel_src)?)
         {
             let canvas = &ctx.project.canvas;
             convert::stabilize(
@@ -528,10 +523,10 @@ impl Renderer {
             #[cfg(not(feature = "neural"))]
             return Err(RenderError::CutoutUnavailable(clip.id.0));
         }
-        if let Some(gains) = &clip.deflicker
-            && let Some(gain) = gains.gains.get(frame_index)
+        if let Some(deflicker) = &clip.deflicker
+            && let Some(gain) = deflicker.gain_at(self.query_time(clip, rel_src)?)
         {
-            frame = Arc::new(gain_frame(&frame, *gain)?);
+            frame = Arc::new(gain_frame(&frame, gain)?);
         }
         if let Some(key) = &clip.chroma_key {
             frame = Arc::new(reframe_engine::chroma_key(
@@ -640,22 +635,10 @@ impl Renderer {
         Ok(frame)
     }
 
-    /// The source time to ask a media file for: the speed map's time; when reversed,
-    /// [`REVERSE_STEP`] before the consumed end (the picture *before* the boundary; a whole
-    /// millisecond because containers such as Matroska store timestamps in milliseconds, so
-    /// a single tick would round back onto the boundary); and the clip's last source time when
-    /// the map cannot reach `rel` (a speed curve past its end).
+    /// The source time to ask a media file for; see [`Clip::shown_source_time`].
     pub(crate) fn query_time(&self, clip: &Clip, rel: Ticks) -> Result<Ticks> {
         let map = clip.time_map()?;
-        let t = match map.source_time(rel) {
-            Ok(t) => t,
-            Err(_) => map.source_time(clip.duration)?,
-        };
-        Ok(if clip.speed.reverse {
-            Ticks((t.0 - REVERSE_STEP.0).max(0))
-        } else {
-            t
-        })
+        Ok(clip.shown_source_time(&map, rel)?)
     }
     fn decode(
         &self,
