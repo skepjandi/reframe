@@ -1520,8 +1520,8 @@ fn smart_track_follows_a_known_path_renders_on_the_subject_and_undoes() {
     moving_checker(&video, 30, 30);
     let asset = import(&folder, &video);
     let target = add_media_clip(&folder, asset, 0, 30 * FRAME, json!({}));
-    // Account for the text raster's left-aligned glyph box when placing its anchor at frame start.
-    let overlay = add_text_clip(&folder, 0, 30 * FRAME, -42.6);
+    // The square starts 24 px left of the canvas centre, and so does the text.
+    let overlay = add_text_clip(&folder, 0, 30 * FRAME, -24.0);
     let before = normalized(&folder);
 
     let out = ok(&[
@@ -1544,7 +1544,7 @@ fn smart_track_follows_a_known_path_renders_on_the_subject_and_undoes() {
     for (i, key) in keys.iter().enumerate() {
         let time = key["time"].as_i64().unwrap();
         let position = key["value"].as_f64().unwrap();
-        let expected_x = -42.6 + 24.0 * i as f64 / 29.0;
+        let expected_x = -24.0 + 24.0 * i as f64 / 29.0;
         assert_eq!(time, i as i64 * FRAME, "frame {i}");
         assert!(
             (position - expected_x).abs() < 2.5,

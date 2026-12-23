@@ -130,23 +130,31 @@ fn media_kind(name: &str) -> Option<AssetKind> {
     })
 }
 
+/// File systems cap a name at 255 bytes; the rest is for the `-N` suffix and the extension.
+const MAX_STEM_BYTES: usize = 180;
+
 fn sanitize(stem: &str) -> String {
-    let cleaned: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim_start_matches('.');
-    let limited: String = trimmed.chars().take(100).collect();
-    if limited.is_empty() {
+    // Separators and the characters Windows refuses, plus `%` (a pattern in FFmpeg image names).
+    let unsafe_name = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '%'
+            )
+    };
+    let mut limited = String::new();
+    for c in stem.trim_start_matches(['.', ' ']).chars() {
+        let c = if unsafe_name(c) { '_' } else { c };
+        if limited.len() + c.len_utf8() > MAX_STEM_BYTES {
+            break;
+        }
+        limited.push(c);
+    }
+    let name = limited.trim_end_matches(['.', ' ']);
+    if name.is_empty() {
         "media".to_owned()
     } else {
-        limited
+        name.to_owned()
     }
 }
 
@@ -229,21 +237,7 @@ impl ProjectStore {
         let staging = PathBuf::from(staging_name);
         fs::create_dir(&staging).map_err(io_error(staging.display().to_string()))?;
         let result = (|| {
-            let mut duplicate = Self::create(&staging, source_store.project.clone())?;
-            for asset in &source_store.project.assets {
-                if let Some(source_file) = source_store.resolve_media(&asset.path)? {
-                    let relative = Path::new(&asset.path);
-                    let destination = staging.join(relative);
-                    if let Some(parent) = destination.parent() {
-                        fs::create_dir_all(parent)
-                            .map_err(io_error(parent.display().to_string()))?;
-                    }
-                    fs::copy(&source_file, &destination)
-                        .map_err(io_error(destination.display().to_string()))?;
-                }
-            }
-            duplicate.save()?;
-            drop(duplicate);
+            drop(source_store.copy_to(&staging)?);
             drop(source_store);
             fs::rename(&staging, target).map_err(io_error(target.display().to_string()))
         })();
@@ -251,6 +245,51 @@ impl ProjectStore {
             let _ = fs::remove_dir_all(&staging);
         }
         result
+    }
+
+    /// Saves the project as it is now, unsaved edits and undo history included, into `folder` (new
+    /// or without a project) together with its present media. This store and its files stay as they
+    /// are; a failure leaves none of the copied files behind.
+    pub fn copy_to(&self, folder: &Path) -> Result<ProjectStore, StoreError> {
+        if folder.join(PROJECT_FILE).exists() {
+            return Err(StoreError::AlreadyExists(folder.to_path_buf()));
+        }
+        let existed = folder.exists();
+        let mut copied = Vec::new();
+        let mut copy = || {
+            for asset in &self.project.assets {
+                let Some(source) = self.resolve_media(&asset.path)? else {
+                    continue;
+                };
+                let destination = folder.join(&asset.path);
+                if destination.exists() {
+                    return Err(StoreError::AlreadyExists(destination));
+                }
+                if let Some(parent) = destination.parent() {
+                    fs::create_dir_all(parent).map_err(io_error(parent.display().to_string()))?;
+                }
+                copied.push(destination.clone());
+                fs::copy(&source, &destination)
+                    .map_err(io_error(destination.display().to_string()))?;
+            }
+            Self::create(folder, self.project.clone())
+        };
+        match copy() {
+            Ok(mut store) => {
+                store.history = self.history.clone();
+                Ok(store)
+            }
+            Err(error) => {
+                if existed {
+                    for file in copied {
+                        let _ = fs::remove_file(file);
+                    }
+                } else {
+                    let _ = fs::remove_dir_all(folder);
+                }
+                Err(error)
+            }
+        }
     }
 
     /// Deletes a project folder only after validating it and acquiring its exclusive project lock.
@@ -499,7 +538,8 @@ impl ProjectStore {
         Ok(report)
     }
 
-    /// Throw away a crashed session's journal.
+    /// Throw away a crashed session's journal, or this session's when its unsaved edits are being
+    /// abandoned: the next open then finds the saved project and nothing to recover.
     pub fn discard_recovery(&mut self) -> Result<(), StoreError> {
         self.pending = None;
         self.journal = None;
@@ -542,6 +582,21 @@ impl ProjectStore {
     /// Copy a media file into `media/` under a collision-safe name and register it as an asset
     /// (one undoable operation). The source is never modified.
     pub fn import_media(&mut self, source: &Path) -> Result<Applied, StoreError> {
+        self.import_media_as(source, None)
+    }
+
+    /// The kind of media a file name's extension stands for, if any.
+    pub fn media_kind(source: &Path) -> Option<AssetKind> {
+        media_kind(source.file_name()?.to_str()?)
+    }
+
+    /// [`ProjectStore::import_media`] for a caller that looked inside the file: `kind` overrides
+    /// what the extension says (an `.mp4` can hold only sound).
+    pub fn import_media_as(
+        &mut self,
+        source: &Path,
+        kind: Option<AssetKind>,
+    ) -> Result<Applied, StoreError> {
         let meta = fs::metadata(source).map_err(io_error(source.display().to_string()))?;
         if !meta.is_file() {
             return Err(StoreError::NotAFile(source.to_path_buf()));
@@ -557,7 +612,8 @@ impl ProjectStore {
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(|| StoreError::UnknownMediaType(source.display().to_string()))?;
-        let kind = media_kind(file_name)
+        let kind = kind
+            .or_else(|| media_kind(file_name))
             .ok_or_else(|| StoreError::UnknownMediaType(file_name.to_owned()))?;
         let media_dir = self.root.join(MEDIA_DIR);
         fs::create_dir_all(&media_dir).map_err(io_error(media_dir.display().to_string()))?;

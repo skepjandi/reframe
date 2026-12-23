@@ -10,7 +10,7 @@ use crate::types::StreamKind;
 /// Demuxers the editor accepts. Everything else (playlists, `concat`, `sdp`, ...) is refused so a
 /// project file's media path can never make FFmpeg open other files or sockets.
 const ALLOWED_DEMUXERS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpegts,mpeg,mpegvideo,\
-ogg,wav,mp3,flac,aac,ac3,eac3,amr,gif,apng,image2,gif_pipe,png_pipe,jpeg_pipe,webp_pipe";
+ogg,wav,aiff,mp3,flac,aac,ac3,eac3,amr,gif,apng,image2,gif_pipe,png_pipe,jpeg_pipe,webp_pipe";
 
 /// An owned `AVPacket`.
 pub(crate) struct Packet {

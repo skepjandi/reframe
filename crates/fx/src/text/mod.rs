@@ -228,6 +228,8 @@ struct Layout {
 pub struct TextEngine {
     fonts: FontSystem,
     cache: SwashCache,
+    /// Whether a family the engine lacks makes it load the installed fonts (once).
+    discover: bool,
 }
 
 impl Default for TextEngine {
@@ -262,6 +264,23 @@ impl TextEngine {
         TextEngine {
             fonts: FontSystem::new_with_locale_and_db("en-US".to_owned(), db),
             cache: SwashCache::new(),
+            discover: false,
+        }
+    }
+
+    fn has_family(&self, name: &str) -> bool {
+        self.fonts.db().faces().any(|face| {
+            face.families
+                .iter()
+                .any(|(family, _)| family.eq_ignore_ascii_case(name))
+        })
+    }
+
+    /// Adds the installed fonts the first time they are needed: finding them takes a while, and
+    /// projects that stay with the bundled font never need them.
+    fn load_installed(&mut self) {
+        if std::mem::take(&mut self.discover) {
+            self.fonts.db_mut().load_system_fonts();
         }
     }
 
@@ -335,6 +354,11 @@ impl TextEngine {
     }
 
     fn layout(&mut self, style: &TextStyle, text: &str) -> Result<Layout, FxError> {
+        if let FontSource::Family(name) = &style.font
+            && !self.has_family(name)
+        {
+            self.load_installed();
+        }
         let size = style.size;
         let mut buffer = Buffer::new(
             &mut self.fonts,
@@ -352,7 +376,12 @@ impl TextEngine {
         buffer.set_size(style.max_width, None);
         buffer.set_text(text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
-        if style.max_width.is_none() && !matches!(style.align, TextAlign::Start | TextAlign::Left) {
+        // The block is as wide as its longest line, wrapped or not, and lines align inside it: the
+        // rest of the wrap width is not part of the text. Justified lines fill that width.
+        let from_left = matches!(style.align, TextAlign::Start | TextAlign::Left)
+            && !buffer.layout_runs().any(|r| r.rtl);
+        let justified = style.align == TextAlign::Justify && style.max_width.is_some();
+        if !from_left && !justified {
             let widest = buffer
                 .layout_runs()
                 .map(|r| r.line_w)
@@ -744,10 +773,25 @@ impl Extent {
     }
 }
 
+/// Every font family [`render_text`] can draw with: the bundled fonts and the installed ones,
+/// without the hidden system families (their names start with a dot).
+pub fn font_families() -> Vec<String> {
+    let mut engine = shared();
+    engine.load_installed();
+    let mut names = engine.families();
+    names.retain(|name| !name.starts_with('.'));
+    names
+}
+
 fn shared() -> MutexGuard<'static, TextEngine> {
     static ENGINE: OnceLock<Mutex<TextEngine>> = OnceLock::new();
     ENGINE
-        .get_or_init(|| Mutex::new(TextEngine::new()))
+        .get_or_init(|| {
+            Mutex::new(TextEngine {
+                discover: true,
+                ..TextEngine::new()
+            })
+        })
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
 }

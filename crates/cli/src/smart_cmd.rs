@@ -319,15 +319,20 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
             let (frames, _, scale_x, scale_y) = clip_frames(&store, &c)?;
             let plan = plan_stabilization(&frames, &StabilizeConfig::default())
                 .map_err(|e| e.to_string())?;
+            let centre_x = f64::from(plan.width) / 2.0;
+            let centre_y = f64::from(plan.height) / 2.0;
             let stabilization = Some(Stabilization {
                 samples: plan
                     .corrections
                     .iter()
-                    .map(|m| StabilizeSample {
-                        translate_x: m.tx * scale_x,
-                        translate_y: m.ty * scale_y,
-                        rotation: m.angle(),
-                        scale: m.scale(),
+                    .map(|m| {
+                        let (dx, dy) = m.offset_at(centre_x, centre_y);
+                        StabilizeSample {
+                            translate_x: dx * scale_x,
+                            translate_y: dy * scale_y,
+                            rotation: m.angle(),
+                            scale: m.scale(),
+                        }
                     })
                     .collect(),
                 zoom: plan.zoom,

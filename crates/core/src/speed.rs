@@ -523,6 +523,42 @@ pub enum SpeedPreset {
 }
 
 impl SpeedPreset {
+    pub const ALL: [SpeedPreset; 6] = [
+        SpeedPreset::Montage,
+        SpeedPreset::Hero,
+        SpeedPreset::Bullet,
+        SpeedPreset::JumpCut,
+        SpeedPreset::FlashIn,
+        SpeedPreset::FlashOut,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SpeedPreset::Montage => "montage",
+            SpeedPreset::Hero => "hero",
+            SpeedPreset::Bullet => "bullet",
+            SpeedPreset::JumpCut => "jump_cut",
+            SpeedPreset::FlashIn => "flash_in",
+            SpeedPreset::FlashOut => "flash_out",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<SpeedPreset> {
+        SpeedPreset::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// The curve stretched so that playing `source` ticks runs through the whole shape once.
+    pub fn curve_for_source(self, source: Ticks) -> Result<SpeedCurve, SpeedError> {
+        let shape = Speed {
+            curve: Some(self.curve(source)?),
+            ..Speed::default()
+        };
+        // Stretching a curve in time scales what it consumes by the same factor.
+        let consumed = TimeMap::new(&shape, Ticks::ZERO, source)?.source_span();
+        let wide = i128::from(source.0) * i128::from(source.0) / i128::from(consumed.0.max(1));
+        self.curve(Ticks(i64::try_from(wide).map_err(|_| overflow())?))
+    }
+
     /// The curve spread over `duration` ticks of timeline.
     pub fn curve(self, duration: Ticks) -> Result<SpeedCurve, SpeedError> {
         let at = |numerator: i64| -> Result<Ticks, TimeError> {

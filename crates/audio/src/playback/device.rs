@@ -1,6 +1,7 @@
 //! Real sound-card backends on top of `cpal`. Compiled only with the `device` feature; every
 //! piece of logic above them is tested against `NullBackend`, so this file is thin glue.
 
+use super::adapt::StereoAdapter;
 use super::backend::{DeviceConfig, InputBackend, InputCallback, OutputBackend, OutputCallback};
 use crate::error::{AudioError, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -38,14 +39,16 @@ fn pick(
 /// The system's default output device.
 pub struct CpalOutput {
     device: Device,
+    /// What the engine delivers; the device's own format may differ.
+    asked: DeviceConfig,
     config: StreamConfig,
     format: SampleFormat,
     stream: Option<Stream>,
 }
 
 impl CpalOutput {
-    /// Open the default output device at `sample_rate` / `channels`, or fail with a typed error
-    /// (no device, or no matching configuration).
+    /// Open the default output device for a stream of `sample_rate` / `channels`. A device without
+    /// that configuration runs in its own and stereo is converted to it.
     pub fn open_default(sample_rate: u32, channels: u16) -> Result<CpalOutput> {
         let device = cpal::default_host()
             .default_output_device()
@@ -53,13 +56,28 @@ impl CpalOutput {
         let ranges = device
             .supported_output_configs()
             .map_err(|e| dev_err("querying output configs", e))?;
-        let (config, format) = pick(ranges, sample_rate, channels).ok_or_else(|| {
-            AudioError::Device(format!(
-                "output device has no {channels}-channel {sample_rate} Hz configuration"
-            ))
-        })?;
+        let (config, format) = match pick(ranges, sample_rate, channels) {
+            Some(exact) => exact,
+            None if channels == 2 => {
+                let own = device
+                    .default_output_config()
+                    .map_err(|e| dev_err("querying the output device's format", e))?;
+                let format = own.sample_format();
+                (own.into(), format)
+            }
+            None => {
+                return Err(AudioError::Device(format!(
+                    "output device has no {channels}-channel {sample_rate} Hz configuration"
+                )));
+            }
+        };
         Ok(CpalOutput {
             device,
+            asked: DeviceConfig {
+                sample_rate,
+                channels,
+                latency_frames: 0,
+            },
             config,
             format,
             stream: None,
@@ -94,15 +112,19 @@ where
 
 impl OutputBackend for CpalOutput {
     fn config(&self) -> DeviceConfig {
-        DeviceConfig {
-            sample_rate: self.config.sample_rate,
-            channels: self.config.channels,
-            latency_frames: 0,
-        }
+        self.asked
     }
 
     fn start(&mut self, callback: OutputCallback) -> Result<()> {
         let c = self.config;
+        let asked = self.asked;
+        let callback = if (c.sample_rate, c.channels) == (asked.sample_rate, asked.channels) {
+            callback
+        } else {
+            let mut adapter =
+                StereoAdapter::new(callback, asked.sample_rate, c.sample_rate, c.channels);
+            Box::new(move |out: &mut [f32]| adapter.fill(out))
+        };
         let stream = match self.format {
             SampleFormat::F32 => build_output::<f32>(&self.device, c, callback),
             SampleFormat::I16 => build_output::<i16>(&self.device, c, callback),
@@ -133,6 +155,8 @@ pub struct CpalInput {
 }
 
 impl CpalInput {
+    /// Open the default microphone at `sample_rate` / `channels` if it offers that, else in its own
+    /// format; [`InputBackend::config`] says which.
     pub fn open_default(sample_rate: u32, channels: u16) -> Result<CpalInput> {
         let device = cpal::default_host()
             .default_input_device()
@@ -140,11 +164,16 @@ impl CpalInput {
         let ranges = device
             .supported_input_configs()
             .map_err(|e| dev_err("querying input configs", e))?;
-        let (config, format) = pick(ranges, sample_rate, channels).ok_or_else(|| {
-            AudioError::Device(format!(
-                "input device has no {channels}-channel {sample_rate} Hz configuration"
-            ))
-        })?;
+        let (config, format) = match pick(ranges, sample_rate, channels) {
+            Some(exact) => exact,
+            None => {
+                let own = device
+                    .default_input_config()
+                    .map_err(|e| dev_err("querying the microphone's format", e))?;
+                let format = own.sample_format();
+                (own.into(), format)
+            }
+        };
         Ok(CpalInput {
             device,
             config,

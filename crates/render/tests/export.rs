@@ -326,6 +326,29 @@ fn bad_requests_are_typed() {
     assert!(!out.exists());
 }
 
+/// An export is never written over the project it reads from.
+#[test]
+fn the_project_itself_is_not_an_export_target() {
+    let fx = rich();
+    let media = fx.root().join(&fx.project.assets[0].path);
+    let before = std::fs::read(&media).unwrap();
+    std::fs::create_dir_all(fx.root().join("media")).unwrap();
+    for out in [
+        media.clone(),
+        fx.root().join("media/new.mkv"),
+        fx.root().join("project.json"),
+        fx.root().join("sub/../project.json"),
+    ] {
+        std::fs::create_dir_all(fx.root().join("sub")).unwrap();
+        let r = request(Preset::MkvFfv1, &out);
+        assert!(
+            matches!(run(&fx, &r), Err(RenderError::InvalidRequest(_))),
+            "{out:?} was accepted"
+        );
+    }
+    assert_eq!(std::fs::read(&media).unwrap(), before);
+}
+
 #[test]
 fn encoder_setting_errors_surface_and_clean_up() {
     let fx = rich();

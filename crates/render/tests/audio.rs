@@ -91,6 +91,30 @@ fn speed_curve_audio_uses_integrated_time_map_and_keeps_pitch() {
     }
 }
 
+/// Presets go far past the rates a plain stretch takes, and the sound stays in one piece: no clicks
+/// where the rate changes.
+#[test]
+fn every_speed_preset_plays_without_clicks() {
+    let src = sine(48_000, 2, 4 * 48_000, 440.0, 0.4);
+    let steepest = 0.4 * std::f32::consts::TAU * 440.0 / 48_000.0;
+    for preset in reframe_core::speed::SpeedPreset::ALL {
+        let (mut fx, clip) = one_clip(&src, 40);
+        let curve = preset.curve_for_source(secs(4.0)).unwrap();
+        fx.clip_mut(clip).speed.curve = Some(curve);
+        let out = mono(&full(&fx, 40));
+        let jump = out
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(jump < 1.5 * steepest, "{}: a step of {jump}", preset.name());
+        assert!(peak_of(&out) > 0.3, "{} lost the sound", preset.name());
+    }
+}
+
+fn peak_of(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |top, s| top.max(s.abs()))
+}
+
 #[test]
 fn gain_is_in_decibels() {
     let src = sine(48_000, 2, 48_000, 440.0, 0.5);

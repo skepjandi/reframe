@@ -29,6 +29,38 @@ fn write_audio(
     path
 }
 
+/// An AIFF file: big-endian 16-bit PCM behind a FORM header with the rate as an 80-bit float.
+#[test]
+fn aiff_sound_decodes() {
+    let samples: Vec<i16> = (0..8000)
+        .map(|n| if n % 40 < 20 { 8192 } else { -8192 })
+        .collect();
+    let mut data = vec![0u8; 8];
+    data.extend(samples.iter().flat_map(|s| s.to_be_bytes()));
+    let mut comm = Vec::new();
+    comm.extend(1u16.to_be_bytes());
+    comm.extend((samples.len() as u32).to_be_bytes());
+    comm.extend(16u16.to_be_bytes());
+    comm.extend([0x40, 0x0B, 0xFA, 0, 0, 0, 0, 0, 0, 0]); // 8000 Hz
+    let mut body = b"AIFF".to_vec();
+    for (id, chunk) in [(b"COMM", &comm), (b"SSND", &data)] {
+        body.extend(id);
+        body.extend((chunk.len() as u32).to_be_bytes());
+        body.extend(chunk);
+    }
+    let mut file = b"FORM".to_vec();
+    file.extend((body.len() as u32).to_be_bytes());
+    file.extend(body);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.aiff");
+    std::fs::write(&path, file).unwrap();
+    let info = probe(&path).unwrap();
+    assert_eq!(info.audio.unwrap().sample_rate, 8000);
+    let audio = decode_audio(&path, Ticks::ZERO..secs(1.0), 8000, 1).unwrap();
+    assert_eq!(audio.frames(), 8000);
+    assert!((audio.samples()[5] - 0.25).abs() < 1e-3 && (audio.samples()[25] + 0.25).abs() < 1e-3);
+}
+
 fn quantised(v: f32) -> f32 {
     (v * 32768.0).round().clamp(-32768.0, 32767.0) / 32768.0
 }

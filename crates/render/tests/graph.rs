@@ -870,6 +870,44 @@ fn text_clips_draw_centred_text() {
     assert_eq!(lit(0, 6, 0, 48), 0, "nothing at the left");
 }
 
+/// The text block sits in the middle of the canvas whatever its alignment, and its background is
+/// drawn behind it.
+#[test]
+fn aligned_text_and_its_background_are_centred() {
+    use reframe_core::text::{Align, TextBox};
+    for align in [Align::Left, Align::Center, Align::Right] {
+        for text in ["HI", "HELLO\nHI"] {
+            let mut fx = Fixture::new();
+            let t = fx.overlay_track();
+            let mut content = TextContent::new(text);
+            content.size = 10.0;
+            content.align = align;
+            content.background = Some(TextBox {
+                color: Rgba::new(255, 0, 0, 255),
+                padding: 2.0,
+                corner_radius: 0.0,
+            });
+            fx.clip(t, ClipKind::Text(Box::new(content)), 0, 4, 0);
+            fx.check();
+            let f = fx.renderer().render_frame(&fx.project, at(1)).unwrap();
+            let columns = |hit: &dyn Fn([u8; 4]) -> bool| {
+                let lit: Vec<u32> = (0..f.width())
+                    .filter(|&x| (0..f.height()).any(|y| hit(px(&f, x, y))))
+                    .collect();
+                (lit[0], *lit.last().unwrap())
+            };
+            let (left, right) = columns(&|p| p != BLACK);
+            let off = (left + right + 1) as f32 / 2.0 - f.width() as f32 / 2.0;
+            assert!(off.abs() <= 1.5, "{align:?} {text:?}: {off} px off centre");
+            let glyphs = columns(&|p| p[1] > 128);
+            assert!(
+                left < glyphs.0 && glyphs.1 < right,
+                "{align:?} {text:?}: glyphs {glyphs:?} outside the box {left}..{right}"
+            );
+        }
+    }
+}
+
 #[test]
 fn empty_text_draws_nothing() {
     let mut fx = Fixture::new();

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use reframe_ai::upscale::{UpscaleConfig, upscale_to};
 use reframe_audio::loudness::normalize_to;
 use reframe_core::project::Project;
+use reframe_core::store::{AUTOSAVE_DIR, MEDIA_DIR, PROJECT_FILE};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_engine::{ResizeFilter, resize};
 use reframe_frame::{Audio, Frame};
@@ -449,6 +450,40 @@ impl AudioFeed {
     }
 }
 
+/// Refuses to write over the project itself: its file, its media, or its autosave journal.
+fn check_output(root: &Path, project: &Project, output: &Path) -> Result<()> {
+    let folder = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // A folder that does not exist yet holds nothing to protect.
+    let (Ok(root), Ok(folder)) = (root.canonicalize(), folder.canonicalize()) else {
+        return Ok(());
+    };
+    let Some(name) = output.file_name() else {
+        return Ok(());
+    };
+    let target = folder.join(name);
+    let same = |path: &Path| {
+        path == target
+            || match (path.canonicalize(), target.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            }
+    };
+    let reserved = [MEDIA_DIR, AUTOSAVE_DIR].map(|dir| root.join(dir));
+    let inside = reserved.iter().any(|dir| folder.starts_with(dir));
+    let overwrites =
+        same(&root.join(PROJECT_FILE)) || project.assets.iter().any(|a| same(&root.join(&a.path)));
+    if inside || overwrites {
+        return Err(RenderError::InvalidRequest(format!(
+            "{} belongs to the project; choose another place for the export",
+            output.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Exports `project` (whose folder is `root`) as described by `request`.
 ///
 /// `progress` is called after every frame (or second of audio). Setting `cancel` stops the export
@@ -461,6 +496,7 @@ pub fn export(
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
     check_request(request)?;
+    check_output(root, project, &request.output)?;
     let (start, total) = resolve_range(project, request)?;
     cancelled(cancel)?;
     let renderer = Renderer::new(
@@ -483,6 +519,7 @@ pub fn export_with_cutout_resolver(
     resolver: std::sync::Arc<dyn crate::CutoutResolver>,
 ) -> Result<ExportSummary> {
     check_request(request)?;
+    check_output(root, project, &request.output)?;
     let (start, total) = resolve_range(project, request)?;
     cancelled(cancel)?;
     let renderer = Renderer::with_cutout_resolver(
