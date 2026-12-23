@@ -71,12 +71,19 @@ fn regeneration_is_byte_identical_to_each_other_and_the_committed_pack() {
     starter::generate(first.path()).unwrap();
     starter::generate(second.path()).unwrap();
     let expected = files(&committed_packs());
-    assert_eq!(
-        files(first.path()),
-        expected,
-        "generator differs from committed outputs"
-    );
-    assert_eq!(files(second.path()), expected, "two generator runs differ");
+    let same = |made: &Path, what: &str| {
+        let made = files(made);
+        let names = |files: &BTreeMap<PathBuf, Vec<u8>>| files.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&made), names(&expected), "{what}");
+        let differing: Vec<_> = made
+            .iter()
+            .filter(|(name, bytes)| expected[*name] != **bytes)
+            .map(|(name, _)| name)
+            .collect();
+        assert!(differing.is_empty(), "{what}: {differing:?}");
+    };
+    same(first.path(), "generator differs from committed outputs");
+    same(second.path(), "two generator runs differ");
 }
 
 #[test]
