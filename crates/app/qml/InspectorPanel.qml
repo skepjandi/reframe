@@ -195,38 +195,47 @@ ScrollArea {
             }
             Component {
                 id: switchRow
-                Interactive {
-                    implicitHeight: Theme.rowTall
-                    name: prop.label
-                    Accessible.role: Accessible.CheckBox
-                    Accessible.checkable: true
-                    Accessible.checked: prop.value === true
-                    onActivated: root.propertyEdited(prop.path, !(prop.value === true))
-                    Txt {
-                        anchors.left: parent.left
-                        anchors.right: toggle.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: prop.label
-                        font.weight: Font.Medium
-                    }
-                    Rectangle {  // visual only: the whole row is the control
-                        id: toggle
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.rowTall - Theme.space3
-                        height: Theme.iconSize + Theme.space2
-                        radius: height / 2
-                        color: prop.value === true ? Theme.accent : Theme.field
-                        border.width: Theme.borderWidth
-                        border.color: prop.value === true ? Theme.accent : Theme.outline
-                        Rectangle {
-                            width: parent.height - Theme.space2
-                            height: width
-                            radius: width / 2
-                            y: Theme.space1
-                            x: prop.value === true ? parent.width - width - Theme.space1 : Theme.space1
-                            color: prop.value === true ? Theme.textOnAccent : Theme.muted
+                RowLayout {
+                    Interactive {
+                        Layout.fillWidth: true
+                        implicitHeight: Theme.rowTall
+                        name: prop.label
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.checkable: true
+                        Accessible.checked: prop.value === true
+                        onActivated: root.propertyEdited(prop.path, !(prop.value === true))
+                        Txt {
+                            anchors.left: parent.left
+                            anchors.right: toggle.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: prop.label
+                            font.weight: Font.Medium
                         }
+                        Rectangle {  // visual only: the whole row is the control
+                            id: toggle
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.rowTall - Theme.space3
+                            height: Theme.iconSize + Theme.space2
+                            radius: height / 2
+                            color: prop.value === true ? Theme.accent : Theme.field
+                            border.width: Theme.borderWidth
+                            border.color: prop.value === true ? Theme.accent : Theme.outline
+                            Rectangle {
+                                width: parent.height - Theme.space2
+                                height: width
+                                radius: width / 2
+                                y: Theme.space1
+                                x: prop.value === true ? parent.width - width - Theme.space1 : Theme.space1
+                                color: prop.value === true ? Theme.textOnAccent : Theme.muted
+                            }
+                        }
+                    }
+                    KeyframeDiamond {
+                        visible: prop.keyframable
+                        keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
+                        Accessible.name: "Toggle keyframe for " + prop.label
+                        onToggled: root.keyframeToggled(prop.path)
                     }
                 }
             }
@@ -266,6 +275,12 @@ ScrollArea {
                         name: prop.label
                         follows: String(prop.value)
                         onPicked: hex => root.propertyEdited(prop.path, hex)
+                    }
+                    KeyframeDiamond {
+                        visible: prop.keyframable
+                        keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
+                        Accessible.name: "Toggle keyframe for " + prop.label
+                        onToggled: root.keyframeToggled(prop.path)
                     }
                 }
             }

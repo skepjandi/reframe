@@ -9,6 +9,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use crate::apply::apply;
+use crate::facts::AssetFacts;
 use crate::history::{GestureId, History, HistoryLimits, Step};
 use crate::journal::{self, Journal, crc32};
 use crate::op::{Applied, OpError, Operation};
@@ -108,6 +109,8 @@ pub struct ProjectStore {
     history: History,
     journal: Option<Journal>,
     base_crc: u32,
+    /// The format the file on disk still has, when it was upgraded in memory.
+    older_format: Option<u32>,
     pending: Option<Vec<Operation>>,
     dirty: bool,
     limits: StoreLimits,
@@ -325,6 +328,7 @@ impl ProjectStore {
             history: History::new(HistoryLimits::default()),
             journal: None,
             base_crc: 0,
+            older_format: None,
             pending: None,
             dirty: true,
             limits: StoreLimits::default(),
@@ -364,6 +368,7 @@ impl ProjectStore {
             history: History::new(HistoryLimits::default()),
             journal: None,
             base_crc,
+            older_format: migrated_from,
             pending: None,
             dirty: false,
             limits: StoreLimits::default(),
@@ -560,6 +565,7 @@ impl ProjectStore {
         let target = self.root.join(PROJECT_FILE);
         let part = self.root.join(format!("{PROJECT_FILE}.part"));
         let context = |p: &Path| p.display().to_string();
+        self.keep_older_file(&target)?;
         {
             use std::io::Write;
             let mut file = File::create(&part).map_err(io_error(context(&part)))?;
@@ -569,6 +575,7 @@ impl ProjectStore {
         }
         fs::rename(&part, &target).map_err(io_error(context(&target)))?;
         sync_dir(&self.root);
+        self.older_format = None;
         self.base_crc = crc32(json.as_bytes());
         fs::create_dir_all(self.root.join(AUTOSAVE_DIR)).map_err(io_error("autosave"))?;
         self.journal = Some(
@@ -579,10 +586,43 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// Before the first save in a newer format, copies the file as the older version wrote it to
+    /// `project.v<n>.json`, which that version can still open. A copy that exists is never touched.
+    fn keep_older_file(&self, current: &Path) -> Result<(), StoreError> {
+        let Some(version) = self.older_format else {
+            return Ok(());
+        };
+        let copy = self.root.join(format!("project.v{version}.json"));
+        if copy.exists() {
+            return Ok(());
+        }
+        let part = self.root.join(format!("project.v{version}.json.part"));
+        let context = |p: &Path| p.display().to_string();
+        // Windows flushes only a file that is open for writing, which `fs::copy` does not leave.
+        let mut from = File::open(current).map_err(io_error(context(current)))?;
+        File::create(&part)
+            .and_then(|mut to| {
+                std::io::copy(&mut from, &mut to)?;
+                to.sync_all()
+            })
+            .map_err(io_error(context(&part)))?;
+        fs::rename(&part, &copy).map_err(io_error(context(&copy)))
+    }
+
     /// Copy a media file into `media/` under a collision-safe name and register it as an asset
     /// (one undoable operation). The source is never modified.
     pub fn import_media(&mut self, source: &Path) -> Result<Applied, StoreError> {
         self.import_media_as(source, None)
+    }
+
+    /// Notes what was read from an asset's file. Not an edit: nothing to undo, and the project does
+    /// not count as changed. The next save writes it. Facts that are not valid are not noted.
+    pub fn record_facts(&mut self, asset: Id, facts: AssetFacts) {
+        if facts.validate().is_ok()
+            && let Some(asset) = self.project.assets.iter_mut().find(|a| a.id == asset)
+        {
+            asset.facts = Some(facts);
+        }
     }
 
     /// The kind of media a file name's extension stands for, if any.

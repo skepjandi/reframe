@@ -189,11 +189,9 @@ impl Fixture {
     /// Registers `media/<name>` as an asset.
     pub fn asset(&mut self, kind: AssetKind, name: &str) -> Id {
         let id = self.project.alloc_id();
-        self.project.assets.push(Asset {
-            id,
-            kind,
-            path: format!("media/{name}"),
-        });
+        self.project
+            .assets
+            .push(Asset::new(id, kind, format!("media/{name}")));
         id
     }
 

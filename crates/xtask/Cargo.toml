@@ -19,7 +19,7 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
-reframe-core = { path = "../core" }
+reframe-core = { path = "../core", features = ["schema"] }
 reframe-update = { path = "../update" }
 # Signs releases with the same library the updater checks them with.
 ring = "0.17"
@@ -31,6 +31,7 @@ thiserror.workspace = true
 toml = "1"
 
 [dev-dependencies]
+jsonschema = { version = "0.67", default-features = false }
 reframe-fx = { path = "../fx" }
 
 [lints]

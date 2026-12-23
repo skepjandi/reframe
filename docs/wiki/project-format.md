@@ -27,11 +27,13 @@ All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates ar
 ## Model (format version 7)
 
 ```
-Project   { format_version: 7, name, canvas, assets[], timeline, markers[], captions, teleprompter, next_id }
+Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], captions, teleprompter,
+            extensions?, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
-Asset     { id, kind: video|audio|image|lut, path: "media/…" }
+Asset     { id, kind: video|audio|image|lut, path: "media/…", facts?: Facts, extensions? }
+Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes }   // what the file said at import
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
@@ -51,7 +53,7 @@ Clip {
   blend        normal | multiply | screen | overlay | darken | lighten | color_dodge | color_burn |
                hard_light | soft_light | difference | exclusion | add | hue | saturation | color | luminosity
   keyframes    { <property path>: KeyframeTrack }       // key times relative to the clip's start
-  effects      EffectInstance[]  { uid, id, params: {name: float|int|bool|color|text}, enabled }
+  effects      EffectInstance[]  { uid, id, version (default 1), params: {name: float|int|bool|color|text}, enabled }
   mask         { shape, center_x, center_y, width, height, rotation, feather, invert, expansion }?
                  shape: linear | mirror | circle | rectangle{corner_radius} | heart | star{points, inner_ratio} | path{points[]}
   chroma_key   { color, intensity 0..100, shadow 0..100 }?
@@ -69,6 +71,7 @@ Clip {
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
   analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
+  extensions    { <vendor.feature>: any JSON }?
 }
 
 `stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Stabilization samples and deflicker gains are keyed by source time (`at`, a `Ticks` value in the source asset's timeline), strictly ascending. A clip frame uses the last value whose `at` is at or before the source frame it shows (the first value when the frame precedes them all), so the value follows its source frame through trims, splits, moves, speed changes, reversal and freezes. Clip `analyse_again` is an optional v7 flag, false by default, that the v6 → v7 migration sets when it drops analysis; any new stabilization or deflicker write clears it. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
@@ -84,7 +87,7 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
 
-**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjustment.<param>`, `effect.<uid>.<param>`, `mask.<param>`. `slice` and `shifted` re-base tracks for splits and trims.
+**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. No property is a point yet; graphic clips (#107) bring the first. Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
 
 **Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
 
@@ -102,7 +105,7 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 | Rule | Error |
 |------|-------|
-| `format_version` not newer than this build | `UnsupportedVersion` |
+| `min_version` (or `format_version` when absent) not newer than this build, and not above `format_version` | `UnsupportedVersion`, `Malformed` |
 | Name 1 to 200 characters | `BadName` |
 | Canvas sides even, 16 to 8192 | `BadCanvas` |
 | At most 64 tracks | `TooManyTracks` |
@@ -116,9 +119,26 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 | Keyframe paths exist on the clip; keys sorted, non-negative, in range | `BadKeyframePath`, `Keyframes` |
 | At most 32 effects per clip; compound nesting at most 4 deep | `TooManyEffects`, `NestingTooDeep` |
 | Markers sorted and at most 10,000; cues sorted | `InvalidField` |
+| Extensions: 64 per object, namespaced names, 16 levels deep, 1 MiB for the project | `InvalidField` |
 | File no larger than 16 MiB | `TooLarge` |
 
 A project file is **untrusted input**: `Project::from_json` bounds the size, upgrades older versions and validates before returning ([Security](./security.md#project-and-media-files)). `deny_unknown_fields` is on everywhere.
+
+### Newer files, and files that are missing
+
+**`min_version`.** `format_version` says who wrote a file, `min_version` the oldest reader that understands it. A build opens a file whose `min_version` is not above its own version and keeps the higher `format_version` when it saves. Otherwise it refuses with both numbers. A field this build does not know is still refused, so a later version that adds one must raise `min_version` or use `extensions`.
+
+**Extensions.** A map from a namespaced name (`vendor.feature`) to any JSON value, on the project, an asset or a clip. Nothing reads it here; it is written back unchanged, copied with a clip that is split or duplicated, and part of undo.
+
+**Parts this build does not have.** An effect, filter, transition, animation or voice effect with an unknown id, or an effect with a newer `version`, is kept and skipped when drawing (`reframe_render::unavailable`). The app names them when the project opens and marks the effect as not available.
+
+**Facts.** The app records them at import and when it finds a file without them (`ProjectStore::record_facts`; not an edit, so nothing to undo). A project whose media is missing is laid out from them. They are a claim by the file and are never used to size memory.
+
+**The older file.** Before the first save of a file written in an older format, the store copies it to `project.v<n>.json`, once, and never overwrites that copy.
+
+### Schema
+
+[`docs/schema/project-v7.schema.json`](../schema/project-v7.schema.json) describes the current format for other tools. `cargo xtask schema` writes it from the Rust types (`reframe-core` with the `schema` feature, which no app turns on). Tests fail when it is out of date, when it refuses an upgraded example from `crates/core/tests/fixtures/`, or when it accepts a shape the reader refuses. It covers the shape only: limits, references and overlaps are checked by `Project::validate`.
 
 ### Migration
 
@@ -218,10 +238,54 @@ Errors exit with code 2 and a message on stderr.
 
 `snap::snap(timeline, t, tolerance, extra_targets, exclude)` returns the nearest clip edge (or extra target such as a marker or the playhead) within `tolerance` (ties go earlier; negative tolerance snaps nothing); `edge_targets` lists the edges; `snap_span` snaps either end of a dragged clip.
 
+## Format version 7, still to come (design)
+
+> **Status: Design.** One update for every planned change to the file (#140), so projects break compatibility once. Each part below lands with the issue named beside it; until a release ships v7, all of them join the same version. What is built is described above.
+
+**Measured data is not project data.** The project stores settings and a key. Measurements live beside it and can be rebuilt.
+
+### New and changed parts
+
+```
+Project   + color, caption_sets[], groups[]
+Asset     ~ facts: + color?
+Clip      + captions?, link?, group?, follows?, animations[], source_color
+          ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
+          ~ kind: + graphic
+Marker    + follows?
+
+Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
+ColorFacts  { primaries, transfer, matrix, full_range, bit_depth, dolby_vision? }
+SourceColor automatic | off                                             // HDR to SDR per clip
+CaptionSet  { id, language?, cues: Cue[] }                              // cue times are SOURCE ticks
+Group       { id, name?, parent? }                                      // a parent has no parent
+Link        { id, sync: Ticks }                                         // clips with one id are linked
+Follows     { clip, offset: Ticks }
+```
+
+**Captions that follow clips (#141).** `Captions.cues` stays for cues fixed to the timeline: imported subtitles, and every cue of an older project. A **caption set** holds cues in the *source time* of a clip's media, and a clip names one in `captions`. Where a cue appears is computed: for each clip with a set, a word shows while the clip plays the source range the word covers. So:
+
+- Trimming hides words and extending brings them back; nothing is deleted.
+- Both halves of a split name the same set, and each shows the words it plays. No cue is copied, however often a recording is cut.
+- Speed, curves, reverse, moves, tracks and compounds need no caption code: they are already in the clip's time map.
+- A cue cut by a clip's edge shows only the words that are heard; a cue without word times shows whole while at least half of it plays.
+- Editing a cue's text or timing edits the set, so every clip playing that sound shows the correction. *Detach* gives one clip its own copy.
+- A set no clip names is dropped by the operation that removed its last user, and undo brings it back.
+
+`Project::placed_captions()` returns the timeline cues and the computed ones together, sorted, and is the only source for rendering, subtitle export, the interface and the agent.
+
+**Links and groups (#142).** Clips with the same link `id` move, trim, split, change speed and are deleted together. `sync` is the timeline position of a clip's source zero when it was linked, measured against the link's first clip; the difference to its present position is how far the clip has drifted. A split gives the right halves a new link of their own. `group` only selects and moves together. `follows` holds an overlay, a sound or a marker at an offset from a main-track clip.
+
+**Settings instead of measured data (#131).** `stabilization` is `{ strength, zoom, analysis }` and `deflicker` is `{ strength, analysis }`. `analysis` is the key of a file in `analysis/`: the hash of the media's content, the method and its version. A file covers the whole measured source range, so all clips of one recording share it. Values are looked up by source time. A missing or outdated file renders without the correction, is reported, and is rebuilt; an export waits or asks. The folder is disposable. Measurements found in a v6 file are moved into such a file when the project opens, so its look does not change.
+
+**Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020. `Asset.facts.color` records what the file says about itself; `Clip.source_color: off` ignores it for files with wrong labels.
+
+**Graphic clips and motion (#107, #109).** `kind: graphic` holds a design size and a tree of nodes. `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. Both sections are completed by those issues.
+
 ## Not built yet
 
 - Source-length checks: core does not probe media, so `trim_in + span` beyond the real file length is not rejected here (the engine clamps at decode time).
-- Asset metadata cache (duration, size, codec) and relink UI.
+- Relink UI.
 - Editing the inner clips of a compound without ungrouping.
 - Auto-captions from speech (the AI crate will emit `import_captions`).
 - A binary snapshot for very large projects (JSON only; benchmark later).

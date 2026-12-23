@@ -1,6 +1,8 @@
-//! `cargo xtask`: build tooling. Today: `ffmpeg` (build / verify the pinned LGPL FFmpeg) and
-//! `starter-assets` (regenerate the bundled packs under `assets/packs/`).
+//! `cargo xtask`: build tooling. `ffmpeg` builds or verifies the pinned LGPL FFmpeg,
+//! `starter-assets` regenerates the packs under `assets/packs/`, `licenses` and `release-key` serve
+//! releases, `bench` measures speed and `schema` writes the JSON Schema of the project file.
 
+pub mod bench;
 pub mod build;
 pub mod error;
 pub mod fetch;
@@ -70,6 +72,20 @@ pub enum Command {
     /// The Ed25519 key that updates are signed with (docs/wiki/store-release.md). Owner only.
     #[command(subcommand)]
     ReleaseKey(ReleaseKeyCommand),
+    /// Run the render and app benchmark examples in release mode and print a Markdown report.
+    Bench {
+        /// Run only this case (the name in the report's Case column).
+        #[arg(long)]
+        case: Option<String>,
+        /// Scale every case down for a fast, lower-precision run.
+        #[arg(long)]
+        quick: bool,
+        /// Also write the raw report (samples, statistics, environment) as JSON to this path.
+        #[arg(long)]
+        json: Option<PathBuf>,
+    },
+    /// Write the JSON Schema of the project file, generated from the types that read it.
+    Schema,
 }
 
 #[derive(Debug, Subcommand)]
@@ -93,6 +109,14 @@ pub enum ReleaseKeyCommand {
     },
     /// Fail unless the app is built with two different public keys.
     Check,
+}
+
+/// The published schema, from the repository's root.
+pub const SCHEMA_PATH: &str = "docs/schema/project-v7.schema.json";
+
+/// The schema as it is published.
+pub fn schema_text() -> String {
+    format!("{:#}\n", reframe_core::schema::project_schema())
 }
 
 pub fn repo_root() -> PathBuf {
@@ -159,6 +183,22 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
             )),
         },
         Command::ReleaseKey(command) => release_key(&root, command),
+        Command::Bench { case, quick, json } => {
+            bench::run(&root, case.as_deref(), quick, json.as_deref())
+        }
+        Command::Schema => {
+            let path = root.join(SCHEMA_PATH);
+            let io = |source| XtaskError::Io {
+                path: path.clone(),
+                source,
+            };
+            if let Some(folder) = path.parent() {
+                std::fs::create_dir_all(folder).map_err(io)?;
+            }
+            std::fs::write(&path, schema_text()).map_err(io)?;
+            println!("schema written to {}", path.display());
+            Ok(())
+        }
     }
 }
 

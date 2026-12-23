@@ -12,6 +12,7 @@ use std::str::FromStr;
 use reframe_core::audio::{Duck, VocalIsolation};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
+use reframe_core::keyframe::{KeyValue, ValueKind};
 use reframe_core::op::{AnimationSlot, Edge};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::rational::Rational;
@@ -70,6 +71,28 @@ fn unknown(path: &str) -> AppError {
     AppError::missing(format!("{path:?} is not a property of this clip"))
 }
 
+/// A property's value as the interface sends it, as a keyframe of the property's kind.
+pub fn key_value(path: &PropertyPath, value: &Value) -> Result<KeyValue> {
+    let name = path.to_string();
+    Ok(match path.kind() {
+        ValueKind::Number => number(&name, value)?.into(),
+        ValueKind::Switch => boolean(&name, value)?.into(),
+        ValueKind::Color => color(&name, value)?.into(),
+        // No property is a point yet.
+        ValueKind::Point => return Err(unknown(&name)),
+    })
+}
+
+/// A keyframe's value the way [`get`] reports a property.
+pub fn key_json(value: KeyValue) -> Value {
+    match value {
+        KeyValue::Number(number) => json!(number),
+        KeyValue::Switch(on) => json!(on),
+        KeyValue::Color { color } => json!(color.to_string()),
+        KeyValue::Point { point } => json!(point),
+    }
+}
+
 /// True when the path can carry keyframes.
 pub fn keyframable(path: &str) -> bool {
     PropertyPath::from_str(path).is_ok()
@@ -117,9 +140,9 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
     if let Some(at) = at
         && let Ok(parsed) = PropertyPath::from_str(path)
         && let Some(track) = clip.keyframes.get(&parsed)
-        && let Some(v) = track.sample(at)
+        && let Some(value) = track.sample(at)
     {
-        return Ok(json!(v));
+        return Ok(key_json(value));
     }
     let audio = &clip.audio;
     let t = &clip.transform;
@@ -1245,7 +1268,7 @@ pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::Ef
     clip.effects
         .iter()
         .map(|instance| {
-            let spec = effects::get(&instance.id);
+            let spec = reframe_render::unavailable::effect(instance);
             let defs = spec
                 .map(|s| {
                     s.params
@@ -1291,6 +1314,7 @@ pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::Ef
                 id: instance.id.clone(),
                 name: spec.map_or_else(|| instance.id.clone(), |s| s.name.to_owned()),
                 enabled: instance.enabled,
+                available: spec.is_some(),
                 properties: finish(clip, defs, at),
             }
         })

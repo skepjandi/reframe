@@ -6,8 +6,6 @@ use reframe_fx::text::{
     Background, Effect, FontSource, Shadow, Stroke, TextAlign, TextAnimation, TextStyle, Unit,
 };
 
-use crate::error::{RenderError, Result};
-
 /// The family name that selects the bundled font (also used for anything unset).
 pub const GENERIC_FAMILY: &str = "sans-serif";
 /// Wrapping width as a fraction of the canvas width.
@@ -15,7 +13,7 @@ pub const WRAP_FRACTION: f64 = 0.9;
 /// A character animation plays over the first second of the clip (or all of a shorter clip).
 pub const ANIMATION_WINDOW: Ticks = Ticks(TICKS_PER_SECOND);
 
-fn rgba(c: reframe_core::Rgba) -> [u8; 4] {
+pub(crate) fn rgba(c: reframe_core::Rgba) -> [u8; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
@@ -70,12 +68,8 @@ pub fn style(content: &TextContent, scale: f64, canvas_width: u32) -> TextStyle 
 
 /// Parses a character-animation id: an effect name (`typewriter`, `fade`, `bounce`, `slide`,
 /// `pop`, `wave`, `glitch`) optionally prefixed by the unit and an underscore (`char_`, `word_`,
-/// `line_`); the unit defaults to characters.
-pub fn parse_animation(clip: u64, id: &str) -> Result<(Unit, Effect)> {
-    let unknown = || RenderError::UnknownTextAnimation {
-        clip,
-        id: id.to_owned(),
-    };
+/// `line_`); the unit defaults to characters. `None` when this build has no such effect.
+pub fn parse_animation(id: &str) -> Option<(Unit, Effect)> {
     let (unit, name) = match id.split_once('_') {
         Some(("char", rest)) => (Unit::Character, rest),
         Some(("word", rest)) => (Unit::Word, rest),
@@ -90,9 +84,9 @@ pub fn parse_animation(clip: u64, id: &str) -> Result<(Unit, Effect)> {
         "pop" => Effect::Pop,
         "wave" => Effect::Wave,
         "glitch" => Effect::Glitch,
-        _ => return Err(unknown()),
+        _ => return None,
     };
-    Ok((unit, effect))
+    Some((unit, effect))
 }
 
 /// The fx animation for a text clip and its progress at clip-relative `rel`. The animation runs
@@ -103,22 +97,20 @@ pub fn animation(
     content: &TextContent,
     clip_duration: Ticks,
     rel: Ticks,
-) -> Result<Option<(TextAnimation, f32)>> {
-    let Some(spec) = &content.char_animation else {
-        return Ok(None);
-    };
-    let (unit, effect) = parse_animation(clip, &spec.id)?;
+) -> Option<(TextAnimation, f32)> {
+    let spec = content.char_animation.as_ref()?;
+    let (unit, effect) = parse_animation(&spec.id)?;
     let window = ANIMATION_WINDOW.0.min(clip_duration.0).max(1);
     let progress = (rel.0.max(0) as f64 / window as f64).clamp(0.0, 1.0) as f32;
     let stagger = (spec.stagger.0.max(0) as f64 / window as f64).clamp(0.0, 0.95) as f32;
-    Ok(Some((
+    Some((
         TextAnimation {
             stagger,
             seed: clip,
             ..TextAnimation::new(unit, effect)
         },
         progress,
-    )))
+    ))
 }
 
 #[cfg(test)]
@@ -195,73 +187,56 @@ mod tests {
 
     #[test]
     fn animation_ids_parse_with_optional_units() {
+        assert_eq!(parse_animation("pop"), Some((Unit::Character, Effect::Pop)));
         assert_eq!(
-            parse_animation(1, "pop").unwrap(),
-            (Unit::Character, Effect::Pop)
+            parse_animation("word_fade"),
+            Some((Unit::Word, Effect::Fade))
         );
         assert_eq!(
-            parse_animation(1, "word_fade").unwrap(),
-            (Unit::Word, Effect::Fade)
+            parse_animation("line_slide"),
+            Some((Unit::Line, Effect::Slide))
         );
         assert_eq!(
-            parse_animation(1, "line_slide").unwrap(),
-            (Unit::Line, Effect::Slide)
-        );
-        assert_eq!(
-            parse_animation(1, "char_wave").unwrap(),
-            (Unit::Character, Effect::Wave)
+            parse_animation("char_wave"),
+            Some((Unit::Character, Effect::Wave))
         );
         for name in ["typewriter", "bounce", "glitch"] {
-            assert!(parse_animation(1, name).is_ok());
+            assert!(parse_animation(name).is_some());
         }
         for bad in ["", "nope", "word_nope", "para_fade", "_fade"] {
-            assert!(matches!(
-                parse_animation(9, bad),
-                Err(RenderError::UnknownTextAnimation { clip: 9, .. })
-            ));
+            assert_eq!(parse_animation(bad), None, "{bad}");
         }
     }
 
     #[test]
     fn animation_progress_runs_over_the_first_second() {
         let mut t = TextContent::new("hello");
-        assert!(
-            animation(1, &t, Ticks(TICKS_PER_SECOND * 5), Ticks(0))
-                .unwrap()
-                .is_none()
-        );
+        assert!(animation(1, &t, Ticks(TICKS_PER_SECOND * 5), Ticks(0)).is_none());
         t.char_animation = Some(CharAnimation {
             id: "fade".to_owned(),
             stagger: Ticks(TICKS_PER_SECOND / 4),
         });
         let d = Ticks(TICKS_PER_SECOND * 5);
-        let (a, p) = animation(1, &t, d, Ticks(TICKS_PER_SECOND / 2))
-            .unwrap()
-            .unwrap();
+        let (a, p) = animation(1, &t, d, Ticks(TICKS_PER_SECOND / 2)).unwrap();
         assert!((p - 0.5).abs() < 1e-6 && (a.stagger - 0.25).abs() < 1e-6);
         assert_eq!(a.seed, 1);
-        let (_, end) = animation(1, &t, d, Ticks(TICKS_PER_SECOND * 3))
-            .unwrap()
-            .unwrap();
+        let (_, end) = animation(1, &t, d, Ticks(TICKS_PER_SECOND * 3)).unwrap();
         assert_eq!(end, 1.0);
-        let (_, start) = animation(1, &t, d, Ticks(-5)).unwrap().unwrap();
+        let (_, start) = animation(1, &t, d, Ticks(-5)).unwrap();
         assert_eq!(start, 0.0);
         let short = Ticks(TICKS_PER_SECOND / 2);
-        let (s, p) = animation(1, &t, short, short).unwrap().unwrap();
+        let (s, p) = animation(1, &t, short, short).unwrap();
         assert_eq!(p, 1.0);
         assert_eq!(s.stagger, 0.5);
         t.char_animation = Some(CharAnimation {
             id: "x".to_owned(),
             stagger: Ticks(0),
         });
-        assert!(animation(1, &t, d, Ticks(0)).is_err());
+        assert!(animation(1, &t, d, Ticks(0)).is_none());
         t.char_animation = Some(CharAnimation {
             id: "fade".to_owned(),
             stagger: Ticks(TICKS_PER_SECOND * 100),
         });
-        assert_eq!(
-            animation(1, &t, d, Ticks(0)).unwrap().unwrap().0.stagger,
-            0.95
-        );
+        assert_eq!(animation(1, &t, d, Ticks(0)).unwrap().0.stagger, 0.95);
     }
 }

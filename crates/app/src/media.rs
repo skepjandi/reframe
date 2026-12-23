@@ -9,7 +9,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use reframe_core::{Asset, AssetKind, Id, Ticks};
+use reframe_core::{Asset, AssetFacts, AssetKind, Id, Ticks};
 use reframe_engine::{ResizeFilter, resize};
 use reframe_frame::Frame;
 use reframe_media::{ImageSource, Peak, probe, thumbnail_strip, waveform_peaks};
@@ -45,9 +45,20 @@ pub struct AssetInfo {
     pub has_audio: bool,
     /// Why probing failed (a present but unreadable file).
     pub error: Option<String>,
+    /// What was read, for the project file; `None` when the file is missing or unreadable.
+    pub facts: Option<AssetFacts>,
 }
 
 impl AssetInfo {
+    /// Fills in what the project remembers of a file that is missing.
+    fn take_facts(&mut self, facts: &AssetFacts) {
+        self.duration = facts.duration;
+        (self.width, self.height) = (facts.width, facts.height);
+        self.fps = facts.frame_rate.map(|rate| rate.as_f64());
+        self.has_video = facts.width > 0;
+        self.has_audio = facts.has_audio;
+    }
+
     /// How long a new clip of this asset is by default.
     pub fn default_duration(&self) -> Ticks {
         match self.kind {
@@ -81,12 +92,26 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
         has_video: false,
         has_audio: false,
         error: None,
+        facts: None,
     };
     let file = root.join(&asset.path);
-    if !file.is_file() {
+    let Ok(bytes) = std::fs::metadata(&file).and_then(|meta| {
+        if meta.is_file() {
+            Ok(meta.len())
+        } else {
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+    }) else {
         info.missing = true;
+        if let Some(known) = &asset.facts {
+            info.take_facts(known);
+        }
         return info;
-    }
+    };
+    let mut facts = AssetFacts {
+        bytes,
+        ..AssetFacts::default()
+    };
     match asset.kind {
         AssetKind::Lut => {}
         AssetKind::Image => match ImageSource::open(&file) {
@@ -97,6 +122,8 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
                 if image.is_animated() {
                     info.duration = image.duration();
                 }
+                (facts.width, facts.height) = (info.width, info.height);
+                facts.duration = info.duration;
             }
             Err(error) => info.error = Some(error.to_string()),
         },
@@ -108,12 +135,18 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
                     info.width = video.width;
                     info.height = video.height;
                     info.fps = video.frame_rate.map(|r| r.as_f64());
+                    (facts.width, facts.height) = (info.width, info.height);
+                    facts.frame_rate = video.frame_rate;
+                    facts.rotation = video.rotation.degrees();
                 }
                 info.has_audio = probed.audio.is_some();
+                facts.duration = info.duration;
+                facts.has_audio = info.has_audio;
             }
             Err(error) => info.error = Some(error.to_string()),
         },
     }
+    info.facts = info.error.is_none().then_some(facts);
     info
 }
 
@@ -401,11 +434,7 @@ mod tests {
 
     /// An asset record as the project file stores it.
     fn asset(id: u64, kind: AssetKind, path: &str) -> Asset {
-        Asset {
-            id: Id(id),
-            kind,
-            path: path.to_owned(),
-        }
+        Asset::new(Id(id), kind, path.to_owned())
     }
 
     #[test]
@@ -602,6 +631,7 @@ mod tests {
             has_video: false,
             has_audio: false,
             error: None,
+            facts: None,
         };
         // Timed media plays for exactly its own length.
         assert_eq!(

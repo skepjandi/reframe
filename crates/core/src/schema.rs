@@ -1,0 +1,51 @@
+//! The JSON Schema of the project file, generated from the types that read it. It describes the
+//! shape; [`Project::validate`](crate::Project::validate) checks more (limits, references).
+
+use std::borrow::Cow;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde_json::Value;
+
+use crate::color::Rgba;
+use crate::project::{FORMAT_VERSION, Project};
+use crate::property::PropertyPath;
+
+/// The schema of a `project.json` in the current format. Older files are upgraded when they are
+/// opened and have no schema.
+pub fn project_schema() -> Value {
+    let mut schema = schemars::schema_for!(Project);
+    schema.insert(
+        "title".into(),
+        format!("Reframe project, format {FORMAT_VERSION}").into(),
+    );
+    schema.to_value()
+}
+
+impl JsonSchema for Rgba {
+    fn schema_name() -> Cow<'static, str> {
+        "Rgba".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB).",
+            "type": "string",
+            "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+        })
+    }
+}
+
+impl JsonSchema for PropertyPath {
+    fn schema_name() -> Cow<'static, str> {
+        "PropertyPath".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "description": "A property that takes keyframes, for example transform.scale_x.",
+            "type": "string",
+            "pattern": "^(opacity|transform\\.[a-z_.]+|audio\\.(volume|pan)|adjust\\.[a-z_]+\
+                        |mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+)$",
+        })
+    }
+}

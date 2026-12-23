@@ -729,10 +729,7 @@ impl EditorState {
             && c.keyframes.contains_key(&parsed)
             && let Some(at) = self.playhead_in(&c)
         {
-            let number = value
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| AppError::invalid(format!("{path} needs a number")))?;
+            let value = props::key_value(&parsed, value)?;
             let interpolation = c
                 .keyframes
                 .get(&parsed)
@@ -743,7 +740,7 @@ impl EditorState {
                     clip: id,
                     path: parsed,
                     time: at,
-                    value: number,
+                    value,
                     interpolation,
                 },
                 &format!("prop:{}:{path}", id.0),
@@ -768,7 +765,7 @@ impl EditorState {
         &mut self,
         clip: Option<Id>,
         path: &str,
-        value: Option<f64>,
+        value: Option<&Value>,
         interpolation: Option<Interpolation>,
     ) -> Result<Outcome> {
         let id = self.primary_or(clip)?;
@@ -778,10 +775,10 @@ impl EditorState {
             AppError::state("move the playhead inside the clip to add a keyframe")
         })?;
         let value = match value {
-            Some(v) => v,
-            None => props::get(&c, path, Some(at))?
-                .as_f64()
-                .ok_or_else(|| AppError::invalid(format!("{path} cannot be keyframed")))?,
+            Some(value) => props::key_value(&parsed, value)?,
+            None => c
+                .key_value_at(&parsed, at)
+                .ok_or_else(|| AppError::invalid(format!("this clip has no {path}")))?,
         };
         let applied = self.apply(Operation::SetKeyframe {
             clip: id,

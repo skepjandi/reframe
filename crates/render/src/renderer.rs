@@ -42,7 +42,7 @@ use reframe_engine::{
     Background, BlurKind, FitMode, Mask, ResizeFilter, composite, transform_frame, transition,
 };
 use reframe_frame::Frame;
-use reframe_fx::effects::{self, Context};
+use reframe_fx::effects::Context;
 use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
 
@@ -52,6 +52,7 @@ use crate::error::{RenderError, Result};
 use crate::options::RenderOptions;
 use crate::source::{self, State, lock};
 use crate::text;
+use crate::unavailable;
 
 /// A rendered picture and the frame slot it belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +73,14 @@ pub struct CacheStats {
     pub misses: u64,
     /// Open video decoders.
     pub decoders: usize,
+}
+
+/// Decode work since the renderer's caches were last cleared. Counts only; they never change a result.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RenderCounters {
+    pub decoders_opened: u64,
+    pub seeks: u64,
+    pub frames_converted: u64,
 }
 
 #[cfg(feature = "neural")]
@@ -295,6 +304,22 @@ impl Renderer {
         }
     }
 
+    pub fn counters(&self) -> RenderCounters {
+        let state = lock(&self.state);
+        state.videos.values().fold(
+            RenderCounters {
+                decoders_opened: state.opened,
+                ..RenderCounters::default()
+            },
+            |mut total, decoder| {
+                let counters = decoder.counters();
+                total.seeks += counters.seeks;
+                total.frames_converted += counters.frames_converted;
+                total
+            },
+        )
+    }
+
     /// Drops every cached picture, decoder, image, LUT and text bitmap.
     pub fn clear_caches(&self) {
         *lock(&self.state) = State::new();
@@ -425,8 +450,8 @@ impl Renderer {
         let rel = Ticks(t.0 - clip.start.0);
         if let Some(tr) = &clip.transition_in
             && rel < tr.duration
+            && let Some(kind) = convert::transition_kind(&tr.kind)
         {
-            let kind = convert::transition_kind(clip.id.0, &tr.kind)?;
             let mut to = canvas.clone();
             self.draw_clip(ctx, clip, rel, rel, &mut to, depth, false)?;
             let mut from = canvas;
@@ -442,8 +467,9 @@ impl Renderer {
         }
         if let Some(tr) = &clip.transition_out {
             let start = clip.duration.0 - tr.duration.0;
-            if rel.0 >= start {
-                let kind = convert::transition_kind(clip.id.0, &tr.kind)?;
+            if rel.0 >= start
+                && let Some(kind) = convert::transition_kind(&tr.kind)
+            {
                 let mut from = canvas.clone();
                 self.draw_clip(ctx, clip, rel, rel, &mut from, depth, false)?;
                 let mut to = canvas;
@@ -565,16 +591,17 @@ impl Renderer {
     fn animation_delta(&self, clip: &Clip, rel: Ticks, neighbour: bool) -> Result<Delta> {
         let mut delta = Delta::NEUTRAL;
         let id = clip.id.0;
-        if !neighbour {
-            if let Some(a) = &clip.animation_in {
-                delta = delta.then(anim::delta(a, Slot::In, id, rel, clip.duration)?);
+        for (slot, animation) in [
+            (Slot::In, clip.animation_in.as_ref().filter(|_| !neighbour)),
+            (
+                Slot::Out,
+                clip.animation_out.as_ref().filter(|_| !neighbour),
+            ),
+            (Slot::Loop, clip.animation_loop.as_ref()),
+        ] {
+            if let Some(a) = animation.filter(|a| anim::is_known(slot, &a.id)) {
+                delta = delta.then(anim::delta(a, slot, id, rel, clip.duration)?);
             }
-            if let Some(a) = &clip.animation_out {
-                delta = delta.then(anim::delta(a, Slot::Out, id, rel, clip.duration)?);
-            }
-        }
-        if let Some(a) = &clip.animation_loop {
-            delta = delta.then(anim::delta(a, Slot::Loop, id, rel, clip.duration)?);
         }
         Ok(delta)
     }
@@ -588,14 +615,11 @@ impl Renderer {
         rel: Ticks,
         mut frame: Arc<Frame>,
     ) -> Result<Arc<Frame>> {
-        if let Some(f) = &clip.filter {
-            let def = filters::get(&f.id).ok_or_else(|| RenderError::UnknownFilter {
-                clip: clip.id.0,
-                id: f.id.clone(),
-            })?;
-            if f.intensity > 0.0 {
-                frame = Arc::new(def.apply_with_strength(&frame, f.intensity as f32)?);
-            }
+        if let Some(f) = &clip.filter
+            && let Some(def) = filters::get(&f.id)
+            && f.intensity > 0.0
+        {
+            frame = Arc::new(def.apply_with_strength(&frame, f.intensity as f32)?);
         }
         let lut = match clip.lut {
             Some(id) => {
@@ -616,10 +640,9 @@ impl Renderer {
             frame = Arc::new(look.apply(&frame)?);
         }
         for effect in clip.effects.iter().filter(|e| e.enabled) {
-            let def = effects::get(&effect.id).ok_or_else(|| RenderError::UnknownEffect {
-                clip: clip.id.0,
-                id: effect.id.clone(),
-            })?;
+            let Some(def) = unavailable::effect(effect) else {
+                continue;
+            };
             let mut params = convert::effect_params(def, &effect.params, |name| {
                 clip.value_at(
                     &reframe_core::property::PropertyPath::Effect {
@@ -775,8 +798,14 @@ impl Renderer {
         if content.text.trim().is_empty() {
             return Ok(None);
         }
-        let style = text::style(content, scale, canvas_w);
-        let animation = text::animation(clip.id.0, content, clip.duration, rel)?;
+        let mut style = text::style(content, scale, canvas_w);
+        if let Some(color) = clip
+            .key_value_at(&reframe_core::property::PropertyPath::TextColor, rel)
+            .and_then(|value| value.color())
+        {
+            style.color = text::rgba(color);
+        }
+        let animation = text::animation(clip.id.0, content, clip.duration, rel);
         let key = format!("{style:?}|{}|{animation:?}", content.text);
         if let Some(hit) = lock(&self.state).text.get(&key) {
             return Ok(Some(Arc::clone(hit)));

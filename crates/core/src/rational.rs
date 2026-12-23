@@ -19,6 +19,7 @@ pub enum RationalError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawRational", into = "RawRational")]
 pub struct Rational {
     num: i64,
@@ -26,6 +27,7 @@ pub struct Rational {
 }
 
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RawRational {
     num: i64,

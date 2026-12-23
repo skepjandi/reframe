@@ -28,5 +28,6 @@ pub use proxy::generate_proxy;
 pub use timing::{TimeBase, frame_index_at, frame_rate_from, frames_covering};
 pub use types::*;
 pub use video::{
-    DecodeOptions, FrameIter, TimedFrame, VideoDecoder, rotate_frame, thumbnail_strip,
+    DecodeCounters, DecodeOptions, FrameIter, TimedFrame, VideoDecoder, rotate_frame,
+    thumbnail_strip,
 };

@@ -217,7 +217,7 @@ fn mask_chroma_adjustments_filter_lut() {
             clip: f.a,
             path: PropertyPath::Mask(MaskParam::Feather),
             time: Ticks::ZERO,
-            value: 1.0,
+            value: 1.0.into(),
             interpolation: Interpolation::Linear,
         },
     );
@@ -874,7 +874,7 @@ fn effects_lifecycle() {
                 param: "radius".into(),
             },
             time: Ticks::ZERO,
-            value: 2.0,
+            value: 2.0.into(),
             interpolation: Interpolation::Linear,
         },
     );
@@ -953,7 +953,7 @@ fn effects_lifecycle() {
                 param: "radius".into(),
             },
             time: Ticks::ZERO,
-            value: 2.0,
+            value: 2.0.into(),
             interpolation: Interpolation::Hold,
         },
     );
@@ -1018,7 +1018,7 @@ fn keyframes_set_replace_remove_and_sample() {
         clip: f.a,
         path: PropertyPath::Opacity,
         time: secs(t),
-        value: v,
+        value: v.into(),
         interpolation: i,
     };
     ok(&mut f.project, set(0, 0.0, Interpolation::Linear));
@@ -1069,7 +1069,7 @@ fn keyframes_set_replace_remove_and_sample() {
         clip: f.b,
         path: PropertyPath::Opacity,
         time: Ticks::ZERO,
-        value: 0.5,
+        value: 0.5.into(),
         interpolation: bad,
     };
     assert!(matches!(
@@ -1081,7 +1081,7 @@ fn keyframes_set_replace_remove_and_sample() {
         clip: f.a,
         path: PropertyPath::Mask(MaskParam::Feather),
         time: Ticks::ZERO,
-        value: 1.0,
+        value: 1.0.into(),
         interpolation: Interpolation::Linear,
     };
     assert!(matches!(
@@ -1148,7 +1148,7 @@ fn keyframes_on_every_animatable_path() {
                 clip: f.a,
                 path: path.clone(),
                 time: Ticks::ZERO,
-                value: mid,
+                value: mid.into(),
                 interpolation: Interpolation::Linear,
             },
         );
@@ -1158,7 +1158,7 @@ fn keyframes_on_every_animatable_path() {
                 clip: f.a,
                 path: path.clone(),
                 time: secs(1),
-                value: max,
+                value: max.into(),
                 interpolation: Interpolation::EaseOut,
             },
         );
@@ -1170,7 +1170,7 @@ fn keyframes_on_every_animatable_path() {
                     clip: f.a,
                     path: path.clone(),
                     time: secs(2),
-                    value: max * 2.0 + 1.0,
+                    value: (max * 2.0 + 1.0).into(),
                     interpolation: Interpolation::Linear
                 }
             ),

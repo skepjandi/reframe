@@ -11,6 +11,7 @@ pub const MAX_DIMENSION: u32 = 8192;
 pub const MIN_DIMENSION: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Background {
     Solid(Rgba),
@@ -39,6 +40,7 @@ impl Background {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Canvas {
     pub width: u32,
@@ -53,6 +55,7 @@ fn is_default_background(background: &Background) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AspectPreset {
     /// 9:16 vertical short-form video.

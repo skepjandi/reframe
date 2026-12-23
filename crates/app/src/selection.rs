@@ -111,11 +111,11 @@ mod tests {
     fn project() -> (Project, Id, Id) {
         let mut project = Project::untitled();
         let asset = project.alloc_id();
-        project.assets.push(reframe_core::Asset {
-            id: asset,
-            kind: reframe_core::AssetKind::Video,
-            path: "media/a.mp4".into(),
-        });
+        project.assets.push(reframe_core::Asset::new(
+            asset,
+            reframe_core::AssetKind::Video,
+            "media/a.mp4".into(),
+        ));
         let a = project.alloc_id();
         let b = project.alloc_id();
         project

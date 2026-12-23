@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): the Windows download no longer contains Qt's QML debugger
+
+**Area:** `fix(build)`, `test(app)`
+
+- The first package built with the licence check failed it: five debugger plug-ins without a licence text were inside. Nothing used them, and they are left out.
+- The scripted window session finds the system's fonts on Windows. All of its 743 checks passed there, but a warning about missing fonts failed the nightly run.
+
 ### feat(agent): talk to the user's own model provider
 
 **Area:** `feat(agent)`
@@ -23,6 +30,19 @@ All notable changes to reframe are documented here.
 - `cargo xtask release-key new|sign|check` creates keys outside the repository and signs. `scripts/sign-release.sh` checks a draft release's checksums and build provenance on the owner's computer, signs it and publishes it.
 - Releases start as drafts, with GitHub's build provenance for every package. A tag whose app lacks the update keys is refused before anything is built. The Rust version is pinned in `rust-toolchain.toml` for everyone, CI included.
 - `docs/wiki/store-release.md` explains losing and replacing a key, and compares ways to sign the Windows program. Neither the real keys nor a Windows certificate exist yet; both are the owner's to create.
+
+### feat(core): projects survive newer versions, and colours can be animated
+
+**Area:** `feat(core)`, `feat(render)`, `feat(app)`, `docs`
+
+- **Colours and switches take keyframes.** A title's text colour can change over time, evenly to the eye, and a clip can be mirrored from one moment on. Before, only numbers could be animated.
+- **An unknown effect no longer stops the picture.** A project with an effect, filter, transition, animation or voice effect that this version lacks opens, says so, and keeps that part unchanged for the app that has it.
+- **Projects can carry other programs' data.** `extensions` on a project, a file or a clip is written back unchanged through every edit.
+- **A missing file keeps its place.** The project remembers each file's length, size and frame rate, so the timeline is right even when the file is gone.
+- **Your old project file is kept.** The first save in the new format leaves a copy beside it, for example `project.v6.json`.
+- The format is published as a JSON Schema for other tools: `docs/schema/project-v7.schema.json`.
+
+Not verified: opening a v7 project in a later version, since there is none yet.
 
 ### fix(core): undo takes back a whole gesture
 
@@ -75,6 +95,16 @@ Not verified: that a pull request with a warm cache finishes within 20 minutes, 
 - Packages now have a `licenses/` folder with the texts for reframe, Qt, FFmpeg and its codecs, fonts, icons, system libraries and every Rust crate. Downloads up to 1.1.2 had none. `cargo xtask licenses` generates it, and packaging fails when a library inside has no text or a crate has a licence we do not allow.
 - **More actions, Licences** shows the texts in the app, offline, with search. Phone builds have them compiled in.
 - `scripts/check-qt-licenses.sh` also finds programs that link a GPL-only Qt module, and no longer removes Qt's print plug-in on macOS by mistake.
+
+### feat(bench): `cargo xtask bench` measures seek, playback and export speed
+
+**Area:** `feat(bench)`, `feat(render)`, `feat(app)`, `feat(xtask)`
+
+`cargo xtask bench` runs 25 timing cases (seeking, playback with several layers and a title, export at 1080p30, 4K30 and 4K60, editing and import) and prints a report that says whether each measured roadmap budget is met. Test media is generated on each run, and the report warns when the machine is busy.
+
+A first baseline from an M2 Pro is in `docs/wiki/benchmarks.md`. It names the slow places: two cuts of one recording on screen take five times as long as two files, a smaller preview is hardly faster, and export runs at 1.5 times real time in 1080p and 0.2 times in 4K60, below the goals of 2 and 1.
+
+**Not verified:** an idle machine, a phone, dropped frames while playing, start-up time and the timeline's frame rate.
 
 ### fix: everything the editor offers works; phones can start a project
 

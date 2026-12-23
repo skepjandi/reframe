@@ -16,6 +16,7 @@ pub const MAX_WORDS_PER_CUE: usize = 500;
 /// (a second language, a speaker label). Cues may overlap across lanes.
 pub const MAX_LANES: u8 = 4;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Word {
     pub start: Ticks,
@@ -24,6 +25,7 @@ pub struct Word {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct CaptionStyle {
     pub font_family: String,
@@ -80,6 +82,7 @@ impl CaptionStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Cue {
     /// Assigned by the project; ignored on input to `SetCaptions` and `AddCue`.
@@ -163,6 +166,7 @@ impl Cue {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Captions {
     /// Sorted by `(start, id)`; cues may overlap (bilingual or speaker tracks).

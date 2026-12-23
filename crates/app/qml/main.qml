@@ -464,6 +464,10 @@ ApplicationWindow {
         if (again > 0)
             shell.toasts.show(again === 1 ? "1 clip has to be stabilized or freed of flicker again, in Smart tools"
                                           : again + " clips have to be stabilized or freed of flicker again, in Smart tools", "info")
+        var skipped = result.data && result.data.unavailable ? result.data.unavailable.length : 0
+        if (skipped > 0)
+            shell.toasts.show((skipped === 1 ? "1 effect or animation needs" : skipped + " effects or animations need")
+                              + " a newer Reframe. Kept in the project, left out of the picture", "info")
     }
     readonly property var displayTimeline: {
         return {

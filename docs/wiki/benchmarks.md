@@ -1,0 +1,153 @@
+# Benchmarks
+
+**Status: Implemented** (harness and cases). The [baseline](#baseline) is from one laptop; no phone has been measured. Budgets in the [Roadmap](./roadmap.md#phase-0-spikes-and-the-feature-audit) are targets; this page says which of them a case measures.
+
+The harness runs the benchmark examples in release mode and prints one Markdown report. It lives in two places:
+
+- `crates/render/examples/bench/main.rs` (16 cases): frame decode, seek, layers, preview, export, open.
+- `crates/app/examples/bench/main.rs` (9 cases): playback start, edit latency, timeline JSON, apply, import, memory.
+- `crates/xtask/src/bench.rs`: runs both, parses their JSON, compares budgets, prints the report.
+
+Each case generates its own H.264 media on every run, so no footage is committed, and runs in its own process, so no case starts with another's memory.
+
+## How to run
+
+```bash
+export CARGO_BUILD_JOBS=3
+cargo xtask bench                    # every case, full scale (slow)
+cargo xtask bench --quick            # every case, scaled down; for checking that they run
+cargo xtask bench --case export-4k60 # one case, by its name in the report's Case column
+cargo xtask bench --json out.json    # also write the raw samples and environment as JSON
+```
+
+- The app suite needs `QMAKE` set (`export QMAKE=/opt/homebrew/bin/qmake` on Homebrew). Without it the suite is listed under "not measured" in the report, and the other suite still runs.
+- `--case` takes a name from either suite. An unknown name fails the run and lists what was not measured.
+- Progress from cargo goes to stderr; the report goes to stdout.
+- To run one example directly: `cargo run --release -p reframe-render --example bench -- [--quick] [--case NAME]` (or `-p reframe-app`).
+
+`--quick` shrinks media lengths and sample counts (for example 2 s of media instead of 10 s, 10 seeks instead of 60). Quick numbers check that a case runs. They are not a baseline.
+
+## Reading the report
+
+The report starts with the hardware, the commit, whether the working tree has uncommitted changes, the 1-minute load average and the core count. If the load is above 10% of the cores it prints a warning that the numbers are noisy.
+
+Each case row has:
+
+| Column | Meaning |
+|--------|---------|
+| Median, Min, Max | Over the case's samples, in the case's unit (`ms`, `s`, or `MiB`). |
+| Runs | Number of samples. |
+| Budget | The roadmap budget this case measures, or `-` when none matches. |
+| Status | `met (value)`, `missed (value)`, `no budget`, or not measured. |
+| Details | Counters and side figures for that case (for example `decoders_opened`, `seeks`, `json_bytes`, `realtime_factor`). |
+
+A budget is compared only where a case measures the same quantity. See the decision-log row "A budget is matched only where a case measures the same quantity" in the [Roadmap](./roadmap.md#decision-log).
+
+## Cases
+
+### Render (`reframe-render`)
+
+| Case | Measures |
+|------|----------|
+| `seek-random-1080p` | Median wall time of random frame requests on a 1080p H.264 file, read from the source file (no proxy). Matches the scrub budget. |
+| `seek-random-4k` | The same at 4K. No budget. |
+| `frame-next-1080p` | Time to render the next frame in playback order, 1080p. Counts decoder opens and seeks. |
+| `frame-next-4k` | The same at 4K. |
+| `layers-1` | Frames with one full-screen 1080p video layer. |
+| `layers-2` | Two layers, each from its own file. Shows the cost of a second decoder. |
+| `layers-3` | Three layers, each from its own file. |
+| `layers-2-same-file` | Two layers that show one file, 4 seconds apart: two cuts of one recording. |
+| `layers-3-text` | Three video layers plus one title layer. The title is not decoded: its decoder and frame counts match `layers-3`. This case times render calls only; it does not measure dropped frames or playback rate. |
+| `preview-100`, `preview-50`, `preview-25` | Playback-order frames at preview scale 100%, 50% and 25%. |
+| `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
+| `export-4k30` | The same at 4K, 30 fps. No budget. |
+| `export-4k60` | The same at 4K, 60 fps. Matches the export 4K60 budget. |
+| `open-20-files` | Resident memory in MiB after opening 20 one-second 1080p files and rendering the first frame. |
+
+### App (`reframe-app`)
+
+| Case | Measures |
+|------|----------|
+| `play-first-sound-1min`, `play-first-sound-10min`, `play-first-sound-60min` | Milliseconds from `play()` to the first audio callback, on timelines of 1, 10 and 60 minutes. Uses the real output device when it opens. This is not "cold start to interactive", which no case measures. |
+| `edit-during-playback` | Milliseconds per `apply` while a 10-minute timeline plays. |
+| `timeline-json-50`, `timeline-json-500` | Milliseconds per `timeline_json()` call on 50 and 500 clips, with the JSON size. This measures publishing, not timeline scroll or frame rate. |
+| `apply-2000-clips` | Median milliseconds per `apply(AddClip)` over the last 100 insertions into 2,000 clips. Matches the apply budget. |
+| `import-4k-file` | Milliseconds per import of one 4K, 4-second file into a saved project (copy, probe and index). Poster and waveform jobs run in the background and are not included. |
+| `memory-20-files` | Resident memory in MiB after importing 20 one-second 1080p files and placing each on the main track. Layers are not stacked, so this measures the project index, not decoding. |
+
+## Budgets
+
+These are the roadmap budgets the harness compares (`BUDGETS` in `crates/xtask/src/bench.rs`):
+
+| Roadmap budget | Case | Compared as | Status |
+|----------------|------|-------------|--------|
+| Scrub latency to first correct frame, at most 100 ms (the roadmap's target assumes a proxy; this measures the source file) | `seek-random-1080p` | median ms, at most 100 | Compared |
+| Operation apply plus history entry at 2,000 clips, at most 5 ms | `apply-2000-clips` | median ms, at most 5 | Compared |
+| Export 1080p30, hardware encode, at least 2x real time | `export-1080p30` | `realtime_factor`, at least 2.0 | Compared |
+| Export 4K60, hardware encode, at least 1x real time | `export-4k60` | `realtime_factor`, at least 1.0 | Compared |
+| Playback of 1080p30 with three video layers and one text layer, no dropped frames | `layers-3-text` | not the same quantity | Not measured |
+| Cold start to interactive, at most 1.5 s desktop / 2.5 s phone | none | | Not measured |
+| Timeline with 500 clips, 60 fps desktop / 30 fps phone | none (`timeline-json-500` measures publishing only) | | Not measured |
+| Memory while editing a 4K timeline, below the OS kill threshold | none (`memory-20-files` is a 1080p index, one sample) | | Not measured |
+
+"Not measured" means no case exists for the budget. It is not met and not missed.
+
+Results are from the machine that ran them. The roadmap's reference devices (the laptop and phone named in Phase 0) are not yet part of the harness, so a verdict here is a verdict for this machine only.
+
+## Baseline
+
+Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook Pro with an M2 Pro (10 cores, 16 GB), macOS, two full runs one after the other. The machine was **not idle**: other programs kept the load at 5 to 7. Even so, 23 of 25 medians repeat within 10%; the other two are marked. Compare a change against numbers taken the same way on the same machine, before and after.
+
+| Case | Unit | Run 1 | Run 2 | Note |
+|---|---|---:|---:|---|
+| `frame-next-1080p` | ms | 20.6 | 20.6 |  |
+| `frame-next-4k` | ms | 71.3 | 71.0 |  |
+| `seek-random-1080p` | ms | 57.4 | 57.8 | budget 100 ms: met |
+| `seek-random-4k` | ms | 176 | 176 |  |
+| `layers-1` | ms | 19.8 | 20.0 |  |
+| `layers-2` | ms | 38.6 | 38.4 |  |
+| `layers-3` | ms | 58.7 | 57.8 |  |
+| `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames (#134) |
+| `layers-3-text` | ms | 59.9 | 60.2 |  |
+| `preview-100` | ms | 20.8 | 20.7 |  |
+| `preview-50` | ms | 19.9 | 19.8 |  |
+| `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time (#135) |
+| `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; budget 2x: **missed** (#139) |
+| `export-4k30` | s | 25.1 | 25.0 | 0.40x real time |
+| `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; budget 1x: **missed** (#139) |
+| `open-20-files` | MiB | 591 | 591 | 20 decoders stay open (#134) |
+| `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
+| `play-first-sound-10min` | ms | 60.2 | 59.5 |  |
+| `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; about ten times the 1-minute timeline (#136) |
+| `edit-during-playback` | ms | 71.8 | 72.1 | the edit waits this long (#136) |
+| `timeline-json-50` | ms | 0.03 | 0.04 |  |
+| `timeline-json-500` | ms | 0.35 | 0.35 |  |
+| `apply-2000-clips` | ms | 3.4 | 3.4 | budget 5 ms: met |
+| `import-4k-file` | ms | 40.2 | 40.2 |  |
+| `memory-20-files` | MiB | 111 | 114 |  |
+
+## Recording a baseline
+
+1. Close other heavy applications. Check the load: the report warns above 10% of the cores (1.0 on 10 cores).
+2. Use a clean worktree at a known commit. The report records the commit and whether it has uncommitted changes; a baseline should show "no uncommitted changes".
+3. Run the full scale, not `--quick`: `cargo xtask bench --json <path>`. Keep the JSON out of the repository unless the change owner names a path.
+4. Run it a second time on the same commit and machine. If medians differ by more than 10%, the machine was not idle; rerun before recording.
+5. Record the table, the commit, the machine line and the load in the PR or in the decision log. Do not record a number that was produced with `--quick`.
+
+To compare two runs, read the `cases` array of each JSON file (each entry has `name`, `unit`, `median`, `min`, `max`, `samples`, `extra`, `budget` and `status`) and compare `median` by name. The harness does not diff runs itself.
+
+## Counting tests
+
+Timing is noisy; counts are not. Two test files pin counts that the benchmarks report, so a regression in decoder use or JSON size fails `cargo test` without timing anything:
+
+- `crates/render/tests/counting.rs`: seeks, decoder opens, decoder pool size and preview pixels.
+- `crates/app/tests/counting.rs`: bytes of the timeline JSON on 50 and 500 clips, and the inspector JSON with nothing selected.
+
+Each assertion is an upper bound with a comment naming the issue that will lower it when fixed. Lowering a bound is part of that fix; raising one needs a reason in the PR.
+
+## Limits
+
+- Benchmarks are not run in CI. `ci.yml` has no benchmark job, and the pre-commit hook does not run them.
+- One sample per run for some cases (for example export and memory). Their Min and Max equal the Median.
+- Media is generated, so picture content is simple. Decode cost on real footage will differ.
+- No case covers the phone. The phone budgets need a device and are not measured here.

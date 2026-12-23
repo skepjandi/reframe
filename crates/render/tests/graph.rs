@@ -16,7 +16,7 @@ use reframe_core::camera;
 use reframe_core::canvas::Background as CanvasBackground;
 use reframe_core::clip::ClipKind;
 use reframe_core::effects::EffectInstance;
-use reframe_core::keyframe::{Interpolation, Keyframe, KeyframeTrack};
+use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::project::{AssetKind, Timeline};
 use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
@@ -249,13 +249,13 @@ fn still(n: u32, frames: i64) -> (Fixture, reframe_core::Id) {
     (fx, clip)
 }
 
-fn keys(points: &[(i64, f64)]) -> KeyframeTrack<f64> {
+fn keys(points: &[(i64, f64)]) -> KeyframeTrack<KeyValue> {
     KeyframeTrack::new(
         points
             .iter()
             .map(|(t, v)| Keyframe {
                 time: at(*t),
-                value: *v,
+                value: (*v).into(),
                 interpolation: Interpolation::Linear,
             })
             .collect(),
@@ -820,6 +820,7 @@ fn effects_run_in_order_with_their_parameters() {
     let uid = fx.project.alloc_id();
     fx.clip_mut(c).effects.push(EffectInstance {
         uid,
+        version: 1,
         id: "invert".to_owned(),
         params: BTreeMap::new(),
         enabled: true,
@@ -855,6 +856,7 @@ fn keyframed_effect_parameters_are_sampled() {
     );
     fx.clip_mut(c).effects.push(EffectInstance {
         uid,
+        version: 1,
         id: "invert".to_owned(),
         params,
         enabled: true,
@@ -889,6 +891,64 @@ fn keyframed_effect_parameters_are_sampled() {
     let mid = px(&r.render_frame(&fx.project, at(4)).unwrap(), 20, 20);
     let want = (f64::from(p[0]) + f64::from(255 - p[0])) / 2.0;
     assert!((f64::from(mid[0]) - want).abs() <= 2.0, "{mid:?}");
+}
+
+fn typed_keys(points: &[(i64, KeyValue)]) -> KeyframeTrack<KeyValue> {
+    let keys = points.iter().map(|&(t, value)| Keyframe {
+        time: at(t),
+        value,
+        interpolation: Interpolation::Linear,
+    });
+    KeyframeTrack::new(keys.collect()).unwrap()
+}
+
+#[test]
+fn a_mirror_key_flips_the_picture_from_its_frame_on() {
+    let mut fx = Fixture::new();
+    let img = fx.image("i.png", &marked_frame(W, H, 1));
+    let c = fx.main_clip(img, 0, 8, 0);
+    let r = fx.renderer();
+    let plain = r.render_frame(&fx.project, at(0)).unwrap();
+    fx.clip_mut(c).transform.flip_h = true;
+    let flipped = r.render_frame(&fx.project, at(0)).unwrap();
+    assert_ne!(plain, flipped);
+    fx.clip_mut(c).transform.flip_h = false;
+
+    let track = typed_keys(&[(0, false.into()), (4, true.into())]);
+    fx.clip_mut(c).keyframes.insert(PropertyPath::FlipH, track);
+    fx.check();
+    for (time, expected) in [(0, &plain), (3, &plain), (4, &flipped), (7, &flipped)] {
+        let got = r.render_frame(&fx.project, at(time)).unwrap();
+        assert_eq!(&got, expected, "frame {time}");
+    }
+}
+
+#[test]
+fn text_colour_moves_between_its_keys() {
+    let mut fx = Fixture::new();
+    let mut content = TextContent::new("HI");
+    content.size = 40.0;
+    let track = fx.overlay_track();
+    let t = fx.clip(track, ClipKind::Text(Box::new(content)), 0, 8, 0);
+    let keys = typed_keys(&[
+        (0, Rgba::new(255, 0, 0, 255).into()),
+        (8, Rgba::new(0, 0, 255, 255).into()),
+    ]);
+    fx.clip_mut(t)
+        .keyframes
+        .insert(PropertyPath::TextColor, keys);
+    fx.check();
+    let r = fx.renderer();
+    // The strongest letter colour of a frame: red first, blue last, a purple of both between.
+    let ink = |time: i64| {
+        let frame = r.render_frame(&fx.project, at(time)).unwrap();
+        let pixels = frame.data().as_chunks::<4>().0.iter();
+        pixels.fold([0u8; 3], |m, p| [0, 1, 2].map(|i| m[i].max(p[i])))
+    };
+    let (first, middle, last) = (ink(0), ink(4), ink(7));
+    assert!(first[0] > 240 && first[2] < 16, "{first:?}");
+    assert!(middle[0] > 60 && middle[2] > 60, "{middle:?}");
+    assert!(last[2] > 200 && last[0] < middle[0], "{last:?}");
 }
 
 #[test]
@@ -1815,11 +1875,11 @@ fn paths_that_cannot_be_resolved_are_io_errors() {
     let mut fx = Fixture::new();
     let img = fx.image("file.png", &index_frame(W, H, 1));
     let id = fx.project.alloc_id();
-    fx.project.assets.push(reframe_core::project::Asset {
+    fx.project.assets.push(reframe_core::project::Asset::new(
         id,
-        kind: AssetKind::Image,
-        path: "media/file.png/inside".to_owned(),
-    });
+        AssetKind::Image,
+        "media/file.png/inside".to_owned(),
+    ));
     fx.main_clip(id, 0, 4, 0);
     let e = fx.renderer().render_frame(&fx.project, at(0)).unwrap_err();
     assert!(

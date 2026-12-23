@@ -37,18 +37,8 @@ pub enum RenderError {
         asset: u64,
         expected: &'static str,
     },
-    #[error("clip {clip}: unknown effect {id:?}")]
-    UnknownEffect { clip: u64, id: String },
-    #[error("clip {clip}: unknown filter {id:?}")]
-    UnknownFilter { clip: u64, id: String },
-    #[error("clip {clip}: unknown transition {kind:?}")]
-    UnknownTransition { clip: u64, kind: String },
     #[error("clip {clip}: unknown animation {id:?}")]
     UnknownAnimation { clip: u64, id: String },
-    #[error("clip {clip}: unknown voice effect {id:?}")]
-    UnknownVoice { clip: u64, id: String },
-    #[error("clip {clip}: unknown text animation {id:?}")]
-    UnknownTextAnimation { clip: u64, id: String },
     #[error("clip {clip}: {what}")]
     BadClip { clip: u64, what: String },
     #[error("no clip {0} in the project")]
@@ -176,46 +166,11 @@ mod tests {
                 "a LUT",
             ),
             (
-                RenderError::UnknownEffect {
-                    clip: 1,
-                    id: "e".into(),
-                },
-                "unknown effect",
-            ),
-            (
-                RenderError::UnknownFilter {
-                    clip: 1,
-                    id: "f".into(),
-                },
-                "unknown filter",
-            ),
-            (
-                RenderError::UnknownTransition {
-                    clip: 1,
-                    kind: "t".into(),
-                },
-                "unknown transition",
-            ),
-            (
                 RenderError::UnknownAnimation {
                     clip: 1,
                     id: "a".into(),
                 },
                 "unknown animation",
-            ),
-            (
-                RenderError::UnknownVoice {
-                    clip: 1,
-                    id: "v".into(),
-                },
-                "unknown voice",
-            ),
-            (
-                RenderError::UnknownTextAnimation {
-                    clip: 1,
-                    id: "t".into(),
-                },
-                "text animation",
             ),
             (RenderError::bad_clip(2, "broken"), "clip 2: broken"),
             (RenderError::NoSuchClip(5), "clip 5"),

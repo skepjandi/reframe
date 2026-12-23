@@ -12,7 +12,12 @@ publish.workspace = true
 [lib]
 name = "reframe_core"
 
+[features]
+# The JSON Schema of the project file, for `cargo xtask schema`. No app turns this on.
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { version = "1", optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true

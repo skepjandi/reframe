@@ -151,7 +151,7 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
             clip,
             path: PropertyPath::Opacity,
             time: start,
-            value: s.f,
+            value: s.f.into(),
             interpolation: Interpolation::EaseInOut,
         },
         17 => Operation::RemoveKeyframe {

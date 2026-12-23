@@ -143,64 +143,69 @@ fn a_corrupt_lut_is_a_typed_error() {
 }
 
 #[test]
-fn unknown_ids_are_typed_errors() {
+fn parts_this_build_does_not_know_are_skipped_listed_and_kept() {
     let mut fx = Fixture::new();
     let img = fx.image("i.png", &index_frame(W, H, 1));
     let c = fx.main_clip(img, 0, 8, 0);
     let r = fx.renderer();
+    let plain = [at(0), at(7)].map(|t| r.render_frame(&fx.project, t).unwrap());
+    assert!(reframe_render::unavailable(&fx.project).is_empty());
 
-    fx.clip_mut(c).filter = Some(Filter {
-        id: "nope".to_owned(),
+    let uids = [fx.project.alloc_id(), fx.project.alloc_id()];
+    let known = reframe_fx::effects::all().first().unwrap().id.to_owned();
+    let cut = || Transition {
+        kind: "from.the.future".to_owned(),
+        duration: at(2),
+        ease: Interpolation::Linear,
+    };
+    let animation = || Animation {
+        id: "from.the.future".to_owned(),
+        duration: at(2),
+    };
+    let clip = fx.clip_mut(c);
+    clip.filter = Some(Filter {
+        id: "from.the.future".to_owned(),
         intensity: 1.0,
     });
-    assert!(matches!(
-        r.render_frame(&fx.project, at(0)).unwrap_err(),
-        RenderError::UnknownFilter { .. }
-    ));
-    fx.clip_mut(c).filter = None;
+    // One effect with an unknown name, and one we have whose settings mean something newer.
+    for (uid, id, version) in [
+        (uids[0], "from.the.future".to_owned(), 1),
+        (uids[1], known.clone(), 2),
+    ] {
+        clip.effects.push(EffectInstance {
+            uid,
+            version,
+            id,
+            params: BTreeMap::new(),
+            enabled: true,
+        });
+    }
+    (clip.transition_in, clip.transition_out) = (Some(cut()), Some(cut()));
+    (clip.animation_in, clip.animation_out) = (Some(animation()), Some(animation()));
+    clip.animation_loop = Some(animation());
 
-    let uid = fx.project.alloc_id();
-    fx.clip_mut(c).effects.push(EffectInstance {
-        uid,
-        id: "nope".to_owned(),
-        params: BTreeMap::new(),
-        enabled: true,
-    });
-    assert!(matches!(
-        r.render_frame(&fx.project, at(0)).unwrap_err(),
-        RenderError::UnknownEffect { .. }
-    ));
-    fx.clip_mut(c).effects.clear();
-
-    fx.clip_mut(c).transition_in = Some(Transition {
-        kind: "nope".to_owned(),
-        duration: at(2),
-        ease: Interpolation::Linear,
-    });
-    assert!(matches!(
-        r.render_frame(&fx.project, at(0)).unwrap_err(),
-        RenderError::UnknownTransition { .. }
-    ));
-    fx.clip_mut(c).transition_in = None;
-    fx.clip_mut(c).transition_out = Some(Transition {
-        kind: "nope".to_owned(),
-        duration: at(2),
-        ease: Interpolation::Linear,
-    });
-    assert!(matches!(
-        r.render_frame(&fx.project, at(7)).unwrap_err(),
-        RenderError::UnknownTransition { .. }
-    ));
-    fx.clip_mut(c).transition_out = None;
-
-    fx.clip_mut(c).animation_in = Some(Animation {
-        id: "nope".to_owned(),
-        duration: at(2),
-    });
-    assert!(matches!(
-        r.render_frame(&fx.project, at(0)).unwrap_err(),
-        RenderError::UnknownAnimation { .. }
-    ));
+    for (t, plain) in [at(0), at(7)].into_iter().zip(&plain) {
+        assert_eq!(&r.render_frame(&fx.project, t).unwrap(), plain);
+    }
+    let listed = reframe_render::unavailable(&fx.project);
+    let what: Vec<&str> = listed.iter().map(|part| part.what).collect();
+    assert_eq!(
+        what,
+        [
+            "effect",
+            "effect",
+            "filter",
+            "transition",
+            "transition",
+            "animation",
+            "animation",
+            "animation"
+        ]
+    );
+    assert!(listed.iter().all(|part| part.clip == c));
+    assert_eq!(listed[1].id, known);
+    let reopened = reframe_core::Project::from_json(&fx.project.to_json().unwrap()).unwrap();
+    assert_eq!(reopened, fx.project);
 }
 
 #[test]
@@ -216,6 +221,7 @@ fn effect_params_the_effect_does_not_have_are_errors() {
     );
     fx.clip_mut(c).effects.push(EffectInstance {
         uid,
+        version: 1,
         id: "invert".to_owned(),
         params,
         enabled: true,
@@ -335,14 +341,14 @@ fn project_assets_outside_media_are_still_confined_to_the_folder() {
     let outside = tempfile::tempdir().unwrap();
     write_png(&outside.path().join("o.png"), &index_frame(W, H, 1));
     let id = fx.project.alloc_id();
-    fx.project.assets.push(Asset {
+    fx.project.assets.push(Asset::new(
         id,
-        kind: AssetKind::Image,
-        path: format!(
+        AssetKind::Image,
+        format!(
             "media/../../{}/o.png",
             outside.path().file_name().unwrap().to_string_lossy()
         ),
-    });
+    ));
     fx.main_clip(id, 0, 4, 0);
     let e = fx.renderer().render_frame(&fx.project, at(0)).unwrap_err();
     assert!(

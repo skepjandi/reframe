@@ -88,11 +88,7 @@ impl Run {
                     return Err(OpError::DuplicateAsset(path.clone()));
                 }
                 let id = p.alloc_id();
-                p.assets.push(Asset {
-                    id,
-                    kind: *kind,
-                    path: path.clone(),
-                });
+                p.assets.push(Asset::new(id, *kind, path.clone()));
                 Ok(())
             }
             O::RemoveAsset { asset } => {
@@ -276,6 +272,7 @@ impl Run {
                 let uid = p.alloc_id();
                 let effect = EffectInstance {
                     uid,
+                    version: 1,
                     id: id.clone(),
                     params: params.clone(),
                     enabled: true,
@@ -399,7 +396,7 @@ impl Run {
                     for ((_, track), value) in tracks.iter_mut().zip(values) {
                         track.insert(Keyframe {
                             time: key.time,
-                            value,
+                            value: value.into(),
                             interpolation: Interpolation::Linear,
                         })?;
                     }

@@ -8,6 +8,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::effects::valid_param_name;
+use crate::keyframe::ValueKind;
 use crate::project::Id;
 use crate::visual::AdjustmentParam;
 
@@ -77,6 +78,10 @@ pub enum PropertyPath {
         param: String,
     },
     Mask(MaskParam),
+    FlipH,
+    FlipV,
+    /// The colour of a text clip's letters.
+    TextColor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -104,6 +109,16 @@ impl PropertyPath {
             PropertyPath::Adjustment(param) => param.range(),
             PropertyPath::Effect { .. } => EFFECT_PARAM_RANGE,
             PropertyPath::Mask(param) => param.range(),
+            PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => (0.0, 1.0),
+        }
+    }
+
+    /// What a keyframe of this property holds.
+    pub fn kind(&self) -> ValueKind {
+        match self {
+            PropertyPath::FlipH | PropertyPath::FlipV => ValueKind::Switch,
+            PropertyPath::TextColor => ValueKind::Color,
+            _ => ValueKind::Number,
         }
     }
 }
@@ -126,6 +141,9 @@ impl fmt::Display for PropertyPath {
             PropertyPath::Adjustment(param) => write!(f, "adjust.{}", param.name()),
             PropertyPath::Effect { uid, param } => write!(f, "effect.{}.{param}", uid.0),
             PropertyPath::Mask(param) => write!(f, "mask.{}", param.name()),
+            PropertyPath::FlipH => f.write_str("transform.flip_h"),
+            PropertyPath::FlipV => f.write_str("transform.flip_v"),
+            PropertyPath::TextColor => f.write_str("text.color"),
         }
     }
 }
@@ -148,6 +166,9 @@ impl FromStr for PropertyPath {
             "transform.crop.bottom" => PropertyPath::CropBottom,
             "audio.volume" => PropertyPath::Volume,
             "audio.pan" => PropertyPath::Pan,
+            "transform.flip_h" => PropertyPath::FlipH,
+            "transform.flip_v" => PropertyPath::FlipV,
+            "text.color" => PropertyPath::TextColor,
             _ => {
                 if let Some(name) = text.strip_prefix("adjust.") {
                     PropertyPath::Adjustment(AdjustmentParam::from_name(name).ok_or_else(bad)?)
@@ -206,6 +227,9 @@ mod tests {
             PropertyPath::CropBottom,
             PropertyPath::Volume,
             PropertyPath::Pan,
+            PropertyPath::FlipH,
+            PropertyPath::FlipV,
+            PropertyPath::TextColor,
             PropertyPath::Effect {
                 uid: Id(12),
                 param: "radius".into(),

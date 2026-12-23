@@ -16,7 +16,7 @@ use crate::caption::{CaptionStyle, Cue};
 use crate::clip::ClipKind;
 use crate::color::Rgba;
 use crate::effects::ParamValue;
-use crate::keyframe::{Interpolation, KeyframeError};
+use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::project::{Asset, AssetKind, Id, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
@@ -308,7 +308,7 @@ pub enum Operation {
         clip: Id,
         path: PropertyPath,
         time: Ticks,
-        value: f64,
+        value: KeyValue,
         #[serde(default = "linear")]
         interpolation: Interpolation,
     },
