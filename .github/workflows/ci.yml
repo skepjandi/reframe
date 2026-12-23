@@ -115,7 +115,7 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2-dev
       - name: FFmpeg cache
         id: ffmpeg-cache
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
           key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
@@ -171,7 +171,7 @@ jobs:
         run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
       - name: FFmpeg cache
         id: ffmpeg-cache
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
           key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
