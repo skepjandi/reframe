@@ -59,7 +59,12 @@ fn the_scripted_ui_session_passes() {
             .is_empty()
     );
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_reframe-app"))
+    let mut app = Command::new(env!("CARGO_BIN_EXE_reframe-app"));
+    // Qt ships no fonts, and on Windows its offscreen platform does not look where the system keeps them.
+    // It says so in a warning, which this session counts as a failure.
+    #[cfg(windows)]
+    app.env("QT_QPA_FONTDIR", r"C:\Windows\Fonts");
+    let mut child = app
         .arg("--selftest-ui")
         .env("QT_QPA_PLATFORM", "offscreen")
         // Prevent frame-based touch compression from coalescing synthesized drag updates.

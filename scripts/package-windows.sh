@@ -38,7 +38,8 @@ fi
 # The app's QML is compiled into the binary; --qmldir lets windeployqt find the QML imports it needs.
 "$QT_BIN/windeployqt.exe" --release --qmldir crates/app/qml --no-translations --no-system-d3d-compiler \
   --no-opengl-sw "$(cygpath -w "$APP/reframe-app.exe")"
-rm -rf "$APP/sqldrivers"
+# No database is used, and the QML debugger has no place in a release.
+rm -rf "$APP/sqldrivers" "$APP/qmltooling"
 # windeployqt ships only the windows platform plug-in. The selftest below draws offscreen, and a missing
 # platform plug-in opens a blocking message box on Windows instead of exiting (a CI run hung for 46 minutes).
 mkdir -p "$APP/platforms"
