@@ -35,6 +35,8 @@ pub struct Resolved {
 pub struct State {
     pub resolved: HashMap<String, PathBuf>,
     pub videos: HashMap<(PathBuf, HdrToSdr), VideoDecoder>,
+    /// Decoders opened since this state was created; reset with the caches.
+    pub opened: u64,
     pub images: HashMap<PathBuf, Arc<ImageSource>>,
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
@@ -141,8 +143,8 @@ pub fn video_frame(
     }
     let decoder = match st.videos.entry((path.clone(), hdr_to_sdr)) {
         Entry::Occupied(open) => open.into_mut(),
-        Entry::Vacant(slot) => slot.insert(
-            VideoDecoder::open(
+        Entry::Vacant(slot) => {
+            let opened = VideoDecoder::open(
                 &path,
                 DecodeOptions {
                     max_dimension: None,
@@ -150,8 +152,10 @@ pub fn video_frame(
                     hdr_to_sdr,
                 },
             )
-            .map_err(|e| media_error(asset.id, &path, e))?,
-        ),
+            .map_err(|e| media_error(asset.id, &path, e))?;
+            st.opened += 1;
+            slot.insert(opened)
+        }
     };
     let frame = match decoder.frame_at(t) {
         Ok(frame) => frame,

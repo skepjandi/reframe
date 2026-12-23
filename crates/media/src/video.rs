@@ -108,6 +108,15 @@ impl FrameCache {
     }
 }
 
+/// Work a [`VideoDecoder`] has done since it was opened. Counts only; they never change a result.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DecodeCounters {
+    /// Demuxer seeks, each one a jump away from the sequential read position.
+    pub seeks: u64,
+    /// Decoded pictures converted to RGBA (one per picture that a frame was built from).
+    pub frames_converted: u64,
+}
+
 pub struct VideoDecoder {
     input: Input,
     decoder: Decoder,
@@ -132,6 +141,7 @@ pub struct VideoDecoder {
     forward_limit: i64,
     cache: FrameCache,
     duration: Ticks,
+    counters: DecodeCounters,
 }
 
 fn pick_video_stream(input: &Input) -> Option<StreamDesc> {
@@ -226,11 +236,17 @@ impl VideoDecoder {
             cache: FrameCache::default(),
             duration: info.duration.filter(|d| d.0 > 0).unwrap_or(probe.duration),
             info,
+            counters: DecodeCounters::default(),
         })
     }
 
     pub fn info(&self) -> &VideoInfo {
         &self.info
+    }
+
+    /// Work done since the decoder was opened.
+    pub fn counters(&self) -> DecodeCounters {
+        self.counters
     }
 
     /// Length of the video.
@@ -315,6 +331,7 @@ impl VideoDecoder {
 
     fn seek_to(&mut self, target: i64) -> Result<()> {
         self.input.seek(self.stream, target)?;
+        self.counters.seeks += 1;
         self.decoder.flush();
         self.lookahead = None;
         self.previous_pts = None;
@@ -430,6 +447,7 @@ impl VideoDecoder {
         raw.ensure_colorspace(raw.height() >= 720 || raw.width() >= 1280);
         let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
         self.scaler.convert(&raw, &mut rgba)?;
+        self.counters.frames_converted += 1;
         rotate_frame(&rgba.to_rgba_frame()?, self.info.rotation)
     }
 }

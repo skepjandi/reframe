@@ -35,6 +35,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |
 | [Development Guide](./development-guide.md) | Toolchain, commands, repository layout, conventions |
+| [Benchmarks](./benchmarks.md) | `cargo xtask bench`: the render and app cases, which roadmap budgets they measure, how to record and compare a baseline |
 
 ## AI Agent Note
 

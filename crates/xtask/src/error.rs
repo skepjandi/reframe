@@ -40,4 +40,6 @@ pub enum XtaskError {
     NotLgpl(Vec<String>),
     #[error("cannot determine the host target from `rustc -vV`")]
     UnknownHost,
+    #[error("bench: {0}")]
+    Bench(String),
 }

@@ -75,6 +75,15 @@ Not verified: that a pull request with a warm cache finishes within 20 minutes, 
 - Packages now have a `licenses/` folder with the texts for reframe, Qt, FFmpeg and its codecs, fonts, icons, system libraries and every Rust crate. Downloads up to 1.1.2 had none. `cargo xtask licenses` generates it, and packaging fails when a library inside has no text or a crate has a licence we do not allow.
 - **More actions, Licences** shows the texts in the app, offline, with search. Phone builds have them compiled in.
 - `scripts/check-qt-licenses.sh` also finds programs that link a GPL-only Qt module, and no longer removes Qt's print plug-in on macOS by mistake.
+### feat(bench): `cargo xtask bench` measures seek, playback and export speed
+
+**Area:** `feat(bench)`, `feat(render)`, `feat(app)`, `feat(xtask)`
+
+`cargo xtask bench` runs 25 timing cases (seeking, playback with several layers and a title, export at 1080p30, 4K30 and 4K60, editing and import) and prints a report that says whether each measured roadmap budget is met. Test media is generated on each run, and the report warns when the machine is busy.
+
+A first baseline from an M2 Pro is in `docs/wiki/benchmarks.md`. It names the slow places: two cuts of one recording on screen take five times as long as two files, a smaller preview is hardly faster, and export runs at 1.5 times real time in 1080p and 0.2 times in 4K60, below the goals of 2 and 1.
+
+**Not verified:** an idle machine, a phone, dropped frames while playing, start-up time and the timeline's frame rate.
 
 ### fix: everything the editor offers works; phones can start a project
 

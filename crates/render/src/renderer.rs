@@ -74,6 +74,14 @@ pub struct CacheStats {
     pub decoders: usize,
 }
 
+/// Decode work since the renderer's caches were last cleared. Counts only; they never change a result.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RenderCounters {
+    pub decoders_opened: u64,
+    pub seeks: u64,
+    pub frames_converted: u64,
+}
+
 #[cfg(feature = "neural")]
 pub trait CutoutResolver: Send + Sync {
     fn matte(&self, clip: u64, frame: &Frame)
@@ -293,6 +301,22 @@ impl Renderer {
             misses: cache.misses(),
             decoders,
         }
+    }
+
+    pub fn counters(&self) -> RenderCounters {
+        let state = lock(&self.state);
+        state.videos.values().fold(
+            RenderCounters {
+                decoders_opened: state.opened,
+                ..RenderCounters::default()
+            },
+            |mut total, decoder| {
+                let counters = decoder.counters();
+                total.seeks += counters.seeks;
+                total.frames_converted += counters.frames_converted;
+                total
+            },
+        )
     }
 
     /// Drops every cached picture, decoder, image, LUT and text bitmap.

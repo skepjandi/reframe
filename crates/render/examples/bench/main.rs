@@ -1,0 +1,451 @@
+//! Render and export timings for `cargo xtask bench`.
+//!
+//! Run it through xtask (`cargo xtask bench --case frame-next-1080p --quick`), or directly:
+//! `cargo run --release -p reframe-render --example bench -- --quick`.
+//!
+//! Prints one JSON document on stdout with each case's raw samples and counters; progress goes to
+//! stderr. Media is generated under `.cache/bench/render/` at the repository root and removed
+//! after each case. This example computes no statistics: xtask turns the samples into the table.
+//! Playback-style cases decode with `HwPolicy::Auto`, the policy the app uses.
+
+use std::error::Error;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::time::Instant;
+
+use reframe_core::Canvas;
+use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::project::{Asset, AssetKind, Id, Project, Track};
+use reframe_core::text::TextContent;
+use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
+use reframe_frame::Frame;
+use reframe_media::{CancelToken, Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
+use reframe_render::{ExportRequest, Preset, RenderCounters, RenderOptions, Renderer, export};
+
+type BenchResult<T> = Result<T, Box<dyn Error>>;
+
+/// Every case, in run order. `--case` takes one of these names.
+const CASES: &[&str] = &[
+    "frame-next-1080p",
+    "frame-next-4k",
+    "seek-random-1080p",
+    "seek-random-4k",
+    "layers-1",
+    "layers-2",
+    "layers-3",
+    "layers-2-same-file",
+    "layers-3-text",
+    "preview-100",
+    "preview-50",
+    "preview-25",
+    "export-1080p30",
+    "export-4k30",
+    "export-4k60",
+    "open-20-files",
+];
+
+const FPS: u32 = 30;
+const FPS_60: u32 = 60;
+const MEDIA: &str = "media";
+const FHD: (u32, u32) = (1920, 1080);
+const UHD: (u32, u32) = (3840, 2160);
+
+/// One case's raw result. `samples` are in `unit`; `extra` holds counters and side figures.
+struct Case {
+    name: &'static str,
+    unit: &'static str,
+    samples: Vec<f64>,
+    extra: Vec<(&'static str, f64)>,
+}
+
+fn main() -> BenchResult<()> {
+    let mut quick = false;
+    let mut only: Option<String> = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--quick" => quick = true,
+            "--case" => only = Some(args.next().ok_or("--case needs a case name")?),
+            other => return Err(format!("unknown argument `{other}`").into()),
+        }
+    }
+    if let Some(name) = &only
+        && !CASES.contains(&name.as_str())
+    {
+        return Err(format!("unknown case `{name}`; cases: {}", CASES.join(", ")).into());
+    }
+
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cache/bench/render");
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base)?;
+    let mut cases = Vec::new();
+    for &name in CASES {
+        if only.as_deref().is_some_and(|o| o != name) {
+            continue;
+        }
+        eprintln!("bench: {name}");
+        let dir = base.join(name);
+        fs::create_dir_all(dir.join(MEDIA))?;
+        cases.push(run(name, &dir, quick)?);
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::remove_dir_all(&base)?;
+    print!("{}", to_json(&cases));
+    Ok(())
+}
+
+fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
+    match name {
+        "frame-next-1080p" => sequential(name, dir, FHD, 1.0, quick),
+        "frame-next-4k" => sequential(name, dir, UHD, 1.0, quick),
+        "seek-random-1080p" => seek_random(name, dir, FHD, quick),
+        "seek-random-4k" => seek_random(name, dir, UHD, quick),
+        "layers-1" => layers(name, dir, 1, false, false, quick),
+        "layers-2" => layers(name, dir, 2, false, false, quick),
+        "layers-3" => layers(name, dir, 3, false, false, quick),
+        "layers-2-same-file" => layers(name, dir, 2, true, false, quick),
+        "layers-3-text" => layers(name, dir, 3, false, true, quick),
+        "preview-100" => sequential(name, dir, FHD, 1.0, quick),
+        "preview-50" => sequential(name, dir, FHD, 0.5, quick),
+        "preview-25" => sequential(name, dir, FHD, 0.25, quick),
+        "export-1080p30" => export_case(name, dir, FHD, FPS, quick),
+        "export-4k30" => export_case(name, dir, UHD, FPS, quick),
+        "export-4k60" => export_case(name, dir, UHD, FPS_60, quick),
+        "open-20-files" => open_many(name, dir, 20),
+        _ => Err(format!("unknown case `{name}`").into()),
+    }
+}
+
+fn pick<T>(quick: bool, full: T, few: T) -> T {
+    if quick { few } else { full }
+}
+
+fn fps(rate: u32) -> BenchResult<FrameRate> {
+    Ok(FrameRate::new(rate, 1)?)
+}
+
+/// Ticks in one frame at the bench frame rate.
+fn step() -> BenchResult<i64> {
+    Ok(fps(FPS)?.ticks_per_frame().0)
+}
+
+/// Ticks in `secs` seconds.
+fn span(secs: u32) -> Ticks {
+    Ticks(i64::from(secs) * TICKS_PER_SECOND)
+}
+
+/// A picture that changes slowly with `n`, so the H.264 file stays small and decodes like real
+/// footage rather than noise.
+fn picture(w: u32, h: u32, n: u32) -> BenchResult<Frame> {
+    let mut frame = Frame::new(w, h)?;
+    for (i, px) in frame
+        .data_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let i = i as u32;
+        let (x, y) = (i % w, i / w);
+        px[0] = ((x * 255 / w + n) % 256) as u8;
+        px[1] = (y * 255 / h) as u8;
+        px[2] = ((x + y + 4 * n) % 256) as u8;
+        px[3] = 255;
+    }
+    Ok(frame)
+}
+
+/// Writes an H.264 MP4 of `secs` seconds at the bench frame rate.
+fn write_clip(path: &Path, w: u32, h: u32, secs: u32, rate: u32) -> BenchResult<()> {
+    let mut settings = ExportSettings::new(w, h, fps(rate)?, VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Auto;
+    let mut encoder = Encoder::create(path, &settings)?;
+    for n in 0..secs * rate {
+        encoder.push_video(&picture(w, h, n)?, i64::from(n))?;
+    }
+    encoder.finish()?;
+    Ok(())
+}
+
+fn new_project(w: u32, h: u32, rate: u32) -> BenchResult<Project> {
+    Ok(Project::new("bench", Canvas::new(w, h, fps(rate)?))?)
+}
+
+fn add_asset(project: &mut Project, file: &str) -> Id {
+    let id = project.alloc_id();
+    project.assets.push(Asset {
+        id,
+        kind: AssetKind::Video,
+        path: format!("{MEDIA}/{file}"),
+    });
+    id
+}
+
+/// Puts a clip at the start of layer `layer` (0 is the main track, 1 the first overlay, ...).
+fn place(project: &mut Project, layer: usize, asset: Id, duration: Ticks, trim_in: Ticks) {
+    let id = project.alloc_id();
+    place_clip(
+        project,
+        layer,
+        Clip::media(id, asset, Ticks(0), duration, trim_in),
+    );
+}
+
+/// Puts a title at the start of layer `layer`.
+fn place_text(project: &mut Project, layer: usize, duration: Ticks) {
+    let id = project.alloc_id();
+    let content = Box::new(TextContent::new("Title"));
+    place_clip(
+        project,
+        layer,
+        Clip::new(id, ClipKind::Text(content), Ticks(0), duration, Ticks(0)),
+    );
+}
+
+fn place_clip(project: &mut Project, layer: usize, clip: Clip) {
+    if layer == 0 {
+        project.timeline.main.clips.push(clip);
+        return;
+    }
+    while project.timeline.overlay.len() < layer {
+        let track = project.alloc_id();
+        project.timeline.overlay.push(Track::new(track));
+    }
+    project.timeline.overlay[layer - 1].clips.push(clip);
+}
+
+/// A project with one `clip.mp4` of `secs` seconds on the main track.
+fn single_clip(dir: &Path, (w, h): (u32, u32), secs: u32, rate: u32) -> BenchResult<Project> {
+    write_clip(&dir.join(MEDIA).join("clip.mp4"), w, h, secs, rate)?;
+    let mut project = new_project(w, h, rate)?;
+    let asset = add_asset(&mut project, "clip.mp4");
+    place(&mut project, 0, asset, span(secs), Ticks(0));
+    Ok(project)
+}
+
+fn open_renderer(dir: &Path, preview_scale: f64) -> BenchResult<Renderer> {
+    let options = RenderOptions {
+        preview_scale,
+        use_proxies: false,
+        hardware: HwPolicy::Auto,
+        ..RenderOptions::default()
+    };
+    Ok(Renderer::new(dir, options)?)
+}
+
+/// Renders `times` in order and returns each call's wall time in milliseconds.
+fn time_frames(renderer: &Renderer, project: &Project, times: &[Ticks]) -> BenchResult<Vec<f64>> {
+    let mut samples = Vec::with_capacity(times.len());
+    for &t in times {
+        let start = Instant::now();
+        let frame = renderer.render_frame(project, t)?;
+        samples.push(start.elapsed().as_secs_f64() * 1e3);
+        drop(frame);
+    }
+    Ok(samples)
+}
+
+fn counters(c: RenderCounters) -> Vec<(&'static str, f64)> {
+    vec![
+        ("decoders_opened", c.decoders_opened as f64),
+        ("seeks", c.seeks as f64),
+        ("frames_converted", c.frames_converted as f64),
+    ]
+}
+
+/// Frames in playback order at the bench frame rate. The first frame is rendered before timing
+/// starts so the decoder open is not counted here; it shows up in `decoders_opened`.
+fn sequential(
+    name: &'static str,
+    dir: &Path,
+    size: (u32, u32),
+    preview_scale: f64,
+    quick: bool,
+) -> BenchResult<Case> {
+    let secs = pick(quick, 10, 2);
+    let frames = pick(quick, 20, 120);
+    let project = single_clip(dir, size, secs, FPS)?;
+    let renderer = open_renderer(dir, preview_scale)?;
+    let step = step()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let times: Vec<Ticks> = (1..=frames).map(|k| Ticks(i64::from(k) * step)).collect();
+    let samples = time_frames(&renderer, &project, &times)?;
+    Ok(Case {
+        name,
+        unit: "ms",
+        samples,
+        extra: counters(renderer.counters()),
+    })
+}
+
+/// Random frame times from a fixed-seed generator, so both quick and full runs see the same
+/// sequence of seeks.
+fn seek_random(name: &'static str, dir: &Path, size: (u32, u32), quick: bool) -> BenchResult<Case> {
+    let secs = pick(quick, 10, 2);
+    let seeks = pick(quick, 10, 60);
+    let project = single_clip(dir, size, secs, FPS)?;
+    let renderer = open_renderer(dir, 1.0)?;
+    let range = span(secs).0 - step()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let times: Vec<Ticks> = (0..seeks)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            Ticks(((state >> 33) as i64) % range)
+        })
+        .collect();
+    let samples = time_frames(&renderer, &project, &times)?;
+    Ok(Case {
+        name,
+        unit: "ms",
+        samples,
+        extra: counters(renderer.counters()),
+    })
+}
+
+/// `layer_count` full-screen 1080p layers, all playing from the start. `same_file` points every
+/// layer at one file, 4 seconds apart in it: two cuts of one recording shown together. `text` adds one title layer
+/// above them.
+fn layers(
+    name: &'static str,
+    dir: &Path,
+    layer_count: usize,
+    same_file: bool,
+    text: bool,
+    quick: bool,
+) -> BenchResult<Case> {
+    let secs = pick(quick, 10, 2);
+    let frames = pick(quick, 60, 10);
+    // Layers of one file show different moments of it. At the same moment one frame would serve all.
+    let apart = pick(quick, 4, 1);
+    let files = if same_file { 1 } else { layer_count };
+    let names: Vec<String> = (0..files).map(|i| format!("clip{i}.mp4")).collect();
+    for file in &names {
+        write_clip(&dir.join(MEDIA).join(file), FHD.0, FHD.1, secs, FPS)?;
+    }
+    let mut project = new_project(FHD.0, FHD.1, FPS)?;
+    let assets: Vec<Id> = names.iter().map(|f| add_asset(&mut project, f)).collect();
+    for layer in 0..layer_count {
+        let asset = if same_file { assets[0] } else { assets[layer] };
+        let trim_in = if same_file { layer as u32 * apart } else { 0 };
+        place(
+            &mut project,
+            layer,
+            asset,
+            span(secs - trim_in),
+            span(trim_in),
+        );
+    }
+    if text {
+        place_text(&mut project, layer_count, span(secs));
+    }
+    let renderer = open_renderer(dir, 1.0)?;
+    let step = step()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let times: Vec<Ticks> = (1..=frames).map(|k| Ticks(i64::from(k) * step)).collect();
+    let samples = time_frames(&renderer, &project, &times)?;
+    Ok(Case {
+        name,
+        unit: "ms",
+        samples,
+        extra: counters(renderer.counters()),
+    })
+}
+
+/// Export through the same path the app uses, with the preset's default encoder. The sample is
+/// the wall time of the whole export.
+fn export_case(
+    name: &'static str,
+    dir: &Path,
+    size: (u32, u32),
+    rate: u32,
+    quick: bool,
+) -> BenchResult<Case> {
+    let secs = pick(quick, 10, 2);
+    let project = single_clip(dir, size, secs, rate)?;
+    let out = dir.join("export.mp4");
+    let request = ExportRequest::from_preset(Preset::Mp4H264, out.clone());
+    let start = Instant::now();
+    export(dir, &project, &request, &mut |_| {}, &CancelToken::new())?;
+    let wall = start.elapsed().as_secs_f64();
+    let bytes = fs::metadata(&out)?.len() as f64;
+    Ok(Case {
+        name,
+        unit: "s",
+        samples: vec![wall],
+        extra: vec![
+            ("media_seconds", f64::from(secs)),
+            ("realtime_factor", f64::from(secs) / wall),
+            ("output_bytes", bytes),
+        ],
+    })
+}
+
+/// Resident memory of this process, in MiB, from `ps`.
+fn rss_mib() -> BenchResult<f64> {
+    let out = Command::new("ps")
+        .args(["-o", "rss="])
+        .arg("-p")
+        .arg(std::process::id().to_string())
+        .output()?;
+    let kib: f64 = String::from_utf8(out.stdout)?.trim().parse()?;
+    Ok(kib / 1024.0)
+}
+
+/// Opens `count` one-second 1080p files at once (one layer each), renders the first frame, and
+/// reports resident memory before and after. The sample is the memory after.
+fn open_many(name: &'static str, dir: &Path, count: usize) -> BenchResult<Case> {
+    let mut project = new_project(FHD.0, FHD.1, FPS)?;
+    for layer in 0..count {
+        let file = format!("clip{layer}.mp4");
+        write_clip(&dir.join(MEDIA).join(&file), FHD.0, FHD.1, 1, FPS)?;
+        let asset = add_asset(&mut project, &file);
+        place(&mut project, layer, asset, span(1), Ticks(0));
+    }
+    let renderer = open_renderer(dir, 1.0)?;
+    let before = rss_mib()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let after = rss_mib()?;
+    let mut extra = counters(renderer.counters());
+    extra.push(("rss_before_mib", before));
+    Ok(Case {
+        name,
+        unit: "MiB",
+        samples: vec![after],
+        extra,
+    })
+}
+
+fn to_json(cases: &[Case]) -> String {
+    let mut out = String::from("{\"cases\":[");
+    for (i, case) in cases.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let _ = write!(
+            out,
+            "{{\"name\":\"{}\",\"unit\":\"{}\",\"samples\":[",
+            case.name, case.unit
+        );
+        for (j, sample) in case.samples.iter().enumerate() {
+            if j > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{sample:.4}");
+        }
+        out.push_str("],\"extra\":{");
+        for (j, (key, value)) in case.extra.iter().enumerate() {
+            if j > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "\"{key}\":{value:.4}");
+        }
+        out.push_str("}}");
+    }
+    out.push_str("]}");
+    out
+}
