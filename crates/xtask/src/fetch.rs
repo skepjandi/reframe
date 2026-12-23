@@ -143,7 +143,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("src.tar");
         std::fs::write(&source, b"abc").unwrap();
-        let url = format!("file://{}", source.display());
+        let path = source.to_string_lossy().replace('\\', "/");
+        let url = format!("file:///{}", path.trim_start_matches('/'));
         let cache = dir.path().join("cache");
         let got = fetch("a", &url, ABC, &cache).unwrap();
         assert_eq!(std::fs::read(got).unwrap(), b"abc");

@@ -971,7 +971,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let options = BuildOptions {
             repo_root: dir.path().to_path_buf(),
-            target: "x86_64-pc-windows-msvc".to_owned(),
+            // No machine that runs these tests is this target, so it is always foreign.
+            target: "x86_64-pc-windows-gnu".to_owned(),
             jobs: 1,
             force: false,
         };

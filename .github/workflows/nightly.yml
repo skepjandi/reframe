@@ -179,4 +179,5 @@ jobs:
       - name: Tests with 50 times as many property cases
         env:
           FFMPEG_PKG_CONFIG_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib
         run: cargo test --locked -p reframe-core -p reframe-ai -p reframe-audio -p reframe-fx -p reframe-engine -p reframe-neural -p reframe-media -p reframe-render
