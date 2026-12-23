@@ -248,6 +248,7 @@ impl Gestures {
 pub struct EditorState {
     doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
+    pub(crate) models_dir: Option<PathBuf>,
     /// The folder that holds every project (phones), with what was found in it.
     library: Option<(PathBuf, Vec<RecentProject>)>,
     shortcuts: Keymap,
@@ -351,6 +352,7 @@ impl EditorState {
         let mut state = EditorState {
             doc: Doc::scratch(Project::untitled()),
             config_dir: None,
+            models_dir: None,
             library: None,
             shortcuts: Keymap::defaults(),
             selection: Selection::default(),
@@ -492,7 +494,7 @@ impl EditorState {
         self.error_count
     }
 
-    pub(crate) fn set_error(&mut self, error: Option<String>) {
+    pub fn set_error(&mut self, error: Option<String>) {
         if error.is_some() {
             self.error_count += 1;
         }

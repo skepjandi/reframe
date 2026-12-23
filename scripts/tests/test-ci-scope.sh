@@ -14,7 +14,7 @@ expect() {
 expect "core=false app=false" "CHANGELOG.md" "docs/wiki/roadmap.md" "LICENSE"
 expect "core=false app=false" "scripts/package-linux.sh"
 expect "core=false app=true" "crates/app/qml/main.qml"
-expect "core=false app=true" "crates/app/src/state.rs" "README.md"
+expect "core=false app=true" "crates/app/src/editor.rs" "README.md"
 expect "core=false app=true" "DESIGN.md"
 expect "core=true app=false" "docs/wiki/fx-crate.md"
 expect "core=true app=true" "crates/core/src/op.rs"

@@ -82,7 +82,7 @@ cp "$QT_PLUGINS/imageformats/libqsvg.dylib" "$APP/Contents/PlugIns/imageformats/
 "$QT_PREFIX/bin/macdeployqt" "$APP" -executable="$APP/Contents/PlugIns/imageformats/libqsvg.dylib" -always-overwrite
 
 # The starter packs (sample sounds, stickers, LUTs, templates) are looked up as assets/packs/manifest.json
-# beside Contents/MacOS's Resources folder (crates/app/src/bundled.rs).
+# beside Contents/MacOS's Resources folder (crates/session/src/bundled.rs).
 mkdir -p "$APP/Contents/Resources/assets"
 cp -R assets/packs "$APP/Contents/Resources/assets/packs"
 

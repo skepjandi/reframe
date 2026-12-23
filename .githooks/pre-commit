@@ -17,6 +17,16 @@ cargo fmt --all --check
 echo "pre-commit: cargo clippy (workspace default members)"
 cargo clippy --all-targets --locked -- -D warnings
 
+# The session needs the vendored FFmpeg, which a new clone does not have yet.
+if staged '^crates/session/'; then
+  if [ -d vendor/ffmpeg ]; then
+    echo "pre-commit: reframe-session clippy"
+    cargo clippy -p reframe-session --all-targets --locked -- -D warnings
+  else
+    echo "pre-commit: crates/session changed but vendor/ffmpeg is missing; run reframe-session clippy by hand (AGENTS.md)"
+  fi
+fi
+
 # The Qt shell needs Qt 6 and the vendored FFmpeg; clippy only when the shell changed and QMAKE is set.
 if staged '^crates/app/'; then
   if [ -n "${QMAKE:-}" ]; then

@@ -7,12 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
-use reframe_app::audio_engine::silent_factory;
-use reframe_app::state::EditorState;
 use reframe_core::clip::ClipKind;
 use reframe_core::{FrameRate, Id, Operation, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
+use reframe_session::audio_engine::silent_factory;
+use reframe_session::state::EditorState;
 
 /// Bytes of `timeline_json()` published for one playhead step on a 50-clip timeline. #137 lowers
 /// this by publishing only what a playhead step changes.

@@ -52,7 +52,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use reframe_update::{Controller, Fetch, Result, Target, UpdateError, Version};
 
-use crate::dispatch::path_from_url;
+use reframe_session::dispatch::path_from_url;
 
 pub struct UpdaterRust {
     controller: Controller,

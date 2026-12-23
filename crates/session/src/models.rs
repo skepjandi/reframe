@@ -27,13 +27,18 @@ pub const TRANSCRIBE_MODEL: &str = "whisper-tiny-q5_1";
 pub const VAD_MODEL: &str = "silero-vad-ggml";
 
 impl EditorState {
-    /// Where the user's installed models live: `<config dir>/models`. Nothing here ever
-    /// reaches the network; the store only reads files.
+    /// Where the user's installed models live: `<config dir>/models` unless
+    /// [`EditorState::set_models_dir`] named a folder. Nothing here ever reaches the network; the
+    /// store only reads files.
     pub fn models_dir(&self) -> Result<PathBuf> {
-        self.config_dir
-            .as_ref()
-            .map(|c| c.join("models"))
+        self.models_dir
+            .clone()
+            .or_else(|| Some(self.config_dir.as_ref()?.join("models")))
             .ok_or_else(|| AppError::state("set the app's config directory first"))
+    }
+
+    pub fn set_models_dir(&mut self, dir: PathBuf) {
+        self.models_dir = Some(dir);
     }
 
     /// The model store over the configured models directory.

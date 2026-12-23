@@ -23,7 +23,7 @@ Crate: `reframe-ai` (`reframe_ai`). Modules are grouped by feature:
 
 Inputs and parameters are validated; errors are `AiError`. The audio cleanup functions preserve the input sample rate, channels and length. No algorithm modifies its source frame or audio.
 
-`reframe smart` in `reframe-cli --features render` runs beat and silence analysis on audio assets, scene-cut detection, stabilization, deflicker, crop-keyframe planning and Lab colour matching on project media. Results are applied through `ProjectStore` operations; cut/beat/silence results become markers, and per-clip visual data remains part of the core project model. Per-clip analysis decodes exactly the frames the clip shows — through its time map (trim, speed, reverse, source vs project frame rate), the same mapping `reframe-render` uses — so stabilization samples and deflicker gains are indexed by clip-relative timeline frame, matching the compositor, and reframe crop keyframes carry clip-relative timeline times.
+The editor session (`crates/session/src/smart.rs`) runs this analysis for the app's Smart panel and for `reframe smart`, on exactly the frames and sound a clip plays: through its time map (trim, speed, reverse), the same mapping `reframe-render` uses. Beats, silences and scene changes become markers at their place on the timeline; stabilization and flicker values are keyed by source time; crop keyframes are relative to the clip. Every result is one undoable operation.
 
 ## Algorithms and measured test results
 

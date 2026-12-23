@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### refactor(session): the editor runs without its window
+
+**Area:** `refactor(session)`, `feat(cli)`, `test`
+
+- The editor session (the open project, its named actions, previews, exports and jobs) is its own crate, `reframe-session`, without Qt. The app is a window onto it.
+- `reframe smart` runs the same actions as the app's Smart panel instead of its own copies. **Changed commands:** `beats`, `silence` and the new `scenes` take a *clip* instead of a file, and their markers land where the clip plays that moment, also after trimming, moving or a speed change. Before, they were placed at the file's own times. `scenes` replaces `autocut`. New: `remove-silences`.
+- Long and large videos are analysed at a smaller size instead of being refused.
+
 ### fix(build): the Windows download no longer contains Qt's QML debugger
 
 **Area:** `fix(build)`, `test(app)`

@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Names a key event the way the session's keymap does (`crates/app/src/shortcuts.rs`):
+// Names a key event the way the session's keymap does (`crates/session/src/shortcuts.rs`):
 // the modifiers Ctrl / Alt / Shift in that order, then one key name, joined with "+". "Ctrl"
 // covers both the control key and the Mac command key (Qt reports either as Control or Meta);
 // a punctuation key carries its own shift, so Shift is only in the sequence of letters,

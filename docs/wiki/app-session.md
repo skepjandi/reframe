@@ -1,4 +1,4 @@
-# App session (`crates/app`)
+# App session (`crates/session`)
 
 > **Status: Implemented session API and editor wiring.** The properties, actions and JSON formats below describe the Rust session and are covered by its tests. `main.qml` routes the clip editing panels through validated session actions; current live wiring and known gaps are listed at the end.
 
@@ -8,10 +8,10 @@ Two layers, one rule:
 
 | Layer | Where | What it is |
 |-------|-------|-----------|
-| `EditorState` | `crates/app/src/state.rs` | The editor session, Qt-free: the open project (a `ProjectStore` with its lock and autosave journal, or an in-memory scratch project), the selection, the playhead, zoom, preview/media/export workers, the audio clock. Unit-tested without a window |
+| `EditorState` | `crates/session/src/state.rs` | The editor session in its own crate, `reframe-session`, with no Qt and no `unsafe`. The app, `reframe smart` and the tests drive the same named actions. It holds the open project (a `ProjectStore` with its lock and autosave journal, or an in-memory scratch project), the selection, the playhead, zoom, preview/media/export workers, the audio clock. Unit-tested without a window |
 | `Editor` QObject | `crates/app/src/editor.rs` | The one QObject QML talks to (cxx-qt, `org.reframe.app`). Forwards every call to `EditorState`, publishes the JSON snapshots as properties. No project logic lives here |
 
-Supporting modules: `actions.rs` (editing actions), `smart.rs` (AI actions), `dispatch.rs` (the JSON entry point), `props.rs` (clip properties by path), `snapshots.rs` + `schema.rs` (the published JSON), `preview.rs` / `providers.rs` / `cpp/frame_provider.cpp` (pictures for QML), `media.rs` (asset facts and the media worker), `export_job.rs` (exports), `recent.rs`, `events.rs`, `selection.rs`, `audio_engine.rs`, `text.rs`, `registries.rs`, `error.rs`.
+Supporting modules in `crates/session/src`: `actions.rs` (editing actions), `smart.rs` (AI actions), `dispatch.rs` (the JSON entry point), `props.rs` (clip properties by path), `snapshots.rs` + `schema.rs` (the published JSON), `preview.rs` (pictures; `providers.rs` and `cpp/frame_provider.cpp` in `crates/app` hand them to QML), `media.rs` (asset facts and the media worker), `export_job.rs` (exports), `recent.rs`, `events.rs`, `selection.rs`, `audio_engine.rs`, `text.rs`, `registries.rs`, `error.rs`.
 
 The invariant: **every project change goes through `EditorState::apply(Operation)`**, which runs the operation through the history (so it is undoable and journaled), prunes the selection, bumps the revision, refreshes cached facts and asks the preview for a new picture. QML never constructs an operation, never does time arithmetic, never touches the project file. Time is `Ticks` (1 tick = 1/705,600,000 s, an integer); pixel geometry (`x`, `width`, `playhead_x`) is computed in Rust from the zoom and published in the JSON, so QML only places things.
 
@@ -497,7 +497,7 @@ The session is tested without a window, because it has no Qt in it:
 - Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `shortcuts.rs` (registry defaults, rebind/conflict, persistence, corrupt-file fallback and atomic writes), `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
 - `EditorState::with_audio` accepts an audio backend factory, so tests plug `reframe_audio`'s `NullBackend` (a fake clock) and run playback, seek and the playhead-following logic deterministically.
 - Each module carries its own `#[cfg(test)]` suite: `dispatch.rs` (argument parsing, `file://` decoding, action coverage), `props.rs` (property paths), `preview.rs` (stale-request dropping, image ids), `providers.rs`, `export_job.rs` (sizes and request building), `registries.rs`, `recent.rs`, `selection.rs`, `text.rs`, `audio_engine.rs`, `events.rs`, `schema.rs` (published JSON round trips), `error.rs`.
-- `crates/app/tests/session.rs` starts an export through the `start_export` action with bitrate, classical upscale and cover-time options, probes the attached picture and decodes the scaled video output.
+- `crates/session/tests/session.rs` starts an export through the `start_export` action with bitrate, classical upscale and cover-time options, probes the attached picture and decodes the scaled video output.
 - The session exposes test hooks: `wait_for_event(timeout)` blocks for the next worker event, `FrameProvider::wait_for(generation, timeout)` for a picture, `stats()` for the drop counters, and the typed snapshot structs deserialize every published string.
 - `--selftest-e2e` runs the real `main.qml` with a locally generated H.264 fixture and the `UiDriver`: it imports and drops media at a frame-quantized tick/track, sets project-backed teleprompter settings, imports a second-language caption lane, verifies undo/redo, splits by keyboard, trims by dragging, rebinds Split to a new key and verifies the old key no longer splits, resets the keymap, applies a filter, adds text and a keyframe, exports, and checks the saved project and decoded output.
 

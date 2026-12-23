@@ -5,7 +5,7 @@
 The harness runs the benchmark examples in release mode and prints one Markdown report. It lives in two places:
 
 - `crates/render/examples/bench/main.rs` (16 cases): frame decode, seek, layers, preview, export, open.
-- `crates/app/examples/bench/main.rs` (9 cases): playback start, edit latency, timeline JSON, apply, import, memory.
+- `crates/session/examples/bench/main.rs` (9 cases): playback start, edit latency, timeline JSON, apply, import, memory.
 - `crates/xtask/src/bench.rs`: runs both, parses their JSON, compares budgets, prints the report.
 
 Each case generates its own H.264 media on every run, so no footage is committed, and runs in its own process, so no case starts with another's memory.
@@ -20,10 +20,9 @@ cargo xtask bench --case export-4k60 # one case, by its name in the report's Cas
 cargo xtask bench --json out.json    # also write the raw samples and environment as JSON
 ```
 
-- The app suite needs `QMAKE` set (`export QMAKE=/opt/homebrew/bin/qmake` on Homebrew). Without it the suite is listed under "not measured" in the report, and the other suite still runs.
-- `--case` takes a name from either suite. An unknown name fails the run and lists what was not measured.
+- `--case` takes a name from either suite. An unknown name fails the run.
 - Progress from cargo goes to stderr; the report goes to stdout.
-- To run one example directly: `cargo run --release -p reframe-render --example bench -- [--quick] [--case NAME]` (or `-p reframe-app`).
+- To run one example directly: `cargo run --release -p reframe-render --example bench -- [--quick] [--case NAME]` (or `-p reframe-session`).
 
 `--quick` shrinks media lengths and sample counts (for example 2 s of media instead of 10 s, 10 seeks instead of 60). Quick numbers check that a case runs. They are not a baseline.
 
@@ -64,7 +63,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `export-4k60` | The same at 4K, 60 fps. Matches the export 4K60 budget. |
 | `open-20-files` | Resident memory in MiB after opening 20 one-second 1080p files and rendering the first frame. |
 
-### App (`reframe-app`)
+### Session (`reframe-session`)
 
 | Case | Measures |
 |------|----------|
@@ -141,7 +140,7 @@ To compare two runs, read the `cases` array of each JSON file (each entry has `n
 Timing is noisy; counts are not. Two test files pin counts that the benchmarks report, so a regression in decoder use or JSON size fails `cargo test` without timing anything:
 
 - `crates/render/tests/counting.rs`: seeks, decoder opens, decoder pool size and preview pixels.
-- `crates/app/tests/counting.rs`: bytes of the timeline JSON on 50 and 500 clips, and the inspector JSON with nothing selected.
+- `crates/session/tests/counting.rs`: bytes of the timeline JSON on 50 and 500 clips, and the inspector JSON with nothing selected.
 
 Each assertion is an upper bound with a comment naming the issue that will lower it when fixed. Lowering a bound is part of that fix; raising one needs a reason in the PR.
 

@@ -92,7 +92,7 @@ jobs:
         run: cargo test --locked
 
   linux-media:
-    name: Linux, media, render and CLI with rendering
+    name: Linux, media, render, session and CLI with rendering
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-22.04
@@ -118,7 +118,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
-          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: cargo xtask ffmpeg --jobs "$(nproc)"
@@ -128,14 +128,14 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
-          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: FFmpeg configure log
         if: failure()
         run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
       - name: Clippy
-        run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-cli --features reframe-cli/render --all-targets -- -D warnings
+        run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-cli --features reframe-cli/render --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-cli --features reframe-cli/render
+        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-cli --features reframe-cli/render
 
   linux-app:
     name: Linux, Qt app (self-tests without a screen)
@@ -174,7 +174,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
-          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: cargo xtask ffmpeg --jobs "$(nproc)"
@@ -184,7 +184,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: vendor/ffmpeg/x86_64-unknown-linux-gnu
-          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/**') }}
+          key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: FFmpeg configure log
         if: failure()
         run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true

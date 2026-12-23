@@ -625,5 +625,5 @@ fn smart_transcribe_reports_models_that_must_be_installed() {
         "{}",
         stderr(&result)
     );
-    assert!(stderr(&result).contains("Reframe never downloads models"));
+    assert!(stderr(&result).contains(models.to_str().unwrap()));
 }

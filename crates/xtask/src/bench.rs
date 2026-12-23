@@ -26,8 +26,7 @@ struct Suite {
     /// Case names the example accepts for `--case`. Kept in step with the example's `CASES`
     /// list; the example rejects any name missing from it, so drift fails the run.
     cases: &'static [&'static str],
-    /// Environment variable the suite needs. When it is unset the suite is reported as not measured.
-    requires_env: Option<&'static str>,
+    features: &'static [&'static str],
 }
 
 const SUITES: [Suite; 2] = [
@@ -51,10 +50,10 @@ const SUITES: [Suite; 2] = [
             "export-4k60",
             "open-20-files",
         ],
-        requires_env: None,
+        features: &[],
     },
     Suite {
-        package: "reframe-app",
+        package: "reframe-session",
         cases: &[
             "play-first-sound-1min",
             "play-first-sound-10min",
@@ -66,7 +65,8 @@ const SUITES: [Suite; 2] = [
             "import-4k-file",
             "memory-20-files",
         ],
-        requires_env: Some("QMAKE"),
+        // The time to the first sound is only real with the sound device.
+        features: &["--features", "audio-device"],
     },
 ];
 
@@ -170,16 +170,8 @@ pub fn run(
 ) -> Result<(), XtaskError> {
     let environment = environment(root, quick);
     let mut measured = Vec::new();
-    let mut skipped = Vec::new();
     for suite in &SUITES {
         if case.is_some_and(|name| !suite.cases.contains(&name)) {
-            continue;
-        }
-        if let Some(env) = suite
-            .requires_env
-            .filter(|env| std::env::var_os(env).is_none())
-        {
-            skipped.push(format!("{}: {env} is not set", suite.package));
             continue;
         }
         // A process for each case, so that no case starts with another's memory and open files.
@@ -192,21 +184,20 @@ pub fn run(
             measured.extend(parse_suite(suite.package, &text)?);
         }
     }
-    if let Some(name) = case.filter(|name| !measured.iter().any(|result| result.name == *name)) {
+    if let Some(name) = case.filter(|_| measured.is_empty()) {
         return Err(XtaskError::Bench(format!(
-            "no measured case named `{name}`; not measured: {}",
-            skipped.join("; ")
+            "there is no case named `{name}`"
         )));
     }
     if let Some(path) = json_path {
-        let text = serde_json::to_string_pretty(&json_report(&environment, &measured, &skipped))
+        let text = serde_json::to_string_pretty(&json_report(&environment, &measured))
             .map_err(|error| XtaskError::Bench(format!("cannot serialise the report: {error}")))?;
         std::fs::write(path, text).map_err(|source| XtaskError::Io {
             path: path.to_path_buf(),
             source,
         })?;
     }
-    print!("{}", markdown(&environment, &measured, &skipped));
+    print!("{}", markdown(&environment, &measured));
     Ok(())
 }
 
@@ -218,10 +209,9 @@ fn run_case(root: &Path, suite: &Suite, case: &str, quick: bool) -> Result<Strin
         suite.package,
         "--example",
         EXAMPLE,
-        "--",
-        "--case",
-        case,
     ];
+    args.extend(suite.features);
+    args.extend(["--", "--case", case]);
     if quick {
         args.push("--quick");
     }
@@ -430,7 +420,7 @@ fn is_busy(load: f64, cores: usize) -> bool {
     load > BUSY_FRACTION * cores as f64
 }
 
-fn json_report(environment: &Environment, measured: &[CaseResult], skipped: &[String]) -> Value {
+fn json_report(environment: &Environment, measured: &[CaseResult]) -> Value {
     let cases: Vec<Value> = measured
         .iter()
         .map(|case| {
@@ -458,11 +448,10 @@ fn json_report(environment: &Environment, measured: &[CaseResult], skipped: &[St
         "cores": environment.cores,
         "machine": environment.machine,
         "cases": cases,
-        "not_measured": skipped,
     })
 }
 
-fn markdown(environment: &Environment, measured: &[CaseResult], skipped: &[String]) -> String {
+fn markdown(environment: &Environment, measured: &[CaseResult]) -> String {
     let mode = if environment.quick {
         "quick (cases scaled down; budget status is informational)"
     } else {
@@ -519,11 +508,6 @@ fn markdown(environment: &Environment, measured: &[CaseResult], skipped: &[Strin
             status,
             details(case)
         ));
-    }
-    if !skipped.is_empty() {
-        lines.push(String::new());
-        lines.push("Not measured:".to_owned());
-        lines.extend(skipped.iter().map(|reason| format!("- {reason}")));
     }
     lines.push(String::new());
     lines.join("\n")

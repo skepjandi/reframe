@@ -6,14 +6,14 @@ use std::f32::consts::TAU;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use reframe_app::audio_engine::silent_factory;
-use reframe_app::state::EditorState;
 use reframe_core::{FrameRate, Id, TICKS_PER_SECOND};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{
     AudioFileSettings, AudioFormat, Container, Encoder, ExportSettings as EncodeSettings, HwPolicy,
     RateControl, VideoCodec, export_audio,
 };
+use reframe_session::audio_engine::silent_factory;
+use reframe_session::state::EditorState;
 use serde_json::{Value, json};
 
 fn call(state: &mut EditorState, action: &str, args: Value) -> Value {

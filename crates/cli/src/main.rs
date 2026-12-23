@@ -207,17 +207,19 @@ enum ProjectsCommand {
 #[cfg(feature = "render")]
 #[derive(Subcommand)]
 enum SmartCommand {
-    /// Add beat markers from an audio asset.
-    Beats { asset: u64 },
-    /// Mark silent ranges in an audio asset.
+    /// Add a marker on every beat of a clip's sound.
+    Beats { clip: u64 },
+    /// Mark the start and end of every silent stretch of a clip.
     Silence {
-        asset: u64,
+        clip: u64,
+        /// Leave out shorter stretches.
         #[arg(long, default_value = "0.5")]
         min_seconds: f64,
     },
-    /// Detect scene changes in a video asset and add cut markers.
-    #[command(name = "autocut")]
-    AutoCut { asset: u64 },
+    /// Cut the silent stretches out of a clip.
+    RemoveSilences { clip: u64 },
+    /// Add a marker on every scene change of a video clip.
+    Scenes { clip: u64 },
     /// Estimate stabilization and store its path on a clip.
     Stabilize { clip: u64 },
     /// Estimate and store deflicker gains on a clip.
