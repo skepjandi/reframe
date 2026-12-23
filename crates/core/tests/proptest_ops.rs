@@ -386,6 +386,26 @@ proptest! {
     }
 
     #[test]
+    fn any_sequence_under_one_gesture_undoes_to_the_start(steps in proptest::collection::vec(step(), 1..40)) {
+        let mut project = base().project;
+        let original = project.to_json().unwrap();
+        let mut history = History::default();
+        for s in &steps {
+            if let Some(op) = materialize(&project, s) {
+                let _ = history.apply(&mut project, op, Some(1));
+            }
+        }
+        let edited = project.to_json().unwrap();
+        prop_assert!(history.undo_len() <= 1);
+        if history.can_undo() {
+            history.undo(&mut project).unwrap();
+            prop_assert_eq!(&project.to_json().unwrap(), &original);
+            history.redo(&mut project).unwrap();
+            prop_assert_eq!(&project.to_json().unwrap(), &edited);
+        }
+    }
+
+    #[test]
     fn operations_never_panic_on_arbitrary_numbers(
         kind in 0u8..6, a in any::<i64>(), b in any::<i64>(), c in any::<f64>(),
     ) {

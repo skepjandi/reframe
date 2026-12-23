@@ -179,7 +179,7 @@ Compound clips' inner clips are edited by ungrouping first.
 
 ## History
 
-`History::apply(project, op, gesture)` applies and records; `undo`/`redo` walk the stacks and return the `Step` applied (so callers can log it and read its `ChangeSet`). Entries pair an operation with the `Restore` that reverses it; undoing yields the redo patch, so redo is exact too. A **gesture id** (chosen by the caller, not a clock) merges consecutive operations into one step (`seal()` ends it), including relative ones such as trims. Operations that change nothing are not recorded; a new operation clears redo; the history is bounded by entry count (default 500) and total patch weight.
+`History::apply(project, op, gesture)` applies and records; `undo`/`redo` walk the stacks and return the `Step` applied (so callers can log it and read its `ChangeSet`). Entries pair an operation with the `Restore` that reverses it; undoing yields the redo patch, so redo is exact too. A **gesture id** (chosen by the caller, not a clock) merges consecutive operations into one step (`seal()` ends it), including relative ones such as trims. Merging combines the inverses with `Patch::absorb`: every part of the project the gesture touched keeps its value from before the gesture, whichever operation touched it first. Operations that change nothing are not recorded; a new operation clears redo; the history is bounded by entry count (default 500) and total patch weight.
 
 ## Autosave, saving and recovery (`ProjectStore`)
 

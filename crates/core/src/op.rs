@@ -585,4 +585,40 @@ impl Patch {
             .map(|t| t.clips.len())
             .sum::<usize>()
     }
+
+    /// Extends this patch, which undoes an earlier operation, so that it also undoes the operation
+    /// `later` reverses. Parts both recorded keep this patch's value, the older one; only parts
+    /// new to this patch are copied.
+    pub fn absorb(&mut self, later: &Patch) {
+        fn keep_older<T: Clone>(older: &mut Option<T>, later: &Option<T>) {
+            if older.is_none() {
+                older.clone_from(later);
+            }
+        }
+        let Patch {
+            name,
+            canvas,
+            assets,
+            markers,
+            captions,
+            teleprompter,
+            magnet,
+            layout,
+            tracks,
+            next_id: _,
+        } = later;
+        keep_older(&mut self.name, name);
+        keep_older(&mut self.canvas, canvas);
+        keep_older(&mut self.assets, assets);
+        keep_older(&mut self.markers, markers);
+        keep_older(&mut self.captions, captions);
+        keep_older(&mut self.teleprompter, teleprompter);
+        keep_older(&mut self.magnet, magnet);
+        keep_older(&mut self.layout, layout);
+        for entry in tracks {
+            if self.tracks.iter().all(|known| known.id != entry.id) {
+                self.tracks.push(entry.clone());
+            }
+        }
+    }
 }
