@@ -7,6 +7,23 @@
 > (an Apache ICLA-style clause ends the licences granted *to* the litigant, which is not what the first draft
 > said), and the exact name of the "Owner" as a legal entity.
 
+## In plain words
+
+This summary explains the agreement; the numbered sections are what counts.
+
+**You keep** the copyright in your work. You can use it anywhere else, under any licence, and everyone who
+receives Reframe keeps the right to your contribution under the Mozilla Public License 2.0.
+
+**You give** the project owner permission to use your work and to distribute it under other terms as well,
+including those of app stores and including terms that are not open source. You cannot take this permission
+back. You also give everyone a licence to any patent of yours that your contribution uses.
+
+**You promise** that the work is yours to give, or that you said where it came from.
+
+**You get** no payment and no promise that the contribution is accepted.
+
+## Agreement
+
 You keep the copyright in what you contribute. This agreement gives the Reframe project owner (the "Owner")
 the rights it needs to ship your contribution, including through app stores.
 
@@ -42,6 +59,8 @@ under it, even if the Owner later also offers Reframe under other terms.
 
 ## How to sign
 
-Comment on your first pull request: **"I have read the Reframe CLA and I agree to it."** Maintainers do not
-merge a pull request from a new contributor until that comment is there. Your signature covers all your
+Not possible yet: this is a draft. Once it is reviewed, you accept it by commenting on your first pull
+request: **"I have read the Reframe CLA and I agree to it."** The owner then adds your account name, the
+version of the agreement and a link to that comment to `.github/agreements.txt`; nothing else about you is
+stored. A check blocks a pull request while an author is missing from that list. Your acceptance covers your
 later contributions. A company contributing on behalf of its employees should open an issue first.

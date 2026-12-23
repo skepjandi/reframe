@@ -1,0 +1,41 @@
+name: Contributor agreement
+
+# Fails while a pull request contains work by someone not listed in .github/agreements.txt.
+#
+# `pull_request_target` runs this file and the list from `main`, so a pull request cannot change its own
+# check. It is safe only because nothing from the pull request is checked out or run: the job reads account
+# names from the API. Never add a checkout of the pull request here.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: agreement-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  agreement:
+    name: Contributor agreement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check everyone who wrote this pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          {
+            gh api "repos/$REPO/pulls/$PR" --jq '.user.login'
+            gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[] | .author.login // ""'
+          } > "$RUNNER_TEMP/authors"
+          scripts/check-agreement.sh .github/agreements.txt < "$RUNNER_TEMP/authors"

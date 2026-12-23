@@ -13,6 +13,14 @@ All notable changes to reframe are documented here.
 
 - A gesture that touched more than one part of the project (two tracks, the name and the canvas, a new marker) kept only its first edit's inverse, so one undo restored part of it or failed with `IdBeyondCounter` and stayed stuck. `History` now merges the inverses (`Patch::absorb`): each part keeps its oldest value. A merged step's weight is counted again, so the history limits hold. A property test undoes and redoes random edit sequences under one gesture.
 
+### docs(repo): code from others waits for a settled agreement, and a check enforces it
+
+**Area:** `docs(repo)`
+
+- `CLA.md` says in plain words what a contributor gives and keeps. `CONTRIBUTING.md`, the pull request template and the README say that code from others cannot be merged yet; issues, ideas and test reports are welcome.
+- New check **Contributor agreement**: fails while an author of a pull request is missing from `.github/agreements.txt` (account names only). It runs from `main` and never checks out the pull request. Tested by `scripts/tests/test-check-agreement.sh`.
+- `LICENSING.md` compares the three options for the owner and a lawyer; `MAINTAINERS.md` says who can release and what happens if the owner is unavailable. The choice itself is still open.
+
 ### fix: everything the editor offers works; phones can start a project
 
 **Area:** `fix(app)`, `fix(ui)`, `fix(render)`, `fix(audio)`, `fix(media)`, `fix(cli)`
