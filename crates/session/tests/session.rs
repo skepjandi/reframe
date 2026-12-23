@@ -1290,6 +1290,12 @@ fn every_action_errors_typed() {
         ),
         ("remove_all_captions", String::new()), // there are no captions
         ("attach_captions", "{}".to_owned()),   // none to attach
+        ("link_clips", String::new()),          // nothing is selected
+        ("unlink_clips", json!({ "clips": [999_999] }).to_string()),
+        ("sync_link", json!({ "clip": 999_999 }).to_string()),
+        ("make_group", json!({ "clips": [999_999] }).to_string()),
+        ("release_group", String::new()),
+        ("set_follow", json!({ "marker": 999_999 }).to_string()),
         // prompter
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
@@ -3555,4 +3561,142 @@ fn editing_a_cut_caption_keeps_what_the_clip_hides() {
     let stored = &state.project().captions.sets[0].cues[0];
     assert_eq!((stored.start, stored.end), (at(12), at(30)));
     assert_eq!(rows(&state), [(12, "good".into()), (20, "evening".into())]);
+}
+
+/// Every clip of a timeline snapshot.
+fn clips_of(timeline: &Value) -> Vec<Value> {
+    let tracks = timeline["tracks"].as_array().unwrap().iter();
+    tracks
+        .flat_map(|track| track["clips"].as_array().unwrap().clone())
+        .collect()
+}
+
+/// Separated sound stays with its picture through every kind of edit made in the window, whichever
+/// of the two is selected, and an edit "alone" leaves the other in place.
+#[test]
+fn separated_sound_and_groups_are_edited_as_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Linked", &tmp.path().join("project"));
+    let (_, picture) = import_video_clip(&mut state, tmp.path(), 40);
+    let clip = |state: &EditorState, id: u64| -> Option<Value> {
+        let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+        let clips = clips_of(&timeline);
+        clips.into_iter().find(|clip| clip["id"] == json!(id))
+    };
+    let extract = json!({ "clip": picture.0 }).to_string();
+    let made = must(&mut state, "extract_audio", &extract).created;
+    let sound = made.into_iter().find(|id| clip(&state, *id).is_some());
+    let (picture, sound) = (picture.0, sound.unwrap());
+    let frames = |state: &EditorState, id: u64| {
+        let clip = clip(state, id).unwrap();
+        let get = |key: &str| (clip[key].as_i64().unwrap() + FRAME / 2) / FRAME;
+        (get("start"), get("end"))
+    };
+    let both = json!({ "clips": [picture, sound] }).to_string();
+    let ticks = |frames: i64| frames * FRAME;
+
+    // Both are under the playhead and both are named, which is one cut and one deletion.
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": ticks(10) }).to_string(),
+    );
+    must(&mut state, "split_at_playhead", "");
+    assert_eq!(
+        (frames(&state, picture), frames(&state, sound)),
+        ((0, 10), (0, 10))
+    );
+    must(&mut state, "duplicate_clips", &both);
+    must(&mut state, "undo", "");
+    must(&mut state, "delete_clips", &both);
+    assert!(clip(&state, sound).is_none());
+    must(&mut state, "undo", "");
+    let trim = json!({ "clip": sound, "edge": "tail", "delta": -ticks(4) });
+    must(&mut state, "trim_clip", &trim.to_string());
+    assert_eq!(frames(&state, picture), (0, 6));
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+
+    let mut later = json!({ "clip": sound, "start": ticks(2) });
+    let refused = state.invoke("move_clip", &later).error.unwrap();
+    assert!(refused.contains("alone"), "{refused}");
+    later["alone"] = json!(true);
+    must(&mut state, "move_clip", &later.to_string());
+    assert_eq!(
+        (frames(&state, picture), frames(&state, sound)),
+        ((0, 40), (2, 42))
+    );
+    assert_eq!(
+        clip(&state, sound).unwrap()["out_of_sync"],
+        json!(2 * FRAME)
+    );
+    must(
+        &mut state,
+        "sync_link",
+        &json!({ "clip": picture }).to_string(),
+    );
+    assert_eq!(frames(&state, sound), (0, 40));
+    must(&mut state, "unlink_clips", &both);
+    assert!(clip(&state, sound).unwrap()["link"].is_null());
+    must(&mut state, "link_clips", &both);
+
+    // A title holds on to the picture under it, and a group is selected and moved as one.
+    let title = |start: i64| json!({ "text": "T", "start": ticks(start), "duration": ticks(5) });
+    let follows = |state: &EditorState, id: &u64| {
+        clip(state, *id).is_some_and(|clip| clip["follow"] == json!(true))
+    };
+    let mut ids = Vec::new();
+    for start in [10, 20] {
+        let made = must(&mut state, "add_text", &title(start).to_string()).created;
+        ids.extend(made.into_iter().filter(|id| follows(&state, id)));
+    }
+    assert_eq!(ids.len(), 2, "both titles follow");
+    let named = json!({ "clips": ids }).to_string();
+    must(&mut state, "make_group", &named);
+    must(
+        &mut state,
+        "select",
+        &json!({ "clips": [ids[0]] }).to_string(),
+    );
+    let selected: Value = serde_json::from_str(&state.selection_json()).unwrap();
+    assert_eq!(selected["clips"], json!([ids[1], ids[0]]));
+    assert_eq!(selected["primary"], json!(ids[0]));
+    must(
+        &mut state,
+        "move_clips",
+        &json!({ "clips": ids, "delta": ticks(3) }).to_string(),
+    );
+    let starts = |state: &EditorState| (frames(state, ids[0]).0, frames(state, ids[1]).0);
+    assert_eq!(starts(&state), (13, 23));
+    must(&mut state, "duplicate_clips", &named);
+    let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+    let clips = clips_of(&timeline);
+    let mut groups: Vec<u64> = clips
+        .iter()
+        .filter_map(|clip| clip["group"].as_u64())
+        .collect();
+    groups.sort_unstable();
+    assert_eq!(groups.len(), 4);
+    groups.dedup();
+    assert_eq!(groups.len(), 2, "the copies are a group of their own");
+    must(&mut state, "undo", "");
+    must(
+        &mut state,
+        "release_group",
+        &json!({ "clip": ids[0] }).to_string(),
+    );
+    must(
+        &mut state,
+        "set_follow",
+        &json!({ "clips": [ids[1]], "on": false }).to_string(),
+    );
+    let speed = json!({ "clip": sound, "path": "speed", "value": 2.0 });
+    must(&mut state, "set_property", &speed.to_string());
+    assert_eq!(frames(&state, picture), (0, 20));
+    assert_eq!(
+        starts(&state),
+        (7, 23),
+        "one title goes with the picture, one stays"
+    );
 }

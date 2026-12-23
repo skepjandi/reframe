@@ -98,6 +98,8 @@ Workers report through an event queue; the queue's notifier (installed in `initi
 - **Paths**: a plain path or a `file://` URL (what a QML file dialog returns), percent-decoded, with the leading slash before a Windows drive letter dropped.
 - A missing required argument is `"missing argument \"key\""`; a malformed one names the expected type. Unknown action: `"there is no action …"`. Bad JSON: `"the arguments are not valid JSON: …"`.
 
+Every action that edits clips takes `alone` (default false): it then leaves out the clips linked to the named ones or grouped with them.
+
 Every action's refusal is a typed `AppError` (`error.rs`): `Invalid` (a malformed or out-of-range argument), `NotFound` (the thing named does not exist), `State` (the action cannot run now: no folder, nothing selected, export already running), plus pass-through `Store`/`Op`/`Project`/`Render`/`Media`/`Audio`/`Ai`/`Caption`/`Time` errors and `Io { context, source }`. The message is always readable text; nothing panics on input.
 
 ## Action reference
@@ -208,6 +210,11 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
+| `link_clips` / `unlink_clips` | `clips?` (ids, default selection) | | Unlinking needs a linked clip |
+| `sync_link` | `clip?` | | Moves the clips linked to it back in sync |
+| `make_group` | `clips?`, `name?` | created: the group id | Moves together from now on. `group_clips` makes one compound clip instead |
+| `release_group` | `clip?` | | The outermost group around the clip |
+| `set_follow` | `clips?` or `marker`, `on?` (default true) | | Keep the place on the main-track clip below. New titles and stickers over a clip, and markers, start with it on |
 | `set_property` | `clip?`, `path` (string), `value` (JSON) | — | On a keyframed property with the playhead inside the clip, sets a keyframe at the playhead instead. Successive edits of the same clip+path merge into one undo step |
 | `get_property` | `clip?`, `path` | data: the current value (keyframes sampled at the playhead) | |
 | `set_keyframe` | `clip?`, `path`, `value?` (default the current value), `interpolation?` (`"linear"`, `"hold"`, `"ease_in"`, `"ease_out"`, `"ease_in_out"` or a cubic object) | created: none | "move the playhead inside the clip to add a keyframe" |
@@ -364,6 +371,10 @@ A clip:
 | `muted`, `has_audio`, `missing` | bool | |
 | `effect_count` | usize | |
 | `has_keyframes` | bool | |
+| `link` | int, absent when not linked | Clips with one number are linked |
+| `out_of_sync` | int (ticks), absent when in sync | How much later than the clip it is linked to this one plays |
+| `group` | int, absent without one | The outermost group |
+| `follow` | bool, absent when false | Keeps its place on the main-track clip below |
 | `transition_in`, `transition_out` | object or null | `{kind, duration}` (ticks) |
 | `thumb` | string or null | `image://thumbs/clip/<id>/<count>/<height>/<key>` |
 | `thumb_count` | usize | How many pictures the strip holds (1..64, sized by the clip's width at the default zoom) |
@@ -474,7 +485,10 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 ## Preview pipeline
 
 - Every request carries a **generation number**. `request_preview` (on seek, on any edit, on a scale change) hands the worker an `Arc` of the project at the current revision; a request a newer one overtook is dropped before it renders, one overtaken while rendering is dropped before it is published. A fast scrub never shows an old picture after a new one. Counters (`requested`, `rendered`, `skipped`, `discarded`) are exposed for tests.
-- The worker keeps one `Renderer` and reuses it while the project root and `preview_scale` are unchanged; it renders `render_frame(project, playhead)` at the session's preview scale (0.05..1, default 0.5).
+- The worker keeps one `Renderer` while the project root is unchanged. Playback and scrubbing render at the session's preview scale (0.05..1, default 0.5).
+- **Still picture.** When no request follows for 250 ms, the same moment is rendered again at full scale from the original files, under a generation of its own. A paused preview is therefore the picture an export writes.
+- **Late frames.** During playback, frames that take longer than they last lower the quality in steps (70, 50, 35% of the chosen scale). The next pause brings it back. `EditorState::load` says so: `Reduced`, or `Behind` when even the lowest step is late.
+- After each frame of playback the worker reads the next one ahead (`Renderer::decode_ahead`).
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
 - The C++ side (`cpp/frame_provider.cpp`) registers two `QQuickImageProvider`s, `frames` and `thumbs`, before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
   - `frames/<generation>` — the preview picture.

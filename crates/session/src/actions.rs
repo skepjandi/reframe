@@ -106,8 +106,49 @@ impl EditorState {
         Ok(id)
     }
 
+    /// `ids` without those that the edit of an earlier one reaches anyway, because they are linked.
+    /// A clip on the main track stands for its link, since the others are held by it.
+    fn one_per_link(&self, ids: &[Id]) -> Vec<Id> {
+        let project = self.project();
+        if self.alone {
+            return ids.to_vec();
+        }
+        let main = &project.timeline.main.clips;
+        let on_main = |id: &Id| main.iter().any(|clip| clip.id == *id);
+        let covered = |at: usize, id: Id| {
+            let linked = project.linked_with(id);
+            let mut chosen = ids.iter().enumerate().filter(|(_, id)| linked.contains(id));
+            chosen.any(|(other, id)| on_main(id) || (other < at && !on_main(&ids[at])))
+        };
+        let kept = ids
+            .iter()
+            .enumerate()
+            .filter(|(at, id)| !covered(*at, **id));
+        kept.map(|(_, id)| *id).collect()
+    }
+
+    /// The clips that an edit of `clip` moves along, itself included: nothing to snap to.
+    fn moves_with(&self, clip: Id) -> Vec<Id> {
+        let mut ids = vec![clip];
+        if !self.alone {
+            ids.extend(self.project().linked_with(clip));
+            ids.extend(self.project().grouped_with(clip));
+        }
+        ids
+    }
+
+    /// Runs `edit` on the clips it names only, not on those linked to them or grouped with them.
+    pub fn alone<T>(&mut self, edit: impl FnOnce(&mut Self) -> T) -> T {
+        self.alone = true;
+        let result = edit(self);
+        self.alone = false;
+        result
+    }
+
     fn batch(&mut self, mut ops: Vec<Operation>) -> Result<Outcome> {
-        let applied = if ops.len() == 1 {
+        let applied = if self.alone {
+            self.apply(Operation::Alone { ops })?
+        } else if ops.len() == 1 {
             self.apply(ops.remove(0))?
         } else {
             self.apply(Operation::Batch { ops })?
@@ -440,8 +481,21 @@ impl EditorState {
             start,
             duration,
         });
+        self.follow_new(&mut ops, start);
         let made = self.batch(ops)?;
         Ok(self.selecting(made))
+    }
+
+    /// Lets the clip that the last of `ops` adds hold on to the main-track clip under it, so that
+    /// editing before it does not shift it against the picture.
+    fn follow_new(&self, ops: &mut Vec<Operation>, start: Ticks) {
+        let main = &self.project().timeline.main.clips;
+        let over = |clip: &Clip| clip.start <= start && clip.end().is_ok_and(|end| start < end);
+        if main.iter().any(over) {
+            // A new track before it takes the first id.
+            let item = Id(self.project().next_id() + ops.len() as u64 - 1);
+            ops.push(Operation::SetFollow { item, on: true });
+        }
     }
 
     pub fn add_sticker(
@@ -468,6 +522,7 @@ impl EditorState {
             start,
             duration,
         });
+        self.follow_new(&mut ops, start);
         let made = self.batch(ops)?;
         Ok(self.selecting(made))
     }
@@ -497,6 +552,7 @@ impl EditorState {
     /// Cuts those of `clips` that are under the playhead there, as one step.
     pub fn split_clips(&mut self, clips: &[Id]) -> Result<Outcome> {
         let at = self.playhead;
+        let clips = self.one_per_link(clips);
         let ops: Vec<Operation> = clips
             .iter()
             .copied()
@@ -517,7 +573,7 @@ impl EditorState {
     }
 
     pub fn delete_clips(&mut self, clips: Option<&[Id]>, ripple: bool) -> Result<Outcome> {
-        let ids = self.targets(clips)?;
+        let ids = self.one_per_link(&self.targets(clips)?);
         let ops = ids
             .into_iter()
             .map(|clip| Operation::DeleteClip { clip, ripple })
@@ -528,7 +584,7 @@ impl EditorState {
     /// Copies the clips (default the selection) to the first free place behind each on its own
     /// track, and selects the copies.
     pub fn duplicate_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
-        let ids = self.targets(clips)?;
+        let ids = self.one_per_link(&self.targets(clips)?);
         let timeline = &self.project().timeline;
         // Where the copies made so far go; they are not on the timeline yet.
         let mut taken: Vec<(Id, i64, i64)> = Vec::new();
@@ -592,7 +648,7 @@ impl EditorState {
                 Edge::Tail => end,
             };
             let wanted = edge_time.checked_add(delta)?;
-            let snapped = self.snapped(wanted, &[clip]);
+            let snapped = self.snapped(wanted, &self.moves_with(clip));
             delta = Ticks(snapped.0 - edge_time.0);
         }
         self.batch(vec![Operation::TrimClip {
@@ -621,7 +677,7 @@ impl EditorState {
                 c.duration,
                 self.snap_tolerance(),
                 &self.snap_extras(),
-                &[clip],
+                &self.moves_with(clip),
             );
             if let Some(shift) = shift {
                 start = start.checked_add(shift)?;
@@ -648,7 +704,7 @@ impl EditorState {
     /// track, which has no gaps to move into, they change places with the clips they are moved
     /// past.
     pub fn move_clips(&mut self, clips: &[Id], delta: Ticks) -> Result<Outcome> {
-        let ids = self.targets(Some(clips))?;
+        let ids = self.one_per_link(&self.targets(Some(clips))?);
         let timeline = &self.project().timeline;
         let mut moves = Vec::with_capacity(ids.len());
         let mut packed = Vec::new();
@@ -662,6 +718,16 @@ impl EditorState {
             } else {
                 moves.push((clip.start, id, at.track));
             }
+        }
+        if !self.alone {
+            // One clip of a group takes the others along.
+            let mut led = packed.clone();
+            moves.retain(|(_, id, _)| {
+                let group = self.project().grouped_with(*id);
+                let first = !led.iter().any(|other| group.contains(other));
+                led.push(*id);
+                first
+            });
         }
         // The clip in front moves first, into free space, so the group never runs into itself.
         moves.sort_by_key(|(start, _, _)| if delta.0 > 0 { -start.0 } else { start.0 });
@@ -689,6 +755,63 @@ impl EditorState {
             self.select(&clips, SelectMode::Replace);
         }
         made
+    }
+
+    /// Keeps clips (default the selection) in sync from now on.
+    pub fn link_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
+        let clips = self.targets(clips)?;
+        self.batch(vec![Operation::LinkClips { clips }])
+    }
+
+    pub fn unlink_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
+        let mut clips = self.targets(clips)?;
+        clips.retain(|id| !self.project().linked_with(*id).is_empty());
+        if clips.is_empty() {
+            return Err(AppError::state("these clips are not linked"));
+        }
+        self.batch(vec![Operation::UnlinkClips { clips }])
+    }
+
+    /// Moves the clips linked to `clip` so that they play in sync again.
+    pub fn sync_link(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        if self.project().linked_with(clip).is_empty() {
+            return Err(AppError::state("this clip is not linked"));
+        }
+        self.batch(vec![Operation::SyncLink { clip }])
+    }
+
+    /// Moves clips (default the selection) together from now on. [`EditorState::group_clips`] is
+    /// the other kind: it makes one clip of them.
+    pub fn make_group(&mut self, clips: Option<&[Id]>, name: Option<&str>) -> Result<Outcome> {
+        let clips = self.targets(clips)?;
+        let name = name.map(str::to_owned);
+        self.batch(vec![Operation::GroupClips { clips, name }])
+    }
+
+    /// Takes the outermost group around `clip` (default the selected one) apart.
+    pub fn release_group(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        let group = self.clip(clip)?.group;
+        let group = group.ok_or_else(|| AppError::state("this clip is in no group"))?;
+        let group = self.project().outermost(group);
+        self.batch(vec![Operation::ReleaseGroup { group }])
+    }
+
+    /// Whether clips (default the selection) or one marker keep their place on the main-track clip
+    /// under them.
+    pub fn set_follow(
+        &mut self,
+        clips: Option<&[Id]>,
+        marker: Option<Id>,
+        on: bool,
+    ) -> Result<Outcome> {
+        let items = match marker {
+            Some(marker) => vec![marker],
+            None => self.targets(clips)?,
+        };
+        let ops = items.into_iter();
+        self.batch(ops.map(|item| Operation::SetFollow { item, on }).collect())
     }
 
     /// Joins the clips (default the selection) into one compound clip.
@@ -1185,6 +1308,7 @@ impl EditorState {
             time: time.unwrap_or(self.playhead),
             label: label.to_owned(),
             color: color.unwrap_or(Rgba::GREEN),
+            follow: true,
         }])
     }
 

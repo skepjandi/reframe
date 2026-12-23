@@ -229,9 +229,31 @@ pub struct Clip {
     /// The captions of what this clip plays: a [`crate::caption::CaptionSet`] of the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    /// The [`crate::project::Group`] this clip is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
+    /// Keeps its place on the main-track clip under its start when that one moves. Not used on the
+    /// main track itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub follow: bool,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
+}
+
+/// Ties a clip to others that play in sync with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    /// Clips with the same id belong together.
+    pub id: Id,
+    /// How much further on this clip's source is than that of the link's reference clip at the same
+    /// moment. Zero when both play the same recording.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub sync: Ticks,
 }
 
 /// How far before the consumed end of a reversed clip the picture is looked up: 1 ms, because
@@ -307,6 +329,9 @@ impl Clip {
             cutout: false,
             analyse_again: AnalyseAgain::default(),
             captions: None,
+            link: None,
+            group: None,
+            follow: false,
             extensions: Extensions::default(),
         }
     }

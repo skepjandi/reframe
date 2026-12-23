@@ -162,8 +162,13 @@ impl Window<'_> {
             (start.0 - self.from.0, end.0 - self.from.0)
         };
         let at = |consumed: i64| {
-            let rel = self.map.timeline_duration(Ticks(consumed)).ok()?;
-            let rel = rel.min(self.clip.duration);
+            // Slowed down, the last source tick can last for several timeline ticks.
+            let rel = if consumed >= self.map.source_span().0 {
+                self.clip.duration
+            } else {
+                let rel = self.map.timeline_duration(Ticks(consumed)).ok()?;
+                rel.min(self.clip.duration)
+            };
             self.clip.start.checked_add(rel).ok()
         };
         Some((at(first)?, at(last)?))
@@ -217,7 +222,7 @@ impl Window<'_> {
 
 /// The part of a cue's text that holds `count` words from the `first` on, with the spaces and signs
 /// that the text has between them.
-fn excerpt(cue: &Cue, first: usize, count: usize) -> String {
+pub(crate) fn excerpt(cue: &Cue, first: usize, count: usize) -> String {
     let mut starts = Vec::with_capacity(cue.words.len());
     let mut from = 0;
     for word in &cue.words {

@@ -192,7 +192,7 @@ proptest! {
         let op = Operation::Batch { ops: vec![
             Operation::SplitClip { clip: f.a, at: secs(3) },
             Operation::SetOpacity { clip: f.b, opacity: 0.5 },
-            Operation::AddMarker { time: secs(2), label: "m".into(), color: reframe_core::Rgba::GREEN },
+            Operation::AddMarker { time: secs(2), label: "m".into(), color: reframe_core::Rgba::GREEN, follow: false },
         ] };
         let mut bytes = serde_json::to_vec(&op).unwrap();
         for (at, byte) in cuts {

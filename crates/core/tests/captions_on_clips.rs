@@ -195,22 +195,13 @@ fn separated_sound_takes_the_captions_along_and_the_last_user_drops_them() {
         track: None,
         start: None,
     };
-    ok(&mut f.project, copy);
-    let sound = f
-        .project
-        .timeline
-        .audio
-        .iter()
-        .find_map(|t| t.clips.first())
-        .unwrap()
-        .id;
-    ok(
-        &mut f.project,
-        Operation::DeleteClip {
-            clip: sound,
-            ripple: false,
-        },
-    );
+    let copy = ok(&mut f.project, copy).created[0];
+    assert_eq!(shown(&f.project).len(), 4, "the copy has its own sound");
+    // Deleting a picture deletes the sound linked to it.
+    for clip in [f.a, copy] {
+        let ripple = false;
+        ok(&mut f.project, Operation::DeleteClip { clip, ripple });
+    }
     assert!(
         f.project.captions.is_empty(),
         "nothing keeps unused captions"

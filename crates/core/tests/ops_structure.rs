@@ -986,6 +986,7 @@ fn changeset_reports_time_range_and_tracks() {
             time: secs(3),
             label: "m".into(),
             color: reframe_core::Rgba::GREEN,
+            follow: false,
         },
     );
     assert_eq!(marker.changes.kinds, vec![ChangeKind::Markers]);

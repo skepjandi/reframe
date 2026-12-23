@@ -359,6 +359,10 @@ impl EditorState {
             thumb,
             thumb_count,
             waveform,
+            link: clip.link.map(|link| link.id.0),
+            out_of_sync: self.project().out_of_sync(clip.id).map(|late| late.0),
+            group: clip.group.map(|group| self.project().outermost(group).0),
+            follow: clip.follow,
         }
     }
 
@@ -421,6 +425,7 @@ impl EditorState {
                     time: m.time.0,
                     label: m.label.clone(),
                     color: m.color.to_string(),
+                    follow: m.follow,
                 })
                 .collect(),
             teleprompter: TeleprompterJson {
@@ -539,6 +544,7 @@ impl EditorState {
             loop_enabled: self.loop_enabled,
             loop_start,
             loop_end,
+            load: self.load.name().to_owned(),
         }
     }
 

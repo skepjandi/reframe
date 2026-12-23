@@ -253,7 +253,21 @@ pub(crate) fn instantiate(
     for cue in captions.cues.iter_mut().chain(in_sets) {
         cue.id = target.alloc_id();
     }
+    let mut groups = template.project.groups.clone();
+    let mut group_ids = BTreeMap::new();
+    for group in &mut groups {
+        let id = target.alloc_id();
+        group_ids.insert(std::mem::replace(&mut group.id, id), id);
+    }
+    for group in &mut groups {
+        group.parent = group.parent.and_then(|id| group_ids.get(&id).copied());
+    }
+    let mut link_ids = BTreeMap::new();
     visit_clips(&mut timeline, &mut |clip| {
+        clip.group = clip.group.and_then(|id| group_ids.get(&id).copied());
+        if let Some(link) = &mut clip.link {
+            link.id = *link_ids.entry(link.id).or_insert_with(|| target.alloc_id());
+        }
         clip.captions = clip.captions.and_then(|set| set_ids.get(&set).copied());
     });
 
@@ -262,6 +276,7 @@ pub(crate) fn instantiate(
     target.timeline = timeline;
     target.markers = markers;
     target.captions = captions;
+    target.groups = groups;
     Ok(())
 }
 

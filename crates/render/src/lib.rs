@@ -35,7 +35,7 @@ pub use options::RenderOptions;
 pub use pool::{BUDGET, Budget};
 #[cfg(feature = "neural")]
 pub use renderer::CutoutResolver;
-pub use renderer::{CacheStats, RenderCounters, RenderedFrame, Renderer};
+pub use renderer::{CacheStats, Quality, RenderCounters, RenderedFrame, Renderer};
 pub use source::proxy_path;
 pub use timeline_media::ClipWaveform;
 pub use unavailable::{Unavailable, unavailable};

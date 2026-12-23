@@ -58,6 +58,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `layers-2-same-file` | Two layers that show one file, 4 seconds apart: two cuts of one recording. |
 | `layers-3-text` | Three video layers plus one title layer. The title is not decoded: its decoder and frame counts match `layers-3`. This case times render calls only; it does not measure dropped frames or playback rate. |
 | `preview-100`, `preview-50`, `preview-25` | Playback-order frames at preview scale 100%, 50% and 25%. |
+| `preview-50-4k` | The same at 50% with a 4K file: 27 ms, against 73 ms at full size. |
 | `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
 | `export-4k30` | The same at 4K, 30 fps. No budget. |
 | `export-4k60` | The same at 4K, 60 fps. Matches the export 4K60 budget. |
@@ -109,8 +110,8 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames; about 25 ms since #134 |
 | `layers-3-text` | ms | 59.9 | 60.2 |  |
 | `preview-100` | ms | 20.8 | 20.7 |  |
-| `preview-50` | ms | 19.9 | 19.8 |  |
-| `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time (#135) |
+| `preview-50` | ms | 19.9 | 19.8 | 7.6 ms since #135 |
+| `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time; 5.1 ms since #135 |
 | `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; budget 2x: **missed** (#139) |
 | `export-4k30` | s | 25.1 | 25.0 | 0.40x real time |
 | `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; budget 1x: **missed** (#139) |

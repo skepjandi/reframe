@@ -27,7 +27,7 @@ use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
 use crate::library;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
-use crate::preview::{FrameProvider, MediaContext, ProviderHub};
+use crate::preview::{self, FrameProvider, MediaContext, PreviewLoad, ProviderHub};
 use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
@@ -287,6 +287,8 @@ pub struct EditorState {
     jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
+    /// See [`EditorState::alone`].
+    pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
     pub(crate) recorder: Option<reframe_audio::playback::Recorder>,
     /// Where the take being recorded goes on the timeline.
@@ -302,6 +304,7 @@ pub struct EditorState {
     /// What the last timeline publish sent, so the next one sends only what changed.
     pub(crate) timeline_base: Option<TimelineBase>,
     last_preview_frame: Option<(i64, u64)>,
+    pub(crate) load: PreviewLoad,
     last_error: Option<String>,
     error_count: u64,
 }
@@ -389,6 +392,7 @@ impl EditorState {
             jobs: 0,
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
+            alone: false,
             input_factory: default_input_factory(),
             recorder: None,
             recording_from: Ticks::ZERO,
@@ -401,6 +405,7 @@ impl EditorState {
             timeline_base: None,
             changed: Changed::all(),
             last_preview_frame: None,
+            load: PreviewLoad::default(),
             last_error: None,
             error_count: 0,
         };
@@ -1063,7 +1068,21 @@ impl EditorState {
 
     pub fn select(&mut self, ids: &[Id], mode: SelectMode) {
         let project = self.doc.project();
-        self.selection.select(project, ids, mode);
+        // A group is selected as one.
+        let mut all: Vec<Id> = Vec::with_capacity(ids.len());
+        for id in ids {
+            let mut group = if self.alone {
+                Vec::new()
+            } else {
+                project.grouped_with(*id)
+            };
+            // The clip that was named stays the one the inspector shows.
+            group.retain(|other| other != id);
+            group.push(*id);
+            all.retain(|known| !group.contains(known));
+            all.extend(group);
+        }
+        self.selection.select(project, &all, mode);
         self.changed.selection = true;
         self.changed.inspector = true;
     }
@@ -1366,14 +1385,15 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
-        let result = self.preview.request(
+        let result = self.preview.request(preview::Request {
             project,
-            self.root(),
-            self.playhead,
-            self.preview_scale,
-            self.use_proxies,
-            self.cutout.clone(),
-        );
+            root: self.root(),
+            time: self.playhead,
+            scale: self.preview_scale,
+            use_proxies: self.use_proxies,
+            playing: self.playing,
+            cutout: self.cutout.clone(),
+        });
         match result {
             Ok(generation) => {
                 let frame = self.project().canvas.frame_rate.frame_index(self.playhead);
@@ -1636,7 +1656,15 @@ impl EditorState {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::PreviewReady(_) => self.changed.preview = true,
+            Event::PreviewReady(_) => {
+                self.changed.preview = true;
+                let load = self.preview.latest().map_or(self.load, |shown| shown.load);
+                // Pausing shows the full quality again, so the note goes too.
+                if load != self.load {
+                    self.load = load;
+                    self.changed.playhead = true;
+                }
+            }
             Event::MediaReady(_) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;
@@ -2402,6 +2430,7 @@ mod tests {
                 time: mid,
                 label: "mid".to_owned(),
                 color: Rgba::GREEN,
+                follow: false,
             })
             .unwrap();
         assert_eq!(state.duration(), sec(3));

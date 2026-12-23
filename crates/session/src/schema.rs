@@ -78,6 +78,9 @@ pub struct PlayheadJson {
     pub loop_enabled: bool,
     pub loop_start: i64,
     pub loop_end: i64,
+    /// How playback keeps up: `"smooth"`, `"reduced"` (at a lower quality than chosen) or
+    /// `"behind"` (late even at the lowest).
+    pub load: String,
 }
 
 /// Zoom in pixels per second. Published on its own.
@@ -161,6 +164,18 @@ pub struct ClipJson {
     /// `image://waveforms/clip/<id>/<key>/<asset_duration>`: QML appends bars, height and colour.
     /// `None` when the clip has no audio or its asset is not probed yet.
     pub waveform: Option<String>,
+    /// Clips with the same number are linked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u64>,
+    /// How much later than the clip it is linked to this one plays; negative is earlier. `None` when
+    /// it is in sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of_sync: Option<i64>,
+    /// The outermost group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,6 +190,8 @@ pub struct MarkerJson {
     pub time: i64,
     pub label: String,
     pub color: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

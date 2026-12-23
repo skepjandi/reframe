@@ -17,9 +17,9 @@ use reframe_session::state::EditorState;
 
 /// Bytes published for one playhead step on a 50-clip timeline: the playhead JSON and the
 /// inspector JSON (the frame index moved). The timeline is not republished. #137.
-const PLAYHEAD_BYTES_50_MAX: usize = 493;
+const PLAYHEAD_BYTES_50_MAX: usize = 520;
 /// The same on a 500-clip timeline. #137.
-const PLAYHEAD_BYTES_500_MAX: usize = 493;
+const PLAYHEAD_BYTES_500_MAX: usize = 520;
 /// Bytes of the timeline delta published when one clip changes on a 500-clip timeline: that clip
 /// and nothing else. #137.
 const ONE_CLIP_DELTA_BYTES_MAX: usize = 557;

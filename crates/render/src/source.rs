@@ -22,7 +22,7 @@ const MAX_LUT_BYTES: u64 = 33 * 1024 * 1024;
 const TEXT_CACHE_ENTRIES: usize = 64;
 
 /// A resolved asset: the file to read and what it is.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Resolved {
     pub id: Id,
     pub kind: AssetKind,
@@ -139,23 +139,25 @@ impl VideoReader<'_> {
     }
 
     /// Whether the picture at `t` is in the cache.
-    pub fn is_cached(&self, asset: &Resolved, t: Ticks) -> bool {
-        self.path(asset).is_ok_and(|path| {
-            lock(self.state)
-                .frames
-                .contains(&path, t.0, self.hdr_to_sdr)
-        })
+    pub fn is_cached(&self, asset: &Resolved, t: Ticks, shrink: u32) -> bool {
+        let key = |path| (path, t.0, self.hdr_to_sdr, shrink);
+        self.path(asset)
+            .is_ok_and(|path| lock(self.state).frames.contains(&key(path)))
     }
 
     /// The picture of a video asset at `t`. A cached picture costs nothing; otherwise a decoder
     /// that reaches `t` cheaply reads it. No lock is held while decoding, so other threads go on.
-    pub fn frame(&self, asset: &Resolved, t: Ticks) -> Result<Arc<Frame>> {
+    ///
+    /// The picture is `shrink` times smaller than the original. A proxy that is no larger than that
+    /// comes as it is.
+    pub fn frame(&self, asset: &Resolved, t: Ticks, shrink: u32) -> Result<Arc<Frame>> {
         let path = self.path(asset)?;
-        let cached = lock(self.state).frames.get(&path, t.0, self.hdr_to_sdr);
+        let picture = (path, t.0, self.hdr_to_sdr, shrink);
+        let cached = lock(self.state).frames.get(&picture);
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let key = (path, self.hdr_to_sdr);
+        let key = (picture.0.clone(), self.hdr_to_sdr);
         let open = |hardware| {
             VideoDecoder::open(
                 &key.0,
@@ -166,6 +168,20 @@ impl VideoReader<'_> {
                 },
             )
         };
+        let original = probe(self.state, asset)?;
+        let original = original.video.as_ref().map_or(0, |video| video.width);
+        let read = |decoder: &mut VideoDecoder| {
+            let width = decoder.info().width;
+            let smaller = f64::from(width) / f64::from(original.max(width));
+            // A hair over, so that a proxy of rounded size still counts as a whole step.
+            decoder.set_shrink((f64::from(shrink) * smaller + 0.05) as u32);
+            match decoder.frame_at(t) {
+                Err(MediaError::OutOfRange(_)) => {
+                    decoder.frame_at(Ticks((decoder.duration().0 - 1).max(0)))
+                }
+                other => other,
+            }
+        };
         let frame = self
             .pool
             .read(
@@ -173,25 +189,19 @@ impl VideoReader<'_> {
                 t,
                 self.frame,
                 || open(self.hardware),
-                |decoder| match decoder.frame_at(t) {
-                    Ok(frame) => Ok(frame),
-                    Err(MediaError::OutOfRange(_)) => {
-                        decoder.frame_at(Ticks((decoder.duration().0 - 1).max(0)))
-                    }
+                |decoder| match read(decoder) {
                     // A device has few hardware decoders and may take one away. This one goes on in
                     // software.
                     Err(MediaError::Ffmpeg { .. }) if self.hardware == HwPolicy::Auto => {
                         *decoder = open(HwPolicy::Off)?;
-                        decoder.frame_at(t)
+                        read(decoder)
                     }
-                    Err(e) => Err(e),
+                    other => other,
                 },
             )
             .map_err(|e| media_error(asset.id, &key.0, e))?;
         let frame = Arc::new(frame);
-        lock(self.state)
-            .frames
-            .insert(key.0, t.0, self.hdr_to_sdr, Arc::clone(&frame));
+        lock(self.state).frames.insert(picture, Arc::clone(&frame));
         Ok(frame)
     }
 }
