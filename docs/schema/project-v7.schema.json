@@ -1570,6 +1570,16 @@
               },
               "type": "array"
             },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "type": {
               "const": "graphic",
               "type": "string"
@@ -2050,6 +2060,36 @@
       "required": [
         "id"
       ],
+      "type": "object"
+    },
+    "Hand": {
+      "additionalProperties": false,
+      "description": "Draws a node as if by hand. Shapes get lines that stray, letters and pictures a shaky edge.",
+      "properties": {
+        "boil": {
+          "description": "Draws it anew after this time, so that the lines tremble. 0: it stands still.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "rough": {
+          "description": "How far lines stray; 1 is the usual amount.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "description": "Another number gives another drawing of the same thing.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shading": {
+          "$ref": "#/$defs/Shading",
+          "description": "How the fill is put on."
+        },
+        "tool": {
+          "$ref": "#/$defs/Tool"
+        }
+      },
       "type": "object"
     },
     "Heard": {
@@ -2604,6 +2644,29 @@
       ],
       "type": "string"
     },
+    "MarkShape": {
+      "oneOf": [
+        {
+          "enum": [
+            "underline",
+            "circle",
+            "box",
+            "cross_out"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "highlight",
+          "description": "As broad as the text is high. Put it below the text.",
+          "type": "string"
+        },
+        {
+          "const": "arrow",
+          "description": "Points at it from the lower left.",
+          "type": "string"
+        }
+      ]
+    },
     "Marker": {
       "additionalProperties": false,
       "properties": {
@@ -2832,6 +2895,17 @@
           ],
           "description": "Shapes only; text has its own colours."
         },
+        "hand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Drawn as if by hand. Not for groups: each thing is drawn by itself."
+        },
         "height": {
           "format": "double",
           "type": [
@@ -2899,6 +2973,19 @@
         "scale_y": {
           "format": "double",
           "type": "number"
+        },
+        "scroll": {
+          "description": "Groups with a size only: what is in it runs by without an end, so many units a second to the\nright and down. What leaves on one side comes in on the other.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "shadow": {
           "anyOf": [
@@ -3095,6 +3182,101 @@
           "required": [
             "type",
             "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Has no place of its own: it lies on what it marks. Drawn with the stroke.",
+          "properties": {
+            "gap": {
+              "description": "Between the mark and what it marks.",
+              "format": "double",
+              "type": "number"
+            },
+            "on": {
+              "$ref": "#/$defs/Id",
+              "description": "The node beside it that is marked."
+            },
+            "shape": {
+              "$ref": "#/$defs/MarkShape"
+            },
+            "type": {
+              "const": "mark",
+              "type": "string"
+            },
+            "words": {
+              "description": "The first and the last word of a text, counted from 0. Absent: all of the node.",
+              "items": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "on",
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Many small things that fall, rise or float in the box of the node.",
+          "properties": {
+            "colors": {
+              "description": "Without any: what suits the look.",
+              "items": {
+                "$ref": "#/$defs/Rgba"
+              },
+              "type": "array"
+            },
+            "count": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "look": {
+              "$ref": "#/$defs/Weather"
+            },
+            "seed": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "size": {
+              "description": "1 is the usual size.",
+              "format": "double",
+              "type": "number"
+            },
+            "speed": {
+              "description": "1 is the usual speed.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "particles",
+              "type": "string"
+            },
+            "wind": {
+              "description": "How far they are carried to the right on their way, in widths of the box.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "look",
+            "count"
           ],
           "type": "object"
         },
@@ -3650,6 +3832,31 @@
       ],
       "type": "object"
     },
+    "Shading": {
+      "oneOf": [
+        {
+          "enum": [
+            "solid"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "hachure",
+          "description": "Lines side by side.",
+          "type": "string"
+        },
+        {
+          "const": "cross",
+          "description": "The same twice, across each other.",
+          "type": "string"
+        },
+        {
+          "const": "scribble",
+          "description": "One line back and forth.",
+          "type": "string"
+        }
+      ]
+    },
     "Shadow": {
       "additionalProperties": false,
       "properties": {
@@ -3674,6 +3881,24 @@
         "dx",
         "dy",
         "blur"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Where a graphic was imported from.",
+      "properties": {
+        "credit": {
+          "description": "Author and licence, in the user's words.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The name of the file, without its folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
       ],
       "type": "object"
     },
@@ -4306,6 +4531,30 @@
       ],
       "type": "object"
     },
+    "Tool": {
+      "oneOf": [
+        {
+          "const": "pen",
+          "description": "Two quick lines that do not quite meet.",
+          "type": "string"
+        },
+        {
+          "const": "marker",
+          "description": "One broad line that lets a little through.",
+          "type": "string"
+        },
+        {
+          "const": "pencil",
+          "description": "Two thin lines with grain.",
+          "type": "string"
+        },
+        {
+          "const": "chalk",
+          "description": "One dry line that breaks up.",
+          "type": "string"
+        }
+      ]
+    },
     "Track": {
       "additionalProperties": false,
       "properties": {
@@ -4471,6 +4720,17 @@
           "type": "string"
         }
       ]
+    },
+    "Weather": {
+      "enum": [
+        "snow",
+        "rain",
+        "dust",
+        "confetti",
+        "sparks",
+        "bubbles"
+      ],
+      "type": "string"
     },
     "Word": {
       "additionalProperties": false,

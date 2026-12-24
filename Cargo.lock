@@ -3666,6 +3666,7 @@ dependencies = [
  "reframe-gpu",
  "reframe-media",
  "reframe-neural",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tiny-skia",
