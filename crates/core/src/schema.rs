@@ -18,7 +18,10 @@ pub fn project_schema() -> Value {
         "title".into(),
         format!("Reframe project, format {FORMAT_VERSION}").into(),
     );
-    schema.to_value()
+    // The published file must not depend on how the program around it was built.
+    let mut schema = schema.to_value();
+    schema.sort_all_objects();
+    schema
 }
 
 impl JsonSchema for Rgba {
