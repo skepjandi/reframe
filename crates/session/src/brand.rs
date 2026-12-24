@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::files::{self, file_stem};
 use crate::state::EditorState;
 
 const FOLDER: &str = "brand-kits";
@@ -19,29 +20,9 @@ const DEFAULT: &str = "default-kit";
 const MAX_OWN: usize = 100;
 const OWN: &str = "own:";
 
-/// The file name of a kit: what is left of its name when only letters and digits stay.
-fn file_stem(name: &str) -> String {
-    let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
-    let text: String = name.trim().to_lowercase().chars().map(safe).collect();
-    let words: Vec<&str> = text.split('-').filter(|word| !word.is_empty()).collect();
-    let stem: String = words.join("-").chars().take(60).collect();
-    if stem.is_empty() { "kit".into() } else { stem }
-}
-
 fn read(path: &Path) -> Result<Brand> {
-    let shown = || path.display().to_string();
-    let meta = fs::metadata(path).map_err(|e| AppError::io(shown(), e))?;
-    if !meta.is_file() || meta.len() > MAX_KIT_BYTES as u64 {
-        return Err(AppError::invalid(format!("{} is not a brand kit", shown())));
-    }
-    let data = fs::read(path).map_err(|e| AppError::io(shown(), e))?;
-    Brand::parse(&data).map_err(|e| AppError::invalid(format!("{}: {e}", shown())))
-}
-
-fn write(path: &Path, text: &str) -> Result<()> {
-    let part = path.with_extension("part");
-    fs::write(&part, text).map_err(|e| AppError::io(part.display().to_string(), e))?;
-    fs::rename(&part, path).map_err(|e| AppError::io(path.display().to_string(), e))
+    let data = files::read(path, MAX_KIT_BYTES)?;
+    Brand::parse(&data).map_err(|e| AppError::invalid(format!("{}: {e}", path.display())))
 }
 
 /// A kit as a file. Logos stay behind: they are pictures of one project.
@@ -161,7 +142,7 @@ impl EditorState {
     fn own_kit(&self, id: &str) -> Result<PathBuf> {
         let missing = || AppError::missing("there is no such brand kit");
         let stem = id.strip_prefix(OWN).ok_or_else(missing)?;
-        if stem != file_stem(stem) {
+        if stem != file_stem(stem, "kit") {
             return Err(missing());
         }
         let path = self.kit_folder().ok_or_else(missing)?;
@@ -211,8 +192,8 @@ impl EditorState {
         let folder = self.kit_folder();
         let folder = folder.ok_or_else(|| AppError::state("there is no place for settings"))?;
         fs::create_dir_all(&folder).map_err(|e| AppError::io(folder.display().to_string(), e))?;
-        let stem = file_stem(&brand.name);
-        write(&folder.join(format!("{stem}.json")), &to_text(brand)?)?;
+        let stem = file_stem(&brand.name, "kit");
+        files::write(&folder.join(format!("{stem}.json")), &to_text(brand)?)?;
         Ok(Outcome::data(json!({ "id": format!("{OWN}{stem}") })))
     }
 
@@ -226,7 +207,7 @@ impl EditorState {
     pub fn export_kit(&self, path: &Path) -> Result<Outcome> {
         let brand = self.project().brand.as_ref();
         let brand = brand.ok_or_else(|| AppError::state("the project has no brand kit"))?;
-        write(path, &to_text(brand)?)?;
+        files::write(path, &to_text(brand)?)?;
         Ok(Outcome::none())
     }
 
@@ -253,7 +234,7 @@ impl EditorState {
             self.find_kit(id)?;
         }
         fs::create_dir_all(folder).map_err(|e| AppError::io(folder.display().to_string(), e))?;
-        write(&folder.join(DEFAULT), id.unwrap_or_default())?;
+        files::write(&folder.join(DEFAULT), id.unwrap_or_default())?;
         Ok(Outcome::none())
     }
 
@@ -333,7 +314,7 @@ mod tests {
             ("...", "kit"),
             ("Café 2", "café-2"),
         ] {
-            assert_eq!(file_stem(name), stem);
+            assert_eq!(file_stem(name, "kit"), stem);
         }
     }
 }

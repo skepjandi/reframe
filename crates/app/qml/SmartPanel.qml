@@ -147,8 +147,5 @@ ScrollArea {
         }
         Toggle { text: "Use them in the player"; name: "Use proxies"; follows: root.proxies.useProxies === true
             onToggled: on => root.proxiesToggled(on) }
-
-        Heading { text: "Templates" }
-        Btn { Layout.fillWidth: true; text: "Start from a template"; onActivated: root.actionRequested("templates") }
     }
 }

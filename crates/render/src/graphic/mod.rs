@@ -334,6 +334,7 @@ impl Renderer {
             still &= !changes_by_itself(node);
             still &= match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
+                NodeKind::Image { asset: Id(0), .. } => true,
                 NodeKind::Image { asset, .. } => {
                     let file = source::resolve(&self.root, &self.state, project, clip.id.0, *asset);
                     file.is_ok_and(|file| source::is_still_image(&self.state, &file))
@@ -449,6 +450,7 @@ impl Artist<'_> {
             && !changes_by_itself(node)
             && match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
+                NodeKind::Image { asset: Id(0), .. } => true,
                 NodeKind::Image { asset, .. } => self
                     .image(*asset)
                     .is_ok_and(|file| source::is_still_image(&self.renderer.state, &file)),
@@ -873,6 +875,8 @@ impl Artist<'_> {
             NodeKind::Text {
                 content, vertical, ..
             } => self.text(canvas, placed, content, *vertical, at, mask),
+            // Still to be chosen.
+            NodeKind::Image { asset: Id(0), .. } => Ok(()),
             NodeKind::Image { asset, fit, .. } => {
                 self.picture(canvas, placed, *asset, *fit, at, mask)
             }

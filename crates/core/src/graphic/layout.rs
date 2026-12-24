@@ -256,7 +256,14 @@ fn place_all<'a>(
     moment: Moment<'a>,
     measure: Measure<'_>,
 ) -> Vec<Loose<'a>> {
-    let shown = || nodes.iter().filter(|node| !node.hidden);
+    // In a row, a picture that is still to be chosen leaves no hole.
+    let row = room.designed.is_none();
+    let empty = |node: &Node| matches!(node.kind, NodeKind::Image { asset: Id(0), .. });
+    let shown = || {
+        nodes
+            .iter()
+            .filter(|node| !node.hidden && !(row && empty(node)))
+    };
     let count = shown().count();
     let children = shown().enumerate().map(|(index, node)| {
         let part = moment.motions.child(group, index, count);

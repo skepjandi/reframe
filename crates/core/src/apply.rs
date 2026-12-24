@@ -369,7 +369,7 @@ impl Run {
                 let id = p.alloc_id();
                 let mut clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
                 if let ClipKind::Graphic(graphic) = &mut clip.kind {
-                    nodes::adopt(&mut graphic.nodes, &mut || p.alloc_id())?;
+                    nodes::adopt_graphic(graphic, &mut || p.alloc_id())?;
                 }
                 self.placed(p, *track, clip)
             }
@@ -841,7 +841,7 @@ impl Run {
                 }
                 if *replace {
                     p.captions = Captions::default();
-                    crate::template::visit_clips(&mut p.timeline, &mut |clip| clip.captions = None);
+                    crate::project::visit_clips(&mut p.timeline, &mut |clip| clip.captions = None);
                 }
                 p.captions.cues.extend(fresh);
                 p.captions.sort();
@@ -936,10 +936,22 @@ impl Run {
                 Ok(())
             }
 
-            O::ApplyTemplate { template, fills } => {
-                crate::template::instantiate(p, template, fills)?;
-                self.main_touched = false;
-                Ok(())
+            O::AddTemplate {
+                track,
+                start,
+                duration,
+                template,
+                values,
+            } => {
+                refuse_locked(p, *track)?;
+                let clip = template.clip(*start, *duration, values, &mut || p.alloc_id())?;
+                self.placed(p, *track, clip)
+            }
+            O::SetControl { clip, name, value } => {
+                with_clip_result(p, *clip, |c| nodes::set_control(c, name, value))
+            }
+            O::SetControls { clip, controls } => {
+                with_clip_result(p, *clip, |c| nodes::set_controls(c, controls))
             }
         }
     }

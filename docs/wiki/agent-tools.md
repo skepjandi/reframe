@@ -61,7 +61,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `templates`, `caption_formats`, `export_presets` |  |
 | `skip` | integer, optional |  |
 
 ## `look`
@@ -141,7 +141,9 @@ Effect: edit.
 | `add_media` | `as`?, `at`?, `from`?, `layer`?, `media`, `to`?, `track`? | Place a media file. Without `at` it goes to the end of the main track, sounds to the start |
 | `add_text` | `as`?, `at`, `changes`?, `duration`?, `preset`?, `text`, `track`? | Text on top of the picture |
 | `add_chart` | `as`?, `at`, `data`, `duration`?, `kind`, `source`?, `title`? | A chart that keeps its numbers. `data` is a table as CSV: names of the series in the first row, labels in the first column |
-| `set_chart` | `clip`, `data`?, `horizontal`?, `kind`?, `source`?, `stacked`?, `title`?, `values`? | Other numbers, another kind or other words for a chart |
+| `set_chart` | `clip`, `data`?, `horizontal`?, `kind`?, `source`?, `stacked`?, `title`?, `values`? | Changes a chart |
+| `add_template` | `as`?, `at`, `duration`?, `template`, `values`? | A finished graphic (`list_catalog` templates). `values` sets its controls; points of a list are an array. For a control marked `fact` use what the user or the project says, or ask |
+| `set_controls` | `clip`, `values` | Changes controls of a graphic (`get_clips` shows them) |
 | `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
 | `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
 | `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |
@@ -200,7 +202,7 @@ Effect: edit.
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
-| `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
+| `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for |
 
 ## `edit_graphic`
 
@@ -381,8 +383,13 @@ Effect: file.
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
 | `attach_track` | it takes measured motion data; keyframes do the same |
 | `cancel_transcription` | stopping the turn stops its tools |
-| `list_templates` | it takes a path on this computer |
-| `apply_template` | it takes a path on this computer |
+| `detach_template` | the controls are for the user to keep or give up |
+| `save_template` | the templates of the user are theirs |
+| `delete_template` | the templates of the user are theirs |
+| `import_template` | it takes a path on this computer |
+| `export_template` | it takes a path on this computer |
+| `start_batch` | it takes a path on this computer |
+| `save_batch_table` | it takes a path on this computer |
 | `generate_proxies` | settings belong to the user |
 | `cancel_proxies` | settings belong to the user |
 | `set_use_proxies` | settings belong to the user |

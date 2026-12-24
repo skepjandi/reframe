@@ -1333,11 +1333,28 @@ fn every_action_errors_typed() {
         ),
         ("transcribe", json!({ "asset": 999_999 }).to_string()),
         ("cancel_transcription", String::new()),
+        ("add_template", json!({ "template": "no such" }).to_string()),
+        ("controls", String::new()),
+        ("set_control", json!({ "name": "Headline" }).to_string()),
+        ("detach_template", String::new()),
+        ("save_template", json!({ "name": "" }).to_string()),
         (
-            "list_templates",
-            json!({ "folder": "/no/such/folder" }).to_string(),
+            "delete_template",
+            json!({ "template": "own:../x" }).to_string(),
         ),
-        ("apply_template", json!({}).to_string()),
+        ("import_template", json!({ "path": "/no/such" }).to_string()),
+        (
+            "export_template",
+            json!({ "path": "/no/such/x" }).to_string(),
+        ),
+        (
+            "start_batch",
+            json!({ "table": "/no/such", "output": "/no/such" }).to_string(),
+        ),
+        (
+            "save_batch_table",
+            json!({ "path": "/no/such/x" }).to_string(),
+        ),
         ("generate_proxies", String::new()),
         ("cancel_proxies", String::new()),
         ("check_edit", String::new()),      // the timeline is empty
@@ -1437,6 +1454,7 @@ fn every_action_errors_typed() {
         "close_dictation",
         "export_colors",
         "kits",
+        "templates",
     ];
     for action in ACTIONS {
         assert!(
@@ -1459,7 +1477,7 @@ fn bundled_assets_import_through_the_validated_undoable_path() {
 
     let catalog = must(&mut state, "bundled_assets", "");
     assert_eq!(catalog.data["installed"], true);
-    assert_eq!(catalog.data["packs"].as_array().unwrap().len(), 5);
+    assert_eq!(catalog.data["packs"].as_array().unwrap().len(), 4);
 
     for (key, kind) in [
         ("luts/warm-gold", reframe_core::AssetKind::Lut),
@@ -2582,40 +2600,6 @@ fn cutout_and_transcription_refuse_missing_models_with_typed_errors() {
         reframe_session::error::AppError::ModelMissing { ref model, .. }
             if model == "whisper-tiny-q5_1"
     ));
-}
-
-#[test]
-fn user_template_apply_is_one_undoable_session_action() {
-    let tmp = tempfile::tempdir().unwrap();
-    let project = tmp.path().join("project");
-    let mut state = new_state();
-    stored_project(&mut state, "Template session", &project);
-    let (_, original) = import_video_clip(&mut state, tmp.path(), 3);
-    let template_dir = tmp.path().join("templates");
-    fs::create_dir(&template_dir).unwrap();
-    let template_path = template_dir.join("starter.json");
-    let template = reframe_core::template::Template {
-        name: "Starter".into(),
-        project: state.project().clone(),
-        slots: Vec::new(),
-    };
-    fs::write(&template_path, serde_json::to_vec(&template).unwrap()).unwrap();
-    let listed = must(
-        &mut state,
-        "list_templates",
-        &json!({"folder": template_dir.display().to_string()}).to_string(),
-    );
-    assert_eq!(listed.data["templates"][0]["name"], "Starter");
-
-    must(
-        &mut state,
-        "apply_template",
-        &json!({"path": template_path.display().to_string(), "fills": {}}).to_string(),
-    );
-    let replaced = state.project().timeline.main.clips[0].id;
-    assert_ne!(replaced, original, "template clip ids are reallocated");
-    assert!(state.undo().unwrap());
-    assert_eq!(state.project().timeline.main.clips[0].id, original);
 }
 
 #[test]

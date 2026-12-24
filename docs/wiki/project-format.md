@@ -231,7 +231,26 @@ A property test checks after random edits that linked clips play the same source
 
 ### Templates
 
-`Template { name, project, slots[]{name, clip, kind: media|text} }`. `apply_template(project, template, fills)` builds a validated `ApplyTemplate` operation; applying it replaces the canvas, timeline, markers and captions with the template's (every id re-allocated, template assets appended, `extracted_from` links remapped); `fills` maps a slot name to `{type: asset, asset}` or `{type: text, text}`. Templates are data only.
+A template is a graphic with **controls** in a file of its own: `{template_version, name, description?, duration, graphic, animations[]?, keyframes?}` (`reframe_core::template`). `add_template {track, start, duration?, template, values?}` puts it into a project as an ordinary graphic clip with new ids; from then on the project does not need the file.
+
+A control is `{name, kind, targets[]{node, field}, fact?}` and lives in `graphic.controls`. `field` is a JSON pointer into the node, such as `/kind/content/text`. A control **holds no value**: `set_control {clip, name, value}` writes the fields it points at and nothing else, and what it shows is read from them. So changes by hand and by control never overwrite each other. `set_controls {clip, controls}` replaces them; without any it is a plain graphic ("Detach").
+
+| Kind | Value |
+|------|-------|
+| `text` | text; styled words keep their style where they stay |
+| `list` | texts, one per line |
+| `number {min, max}` | number, held inside of the range |
+| `color` | `#RRGGBBAA`, with a role of the brand kit or without |
+| `image` | an asset, or `null` for none |
+| `toggle` | on or off |
+| `choice {options[]{name, set[]{node, field, value}}}` | the name of an option, which writes all of its fields |
+| `table` | the numbers of a chart as CSV |
+
+`fact` marks what somebody has to know, such as a price or a name: agents ask instead of making it up. Controls follow their nodes when a clip is copied, and go when their node is deleted. A picture node with asset `0` is one that is still to be chosen: it draws nothing, and in a row it takes no room.
+
+A template names no assets and is untrusted data: at most 4 MB, no unknown fields, ids and pointers checked, and it is put into an empty project before it is accepted. 15 templates come with reframe (`assets/templates`).
+
+**Batch.** `reframe_session::batch` makes one video per row of a CSV table. Columns are names of controls (`Name #12` for the one in clip 12), `file` names the video. The project does not change. A row with an empty fact, a wrong number or an unknown picture makes no video and is reported with its line. `.reframe-batch.json` in the output folder keeps a hash of what each video was made from, so running it again only writes what is missing or different.
 
 ### Validation (`Project::validate`)
 
@@ -366,7 +385,9 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `release_captions` | `clip` | the clip's captions become timeline cues |
 | `set_brief` | `brief` | what the video is for (v7); [`Brief::change`](#the-brief) builds it |
 | `set_teleprompter` | `script?`, `speed?`, `font_size?`, `mirror?`, `countdown?` | project-level display settings; validated and undoable |
-| `apply_template` | `template`, `fills?` | see Templates |
+| `add_template` | `track`, `start`, `duration?`, `template`, `values?` | see Templates |
+| `set_control` | `clip`, `name`, `value` | writes what the control points at |
+| `set_controls` | `clip`, `controls` | none makes it a plain graphic |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
 | `restore` | `patch` | the inverse of everything else; also valid input |
 

@@ -1135,6 +1135,25 @@
         }
       ]
     },
+    "Choice": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "set": {
+          "items": {
+            "$ref": "#/$defs/Setting"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "set"
+      ],
+      "type": "object"
+    },
     "ChromaKey": {
       "additionalProperties": false,
       "properties": {
@@ -1651,6 +1670,13 @@
               "$ref": "#/$defs/Camera",
               "description": "Moves the topmost nodes, each by its depth."
             },
+            "controls": {
+              "description": "What is meant to be changed, by name.",
+              "items": {
+                "$ref": "#/$defs/Control"
+              },
+              "type": "array"
+            },
             "fit": {
               "$ref": "#/$defs/Fit"
             },
@@ -1810,6 +1836,161 @@
         }
       },
       "type": "object"
+    },
+    "Control": {
+      "additionalProperties": false,
+      "properties": {
+        "fact": {
+          "description": "A fact, such as a price or a person's name. Whoever fills it in has to know it.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ControlKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "targets": {
+          "description": "All get the same value. Choices name theirs with every option.",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ControlKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Texts on lines of their own.",
+          "properties": {
+            "type": {
+              "const": "list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "max": {
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "number",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "min",
+            "max"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "color",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A picture of the project, or none.",
+          "properties": {
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "toggle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "options": {
+              "items": {
+                "$ref": "#/$defs/Choice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "choice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The numbers of a chart, as CSV.",
+          "properties": {
+            "type": {
+              "const": "table",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CropRect": {
       "additionalProperties": false,
@@ -3967,6 +4148,26 @@
       ],
       "type": "object"
     },
+    "Setting": {
+      "additionalProperties": false,
+      "description": "A field of a node, as in the project file: `/kind/content/text`.",
+      "properties": {
+        "field": {
+          "description": "A JSON pointer (RFC 6901).",
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/Id"
+        },
+        "value": true
+      },
+      "required": [
+        "node",
+        "field",
+        "value"
+      ],
+      "type": "object"
+    },
     "Shading": {
       "oneOf": [
         {
@@ -4346,6 +4547,24 @@
           "type": "string"
         }
       ]
+    },
+    "Target": {
+      "additionalProperties": false,
+      "description": "A field of a node, as in the project file: `/kind/content/text`.",
+      "properties": {
+        "field": {
+          "description": "A JSON pointer (RFC 6901).",
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "node",
+        "field"
+      ],
+      "type": "object"
     },
     "Teleprompter": {
       "additionalProperties": false,

@@ -7,6 +7,7 @@
 
 pub mod affine;
 pub mod chart;
+pub mod control;
 pub(crate) mod edit;
 pub mod hand;
 pub mod layout;
@@ -20,6 +21,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use self::chart::Chart;
+use self::control::Control;
 use crate::camera::{self, Camera};
 use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
@@ -67,6 +69,9 @@ pub struct Graphic {
     pub nodes: Vec<Node>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
+    /// What is meant to be changed, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<Control>,
 }
 
 /// Where a graphic was imported from.
@@ -556,6 +561,7 @@ impl Graphic {
             camera: Camera::default(),
             nodes: Vec::new(),
             source: None,
+            controls: Vec::new(),
         }
     }
 
@@ -596,11 +602,14 @@ impl Graphic {
         visit_nodes_mut(&mut self.nodes, f);
     }
 
-    /// The pictures it draws, in no particular order and with repeats.
+    /// The pictures it draws, in no particular order and with repeats. One that is still to be chosen
+    /// (`0`) is none.
     pub fn assets(&self) -> Vec<Id> {
         let mut found = Vec::new();
         self.visit(&mut |node| {
-            if let NodeKind::Image { asset, .. } = node.kind {
+            if let NodeKind::Image { asset, .. } = node.kind
+                && asset.0 != 0
+            {
                 found.push(asset);
             }
         });
@@ -630,6 +639,7 @@ impl Graphic {
         let named = source.is_none_or(|source| short(&source.file) && short(&source.credit));
         check(named, "graphic.source").map_err(|f| (Id(0), f))?;
         self.camera.validate().map_err(|f| (Id(0), f))?;
+        self.validate_controls().map_err(|f| (Id(0), f))?;
         let mut seen = Seen::default();
         validate_nodes(&self.nodes, 0, &mut seen)
     }

@@ -7,8 +7,8 @@ use crate::caption::{CaptionSet, Cue, Word, sort_cues};
 use crate::clip::{Clip, ClipKind};
 use crate::op::OpError;
 use crate::placed::excerpt;
+use crate::project::visit_clips;
 use crate::project::{Id, Project};
-use crate::template::visit_clips;
 
 /// Drops the sets that hold no cue or that no clip names, so that deleting the last clip of a
 /// recording deletes its captions.

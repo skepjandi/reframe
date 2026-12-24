@@ -410,6 +410,7 @@ impl Clip {
             ClipKind::Compound { timeline } => timeline.refresh_ids(alloc),
             ClipKind::Graphic(graphic) => {
                 refresh_nodes(&mut graphic.nodes, alloc, &mut renames);
+                graphic.rename_targets(&renames);
             }
             _ => {}
         }
