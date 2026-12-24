@@ -2,11 +2,14 @@
 //! a file, a font or a network address, then turned into nodes.
 
 mod guard;
+mod prepare;
 mod read;
 mod write;
 
 #[cfg(test)]
 mod tests;
+
+pub use write::write;
 
 use crate::{Imported, MAX_BYTES, VectorError};
 

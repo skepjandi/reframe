@@ -17,10 +17,6 @@ const MAX_XML_NODES: u32 = 400_000;
 /// What the reader needs to know before it starts.
 #[derive(Debug, Default)]
 pub struct Scan {
-    /// Picture elements. The reader may still leave some out.
-    pub images: usize,
-    /// There is text, which is not kept.
-    pub text: bool,
     /// There is animation, which is not kept.
     pub animated: bool,
 }
@@ -63,8 +59,6 @@ fn check_element(node: Node, scan: &mut Scan) -> Result<(), VectorError> {
     match name {
         "script" => return Err(VectorError::Refused("scripts")),
         "foreignObject" => return Err(VectorError::Refused("embedded pages")),
-        "text" => scan.text = true,
-        "image" => scan.images += 1,
         "animate" | "animateMotion" | "animateTransform" | "animateColor" | "set" => {
             scan.animated = true;
         }

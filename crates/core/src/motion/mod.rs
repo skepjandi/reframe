@@ -599,8 +599,8 @@ impl Clip {
 }
 
 impl<'a> Motions<'a> {
-    #[cfg(test)]
-    pub(crate) fn rest() -> Motions<'static> {
+    /// No animation at all.
+    pub fn rest() -> Motions<'static> {
         Motions {
             animations: &[],
             spans: Vec::new(),
