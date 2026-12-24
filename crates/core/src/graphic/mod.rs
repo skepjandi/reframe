@@ -1,0 +1,930 @@
+//! Graphic clips: a small vector scene held by one timeline clip.
+//!
+//! A [`Graphic`] is a tree of [`Node`]s drawn for one size, the design size. Positions are where a
+//! node lies at that size; its [`Pin`] says what happens to it when the canvas has another shape
+//! ([`layout`]). Animated values are keyframes of the clip under `node.<id>.<property>`, so
+//! trimming, splitting and undo treat them like any other.
+
+pub mod affine;
+pub(crate) mod edit;
+pub mod layout;
+pub mod path;
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::color::Rgba;
+use crate::keyframe::{KeyValue, ValueKind};
+use crate::project::{Id, MAX_NAME_CHARS};
+use crate::text::{Shadow, TextContent};
+use crate::visual::{BlendMode, FieldResult, check, in_range, is_default};
+
+pub const MAX_NODES: usize = 2_000;
+/// How deep groups nest.
+pub const MAX_DEPTH: usize = 16;
+/// Path data of one graphic, all its paths together.
+pub const MAX_PATH_BYTES: usize = 1024 * 1024;
+pub const MAX_STOPS: usize = 16;
+pub const MAX_DASHES: usize = 16;
+pub const MAX_SIDE: f64 = 32_768.0;
+const MAX_POSITION: f64 = 100_000.0;
+
+/// How a graphic meets a canvas that is not its design size.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    /// It covers the canvas: the shorter sides match, and pins place the nodes along the longer.
+    #[default]
+    Canvas,
+    /// It keeps its own shape, one unit to a canvas pixel, like a sticker.
+    Own,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Graphic {
+    /// The size the nodes were placed for.
+    pub width: f64,
+    pub height: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub fit: Fit,
+    /// From the bottom to the top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<Node>,
+}
+
+/// What one side of a node holds on to when its parent is wider or narrower than designed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Hold {
+    /// The left or top edge.
+    Start,
+    #[default]
+    Center,
+    /// The right or bottom edge.
+    End,
+    /// Both edges: the node grows and shrinks with its parent.
+    Stretch,
+    /// Position and size in proportion to the parent.
+    Scale,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Pin {
+    pub x: Hold,
+    pub y: Hold,
+}
+
+/// Cuts a node to the shape of the node beside it with this id, which is not drawn itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Matte {
+    pub node: Id,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub by: MatteBy,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub invert: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum MatteBy {
+    /// Shown where the other node is opaque.
+    #[default]
+    Alpha,
+    /// Shown where the other node is bright.
+    Brightness,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Node {
+    /// Given out by the project. In an operation that adds nodes it only tells them apart, and may
+    /// be left out.
+    #[serde(default = "unset")]
+    pub id: Id,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
+    /// Not to be selected or changed by hand on the picture.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub locked: bool,
+    /// The upper left corner in the parent. On an axis without a size, where the pin holds: the
+    /// left edge, the middle or the right edge.
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    /// Absent: as big as the content. Text and groups only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pin: Pin,
+    /// Kept inside the safe area of the canvas: moved, and made smaller if it must be. Only for
+    /// nodes that are not in a group.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub safe: bool,
+    /// Clockwise degrees about the pivot.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rotation: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub scale_x: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub scale_y: f64,
+    /// A fraction of the node's box.
+    #[serde(default = "half", skip_serializing_if = "is_half")]
+    pub pivot_x: f64,
+    #[serde(default = "half", skip_serializing_if = "is_half")]
+    pub pivot_y: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blend: BlendMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matte: Option<Matte>,
+    /// Gaussian blur radius.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blur: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
+    /// Shapes only; text has its own colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Paint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<Outline>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NodeKind {
+    Group {
+        /// Lays the children out one after the other; their positions then shift them from there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stack: Option<Stack>,
+        /// Hides what lies outside the group's box.
+        #[serde(default, skip_serializing_if = "is_default")]
+        clip: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        children: Vec<Node>,
+    },
+    Rectangle {
+        #[serde(default, skip_serializing_if = "is_default")]
+        corner_radius: f64,
+    },
+    Ellipse {},
+    /// A regular polygon, or a star when it has an inner radius.
+    Polygon {
+        points: u8,
+        /// The inner radius of a star as a fraction of the outer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inner_ratio: Option<f64>,
+    },
+    Path {
+        /// SVG path data.
+        data: String,
+        /// The size of the coordinates in `data`, stretched to the node's box. Absent: they are
+        /// the node's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        rule: FillRule,
+    },
+    Text {
+        content: Box<TextContent>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        fit: TextFit,
+        /// Where the text sits in a box that is higher.
+        #[serde(default, skip_serializing_if = "is_default")]
+        vertical: Place,
+    },
+    Image {
+        asset: Id,
+        #[serde(default, skip_serializing_if = "is_default")]
+        fit: ImageFit,
+        #[serde(default, skip_serializing_if = "is_default")]
+        corner_radius: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FillRule {
+    #[default]
+    NonZero,
+    EvenOdd,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TextFit {
+    /// The box gets as high as the text needs.
+    #[default]
+    Grow,
+    /// The letters get as small as the box needs.
+    Shrink,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFit {
+    /// All of the picture, inside the box.
+    #[default]
+    Contain,
+    /// All of the box, the picture cut.
+    Cover,
+    Stretch,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Start,
+    #[default]
+    Center,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Stack {
+    pub direction: Direction,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub gap: f64,
+    /// Across the direction.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: Place,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+/// Points of a gradient are fractions of the node's box.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Paint {
+    Solid {
+        color: Rgba,
+    },
+    Linear {
+        from: [f64; 2],
+        to: [f64; 2],
+        stops: Vec<Stop>,
+    },
+    Radial {
+        center: [f64; 2],
+        /// A fraction of the box on each axis, so the gradient is as wide and as high as the box.
+        radius: f64,
+        stops: Vec<Stop>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Stop {
+    /// 0 to 1.
+    pub at: f64,
+    pub color: Rgba,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Outline {
+    pub paint: Paint,
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub cap: Cap,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub join: Join,
+    /// Lengths of dashes and gaps in turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dash: Vec<f64>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dash_offset: f64,
+    /// The drawn part of the line, 0 to 1 of its length: animate the end to draw it on.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub trim_start: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub trim_end: f64,
+    /// Moves the drawn part along the line, in turns.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub trim_offset: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Cap {
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Join {
+    #[default]
+    Miter,
+    Round,
+    Bevel,
+}
+
+fn unset() -> Id {
+    Id(0)
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+fn half() -> f64 {
+    0.5
+}
+
+fn is_half(v: &f64) -> bool {
+    *v == 0.5
+}
+
+/// A value of a node that keyframes can animate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NodeProperty {
+    Position,
+    Width,
+    Height,
+    Rotation,
+    ScaleX,
+    ScaleY,
+    Opacity,
+    Blur,
+    CornerRadius,
+    /// The colour of a plain fill.
+    FillColor,
+    StrokeColor,
+    StrokeWidth,
+    DashOffset,
+    TrimStart,
+    TrimEnd,
+    TrimOffset,
+    TextColor,
+    TextSize,
+}
+
+impl NodeProperty {
+    pub const ALL: [NodeProperty; 18] = [
+        NodeProperty::Position,
+        NodeProperty::Width,
+        NodeProperty::Height,
+        NodeProperty::Rotation,
+        NodeProperty::ScaleX,
+        NodeProperty::ScaleY,
+        NodeProperty::Opacity,
+        NodeProperty::Blur,
+        NodeProperty::CornerRadius,
+        NodeProperty::FillColor,
+        NodeProperty::StrokeColor,
+        NodeProperty::StrokeWidth,
+        NodeProperty::DashOffset,
+        NodeProperty::TrimStart,
+        NodeProperty::TrimEnd,
+        NodeProperty::TrimOffset,
+        NodeProperty::TextColor,
+        NodeProperty::TextSize,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NodeProperty::Position => "position",
+            NodeProperty::Width => "width",
+            NodeProperty::Height => "height",
+            NodeProperty::Rotation => "rotation",
+            NodeProperty::ScaleX => "scale_x",
+            NodeProperty::ScaleY => "scale_y",
+            NodeProperty::Opacity => "opacity",
+            NodeProperty::Blur => "blur",
+            NodeProperty::CornerRadius => "corner_radius",
+            NodeProperty::FillColor => "fill.color",
+            NodeProperty::StrokeColor => "stroke.color",
+            NodeProperty::StrokeWidth => "stroke.width",
+            NodeProperty::DashOffset => "stroke.dash_offset",
+            NodeProperty::TrimStart => "stroke.trim_start",
+            NodeProperty::TrimEnd => "stroke.trim_end",
+            NodeProperty::TrimOffset => "stroke.trim_offset",
+            NodeProperty::TextColor => "text.color",
+            NodeProperty::TextSize => "text.size",
+        }
+    }
+
+    pub fn kind(self) -> ValueKind {
+        match self {
+            NodeProperty::Position => ValueKind::Point,
+            NodeProperty::FillColor | NodeProperty::StrokeColor | NodeProperty::TextColor => {
+                ValueKind::Color
+            }
+            _ => ValueKind::Number,
+        }
+    }
+
+    pub fn range(self) -> (f64, f64) {
+        match self {
+            NodeProperty::Position => (-MAX_POSITION, MAX_POSITION),
+            NodeProperty::Width | NodeProperty::Height => (0.0, MAX_POSITION),
+            NodeProperty::Rotation => (-36_000.0, 36_000.0),
+            NodeProperty::ScaleX | NodeProperty::ScaleY => (-100.0, 100.0),
+            NodeProperty::Blur => (0.0, 500.0),
+            NodeProperty::CornerRadius => (0.0, MAX_SIDE),
+            NodeProperty::StrokeWidth => (0.0, 2_000.0),
+            NodeProperty::DashOffset => (-MAX_POSITION, MAX_POSITION),
+            NodeProperty::TrimOffset => (-100.0, 100.0),
+            NodeProperty::TextSize => (1.0, 4_000.0),
+            NodeProperty::Opacity
+            | NodeProperty::TrimStart
+            | NodeProperty::TrimEnd
+            | NodeProperty::FillColor
+            | NodeProperty::StrokeColor
+            | NodeProperty::TextColor => (0.0, 1.0),
+        }
+    }
+
+    fn accepts(self, value: f64, field: &'static str) -> FieldResult {
+        let (min, max) = self.range();
+        check(in_range(value, min, max), field)
+    }
+}
+
+impl fmt::Display for NodeProperty {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl FromStr for NodeProperty {
+    type Err = ();
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let mut all = NodeProperty::ALL.into_iter();
+        all.find(|p| p.name() == text).ok_or(())
+    }
+}
+
+/// What is wrong with a graphic: the node, `Id(0)` for the graphic itself, and the field.
+pub(crate) type NodeResult = Result<(), (Id, &'static str)>;
+
+impl Graphic {
+    pub fn new(width: f64, height: f64) -> Graphic {
+        Graphic {
+            width,
+            height,
+            fit: Fit::Canvas,
+            nodes: Vec::new(),
+        }
+    }
+
+    pub fn node(&self, id: Id) -> Option<&Node> {
+        fn find(nodes: &[Node], id: Id) -> Option<&Node> {
+            nodes.iter().find_map(|node| {
+                if node.id == id {
+                    Some(node)
+                } else {
+                    find(node.children(), id)
+                }
+            })
+        }
+        find(&self.nodes, id)
+    }
+
+    /// Every node, each before its children.
+    pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
+        fn walk<'a>(nodes: &'a [Node], f: &mut dyn FnMut(&'a Node)) {
+            for node in nodes {
+                f(node);
+                walk(node.children(), f);
+            }
+        }
+        walk(&self.nodes, f);
+    }
+
+    pub(crate) fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Node)) {
+        visit_nodes_mut(&mut self.nodes, f);
+    }
+
+    /// The pictures it draws, in no particular order and with repeats.
+    pub fn assets(&self) -> Vec<Id> {
+        let mut found = Vec::new();
+        self.visit(&mut |node| {
+            if let NodeKind::Image { asset, .. } = node.kind {
+                found.push(asset);
+            }
+        });
+        found
+    }
+
+    /// The first text in it, which tells it from others.
+    pub fn first_words(&self) -> Option<&str> {
+        let mut words = None;
+        self.visit(&mut |node| {
+            if let NodeKind::Text { content, .. } = &node.kind {
+                words.get_or_insert(content.text.as_str());
+            }
+        });
+        words
+    }
+
+    pub(crate) fn validate(&self) -> NodeResult {
+        let side = |v: f64| in_range(v, 1.0, MAX_SIDE);
+        check(side(self.width) && side(self.height), "graphic.size").map_err(|f| (Id(0), f))?;
+        let mut seen = Seen::default();
+        validate_nodes(&self.nodes, 0, &mut seen)
+    }
+}
+
+pub(crate) fn visit_nodes_mut(nodes: &mut [Node], f: &mut dyn FnMut(&mut Node)) {
+    for node in nodes {
+        f(node);
+        if let Some(children) = node.children_mut() {
+            visit_nodes_mut(children, f);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    nodes: usize,
+    path_bytes: usize,
+}
+
+fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    let limit = |ok, field| check(ok, field).map_err(|f| (nodes[0].id, f));
+    limit(depth < MAX_DEPTH, "node.depth")?;
+    seen.nodes = seen.nodes.saturating_add(nodes.len());
+    limit(seen.nodes <= MAX_NODES, "graphic.nodes")?;
+    let cut: HashSet<Id> = nodes
+        .iter()
+        .filter(|node| node.matte.is_some())
+        .map(|node| node.id)
+        .collect();
+    let beside: HashSet<Id> = nodes.iter().map(|node| node.id).collect();
+    for node in nodes {
+        let own = |result: FieldResult| result.map_err(|field| (node.id, field));
+        own(check(node.id.0 != 0, "node.id"))?;
+        own(node.validate())?;
+        own(check(depth == 0 || !node.safe, "node.safe"))?;
+        if let Some(matte) = node.matte {
+            // One that is cut itself is refused, so mattes cannot go in a circle.
+            let usable = beside.contains(&matte.node) && !cut.contains(&matte.node);
+            own(check(usable, "node.matte"))?;
+        }
+        if let NodeKind::Path { data, .. } = &node.kind {
+            seen.path_bytes = seen.path_bytes.saturating_add(data.len());
+            own(check(seen.path_bytes <= MAX_PATH_BYTES, "graphic.paths"))?;
+            own(path::Path::parse(data).map(drop).map_err(|_| "node.path"))?;
+        }
+        validate_nodes(node.children(), depth + 1, seen)?;
+    }
+    Ok(())
+}
+
+impl Paint {
+    pub fn solid(color: Rgba) -> Paint {
+        Paint::Solid { color }
+    }
+
+    fn color(&self) -> Option<Rgba> {
+        match self {
+            Paint::Solid { color } => Some(*color),
+            _ => None,
+        }
+    }
+
+    fn validate(&self) -> FieldResult {
+        let point = |p: &[f64; 2]| p.iter().all(|v| in_range(*v, -10.0, 10.0));
+        let stops = match self {
+            Paint::Solid { .. } => return Ok(()),
+            Paint::Linear { from, to, stops } => {
+                check(point(from) && point(to) && from != to, "paint.points")?;
+                stops
+            }
+            Paint::Radial {
+                center,
+                radius,
+                stops,
+            } => {
+                check(point(center), "paint.points")?;
+                check(in_range(*radius, 0.001, 10.0), "paint.radius")?;
+                stops
+            }
+        };
+        check((2..=MAX_STOPS).contains(&stops.len()), "paint.stops")?;
+        check(
+            stops.iter().all(|s| in_range(s.at, 0.0, 1.0))
+                && stops.windows(2).all(|w| w[0].at <= w[1].at),
+            "paint.stops",
+        )
+    }
+}
+
+impl Outline {
+    pub fn new(color: Rgba, width: f64) -> Outline {
+        Outline {
+            paint: Paint::solid(color),
+            width,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            dash: Vec::new(),
+            dash_offset: 0.0,
+            trim_start: 0.0,
+            trim_end: 1.0,
+            trim_offset: 0.0,
+        }
+    }
+
+    fn validate(&self) -> FieldResult {
+        self.paint.validate()?;
+        NodeProperty::StrokeWidth.accepts(self.width, "stroke.width")?;
+        NodeProperty::DashOffset.accepts(self.dash_offset, "stroke.dash_offset")?;
+        NodeProperty::TrimStart.accepts(self.trim_start, "stroke.trim_start")?;
+        NodeProperty::TrimEnd.accepts(self.trim_end, "stroke.trim_end")?;
+        NodeProperty::TrimOffset.accepts(self.trim_offset, "stroke.trim_offset")?;
+        let lengths = self.dash.iter().all(|v| in_range(*v, 0.0, MAX_POSITION));
+        let some = self.dash.is_empty() || self.dash.iter().sum::<f64>() >= 0.1;
+        check(
+            self.dash.len() <= MAX_DASHES && lengths && some,
+            "stroke.dash",
+        )
+    }
+}
+
+impl Node {
+    /// A node of its natural look at the upper left corner. The operation that adds it gives it an
+    /// id.
+    pub fn new(kind: NodeKind) -> Node {
+        Node {
+            id: unset(),
+            name: String::new(),
+            kind,
+            hidden: false,
+            locked: false,
+            x: 0.0,
+            y: 0.0,
+            width: None,
+            height: None,
+            pin: Pin::default(),
+            safe: false,
+            rotation: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            pivot_x: 0.5,
+            pivot_y: 0.5,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            matte: None,
+            blur: 0.0,
+            shadow: None,
+            fill: None,
+            stroke: None,
+        }
+    }
+
+    pub fn text(content: TextContent) -> Node {
+        Node::new(NodeKind::Text {
+            content: Box::new(content),
+            fit: TextFit::Grow,
+            vertical: Place::Center,
+        })
+    }
+
+    pub fn group(children: Vec<Node>) -> Node {
+        Node::new(NodeKind::Group {
+            stack: None,
+            clip: false,
+            children,
+        })
+    }
+
+    /// The node at this place and of this size.
+    pub fn at(self, x: f64, y: f64, width: f64, height: f64) -> Node {
+        Node {
+            x,
+            y,
+            width: Some(width),
+            height: Some(height),
+            ..self
+        }
+    }
+
+    pub fn children(&self) -> &[Node] {
+        match &self.kind {
+            NodeKind::Group { children, .. } => children,
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn children_mut(&mut self) -> Option<&mut Vec<Node>> {
+        match &mut self.kind {
+            NodeKind::Group { children, .. } => Some(children),
+            _ => None,
+        }
+    }
+
+    /// The value that keyframes of `property` replace; `None` when the node has no such thing.
+    pub fn base_value(&self, property: NodeProperty) -> Option<KeyValue> {
+        use NodeProperty as P;
+        let stroke = self.stroke.as_ref();
+        let text = match &self.kind {
+            NodeKind::Text { content, .. } => Some(content),
+            _ => None,
+        };
+        let number = match property {
+            P::Position => {
+                return Some(KeyValue::Point {
+                    point: [self.x, self.y],
+                });
+            }
+            P::FillColor => return Some(self.fill.as_ref()?.color()?.into()),
+            P::StrokeColor => return Some(stroke?.paint.color()?.into()),
+            P::TextColor => return Some(text?.color.into()),
+            P::Width => self.width?,
+            P::Height => self.height?,
+            P::Rotation => self.rotation,
+            P::ScaleX => self.scale_x,
+            P::ScaleY => self.scale_y,
+            P::Opacity => self.opacity,
+            P::Blur => self.blur,
+            P::CornerRadius => match self.kind {
+                NodeKind::Rectangle { corner_radius } | NodeKind::Image { corner_radius, .. } => {
+                    corner_radius
+                }
+                _ => return None,
+            },
+            P::StrokeWidth => stroke?.width,
+            P::DashOffset => stroke?.dash_offset,
+            P::TrimStart => stroke?.trim_start,
+            P::TrimEnd => stroke?.trim_end,
+            P::TrimOffset => stroke?.trim_offset,
+            P::TextSize => text?.size,
+        };
+        Some(number.into())
+    }
+
+    /// Everything about the node alone; its place in the tree is checked by the graphic.
+    fn validate(&self) -> FieldResult {
+        use NodeProperty as P;
+        check(self.name.chars().count() <= MAX_NAME_CHARS, "node.name")?;
+        P::Position.accepts(self.x, "node.x")?;
+        P::Position.accepts(self.y, "node.y")?;
+        for side in [self.width, self.height].into_iter().flatten() {
+            P::Width.accepts(side, "node.size")?;
+        }
+        P::Rotation.accepts(self.rotation, "node.rotation")?;
+        P::ScaleX.accepts(self.scale_x, "node.scale_x")?;
+        P::ScaleY.accepts(self.scale_y, "node.scale_y")?;
+        let pivot = |v: f64| in_range(v, -10.0, 10.0);
+        check(pivot(self.pivot_x) && pivot(self.pivot_y), "node.pivot")?;
+        P::Opacity.accepts(self.opacity, "node.opacity")?;
+        P::Blur.accepts(self.blur, "node.blur")?;
+        if let Some(shadow) = &self.shadow {
+            shadow.validate("node.shadow")?;
+        }
+        if let Some(fill) = &self.fill {
+            fill.validate()?;
+        }
+        if let Some(stroke) = &self.stroke {
+            stroke.validate()?;
+        }
+        let sized = self.width.is_some() && self.height.is_some();
+        let shape = match &self.kind {
+            NodeKind::Group { stack, .. } => {
+                let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
+                check(gap, "stack.gap")?;
+                false
+            }
+            NodeKind::Text { content, fit, .. } => {
+                content.validate()?;
+                check(*fit == TextFit::Grow || sized, "node.size")?;
+                false
+            }
+            NodeKind::Image { corner_radius, .. } => {
+                P::CornerRadius.accepts(*corner_radius, "node.corner_radius")?;
+                check(sized, "node.size")?;
+                false
+            }
+            NodeKind::Rectangle { corner_radius } => {
+                P::CornerRadius.accepts(*corner_radius, "node.corner_radius")?;
+                true
+            }
+            NodeKind::Ellipse {} => true,
+            NodeKind::Polygon {
+                points,
+                inner_ratio,
+            } => {
+                check((3..=64).contains(points), "polygon.points")?;
+                let ratio = inner_ratio.is_none_or(|v| in_range(v, 0.01, 1.0));
+                check(ratio, "polygon.inner_ratio")?;
+                true
+            }
+            NodeKind::Path { view, .. } => {
+                let sides = view.is_none_or(|v| v.iter().all(|s| in_range(*s, 0.001, 1e6)));
+                check(sides, "path.view")?;
+                true
+            }
+        };
+        check(!shape || sized, "node.size")?;
+        check(shape || self.fill.is_none(), "node.fill")?;
+        check(shape || self.stroke.is_none(), "node.stroke")
+    }
+}
+
+/// Gives the nodes fresh ids and points the mattes among them at the new ones. `renames` collects
+/// what changed.
+pub(crate) fn refresh_nodes(
+    nodes: &mut [Node],
+    alloc: &mut dyn FnMut() -> Id,
+    renames: &mut BTreeMap<Id, Id>,
+) {
+    visit_nodes_mut(nodes, &mut |node| {
+        let old = std::mem::replace(&mut node.id, alloc());
+        if old != unset() {
+            renames.insert(old, node.id);
+        }
+    });
+    visit_nodes_mut(nodes, &mut |node| {
+        if let Some(matte) = &mut node.matte
+            && let Some(fresh) = renames.get(&matte.node)
+        {
+            matte.node = *fresh;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn property_names_round_trip() {
+        for property in NodeProperty::ALL {
+            assert_eq!(property.name().parse(), Ok(property));
+            let (min, max) = property.range();
+            assert!(min < max);
+        }
+        assert!("nope".parse::<NodeProperty>().is_err());
+    }
+
+    #[test]
+    fn a_plain_node_is_written_short() {
+        let node = Node::new(NodeKind::Ellipse {}).at(1.0, 2.0, 3.0, 4.0);
+        assert_eq!(
+            serde_json::to_value(&node).unwrap(),
+            serde_json::json!({
+                "id": 0, "kind": {"type": "ellipse"},
+                "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0,
+            })
+        );
+    }
+
+    #[test]
+    fn unknown_fields_of_every_kind_are_refused() {
+        for kind in [
+            r#"{"type":"ellipse","x":1}"#,
+            r#"{"type":"group","children":[],"script":"x"}"#,
+            r#"{"type":"html"}"#,
+        ] {
+            assert!(serde_json::from_str::<NodeKind>(kind).is_err(), "{kind}");
+        }
+    }
+}

@@ -1,0 +1,271 @@
+//! The operations inside a graphic clip. They change a scratch copy, which is validated as a whole
+//! afterwards ([`crate::apply`]), so they check only what validation cannot see.
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde_json::{Map, Value};
+
+use super::{Fit, Graphic, Hold, ImageFit, Node, NodeKind, NodeProperty, Pin, refresh_nodes};
+use crate::clip::{Clip, ClipKind};
+use crate::op::OpError;
+use crate::project::{Asset, Id, Project};
+use crate::property::PropertyPath;
+use crate::speed::Speed;
+use crate::time::Ticks;
+use crate::visual::Transform;
+
+fn graphic_of(clip: &mut Clip) -> Result<&mut Graphic, OpError> {
+    match &mut clip.kind {
+        ClipKind::Graphic(graphic) => Ok(graphic),
+        _ => Err(OpError::NotAGraphic(clip.id)),
+    }
+}
+
+/// The list that holds the node, and where.
+fn locate(nodes: &mut Vec<Node>, id: Id) -> Option<(&mut Vec<Node>, usize)> {
+    if let Some(index) = nodes.iter().position(|node| node.id == id) {
+        return Some((nodes, index));
+    }
+    nodes
+        .iter_mut()
+        .find_map(|node| locate(node.children_mut()?, id))
+}
+
+fn find(graphic: &mut Graphic, id: Id) -> Result<&mut Node, OpError> {
+    let (list, index) = locate(&mut graphic.nodes, id).ok_or(OpError::MissingNode(id))?;
+    Ok(&mut list[index])
+}
+
+/// The nodes directly in `parent`, or in the graphic itself.
+fn inside(graphic: &mut Graphic, parent: Option<Id>) -> Result<&mut Vec<Node>, OpError> {
+    match parent {
+        None => Ok(&mut graphic.nodes),
+        Some(id) => find(graphic, id)?
+            .children_mut()
+            .ok_or(OpError::NotAGroup(id)),
+    }
+}
+
+fn insert(
+    graphic: &mut Graphic,
+    parent: Option<Id>,
+    index: Option<usize>,
+    node: Node,
+) -> Result<(), OpError> {
+    let list = inside(graphic, parent)?;
+    let index = index.unwrap_or(list.len());
+    if index > list.len() {
+        return Err(OpError::Invalid("node index"));
+    }
+    list.insert(index, node);
+    Ok(())
+}
+
+/// Ids of nodes that come from outside only tell them apart, so none may stand for two.
+pub(crate) fn adopt(nodes: &mut [Node], alloc: &mut dyn FnMut() -> Id) -> Result<(), OpError> {
+    let mut seen = HashSet::new();
+    let mut twice = false;
+    super::visit_nodes_mut(nodes, &mut |node| {
+        twice |= node.id.0 != 0 && !seen.insert(node.id);
+    });
+    if twice {
+        return Err(OpError::Invalid("node ids: one is used twice"));
+    }
+    refresh_nodes(nodes, alloc, &mut BTreeMap::new());
+    Ok(())
+}
+
+/// Forgets what refers to nodes and properties that are gone.
+fn tidy(clip: &mut Clip) {
+    fn mattes(nodes: &mut [Node]) {
+        let beside: HashSet<Id> = nodes.iter().map(|node| node.id).collect();
+        for node in nodes {
+            node.matte = node.matte.filter(|matte| beside.contains(&matte.node));
+            if let Some(children) = node.children_mut() {
+                mattes(children);
+            }
+        }
+    }
+    if let ClipKind::Graphic(graphic) = &mut clip.kind {
+        mattes(&mut graphic.nodes);
+    }
+    let mut keyframes = std::mem::take(&mut clip.keyframes);
+    keyframes.retain(|path, _| clip.has_property(path));
+    clip.keyframes = keyframes;
+}
+
+pub(crate) fn add(
+    clip: &mut Clip,
+    parent: Option<Id>,
+    index: Option<usize>,
+    node: Node,
+) -> Result<(), OpError> {
+    insert(graphic_of(clip)?, parent, index, node)
+}
+
+/// Changes the named fields and keeps the others: a JSON merge patch (RFC 7396), in which `null`
+/// puts a field back to its default. An object of another `type` replaces the old one whole.
+pub(crate) fn update(clip: &mut Clip, id: Id, changes: &Map<String, Value>) -> Result<(), OpError> {
+    let refused = |why: &str| Err(OpError::BadNode(why.to_owned()));
+    if changes.contains_key("id") {
+        return refused("a node keeps its id");
+    }
+    if changes
+        .get("kind")
+        .is_some_and(|k| k.get("children").is_some())
+    {
+        return refused("children are added, moved and deleted one by one");
+    }
+    let node = find(graphic_of(clip)?, id)?;
+    let children = node.children_mut().map(std::mem::take).unwrap_or_default();
+    let bad = |e: serde_json::Error| OpError::BadNode(e.to_string());
+    let mut value = serde_json::to_value(&*node).map_err(bad)?;
+    merge(&mut value, &Value::Object(changes.clone()));
+    let mut changed: Node = serde_json::from_value(value).map_err(bad)?;
+    match changed.children_mut() {
+        Some(slot) => *slot = children,
+        None if children.is_empty() => {}
+        None => return refused("a group with children cannot become something else"),
+    }
+    *node = changed;
+    tidy(clip);
+    Ok(())
+}
+
+fn merge(target: &mut Value, patch: &Value) {
+    let Value::Object(fields) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    let other_type = fields
+        .get("type")
+        .is_some_and(|kind| target.get("type") != Some(kind));
+    if other_type || !target.is_object() {
+        *target = Value::Object(Map::new());
+    }
+    let Value::Object(object) = target else {
+        return;
+    };
+    for (name, value) in fields {
+        if value.is_null() {
+            object.remove(name);
+        } else {
+            merge(object.entry(name.clone()).or_insert(Value::Null), value);
+        }
+    }
+}
+
+/// Puts a node, with what is in it, at another place in the tree.
+pub(crate) fn relocate(
+    clip: &mut Clip,
+    id: Id,
+    parent: Option<Id>,
+    index: Option<usize>,
+) -> Result<(), OpError> {
+    let graphic = graphic_of(clip)?;
+    // Taken out first, so a group cannot be put into itself: it is not there to be found.
+    let (list, at) = locate(&mut graphic.nodes, id).ok_or(OpError::MissingNode(id))?;
+    let node = list.remove(at);
+    insert(graphic, parent, index, node)?;
+    tidy(clip);
+    Ok(())
+}
+
+pub(crate) fn delete(clip: &mut Clip, id: Id) -> Result<(), OpError> {
+    let graphic = graphic_of(clip)?;
+    let (list, at) = locate(&mut graphic.nodes, id).ok_or(OpError::MissingNode(id))?;
+    list.remove(at);
+    tidy(clip);
+    Ok(())
+}
+
+pub(crate) fn resize(
+    clip: &mut Clip,
+    width: f64,
+    height: f64,
+    fit: Option<Fit>,
+) -> Result<(), OpError> {
+    let graphic = graphic_of(clip)?;
+    (graphic.width, graphic.height) = (width, height);
+    graphic.fit = fit.unwrap_or(graphic.fit);
+    Ok(())
+}
+
+/// Turns a text or sticker clip into a graphic of one node that looks the same.
+pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
+    let refused = |why| Err(OpError::Invalid(why));
+    let node_id = p.alloc_id();
+    let canvas = [p.canvas.width, p.canvas.height].map(f64::from);
+    let assets = std::mem::take(&mut p.assets);
+    let result = crate::apply_helpers::with_clip_result(p, id, |clip| {
+        let mut graphic = match &clip.kind {
+            ClipKind::Text(content) => {
+                // These go by the size of the letters, which only the font knows.
+                let plain = Transform {
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    crop: Default::default(),
+                    ..clip.transform
+                };
+                if clip.mask.is_some() || clip.transform != plain {
+                    return refused("conversion: remove the crop, mask and anchor first");
+                }
+                let text = Node {
+                    x: canvas[0] / 2.0,
+                    y: canvas[1] / 2.0,
+                    ..Node::text((**content).clone())
+                };
+                Graphic {
+                    nodes: vec![text],
+                    ..Graphic::new(canvas[0], canvas[1])
+                }
+            }
+            ClipKind::Sticker { asset } => sticker(&assets, *asset)?,
+            _ => return refused("conversion: only text and stickers become graphics"),
+        };
+        graphic.nodes[0].id = node_id;
+        clip.kind = ClipKind::Graphic(Box::new(graphic));
+        (clip.trim_in, clip.speed) = (Ticks::ZERO, Speed::default());
+        if let Some(track) = clip.keyframes.remove(&PropertyPath::TextColor) {
+            let color = PropertyPath::Node {
+                node: node_id,
+                property: NodeProperty::TextColor,
+            };
+            clip.keyframes.insert(color, track);
+        }
+        Ok(())
+    });
+    p.assets = assets;
+    result
+}
+
+fn sticker(assets: &[Asset], id: Id) -> Result<Graphic, OpError> {
+    let asset = assets
+        .iter()
+        .find(|asset| asset.id == id)
+        .ok_or(OpError::MissingAsset(id))?;
+    let facts = asset.facts.as_ref();
+    let known = facts.filter(|facts| facts.width > 0 && facts.height > 0);
+    let Some((width, height)) = known.map(|facts| (facts.width, facts.height)) else {
+        return Err(OpError::Invalid(
+            "conversion: the size of the picture is not known",
+        ));
+    };
+    let (width, height) = (f64::from(width), f64::from(height));
+    let picture = Node {
+        pin: Pin {
+            x: Hold::Scale,
+            y: Hold::Scale,
+        },
+        ..Node::new(NodeKind::Image {
+            asset: id,
+            fit: ImageFit::Stretch,
+            corner_radius: 0.0,
+        })
+    };
+    Ok(Graphic {
+        fit: Fit::Own,
+        nodes: vec![picture.at(0.0, 0.0, width, height)],
+        ..Graphic::new(width, height)
+    })
+}

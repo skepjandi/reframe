@@ -12,6 +12,7 @@ use crate::clipedit::{
 };
 use crate::diff::{diff, restore};
 use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
+use crate::graphic::edit as nodes;
 use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::links::{self, Ties};
 use crate::op::{
@@ -353,7 +354,10 @@ impl Run {
             } => {
                 refuse_locked(p, *track)?;
                 let id = p.alloc_id();
-                let clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
+                let mut clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
+                if let ClipKind::Graphic(graphic) = &mut clip.kind {
+                    nodes::adopt(&mut graphic.nodes, &mut || p.alloc_id())?;
+                }
                 self.placed(p, *track, clip)
             }
             O::MoveClip { clip, track, start } => {
@@ -644,6 +648,37 @@ impl Run {
                 let clip = Clip::new(id, kind, *start, *duration, Ticks::ZERO);
                 self.placed(p, *track, clip)
             }
+
+            O::AddNode {
+                clip,
+                parent,
+                index,
+                node,
+            } => {
+                let mut node = [(**node).clone()];
+                nodes::adopt(&mut node, &mut || p.alloc_id())?;
+                let [node] = node;
+                with_clip_result(p, *clip, |c| nodes::add(c, *parent, *index, node))
+            }
+            O::UpdateNode {
+                clip,
+                node,
+                changes,
+            } => with_clip_result(p, *clip, |c| nodes::update(c, *node, changes)),
+            O::MoveNode {
+                clip,
+                node,
+                parent,
+                index,
+            } => with_clip_result(p, *clip, |c| nodes::relocate(c, *node, *parent, *index)),
+            O::DeleteNode { clip, node } => with_clip_result(p, *clip, |c| nodes::delete(c, *node)),
+            O::SetGraphicSize {
+                clip,
+                width,
+                height,
+                fit,
+            } => with_clip_result(p, *clip, |c| nodes::resize(c, *width, *height, *fit)),
+            O::ConvertToGraphic { clip } => nodes::convert(p, *clip),
 
             O::AddMarker {
                 time,

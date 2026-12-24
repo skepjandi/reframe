@@ -1,6 +1,6 @@
 //! Addresses of animatable properties on a clip, written as dotted strings in project files
 //! (`opacity`, `transform.position_x`, `audio.volume`, `adjust.brightness`,
-//! `effect.<uid>.<param>`, `mask.feather`).
+//! `effect.<uid>.<param>`, `mask.feather`, `node.<id>.position`).
 
 use std::fmt;
 use std::str::FromStr;
@@ -8,6 +8,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::effects::valid_param_name;
+use crate::graphic::NodeProperty;
 use crate::keyframe::ValueKind;
 use crate::project::Id;
 use crate::visual::AdjustmentParam;
@@ -82,6 +83,11 @@ pub enum PropertyPath {
     FlipV,
     /// The colour of a text clip's letters.
     TextColor,
+    /// A value of a node of a graphic clip.
+    Node {
+        node: Id,
+        property: NodeProperty,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -92,7 +98,7 @@ pub struct PathError(pub String);
 pub const EFFECT_PARAM_RANGE: (f64, f64) = (-1.0e9, 1.0e9);
 
 impl PropertyPath {
-    /// Every property that may move over time, except the parameters of effects.
+    /// Every property that may move over time, except the parameters of effects and the values of nodes.
     pub fn fixed() -> Vec<PropertyPath> {
         let mut paths = vec![
             PropertyPath::Opacity,
@@ -137,6 +143,7 @@ impl PropertyPath {
             PropertyPath::Adjustment(param) => param.range(),
             PropertyPath::Effect { .. } => EFFECT_PARAM_RANGE,
             PropertyPath::Mask(param) => param.range(),
+            PropertyPath::Node { property, .. } => property.range(),
             PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => (0.0, 1.0),
         }
     }
@@ -146,6 +153,7 @@ impl PropertyPath {
         match self {
             PropertyPath::FlipH | PropertyPath::FlipV => ValueKind::Switch,
             PropertyPath::TextColor => ValueKind::Color,
+            PropertyPath::Node { property, .. } => property.kind(),
             _ => ValueKind::Number,
         }
     }
@@ -172,6 +180,7 @@ impl fmt::Display for PropertyPath {
             PropertyPath::FlipH => f.write_str("transform.flip_h"),
             PropertyPath::FlipV => f.write_str("transform.flip_v"),
             PropertyPath::TextColor => f.write_str("text.color"),
+            PropertyPath::Node { node, property } => write!(f, "node.{}.{property}", node.0),
         }
     }
 }
@@ -181,6 +190,10 @@ impl FromStr for PropertyPath {
 
     fn from_str(text: &str) -> Result<Self, PathError> {
         let bad = || PathError(text.to_owned());
+        let id = |digits: &str| {
+            let id = digits.parse::<u64>().ok();
+            id.filter(|n| n.to_string() == digits).map(Id)
+        };
         Ok(match text {
             "opacity" => PropertyPath::Opacity,
             "transform.position_x" => PropertyPath::PositionX,
@@ -208,13 +221,18 @@ impl FromStr for PropertyPath {
                     PropertyPath::Mask(param)
                 } else if let Some(rest) = text.strip_prefix("effect.") {
                     let (uid, param) = rest.split_once('.').ok_or_else(bad)?;
-                    let canonical = uid.parse::<u64>().ok().filter(|n| n.to_string() == uid);
                     if !valid_param_name(param) {
                         return Err(bad());
                     }
                     PropertyPath::Effect {
-                        uid: Id(canonical.ok_or_else(bad)?),
+                        uid: id(uid).ok_or_else(bad)?,
                         param: param.to_owned(),
+                    }
+                } else if let Some(rest) = text.strip_prefix("node.") {
+                    let (node, name) = rest.split_once('.').ok_or_else(bad)?;
+                    PropertyPath::Node {
+                        node: id(node).ok_or_else(bad)?,
+                        property: name.parse().map_err(|()| bad())?,
                     }
                 } else {
                     return Err(bad());
@@ -247,6 +265,10 @@ mod tests {
             uid: Id(12),
             param: "radius".into(),
         });
+        paths.extend(NodeProperty::ALL.into_iter().map(|property| {
+            let node = Id(3);
+            PropertyPath::Node { node, property }
+        }));
         paths
     }
 

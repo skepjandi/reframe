@@ -45,7 +45,7 @@ impl JsonSchema for PropertyPath {
             "description": "A property that takes keyframes, for example transform.scale_x.",
             "type": "string",
             "pattern": "^(opacity|transform\\.[a-z_.]+|audio\\.(volume|pan)|adjust\\.[a-z_]+\
-                        |mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+)$",
+                        |mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+|node\\.[0-9]+\\.[a-z_.]+)$",
         })
     }
 }

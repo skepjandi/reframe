@@ -323,6 +323,7 @@ impl Renderer {
             ClipKind::Text(_)
             | ClipKind::Sticker { .. }
             | ClipKind::Effect
+            | ClipKind::Graphic(_)
             | ClipKind::Freeze { .. } => {
                 return Ok(None);
             }

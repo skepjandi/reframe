@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::clip::{Clip, ClipKind};
+use crate::graphic::NodeKind;
 use crate::project::{Asset, AssetKind, Id, Project, ProjectError, Timeline};
 
 pub const MAX_SLOTS: usize = 256;
@@ -216,6 +217,11 @@ pub(crate) fn instantiate(
                 ClipKind::Media { asset }
                 | ClipKind::Sticker { asset }
                 | ClipKind::Freeze { asset, .. } => *asset = remap(*asset),
+                ClipKind::Graphic(graphic) => graphic.visit_mut(&mut |node| {
+                    if let NodeKind::Image { asset, .. } = &mut node.kind {
+                        *asset = remap(*asset);
+                    }
+                }),
                 _ => {}
             }
         }

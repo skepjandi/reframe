@@ -37,6 +37,15 @@ pub struct Shadow {
     pub blur: f64,
 }
 
+impl Shadow {
+    pub(crate) fn validate(&self, field: &'static str) -> FieldResult {
+        let ok = in_range(self.dx, -2000.0, 2000.0)
+            && in_range(self.dy, -2000.0, 2000.0)
+            && in_range(self.blur, 0.0, 500.0);
+        check(ok, field)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -147,10 +156,7 @@ impl TextContent {
             check(in_range(stroke.width, 0.0, 500.0), "text.stroke")?;
         }
         if let Some(shadow) = &self.shadow {
-            let ok = in_range(shadow.dx, -2000.0, 2000.0)
-                && in_range(shadow.dy, -2000.0, 2000.0)
-                && in_range(shadow.blur, 0.0, 500.0);
-            check(ok, "text.shadow")?;
+            shadow.validate("text.shadow")?;
         }
         if let Some(background) = &self.background {
             let ok = in_range(background.padding, 0.0, 1000.0)

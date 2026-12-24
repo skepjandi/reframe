@@ -411,6 +411,14 @@
       ],
       "type": "object"
     },
+    "Cap": {
+      "enum": [
+        "butt",
+        "round",
+        "square"
+      ],
+      "type": "string"
+    },
     "CaptionSet": {
       "additionalProperties": false,
       "description": "Cues timed in the source of the clips that name the set in `captions`. Clips cut from one\nrecording share a set, and each shows the words it plays.",
@@ -678,7 +686,7 @@
           "additionalProperties": false,
           "description": "Animated properties; key times are relative to the clip's start.",
           "patternProperties": {
-            "^(opacity|transform\\.[a-z_.]+|audio\\.(volume|pan)|adjust\\.[a-z_]+|mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+)$": {
+            "^(opacity|transform\\.[a-z_.]+|audio\\.(volume|pan)|adjust\\.[a-z_]+|mask\\.[a-z_]+|text\\.color|effect\\.[0-9]+\\..+|node\\.[0-9]+\\.[a-z_.]+)$": {
               "$ref": "#/$defs/KeyframeTrack"
             }
           },
@@ -981,6 +989,41 @@
             "source_time"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A small vector scene, drawn on the device.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/Fit"
+            },
+            "height": {
+              "format": "double",
+              "type": "number"
+            },
+            "nodes": {
+              "description": "From the bottom to the top.",
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "graphic",
+              "type": "string"
+            },
+            "width": {
+              "description": "The size the nodes were placed for.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "width",
+            "height"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1192,6 +1235,13 @@
       },
       "type": "object"
     },
+    "Direction": {
+      "enum": [
+        "row",
+        "column"
+      ],
+      "type": "string"
+    },
     "Duck": {
       "additionalProperties": false,
       "description": "Auto-ducking: while other clips of the same timeline carry speech (the energy-based\nvoice-activity detector of `reframe-ai`), this clip is attenuated by `amount_db`,\nfading down over `attack` and back up over `release`.",
@@ -1254,6 +1304,13 @@
       "description": "Values by namespaced name, for example `com.example.rating`.",
       "type": "object"
     },
+    "FillRule": {
+      "enum": [
+        "non_zero",
+        "even_odd"
+      ],
+      "type": "string"
+    },
     "Filter": {
       "additionalProperties": false,
       "properties": {
@@ -1270,6 +1327,21 @@
         "id"
       ],
       "type": "object"
+    },
+    "Fit": {
+      "description": "How a graphic meets a canvas that is not its design size.",
+      "oneOf": [
+        {
+          "const": "canvas",
+          "description": "It covers the canvas: the shorter sides match, and pins place the nodes along the longer.",
+          "type": "string"
+        },
+        {
+          "const": "own",
+          "description": "It keeps its own shape, one unit to a canvas pixel, like a sticker.",
+          "type": "string"
+        }
+      ]
     },
     "FrameRate": {
       "description": "A frame rate as the exact fraction `num/den` frames per second whose frame is a whole number\nof ticks. Constructing or deserializing one that is not exact is an error, so every\n`FrameRate` in the program has an exact [`FrameRate::ticks_per_frame`].",
@@ -1321,6 +1393,37 @@
       ],
       "type": "object"
     },
+    "Hold": {
+      "description": "What one side of a node holds on to when its parent is wider or narrower than designed.",
+      "oneOf": [
+        {
+          "enum": [
+            "center"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "start",
+          "description": "The left or top edge.",
+          "type": "string"
+        },
+        {
+          "const": "end",
+          "description": "The right or bottom edge.",
+          "type": "string"
+        },
+        {
+          "const": "stretch",
+          "description": "Both edges: the node grows and shrinks with its parent.",
+          "type": "string"
+        },
+        {
+          "const": "scale",
+          "description": "Position and size in proportion to the parent.",
+          "type": "string"
+        }
+      ]
+    },
     "HslQualifier": {
       "additionalProperties": false,
       "properties": {
@@ -1366,6 +1469,26 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "ImageFit": {
+      "oneOf": [
+        {
+          "enum": [
+            "stretch"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "contain",
+          "description": "All of the picture, inside the box.",
+          "type": "string"
+        },
+        {
+          "const": "cover",
+          "description": "All of the box, the picture cut.",
+          "type": "string"
+        }
+      ]
     },
     "Interpolation": {
       "description": "How the value moves from this key to the next.",
@@ -1423,6 +1546,14 @@
           "type": "object"
         }
       ]
+    },
+    "Join": {
+      "enum": [
+        "miter",
+        "round",
+        "bevel"
+      ],
+      "type": "string"
     },
     "KeyValue": {
       "anyOf": [
@@ -1686,6 +1817,500 @@
         }
       ]
     },
+    "Matte": {
+      "additionalProperties": false,
+      "description": "Cuts a node to the shape of the node beside it with this id, which is not drawn itself.",
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/MatteBy"
+        },
+        "invert": {
+          "type": "boolean"
+        },
+        "node": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "MatteBy": {
+      "oneOf": [
+        {
+          "const": "alpha",
+          "description": "Shown where the other node is opaque.",
+          "type": "string"
+        },
+        {
+          "const": "brightness",
+          "description": "Shown where the other node is bright.",
+          "type": "string"
+        }
+      ]
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode"
+        },
+        "blur": {
+          "description": "Gaussian blur radius.",
+          "format": "double",
+          "type": "number"
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shapes only; text has its own colours."
+        },
+        "height": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "default": 0,
+          "description": "Given out by the project. In an operation that adds nodes it only tells them apart, and may\nbe left out."
+        },
+        "kind": {
+          "$ref": "#/$defs/NodeKind"
+        },
+        "locked": {
+          "description": "Not to be selected or changed by hand on the picture.",
+          "type": "boolean"
+        },
+        "matte": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Matte"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        },
+        "pin": {
+          "$ref": "#/$defs/Pin"
+        },
+        "pivot_x": {
+          "description": "A fraction of the node's box.",
+          "format": "double",
+          "type": "number"
+        },
+        "pivot_y": {
+          "format": "double",
+          "type": "number"
+        },
+        "rotation": {
+          "description": "Clockwise degrees about the pivot.",
+          "format": "double",
+          "type": "number"
+        },
+        "safe": {
+          "description": "Kept inside the safe area of the canvas: moved, and made smaller if it must be. Only for\nnodes that are not in a group.",
+          "type": "boolean"
+        },
+        "scale_x": {
+          "format": "double",
+          "type": "number"
+        },
+        "scale_y": {
+          "format": "double",
+          "type": "number"
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shadow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stroke": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "description": "Absent: as big as the content. Text and groups only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x": {
+          "default": 0.0,
+          "description": "The upper left corner in the parent. On an axis without a size, where the pin holds: the\nleft edge, the middle or the right edge.",
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "NodeKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "clip": {
+              "description": "Hides what lies outside the group's box.",
+              "type": "boolean"
+            },
+            "stack": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Stack"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lays the children out one after the other; their positions then shift them from there."
+            },
+            "type": {
+              "const": "group",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "corner_radius": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "rectangle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "ellipse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A regular polygon, or a star when it has an inner radius.",
+          "properties": {
+            "inner_ratio": {
+              "description": "The inner radius of a star as a fraction of the outer.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "points": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "polygon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "description": "SVG path data.",
+              "type": "string"
+            },
+            "rule": {
+              "$ref": "#/$defs/FillRule"
+            },
+            "type": {
+              "const": "path",
+              "type": "string"
+            },
+            "view": {
+              "description": "The size of the coordinates in `data`, stretched to the node's box. Absent: they are\nthe node's own.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "$ref": "#/$defs/TextContent"
+            },
+            "fit": {
+              "$ref": "#/$defs/TextFit"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            },
+            "vertical": {
+              "$ref": "#/$defs/Place",
+              "description": "Where the text sits in a box that is higher."
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id"
+            },
+            "corner_radius": {
+              "format": "double",
+              "type": "number"
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit"
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Outline": {
+      "additionalProperties": false,
+      "properties": {
+        "cap": {
+          "$ref": "#/$defs/Cap"
+        },
+        "dash": {
+          "description": "Lengths of dashes and gaps in turn.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "dash_offset": {
+          "format": "double",
+          "type": "number"
+        },
+        "join": {
+          "$ref": "#/$defs/Join"
+        },
+        "paint": {
+          "$ref": "#/$defs/Paint"
+        },
+        "trim_end": {
+          "format": "double",
+          "type": "number"
+        },
+        "trim_offset": {
+          "description": "Moves the drawn part along the line, in turns.",
+          "format": "double",
+          "type": "number"
+        },
+        "trim_start": {
+          "description": "The drawn part of the line, 0 to 1 of its length: animate the end to draw it on.",
+          "format": "double",
+          "type": "number"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "paint",
+        "width"
+      ],
+      "type": "object"
+    },
+    "Paint": {
+      "description": "Points of a gradient are fractions of the node's box.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/Rgba"
+            },
+            "type": {
+              "const": "solid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/Stop"
+              },
+              "type": "array"
+            },
+            "to": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": {
+              "const": "linear",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "to",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "radius": {
+              "description": "A fraction of the box on each axis, so the gradient is as wide and as high as the box.",
+              "format": "double",
+              "type": "number"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/Stop"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "radial",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
+            "radius",
+            "stops"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ParamValue": {
       "oneOf": [
         {
@@ -1797,6 +2422,28 @@
         "y"
       ],
       "type": "object"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/Hold",
+          "default": "center"
+        },
+        "y": {
+          "$ref": "#/$defs/Hold",
+          "default": "center"
+        }
+      },
+      "type": "object"
+    },
+    "Place": {
+      "enum": [
+        "start",
+        "center",
+        "end"
+      ],
+      "type": "string"
     },
     "Point": {
       "additionalProperties": false,
@@ -1971,6 +2618,44 @@
       },
       "type": "object"
     },
+    "Stack": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/Place",
+          "description": "Across the direction."
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "gap": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "direction"
+      ],
+      "type": "object"
+    },
+    "Stop": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        }
+      },
+      "required": [
+        "at",
+        "color"
+      ],
+      "type": "object"
+    },
     "Stroke": {
       "additionalProperties": false,
       "properties": {
@@ -2043,6 +2728,120 @@
         "corner_radius"
       ],
       "type": "object"
+    },
+    "TextContent": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/Align",
+          "default": "center"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextBox"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bold": {
+          "default": false,
+          "type": "boolean"
+        },
+        "char_animation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CharAnimation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "$ref": "#/$defs/Rgba",
+          "default": "#FFFFFFFF"
+        },
+        "font_family": {
+          "default": "sans-serif",
+          "type": "string"
+        },
+        "italic": {
+          "default": false,
+          "type": "boolean"
+        },
+        "letter_spacing": {
+          "default": 0.0,
+          "description": "Extra space between characters, in canvas pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "line_spacing": {
+          "default": 1.0,
+          "description": "Multiplier on the font's line height.",
+          "format": "double",
+          "type": "number"
+        },
+        "preset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shadow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "default": 64.0,
+          "description": "Height in canvas pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "stroke": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stroke"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "underline": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "TextFit": {
+      "oneOf": [
+        {
+          "const": "grow",
+          "description": "The box gets as high as the text needs.",
+          "type": "string"
+        },
+        {
+          "const": "shrink",
+          "description": "The letters get as small as the box needs.",
+          "type": "string"
+        }
+      ]
     },
     "Timeline": {
       "additionalProperties": false,

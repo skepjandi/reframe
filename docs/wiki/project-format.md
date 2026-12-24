@@ -89,17 +89,46 @@ Clip {
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
 
-**Clip kinds** (`kind.type`): `media {asset}` (video, image or audio asset), `text {…TextContent}`, `sticker {asset}`, `effect` (adjustment layer: its effects, filter and adjustments apply to everything below), `compound {timeline}` (a nested timeline, nesting depth at most 4), `freeze {asset, source_time}`.
+**Clip kinds** (`kind.type`): `media {asset}` (video, image or audio asset), `text {…TextContent}`, `sticker {asset}`, `effect` (adjustment layer: its effects, filter and adjustments apply to everything below), `compound {timeline}` (a nested timeline, nesting depth at most 4), `freeze {asset, source_time}`, `graphic {…Graphic}` (a vector scene, see [Graphic clips](#graphic-clips)).
 
-**Track placement:** main and overlay tracks take video/image media, freeze and compound clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
+**Track placement:** main and overlay tracks take video/image media, freeze, compound and graphic clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
 
 **TextContent:** `text, font_family, size, color, stroke{color,width}, shadow{color,dx,dy,blur}, background{color,padding,corner_radius}, align, letter_spacing, line_spacing, bold, italic, underline, preset?, char_animation{id,stagger}?`.
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
 
-**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. No property is a point yet; graphic clips (#107) bring the first. Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
+**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. The only points are the positions of nodes in [graphic clips](#graphic-clips). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
 
 **Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
+
+### Graphic clips
+
+`crates/core/src/graphic/`. One clip on the timeline that holds a small vector scene. It is moved, trimmed, faded, masked and graded like any other clip, and every shape in it stays editable.
+
+```
+Graphic { width, height, fit: canvas | own, nodes: Node[] }     // nodes from the bottom to the top
+Node {
+  id, name?, hidden?, locked?, kind,
+  x, y, width?, height?                  // where it lies at the design size; the size is optional for text and groups
+  pin { x, y: start | center | end | stretch | scale }?        // default center
+  safe?                                  // kept inside the safe area; not inside groups
+  rotation?, scale_x?, scale_y?, pivot_x?, pivot_y?, opacity?, blend?, blur?, shadow?
+  matte { node, by: alpha | brightness, invert }?   // cut to the shape of a node beside it, which is not drawn itself
+  fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset }?   // shapes only
+}
+kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle { corner_radius } | ellipse
+        | polygon { points, inner_ratio? } | path { data, view?, rule } | text { content: TextContent, fit: grow | shrink, vertical }
+        | image { asset, fit: contain | cover | stretch, corner_radius }
+Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] }   // points are fractions of the node's box
+```
+
+**Other shapes of canvas.** Nodes are placed for the design size. On another canvas a graphic with `fit: canvas` covers it: the shorter sides match, and the pins say what each node does with the longer one. It keeps its distance to an edge or to the middle, grows with the canvas (`stretch`), or moves and grows in proportion (`scale`). Groups pass this on to their children. `safe` moves a node inside the safe area, 5% from every edge, and breaks text into more lines or makes the node smaller if it must. With `fit: own` a graphic keeps its shape, one unit to a canvas pixel, like a sticker. Without a width or height a node is as big as its content, and `x` or `y` then says where its pin holds: an edge or the middle. A box turned by `rotation` counts as if it were upright.
+
+**Text** breaks at the node's width, or at 90% of its parent's without one. `grow` makes the box as high as the text; `shrink` makes the letters smaller until they fit. Only the font knows how big text is, so `Graphic::layout(canvas, moment, measure)` takes that as a function. All other arithmetic is in the core, the same for player, export and editor.
+
+**Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`.
+
+**Limits:** 2,000 nodes, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
 
 ### Captions
 
@@ -231,6 +260,12 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `remove_keyframe` | `clip`, `path`, `time` | removing the last key removes the track |
 | `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
+| `add_node` | `clip`, `parent?`, `index?`, `node` | into a group or the graphic, on top or at `index` from the bottom. A graphic clip itself comes from `add_clip`. Ids in new nodes only tell them apart (for mattes) and may be left out; the project gives fresh ones, each node before its children |
+| `update_node` | `clip`, `node`, `changes` | a JSON merge patch (RFC 7396) of the node as it is in the file: other fields stay, `null` is the default, an object of another `type` replaces the old one. Not for `id` and `children` |
+| `move_node` | `clip`, `node`, `parent?`, `index?` | another order or another group |
+| `delete_node` | `clip`, `node` | with its children, their keyframes, and mattes that name them |
+| `set_graphic_size` | `clip`, `width`, `height`, `fit?` | the design size; nodes keep their places |
+| `convert_to_graphic` | `clip` | a text clip or picture sticker becomes a graphic of one node that looks the same. Refused for text with a crop, a mask or a moved anchor, and for pictures of unknown size |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
 | `set_canvas` / `set_background` / `rename_project` | | |
@@ -312,14 +347,13 @@ Errors exit with code 2 and a message on stderr.
 ```
 Project   + color
 Clip      + animations[]
-          ~ kind: + graphic
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
 ```
 
 **Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020.
 
-**Graphic clips and motion (#107, #109).** `kind: graphic` holds a design size and a tree of nodes. `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. Both sections are completed by those issues.
+**Motion (#109).** `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. The section is completed by that issue. Brand colours (#113) and the values a graphic exposes (#114) also join this version.
 
 ## Not built yet
 
