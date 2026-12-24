@@ -328,6 +328,25 @@ ApplicationWindow {
     function _toolShown(id) { return shell.tool === id && !shell.chatting && (!Theme.phone || shell.toolPanel.opened) }
     readonly property bool measuring: scopesWanted && _toolShown("color")
     onMeasuringChanged: act("set_scopes", { on: measuring })
+    readonly property bool hdrProject: !!project.color && project.color.range === "hdr"
+    property bool hdrWindowWanted: false
+    readonly property string previewGeneration: backend.previewUrl.toString().split("/").pop()
+    property bool markingHighlights: false
+    readonly property var hdrView: ({ window: hdrWindowWanted && hdrProject, marks: markingHighlights && hdrProject })
+    onHdrViewChanged: act("set_hdr_view", hdrView)
+    Loader {
+        id: hdrWindow
+        // it is made anew on another screen
+        function renew() { active = false; active = Qt.binding(() => win.hdrView.window) }
+        active: win.hdrView.window
+        sourceComponent: HdrWindow {
+            visible: true
+            generation: win.previewGeneration
+            aspect: win.project.width / win.project.height
+            onScreenMoved: Qt.callLater(hdrWindow.renew)
+            onDismissed: win.hdrWindowWanted = false
+        }
+    }
     readonly property bool canvasShown: _toolShown("canvas")
     onCanvasShownChanged: if (!canvasShown && project.tried_color) act("try_color", {})
     property bool windowedMaximized: false
@@ -1060,6 +1079,12 @@ ApplicationWindow {
                     cache: false
                     asynchronous: true
                 }
+                Badge {
+                    visible: win.hdrProject && !backend.playing && !shell.fullscreen
+                    text: win.markingHighlights ? "Stripes: brighter than white" : "HDR shown in normal colours"
+                    x: Theme.space2
+                    y: Theme.space2
+                }
                 TransformOverlay {
                     visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip
                              && inspectorData.kind !== "audio"
@@ -1498,6 +1523,12 @@ ApplicationWindow {
             onBackgroundPicked: background => act("set_background", { background: background })
             onColorTried: color => act("try_color", color === null ? {} : { color: color })
             onColorPicked: color => act("set_color", { color: color })
+            canShowHdr: Qt.platform.os === "osx" || Qt.platform.os === "windows"
+            hdrWindow: win.hdrWindowWanted
+            hdrOnScreen: hdrWindow.item !== null && hdrWindow.item.showsHdr
+            onHdrWindowToggled: on => win.hdrWindowWanted = on
+            marking: win.markingHighlights
+            onMarkingToggled: on => win.markingHighlights = on
         }
     }
     Component {
@@ -1562,7 +1593,7 @@ ApplicationWindow {
             onLutColorsEdited: (id, colors) => act("set_lut_colors", { lut: id, colors: colors })
             scales: registriesData.scopes
             hdr: (win.project.tried_color || win.project.color).range === "hdr"
-            generation: backend.previewUrl.toString().split("/").pop()
+            generation: win.previewGeneration
             measuring: win.scopesWanted
             onMeasuringToggled: on => win.scopesWanted = on
             onImportRequested: win.requestImport()

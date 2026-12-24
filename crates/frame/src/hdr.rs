@@ -272,6 +272,54 @@ impl DeepFrame {
 }
 
 impl HdrFrame {
+    /// The PQ signal in 16 bits, for a program that only passes on pictures of bytes: the high bytes
+    /// in the left half of a picture twice as wide, the low bytes in the right half.
+    pub fn to_signal_bytes(&self) -> Result<Frame, FrameError> {
+        let mut out = Frame::filled(
+            self.width().saturating_mul(2),
+            self.height(),
+            [0, 0, 0, 255],
+        )?;
+        let row = out.row_len();
+        out.data_mut()
+            .par_chunks_mut(row)
+            .zip(self.data().par_chunks(self.row_len()))
+            .for_each(|(to, from)| {
+                let (high, low) = to.split_at_mut(row / 2);
+                let to = high.as_chunks_mut::<4>().0.iter_mut();
+                let to = to.zip(low.as_chunks_mut::<4>().0);
+                for ((high, low), [r, g, b, _]) in to.zip(from.as_chunks::<4>().0) {
+                    let light = [r.to_linear(), g.to_linear(), b.to_linear()];
+                    for (c, signal) in pq_from_light(light).into_iter().enumerate() {
+                        let code = (signal.clamp(0.0, 1.0) * 65_535.0 + 0.5) as u16;
+                        [high[c], low[c]] = code.to_be_bytes();
+                    }
+                }
+            });
+        Ok(out)
+    }
+
+    /// Draws stripes into `normal`, the same picture for a normal screen, wherever this one is
+    /// brighter than the white of text: a normal screen cannot show how bright it is there.
+    pub fn mark_highlights(&self, normal: &mut Frame) {
+        if (self.width(), self.height()) != (normal.width(), normal.height()) {
+            return;
+        }
+        let (row, stripe) = (normal.row_len(), (self.height() / 90).max(3) as usize);
+        let rows = normal.data_mut().par_chunks_mut(row);
+        let rows = rows.zip(self.data().par_chunks(self.row_len()));
+        rows.enumerate().for_each(|(y, (to, from))| {
+            let to = to.as_chunks_mut::<4>().0.iter_mut();
+            for (x, (to, [r, g, b, _])) in to.zip(from.as_chunks::<4>().0).enumerate() {
+                let light = [r.to_linear(), g.to_linear(), b.to_linear()];
+                // A little above white, so that white titles stay clean.
+                if dot(&LUMA_BT2020, &light) > 1.02 && ((x + y) / stripe).is_multiple_of(2) {
+                    *to = [0, 0, 0, 255];
+                }
+            }
+        });
+    }
+
     /// The picture as a normal screen shows it. Highlights up to [`HLG_PEAK_NITS`] are rolled off.
     pub fn to_normal(&self) -> Result<Frame, FrameError> {
         map(self, |[r, g, b, a]| {
@@ -289,6 +337,38 @@ mod tests {
     fn hdr(nits: f32) -> HdrFrame {
         let value = Bright::from_linear(nits / HDR_WHITE_NITS);
         HdrFrame::filled(1, 1, [value, value, value, Bright::FULL]).unwrap()
+    }
+
+    #[test]
+    fn signal_bytes_keep_sixteen_bits() {
+        for nits in [0.0, 1.0, 203.0, 600.0, 4000.0] {
+            let bytes = hdr(nits).to_signal_bytes().unwrap();
+            assert_eq!((bytes.width(), bytes.height()), (2, 1));
+            let (high, low) = (bytes.pixel(0, 0).unwrap(), bytes.pixel(1, 0).unwrap());
+            assert_eq!((high[3], low[3]), (255, 255));
+            let signal = f32::from(u16::from_be_bytes([high[1], low[1]])) / 65_535.0;
+            let back = pq_eotf(signal) * PQ_PEAK_NITS;
+            assert!((back - nits).abs() <= nits * 0.005 + 0.01, "{nits}: {back}");
+        }
+    }
+
+    #[test]
+    fn only_light_above_white_is_marked() {
+        let stripes = |nits: f32| {
+            let value = Bright::from_linear(nits / HDR_WHITE_NITS);
+            let light = HdrFrame::filled(16, 16, [value, value, value, Bright::FULL]).unwrap();
+            let mut normal = light.to_normal().unwrap();
+            let before = normal.clone();
+            light.mark_highlights(&mut normal);
+            let changed = normal
+                .data()
+                .iter()
+                .zip(before.data())
+                .filter(|(a, b)| a != b);
+            changed.count()
+        };
+        assert_eq!((stripes(100.0), stripes(203.0)), (0, 0));
+        assert!(stripes(300.0) > 16 * 16);
     }
 
     #[test]

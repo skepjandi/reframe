@@ -172,6 +172,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `set_color` | `color` (JSON object: the core `ColorSettings`: `range` `normal` or `hdr`, `precision` `standard` or `high`, `blending` `classic` or `light`; what is left out is the default) | One undo step |
 | `try_color` | `color?` (as in `set_color`; none ends it) | The player shows the project with these colours. The project does not change; `set_color` ends the trial |
 | `set_scopes` | `on?` (default true) | Measure the preview, for `image://scopes/…` |
+| `set_hdr_view` | `window?`, `marks?` (default false) | For an HDR project: keep the light of the preview, for `image://frames/hdr/…`, and draw stripes over everything brighter than white |
 | `set_magnet` | `on?` (default true) | Magnetic timeline: clips close gaps on delete/move |
 
 ### Assets
@@ -512,6 +513,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
 - The C++ side (`cpp/frame_provider.cpp`) registers the `QQuickImageProvider`s `frames`, `scopes`, `thumbs` and `waveforms` before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
   - `frames/<generation>` — the preview picture.
+  - `frames/hdr/<generation>` — the PQ signal of the newest picture of an HDR project, while `set_hdr_view` has `window`. Twice as wide: Qt Quick turns every picture into 8 bits, so the high bytes are on the left and the low bytes on the right, and `shaders/hdr_view.frag` puts them together.
   - `scopes/<waveform|vectorscope|histogram>/<generation>` — a diagram of the newest picture (`reframe_engine::Scopes`, 256 pixels square), while `set_scopes` is on. It measures the picture before it is made ready for a normal screen, so HDR projects show nits.
   - `waveforms/clip/<id>/<key>/<asset duration>/<from>/<columns>/<clip width>/<height>/<rrggbb>` — a part of a clip's waveform, one bar per column, drawn from the peaks of the whole file (100 per second, `waveform.rs`). Coarser levels above them keep a picture of an hour as cheap as one of a second. Trim, speed and direction are applied on the way.
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.

@@ -265,6 +265,15 @@ impl Gestures {
     }
 }
 
+/// What the player adds for an HDR project.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HdrView {
+    /// The picture's light is kept, for a window on a screen that shows HDR.
+    pub window: bool,
+    /// Stripes over everything brighter than a normal screen shows.
+    pub marks: bool,
+}
+
 pub struct EditorState {
     pub(crate) doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
@@ -333,6 +342,8 @@ pub struct EditorState {
     tried_color: Option<ColorSettings>,
     /// The preview is measured.
     scopes: bool,
+    /// What an HDR picture gets besides: its light for a window that shows HDR, and marks.
+    hdr_view: HdrView,
     /// An earlier version that the player shows in place of the project.
     shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
@@ -453,6 +464,7 @@ impl EditorState {
             unkeyed: None,
             tried_color: None,
             scopes: false,
+            hdr_view: HdrView::default(),
             shown_instead: None,
             context,
             snapshot: None,
@@ -1511,6 +1523,8 @@ impl EditorState {
             use_proxies: self.use_proxies,
             playing: self.playing,
             scopes: self.scopes,
+            hdr: self.hdr_view.window,
+            marks: self.hdr_view.marks,
             cutout: self.cutout.clone(),
         });
         match result {
@@ -1548,6 +1562,14 @@ impl EditorState {
     pub fn set_scopes(&mut self, on: bool) {
         if self.scopes != on {
             self.scopes = on;
+            self.request_preview();
+        }
+    }
+
+    /// How the player helps to judge an HDR project; see [`HdrView`].
+    pub fn set_hdr_view(&mut self, view: HdrView) {
+        if self.hdr_view != view {
+            self.hdr_view = view;
             self.request_preview();
         }
     }

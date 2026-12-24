@@ -297,6 +297,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ),
         ("try_color", Left(SETTINGS)),
         ("set_scopes", Left(SETTINGS)),
+        ("set_hdr_view", Left(SETTINGS)),
         ("set_magnet", By("apply_edits magnet")),
         (
             "bundled_assets",

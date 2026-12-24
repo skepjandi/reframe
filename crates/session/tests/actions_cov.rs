@@ -506,6 +506,12 @@ fn timeline_edit_actions_keep_their_state_on_undo_and_redo() {
     must(&mut state, "undo", json!({}));
     must(&mut state, "set_scopes", json!({"on": true}));
     must(&mut state, "set_scopes", json!({"on": false}));
+    must(
+        &mut state,
+        "set_hdr_view",
+        json!({"window": true, "marks": true}),
+    );
+    must(&mut state, "set_hdr_view", json!({}));
     must(&mut state, "set_zoom", json!({"pps": 125.0}));
     must(&mut state, "zoom_by", json!({"factor": 1.5}));
     must(&mut state, "zoom_to_fit", json!({"width": 900.0}));

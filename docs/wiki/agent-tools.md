@@ -293,6 +293,7 @@ Effect: file.
 | `set_color` | HDR changes the look of the whole project; a person who sees it decides |
 | `try_color` | settings belong to the user |
 | `set_scopes` | settings belong to the user |
+| `set_hdr_view` | settings belong to the user |
 | `bundled_assets` | the media of the project are what the user chose |
 | `licences` | a page for people |
 | `licence_text` | a page for people |

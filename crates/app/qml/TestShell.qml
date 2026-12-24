@@ -531,6 +531,7 @@ QtObject {
             + ' onColorPicked: c => { log.push(["set", c.range, c.precision, c.blending]); project = Object.assign({}, project, { color: c, tried_color: null }) } }')
         t.settle()
         var range = findByName(canvas, "Brightness range")
+        t.check(findByName(canvas, "Mark what is brighter than white") === null, "a normal project has no HDR helpers")
         t.check(findByName(canvas, "Use HDR") === null, "nothing is asked before HDR is picked")
         range.choose(1)
         t.settle()
@@ -552,6 +553,17 @@ QtObject {
 
         var scale = '{ unit: "%", levels: [{ value: 0, position: 0 }, { value: 100, position: 1 }], targets: [{ name: "R", x: 0.4, y: 0.1 }] }'
         var nits = '{ unit: "nits", levels: [{ value: 0, position: 0 }, { value: 10000, position: 1 }], targets: [] }'
+        canvas.project = Object.assign({}, canvas.project, { color: { range: "hdr", precision: "high", blending: "classic" }, tried_color: null })
+        t.settle()
+        t.check(findByName(canvas, "Mark what is brighter than white") !== null, "an HDR project can mark its highlights")
+        t.check(findByName(canvas, "HDR picture in its own window") === null, "without an HDR window where there is none")
+        canvas.canShowHdr = true
+        canvas.hdrWindow = true
+        t.settle()
+        t.check(findByText(canvas, "This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings.") !== null, "a normal screen is said to be one")
+        canvas.hdrOnScreen = true
+        t.settle()
+        t.check(findByText(canvas, "Drag across the picture to compare it with a normal screen.") !== null, "and an HDR screen can compare")
         var grade = t.make('ColorPanel { x: 0; y: 0; width: 360; height: 900; property var log: []; inspector: ({ clip: 1, kind: "video", lut: 7, curves: {}, hsl: [] });'
             + ' luts: [{ id: 7, name: "log.cube", lut_colors: { input: "normal", output: "normal" } }]; scales: ({ normal: ' + scale + ', hdr: ' + nits + ', skin_tone: 123 });'
             + ' onMeasuringToggled: on => { log.push(on); measuring = on } onLutColorsEdited: (id, c) => log.push([id, c.input, c.output]) }')

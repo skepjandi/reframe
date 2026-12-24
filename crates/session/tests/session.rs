@@ -1177,6 +1177,7 @@ fn every_action_errors_typed() {
         ),
         ("try_color", json!({ "color": 5 }).to_string()),
         ("set_scopes", json!({ "on": 5 }).to_string()),
+        ("set_hdr_view", json!({ "window": 5 }).to_string()),
         ("set_aspect", json!({ "preset": "bogus" }).to_string()),
         (
             "set_background",

@@ -87,6 +87,7 @@ pub const ACTIONS: &[&str] = &[
     "set_color",
     "try_color",
     "set_scopes",
+    "set_hdr_view",
     "set_magnet",
     // assets
     "bundled_assets",
@@ -800,6 +801,13 @@ impl EditorState {
             }
             "set_scopes" => {
                 self.set_scopes(a.flag("on", true)?);
+                none
+            }
+            "set_hdr_view" => {
+                self.set_hdr_view(crate::state::HdrView {
+                    window: a.flag("window", false)?,
+                    marks: a.flag("marks", false)?,
+                });
                 none
             }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),

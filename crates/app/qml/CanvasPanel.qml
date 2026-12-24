@@ -8,6 +8,8 @@ import QtQuick.Layouts
 //   in pixels), rates ([{num, den, label}]). Signals: aspectPicked(id), sizePicked(shortSide),
 //   ratePicked(num, den), backgroundPicked(background),
 //   colorTried(color) (null ends it), colorPicked(color).
+// In an HDR project: canShowHdr (this system can), hdrWindow and hdrOnScreen (it is open, and the screen really
+//   shows HDR), marking; hdrWindowToggled(bool), markingToggled(bool).
 ScrollArea {
     id: root
     name: "Canvas"
@@ -25,6 +27,12 @@ ScrollArea {
     signal backgroundPicked(var background)
     signal colorTried(var color)
     signal colorPicked(var color)
+    property bool canShowHdr: false
+    property bool hdrWindow: false
+    property bool hdrOnScreen: false
+    property bool marking: false
+    signal hdrWindowToggled(bool on)
+    signal markingToggled(bool on)
     readonly property var colors: project.color || ({ range: "normal", precision: "standard", blending: "classic" })
     readonly property var tried: project.tried_color || null
     readonly property bool hdr: colors.range === "hdr"
@@ -154,6 +162,29 @@ ScrollArea {
                     }
                 }
             }
+        }
+        Check {
+            visible: root.hdr
+            Layout.fillWidth: true
+            text: "Mark what is brighter than white"
+            follows: root.marking
+            onToggled: on => root.markingToggled(on)
+        }
+        Check {
+            visible: root.hdr && root.canShowHdr
+            Layout.fillWidth: true
+            text: "HDR picture in its own window"
+            follows: root.hdrWindow
+            onToggled: on => root.hdrWindowToggled(on)
+        }
+        Txt {
+            visible: root.hdr && root.hdrWindow
+            Layout.fillWidth: true
+            text: root.hdrOnScreen ? "Drag across the picture to compare it with a normal screen."
+                                   : "This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings."
+            small: true
+            muted: true
+            wrapMode: Text.WordWrap
         }
         Check {
             Layout.fillWidth: true

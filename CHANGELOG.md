@@ -114,6 +114,16 @@ Not verified: how often it is right on real edits. The app does not show it yet.
 
 Not verified: on a phone or a tablet, and by eye on real HDR footage.
 
+### feat(app): see an HDR project in HDR
+
+**Area:** `app`, `session`
+
+- On a Mac and on Windows, *Canvas > HDR picture in its own window* shows the player's picture with its real highlights on an HDR screen. Drag across it to compare with what a normal screen shows. The app says so when the screen is a normal one.
+- *Mark what is brighter than white* draws stripes where a normal screen cannot show how bright the picture is.
+- The player says that it shows an HDR project in normal colours.
+
+Not verified: on any real HDR screen.
+
 ### feat(app): export in 10 bits and in HDR
 
 **Area:** `feat(app)`, `feat(media)`, `feat(cli)`

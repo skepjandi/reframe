@@ -117,6 +117,8 @@ mod tests {
                 use_proxies: false,
                 playing: true,
                 scopes: true,
+                hdr: false,
+                marks: false,
                 cutout: None,
             })
             .unwrap();
