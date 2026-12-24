@@ -19,7 +19,7 @@ path = "src/main.rs"
 # `reframe mcp`, for agents. Brings the official MCP SDK and tokio.
 mcp = ["render", "dep:reframe-mcp", "dep:reframe-tools"]
 # `reframe agent`, the built-in agent without the app.
-agent = ["render", "dep:reframe-agent", "dep:reframe-tools"]
+agent = ["render", "dep:reframe-agent", "dep:reframe-tools", "dep:reframe-neural", "dep:serde", "dep:toml"]
 render = ["dep:reframe-render", "dep:reframe-media", "dep:reframe-frame", "dep:reframe-session", "dep:png"]
 
 [dependencies]
@@ -32,9 +32,12 @@ reframe-session = { path = "../session", optional = true }
 reframe-agent = { path = "../agent", features = ["project"], optional = true }
 reframe-mcp = { path = "../mcp", optional = true }
 reframe-tools = { path = "../tools", optional = true }
+reframe-neural = { path = "../neural", optional = true }
 png = { version = "0.18", optional = true }
 clap.workspace = true
 serde_json.workspace = true
+serde = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
 
 [dev-dependencies]
 reframe-ai = { path = "../ai" }

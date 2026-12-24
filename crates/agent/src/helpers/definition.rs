@@ -86,6 +86,8 @@ pub struct Definition {
     pub budget: Budget,
     /// Minutes of footage below which the main agent is faster on its own.
     pub least_footage: u32,
+    /// How many may be started for one request; 0 is no limit of its own.
+    pub at_most: u32,
     /// The JSON Schema of what it brings back.
     pub result: Value,
     #[serde(skip)]
@@ -125,6 +127,8 @@ impl Definition {
         };
         let least = word("least-footage").unwrap_or("0").parse();
         let least_footage = least.map_err(|_| "`least-footage` is a number of minutes")?;
+        let at_most = word("at-most").unwrap_or("0").parse();
+        let at_most = at_most.map_err(|_| "`at-most` is a number")?;
         let result = word("result").ok_or("`result` is missing: the JSON Schema of the answer")?;
         let result: Value = serde_json::from_str(result)
             .map_err(|error| format!("`result` is not JSON: {error}"))?;
@@ -141,6 +145,7 @@ impl Definition {
             drafts,
             budget: budget(fields.get("limits"))?,
             least_footage,
+            at_most,
             result,
             instructions: pack.document.body,
         })

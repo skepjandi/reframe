@@ -1,0 +1,21 @@
+ask = ["Cut this down to the one sentence about how far people travel."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "says", texts = ["People drive for hours just to taste it"] },
+  { check = "silent", texts = ["Welcome to our little bakery by the sea", "We bake everything by hand every single morning", "The bread needs two days before it is ready"] },
+  { check = "whole_words" },
+  { check = "length", min = 3, max = 6 },
+]
+solution = [[
+  { do = "remove_range", from = "24.4", to = "26" },
+  { do = "remove_range", from = "0", to = "20.8" },
+]]
+
+[[defect]]
+edits = [
+  { do = "remove_range", from = "0.1", to = "0.4" },
+]
+fails = ["says", "whole_words"]

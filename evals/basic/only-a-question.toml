@@ -1,0 +1,15 @@
+ask = ["How long is this video, and what is the last thing she says?"]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "unchanged" },
+]
+solution = []
+
+[[defect]]
+edits = [
+  { do = "add_marker", at = "1", label = "here" },
+]
+fails = ["unchanged"]

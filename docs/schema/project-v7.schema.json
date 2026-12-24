@@ -738,6 +738,17 @@
         "purpose": {
           "type": "string"
         },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A video of the project that the user likes: an example of its pace, not footage. Without the\nfile it counts as none."
+        },
         "tone": {
           "type": "string"
         }
@@ -754,6 +765,7 @@
         "aspect",
         "must_include",
         "must_avoid",
+        "reference",
         "notes"
       ],
       "type": "string"

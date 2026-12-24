@@ -1,0 +1,19 @@
+ask = ["Make this vertical, for a phone."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "shape", width = 9, height = 16 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "People drive for hours just to taste it"] },
+]
+solution = [[
+  { do = "canvas", aspect = "vertical9x16" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "canvas", aspect = "square1x1" },
+]
+fails = ["shape"]

@@ -1,0 +1,18 @@
+ask = ["This shot is far too dark. Make it brighter, so that one can see something."]
+media = ["night"]
+setup = [
+  { do = "add_media", media = "@night" },
+]
+expect = [
+  { check = "brightness", at = 2, min = 45, max = 200 },
+]
+solution = [[
+  { do = "set", clips = ["@clip:night"], changes = [{ property = "adjust.exposure", value = 100 }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "set", clips = ["@clip:night"], changes = [{ property = "adjust.exposure", value = 5 }] },
+]
+fails = ["brightness"]

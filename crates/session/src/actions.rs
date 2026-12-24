@@ -1618,6 +1618,9 @@ impl EditorState {
 
     /// Changes parts of the brief. An agent cannot replace what the user set.
     pub fn set_brief(&mut self, change: BriefChange, who: Who) -> Result<Outcome> {
+        if let Some(Some(id)) = change.reference {
+            self.is_video(id)?;
+        }
         let brief = self.project().brief.change(change, who);
         let brief = brief.map_err(|field| {
             AppError::state(format!(
