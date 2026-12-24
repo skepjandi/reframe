@@ -550,10 +550,6 @@ QtObject {
         t.same(canvas.log[3], ["set", "hdr", "standard", "classic"], "HDR is set from the card")
         t.check(findByName(canvas, "Use HDR") === null, "the card is gone afterwards")
         t.check(!findByName(canvas, "Finer steps, for 10-bit video").enabled, "HDR always has the finer steps")
-        t.clear()
-
-        var scale = '{ unit: "%", levels: [{ value: 0, position: 0 }, { value: 100, position: 1 }], targets: [{ name: "R", x: 0.4, y: 0.1 }] }'
-        var nits = '{ unit: "nits", levels: [{ value: 0, position: 0 }, { value: 10000, position: 1 }], targets: [] }'
         canvas.project = Object.assign({}, canvas.project, { color: { range: "hdr", precision: "high", blending: "classic" }, tried_color: null })
         t.settle()
         t.check(findByName(canvas, "Mark what is brighter than white") !== null, "an HDR project can mark its highlights")
@@ -565,6 +561,10 @@ QtObject {
         canvas.hdrOnScreen = true
         t.settle()
         t.check(findByText(canvas, "Drag across the picture to compare it with a normal screen.") !== null, "and an HDR screen can compare")
+        t.clear()
+
+        var scale = '{ unit: "%", levels: [{ value: 0, position: 0 }, { value: 100, position: 1 }], targets: [{ name: "R", x: 0.4, y: 0.1 }] }'
+        var nits = '{ unit: "nits", levels: [{ value: 0, position: 0 }, { value: 10000, position: 1 }], targets: [] }'
         var grade = t.make('ColorPanel { x: 0; y: 0; width: 360; height: 900; property var log: []; inspector: ({ clip: 1, kind: "video", lut: 7, curves: {}, hsl: [] });'
             + ' luts: [{ id: 7, name: "log.cube", lut_colors: { input: "normal", output: "normal" } }]; scales: ({ normal: ' + scale + ', hdr: ' + nits + ', skin_tone: 123 });'
             + ' onMeasuringToggled: on => { log.push(on); measuring = on } onLutColorsEdited: (id, c) => log.push([id, c.input, c.output]) }')

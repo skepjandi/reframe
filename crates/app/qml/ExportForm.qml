@@ -62,7 +62,8 @@ Column {
         var wanted = pickedColors !== "" ? pickedColors : hdrProject ? "hlg" : "normal"
         return Math.max(0, colorOptions.findIndex(function (c) { return c.value === wanted }))
     }
-    readonly property var colorChoice: colorOptions[colorIndex]
+    // while the format changes, the index can be ahead of the list
+    readonly property var colorChoice: colorOptions[colorIndex] || colorChoices[0]
     readonly property bool hdrFile: preset.kind === "video" && ["hlg", "pq"].indexOf(colorChoice.value) >= 0
     // the format cannot hold the project's highlights, or this device has no encoder that writes them
     readonly property bool losesHdr: hdrProject && preset.kind === "video"
