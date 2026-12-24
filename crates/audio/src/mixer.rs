@@ -97,7 +97,7 @@ pub enum Limit {
 
 impl Limit {
     #[inline]
-    fn apply(self, x: f32) -> f32 {
+    pub fn apply(self, x: f32) -> f32 {
         match self {
             Limit::Off => x,
             Limit::Hard => x.clamp(-1.0, 1.0),
