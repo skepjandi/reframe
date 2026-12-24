@@ -139,7 +139,8 @@ pub struct TrackJson {
 pub struct ClipJson {
     pub id: u64,
     pub track: u64,
-    /// `"video"`, `"image"`, `"audio"`, `"text"`, `"sticker"`, `"effect"`, `"compound"`, `"freeze"`.
+    /// `"video"`, `"image"`, `"audio"`, `"text"`, `"sticker"`, `"effect"`, `"compound"`, `"freeze"`,
+    /// `"graphic"`.
     pub kind: String,
     pub name: String,
     pub asset: Option<u64>,

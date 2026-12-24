@@ -931,7 +931,7 @@ impl Renderer {
                         && source::is_still_image(&self.state, &asset)
                 })
             }
-            ClipKind::Effect | ClipKind::Compound { .. } => false,
+            ClipKind::Effect | ClipKind::Compound { .. } | ClipKind::Graphic(_) => false,
         }
     }
 
@@ -1157,7 +1157,7 @@ impl Renderer {
                 let inner = self.render_timeline(ctx, timeline, t, transparent, depth + 1)?;
                 (Some(Arc::new(inner)), false)
             }
-            ClipKind::Effect => (None, false),
+            ClipKind::Effect | ClipKind::Graphic(_) => (None, false),
         };
         let Some(frame) = frame else {
             return Ok(None);

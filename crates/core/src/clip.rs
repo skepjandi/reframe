@@ -8,6 +8,7 @@ use crate::analysis::AnalysisKey;
 use crate::audio::AudioProps;
 use crate::effects::EffectInstance;
 use crate::extensions::Extensions;
+use crate::graphic::{Graphic, refresh_nodes};
 use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::project::{Id, Timeline};
 use crate::property::PropertyPath;
@@ -42,6 +43,8 @@ pub enum ClipKind {
         asset: Id,
         source_time: Ticks,
     },
+    /// A small vector scene, drawn on the device.
+    Graphic(Box<Graphic>),
 }
 
 /// Holds the picture still against a shaking camera.
@@ -250,13 +253,17 @@ impl Clip {
         Ok((self.trim_in, self.trim_in.checked_add(span)?))
     }
 
-    /// The asset a media, sticker or freeze clip draws from.
+    /// The asset a media, sticker or freeze clip draws from. A graphic may draw several:
+    /// [`Graphic::assets`].
     pub fn asset(&self) -> Option<Id> {
         match &self.kind {
             ClipKind::Media { asset }
             | ClipKind::Sticker { asset }
             | ClipKind::Freeze { asset, .. } => Some(*asset),
-            ClipKind::Text(_) | ClipKind::Effect | ClipKind::Compound { .. } => None,
+            ClipKind::Text(_)
+            | ClipKind::Effect
+            | ClipKind::Compound { .. }
+            | ClipKind::Graphic(_) => None,
         }
     }
 
@@ -275,7 +282,9 @@ impl Clip {
                 .effect(*uid)
                 .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
             PropertyPath::Mask(_) => self.mask.is_some(),
-            PropertyPath::TextColor => matches!(self.kind, ClipKind::Text(_)),
+            PropertyPath::TextColor | PropertyPath::Node { .. } => {
+                self.base_key_value(path).is_some()
+            }
             _ => true,
         }
     }
@@ -289,6 +298,10 @@ impl Clip {
                 ClipKind::Text(content) => Some(content.color.into()),
                 _ => None,
             },
+            PropertyPath::Node { node, property } => match &self.kind {
+                ClipKind::Graphic(graphic) => graphic.node(*node)?.base_value(*property),
+                _ => None,
+            },
             _ => self.base_value(path).map(KeyValue::from),
         }
     }
@@ -297,7 +310,10 @@ impl Clip {
     pub fn base_value(&self, path: &PropertyPath) -> Option<f64> {
         use crate::property::MaskParam as M;
         Some(match path {
-            PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => return None,
+            PropertyPath::FlipH
+            | PropertyPath::FlipV
+            | PropertyPath::TextColor
+            | PropertyPath::Node { .. } => return self.base_key_value(path)?.number(),
             PropertyPath::Opacity => self.opacity,
             PropertyPath::PositionX => self.transform.position_x,
             PropertyPath::PositionY => self.transform.position_y,
@@ -343,17 +359,19 @@ impl Clip {
         self.key_value_at(path, relative)?.number()
     }
 
-    /// Append every id owned by this clip (its own, effect uids, nested timeline ids).
+    /// Append every id owned by this clip (its own, effect uids, nested timeline and node ids).
     pub fn collect_ids(&self, out: &mut Vec<Id>) {
         out.push(self.id);
         out.extend(self.effects.iter().map(|e| e.uid));
-        if let ClipKind::Compound { timeline } = &self.kind {
-            timeline.collect_ids(out);
+        match &self.kind {
+            ClipKind::Compound { timeline } => timeline.collect_ids(out),
+            ClipKind::Graphic(graphic) => graphic.visit(&mut |node| out.push(node.id)),
+            _ => {}
         }
     }
 
-    /// Give this clip, its effect instances and any nested timeline fresh ids (keyframe paths that
-    /// name effects follow their effect). Used when copying clips.
+    /// Give this clip, its effect instances, nodes and any nested timeline fresh ids (keyframe
+    /// paths that name effects and nodes follow them). Used when copying clips.
     pub fn refresh_ids(&mut self, alloc: &mut dyn FnMut() -> Id) {
         self.id = alloc();
         let mut renames = BTreeMap::new();
@@ -361,6 +379,13 @@ impl Clip {
             let fresh = alloc();
             renames.insert(effect.uid, fresh);
             effect.uid = fresh;
+        }
+        match &mut self.kind {
+            ClipKind::Compound { timeline } => timeline.refresh_ids(alloc),
+            ClipKind::Graphic(graphic) => {
+                refresh_nodes(&mut graphic.nodes, alloc, &mut renames);
+            }
+            _ => {}
         }
         if !renames.is_empty() {
             let old = std::mem::take(&mut self.keyframes);
@@ -371,12 +396,13 @@ impl Clip {
                         let uid = renames.get(&uid).copied().unwrap_or(uid);
                         (PropertyPath::Effect { uid, param }, track)
                     }
+                    PropertyPath::Node { node, property } => {
+                        let node = renames.get(&node).copied().unwrap_or(node);
+                        (PropertyPath::Node { node, property }, track)
+                    }
                     other => (other, track),
                 })
                 .collect();
-        }
-        if let ClipKind::Compound { timeline } = &mut self.kind {
-            timeline.refresh_ids(alloc);
         }
     }
 }

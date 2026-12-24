@@ -1027,7 +1027,7 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
     }
     if !matches!(
         clip.kind,
-        ClipKind::Text(_) | ClipKind::Sticker { .. } | ClipKind::Effect
+        ClipKind::Text(_) | ClipKind::Sticker { .. } | ClipKind::Effect | ClipKind::Graphic(_)
     ) && !matches!(clip.kind, ClipKind::Freeze { .. })
     {
         let fade_max = ticks_to_secs(clip.duration);

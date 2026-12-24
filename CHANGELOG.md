@@ -56,6 +56,16 @@ Nothing uses this in the app yet.
 - The agent cannot overwrite something you changed while it worked.
 
 Nothing uses this in the app yet.
+### feat(core): graphic clips, a vector scene in one timeline clip
+
+**Area:** `feat(core)`
+
+- A new kind of clip holds shapes, paths, text, pictures and groups, each still editable. It is moved, trimmed and faded like any other clip.
+- Nodes hold on to an edge, the middle or both sides, so a graphic made for 16:9 also works in 9:16. Text can be kept in the safe area.
+- Text clips and picture stickers can be turned into graphics.
+- Path data is read by the parser from OpenDesigner.
+
+Not drawn yet: that is #108.
 
 ### perf(render): exports are about three times as fast
 

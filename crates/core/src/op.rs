@@ -16,6 +16,7 @@ use crate::caption::{CaptionStyle, Cue};
 use crate::clip::{ClipKind, SourceColor};
 use crate::color::Rgba;
 use crate::effects::ParamValue;
+use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
@@ -90,6 +91,14 @@ pub enum OpError {
     MissingCue(Id),
     #[error("clip {clip} has no effect {uid}")]
     MissingEffect { clip: Id, uid: Id },
+    #[error("clip {0} is not a graphic")]
+    NotAGraphic(Id),
+    #[error("the graphic has no node {0}")]
+    MissingNode(Id),
+    #[error("node {0} is not a group")]
+    NotAGroup(Id),
+    #[error("the node cannot be changed: {0}")]
+    BadNode(String),
     #[error("the main track cannot be added, removed or reordered")]
     MainTrack,
     #[error("track {0} is locked")]
@@ -352,6 +361,53 @@ pub enum Operation {
         asset: Id,
         start: Ticks,
         duration: Ticks,
+    },
+
+    // ---- graphics ----
+    // A graphic clip is made by `AddClip`. The ids in the nodes it brings only tell them apart; the
+    // project gives them new ones, each node before its children.
+    /// Adds a node, with what is in it, on top of the others or at `index` from the bottom.
+    AddNode {
+        clip: Id,
+        /// The group it goes into; absent for the graphic itself.
+        #[serde(default)]
+        parent: Option<Id>,
+        #[serde(default)]
+        index: Option<usize>,
+        node: Box<Node>,
+    },
+    /// Changes the fields that are named, as in the project file; `null` returns one to its
+    /// default. Objects are changed field by field too, unless their `type` is another.
+    UpdateNode {
+        clip: Id,
+        node: Id,
+        changes: serde_json::Map<String, serde_json::Value>,
+    },
+    /// Puts a node elsewhere in the tree: another order, another group.
+    MoveNode {
+        clip: Id,
+        node: Id,
+        #[serde(default)]
+        parent: Option<Id>,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Deletes a node with everything in it and its keyframes.
+    DeleteNode {
+        clip: Id,
+        node: Id,
+    },
+    /// The size a graphic is designed for. The nodes keep their places.
+    SetGraphicSize {
+        clip: Id,
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        fit: Option<Fit>,
+    },
+    /// Turns a text or picture sticker clip into a graphic that looks the same.
+    ConvertToGraphic {
+        clip: Id,
     },
 
     // ---- markers ----
