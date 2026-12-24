@@ -754,7 +754,10 @@ fn allowed_on_track(ctx: &Ctx<'_>, clip: &Clip, kind: TrackKind) -> Result<bool,
             }
         }
         (ClipKind::Freeze { asset, .. }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,
-        (ClipKind::Compound { .. }, TrackKind::Main | TrackKind::Overlay) => true,
+        (
+            ClipKind::Compound { .. } | ClipKind::Graphic(_),
+            TrackKind::Main | TrackKind::Overlay,
+        ) => true,
         (ClipKind::Sticker { asset }, TrackKind::Overlay) => visual(*asset)?,
         (ClipKind::Text(_) | ClipKind::Effect, TrackKind::Overlay) => true,
         _ => false,
@@ -784,6 +787,20 @@ fn validate_clip(
             field(id, check(*source_time >= Ticks::ZERO, "source_time"))?;
         }
         ClipKind::Compound { timeline } => validate_timeline(ctx, timeline, depth + 1)?,
+        ClipKind::Graphic(graphic) => {
+            graphic.validate().map_err(|(node, field)| {
+                let owner = if node.0 == 0 { id.0 } else { node.0 };
+                ProjectError::InvalidField { owner, field }
+            })?;
+            for asset in graphic.assets() {
+                if ctx.asset_of(id, asset)?.kind != AssetKind::Image {
+                    return Err(ProjectError::WrongAssetKind {
+                        owner: id.0,
+                        asset: asset.0,
+                    });
+                }
+            }
+        }
         ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Effect => {}
     }
     let related = clip.link.is_some() || clip.group.is_some() || clip.follow;

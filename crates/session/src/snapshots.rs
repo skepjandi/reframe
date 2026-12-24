@@ -263,6 +263,10 @@ impl EditorState {
             ClipKind::Effect => ("effect", "Adjustment".to_owned()),
             ClipKind::Compound { .. } => ("compound", "Compound".to_owned()),
             ClipKind::Freeze { .. } => ("freeze", "Freeze".to_owned()),
+            ClipKind::Graphic(graphic) => {
+                let words = graphic.first_words().unwrap_or("Graphic");
+                ("graphic", words.chars().take(40).collect())
+            }
         };
         let has_audio = match &clip.kind {
             ClipKind::Media { .. } => {
@@ -772,7 +776,10 @@ impl EditorState {
                 .timeline
                 .tracks()
                 .flat_map(|(t, _)| t.clips.iter())
-                .filter(|c| c.asset() == Some(id))
+                .filter(|c| match &c.kind {
+                    ClipKind::Graphic(graphic) => graphic.assets().contains(&id),
+                    _ => c.asset() == Some(id),
+                })
                 .count()
         };
         AssetsJson {

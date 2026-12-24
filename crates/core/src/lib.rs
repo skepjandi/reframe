@@ -18,6 +18,7 @@ pub(crate) mod diff;
 pub mod effects;
 pub mod extensions;
 pub mod facts;
+pub mod graphic;
 pub mod history;
 pub mod import;
 pub mod journal;
@@ -46,6 +47,7 @@ pub use canvas::{AspectPreset, Background, Canvas};
 pub use clip::{Clip, ClipKind, Deflicker, Link, SourceColor, Stabilization};
 pub use color::Rgba;
 pub use facts::{AssetFacts, ColorFacts};
+pub use graphic::Graphic;
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
     Asset, AssetKind, FORMAT_VERSION, Group, Id, Marker, Project, ProjectError, Timeline, Track,

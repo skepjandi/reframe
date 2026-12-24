@@ -5,6 +5,7 @@ use common::*;
 use proptest::prelude::*;
 use reframe_core::caption::Cue;
 use reframe_core::effects::ParamValue;
+use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty};
 use reframe_core::history::{History, TurnSteps};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
@@ -27,7 +28,7 @@ struct Step {
 
 fn step() -> impl Strategy<Value = Step> {
     (
-        0u8..54,
+        0u8..62,
         any::<usize>(),
         any::<usize>(),
         -3i64..40,
@@ -318,6 +319,68 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
                 at: Ticks(s.x * SEC + s.y * SEC / 7),
             }],
         },
+        53 | 54 => Operation::AddClip {
+            track: other_track,
+            kind: ClipKind::Graphic(Box::new(Graphic {
+                nodes: vec![
+                    ellipse(s.f),
+                    Node::group(vec![ellipse(1.0), Node::text(TextContent::new("hi"))]),
+                ],
+                ..Graphic::new(1080.0, 1920.0)
+            })),
+            start,
+            duration: dur,
+            trim_in: Ticks::ZERO,
+        },
+        55..=60 => {
+            let mut graphics = p.timeline.tracks().flat_map(|(t, _)| &t.clips);
+            let (clip, nodes) = graphics.find_map(|c| match &c.kind {
+                ClipKind::Graphic(graphic) => {
+                    let mut nodes = Vec::new();
+                    graphic.visit(&mut |node| nodes.push(node.id));
+                    Some((c.id, nodes))
+                }
+                _ => None,
+            })?;
+            let (node, other) = (pick(&nodes, s.a)?, pick(&nodes, s.b));
+            let index = (s.x > 10).then_some(s.b % 3);
+            match s.kind {
+                55 => Operation::AddNode {
+                    clip,
+                    parent: other.filter(|_| s.x > 5),
+                    index,
+                    node: Box::new(ellipse(s.f)),
+                },
+                56 => Operation::MoveNode {
+                    clip,
+                    node,
+                    parent: other.filter(|_| s.x > 5),
+                    index,
+                },
+                57 => Operation::DeleteNode { clip, node },
+                58 => Operation::SetKeyframe {
+                    clip,
+                    path: PropertyPath::Node {
+                        node,
+                        property: NodeProperty::Opacity,
+                    },
+                    time: start,
+                    value: s.f.into(),
+                    interpolation: Interpolation::Linear,
+                },
+                _ => {
+                    let mut changes = serde_json::Map::new();
+                    let matte = other.map(|id| serde_json::json!({ "node": id }));
+                    changes.insert("x".into(), s.x.into());
+                    changes.insert("matte".into(), matte.into());
+                    Operation::UpdateNode {
+                        clip,
+                        node,
+                        changes,
+                    }
+                }
+            }
+        }
         _ => Operation::AddClip {
             track: other_track,
             kind: ClipKind::Effect,
@@ -326,6 +389,13 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
             trim_in: Ticks::ZERO,
         },
     })
+}
+
+fn ellipse(opacity: f64) -> Node {
+    Node {
+        opacity,
+        ..Node::new(NodeKind::Ellipse {}).at(0.0, 0.0, 50.0, 50.0)
+    }
 }
 
 fn base() -> Fixture {

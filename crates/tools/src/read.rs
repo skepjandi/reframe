@@ -161,6 +161,10 @@ fn outline(state: &EditorState, clip: &Clip) -> Map<String, Value> {
         ClipKind::Compound { .. } => ("compound", String::new()),
         ClipKind::Effect => ("adjustment", String::new()),
         ClipKind::Freeze { asset, .. } => ("still", named(*asset)),
+        ClipKind::Graphic(graphic) => {
+            let words = graphic.first_words().map(short);
+            ("graphic", words.unwrap_or_default())
+        }
     };
     out.insert("kind".into(), kind.into());
     if !name.is_empty() {
