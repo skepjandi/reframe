@@ -45,6 +45,8 @@
 | `ffmpeg-the-third` | 6.0.0+ffmpeg-9.0 | WTFPL | 67k | 2026-08 | Fork of `ffmpeg-next`; smaller user base |
 | `rsmpeg` | 0.18.0+ffmpeg.8.0 | MIT | 177k | **2025-08** | Fails the 12-month freshness rule today |
 | `cpal` | 0.18.2 | Apache-2.0 | 12.0M | 2026-08 | Audio output (RustAudio) |
+| `rmcp` (client) | 3.17 | Apache-2.0 | see `reframe-mcp` | 2026-12 | The servers a user adds (`crates/outside`): protocol versions and signing in (OAuth with PKCE). Already in the tree as a server |
+| `reqwest` | 0.13 | MIT/Apache-2.0 | large | 2026-12 | HTTP for `rmcp`; only in `crates/outside`, no default features, TLS as elsewhere in the app |
 | `rubato` | 5.1.0 | MIT/Apache-2.0 | 6.6M | 2026-11 | Resampling |
 | `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
 | `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |
