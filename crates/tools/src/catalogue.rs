@@ -2,12 +2,13 @@
 
 use std::fmt::Write;
 
+use reframe_core::Ticks;
 use reframe_session::state::EditorState;
 use reframe_session::turns::AgentEdits;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::apply::{self, MAX_EDITS};
 use crate::check::CheckEdit;
@@ -16,15 +17,18 @@ use crate::edit::AgentEdit;
 use crate::error::{Code, Result, ToolError};
 use crate::export::Export;
 use crate::find::FindMedia;
+use crate::graphic::EditGraphic;
 use crate::listen::Listen;
 use crate::look::Look;
 use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
+use crate::time::show;
 use crate::view::{AskUser, History, ShowUser};
 use crate::watch::Watch;
 use crate::{
-    Started, check, draft, export, find, listen, look, read, schema, smart, speech, view, watch,
+    Started, check, draft, export, find, graphic, listen, look, read, schema, smart, speech, view,
+    watch,
 };
 
 /// Only for an agent whose helpers make drafts; for others there is nothing to decide.
@@ -134,6 +138,8 @@ tools! {
         "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
+    "edit_graphic" EditGraphic(EditGraphic) Edit
+        "Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` at 6 to 12 moments of the movement and use `check_edit`."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit
@@ -169,7 +175,9 @@ impl Call {
         match self {
             Call::ApplyEdits(args) if args.dry_run == Some(true) => Effect::Read,
             Call::History(args) if args.undo_own_turn != Some(true) => Effect::Read,
-            Call::ApplyEdits(_) | Call::SmartEdit(_) | Call::History(_) => Effect::Edit,
+            Call::ApplyEdits(_) | Call::EditGraphic(_) | Call::SmartEdit(_) | Call::History(_) => {
+                Effect::Edit
+            }
             Call::ShowUser(_) | Call::AskUser(_) => Effect::View,
             Call::Draft(args) => args.effect(),
             Call::Export(_) => Effect::File,
@@ -207,6 +215,7 @@ impl Call {
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
             Call::CheckEdit(args) => Started::Work(check::check(state, args)?),
             Call::ApplyEdits(args) => Started::Done(apply_edits(state, turn, args)?),
+            Call::EditGraphic(args) => Started::Done(edit_graphic(state, turn, args)?),
             Call::SmartEdit(args) => {
                 label(&args.label)?;
                 Started::Job(smart::start(state, turn, args)?)
@@ -243,6 +252,39 @@ fn apply_edits(state: &mut EditorState, turn: &str, args: &ApplyEdits) -> Result
     };
     let (made, receipt) = state.agent_edit(edits, |state| apply::run(state, &args.edits))?;
     view::receipt(state, &receipt, &made, dry_run)
+}
+
+fn edit_graphic(state: &mut EditorState, turn: &str, args: &EditGraphic) -> Result<crate::Reply> {
+    label(&args.label)?;
+    if args
+        .edits
+        .as_ref()
+        .is_some_and(|edits| edits.len() > MAX_EDITS)
+    {
+        let reason = format!("a batch has at most {MAX_EDITS} edits");
+        return Err(ToolError::invalid(reason).at("edits"));
+    }
+    let edits = AgentEdits {
+        turn: turn.to_owned(),
+        label: Some(args.label.trim().to_owned()),
+        base_revision: args.base_revision,
+        dry_run: false,
+    };
+    let (done, receipt) = state.agent_edit(edits, |state| graphic::run(state, args))?;
+    let clip = state.project().clip(done.clip);
+    let mut out = json!({
+        "revision": receipt.revision,
+        "clip": done.clip.0,
+        "graphic": clip.map(graphic::parts),
+    });
+    if let Some(clip) = clip {
+        out["from"] = show(clip.start).into();
+        out["to"] = show(Ticks(clip.start.0 + clip.duration.0)).into();
+    }
+    if !done.notes.is_empty() {
+        out["notes"] = json!(done.notes);
+    }
+    Ok(crate::Reply::json(&out)?.from_others())
 }
 
 /// What an action of the editor has to do with the tools.

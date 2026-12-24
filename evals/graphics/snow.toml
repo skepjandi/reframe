@@ -1,0 +1,19 @@
+ask = ["Let it snow over the whole scene."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "falls", look = "snow" },
+  { check = "shows", media = "beach", min = 5.9, max = 6.1 },
+]
+solution = [[
+  { do = "draw", at = "0", duration = "6", edits = [{ do = "particles", look = "snow", count = 200 }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", at = "0", duration = "6", edits = [{ do = "particles", look = "rain" }] },
+]
+fails = ["falls"]

@@ -7,6 +7,7 @@
 mod brand;
 mod job;
 mod measure;
+mod motion;
 mod picture;
 mod sound;
 mod text;
@@ -68,6 +69,12 @@ pub enum Code {
     TextLowContrast,
     OutsideBrand,
     CaptionsOverlap,
+    LeavesPicture,
+    PartsCollide,
+    EndsElsewhere,
+    TooMuchAtOnce,
+    AlmostTogether,
+    StopsDead,
     WrongLength,
     WrongShape,
     WrongFrameRate,
@@ -75,7 +82,7 @@ pub enum Code {
 
 impl Code {
     /// In the order they are told when they weigh the same.
-    pub const ALL: [Code; 23] = [
+    pub const ALL: [Code; 29] = [
         Code::MissingMedia,
         Code::Gap,
         Code::BlackPicture,
@@ -96,6 +103,12 @@ impl Code {
         Code::TextLowContrast,
         Code::OutsideBrand,
         Code::CaptionsOverlap,
+        Code::LeavesPicture,
+        Code::PartsCollide,
+        Code::EndsElsewhere,
+        Code::TooMuchAtOnce,
+        Code::AlmostTogether,
+        Code::StopsDead,
         Code::WrongLength,
         Code::WrongShape,
         Code::WrongFrameRate,
@@ -109,7 +122,10 @@ impl Code {
             Code::DarkPicture
             | Code::BlurredPicture
             | Code::RepeatedFootage
-            | Code::OutsideBrand => Severity::Note,
+            | Code::OutsideBrand
+            | Code::EndsElsewhere
+            | Code::AlmostTogether
+            | Code::StopsDead => Severity::Note,
             _ => Severity::Warning,
         }
     }
@@ -142,6 +158,12 @@ impl Code {
                 "take the colour or font from the brand kit, unless it is meant to differ"
             }
             Code::CaptionsOverlap => "end the first one where the second one begins",
+            Code::LeavesPicture => "move it less, or place it further in",
+            Code::PartsCollide => "let one arrive after the other, or from another side",
+            Code::EndsElsewhere => "end the movement where the part was placed, or place it there",
+            Code::TooMuchAtOnce => "let them come one after the other, the most important first",
+            Code::AlmostTogether => "start them on the same frame, or clearly apart",
+            Code::StopsDead => "choose an ease that slows down at the end",
             Code::WrongLength => "cut or add material",
             Code::WrongShape => "change the canvas, then look at the framing of every shot",
             Code::WrongFrameRate => "change the frame rate of the canvas",
@@ -299,6 +321,7 @@ impl Check {
         let mix = sound::listen(&mut bench, &self.root, self.target.loudness_lufs, cancel)?;
         text::read(&mut bench, &self.root, self.cutout.as_ref(), cancel)?;
         brand::compare(&mut bench);
+        motion::watch(&mut bench, cancel)?;
         self.deliver(&mut bench);
         let measures = measure::of_timeline(&bench, mix.as_ref());
         let reference = self.reference.map(|id| {

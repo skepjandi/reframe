@@ -1,0 +1,21 @@
+ask = ["Let the title fade away at the end as well."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="title" x="960" y="580" font-size="150" fill="#ffffff" text-anchor="middle">Fresh Bread</text></svg>''', at = "0", duration = "5", edits = [{ do = "animate", node = "title", preset = "rise", when = "in" }] },
+]
+expect = [
+  { check = "moves", text = "Fresh Bread", when = "out" },
+  { check = "moves", text = "Fresh Bread", when = "in" },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "title", preset = "fade", when = "out" }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "title", preset = "fade", when = "in" }] },
+]
+fails = ["moves"]

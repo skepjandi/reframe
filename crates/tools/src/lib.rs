@@ -17,6 +17,7 @@ pub mod edit;
 pub mod error;
 pub mod export;
 mod find;
+mod graphic;
 mod listen;
 mod look;
 pub mod policy;

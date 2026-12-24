@@ -1,0 +1,26 @@
+ask = ["The two lines are on top of each other. Fix that."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="one" x="300" y="500" font-size="90" fill="#ffffff" text-anchor="start">We bake at four</text><text id="two" x="320" y="520" font-size="90" fill="#ffffff" text-anchor="start">You sleep at four</text></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "graphic", says = ["We bake at four", "You sleep at four"], by = 1.5 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "two", changes = [{ property = "y", value = 700 }] }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "two" }] },
+]
+fails = ["graphic"]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "two", changes = [{ property = "x", value = 340 }] }] },
+]
+fails = ["well_made"]

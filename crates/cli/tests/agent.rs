@@ -158,14 +158,16 @@ fn without_a_key_it_says_what_to_do() {
 
 #[test]
 fn the_graders_pass_every_solution_and_find_every_mistake() {
-    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/basic");
-    let run = reframe()
-        .args(["agent", "eval-check", "--suite", suite])
-        .output()
-        .unwrap();
-    let told = String::from_utf8_lossy(&run.stderr).into_owned();
-    assert!(run.status.success(), "{told}");
-    assert!(String::from_utf8_lossy(&run.stdout).starts_with("20 tasks"));
+    for suite in ["basic", "graphics"] {
+        let suite = format!("{}/../../evals/{suite}", env!("CARGO_MANIFEST_DIR"));
+        let run = reframe()
+            .args(["agent", "eval-check", "--suite", &suite])
+            .output()
+            .unwrap();
+        let told = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(run.status.success(), "{suite}: {told}");
+        assert!(String::from_utf8_lossy(&run.stdout).starts_with("20 tasks"));
+    }
 }
 
 #[test]

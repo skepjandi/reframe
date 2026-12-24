@@ -19,6 +19,7 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
 ### feat(app): SVG and Lottie files as graphics you can edit
 
 **Area:** `feat(vector)`, `feat(session)`, `feat(app)`
@@ -38,6 +39,13 @@ Not verified: files from the design tools people use, and phones.
 - `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
 
 Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
+### feat(agent): graphics by chat
+
+**Area:** `feat(tools)`, `feat(session)`
+
+- The agent can draw and animate titles, lower thirds, shapes and diagrams. It writes them as SVG, and they become graphics you can edit. It changes parts by their names, and a part that is moved keeps its animation.
+- *Check the edit* now looks into graphics: whether their texts are cut off, too small, too brief, hard to see or on top of each other, and whether something leaves the picture, runs into a neighbour, starts with too many others, or halts too hard.
 
 ### feat(mobile): exports and the agent go on when you leave the app
 
@@ -64,6 +72,7 @@ Not verified: a real update from an older version, and the size of the packages.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+
 ### feat(agent): let a model watch short parts of a video
 
 **Area:** `feat(agent)`, `feat(app)`
@@ -146,8 +155,9 @@ Not verified: on a real phone. iOS before version 26 allows only about half a mi
 
 **Area:** `feat(cli)`
 
-- `reframe agent eval` gives a model 20 editing tasks on generated footage, with your own key, and grades the projects that come out: what is heard, cut words, pauses, captions, cuts on the beat, loudness. It repeats each task and says how sure the result is.
+- `reframe agent eval` gives a model 20 editing tasks (or with `--suite evals/graphics` 20 tasks for titles and moving graphics) on generated footage, with your own key, and grades the projects that come out: what is heard, cut words, pauses, captions, cuts on the beat, loudness. It repeats each task and says how sure the result is.
 - `--no-skills`, `--no-helpers`, `--reviews` and `--helper-model` show what these are worth.
+- `reframe agent compare` shows two results side by side to a person who does not know which is which, and counts what they prefer.
 - `reframe agent eval-check` proves the graders without a model: each task's solution passes, and each of its mistakes is found for the right reason.
 
 No results yet: nobody has run it with a real model.

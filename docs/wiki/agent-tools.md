@@ -61,7 +61,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `caption_formats`, `export_presets` |  |
 | `skip` | integer, optional |  |
 
 ## `look`
@@ -77,6 +77,7 @@ Effect: read.
 | `count` | integer, optional |  |
 | `detail` | `low`, `normal`, `high`, optional | How large the pictures are. More detail costs more |
 | `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
+| `grid` | boolean, optional | Lines with the pixels of the video, to place something exactly |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
@@ -200,6 +201,34 @@ Effect: edit.
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 | `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
+
+## `edit_graphic`
+
+Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` at 6 to 12 moments of the movement and use `check_edit`.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | string, optional | Of a new clip |
+| `base_revision` | integer | `revision` of the last answer that described the project |
+| `clip` | number or text, optional | A graphic, title or sticker to change; without it a new clip is made, from `svg` or empty |
+| `duration` | string, optional |  |
+| `edits` | list of object, optional |  |
+| `label` | string | A few words for the user, such as "Add the lower third" |
+| `svg` | string, optional | A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. Added to a graphic, it goes on top and needs the same `viewBox` |
+
+`edits`, by `do`:
+
+| `do` | With | About |
+|---|---|---|
+| `set` | `changes`, `node` | x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties. Movement goes along when it is put elsewhere |
+| `animate` | `after`?, `d`?, `delay`?, `duration`?, `each`?, `ease`?, `node`?, `over`?, `preset`, `strength`?, `when` | Another one for the same `when` replaces it. Without `node` the whole graphic |
+| `still` | `node`?, `when`? | Takes movement away |
+| `order` | `above`?, `below`?, `node` | Puts it next to another part, into its group if it has one |
+| `remove` | `node` |  |
+| `mark` | `color`?, `first_word`?, `last_word`?, `name`?, `on`, `shape`, `width`? | Marks a part, or words of a text, by hand; it goes along |
+| `particles` | `colors`?, `count`?, `look`, `name`?, `size`?, `speed`? |  |
 
 ## `smart_edit`
 

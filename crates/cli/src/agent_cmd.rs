@@ -49,6 +49,8 @@ pub enum AgentCommand {
     Eval(eval::EvalArgs),
     /// Hold the graders of a suite against its own solutions and mistakes. No model, no cost.
     EvalCheck(eval::CheckArgs),
+    /// Show two results of `eval` side by side to a person who does not know which is which.
+    Compare(eval::CompareArgs),
     /// The models a key can use.
     Models {
         #[command(flatten)]
@@ -173,6 +175,7 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
     match command {
         AgentCommand::Eval(args) => eval::run(args),
         AgentCommand::EvalCheck(args) => eval::check(&args),
+        AgentCommand::Compare(args) => eval::compare(&args),
         AgentCommand::Models { service } => {
             let models = service.connect()?.models(&Cancel::new());
             for model in models.map_err(|error| error.to_string())? {

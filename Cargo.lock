@@ -4134,6 +4134,7 @@ dependencies = [
  "reframe-render",
  "reframe-session",
  "reframe-skills",
+ "reframe-vector",
  "schemars 1.2.3",
  "serde",
  "serde_json",

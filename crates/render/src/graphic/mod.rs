@@ -12,6 +12,7 @@
 mod far;
 mod hand;
 mod kept;
+mod places;
 mod shape;
 
 use std::collections::HashSet;
@@ -45,6 +46,7 @@ use tiny_skia::{
 use hand::Sketch;
 pub(crate) use kept::Kept;
 use kept::Still;
+pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
 
 use crate::error::{RenderError, Result};

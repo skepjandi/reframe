@@ -593,6 +593,21 @@ impl Clip {
         }
     }
 
+    /// When each of its animations happens, after its start and inside its length, all parts of a
+    /// spread together. A loop goes on to the end.
+    pub fn animation_times(&self) -> Vec<(Ticks, Ticks)> {
+        let (spans, whole, _) = spans(self);
+        let inside =
+            |time: i64| Ticks((time - self.animation_cut.head.0).clamp(0, self.duration.0));
+        let times = self.animations.iter().zip(&spans);
+        let times = times.map(|(animation, span)| match animation.slot {
+            AnimationSlot::In | AnimationSlot::Once => (inside(span.from), inside(span.end())),
+            AnimationSlot::Loop => (inside(span.from), self.duration),
+            AnimationSlot::Out => (inside(whole - span.end()), inside(whole - span.from)),
+        });
+        times.collect()
+    }
+
     /// The first animation of the whole clip in this slot.
     pub fn animation(&self, slot: AnimationSlot) -> Option<&Animation> {
         let mut whole = self.animations.iter().filter(|a| a.node.is_none());

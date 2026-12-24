@@ -1,0 +1,28 @@
+ask = ["Underline the word two, as if by hand."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="line" x="300" y="560" font-size="100" fill="#ffffff" text-anchor="start">The bread needs two days</text></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "marked", word = "two", as = ["underline"] },
+  { check = "graphic", says = ["The bread needs two days"], by = 1.5 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "mark", on = "line", shape = "underline", first_word = 3, name = "under" }, { do = "animate", node = "under", preset = "draw", when = "in", delay = "0.8" }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "mark", on = "line", shape = "underline", first_word = 1 }] },
+]
+fails = ["marked"]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "mark", on = "line", shape = "underline" }] },
+]
+fails = ["marked"]

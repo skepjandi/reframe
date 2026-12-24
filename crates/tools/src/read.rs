@@ -48,6 +48,7 @@ pub enum Catalog {
     Filters,
     Transitions,
     Animations,
+    GraphicProperties,
     CameraMoves,
     TextPresets,
     TextAnimations,
@@ -450,6 +451,10 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
             json!({ "data": part("data"), "set": part("set") }),
         );
     }
+    if let ClipKind::Graphic(graphic) = &clip.kind {
+        out.insert("graphic".into(), crate::graphic::parts(clip));
+        out.insert("svg".into(), crate::graphic::as_svg(graphic));
+    }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);
         let shown = json!({ "from": source(clip.start), "to": source(end(clip)) });
@@ -557,7 +562,11 @@ pub fn catalog(args: &ListCatalog, kits: &Value) -> Result<Reply> {
         Catalog::Animations => vec![
             json!({ "slots": ["in", "out"], "ids": all.animations_in_out }),
             json!({ "slots": ["loop"], "ids": all.animations_loop }),
+            json!({ "slots": ["in", "out"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::In) }),
+            json!({ "slots": ["loop"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Loop) }),
+            json!({ "slots": ["once"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Once) }),
         ],
+        Catalog::GraphicProperties => crate::graphic::properties(),
         Catalog::CameraMoves => strings(&all.camera_presets),
         Catalog::TextPresets => {
             let presets = all.text_presets.iter();

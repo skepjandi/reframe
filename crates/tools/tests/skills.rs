@@ -37,7 +37,7 @@ fn every_name_in_a_skill_exists() {
         known.insert(tool.name.to_owned());
         words(&tool.parameters, &mut known);
     }
-    for of in ["properties", "export_presets"] {
+    for of in ["properties", "graphic_properties", "export_presets"] {
         words(&bench.ok("list_catalog", json!({ "of": of })), &mut known);
     }
     // What `listen` measures.
