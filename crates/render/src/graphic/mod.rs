@@ -20,8 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use reframe_core::clip::Clip;
-use reframe_core::clip::ClipKind;
+use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::chart::Chart;
 use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
@@ -280,7 +279,10 @@ impl Renderer {
             allowance: LAYER_ALLOWANCE * f64::from(size.0) * f64::from(size.1),
         };
         let nodes = graphic.nodes.iter();
-        let still = motions.children_rest(None) && nodes.clone().all(|node| artist.is_still(node));
+        let still = motions.children_rest(None)
+            && !motions.films()
+            && !films_by_hand(clip)
+            && nodes.clone().all(|node| artist.is_still(node));
         let key = match still {
             true => Some(artist.still(&graphic.nodes, &[], size)?),
             false => None,
@@ -326,7 +328,8 @@ impl Renderer {
         clip: &Clip,
         graphic: &Graphic,
     ) -> bool {
-        let mut still = moving_nodes(clip).is_empty() && clip.animations.is_empty();
+        let mut still =
+            moving_nodes(clip).is_empty() && !films_by_hand(clip) && clip.animations.is_empty();
         graphic.visit(&mut |node| {
             still &= !changes_by_itself(node);
             still &= match &node.kind {
@@ -340,6 +343,11 @@ impl Renderer {
         });
         still
     }
+}
+
+fn films_by_hand(clip: &Clip) -> bool {
+    let mut paths = clip.keyframes.keys();
+    paths.any(|path| matches!(path, PropertyPath::Camera(_)))
 }
 
 fn moving_nodes(clip: &Clip) -> HashSet<Id> {
@@ -479,7 +487,7 @@ impl Artist<'_> {
                 let node = placed.node;
                 let cutter = node.matte.and_then(|matte| by_id(matte.node));
                 let still = |placed: &Placed<'_>| {
-                    placed.motion == Motion::REST && self.is_still(placed.node)
+                    placed.motion == Motion::REST && !placed.filmed && self.is_still(placed.node)
                 };
                 still(placed) && cutter.is_none_or(still) && !blends(node)
             });
@@ -582,7 +590,8 @@ impl Artist<'_> {
             P::TextSize,
         ];
         let motion = &placed.motion;
-        let grows = parent.grows || self.animated(node, &sizes) || motion.scale != 1.0;
+        let grows =
+            parent.grows || self.animated(node, &sizes) || motion.scale != 1.0 || placed.filmed;
         let [x, y] = motion.offset(self.sizes[1]).map(|v| v as f32);
         let by = parent.place;
         let drift = [

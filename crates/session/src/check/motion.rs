@@ -70,11 +70,17 @@ pub fn rest(clip: &Clip, times: &[(Ticks, Ticks)], chain: &[Option<Id>]) -> (Tic
             match animation.slot {
                 AnimationSlot::In => rest.0 = rest.0.max(*to),
                 AnimationSlot::Out => rest.1 = rest.1.min(*from),
-                AnimationSlot::Loop | AnimationSlot::Once => {}
+                AnimationSlot::Loop | AnimationSlot::Once | AnimationSlot::Whole => {}
             }
         }
     }
     rest
+}
+
+/// Whether a camera moves over what is in the clip, or over the clip.
+pub fn is_filmed(clip: &Clip) -> bool {
+    let by_hand = |path: &PropertyPath| matches!(path, PropertyPath::Camera(_));
+    clip.animation(AnimationSlot::Whole).is_some() || clip.keyframes.keys().any(by_hand)
 }
 
 /// What to call a part, for people and with its number for an agent.
@@ -263,6 +269,8 @@ fn on_the_way(
     let canvas = &bench.project.canvas;
     let canvas = [f64::from(canvas.width), f64::from(canvas.height)];
     let picture = [0.0, 0.0, canvas[0], canvas[1]];
+    // A camera that travels leaves things behind on purpose.
+    let filmed = is_filmed(clip);
     let parts = leaves(graphic);
     let rests: HashMap<Id, (Ticks, Ticks)> = parts
         .iter()
@@ -306,6 +314,7 @@ fn on_the_way(
             let resting = rest.0 <= rel && rel < rest.1;
             let inside = |area: [f64; 4]| size(common(area, picture)) / size(area).max(1.0);
             if resting
+                && !filmed
                 && inside(*home) > 0.99
                 && inside(place.area) < 0.75
                 && outside.insert(place.node)

@@ -3,6 +3,7 @@
 
 use reframe_ai::planner::AutoCutConfig;
 use reframe_core::{Id, Ticks};
+use reframe_session::models::{CUTOUT_MODEL, model_missing};
 use reframe_session::smart::SmartRequest;
 use reframe_session::smart_job::SmartState;
 use reframe_session::state::EditorState;
@@ -59,6 +60,14 @@ pub enum SmartKind {
     Deflicker { clip: Ref },
     /// Keep the subject in view when the clip is wider or taller than the canvas
     FollowSubject { clip: Ref },
+    /// Move the camera over a photo, its subject apart from what is behind it
+    LivingPhoto {
+        clip: Ref,
+        /// Moves the photo as one, which needs no model
+        simple: Option<bool>,
+        /// One of `camera_moves`; `push_in` without it
+        preset: Option<String>,
+    },
     /// Make the colours of a clip like those of a media file
     MatchColor { clip: Ref, media: Ref },
     /// Find parts that would work as a short video; changes nothing
@@ -152,6 +161,21 @@ pub fn start(state: &mut EditorState, turn: &str, args: &SmartEdit) -> Result<Jo
             let canvas = &state.project().canvas;
             let aspect = f64::from(canvas.width) / f64::from(canvas.height);
             ("auto_reframe", SmartRequest::AutoReframe { clip, aspect })
+        }
+        SmartKind::LivingPhoto {
+            clip: c,
+            preset,
+            simple,
+        } => {
+            // The user is asked for the model; `simple` is for when they do not want it.
+            if !simple.unwrap_or_default() && !state.model_installed(CUTOUT_MODEL)? {
+                return Err(model_missing(CUTOUT_MODEL, &state.models_dir()?).into());
+            }
+            let request = SmartRequest::LivingPhoto {
+                clip: clip(state, c)?,
+                preset: preset.clone().unwrap_or_else(|| "push_in".to_owned()),
+            };
+            ("living_photo", request)
         }
         SmartKind::MatchColor {
             clip: c,

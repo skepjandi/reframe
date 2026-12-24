@@ -11,18 +11,20 @@ mod presets;
 
 pub(crate) use keys::to_keyframes;
 use presets::heard;
+pub(crate) use presets::smooth_noise;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::camera::{self, Aim, View};
 use crate::clip::{Clip, ClipKind};
 use crate::effects::valid_identifier;
-use crate::graphic::NodeKind;
 use crate::graphic::path::Path;
+use crate::graphic::{Fit, NodeKind};
 use crate::keyframe::{CurveEnd, Interpolation};
 use crate::project::Id;
-use crate::time::Ticks;
+use crate::time::{TICKS_PER_SECOND, Ticks};
 use crate::visual::{FieldResult, check, in_range, is_default, is_one, one};
 
 pub const MAX_ANIMATIONS: usize = 2_000;
@@ -73,14 +75,17 @@ pub enum AnimationSlot {
     Loop,
     /// Starts and ends where the thing rests. Counted from the start of the clip.
     Once,
+    /// A move of the camera, from the start of the clip to its end however long that is. Only for
+    /// the whole clip; the duration means nothing. In a graphic that covers the canvas each of the
+    /// topmost nodes follows by its depth.
+    Whole,
 }
 
 /// Whether this build has the preset for the slot.
 pub fn is_known(slot: AnimationSlot, preset: &str) -> bool {
-    if PATHS.contains(&preset) {
-        return true;
-    }
     match slot {
+        AnimationSlot::Whole => camera::PRESETS.contains(&preset) || preset == camera::TRAVEL,
+        _ if PATHS.contains(&preset) => true,
         AnimationSlot::In | AnimationSlot::Out => {
             IN_OUT.contains(&preset) || IN_OUT_PARTS.contains(&preset)
         }
@@ -136,6 +141,9 @@ pub struct Animation {
     /// The sound to follow, for the `sound_` presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen: Option<Listen>,
+    /// What `travel` goes between: nodes of the graphic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<Aim>,
 }
 
 fn unset() -> Id {
@@ -266,6 +274,7 @@ impl Animation {
             path: None,
             turn: false,
             listen: None,
+            aim: None,
         }
     }
 
@@ -291,12 +300,25 @@ impl Animation {
             None => !needs_path,
         };
         check(path, "animation.path")?;
+        let travels = self.slot == AnimationSlot::Whole && self.preset == camera::TRAVEL;
+        let aimed = self
+            .aim
+            .is_some_and(|aim| aim.from.is_some() || aim.to.is_some());
+        check(
+            travels == aimed && travels == self.aim.is_some(),
+            "animation.aim",
+        )?;
+        if self.slot == AnimationSlot::Whole {
+            let alone = self.node.is_none() && self.spread.is_none() && self.after.is_none();
+            check(alone && self.delay == Ticks::ZERO, "animation.slot")?;
+        }
         let hears = SOUND.contains(&self.preset.as_str());
         check(hears == self.listen.is_some(), "animation.listen")
     }
 
     fn ease(&self) -> Interpolation {
         self.ease.unwrap_or(match self.preset.as_str() {
+            _ if self.slot == AnimationSlot::Whole => Interpolation::EaseInOut,
             "pop" => Interpolation::Back {
                 overshoot: 1.70158,
                 end: CurveEnd::Out,
@@ -345,6 +367,7 @@ enum Thing {
 pub(crate) struct Kinds {
     clip: Thing,
     nodes: BTreeMap<Id, Thing>,
+    scene: bool,
 }
 
 impl Kinds {
@@ -365,12 +388,17 @@ impl Kinds {
                 nodes.insert(node.id, thing);
             });
         }
-        let clip = match clip.kind {
+        let clip_kind = &clip.kind;
+        let clip = match clip_kind {
             ClipKind::Graphic(_) => Thing::Group,
             ClipKind::Text(_) => Thing::Text,
             _ => Thing::Other,
         };
-        Kinds { clip, nodes }
+        Kinds {
+            clip,
+            nodes,
+            scene: is_scene(clip_kind),
+        }
     }
 
     pub(crate) fn fits(&self, animation: &Animation) -> FieldResult {
@@ -378,6 +406,11 @@ impl Kinds {
             Some(id) => self.nodes.get(id).copied().ok_or("animation.node")?,
             None => self.clip,
         };
+        if let Some(aim) = &animation.aim {
+            let mut aims = aim.from.iter().chain(&aim.to);
+            let there = aims.all(|id| self.nodes.contains_key(id));
+            check(self.scene && there, "animation.aim")?;
+        }
         let morphs = animation.preset == "morph";
         let counts = animation.preset == "count";
         if let Some(spread) = &animation.spread {
@@ -392,6 +425,11 @@ impl Kinds {
         let fits = (!morphs || thing == Thing::Shape) && (!counts || thing == Thing::Text);
         check(fits, "animation.node")
     }
+}
+
+/// Whether the camera moves what is in the clip and not the clip.
+fn is_scene(kind: &ClipKind) -> bool {
+    matches!(kind, ClipKind::Graphic(graphic) if graphic.fit == Fit::Canvas)
 }
 
 /// What animations do to a thing at one moment.
@@ -541,7 +579,7 @@ fn spans(clip: &Clip) -> (Vec<Span>, i64, bool) {
         let side = match animation.slot {
             AnimationSlot::In => 0,
             AnimationSlot::Out => 1,
-            AnimationSlot::Loop | AnimationSlot::Once => continue,
+            AnimationSlot::Loop | AnimationSlot::Once | AnimationSlot::Whole => continue,
         };
         let sides = longest.entry(animation.node).or_default();
         sides[side] = sides[side].max(span.end());
@@ -572,6 +610,7 @@ pub struct Motions<'a> {
     rel: Ticks,
     of: BTreeMap<Option<Id>, Vec<usize>>,
     ears: Ears<'a>,
+    scene: bool,
 }
 
 impl Clip {
@@ -590,6 +629,7 @@ impl Clip {
             rel,
             of,
             ears,
+            scene: is_scene(&self.kind),
         }
     }
 
@@ -626,6 +666,7 @@ impl<'a> Motions<'a> {
             rel: Ticks::ZERO,
             of: BTreeMap::new(),
             ears: DEAF,
+            scene: false,
         }
     }
 
@@ -648,11 +689,55 @@ impl<'a> Motions<'a> {
         self.of.get(&node).into_iter().flatten().copied()
     }
 
+    /// Whether a camera moves the topmost nodes of the graphic.
+    pub fn films(&self) -> bool {
+        self.scene && self.all(None).any(|index| self.is_camera(index))
+    }
+
+    fn is_camera(&self, index: usize) -> bool {
+        self.animations[index].slot == AnimationSlot::Whole
+    }
+
+    /// What a camera move does to the clip as one picture; nothing in a scene.
+    pub fn camera_only(&self) -> Motion {
+        let moves = self
+            .all(None)
+            .filter(|index| !self.scene && self.is_camera(*index));
+        moves.fold(Motion::REST, |motion, index| {
+            motion.then(self.motion(index, 0, 1))
+        })
+    }
+
+    /// Whether the camera travels to a node, whose place it must know.
+    pub(crate) fn travels(&self) -> bool {
+        self.scene && self.animations.iter().any(|a| a.aim.is_some())
+    }
+
+    /// Where the camera moves of a graphic look. `onto` is the view of a node.
+    pub(crate) fn camera(&self, frame: [f64; 2], onto: &dyn Fn(Id) -> Option<View>) -> View {
+        if !self.scene {
+            return View::REST;
+        }
+        let moves = self.all(None).filter(|index| self.is_camera(*index));
+        moves.fold(View::REST, |view, index| {
+            let animation = &self.animations[index];
+            let Some(aim) = &animation.aim else {
+                return view.then(View::from_motion(&self.motion(index, 0, 1), frame));
+            };
+            let end = |id: Option<Id>| {
+                let there = id.and_then(onto).unwrap_or(View::REST);
+                View::REST.toward(there, animation.strength.clamp(0.0, 1.0))
+            };
+            let part = self.pieces_of(index).through();
+            view.then(end(aim.from).toward(end(aim.to), part))
+        })
+    }
+
     /// What moves the whole of a node, or of the clip.
     pub fn of(&self, node: Option<Id>) -> Motion {
-        let whole = self
-            .all(node)
-            .filter(|index| self.animations[*index].spread.is_none());
+        let whole = self.all(node).filter(|index| {
+            self.animations[*index].spread.is_none() && !(self.scene && self.is_camera(*index))
+        });
         whole.fold(Motion::REST, |motion, index| {
             motion.then(self.motion(index, 0, 1))
         })
@@ -748,12 +833,28 @@ impl Pieces<'_> {
             AnimationSlot::In | AnimationSlot::Out => over,
             AnimationSlot::Once => over || elapsed <= 0,
             AnimationSlot::Loop => elapsed <= 0,
+            AnimationSlot::Whole => false,
         }
+    }
+
+    /// How far a move over the whole clip is, from 0 to 1 and eased.
+    fn through(&self) -> f64 {
+        let hold = self.animation.hold.0.max(1);
+        let posed = self.now - self.now.rem_euclid(hold);
+        let part = posed as f64 / self.whole as f64;
+        let ease = self.animation.ease();
+        ease.progress_over(part.clamp(0.0, 1.0), Ticks(self.whole))
     }
 
     /// What moves the part at `index` of `count`.
     pub fn motion(&self, index: usize, count: usize) -> Motion {
         let (a, span) = (self.animation, self.span);
+        if a.slot == AnimationSlot::Whole {
+            let now = self.now.clamp(0, self.whole);
+            let seconds = |ticks: i64| ticks as f64 / TICKS_PER_SECOND as f64;
+            let ends = [seconds(now), seconds(self.whole - now)];
+            return camera::motion(&a.preset, self.through(), ends, a.strength, a.seed);
+        }
         let late = (rank(a, index, count) * span.spread as f64) as i64;
         let duration = span.duration;
         let real = self.elapsed(self.now).saturating_sub(late);
@@ -787,6 +888,7 @@ impl Pieces<'_> {
                 let posed = posed.max(0);
                 self.round(part(posed.rem_euclid(duration)), part(posed), index)
             }
+            AnimationSlot::Whole => Motion::REST,
         }
     }
 }
@@ -841,6 +943,7 @@ pub(crate) fn split(clip: &Clip, offset: Ticks) -> [(Vec<Animation>, Cut); 2] {
             AnimationSlot::In => (i64::MIN, span.end()),
             AnimationSlot::Once => (span.from, span.end()),
             AnimationSlot::Loop => (span.from, i64::MAX),
+            AnimationSlot::Whole => (i64::MIN, i64::MAX),
         };
         let needs = [begins < at, ends > at];
         for half in [0, 1] {

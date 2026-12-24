@@ -119,6 +119,7 @@ A graphic clip becomes one picture at the size it is shown at, on the CPU, with 
 - **What stands still is kept.** Neighbouring nodes that do not change between two times are drawn once and used again, up to a fixed size, least recently used out first. A chart of 500 nodes with one moving line costs one line per frame.
 - **By hand** (`hand.rs`). Lines are sampled and moved by smooth noise along their length; hatching is cut to the shape by its fill rule; chalk and pencil take grain out of the finished layer, held in the units of the node, so that it moves with it. Letters have no outline here, so their picture is bent by less than a twentieth of their size.
 - **Far outlines** are cut to the picture first (`far.rs`): `tiny-skia` calculates edges in fixed point and stops at coordinates of about 32,000.
+- **A camera** (`Graphic::layout`) moves the topmost nodes by their depth before anything is drawn, so letters and lines stay sharp however close it gets.
 - **A zoom** on the clip draws the graphic larger, in steps of the square root of 2, up to 8K. A title that grows stays sharp and is not redrawn for every frame.
 
 **Following a sound** (`hearing.rs`): the file of the clip that is listened to is heard in pieces of 20 seconds, each on its own, so any frame can be drawn first. Loudness and bass (below 150 Hz) are levels from -45 dB to -8 dB, with the keyframed volume of that clip; beats are 1 when they strike and fall in 0.15 s.

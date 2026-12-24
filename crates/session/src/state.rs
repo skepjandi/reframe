@@ -2190,6 +2190,7 @@ impl EditorState {
             cancel.clone(),
             progress_events(id, sink.clone()),
         );
+        let context = context.with_cutout(self.cutout_of(&request)?);
         SmartJob::start(id, context, cancel, request, sink)
     }
 

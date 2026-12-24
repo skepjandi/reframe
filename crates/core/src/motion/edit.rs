@@ -89,7 +89,7 @@ fn settle(clip: &mut Clip, slot: AnimationSlot) {
         .collect();
     retain(clip, |animation| {
         leaves(animation.slot) != leaves(slot)
-            || animation.slot == AnimationSlot::Loop
+            || matches!(animation.slot, AnimationSlot::Loop | AnimationSlot::Whole)
             || ends.get(&animation.id).is_none_or(|end| *end > cut.0)
     });
     for animation in &mut clip.animations {

@@ -498,6 +498,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("slowmo", By("apply_edits smooth_slow_motion")),
         ("color_match", By("smart_edit match_color")),
         ("auto_reframe", By("smart_edit follow_subject")),
+        ("living_photo", By("smart_edit living_photo")),
         ("find_shorts", By("smart_edit find_shorts")),
         ("add_short", By("apply_edits add_media")),
         ("set_cutout", By("apply_edits cutout")),

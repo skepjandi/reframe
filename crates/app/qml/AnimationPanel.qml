@@ -17,7 +17,7 @@ ColumnLayout {
     signal cameraPicked(string id)
     signal cameraCleared
     readonly property bool _camera: slot === "camera"
-    readonly property var _applied: _camera ? null : (inspector["animation_" + slot] || null)
+    readonly property var _applied: inspector["animation_" + (_camera ? "whole" : slot)] || null
     spacing: Theme.space2
     Segmented {
         Layout.fillWidth: true
@@ -28,7 +28,7 @@ ColumnLayout {
         onPicked: (index, value) => root.slot = value
     }
     StackedSlider {
-        visible: root._applied !== null
+        visible: root._applied !== null && !root._camera
         Layout.fillWidth: true
         label: root.slot === "loop" ? "Length of one cycle" : "Length"
         from: 0.1
@@ -50,7 +50,7 @@ ColumnLayout {
             return {id: id, name: Format.label(id)}
         })
         current: root._applied ? root._applied.id : ""
-        markNone: !root._camera
+        markNone: true
         onPicked: id => root._camera ? root.cameraPicked(id) : root.animationPicked(root.slot, id)
         onCleared: root._camera ? root.cameraCleared() : root.animationCleared(root.slot)
     }

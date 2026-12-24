@@ -1,25 +1,21 @@
-//! Camera-style motion presets — the "AI movement" other editors gate behind a plan, as plain
-//! procedural data.
+//! The camera. A move over a whole clip is an animation in the slot [`AnimationSlot::Whole`], so it
+//! fits itself to any length. A graphic that covers the canvas is a scene: its camera moves the
+//! topmost nodes, each by its depth. Everything else moves as one picture.
 //!
-//! A preset is a fixed function of the clip's duration, its rest transform and the canvas
-//! size that expands into [`Operation::SetKeyframe`]s on the clip's transform properties. It
-//! is the same expansion route the CLI's smart reframe uses for crop paths: a camera move is
-//! an ordinary undoable batch — no new operation kind, nothing new in the project format.
-//! Applying a preset first removes the keys its own properties already hold, so switching
-//! presets replaces those tracks instead of blending with them, while properties a preset
-//! does not touch keep their keys (push_in then pan_left is a zooming pan).
-//!
-//! [`PRESETS`] is the complete catalog; an unknown id is a typed error, never a silent no-op.
+//! Every ready move stays inside a picture that covers the canvas: what it is moved by is at most
+//! half of what it is larger, at both ends and therefore all the way.
 
-use crate::canvas::Canvas;
+use serde::{Deserialize, Serialize};
+
 use crate::clip::Clip;
-use crate::keyframe::{Interpolation, MAX_KEYFRAMES};
-use crate::op::{MAX_BATCH, Operation};
+use crate::graphic::affine::Affine;
+use crate::motion::{AnimationPreset, AnimationSlot, Motion, smooth_noise};
+use crate::op::Operation;
+use crate::project::Id;
 use crate::property::PropertyPath;
-use crate::time::{TICKS_PER_SECOND, Ticks};
-use crate::visual::Transform;
+use crate::visual::{FieldResult, check, in_range, is_default, is_one, one};
 
-/// Every preset id, in picker order.
+/// Every ready move, in picker order.
 pub const PRESETS: [&str; 9] = [
     "push_in",
     "pull_out",
@@ -31,9 +27,250 @@ pub const PRESETS: [&str; 9] = [
     "ken_burns",
     "shake",
 ];
+/// Goes from one node of a scene to another, or between a node and the whole picture.
+pub const TRAVEL: &str = "travel";
 
-/// The transform paths a camera move can own; [`clear`] removes every key on them.
-pub const PATHS: [PropertyPath; 5] = [
+pub const MAX_DEPTH: f64 = 4.0;
+
+/// A node that a camera travels to fills this part of the frame, but is never enlarged more than
+/// `CLOSEST` times.
+const FILLS: f64 = 0.8;
+const CLOSEST: f64 = 3.0;
+/// Shakes of a hand per second.
+const SHAKES: f64 = 6.0;
+
+/// Where the camera of a graphic is when no animation moves it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Camera {
+    /// How far it looks to the right of the middle, in the units of the graphic.
+    #[serde(skip_serializing_if = "is_default")]
+    pub x: f64,
+    #[serde(skip_serializing_if = "is_default")]
+    pub y: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub zoom: f64,
+    /// Degrees the picture turns clockwise.
+    #[serde(skip_serializing_if = "is_default")]
+    pub rotation: f64,
+}
+
+impl Default for Camera {
+    fn default() -> Camera {
+        Camera {
+            x: 0.0,
+            y: 0.0,
+            zoom: 1.0,
+            rotation: 0.0,
+        }
+    }
+}
+
+/// A value of the camera that keyframes can animate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CameraParam {
+    X,
+    Y,
+    Zoom,
+    Rotation,
+}
+
+impl CameraParam {
+    pub const ALL: [CameraParam; 4] = [
+        CameraParam::X,
+        CameraParam::Y,
+        CameraParam::Zoom,
+        CameraParam::Rotation,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CameraParam::X => "x",
+            CameraParam::Y => "y",
+            CameraParam::Zoom => "zoom",
+            CameraParam::Rotation => "rotation",
+        }
+    }
+
+    pub fn range(self) -> (f64, f64) {
+        match self {
+            CameraParam::X | CameraParam::Y => (-100_000.0, 100_000.0),
+            CameraParam::Zoom => (0.05, 20.0),
+            CameraParam::Rotation => (-3_600.0, 3_600.0),
+        }
+    }
+}
+
+impl Camera {
+    pub fn get(&self, param: CameraParam) -> f64 {
+        match param {
+            CameraParam::X => self.x,
+            CameraParam::Y => self.y,
+            CameraParam::Zoom => self.zoom,
+            CameraParam::Rotation => self.rotation,
+        }
+    }
+
+    pub(crate) fn validate(&self) -> FieldResult {
+        let fits = |param: CameraParam| {
+            let (min, max) = param.range();
+            in_range(self.get(param), min, max)
+        };
+        check(CameraParam::ALL.into_iter().all(fits), "graphic.camera")
+    }
+}
+
+/// Where a camera looks, in the units of a frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    /// From the middle of the frame to what is in the middle of the picture.
+    pub offset: [f64; 2],
+    pub zoom: f64,
+    pub rotation: f64,
+}
+
+impl View {
+    /// All of the frame.
+    pub const REST: View = View {
+        offset: [0.0, 0.0],
+        zoom: 1.0,
+        rotation: 0.0,
+    };
+
+    pub(crate) fn of(camera: Camera) -> View {
+        View {
+            offset: [camera.x, camera.y],
+            zoom: camera.zoom,
+            rotation: camera.rotation,
+        }
+    }
+
+    /// The same as moving the whole picture.
+    pub(crate) fn from_motion(motion: &Motion, frame: [f64; 2]) -> View {
+        let zoom = motion.scale.max(0.01);
+        let moved = motion.offset(frame);
+        View {
+            offset: moved.map(|by| -by / zoom),
+            zoom,
+            rotation: motion.rotation,
+        }
+    }
+
+    /// `other` seen through this one.
+    pub(crate) fn then(self, other: View) -> View {
+        View {
+            offset: [0, 1].map(|i| self.offset[i] + other.offset[i] / self.zoom),
+            zoom: self.zoom * other.zoom,
+            rotation: self.rotation + other.rotation,
+        }
+    }
+
+    /// Looks at the box around `middle` of something at `depth`, without looking past the edges of
+    /// the frame.
+    pub(crate) fn onto(middle: [f64; 2], size: [f64; 2], depth: f64, frame: [f64; 2]) -> View {
+        // What hardly moves cannot be travelled to.
+        if depth < 0.1 {
+            return View::REST;
+        }
+        let side = |i: usize| match size[i] > 0.0 {
+            true => frame[i] * FILLS / size[i],
+            false => CLOSEST,
+        };
+        let zoom = side(0).min(side(1)).clamp(1.0, CLOSEST);
+        let zoom = zoom.powf(1.0 / depth).min(CLOSEST);
+        let offset = [0, 1].map(|i| {
+            let most = frame[i] / 2.0 * (1.0 - 1.0 / zoom);
+            ((middle[i] - frame[i] / 2.0) / depth).clamp(-most, most)
+        });
+        View {
+            offset,
+            zoom,
+            rotation: 0.0,
+        }
+    }
+
+    /// Between this view and `to`. The way and the size of what is seen change together, so that a
+    /// view between two that are inside of the frame is inside as well.
+    pub(crate) fn toward(self, to: View, part: f64) -> View {
+        let zoom = self.zoom * (to.zoom / self.zoom).powf(part);
+        let seen = |zoom: f64| 1.0 / zoom;
+        let change = seen(self.zoom) - seen(to.zoom);
+        let left = match change.abs() < 1e-6 {
+            true => 1.0 - part,
+            false => (seen(zoom) - seen(to.zoom)) / change,
+        };
+        View {
+            offset: [0, 1].map(|i| to.offset[i] + (self.offset[i] - to.offset[i]) * left),
+            zoom,
+            rotation: self.rotation + (to.rotation - self.rotation) * part,
+        }
+    }
+
+    /// Where the camera puts what lies at `depth`: 0 stays where it is, 1 moves with the camera.
+    pub fn at(&self, depth: f64, frame: [f64; 2]) -> Affine {
+        if depth == 0.0 || *self == View::REST {
+            return Affine::IDENTITY;
+        }
+        let zoom = self.zoom.powf(depth);
+        let [x, y] = self.offset.map(|by| -by * depth);
+        Affine::scale(zoom, zoom)
+            .after(Affine::rotate(self.rotation * depth))
+            .after(Affine::translate(x, y))
+            .about(frame.map(|side| side / 2.0))
+    }
+}
+
+/// What a ready move does to a picture. `eased` runs from 0 to 1 over the clip; `since` and `left` are
+/// seconds from its start and to its end.
+pub(crate) fn motion(
+    preset: &str,
+    eased: f64,
+    [since, left]: [f64; 2],
+    strength: f64,
+    seed: u32,
+) -> Motion {
+    // Shift as a fraction of the frame, and size: at the start and at the end.
+    let from_to = |from: ([f64; 2], f64), to: ([f64; 2], f64)| {
+        let between = |a: f64, b: f64| a + (b - a) * eased;
+        let grown = between(from.1, to.1) - 1.0;
+        Motion {
+            shift: [0, 1].map(|i| between(from.0[i], to.0[i]) * strength),
+            scale: 1.0 + grown * strength.abs(),
+            ..Motion::REST
+        }
+    };
+    const WHOLE: ([f64; 2], f64) = ([0.0, 0.0], 1.0);
+    let pan = |x: f64, y: f64| from_to(([-x, -y], 1.25), ([x, y], 1.25));
+    match preset {
+        "push_in" => from_to(WHOLE, ([0.0, 0.0], 1.25)),
+        "pull_out" => from_to(([0.0, 0.0], 1.25), WHOLE),
+        "pan_left" => pan(-0.12, 0.0),
+        "pan_right" => pan(0.12, 0.0),
+        "pan_up" => pan(0.0, -0.12),
+        "pan_down" => pan(0.0, 0.12),
+        "drift" => from_to(([0.035, -0.025], 1.08), ([-0.035, 0.025], 1.12)),
+        "ken_burns" => from_to(WHOLE, ([0.07, -0.05], 1.15)),
+        "shake" => {
+            // Held still at both ends.
+            let awake = (since.min(left) * 4.0).clamp(0.0, 1.0);
+            let noise = |axis: u64| {
+                let salt = (u64::from(seed) << 32) ^ axis;
+                smooth_noise(salt, since * SHAKES) * awake * strength
+            };
+            Motion {
+                shift: [0.01 * noise(0), 0.01 * noise(1)],
+                rotation: 0.3 * noise(2),
+                scale: 1.0 + 0.04 * strength.abs(),
+                ..Motion::REST
+            }
+        }
+        _ => Motion::REST,
+    }
+}
+
+/// The transform that camera moves were written into as keyframes before they became animations.
+const PATHS: [PropertyPath; 5] = [
     PropertyPath::PositionX,
     PropertyPath::PositionY,
     PropertyPath::ScaleX,
@@ -41,559 +278,135 @@ pub const PATHS: [PropertyPath; 5] = [
     PropertyPath::Rotation,
 ];
 
-/// A pan crosses this fraction of the canvas side; a push-in ends this much larger (and a
-/// pull-out starts this much larger).
-const PAN: f64 = 0.25;
-const ZOOM: f64 = 1.25;
-/// `drift` and `ken_burns` combine a smaller pan with a smaller zoom: (x, y) fractions of
-/// the canvas sides and an end scale factor.
-const DRIFT: (f64, f64, f64) = (-0.12, 0.08, 1.06);
-const KEN_BURNS: (f64, f64, f64) = (0.10, -0.07, 1.15);
-/// Handheld shake: a key pair this often, jittering within [`SHAKE_AMP`] of each canvas side,
-/// following [`SHAKE_JITTER`] (entry 0 is rest; the move settles back to rest at the end).
-const SHAKE_STEP: i64 = TICKS_PER_SECOND / 12;
-const SHAKE_AMP: f64 = 0.015;
-const SHAKE_JITTER: [(f64, f64); 12] = [
-    (0.0, 0.0),
-    (0.72, -0.41),
-    (-0.55, 0.83),
-    (0.28, 0.26),
-    (-0.83, -0.62),
-    (0.6, -0.15),
-    (-0.12, 0.71),
-    (0.44, -0.86),
-    (-0.67, 0.38),
-    (0.91, 0.52),
-    (-0.36, -0.77),
-    (0.15, 0.64),
-];
-
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum CameraError {
-    #[error("there is no camera preset {0:?}")]
-    Unknown(String),
-    #[error("a camera move needs a clip with a positive duration")]
-    ZeroDuration,
-    #[error("the {preset} preset would push {path} outside its range")]
-    OutOfRange { preset: String, path: String },
-    #[error("the {preset} preset needs {keys} keyframes, but a clip holds at most {MAX_KEYFRAMES}")]
-    TooManyKeys { preset: String, keys: usize },
-    #[error("the camera move would need {ops} operations, but one batch holds at most {MAX_BATCH}")]
-    TooManyOperations { ops: usize },
+/// Gives the clip this ready move instead of the one it has.
+pub fn set(clip: &Clip, preset: &str) -> Operation {
+    Operation::SetAnimation {
+        clip: clip.id,
+        slot: AnimationSlot::Whole,
+        animation: Some(AnimationPreset {
+            id: preset.to_owned(),
+            duration: clip.duration,
+        }),
+    }
 }
 
-/// One keyframe: (time relative to the clip's start, value, interpolation to the next key).
-type PresetKey = (Ticks, f64, Interpolation);
-
-/// The preset's keyframes: the rest pose at the clip's start, the end pose at its end, eased
-/// between — except `shake`, which walks its jitter table and settles.
-fn preset_keys(
-    preset: &str,
-    rest: &Transform,
-    canvas: &Canvas,
-    duration: Ticks,
-) -> Result<Vec<(PropertyPath, Vec<PresetKey>)>, CameraError> {
-    let w = f64::from(canvas.width);
-    let h = f64::from(canvas.height);
-    let smooth = |from: f64, to: f64| -> Vec<PresetKey> {
-        vec![
-            (Ticks::ZERO, from, Interpolation::EaseInOut),
-            (duration, to, Interpolation::Linear),
-        ]
-    };
-    let pan_x = |to: f64| (PropertyPath::PositionX, smooth(rest.position_x, to));
-    let pan_y = |to: f64| (PropertyPath::PositionY, smooth(rest.position_y, to));
-    let pan_zoom = |pan: (f64, f64), zoom: f64| -> Vec<(PropertyPath, Vec<PresetKey>)> {
-        vec![
-            pan_x(rest.position_x + pan.0 * w),
-            pan_y(rest.position_y + pan.1 * h),
-            (
-                PropertyPath::ScaleX,
-                smooth(rest.scale_x, rest.scale_x * zoom),
-            ),
-            (
-                PropertyPath::ScaleY,
-                smooth(rest.scale_y, rest.scale_y * zoom),
-            ),
-        ]
-    };
-    Ok(match preset {
-        "push_in" => vec![
-            (
-                PropertyPath::ScaleX,
-                smooth(rest.scale_x, rest.scale_x * ZOOM),
-            ),
-            (
-                PropertyPath::ScaleY,
-                smooth(rest.scale_y, rest.scale_y * ZOOM),
-            ),
-        ],
-        "pull_out" => vec![
-            (
-                PropertyPath::ScaleX,
-                smooth(rest.scale_x * ZOOM, rest.scale_x),
-            ),
-            (
-                PropertyPath::ScaleY,
-                smooth(rest.scale_y * ZOOM, rest.scale_y),
-            ),
-        ],
-        "pan_left" => vec![pan_x(rest.position_x - PAN * w)],
-        "pan_right" => vec![pan_x(rest.position_x + PAN * w)],
-        "pan_up" => vec![pan_y(rest.position_y - PAN * h)],
-        "pan_down" => vec![pan_y(rest.position_y + PAN * h)],
-        "drift" => pan_zoom((DRIFT.0, DRIFT.1), DRIFT.2),
-        "ken_burns" => pan_zoom((KEN_BURNS.0, KEN_BURNS.1), KEN_BURNS.2),
-        "shake" => {
-            let mut x = vec![(Ticks::ZERO, rest.position_x, Interpolation::Linear)];
-            let mut y = vec![(Ticks::ZERO, rest.position_y, Interpolation::Linear)];
-            let mut step = 1i64;
-            loop {
-                let time = match step.checked_mul(SHAKE_STEP) {
-                    Some(time) if time < duration.0 => Ticks(time),
-                    _ => break,
-                };
-                if x.len() >= MAX_KEYFRAMES {
-                    return Err(CameraError::TooManyKeys {
-                        preset: preset.to_owned(),
-                        keys: MAX_KEYFRAMES + 1,
-                    });
-                }
-                let (jx, jy) = SHAKE_JITTER[(step as usize) % SHAKE_JITTER.len()];
-                x.push((
-                    time,
-                    rest.position_x + SHAKE_AMP * w * jx,
-                    Interpolation::Linear,
-                ));
-                y.push((
-                    time,
-                    rest.position_y + SHAKE_AMP * h * jy,
-                    Interpolation::Linear,
-                ));
-                step += 1;
-            }
-            if x.len() >= MAX_KEYFRAMES {
-                return Err(CameraError::TooManyKeys {
-                    preset: preset.to_owned(),
-                    keys: MAX_KEYFRAMES + 1,
-                });
-            }
-            x.push((duration, rest.position_x, Interpolation::Linear));
-            y.push((duration, rest.position_y, Interpolation::Linear));
-            vec![(PropertyPath::PositionX, x), (PropertyPath::PositionY, y)]
-        }
-        _ => return Err(CameraError::Unknown(preset.to_owned())),
-    })
-}
-
-/// The undoable batch that applies `preset` to `clip`: the keys the preset's own properties
-/// already hold are removed first (so switching presets replaces those tracks), then the
-/// preset's keys are set. Refused, with no operations returned, for an unknown preset, a
-/// zero-length clip, a rest transform the preset would push out of range, a shake too long
-/// for a clip's keyframe limit, or a move too large for one batch.
-pub fn expand(clip: &Clip, canvas: &Canvas, preset: &str) -> Result<Vec<Operation>, CameraError> {
-    if !PRESETS.contains(&preset) {
-        return Err(CameraError::Unknown(preset.to_owned()));
-    }
-    if clip.duration <= Ticks::ZERO {
-        return Err(CameraError::ZeroDuration);
-    }
-    let moves = preset_keys(preset, &clip.transform, canvas, clip.duration)?;
-    for (path, keys) in &moves {
-        let (min, max) = path.range();
-        for (_, value, _) in keys {
-            if !value.is_finite() || *value < min || *value > max {
-                return Err(CameraError::OutOfRange {
-                    preset: preset.to_owned(),
-                    path: path.to_string(),
-                });
-            }
-        }
-    }
-    let mut ops = Vec::new();
-    for (path, _) in &moves {
-        if let Some(track) = clip.keyframes.get(path) {
-            for key in track.keys() {
-                ops.push(Operation::RemoveKeyframe {
-                    clip: clip.id,
-                    path: path.clone(),
-                    time: key.time,
-                });
-            }
-        }
-    }
-    for (path, keys) in moves {
-        for (time, value, interpolation) in keys {
-            ops.push(Operation::SetKeyframe {
-                clip: clip.id,
-                path: path.clone(),
-                time,
-                value: value.into(),
-                interpolation,
-            });
-        }
-    }
-    if ops.len() > MAX_BATCH {
-        return Err(CameraError::TooManyOperations { ops: ops.len() });
-    }
-    Ok(ops)
-}
-
-/// The undoable batch that removes the clip's whole camera move: every keyframe on the five
-/// transform paths. Empty when the clip has none.
+/// Takes the camera move away: the animation, or in a clip without one the keyframes of its place,
+/// size and turn. Empty when the clip has neither.
 pub fn clear(clip: &Clip) -> Vec<Operation> {
-    let mut ops = Vec::new();
-    for path in &PATHS {
-        if let Some(track) = clip.keyframes.get(path) {
-            for key in track.keys() {
-                ops.push(Operation::RemoveKeyframe {
-                    clip: clip.id,
-                    path: path.clone(),
-                    time: key.time,
-                });
-            }
-        }
+    if clip.animation(AnimationSlot::Whole).is_some() {
+        return vec![Operation::SetAnimation {
+            clip: clip.id,
+            slot: AnimationSlot::Whole,
+            animation: None,
+        }];
     }
-    ops
+    let tracks = PATHS.iter().filter_map(|path| {
+        let track = clip.keyframes.get(path)?;
+        Some(track.keys().iter().map(|key| Operation::RemoveKeyframe {
+            clip: clip.id,
+            path: path.clone(),
+            time: key.time,
+        }))
+    });
+    tracks.flatten().collect()
+}
+
+/// The nodes that a camera travels between; nothing stands for the whole picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Aim {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Id>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<Id>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apply::apply;
-    use crate::clip::Clip;
-    use crate::keyframe::Keyframe;
-    use crate::project::{Asset, AssetKind, Id, Project};
-    use crate::time::FrameRate;
-    type ExpectedPreset = (&'static str, &'static [(PropertyPath, f64, f64)]);
 
-    /// A 4-second clip on a 1920x1080 canvas, with `transform` as its rest pose.
-    fn project_with_clip(duration: Ticks, transform: Transform) -> (Project, Id) {
-        let mut project =
-            Project::new("Camera", Canvas::new(1920, 1080, FrameRate::FPS_30)).unwrap();
-        let asset = project.alloc_id();
-        project.assets.push(Asset::new(
-            asset,
-            AssetKind::Video,
-            "media/camera.mp4".into(),
-        ));
-        let id = project.alloc_id();
-        let mut clip = Clip::media(id, asset, Ticks::ZERO, duration, Ticks::ZERO);
-        clip.transform = transform;
-        project.timeline.main.clips.push(clip);
-        (project, id)
+    const FRAME: [f64; 2] = [1920.0, 1080.0];
+
+    fn now(preset: &str, part: f64, strength: f64) -> Motion {
+        let eased = part * part * (3.0 - 2.0 * part);
+        let since = part * 8.0;
+        motion(preset, eased, [since, 8.0 - since], strength, 7)
     }
 
-    fn clip_of(project: &Project, id: Id) -> &Clip {
-        project.timeline.clip(id).unwrap()
+    /// Whether what covered the frame still does.
+    fn covers(place: Affine, frame: [f64; 2]) -> bool {
+        let back = place.inverse().unwrap();
+        let corners = [[0.0, 0.0], [frame[0], 0.0], [0.0, frame[1]], frame];
+        corners.into_iter().all(|corner| {
+            let p = back.apply(corner);
+            (0..2).all(|i| p[i] >= -1e-6 && p[i] <= frame[i] + 1e-6)
+        })
     }
 
-    fn move_of(project: &Project, clip: &Clip, preset: &str) -> Vec<Operation> {
-        expand(clip, &project.canvas, preset).unwrap()
-    }
-
-    /// Every smooth preset lands its exact keys at the clip's start and end, and its exact
-    /// eased midpoint halfway (an ease-in-out key pair is symmetric: the midpoint value is the
-    /// average of the two keys).
     #[test]
-    fn every_smooth_preset_lands_its_exact_keys() {
-        let duration = Ticks(4 * TICKS_PER_SECOND);
-        let mid = Ticks(duration.0 / 2);
-        let expected: &[ExpectedPreset] = &[
-            (
-                "push_in",
-                &[
-                    (PropertyPath::ScaleX, 1.0, 1.25),
-                    (PropertyPath::ScaleY, 1.0, 1.25),
-                ],
-            ),
-            (
-                "pull_out",
-                &[
-                    (PropertyPath::ScaleX, 1.25, 1.0),
-                    (PropertyPath::ScaleY, 1.25, 1.0),
-                ],
-            ),
-            ("pan_left", &[(PropertyPath::PositionX, 0.0, -480.0)]),
-            ("pan_right", &[(PropertyPath::PositionX, 0.0, 480.0)]),
-            ("pan_up", &[(PropertyPath::PositionY, 0.0, -270.0)]),
-            ("pan_down", &[(PropertyPath::PositionY, 0.0, 270.0)]),
-            (
-                "drift",
-                &[
-                    (PropertyPath::PositionX, 0.0, -230.4),
-                    (PropertyPath::PositionY, 0.0, 86.4),
-                    (PropertyPath::ScaleX, 1.0, 1.06),
-                    (PropertyPath::ScaleY, 1.0, 1.06),
-                ],
-            ),
-            (
-                "ken_burns",
-                &[
-                    (PropertyPath::PositionX, 0.0, 192.0),
-                    (PropertyPath::PositionY, 0.0, -75.6),
-                    (PropertyPath::ScaleX, 1.0, 1.15),
-                    (PropertyPath::ScaleY, 1.0, 1.15),
-                ],
-            ),
-        ];
-
-        for (preset, paths) in expected {
-            let (mut project, id) = project_with_clip(duration, Transform::default());
-            let ops = move_of(&project, clip_of(&project, id), preset);
-            apply(&mut project, Operation::Batch { ops }).unwrap();
-            let clip = clip_of(&project, id);
-            assert_eq!(clip.keyframes.len(), paths.len(), "{preset} tracks");
-            for (path, start, end) in *paths {
-                let track = clip.keyframes.get(path).unwrap();
-                let keys = track.keys();
-                assert_eq!(keys.len(), 2, "{preset} key count");
-                assert_eq!(
-                    (keys[0].time, keys[0].interpolation),
-                    (Ticks::ZERO, Interpolation::EaseInOut),
-                    "{preset} start key"
-                );
-                assert_eq!(
-                    (keys[1].time, keys[1].interpolation),
-                    (duration, Interpolation::Linear),
-                    "{preset} end key"
-                );
-                assert!(
-                    (keys[0].value.number().unwrap() - start).abs() < 1e-9,
-                    "{preset} start value"
-                );
-                assert!(
-                    (keys[1].value.number().unwrap() - end).abs() < 1e-9,
-                    "{preset} end value"
-                );
-                let value = clip.value_at(path, mid).unwrap();
-                let want = start + (end - start) / 2.0;
-                assert!((value - want).abs() < 1e-9, "{preset} midpoint");
+    fn no_ready_move_shows_an_edge() {
+        for preset in PRESETS {
+            for strength in [0.3, 1.0, 2.0, -1.0] {
+                for step in 0..=200 {
+                    let motion = now(preset, f64::from(step) / 200.0, strength);
+                    for frame in [FRAME, [1080.0, 1920.0], [1000.0, 1000.0]] {
+                        let view = View::from_motion(&motion, frame);
+                        for depth in [0.0, 0.3, 0.7, 1.0] {
+                            let place = view.at(depth, frame);
+                            assert!(covers(place, frame), "{preset} {strength} {step} {depth}");
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// A rest pose the preset moves from is baked into every key: the pan starts at the
-    /// clip's own position, not at zero.
     #[test]
-    fn presets_start_from_the_clip_rest_pose() {
-        let duration = Ticks(4 * TICKS_PER_SECOND);
-        let rest = Transform {
-            position_x: 10.0,
-            scale_x: 2.0,
-            scale_y: 2.0,
-            ..Transform::default()
+    fn every_ready_move_moves() {
+        for preset in PRESETS {
+            let moves = (0..=10).any(|i| now(preset, f64::from(i) / 10.0, 1.0) != Motion::REST);
+            assert!(moves, "{preset}");
+        }
+    }
+
+    #[test]
+    fn a_depth_of_one_is_the_whole_move_and_zero_is_none() {
+        let view = View {
+            offset: [100.0, -40.0],
+            zoom: 2.0,
+            rotation: 0.0,
         };
-        let (mut project, id) = project_with_clip(duration, rest);
-        let ops = move_of(&project, clip_of(&project, id), "pan_right");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let clip = clip_of(&project, id);
-        let keys = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
-        assert_eq!(
-            (
-                keys[0].value.number().unwrap(),
-                keys[1].value.number().unwrap()
-            ),
-            (10.0, 10.0 + 480.0)
-        );
-
-        let (mut project, id) = project_with_clip(duration, rest);
-        let ops = move_of(&project, clip_of(&project, id), "push_in");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let keys = clip_of(&project, id)
-            .keyframes
-            .get(&PropertyPath::ScaleX)
-            .unwrap()
-            .keys();
-        assert_eq!(
-            (
-                keys[0].value.number().unwrap(),
-                keys[1].value.number().unwrap()
-            ),
-            (2.0, 2.5)
-        );
-    }
-
-    /// Shake walks its table: rest at the start, the first jitter one twelfth of a second in,
-    /// the table's rest entry exactly at a multiple-of-twelve midpoint, and a settle key at
-    /// the clip's end. A duration that is not a whole number of steps still gets its settle
-    /// key exactly at the end.
-    #[test]
-    fn shake_jitters_then_settles() {
-        let duration = Ticks(4 * TICKS_PER_SECOND);
-        let (mut project, id) = project_with_clip(duration, Transform::default());
-        let ops = move_of(&project, clip_of(&project, id), "shake");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let clip = clip_of(&project, id);
-        let x = clip.keyframes.get(&PropertyPath::PositionX).unwrap();
-        let y = clip.keyframes.get(&PropertyPath::PositionY).unwrap();
-        // 4 s at twelve keys a second: keys at steps 0..=47 plus the settle at the end.
-        assert_eq!(x.keys().len(), 49);
-        assert_eq!(x.keys()[0].value.number().unwrap(), 0.0);
-        assert_eq!(x.keys()[1].time, Ticks(SHAKE_STEP));
-        assert!((y.keys()[1].value.number().unwrap() + 6.642).abs() < 1e-9);
-        assert!((x.keys()[1].value.number().unwrap() - 20.736).abs() < 1e-9);
-        // Half the clip is exactly 24 steps: the table's rest entry.
-        assert_eq!(
-            clip.value_at(&PropertyPath::PositionX, Ticks(duration.0 / 2))
-                .unwrap(),
-            0.0
-        );
-        let last = x.keys().last().unwrap();
-        assert_eq!((last.time, last.value), (duration, 0.0.into()));
-        assert_eq!(y.keys().len(), 49);
-
-        let odd = Ticks((4 * TICKS_PER_SECOND) + SHAKE_STEP / 2);
-        let (mut project, id) = project_with_clip(odd, Transform::default());
-        let ops = move_of(&project, clip_of(&project, id), "shake");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let x = clip_of(&project, id)
-            .keyframes
-            .get(&PropertyPath::PositionX)
-            .unwrap();
-        let last = x.keys().last().unwrap();
-        assert_eq!((last.time, last.value), (odd, 0.0.into()));
-        assert_eq!(x.keys().len(), 50); // steps 0..=48 plus the settle
+        assert_eq!(view.at(0.0, FRAME), Affine::IDENTITY);
+        // The point the camera looks at is in the middle, and a pixel beside it two away.
+        let place = view.at(1.0, FRAME);
+        assert_eq!(place.apply([1060.0, 500.0]), [960.0, 540.0]);
+        assert_eq!(place.apply([1061.0, 500.0]), [962.0, 540.0]);
     }
 
     #[test]
-    fn a_camera_move_applies_and_undoes_as_one_batch() {
-        let (mut project, id) =
-            project_with_clip(Ticks(4 * TICKS_PER_SECOND), Transform::default());
-        let before = project.clone();
-        let ops = move_of(&project, clip_of(&project, id), "drift");
-        let applied = apply(&mut project, Operation::Batch { ops }).unwrap();
-        assert_eq!(clip_of(&project, id).keyframes.len(), 4);
-        apply(&mut project, applied.inverse).unwrap();
-        assert_eq!(project, before);
-    }
-
-    /// Presets compose across properties and replace their own: re-applying a preset swaps
-    /// only the tracks it owns, and [`clear`] removes the whole move.
-    #[test]
-    fn presets_replace_their_own_tracks_and_clear_removes_the_move() {
-        let duration = Ticks(4 * TICKS_PER_SECOND);
-        let (mut project, id) = project_with_clip(duration, Transform::default());
-        let ops = move_of(&project, clip_of(&project, id), "push_in");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-
-        let ops = move_of(&project, clip_of(&project, id), "pan_left");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let clip = clip_of(&project, id);
-        assert_eq!(clip.keyframes.len(), 3);
-        let position = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
-        assert_eq!(
-            (
-                position[0].value.number().unwrap(),
-                position[1].value.number().unwrap()
-            ),
-            (0.0, -480.0),
-            "pan_left replaced the pan"
-        );
-
-        // Re-applying pan_right replaces the pan track and leaves the zoom alone.
-        let ops = move_of(&project, clip_of(&project, id), "pan_right");
-        assert_eq!(ops.len(), 4, "two removals of the pan keys plus two sets");
-        apply(&mut project, Operation::Batch { ops }).unwrap();
-        let clip = clip_of(&project, id);
-        let position = clip.keyframes.get(&PropertyPath::PositionX).unwrap().keys();
-        assert_eq!(
-            (
-                position[0].value.number().unwrap(),
-                position[1].value.number().unwrap()
-            ),
-            (0.0, 480.0)
-        );
-        let scale = clip.keyframes.get(&PropertyPath::ScaleX).unwrap().keys();
-        assert_eq!(
-            (
-                scale[0].value.number().unwrap(),
-                scale[1].value.number().unwrap()
-            ),
-            (1.0, 1.25)
-        );
-
-        let removals = clear(clip_of(&project, id));
-        assert_eq!(removals.len(), 6, "the pan pair and both scale pairs");
-        apply(&mut project, Operation::Batch { ops: removals }).unwrap();
-        assert!(clip_of(&project, id).keyframes.is_empty());
-        assert!(clear(clip_of(&project, id)).is_empty());
-    }
-
-    #[test]
-    fn hostile_input_is_refused() {
-        let (project, id) = project_with_clip(Ticks(4 * TICKS_PER_SECOND), Transform::default());
-        let clip = clip_of(&project, id);
-        assert_eq!(
-            expand(clip, &project.canvas, "warp"),
-            Err(CameraError::Unknown("warp".to_owned()))
-        );
-
-        let (project, id) = project_with_clip(Ticks::ZERO, Transform::default());
-        assert_eq!(
-            expand(clip_of(&project, id), &project.canvas, "push_in"),
-            Err(CameraError::ZeroDuration)
-        );
-
-        // A rest scale at the top of its range: pushing in would leave it.
-        let huge = Transform {
-            scale_x: PropertyPath::ScaleX.range().1,
-            ..Transform::default()
-        };
-        let (project, id) = project_with_clip(Ticks(4 * TICKS_PER_SECOND), huge);
-        assert_eq!(
-            expand(clip_of(&project, id), &project.canvas, "push_in"),
-            Err(CameraError::OutOfRange {
-                preset: "push_in".to_owned(),
-                path: "transform.scale_x".to_owned()
-            })
-        );
-
-        // A shake longer than a clip's keyframe limit (400 s is 4800 keys).
-        let (project, id) = project_with_clip(Ticks(400 * TICKS_PER_SECOND), Transform::default());
-        assert_eq!(
-            expand(clip_of(&project, id), &project.canvas, "shake"),
-            Err(CameraError::TooManyKeys {
-                preset: "shake".to_owned(),
-                keys: MAX_KEYFRAMES + 1
-            })
-        );
-
-        // A clip whose tracks are full: removing four full tracks plus the drift keys is more
-        // than one batch may hold.
-        let (mut project, id) = project_with_clip(Ticks(3000), Transform::default());
-        for path in [
-            PropertyPath::PositionX,
-            PropertyPath::PositionY,
-            PropertyPath::ScaleX,
-            PropertyPath::ScaleY,
-        ] {
-            let value = match path {
-                PropertyPath::ScaleX | PropertyPath::ScaleY => 1.0,
-                _ => 0.0,
-            };
-            let track = project
-                .timeline
-                .main
-                .clips
-                .last_mut()
-                .unwrap()
-                .keyframes
-                .entry(path)
-                .or_default();
-            for time in 0..2500 {
-                track
-                    .insert(Keyframe {
-                        time: Ticks(time),
-                        value: value.into(),
-                        interpolation: Interpolation::Linear,
-                    })
-                    .unwrap();
+    fn travelling_ends_on_the_target_and_never_leaves_the_frame() {
+        let to = View::onto([1700.0, 200.0], [300.0, 200.0], 1.0, FRAME);
+        assert!(to.zoom > 2.0 && to.zoom <= CLOSEST);
+        let from = View::onto([300.0, 900.0], [700.0, 200.0], 1.0, FRAME);
+        for (a, b) in [(View::REST, to), (to, View::REST), (from, to), (to, from)] {
+            assert_eq!(a.toward(b, 0.0).zoom, a.zoom);
+            for i in 0..2 {
+                assert!((a.toward(b, 0.0).offset[i] - a.offset[i]).abs() < 1e-9);
+                assert!((a.toward(b, 1.0).offset[i] - b.offset[i]).abs() < 1e-9);
+            }
+            for step in 0..=100 {
+                let view = a.toward(b, f64::from(step) / 100.0);
+                for depth in [0.2, 0.5, 1.0] {
+                    let place = view.at(depth, FRAME);
+                    assert!(covers(place, FRAME), "{a:?} {b:?} {step} {depth}");
+                }
+                let back = b.toward(a, 1.0 - f64::from(step) / 100.0);
+                assert!(
+                    (back.offset[0] - view.offset[0]).abs() < 1e-9,
+                    "the same way back"
+                );
             }
         }
-        assert_eq!(
-            expand(clip_of(&project, id), &project.canvas, "drift"),
-            Err(CameraError::TooManyOperations { ops: 10_008 })
-        );
     }
 }

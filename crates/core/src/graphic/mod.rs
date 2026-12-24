@@ -20,6 +20,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use self::chart::Chart;
+use crate::camera::{self, Camera};
 use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
@@ -58,6 +59,9 @@ pub struct Graphic {
     pub height: f64,
     #[serde(default, skip_serializing_if = "is_default")]
     pub fit: Fit,
+    /// Moves the topmost nodes, each by its depth.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub camera: Camera,
     /// From the bottom to the top.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<Node>,
@@ -161,6 +165,10 @@ pub struct Node {
     /// nodes that are not in a group.
     #[serde(default, skip_serializing_if = "is_default")]
     pub safe: bool,
+    /// How much it moves with the camera of the graphic: 0 stays still, 1 moves with it, and more
+    /// is in front. Only the topmost nodes have one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub depth: f64,
     /// Clockwise degrees about the pivot.
     #[serde(default, skip_serializing_if = "is_default")]
     pub rotation: f64,
@@ -545,6 +553,7 @@ impl Graphic {
             width,
             height,
             fit: Fit::Canvas,
+            camera: Camera::default(),
             nodes: Vec::new(),
             source: None,
         }
@@ -620,6 +629,7 @@ impl Graphic {
         let source = self.source.as_ref();
         let named = source.is_none_or(|source| short(&source.file) && short(&source.credit));
         check(named, "graphic.source").map_err(|f| (Id(0), f))?;
+        self.camera.validate().map_err(|f| (Id(0), f))?;
         let mut seen = Seen::default();
         validate_nodes(&self.nodes, 0, &mut seen)
     }
@@ -645,7 +655,7 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
         return Ok(());
     }
     let limit = |ok, field| check(ok, field).map_err(|f| (nodes[0].id, f));
-    limit(depth < MAX_DEPTH, "node.depth")?;
+    limit(depth < MAX_DEPTH, "node.nesting")?;
     seen.nodes = seen.nodes.saturating_add(nodes.len());
     limit(seen.nodes <= MAX_NODES, "graphic.nodes")?;
     let cut: HashSet<Id> = nodes
@@ -659,6 +669,7 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
         own(check(node.id.0 != 0, "node.id"))?;
         own(node.validate())?;
         own(check(depth == 0 || !node.safe, "node.safe"))?;
+        own(check(depth == 0 || node.depth == 1.0, "node.depth"))?;
         if let Some(matte) = node.matte {
             // One that is cut itself is refused, so mattes cannot go in a circle.
             let usable = beside.contains(&matte.node) && !cut.contains(&matte.node);
@@ -766,6 +777,7 @@ impl Node {
             height: None,
             pin: Pin::default(),
             safe: false,
+            depth: 1.0,
             rotation: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
@@ -890,6 +902,7 @@ impl Node {
         for side in [self.width, self.height].into_iter().flatten() {
             P::Width.accepts(side, "node.size")?;
         }
+        check(in_range(self.depth, 0.0, camera::MAX_DEPTH), "node.depth")?;
         P::Rotation.accepts(self.rotation, "node.rotation")?;
         P::ScaleX.accepts(self.scale_x, "node.scale_x")?;
         P::ScaleY.accepts(self.scale_y, "node.scale_y")?;

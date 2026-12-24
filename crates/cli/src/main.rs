@@ -179,7 +179,7 @@ enum Command {
         #[command(subcommand)]
         command: SmartCommand,
     },
-    /// Apply or clear a procedural camera-style motion preset on a clip.
+    /// Move the camera over a whole clip, or stop that.
     Camera {
         folder: PathBuf,
         /// Clip id.
@@ -188,7 +188,7 @@ enum Command {
         /// Preset id: push_in, pull_out, pan_left, pan_right, pan_up, pan_down, drift, ken_burns, shake.
         #[arg(long, conflicts_with = "clear")]
         preset: Option<String>,
-        /// Remove all transform keyframes from the clip instead of applying a preset.
+        /// Remove the camera move instead; in a clip without one, the keyframes of its place and size.
         #[arg(long, conflicts_with = "preset")]
         clear: bool,
     },
@@ -503,21 +503,23 @@ fn camera_move(
         camera::clear(&clip)
     } else {
         let preset = preset.ok_or("provide --preset or --clear")?;
-        camera::expand(&clip, &store.project().canvas, preset).map_err(|e| e.to_string())?
+        if !camera::PRESETS.contains(&preset) {
+            return Err(format!("there is no camera preset {preset:?}"));
+        }
+        vec![camera::set(&clip, preset)]
     };
     if ops.is_empty() {
-        println!("camera: clip {clip_id} has no camera keyframes to clear");
+        println!("camera: clip {clip_id} has no camera move to clear");
         return Ok(());
     }
-    let count = ops.len();
     store
         .apply(Operation::Batch { ops }, None)
         .map_err(|e| e.to_string())?;
     store.save().map_err(|e| e.to_string())?;
     if clear {
-        println!("camera: cleared {count} keyframe operations from clip {clip_id}");
+        println!("camera: cleared the move of clip {clip_id}");
     } else if let Some(preset) = preset {
-        println!("camera: applied {preset} to clip {clip_id} ({count} keyframe operations)");
+        println!("camera: applied {preset} to clip {clip_id}");
     }
     Ok(())
 }

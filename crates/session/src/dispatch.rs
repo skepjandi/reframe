@@ -13,6 +13,7 @@ use std::str::FromStr;
 
 use reframe_ai::planner::AutoCutConfig;
 use reframe_core::brief::{BriefChange, Who};
+use reframe_core::camera::Aim;
 use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
@@ -215,6 +216,7 @@ pub const ACTIONS: &[&str] = &[
     "slowmo",
     "color_match",
     "auto_reframe",
+    "living_photo",
     "find_shorts",
     "add_short",
     "set_cutout",
@@ -578,6 +580,10 @@ impl EditorState {
                 music: a.id("music")?,
                 sources: a.ids("sources")?,
                 config: auto_cut_config(a)?,
+            },
+            "living_photo" => SmartRequest::LivingPhoto {
+                clip: clip()?,
+                preset: a.opt_str("preset")?.unwrap_or("push_in").to_owned(),
             },
             "find_shorts" => SmartRequest::FindShorts {
                 asset: a.id("asset")?,
@@ -1082,7 +1088,18 @@ impl EditorState {
                 a.opt_ticks("duration")?,
             ),
             "remove_animation" => self.remove_animation(a.opt_id("clip")?, slot(&a)?),
-            "set_camera_move" => self.set_camera_move(a.opt_id("clip")?, a.str("preset")?),
+            "set_camera_move" => {
+                let aim = Aim {
+                    from: a.opt_id("from")?,
+                    to: a.opt_id("to")?,
+                };
+                self.set_camera_move(
+                    a.opt_id("clip")?,
+                    a.str("preset")?,
+                    (aim != Aim::default()).then_some(aim),
+                    a.opt_bool("still_text")?.unwrap_or_default(),
+                )
+            }
             "remove_camera_move" => self.remove_camera_move(a.opt_id("clip")?),
             "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
@@ -1317,6 +1334,9 @@ impl EditorState {
             "deflicker" => self.deflicker(a.opt_id("clip")?),
             "slowmo" => self.slowmo(a.opt_id("clip")?),
             "color_match" => self.color_match(a.opt_id("clip")?, a.id("reference")?),
+            "living_photo" => {
+                self.living_photo(a.opt_id("clip")?, a.opt_str("preset")?.unwrap_or("push_in"))
+            }
             "auto_reframe" => self.auto_reframe(
                 a.opt_id("clip")?,
                 a.opt_f64("aspect")?.unwrap_or(9.0 / 16.0),

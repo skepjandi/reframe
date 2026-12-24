@@ -684,6 +684,7 @@ pub fn properties() -> Vec<Value> {
         "scale" => "1 is as drawn",
         "radius" => "of the corners of a rectangle or picture",
         "safe" => "true: stays off the edges of the video",
+        "depth" => "with a camera move: 0 stands still, 1 goes along, more is in front",
         "pin_x" | "pin_y" => {
             "start, center, end, stretch or scale: what it holds on to when the video gets another shape"
         }
@@ -735,6 +736,7 @@ fn changed(
         "height" => (vec![P::Height], json!({ property: plain })),
         "rotation" => (vec![P::Rotation], json!({ property: plain })),
         "opacity" => (vec![P::Opacity], json!({ property: plain })),
+        "depth" => (vec![], json!({ property: plain })),
         "blur" => (vec![P::Blur], json!({ property: plain })),
         "scale" => (
             vec![P::ScaleX, P::ScaleY],
@@ -821,7 +823,8 @@ fn changed(
     }
 }
 
-const PROPERTIES: [&str; 31] = [
+const PROPERTIES: [&str; 32] = [
+    "depth",
     "x",
     "y",
     "width",

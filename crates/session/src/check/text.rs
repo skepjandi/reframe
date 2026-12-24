@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::graphic::{NodeKind, Paint};
+use reframe_core::motion::DEAF;
 use reframe_core::text::TextContent;
 use reframe_core::{Clip, ClipKind, Id, Operation, Project, Rgba, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
@@ -30,6 +31,8 @@ const DENSE: f64 = 2.4;
 const NOTICED: f64 = 0.6;
 /// Two texts may touch, so much of the smaller one may be hidden.
 const HIDDEN: f64 = 0.15;
+/// Less of a text than this is left in the picture when a camera has moved on from it.
+const GONE: f64 = 0.25;
 /// The contrast that large letters need, less something, because a picture is never even.
 const CONTRAST: f64 = 2.0;
 /// The longer side of the pictures that contrast is judged on.
@@ -58,6 +61,15 @@ impl Area {
             top: self.top.max(other.top),
             right: self.right.min(other.right),
             bottom: self.bottom.min(other.bottom),
+        }
+    }
+
+    fn union(&self, other: &Area) -> Area {
+        Area {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
         }
     }
 }
@@ -129,6 +141,15 @@ pub fn read(
     Ok(())
 }
 
+/// When to look at something that rests in this part of a clip: where a camera move begins and ends,
+/// else in the middle.
+fn looks(clip: &Clip, (from, to): (Ticks, Ticks)) -> Vec<Ticks> {
+    match motion::is_filmed(clip) {
+        true => vec![from, Ticks(to.0 - 1)],
+        false => vec![Ticks(from.0 + (to.0 - from.0) / 2)],
+    }
+}
+
 fn title(project: &Project, clip: &Clip) -> Option<Shown> {
     let ClipKind::Text(content) = &clip.kind else {
         return None;
@@ -139,6 +160,13 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
     // Where it rests, not where it flies in.
     let (backing, color) = (backing(content), content.color);
     let shown = text_box(project, clip, Ticks(clip.duration.0 / 2))?;
+    // As far out as a camera takes it.
+    let canvas = [project.canvas.width, project.canvas.height].map(f64::from);
+    let filmed = looks(clip, (Ticks::ZERO, clip.duration)).into_iter().map(|at| {
+        let motion = clip.motions(at, DEAF).camera_only();
+        (motion.offset(canvas), motion.scale)
+    });
+    let filmed: Vec<([f64; 2], f64)> = filmed.collect();
     let (sin, cos) = shown.rotation.to_radians().sin_cos();
     let wide = (shown.width * cos).abs() + (shown.height * sin).abs();
     let high = (shown.width * sin).abs() + (shown.height * cos).abs();
@@ -149,11 +177,14 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
         text: content.text.clone(),
         from: clip.start,
         to: end(clip),
-        area: Area {
-            left: shown.x - wide / 2.0,
-            top: shown.y - high / 2.0,
-            right: shown.x + wide / 2.0,
-            bottom: shown.y + high / 2.0,
+        area: {
+            let areas = filmed.iter().map(|([x, y], by)| Area {
+                left: shown.x + x - wide * by / 2.0,
+                top: shown.y + y - high * by / 2.0,
+                right: shown.x + x + wide * by / 2.0,
+                bottom: shown.y + y + high * by / 2.0,
+            });
+            areas.reduce(|all, area| all.union(&area))?
         },
         size: content.size * scale,
         color,
@@ -177,7 +208,7 @@ fn backing(content: &TextContent) -> Option<Rgba> {
     background.or(outline.map(|stroke| stroke.color)).or(shadow)
 }
 
-/// The texts inside of a graphic, where each of them rests.
+/// The texts inside of a graphic, where each of them rests and as far out as a camera takes it.
 fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
     let ClipKind::Graphic(graphic) = &clip.kind else {
         return Vec::new();
@@ -186,6 +217,12 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
         f64::from(project.canvas.width),
         f64::from(project.canvas.height),
     ];
+    let whole = Area {
+        left: 0.0,
+        top: 0.0,
+        right: canvas[0],
+        bottom: canvas[1],
+    };
     let times = clip.animation_times();
     let texts = motion::leaves(graphic).into_iter().filter_map(|leaf| {
         let NodeKind::Text { content, .. } = &leaf.node.kind else {
@@ -195,23 +232,36 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
         if content.text.trim().is_empty() || from >= to {
             return None;
         }
-        let middle = Ticks(from.0 + (to.0 - from.0) / 2);
-        let places = node_places(canvas, clip, middle);
-        let place = places.iter().find(|place| place.node == leaf.node.id)?;
-        let [left, top, right, bottom] = place.area;
-        (place.opacity >= 0.05).then(|| Shown {
+        let mut seen: Option<(Area, f64)> = None;
+        for at in looks(clip, (from, to)) {
+            let places = node_places(canvas, clip, at);
+            let place = places.iter().find(|place| place.node == leaf.node.id)?;
+            let [left, top, right, bottom] = place.area;
+            let area = Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            // A camera that travels leaves things behind.
+            let left_behind = motion::is_filmed(clip) && area.common(&whole).size() < area.size() * GONE;
+            if place.opacity < 0.05 || left_behind {
+                continue;
+            }
+            seen = Some(match seen {
+                Some((known, scale)) => (known.union(&area), scale.max(place.scale)),
+                None => (area, place.scale),
+            });
+        }
+        let (area, scale) = seen?;
+        Some(Shown {
             clip: Some(clip.id),
             node: Some(leaf.node.id),
             text: content.text.clone(),
             from: Ticks(clip.start.0 + from.0),
             to: Ticks(clip.start.0 + to.0),
-            area: Area {
-                left,
-                top,
-                right,
-                bottom,
-            },
-            size: content.size * place.scale,
+            area,
+            size: content.size * scale,
             color: match &content.fill {
                 Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
                     stops.first().map_or(content.color, |stop| stop.color)

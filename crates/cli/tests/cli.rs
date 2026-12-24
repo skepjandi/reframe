@@ -572,13 +572,12 @@ fn camera_command_applies_clears_and_refuses_unknown_presets() {
     assert!(applied.status.success(), "{}", stderr(&applied));
     assert!(stdout(&applied).contains("applied push_in"));
     let saved = std::fs::read_to_string(folder.join("project.json")).unwrap();
-    assert!(saved.contains("transform.scale_x"));
-    assert!(saved.contains("1.25"));
+    assert!(saved.contains("push_in"));
 
     let cleared = reframe(&["camera", folder_arg, "--clip", "3", "--clear"]);
     assert!(cleared.status.success(), "{}", stderr(&cleared));
     let saved = std::fs::read_to_string(folder.join("project.json")).unwrap();
-    assert!(!saved.contains("transform.scale_x"));
+    assert!(!saved.contains("push_in"));
 
     let unknown = reframe(&["camera", folder_arg, "--clip", "3", "--preset", "warp"]);
     assert_eq!(unknown.status.code(), Some(2));
