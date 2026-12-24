@@ -220,8 +220,13 @@ ApplicationWindow {
                     stabilize: "Stabilized the clip", deflicker: "Removed the flicker",
                     auto_reframe: "The clip follows its subject", color_match: "Matched the colour",
                     beat_markers: "Added beat markers", remove_silences: "Removed the silences",
-                    auto_cut: "Cut the videos to the music"
+                    auto_cut: "Cut the videos to the music",
+                    living_photo: data.layers === 2 ? "The photo moves in two layers"
+                                : data.model ? "The photo moves"
+                                : "The photo moves. No clear subject was found in it"
                 })[tool] || "Done", "success")
+                if (data.model)
+                    offerModels([data.model], "start_smart", { tool: tool })
             }
         }
     }
@@ -423,6 +428,15 @@ ApplicationWindow {
             modelOffer.open()
         }
         return result
+    }
+    // Something worked without a model that would make it better.
+    function offerModels(models, action, args) {
+        var offer = act("model_offer", { models: models }).data
+        if (!offer)
+            return
+        modelOffer.wanted = { action: action, args: args, folder: project.folder || "", models: offer.models }
+        modelOffer.offer = offer
+        modelOffer.open()
     }
     // The result stays until the project is closed; only a changed project is checked again by itself.
     function checkEdit() {
@@ -1569,6 +1583,7 @@ ApplicationWindow {
             readonly property var clip: win.allClips().filter(function (c) { return c.id === inspectorData.clip })[0]
             hasClip: inspectorData.clip !== null
             hasPicture: inspectorData.kind === "video"
+            hasPhoto: inspectorData.kind === "image"
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
             measuring: inspectorData.measuring

@@ -95,6 +95,33 @@
       ],
       "type": "object"
     },
+    "Aim": {
+      "additionalProperties": false,
+      "description": "The nodes that a camera travels between; nothing stands for the whole picture.",
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Align": {
       "enum": [
         "left",
@@ -121,6 +148,17 @@
             }
           ],
           "description": "Begins with, or after, another animation of the clip that is before it in the list."
+        },
+        "aim": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Aim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What `travel` goes between: nodes of the graphic."
         },
         "delay": {
           "description": "How long after the start of the clip it begins, or how long before the end an exit is over.\nWith `after` it is counted from there and may be negative.",
@@ -242,6 +280,11 @@
         {
           "const": "once",
           "description": "Starts and ends where the thing rests. Counted from the start of the clip.",
+          "type": "string"
+        },
+        {
+          "const": "whole",
+          "description": "A move of the camera, from the start of the clip to its end however long that is. Only for\nthe whole clip; the duration means nothing. In a graphic that covers the canvas each of the\ntopmost nodes follows by its depth.",
           "type": "string"
         }
       ]
@@ -746,6 +789,31 @@
         "notes"
       ],
       "type": "string"
+    },
+    "Camera": {
+      "additionalProperties": false,
+      "description": "Where the camera of a graphic is when no animation moves it.",
+      "properties": {
+        "rotation": {
+          "description": "Degrees the picture turns clockwise.",
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "description": "How far it looks to the right of the middle, in the units of the graphic.",
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
     },
     "Canvas": {
       "additionalProperties": false,
@@ -1556,6 +1624,10 @@
           "additionalProperties": false,
           "description": "A small vector scene, drawn on the device.",
           "properties": {
+            "camera": {
+              "$ref": "#/$defs/Camera",
+              "description": "Moves the topmost nodes, each by its depth."
+            },
             "fit": {
               "$ref": "#/$defs/Fit"
             },
@@ -2881,6 +2953,11 @@
         },
         "blur": {
           "description": "Gaussian blur radius.",
+          "format": "double",
+          "type": "number"
+        },
+        "depth": {
+          "description": "How much it moves with the camera of the graphic: 0 stays still, 1 moves with it, and more\nis in front. Only the topmost nodes have one.",
           "format": "double",
           "type": "number"
         },

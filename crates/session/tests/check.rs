@@ -468,6 +468,46 @@ fn text_that_cannot_be_read_is_found() {
         bench.move_to(title, 150.0, 0.0);
     };
     assert_eq!(find(&over), only(Code::TextCutOff));
+    // Fits while it rests, and not at the end of a camera move.
+    let wide = |bench: &mut Bench| {
+        let mut content = good_title("nearly as wide as");
+        content.size = 34.0;
+        bench.title(content, 0.5, 2.0)
+    };
+    let still = |bench: &mut Bench| {
+        wide(bench);
+    };
+    assert_eq!(find(&still), BTreeSet::new());
+    let pushed = |bench: &mut Bench| {
+        let title = wide(bench);
+        let clip = bench.state.project().clip(title).unwrap();
+        let op = reframe_core::camera::set(clip, "push_in");
+        bench.apply(op);
+    };
+    assert_eq!(find(&pushed), only(Code::TextCutOff));
+    // The same inside of a graphic, unless the text is kept still.
+    let graphic = |depth: f64| {
+        move |bench: &mut Bench| {
+            let title = wide(bench);
+            let op = Operation::ConvertToGraphic { clip: title };
+            bench.apply(op);
+            let clip = bench.state.project().clip(title).unwrap();
+            let ClipKind::Graphic(graphic) = &clip.kind else {
+                panic!("a graphic");
+            };
+            let changes = serde_json::json!({ "depth": depth });
+            let still = Operation::UpdateNode {
+                clip: title,
+                node: graphic.nodes[0].id,
+                changes: changes.as_object().unwrap().clone(),
+            };
+            let film = reframe_core::camera::set(clip, "push_in");
+            bench.apply(still);
+            bench.apply(film);
+        }
+    };
+    assert_eq!(find(&graphic(0.0)), BTreeSet::new());
+    assert_eq!(find(&graphic(1.0)), only(Code::TextCutOff));
     let edge = |bench: &mut Bench| {
         let title = bench.title(good_title("edge"), 0.5, 2.0);
         bench.move_to(title, 0.0, -72.0);

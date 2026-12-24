@@ -219,7 +219,7 @@ pub(super) fn heard(animation: &Animation, level: f64) -> Motion {
 }
 
 /// Random values from -1 to 1 at whole numbers, joined smoothly.
-fn smooth_noise(salt: u64, at: f64) -> f64 {
+pub(crate) fn smooth_noise(salt: u64, at: f64) -> f64 {
     let whole = at.floor();
     let value = |i: f64| hash(salt ^ hash(i as i64 as u64)) as f64 / u64::MAX as f64 * 2.0 - 1.0;
     let t = at - whole;

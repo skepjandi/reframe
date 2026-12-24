@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::brand::Brand;
 use crate::brief::Brief;
+use crate::camera::Camera;
 use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
@@ -442,7 +443,12 @@ pub enum Operation {
         #[serde(default)]
         fit: Option<Fit>,
     },
-    /// Turns a text or picture sticker clip into a graphic that looks the same.
+    /// Where the camera of a graphic looks. Animations move it from there.
+    SetGraphicCamera {
+        clip: Id,
+        camera: Camera,
+    },
+    /// Turns a text, picture sticker or photo clip into a graphic that looks the same.
     ConvertToGraphic {
         clip: Id,
     },

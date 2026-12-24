@@ -666,6 +666,7 @@ impl EditorState {
             animation_in: None,
             animation_out: None,
             animation_loop: None,
+            animation_whole: None,
             mask: None,
             chroma_key: false,
             lut: None,
@@ -781,6 +782,7 @@ impl EditorState {
             animation_in: animation(AnimationSlot::In),
             animation_out: animation(AnimationSlot::Out),
             animation_loop: animation(AnimationSlot::Loop),
+            animation_whole: animation(AnimationSlot::Whole),
             mask: clip.mask.as_ref().map(|m| {
                 let (roundness, points, inner_ratio) = match m.shape {
                     MaskShape::Rectangle { corner_radius } => (corner_radius, 0, 0.0),

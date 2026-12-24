@@ -278,9 +278,10 @@ impl Clip {
                 .effect(*uid)
                 .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
             PropertyPath::Mask(_) => self.mask.is_some(),
-            PropertyPath::TextColor | PropertyPath::TextWeight | PropertyPath::Node { .. } => {
-                self.base_key_value(path).is_some()
-            }
+            PropertyPath::TextColor
+            | PropertyPath::TextWeight
+            | PropertyPath::Camera(_)
+            | PropertyPath::Node { .. } => self.base_key_value(path).is_some(),
             _ => true,
         }
     }
@@ -331,6 +332,10 @@ impl Clip {
             PropertyPath::Effect { uid, param } => {
                 self.effect(*uid)?.params.get(param)?.as_f64()?
             }
+            PropertyPath::Camera(param) => match &self.kind {
+                ClipKind::Graphic(graphic) => graphic.camera.get(*param),
+                _ => return None,
+            },
             PropertyPath::Mask(param) => {
                 let mask = self.mask.as_ref()?;
                 match param {
@@ -410,7 +415,10 @@ impl Clip {
         }
         for animation in &mut self.animations {
             let after = animation.after.as_mut().map(|after| &mut after.animation);
-            for id in after.into_iter().chain(&mut animation.node) {
+            let aim = animation.aim.as_mut();
+            let aims = aim.into_iter().flat_map(|aim| [&mut aim.from, &mut aim.to]);
+            let nodes = aims.flatten().chain(&mut animation.node);
+            for id in after.into_iter().chain(nodes) {
                 *id = renames.get(id).copied().unwrap_or(*id);
             }
         }

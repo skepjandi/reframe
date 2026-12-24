@@ -272,6 +272,8 @@ pub struct InspectorJson {
     pub animation_in: Option<AppliedJson>,
     pub animation_out: Option<AppliedJson>,
     pub animation_loop: Option<AppliedJson>,
+    /// The move of the camera over the whole clip.
+    pub animation_whole: Option<AppliedJson>,
     pub mask: Option<MaskJson>,
     pub chroma_key: bool,
     /// The LUT asset applied to the clip.
