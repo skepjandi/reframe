@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::clip::Clip;
 use crate::op::{ChangeKind, ChangeSet, Layout, OpError, Operation, Patch, TrackPatch};
-use crate::project::{Id, Project, Track};
+use crate::project::{Asset, Id, Project, Track};
 use crate::time::Ticks;
 
 fn track_ids(project: &Project) -> (Vec<Id>, Vec<Id>) {
@@ -63,6 +63,14 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     if old.assets != new.assets {
         patch.assets = Some(old.assets.clone());
         kinds.insert(ChangeKind::Assets);
+        let restated = |a: &Asset| {
+            old.asset(a.id)
+                .is_some_and(|b| a.lut_colors != b.lut_colors)
+        };
+        if new.assets.iter().any(restated) {
+            let end = old.duration().max(new.duration());
+            widen(&mut changes.time_range, Ticks::ZERO, end);
+        }
     }
     if old.markers != new.markers {
         patch.markers = Some(old.markers.clone());

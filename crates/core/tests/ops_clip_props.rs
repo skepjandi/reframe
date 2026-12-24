@@ -8,7 +8,7 @@ use reframe_core::audio::AudioProps;
 use reframe_core::effects::{EffectSpec, ParamSpec, ParamValue, StaticRegistry};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
-use reframe_core::project::{Id, ProjectError, TrackKind};
+use reframe_core::project::{Id, LutColors, ProjectError, TableColors, TrackKind};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::speed::{SpeedCurve, SpeedPoint};
 use reframe_core::text::TextContent;
@@ -17,8 +17,8 @@ use reframe_core::visual::{
     Transition,
 };
 use reframe_core::{
-    ClipKind, ColorBlending, ColorRange, ColorSettings, Deflicker, OpError, Operation, Rgba,
-    Stabilization, Ticks, apply_with,
+    ClipKind, ColorBlending, ColorRange, ColorSettings, Deflicker, OpError, Operation, Project,
+    Rgba, Stabilization, Ticks, apply_with,
 };
 
 #[test]
@@ -366,6 +366,32 @@ fn mask_chroma_adjustments_filter_lut() {
             lut: None,
         },
     );
+}
+
+#[test]
+fn only_a_lut_states_its_colours() {
+    let mut f = fixture();
+    let before = f.project.to_json().unwrap();
+    let colors = LutColors {
+        input: TableColors::Hlg,
+        output: TableColors::Normal,
+    };
+    let set = |asset| Operation::SetLutColors { asset, colors };
+    let applied = ok(&mut f.project, set(f.lut));
+    assert_eq!(f.project.asset(f.lut).unwrap().lut_colors, colors);
+    assert_eq!(applied.changes.time_range, Some((Ticks::ZERO, secs(20))));
+    let read = Project::from_json(&f.project.to_json().unwrap()).unwrap();
+    assert_eq!(read, f.project);
+    ok(&mut f.project, applied.inverse);
+    assert_eq!(f.project.to_json().unwrap(), before);
+    assert!(matches!(
+        fails(&mut f.project, set(f.video)),
+        OpError::Project(ProjectError::WrongAssetKind { .. })
+    ));
+    assert!(matches!(
+        fails(&mut f.project, set(Id(9999))),
+        OpError::MissingAsset(_)
+    ));
 }
 
 #[test]

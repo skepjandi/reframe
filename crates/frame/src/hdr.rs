@@ -194,6 +194,46 @@ fn map<A: Sample, B: Sample>(
     crate::Raster::from_rgba(from.width(), from.height(), data)
 }
 
+/// `scale` per channel for luminance `luma`, without a division by zero for black.
+fn by_luma(colour: [f32; 3], luma: f32, exponent: f32) -> [f32; 3] {
+    let scale = if luma > 0.0 { luma.powf(exponent) } else { 0.0 };
+    colour.map(|v| v * scale)
+}
+
+const HLG_GAMMA: f32 = 1.2;
+
+/// The light of an HDR project (linear BT.2020, 1.0 is [`HDR_WHITE_NITS`]) as the HLG signal that
+/// a screen of [`HLG_PEAK_NITS`] shows this way.
+pub fn hlg_from_light(light: [f32; 3]) -> [f32; 3] {
+    let display = light.map(|v| v.max(0.0) * HDR_WHITE_NITS / HLG_PEAK_NITS);
+    let luma = dot(&LUMA_BT2020, &display);
+    by_luma(display, luma, 1.0 / HLG_GAMMA - 1.0).map(hlg_oetf)
+}
+
+/// Undoes [`hlg_from_light`].
+pub fn light_from_hlg(signal: [f32; 3]) -> [f32; 3] {
+    let scene = signal.map(hlg_inverse_oetf);
+    let luma = dot(&LUMA_BT2020, &scene);
+    by_luma(scene, luma, HLG_GAMMA - 1.0).map(|v| v * HLG_PEAK_NITS / HDR_WHITE_NITS)
+}
+
+/// The light of an HDR project as a PQ signal.
+pub fn pq_from_light(light: [f32; 3]) -> [f32; 3] {
+    light.map(|v| pq_oetf(v * HDR_WHITE_NITS / PQ_PEAK_NITS))
+}
+
+/// Undoes [`pq_from_light`].
+pub fn light_from_pq(signal: [f32; 3]) -> [f32; 3] {
+    signal.map(|v| pq_eotf(v) * PQ_PEAK_NITS / HDR_WHITE_NITS)
+}
+
+/// The light of an HDR project as a normal screen shows it (linear BT.709). Highlights up to
+/// [`HLG_PEAK_NITS`] are rolled off.
+pub fn light_to_normal(light: [f32; 3]) -> [f32; 3] {
+    let gain = TO_NORMAL.gain(dot(&LUMA_BT2020, &light));
+    convert(&BT2020_TO_BT709, light.map(|v| v * gain))
+}
+
 /// A pixel of a normal picture in an HDR project, where its white is [`HDR_WHITE_NITS`].
 pub fn pixel_to_hdr([r, g, b, a]: [u8; 4]) -> [Bright; 4] {
     let light = [r.to_linear(), g.to_linear(), b.to_linear()];
@@ -234,12 +274,9 @@ impl DeepFrame {
 impl HdrFrame {
     /// The picture as a normal screen shows it. Highlights up to [`HLG_PEAK_NITS`] are rolled off.
     pub fn to_normal(&self) -> Result<Frame, FrameError> {
-        let to_normal = &*TO_NORMAL;
         map(self, |[r, g, b, a]| {
             let light = [r.to_linear(), g.to_linear(), b.to_linear()];
-            let gain = to_normal.gain(dot(&LUMA_BT2020, &light));
-            let light = convert(&BT2020_TO_BT709, light.map(|v| v * gain));
-            let [r, g, b] = light.map(u8::from_linear);
+            let [r, g, b] = light_to_normal(light).map(u8::from_linear);
             [r, g, b, u8::alpha_from_unit(a.unit())]
         })
     }
@@ -296,6 +333,30 @@ mod tests {
                 assert!((got - expected).abs() < 1e-3, "{back:?}");
             }
         }
+    }
+
+    #[test]
+    fn signals_come_back_as_the_same_light() {
+        for light in [
+            [0.0, 0.0, 0.0],
+            [0.18, 0.18, 0.18],
+            [1.0, 1.0, 1.0],
+            [4.9, 0.2, 1.5],
+        ] {
+            for back in [
+                light_from_hlg(hlg_from_light(light)),
+                light_from_pq(pq_from_light(light)),
+            ] {
+                for (a, b) in light.iter().zip(back) {
+                    assert!((a - b).abs() <= 0.002 * a.max(0.01), "{light:?} {back:?}");
+                }
+            }
+        }
+        // BT.2408: white of graphics is 75% HLG and 58% PQ.
+        let [hlg, ..] = hlg_from_light([1.0; 3]);
+        let [pq, ..] = pq_from_light([1.0; 3]);
+        assert!((hlg - 0.75).abs() < 0.002, "{hlg}");
+        assert!((pq - 0.58).abs() < 0.002, "{pq}");
     }
 
     #[test]

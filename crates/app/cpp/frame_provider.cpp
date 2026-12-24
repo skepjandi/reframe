@@ -58,6 +58,7 @@ extern "C" void reframe_register_image_providers(void* engine) {
     auto* e = static_cast<QQmlApplicationEngine*>(engine);
     // The engine takes ownership of the providers.
     e->addImageProvider(QStringLiteral("frames"), new ReframeImageProvider(QStringLiteral("frames")));
+    e->addImageProvider(QStringLiteral("scopes"), new ReframeImageProvider(QStringLiteral("scopes")));
     e->addImageProvider(QStringLiteral("thumbs"), new ReframeImageProvider(QStringLiteral("thumbs")));
     e->addImageProvider(QStringLiteral("waveforms"), new ReframeImageProvider(QStringLiteral("waveforms")));
 }

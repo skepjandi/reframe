@@ -38,6 +38,22 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(app): HDR projects and scopes
+
+**Area:** `feat(app)`, `feat(engine)`
+
+- *Canvas > Colours* switches a project to HDR and back. The player shows the result first, and a card says what changes before you apply it. Finer steps for 10-bit video and mixing by light are there too.
+- *Colour > Show scopes*: a waveform, a vectorscope and a histogram of the picture in the player, in percent, or in nits for HDR projects.
+
+Not verified: on a phone or a tablet, and by eye on real HDR footage.
+
+### feat(core): a LUT states which colours it is made for
+
+**Area:** `feat(core)`, `feat(render)`
+
+- A LUT can be marked as made for normal, HLG or PQ video, separately for what it expects and what it gives. The picture is converted for it.
+- LUTs for normal video and for camera log give the same colours in an HDR project as in a normal one. Until now they got the values of the HDR picture.
+- It is set under *Colour > Looks* when a look is selected.
 
 ### feat(core): choose how the colours of a project are calculated
 
@@ -46,7 +62,6 @@ Not measured yet: how much each skill helps. The app has no settings for skills 
 - A project can calculate in more than 8 bits, blend by light instead of by stored values, or be an HDR project that keeps the highlights of HLG and PQ video. It is one step to undo, and no clip changes.
 - A 10-bit gradient keeps its 1,024 levels. Text and photos in HDR projects have the 203 nits of a white sheet.
 - Existing projects look the same. HDR files and HDR on screen follow in #144 and #146; until then HDR projects are shown and exported in normal colours.
-- The setting is in the project file and the `set_color` action. The app has no control for it yet.
 
 ### feat(agent): an agent that edits by request, from the command line
 

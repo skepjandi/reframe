@@ -421,8 +421,18 @@ impl Renderer {
     /// [`Renderer::render_frame`] in the precision and range the project is calculated in, for HDR
     /// screens and files.
     pub fn render_picture(&self, project: &Project, t: Ticks) -> Result<AnyPicture> {
+        self.render_picture_with(project, t, self.quality())
+    }
+
+    /// [`Renderer::render_picture`] at another quality than the renderer was made for.
+    pub fn render_picture_with(
+        &self,
+        project: &Project,
+        t: Ticks,
+        quality: Quality,
+    ) -> Result<AnyPicture> {
         with_kind!(kind_of(&project.canvas.color), S => {
-            Ok(S::picture(Arc::new(self.draw::<S>(project, t, self.quality())?)))
+            Ok(S::picture(Arc::new(self.draw::<S>(project, t, quality)?)))
         })
     }
 
@@ -832,7 +842,11 @@ impl Renderer {
                         expected: "a LUT",
                     });
                 }
-                Some(source::lut(&self.state, &asset)?)
+                let colors = ctx.project.asset(id).map(|a| a.lut_colors);
+                Some((
+                    source::lut(&self.state, &asset)?,
+                    colors.unwrap_or_default(),
+                ))
             }
             None => None,
         };

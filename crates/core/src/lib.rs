@@ -52,8 +52,8 @@ pub use facts::{AssetFacts, ColorFacts};
 pub use graphic::Graphic;
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
-    Asset, AssetKind, FORMAT_VERSION, Group, Id, Marker, Project, ProjectError, Timeline, Track,
-    TrackKind,
+    Asset, AssetKind, FORMAT_VERSION, Group, Id, LutColors, Marker, Project, ProjectError,
+    TableColors, Timeline, Track, TrackKind,
 };
 pub use teleprompter::Teleprompter;
 pub use time::{FrameRate, TICKS_PER_SECOND, Ticks, TimeError};

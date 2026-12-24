@@ -54,9 +54,14 @@ pub struct ColorFacts {
 }
 
 impl ColorFacts {
+    /// Whether the video has highlights brighter than white (HLG or PQ).
+    pub fn is_hdr(&self) -> bool {
+        matches!(self.transfer, 16 | 18)
+    }
+
     /// Whether the video has more light or colour than a normal picture, so that it is converted.
     pub fn beyond_sdr(&self) -> bool {
-        matches!(self.transfer, 16 | 18) || matches!(self.primaries, 9 | 12)
+        self.is_hdr() || matches!(self.primaries, 9 | 12)
     }
 }
 
