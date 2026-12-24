@@ -13,12 +13,14 @@ use crate::apply::{self, MAX_EDITS};
 use crate::edit::AgentEdit;
 use crate::error::{Code, Result, ToolError};
 use crate::export::Export;
+use crate::find::FindMedia;
 use crate::listen::Listen;
 use crate::look::Look;
-use crate::read::{FindMedia, GetClips, GetProject, GetTranscript, ListCatalog};
+use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
+use crate::speech::GetTranscript;
 use crate::view::{AskUser, History, ShowUser};
-use crate::{Started, export, listen, look, read, schema, smart, view};
+use crate::{Started, export, find, listen, look, read, schema, smart, speech, view};
 
 /// A request that is longer than this is a mistake or an attack.
 const MAX_ARGUMENTS: usize = 1 << 20;
@@ -110,13 +112,13 @@ tools! {
     "get_clips" GetClips(GetClips) Read
         "Everything about some clips: every property that `set` can change, effects, keyframes, transitions, links, and which part of the media file they show."
     "find_media" FindMedia(FindMedia) Read
-        "The files that can be used, by name, kind or words spoken in them."
+        "The files that can be used, by name, kind or words spoken in them. The times of spoken words are ready to cut with."
     "get_transcript" GetTranscript(GetTranscript) Read
-        "What is said, with times: on the timeline as it is cut, or in one media file in its own time."
+        "What is said, with times: on the timeline as it is cut, or in one media file in its own time. `words_cut_off` are words that a cut goes through. Speech is written down the first time it is asked for, which takes a while."
     "list_catalog" ListCatalog(ListCatalog) Read
         "The exact names of what the editor has: effects with their parameters, filters, transitions, animations, text presets, fonts, properties and more. Never guess a name."
     "look" Look(Look) Read
-        "See pictures of the timeline or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each."
+        "See pictures of the timeline, as they will be exported, or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each. For footage you do not know, begin with `per_shot`."
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
@@ -173,8 +175,8 @@ impl Call {
         Ok(match self {
             Call::GetProject(args) => Started::Done(read::project(state, args)?),
             Call::GetClips(args) => Started::Done(read::clips(state, args)?),
-            Call::FindMedia(args) => Started::Done(read::media(state, args)?),
-            Call::GetTranscript(args) => Started::Done(read::transcript(state, args)?),
+            Call::FindMedia(args) => find::media(state, args)?,
+            Call::GetTranscript(args) => speech::transcript(state, args)?,
             Call::ListCatalog(args) => {
                 let args = args.clone();
                 // Looking for fonts reads the disk.

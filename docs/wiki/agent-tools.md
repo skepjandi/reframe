@@ -28,26 +28,27 @@ Effect: read.
 
 ## `find_media`
 
-The files that can be used, by name, kind or words spoken in them.
+The files that can be used, by name, kind or words spoken in them. The times of spoken words are ready to cut with.
 
 Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
 | `kind` | `video`, `image`, `audio`, `lut`, optional |  |
-| `query` | string, optional | Words in the file name or spoken in it |
+| `query` | string, optional | Words in the file name or spoken in it, in this order |
 | `skip` | integer, optional |  |
 
 ## `get_transcript`
 
-What is said, with times: on the timeline as it is cut, or in one media file in its own time.
+What is said, with times: on the timeline as it is cut, or in one media file in its own time. `words_cut_off` are words that a cut goes through. Speech is written down the first time it is asked for, which takes a while.
 
 Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
+| `captions` | boolean, optional | The captions on the picture with their numbers, instead of what is said |
 | `from` | string, optional |  |
-| `media` | number or text, optional | The words of this file in its own time. Without it, what is heard on the timeline |
+| `media` | number or text, optional | What is said in this file, in its own time. Without it, what is heard on the timeline |
 | `skip` | integer, optional |  |
 | `to` | string, optional |  |
 | `words` | boolean, optional | The time of every single word |
@@ -65,16 +66,19 @@ Effect: read.
 
 ## `look`
 
-See pictures of the timeline or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each.
+See pictures of the timeline, as they will be exported, or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each. For footage you do not know, begin with `per_shot`.
 
 Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
+| `area` | object, optional | Look closer at a part of the picture |
 | `at` | list of string, optional | Exactly these moments |
 | `count` | integer, optional |  |
+| `detail` | `low`, `normal`, `high`, optional | How large the pictures are. More detail costs more |
 | `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
+| `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
 
 ## `listen`
@@ -85,7 +89,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `from` | string, optional | At most 30 minutes at once |
+| `from` | string, optional |  |
 | `media` | number or text, optional | Hear this file in its own time. Without it, the mix of the timeline |
 | `silence` | number, optional | Shortest silence worth telling, in seconds; 0.5 without it |
 | `to` | string, optional |  |

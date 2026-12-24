@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::edit::Ref;
-use crate::error::{Code, Result, ToolError};
+use crate::error::{Result, ToolError};
 use crate::reply::{Reply, page};
 use crate::time::{Time, show};
 
@@ -33,37 +33,6 @@ pub struct GetProject {
 #[serde(deny_unknown_fields)]
 pub struct GetClips {
     pub clips: Vec<Ref>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(inline)]
-pub enum MediaKind {
-    Video,
-    Image,
-    Audio,
-    Lut,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FindMedia {
-    /// Words in the file name or spoken in it
-    pub query: Option<String>,
-    pub kind: Option<MediaKind>,
-    pub skip: Option<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GetTranscript {
-    /// The words of this file in its own time. Without it, what is heard on the timeline
-    pub media: Option<Ref>,
-    pub from: Option<Time>,
-    pub to: Option<Time>,
-    /// The time of every single word
-    pub words: Option<bool>,
-    pub skip: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -97,7 +66,7 @@ pub struct ListCatalog {
     pub skip: Option<usize>,
 }
 
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     let mut chars = text.chars();
     let mut start: String = chars.by_ref().take(NAME).collect();
     if chars.next().is_some() {
@@ -111,7 +80,7 @@ fn end(clip: &Clip) -> Ticks {
 }
 
 /// The part of the timeline a request is about.
-fn span(
+pub fn span(
     project: &Project,
     from: Option<&Time>,
     to: Option<&Time>,
@@ -477,161 +446,13 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
     Value::Object(out)
 }
 
-/// The cues that were made for `media`, in the time of the file.
-fn cues_of(project: &Project, media: Id) -> Vec<&reframe_core::caption::Cue> {
-    let clips = project
-        .timeline
-        .tracks()
-        .flat_map(|(track, _)| &track.clips);
-    let mut sets: Vec<Id> = clips
-        .filter(|clip| clip.asset() == Some(media))
-        .filter_map(|clip| clip.captions)
-        .collect();
-    sets.sort();
-    sets.dedup();
-    let sets = project
-        .captions
-        .sets
-        .iter()
-        .filter(|set| sets.contains(&set.id));
-    let mut cues: Vec<_> = sets
-        .flat_map(|set| &set.cues)
-        .filter(|c| c.lane == 0)
-        .collect();
-    cues.sort_by_key(|cue| cue.start);
-    cues
-}
-
-pub fn media(state: &EditorState, args: &FindMedia) -> Result<Reply> {
-    let project = state.project();
-    let words = args.query.as_deref().unwrap_or_default().to_lowercase();
-    let mut found = Vec::new();
-    for asset in &project.assets {
-        let kind = match asset.kind {
-            AssetKind::Video => MediaKind::Video,
-            AssetKind::Image => MediaKind::Image,
-            AssetKind::Audio => MediaKind::Audio,
-            AssetKind::Lut => MediaKind::Lut,
-        };
-        if args.kind.is_some_and(|wanted| wanted != kind) {
-            continue;
-        }
-        let Some(info) = state.asset_info(asset.id) else {
-            continue;
-        };
-        let cues = cues_of(project, asset.id);
-        let said: Vec<Value> = cues
-            .iter()
-            .filter(|cue| !words.is_empty() && cue.text.to_lowercase().contains(&words))
-            .take(10)
-            .map(|cue| json!({ "from": show(cue.start), "to": show(cue.end), "text": short(&cue.text) }))
-            .collect();
-        if said.is_empty() && !info.name.to_lowercase().contains(&words) {
-            continue;
-        }
-        let clips = project
-            .timeline
-            .tracks()
-            .flat_map(|(track, _)| &track.clips);
-        let used = clips.filter(|clip| clip.asset() == Some(asset.id)).count();
-        let mut entry = json!({
-            "media": asset.id.0,
-            "kind": format!("{kind:?}").to_lowercase(),
-            "name": short(&info.name),
-            "used": used,
-        });
-        if matches!(kind, MediaKind::Video | MediaKind::Audio) {
-            entry["duration"] = show(info.duration).into();
-            entry["has_sound"] = (info.has_audio || kind == MediaKind::Audio).into();
-            entry["has_transcript"] = (!cues.is_empty()).into();
-        }
-        if info.width > 0 {
-            entry["size"] = json!([info.width, info.height]);
-        }
-        if info.missing || info.error.is_some() {
-            entry["unreadable"] = true.into();
-        }
-        if !said.is_empty() {
-            entry["said"] = said.into();
-        }
-        found.push(entry);
-    }
-    answer("media", found, args.skip, json!({})).map(Reply::from_others)
-}
-
-fn answer(name: &str, items: Vec<Value>, skip: Option<usize>, mut out: Value) -> Result<Reply> {
+pub fn answer(name: &str, items: Vec<Value>, skip: Option<usize>, mut out: Value) -> Result<Reply> {
     let (shown, next) = page(items, skip.unwrap_or(0), ROOM);
     out[name] = shown.into();
     if let Some(next) = next {
         out["next"] = next.into();
     }
     Reply::json(&out)
-}
-
-pub fn transcript(state: &EditorState, args: &GetTranscript) -> Result<Reply> {
-    let project = state.project();
-    let span = span(project, args.from.as_ref(), args.to.as_ref())?;
-    let with_words = args.words == Some(true);
-    let entry = |cue: &reframe_core::caption::Cue| {
-        let mut entry = json!({ "caption": cue.id.0, "from": show(cue.start), "to": show(cue.end), "text": cue.text });
-        if with_words && !cue.words.is_empty() {
-            let words = cue.words.iter();
-            entry["words"] = words
-                .map(|w| json!([show(w.start), show(w.end), w.text]))
-                .collect();
-        }
-        if cue.lane > 0 {
-            entry["lane"] = cue.lane.into();
-        }
-        for (name, value) in [("speaker", &cue.speaker), ("language", &cue.language)] {
-            if let Some(value) = value {
-                entry[name] = value.as_str().into();
-            }
-        }
-        entry
-    };
-    let within = |cue: &reframe_core::caption::Cue| cue.start < span.end && cue.end > span.start;
-    let lines: Vec<Value> = match &args.media {
-        Some(media) => {
-            let media = id(media, "media")?;
-            if project.asset(media).is_none() {
-                let all = project.assets.iter().map(|asset| asset.id.to_string());
-                return Err(ToolError::unknown("media file", &media.to_string(), all).at("media"));
-            }
-            let cues = cues_of(project, media);
-            if cues.is_empty() {
-                return Err(ToolError::new(
-                    Code::Missing,
-                    "nothing was transcribed for this file; put it on the timeline and use smart_edit transcribe",
-                ));
-            }
-            cues.into_iter()
-                .filter(|cue| within(cue))
-                .map(entry)
-                .collect()
-        }
-        None => {
-            let mut placed = project.placed_cues();
-            if placed.is_empty() {
-                return Err(ToolError::new(
-                    Code::Missing,
-                    "the timeline has no captions; use smart_edit transcribe on a file with speech",
-                ));
-            }
-            placed.retain(|placed| within(&placed.cue));
-            placed.sort_by_key(|placed| placed.cue.start);
-            let lines = placed.iter().map(|placed| {
-                let mut line = entry(&placed.cue);
-                if let Some(clip) = placed.clip {
-                    line["clip"] = clip.0.into();
-                }
-                line
-            });
-            lines.collect()
-        }
-    };
-    let about = json!({ "revision": state.revision() });
-    answer("lines", lines, args.skip, about).map(Reply::from_others)
 }
 
 pub fn catalog(args: &ListCatalog) -> Result<Reply> {

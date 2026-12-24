@@ -3199,6 +3199,7 @@ dependencies = [
  "reframe-frame",
  "reframe-fx",
  "reframe-media",
+ "reframe-neural",
  "reframe-render",
  "reframe-session",
  "reframe-skills",

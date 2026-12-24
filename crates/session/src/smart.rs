@@ -20,7 +20,7 @@ use reframe_ai::planner::{
     remove_silences, shorts_candidates,
 };
 use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
-use reframe_ai::scene::{SceneConfig, SceneCut, detect_scenes};
+use reframe_ai::scene::{SceneConfig, SceneCut, SceneFinder};
 use reframe_ai::stabilize::{StabilizeConfig, plan_from_motion};
 use reframe_ai::vad::{VadConfig, detect_silences, detect_speech};
 use reframe_core::analysis::{
@@ -812,37 +812,24 @@ impl SmartContext {
     ) -> Result<Vec<SceneCut>> {
         let scene = SceneConfig::default();
         let rate = self.project.canvas.frame_rate;
-        // Scene detection shrinks its pictures to this size anyway; long videos are searched in
-        // runs that overlap by the detector's window.
+        // Scene detection shrinks its pictures to this size anyway.
         let side = scene.analysis_side as u32;
-        let mut cuts = Vec::new();
-        let mut run: Vec<Frame> = Vec::new();
-        let mut run_start = 0usize;
-        let mut seen = 0usize;
-        let overlap = 2 * scene.window;
+        let mut finder = SceneFinder::new(scene)?;
+        let mut changes = Vec::new();
         self.decode(asset, side, count, time, &mut |frame| {
-            run.push(frame);
-            seen += 1;
-            if run.len() == SCENE_RUN || seen == count {
-                if run.len() > 1 {
-                    for mut cut in detect_scenes(&run, rate, &scene)? {
-                        cut.frame += run_start;
-                        cut.time = rate.frame_start(cut.frame as i64)?;
-                        let fresh = cuts.last().is_none_or(|last: &SceneCut| {
-                            cut.frame >= last.frame + scene.min_scene_frames
-                        });
-                        if fresh {
-                            cuts.push(cut);
-                        }
-                    }
-                }
-                let kept = overlap.min(run.len());
-                run_start += run.len() - kept;
-                run.drain(..run.len() - kept);
-            }
+            changes.extend(finder.push(&frame)?);
             Ok(())
         })?;
-        Ok(cuts)
+        changes.extend(finder.finish());
+        let cuts = changes.into_iter().map(|change| {
+            Ok(SceneCut {
+                frame: change.frame,
+                time: rate.frame_start(change.frame as i64)?,
+                confidence: change.confidence,
+                kind: change.kind,
+            })
+        });
+        cuts.collect()
     }
 
     /// Ranks windows of a long video as shorts candidates (speech density, scene pacing, hook
@@ -904,9 +891,6 @@ fn sound_on_timeline(clip: &Clip, time: Ticks) -> Option<Ticks> {
     let offset = (time.0 as f64 / clip.speed.rate.to_f64()).round() as i64;
     clip.start.checked_add(Ticks(offset)).ok()
 }
-
-/// Pictures searched for scene cuts together.
-const SCENE_RUN: usize = 4096;
 
 /// The operations that leave only the clip-relative spans `keeps` of `clip`, packed together from
 /// the clip's start. Splitting (rather than placing new clips) keeps everything set on the clip.

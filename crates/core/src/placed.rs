@@ -4,9 +4,9 @@
 
 use crate::caption::{Captions, Cue, Word};
 use crate::clip::{Clip, ClipKind};
-use crate::project::{Id, Project, Timeline};
+use crate::project::{Id, Project, Timeline, Track, TrackKind};
 use crate::speed::TimeMap;
-use crate::time::Ticks;
+use crate::time::{TICKS_PER_SECOND, Ticks};
 
 /// A caption as the timeline shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +69,19 @@ impl Clip {
         self.time_map().ok()?.source_time(rel).ok()
     }
 
+    /// When the part of the source between `from` and `to` is on the timeline, as far as the clip
+    /// plays it.
+    pub fn place_source(&self, from: Ticks, to: Ticks) -> Option<(Ticks, Ticks)> {
+        let window = Window::of(self)?;
+        let (start, end) = window.span(from, to)?;
+        (from < window.to && to > window.from && start < end).then_some((start, end))
+    }
+
+    /// Whether `next` goes on playing exactly where this clip ends, so that nobody notices the cut.
+    pub fn goes_on_in(&self, next: &Clip) -> bool {
+        goes_on(self, next)
+    }
+
     /// `cue`, timed in this clip's source, as the timeline shows it; `None` when the clip does not
     /// play it.
     ///
@@ -76,6 +89,161 @@ impl Clip {
     /// it therefore leaves it to exactly one of the halves.
     pub fn place_cue(&self, cue: &Cue) -> Option<Cue> {
         Window::of(self)?.place(cue)
+    }
+}
+
+/// A spoken word as the timeline plays it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardWord {
+    /// The clip of the timeline that plays it; the compound around it, if there is one.
+    pub clip: Id,
+    pub media: Id,
+    /// In timeline time.
+    pub start: Ticks,
+    pub end: Ticks,
+    pub text: String,
+    /// How much of the recorded word a cut takes away. Where the next clip goes on with the same
+    /// recording, nothing is lost.
+    pub lost: Ticks,
+}
+
+/// Less than this, nobody hears. Speech models are not more exact either.
+const HEARABLE: Ticks = Ticks(TICKS_PER_SECOND * 6 / 100);
+
+impl HeardWord {
+    /// Whether one hears that something is missing.
+    pub fn is_cut(&self) -> bool {
+        self.lost >= HEARABLE
+    }
+}
+
+impl Project {
+    /// What is said on the timeline, in the order it is heard. `words` knows what is said in a
+    /// media file, in the time of the file. Muted tracks and clips say nothing.
+    ///
+    /// A word that a cut goes through belongs to the clip that plays its middle.
+    pub fn heard_words<'a>(&self, words: &dyn Fn(Id) -> Option<&'a [Word]>) -> Vec<HeardWord> {
+        let mut heard = Vec::new();
+        words_of(&self.timeline, words, &mut |word, middle| {
+            if middle {
+                heard.push(word);
+            }
+        });
+        heard.sort_by_key(|word| (word.start, word.clip));
+        heard
+    }
+
+    /// The words that a cut goes through so that one hears it: those of [`Project::heard_words`],
+    /// and the scraps of words that were cut away for the most part.
+    pub fn cut_words<'a>(&self, words: &dyn Fn(Id) -> Option<&'a [Word]>) -> Vec<HeardWord> {
+        let mut cut = Vec::new();
+        words_of(&self.timeline, words, &mut |word, middle| {
+            if word.is_cut() && (middle || word.end.0 - word.start.0 >= HEARABLE.0) {
+                cut.push(word);
+            }
+        });
+        cut.sort_by_key(|word| (word.start, word.clip));
+        cut
+    }
+
+    /// The media files that make a sound on the timeline, each once.
+    pub fn heard_media(&self) -> Vec<Id> {
+        fn visit(timeline: &Timeline, found: &mut Vec<Id>) {
+            let clips = audible(timeline).flat_map(|track| &track.clips);
+            for clip in clips.filter(|clip| !clip.audio.mute) {
+                match &clip.kind {
+                    ClipKind::Media { asset } if !found.contains(asset) => found.push(*asset),
+                    ClipKind::Compound { timeline } => visit(timeline, found),
+                    _ => {}
+                }
+            }
+        }
+        let mut found = Vec::new();
+        visit(&self.timeline, &mut found);
+        found
+    }
+}
+
+/// The tracks whose sound is in the mix.
+fn audible(timeline: &Timeline) -> impl Iterator<Item = &Track> {
+    let solo = timeline.audio.iter().any(|track| track.solo);
+    let tracks = timeline.tracks().filter(move |(track, kind)| {
+        !track.muted && (*kind != TrackKind::Audio || !solo || track.solo)
+    });
+    tracks.map(|(track, _)| track)
+}
+
+/// Whether `next` goes on playing exactly where `clip` ends, so that nobody hears the cut.
+fn goes_on(clip: &Clip, next: &Clip) -> bool {
+    let same = matches!(
+        (&clip.kind, &next.kind),
+        (ClipKind::Media { asset: a }, ClipKind::Media { asset: b }) if a == b
+    );
+    let steady = |clip: &Clip| !clip.speed.reverse && clip.speed.curve.is_none();
+    let sounds = |clip: &Clip| !clip.audio.mute;
+    let joined = same && steady(clip) && steady(next) && sounds(clip) && sounds(next);
+    joined
+        && clip.speed.rate == next.speed.rate
+        && clip.end().is_ok_and(|end| end == next.start)
+        && clip
+            .source_range()
+            .is_ok_and(|(_, end)| end == next.trim_in)
+}
+
+/// Calls `each` with every word of which something is heard, and whether its middle is.
+fn words_of<'a>(
+    timeline: &Timeline,
+    words: &dyn Fn(Id) -> Option<&'a [Word]>,
+    each: &mut dyn FnMut(HeardWord, bool),
+) {
+    for track in audible(timeline) {
+        for (index, clip) in track.clips.iter().enumerate() {
+            let Some(window) = Window::of(clip).filter(|_| !clip.audio.mute) else {
+                continue;
+            };
+            let before = index
+                .checked_sub(1)
+                .and_then(|index| track.clips.get(index));
+            let begins = !before.is_some_and(|before| goes_on(before, clip));
+            let after = track.clips.get(index + 1);
+            let ends = !after.is_some_and(|after| goes_on(clip, after));
+            let mut place = |media: Id, text: &str, span: (Ticks, Ticks), lost: Ticks, middle| {
+                // A word without length is heard all the same.
+                let (start, end) = (span.0, span.1.max(Ticks(span.0.0.saturating_add(1))));
+                if end <= window.from || start >= window.to {
+                    return;
+                }
+                let before = if begins { window.from.0 - start.0 } else { 0 };
+                let after = if ends { end.0 - window.to.0 } else { 0 };
+                if let Some((from, to)) = window.span(start, end) {
+                    let word = HeardWord {
+                        clip: clip.id,
+                        media,
+                        start: from,
+                        end: to,
+                        text: text.to_owned(),
+                        lost: Ticks(lost.0 + before.max(0) + after.max(0)),
+                    };
+                    each(word, middle && window.plays(start, end));
+                }
+            };
+            match &clip.kind {
+                ClipKind::Media { asset } => {
+                    let said = words(*asset).unwrap_or_default().iter();
+                    for word in said.take_while(|word| word.start < window.to) {
+                        let span = (word.start, word.end);
+                        place(*asset, &word.text, span, Ticks::ZERO, true);
+                    }
+                }
+                ClipKind::Compound { timeline } => {
+                    words_of(timeline, words, &mut |word, middle| {
+                        let span = (word.start, word.end);
+                        place(word.media, &word.text, span, word.lost, middle);
+                    });
+                }
+                _ => {}
+            }
+        }
     }
 }
 

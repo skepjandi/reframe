@@ -14,7 +14,7 @@ my-video.reframe/
 ├── conversations/      # what was said to the agent, and what it did (not copied by Duplicate)
 │   └── <id>.helpers/   # the same for the helpers of one conversation
 ├── exports/            # videos the agent exported
-├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
+├── cache/              # thumbnails, waveforms, proxies, and what is known about the media in index/ (disposable)
 ├── autosave/
 │   ├── journal.log     # append-only operation log with checksums (see Autosave)
 │   └── checkpoints/    # the project before each of the agent's turns (see Autosave)
