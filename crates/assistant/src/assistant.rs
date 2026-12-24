@@ -17,10 +17,11 @@ use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
 use reframe_session::state::EditorState;
+use reframe_session::versions::PICTURES;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
 use reframe_tools::policy::{Decision, Mode, Policy};
-use reframe_tools::{Tool, export};
+use reframe_tools::{OFFER, Tool, export};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -62,6 +63,7 @@ pub const ACTIONS: &[&str] = &[
     "choose_agent",
     "choose_model",
     "choose_service",
+    "choose_version",
     "compare",
     "connect",
     "delete_conversation",
@@ -96,6 +98,7 @@ pub const ACTIONS: &[&str] = &[
     "set_mode",
     "set_price",
     "set_sending",
+    "set_versions",
     "show_skill",
     "sign_in",
     "stop",
@@ -178,6 +181,8 @@ pub struct Assistant {
     looking: Option<u32>,
     /// Drafts that wait for a decision.
     drafts: Vec<u32>,
+    /// The offer that was published: which one, what was picked, and how much of it is drawn.
+    offered: Option<(u64, Option<u32>, usize)>,
     /// The clips the last turn changed, for marking them.
     marked: Vec<u64>,
     drawn: Instant,
@@ -271,6 +276,7 @@ impl Assistant {
             comparing: false,
             looking: None,
             drafts: Vec::new(),
+            offered: None,
             marked: Vec::new(),
             drawn: Instant::now(),
             words: false,
@@ -474,6 +480,7 @@ impl Assistant {
             "test": test,
             "agreed": self.settings.agreed(),
             "pictures": self.settings.pictures,
+            "versions": self.settings.versions,
             "media": self.settings.media,
             "cents": self.settings.cents,
             "ready": self.readiness(),
@@ -885,7 +892,9 @@ impl Assistant {
                 wake();
             },
         );
-        let tools = Skilled::new(ProjectTools::with_drafts(caller.clone(), offered), library);
+        let versions = self.settings.versions;
+        let mine = move |tool: &Tool| offered(tool) && (versions || tool.name != OFFER);
+        let tools = Skilled::new(ProjectTools::with_drafts(caller.clone(), mine), library);
         let tools = Delegating::new(tools, helpers.clone());
         self.helpers = Some(helpers);
         self.outdated = false;
@@ -973,6 +982,14 @@ impl Assistant {
         let drafts: Vec<u32> = drafts.map(|draft| draft.number).collect();
         if drafts != self.drafts {
             self.drafts = drafts;
+            self.status_changed = true;
+        }
+        let offered = state
+            .offer()
+            .map(|offer| (offer.id, offer.picked(state.revision())));
+        let offered = offered.map(|(id, picked)| (id, picked, state.loops().ready()));
+        if offered != self.offered {
+            self.offered = offered;
             self.status_changed = true;
         }
         let questions = self.questions();
@@ -1091,6 +1108,15 @@ impl Assistant {
             "comparing": self.comparing,
             "drafts": self.drafts,
             "looking": self.looking,
+            "offer": state.offer().map(|offer| json!({
+                "id": offer.id,
+                "versions": offer.versions.iter().map(|version| {
+                    json!({ "draft": version.draft, "label": version.label })
+                }).collect::<Vec<_>>(),
+                "picked": offer.picked(state.revision()),
+                "ready": state.loops().ready(),
+                "pictures": PICTURES,
+            })),
             "helpers": self.at_work,
             "changed": self.marked,
             "conversation": self.current,
@@ -1214,6 +1240,12 @@ impl Assistant {
                     .as_u64()
                     .and_then(|c| u32::try_from(c).ok());
                 self.change_settings(|settings| settings.cents = cents.filter(|cents| *cents > 0))?;
+                Ok(Value::Null)
+            }
+            "set_versions" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.versions = on)?;
+                self.outdated = true;
                 Ok(Value::Null)
             }
             "set_mode" => {
@@ -1440,6 +1472,16 @@ impl Assistant {
                 self.status_changed = true;
                 decided.map_err(|error| error.to_string())?;
                 self.looking = self.looking.filter(|shown| *shown != draft);
+                Ok(Value::Null)
+            }
+            // Another version than the one that was picked, as long as they are there.
+            "choose_version" => {
+                self.refuse_while_working()?;
+                let draft = u32::try_from(number(arguments, "draft")?);
+                let draft = draft.map_err(|_| "there is no such version")?;
+                let receipt = state.choose_version(draft).map_err(|e| e.to_string())?;
+                self.marked = receipt.changes.clips.iter().map(|clip| clip.0).collect();
+                self.status_changed = true;
                 Ok(Value::Null)
             }
             // ---- skills

@@ -35,7 +35,7 @@ pub fn serve_folder(folder: &Path, mode: Mode) -> Result<(), ServeError> {
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("MCP client", policy);
     let server = Server::new(caller, |tool| {
-        !matches!(tool.name, "ask_user" | "show_user")
+        !matches!(tool.name, "ask_user" | "offer_versions" | "show_user")
     });
     let (over, ended) = mpsc::channel();
     let connection = std::thread::Builder::new().name("mcp".to_owned());

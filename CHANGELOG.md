@@ -62,6 +62,16 @@ Not verified: a real update from an older version, and the size of the packages.
 
 Not verified: battery use on a real phone.
 
+### feat(app): compare versions and pick one
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- Where taste decides, the agent can now offer two to four versions, for example of an opening or a look. You see them side by side in a loop, pick one, or say what to mix. Nothing is in your project before you pick, and picking is one undo step.
+- You can change your mind afterwards: another version takes the place of the first.
+- *Offer versions to choose from* in *AI settings* switches it off.
+
+Not verified: with a real model, and on a phone.
+
 ### feat(app): continue a request that was cut off
 
 **Area:** `feat(app)`, `feat(agent)`

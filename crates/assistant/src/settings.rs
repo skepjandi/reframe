@@ -71,6 +71,8 @@ pub struct Settings {
     /// The most one turn may cost, in cents.
     pub cents: Option<u32>,
     pub mode: Mode,
+    /// The agent may let the user choose between versions.
+    pub versions: bool,
     /// Other programs may connect to the open project.
     pub connect: bool,
     /// Works in the chat instead of a provider. Only on a desktop.
@@ -88,6 +90,7 @@ impl Default for Settings {
             effort: None,
             cents: Some(100),
             mode: Mode::Edit,
+            versions: true,
             connect: false,
             outside: None,
         }

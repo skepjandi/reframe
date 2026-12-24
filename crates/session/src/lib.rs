@@ -39,5 +39,6 @@ pub mod templates;
 pub mod text;
 pub mod transcribe;
 pub mod turns;
+pub mod versions;
 pub mod voiceover;
 pub mod waveform;

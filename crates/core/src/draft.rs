@@ -29,6 +29,9 @@ pub struct DraftNote {
     /// Seconds since 1970.
     pub made_at: u64,
     pub finished: bool,
+    /// One of several versions to choose from. Nobody chooses after a restart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +128,7 @@ mod tests {
                 label: "Captions\nin French".into(),
                 made_at: 7,
                 finished: number == 2,
+                offered: false,
             };
             Draft {
                 note,

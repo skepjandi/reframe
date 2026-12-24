@@ -425,6 +425,24 @@ QtObject {
         t.tap(t.at(findByName(share.contentItem, "Add to the open project")))
         t.pause()
         t.eq(share.chosen, "add", "or go into the open one")
+        var compare = t.make('VersionsDialog { property var log: []; run: (action, args) => { log.push([action, args]); return ({ ok: true }) };'
+            + ' offer: ({ id: 1, ready: 0, pictures: 40, picked: null, versions: [{ draft: 4, label: "Calm" }, { draft: 5, label: "Fast" }] }) }')
+        compare.ask = 9
+        compare.open()
+        t.pause()
+        t.click(t.at(findByAccessibleName(compare.contentItem, "Use this: Fast")))
+        t.pause()
+        t.same(compare.log, [["answer", { ask: 9, text: "Fast" }]], "picking a version answers the question")
+        t.check(!compare.opened, "and closes the comparison")
+        compare.log = []
+        compare.ask = -1
+        compare.offer = Object.assign({}, compare.offer, { picked: 5 })
+        compare.open()
+        t.pause()
+        t.check(!findByAccessibleName(compare.contentItem, "In the project: Fast").enabled, "the picked one is not offered twice")
+        t.click(t.at(findByAccessibleName(compare.contentItem, "Use this: Calm")))
+        t.pause()
+        t.same(compare.log, [["choose_version", { draft: 4 }]], "another one can take its place later")
         t.clear()
 
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'

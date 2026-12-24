@@ -49,6 +49,15 @@ Nothing is sent before the user agreed to the address shown, with the kinds of d
 
 *What was sent* lists every request since the app started, with its new part in full.
 
+## Versions
+
+Where taste decides, the agent can offer 2 to 4 versions with `offer_versions` instead of choosing for the user. *Offer versions to choose from* in the settings switches that off.
+
+- **Each version is a draft** ([project format](./project-format.md)), so nothing is in the project before the user picks one. Picking is one undo step in the turn of the agent. They are changes to the project, not copies of the media.
+- **Compared in a loop.** `crates/session/src/versions.rs` draws four seconds of each beforehand: 40 pictures of about 100,000 pixels, below 64 MB for four versions. The dialog shows them side by side, on a phone one after the other, by one clock. So they stay in step, and playing them decodes nothing. *Watch in the player* shows one with sound and at full size.
+- **Mixing** is an answer in words, such as "the type of the first with the colours of the second"; the agent makes the next offer from it. *None of these* takes a word as well.
+- **Changing one's mind.** The versions stay until the next offer or until the project is closed. If nothing happened since the pick, another one takes its place; otherwise it is added like any draft, or refused when both changed the same thing.
+
 ## Skills
 
 `/name` at the start of a message starts a [skill](./agent-skills.md); the chat offers the ones that fit while the name is typed. *Skills* lists all of them with a switch, and shows the whole text of each. One's own can be written, changed, imported from a file or an address, or drafted from the conversation. All of these are a draft until the user saves the text they see.

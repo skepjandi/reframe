@@ -95,6 +95,7 @@ impl EditorState {
             label: short(label),
             made_at: now.map_or(0, |since| since.as_secs()),
             finished: false,
+            offered: false,
         };
         let kept = Kept {
             draft: Draft {
@@ -219,8 +220,8 @@ impl EditorState {
         Ok(())
     }
 
-    /// Brings the draft into the project for the running `turn`, as one undo step.
-    pub fn apply_draft(&mut self, number: u32, turn: &str) -> Result<EditReceipt> {
+    /// Brings the draft into the project for the running `turn`, as one undo step. The draft stays.
+    pub(crate) fn bring_in(&mut self, number: u32, turn: &str) -> Result<EditReceipt> {
         let merged = self.with_draft(number)?;
         let note = &self.drafts.all.get(&number).ok_or_else(gone)?.draft.note;
         let edits = AgentEdits {
@@ -233,8 +234,21 @@ impl EditorState {
             let op = state.project().change_into(&merged);
             state.apply(op).map(drop)
         })?;
+        Ok(receipt)
+    }
+
+    /// The same, and the draft is gone afterwards.
+    pub fn apply_draft(&mut self, number: u32, turn: &str) -> Result<EditReceipt> {
+        let receipt = self.bring_in(number, turn)?;
         self.discard_draft(number)?;
         Ok(receipt)
+    }
+
+    pub(crate) fn mark_offered(&mut self, number: u32) -> Result<()> {
+        let kept = self.drafts.all.get_mut(&number).ok_or_else(gone)?;
+        kept.draft.note.offered = true;
+        kept.saved = None;
+        Ok(())
     }
 
     /// The same when the user decides it. It is a turn of its own, and can be taken back as one.
@@ -264,7 +278,14 @@ impl EditorState {
         let Some(folder) = self.folder() else {
             return;
         };
-        let read = draft::load_all(folder).into_iter().map(|draft| {
+        let (offered, kept): (Vec<Draft>, Vec<Draft>) = draft::load_all(folder)
+            .into_iter()
+            .partition(|draft| draft.note.offered);
+        for draft in offered {
+            // One that cannot be deleted now is tried again the next time.
+            let _ = draft::remove(folder, draft.note.number);
+        }
+        let read = kept.into_iter().map(|draft| {
             let kept = Kept {
                 draft,
                 editor: None,

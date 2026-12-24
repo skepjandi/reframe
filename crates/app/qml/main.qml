@@ -1414,7 +1414,17 @@ ApplicationWindow {
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
             onHelperRequested: name => helperDialog.read(name)
+            onVersionsRequested: ask => {
+                versionsDialog.ask = ask
+                versionsDialog.open()
+            }
         }
+    }
+    VersionsDialog {
+        id: versionsDialog
+        offer: win.agentStatus.offer || null
+        aspect: project.width > 0 && project.height > 0 ? project.width / project.height : 1
+        run: win.agent
     }
     HelperDialog {
         id: helperDialog

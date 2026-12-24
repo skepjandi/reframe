@@ -26,10 +26,11 @@ mod schema;
 mod smart;
 mod speech;
 pub mod time;
+mod versions;
 mod view;
 
 pub use apply::MAX_EDITS;
-pub use catalogue::{Call, Covered, DRAFT, Effect, Tool, catalogue, coverage, reference};
+pub use catalogue::{Call, Covered, DRAFT, Effect, OFFER, Tool, catalogue, coverage, reference};
 pub use cited::Footage;
 pub use error::{Code, Result, ToolError};
 pub use reply::{Part, Reply};

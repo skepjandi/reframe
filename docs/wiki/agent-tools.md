@@ -250,6 +250,18 @@ Effect: view.
 | `options` | list of string | 2 to 5 answers to choose from; the user may also write one |
 | `question` | string |  |
 
+## `offer_versions`
+
+Let the user choose between 2 to 4 versions of a title, a look, an opening or a whole cut. They see them side by side and pick one, which brings it into the project as one undo step; none of them is in it before. Use it where taste decides and the versions really differ, not for small edits, and look at your own versions first when you are unsure about them.
+
+Effect: view.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional | Where the part to compare begins. Without it, shortly before the first difference |
+| `question` | string | What the user decides, such as "Which opening?" |
+| `versions` | list of object | 2 to 4 |
+
 ## `draft`
 
 Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where.

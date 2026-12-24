@@ -21,9 +21,12 @@ use crate::look::Look;
 use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
+use crate::versions::{self, OfferVersions};
 use crate::view::{AskUser, History, ShowUser};
 use crate::{Started, check, draft, export, find, listen, look, read, schema, smart, speech, view};
 
+/// The tool that lets the user choose. Only where there is a window.
+pub const OFFER: &str = "offer_versions";
 /// Only for an agent whose helpers make drafts; for others there is nothing to decide.
 pub const DRAFT: &str = "draft";
 /// A request that is longer than this is a mistake or an attack.
@@ -137,6 +140,8 @@ tools! {
         "Show the user a moment or some clips in the editor."
     "ask_user" AskUser(AskUser) View
         "Ask the user one question, only when the answer changes the edit and cannot be found out."
+    "offer_versions" OfferVersions(OfferVersions) View
+        "Let the user choose between 2 to 4 versions of a title, a look, an opening or a whole cut. They see them side by side and pick one, which brings it into the project as one undo step; none of them is in it before. Use it where taste decides and the versions really differ, not for small edits, and look at your own versions first when you are unsure about them."
     "draft" Draft(Draft) File
         "Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where."
     "export" Export(Export) File
@@ -165,7 +170,7 @@ impl Call {
             Call::ApplyEdits(args) if args.dry_run == Some(true) => Effect::Read,
             Call::History(args) if args.undo_own_turn != Some(true) => Effect::Read,
             Call::ApplyEdits(_) | Call::SmartEdit(_) | Call::History(_) => Effect::Edit,
-            Call::ShowUser(_) | Call::AskUser(_) => Effect::View,
+            Call::ShowUser(_) | Call::AskUser(_) | Call::OfferVersions(_) => Effect::View,
             Call::Draft(args) => args.effect(),
             Call::Export(_) => Effect::File,
             Call::GetProject(_)
@@ -207,6 +212,7 @@ impl Call {
             Call::History(args) => Started::Done(view::history(state, turn, args)?),
             Call::ShowUser(args) => Started::Done(view::show_user(state, args)?),
             Call::AskUser(args) => Started::Ask(view::ask(args)?),
+            Call::OfferVersions(args) => Started::Ask(versions::offer(state, args)?),
             Call::Draft(args) => draft::start(state, turn, args)?,
             Call::Export(args) => Started::Job(export::start(state, args)?),
         })

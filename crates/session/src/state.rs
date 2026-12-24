@@ -48,6 +48,7 @@ use crate::snapshots::TimelineBase;
 use crate::strain::Strain;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::turns::{ActiveTurn, ChangeLog};
+use crate::versions::Versions;
 use crate::voiceover::{InputFactory, default_input_factory};
 
 /// Zoom limits in pixels per second.
@@ -368,6 +369,7 @@ pub struct EditorState {
     /// An earlier version that the player shows in place of the project.
     shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
+    pub(crate) versions: Versions,
     snapshot: Option<(u64, Arc<Project>)>,
     recovery_pending: usize,
     missing_media: Vec<(Id, String)>,
@@ -494,6 +496,7 @@ impl EditorState {
             hdr_view: HdrView::default(),
             shown_instead: None,
             context,
+            versions: Versions::default(),
             snapshot: None,
             recovery_pending: 0,
             missing_media: Vec::new(),
@@ -654,6 +657,7 @@ impl EditorState {
         ctx.root = root;
         ctx.project = Some(project);
         ctx.analyses = self.worker.results();
+        ctx.versions = self.versions.loops.clone();
         drop(ctx);
         self.follow_footage();
         self.find_unmeasured();
@@ -697,6 +701,7 @@ impl EditorState {
         self.unkeyed = None;
         self.tried_color = None;
         self.shown_instead = None;
+        self.versions = Versions::default();
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
@@ -1096,8 +1101,12 @@ impl EditorState {
     }
 
     pub fn redo(&mut self) -> Result<bool> {
-        self.end_gesture();
         self.stop_turns();
+        self.step_forward()
+    }
+
+    pub(crate) fn step_forward(&mut self) -> Result<bool> {
+        self.end_gesture();
         let step = self.doc.redo()?;
         self.after_step(step.as_ref(), "redo");
         Ok(step.is_some())
@@ -2000,6 +2009,8 @@ impl EditorState {
                     self.changed.playhead = true;
                 }
             }
+            // Whoever shows them was woken and looks.
+            Event::VersionsDrawn => {}
             Event::MediaReady(_) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;

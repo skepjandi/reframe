@@ -28,6 +28,7 @@ use reframe_render::{Quality, RenderOptions, Renderer};
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 use crate::media::Analysis;
+use crate::versions::Loops;
 use crate::waveform::{self, Pyramid, Slice};
 
 /// The preview is never rendered above this scale of the canvas.
@@ -483,6 +484,7 @@ pub struct MediaContext {
     pub root: PathBuf,
     pub project: Option<Arc<Project>>,
     pub analyses: Arc<Mutex<std::collections::HashMap<Id, Analysis>>>,
+    pub versions: Loops,
 }
 
 /// Turns an image id into pixels. Cheap to clone; every clone sees the session's current state.
@@ -511,6 +513,10 @@ pub enum ImageId {
         height: u32,
     },
     AssetPoster(Id),
+    Version {
+        draft: u32,
+        picture: usize,
+    },
     Waveform {
         clip: Id,
         asset_duration: Ticks,
@@ -521,7 +527,7 @@ pub enum ImageId {
 }
 
 /// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
-/// `thumbs/asset/<id>[/<anything>]` and
+/// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
@@ -548,6 +554,10 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             clip: Id(number(clip)?),
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
+        }),
+        ["thumbs", "version", draft, picture, ..] => Ok(ImageId::Version {
+            draft: u32::try_from(number(draft)?).map_err(|_| bad())?,
+            picture: usize::try_from(number(picture)?).map_err(|_| bad())?,
         }),
         ["thumbs", "asset", asset, ..] => Ok(ImageId::AssetPoster(Id(number(asset)?))),
         [
@@ -701,6 +711,11 @@ impl ProviderHub {
                 }
                 Ok(Arc::new(hstack(&frames)?))
             }
+            ImageId::Version { draft, picture } => {
+                let versions = lock(&self.context).versions.clone();
+                let picture = versions.picture(draft, picture);
+                picture.ok_or_else(|| AppError::missing("this version is not drawn yet"))
+            }
             ImageId::AssetPoster(asset) => {
                 let analyses = Arc::clone(&lock(&self.context).analyses);
                 let poster = lock(&analyses).get(&asset).and_then(|a| a.poster.clone());
@@ -759,6 +774,13 @@ mod tests {
             }
         );
         assert_eq!(
+            parse_image_id("thumbs/version/3/12/7").unwrap(),
+            ImageId::Version {
+                draft: 3,
+                picture: 12
+            }
+        );
+        assert_eq!(
             parse_image_id("thumbs/asset/3").unwrap(),
             ImageId::AssetPoster(Id(3))
         );
@@ -786,6 +808,7 @@ mod tests {
             "thumbs/clip/1/2",
             "thumbs/clip/a/2/3",
             "thumbs/asset/x",
+            "thumbs/version/3",
             "other/1",
             "thumbs/clip/1/99999999999999999999/3",
             "thumbs/clip/1/2/99999999999",
