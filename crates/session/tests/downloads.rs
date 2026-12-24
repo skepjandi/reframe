@@ -107,13 +107,9 @@ struct Bench {
 
 impl Bench {
     fn new() -> Bench {
-        Bench::with_size(FILE.len() as u64)
-    }
-
-    /// The manifest says that the file has `size`.
-    fn with_size(size: u64) -> Bench {
         let dir = tempfile::tempdir().unwrap();
-        let manifest = |size: u64, hash: &str| {
+        let size = FILE.len();
+        let manifest = |hash: &str| {
             let text = format!(
                 "[[model]]\nid = \"m\"\nname = \"M\"\nfeature = \"test\"\nfile = \"m.bin\"\nsize = {size}\n\
                  sha256 = \"{hash}\"\nlicense = \"MIT\"\nlicense_url = \"https://x/l\"\n\
@@ -124,17 +120,14 @@ impl Bench {
         // The store says which hash it found, so none has to be written down here.
         let probe = dir.path().join("probe.bin");
         fs::write(&probe, FILE).unwrap();
-        let store = ModelStore::open_with(
-            dir.path().join("a"),
-            manifest(FILE.len() as u64, &"0".repeat(64)),
-        )
-        .unwrap();
+        let unknown = manifest(&"0".repeat(64));
+        let store = ModelStore::open_with(dir.path().join("a"), unknown).unwrap();
         let error = store
             .install_from_file("m", &probe)
             .unwrap_err()
             .to_string();
         let hash = error.rsplit(' ').next().unwrap();
-        let store = ModelStore::open_with(dir.path().join("models"), manifest(size, hash)).unwrap();
+        let store = ModelStore::open_with(dir.path().join("models"), manifest(hash)).unwrap();
         Bench { dir, store }
     }
 
@@ -183,11 +176,21 @@ fn a_file_arrives_whole_also_through_an_address_that_moved() {
 #[cfg(unix)]
 #[test]
 fn without_room_for_the_file_nothing_is_asked_for() {
-    let bench = Bench::with_size(1 << 60);
-    let (result, asked) = bench.get(&[Turn::Rest]);
-    let error = result.unwrap_err().to_string();
+    let bench = Bench::new();
+    let server = Server::new(&[Turn::Rest]);
+    // Larger than any disk, and than any model the list may name.
+    let mut entry = bench.store.manifest().get("m").unwrap().clone();
+    entry.size = 1 << 60;
+    let download = Download {
+        store: &bench.store,
+        entry: &entry,
+        transport: &*server,
+        cancel: &CancelToken::new(),
+        pause: Duration::ZERO,
+    };
+    let error = download.run(&mut |_| {}).unwrap_err().to_string();
     assert!(error.contains("not enough space"), "{error}");
-    assert!(asked.is_empty() && bench.part().is_none());
+    assert!(server.asked().is_empty() && bench.part().is_none());
 }
 
 #[test]
