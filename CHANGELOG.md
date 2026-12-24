@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): skills in the chat
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- Start a message with `/rough-cut`, `/captions` or another skill, and the agent works by it. The chat offers names while you type.
+- *Skills* shows what each one tells the agent. Switch them on and off, write your own, import one from a file or an address, or let the agent turn a conversation into a draft that you change and save.
+- A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
+
+Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+
 ### feat(app): edit by chatting, with your own AI provider
 
 **Area:** `feat(app)`, `feat(assistant)`

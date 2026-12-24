@@ -220,6 +220,16 @@ impl Conversation {
         Ok(conversation)
     }
 
+    /// The same conversation in memory only, for reading it on another thread.
+    pub fn copy(&self) -> Conversation {
+        Conversation {
+            id: self.id.clone(),
+            file: None,
+            bytes: self.bytes,
+            records: self.records.clone(),
+        }
+    }
+
     /// The conversations in `folder`, newest first.
     pub fn list(folder: &Path) -> Vec<Listed> {
         let Ok(entries) = fs::read_dir(folder) else {

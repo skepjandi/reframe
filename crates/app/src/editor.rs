@@ -240,6 +240,13 @@ impl cxx_qt::Initialize for qobject::Editor {
                 let _ = wake.queue(|editor| editor.poll());
             }),
         );
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if config.is_none()
+            && let Some(home) = std::env::home_dir()
+        {
+            let skills = home.join(".agents/skills");
+            self.as_mut().rust_mut().assistant.set_shared_skills(skills);
+        }
         if let Some(dir) = config {
             self.as_mut().use_config_dir(Some(dir));
         }
