@@ -18,6 +18,7 @@ use reframe_media::{
 
 use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
+use crate::graphic::Kept;
 use crate::pool::{BUDGET, Pool};
 
 /// A LUT file larger than this is refused before reading it.
@@ -43,6 +44,7 @@ pub struct State {
     pub flows: VecDeque<Movement>,
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
+    pub graphics: Kept,
 }
 
 /// The values of a measurement, kept after the first use. A clip whose measurement is not there is
@@ -81,6 +83,7 @@ impl State {
             measured: HashMap::new(),
             flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
+            graphics: Kept::new(),
         }
     }
 

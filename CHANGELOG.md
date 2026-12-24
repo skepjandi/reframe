@@ -65,6 +65,7 @@ Nothing uses this in the app yet.
 - The agent cannot overwrite something you changed while it worked.
 
 Nothing uses this in the app yet.
+
 ### feat(core): graphic clips, a vector scene in one timeline clip
 
 **Area:** `feat(core)`
@@ -82,6 +83,15 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+### feat(render): graphics are drawn, and clips can have motion blur
+
+**Area:** `feat(render)`
+
+- Shapes, gradients, outlines, text, pictures, shadows, blur and mattes of a graphic clip appear in the player and in exports, on the device and without a GPU. Zooming in keeps them sharp.
+- What stands still in a graphic is drawn once, so a large chart with one moving part plays smoothly.
+- `set_motion_blur` blurs a clip along its movement, as a camera does. The app has no control for it yet.
+
+Not verified: the speed on a phone.
 
 ### perf(render): exports are about three times as fast
 

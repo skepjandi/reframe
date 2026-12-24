@@ -93,13 +93,27 @@ Slow motion keeps the movement between two pictures for all the pictures it puts
 
 `render`, `export` and `smart` read `project.json` or apply validated edits and are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need vendored FFmpeg. CLI undo/redo is not available: `ProjectStore` history is session-local and the autosave journal is discarded after a successful save.
 
+## Graphics (`src/graphic/`)
+
+A graphic clip becomes one picture at the size it is shown at, on the CPU, with `tiny-skia` (paths, gradients, strokes with joins, caps and dashes, clipping, blend modes). It then goes through the same steps as every other clip.
+
+- **Where things are** comes from `reframe_core::graphic::layout`. The renderer only gives it the size of text, so the player, an export and the tools agree.
+- **Text** is drawn by the same `reframe-fx` engine as text clips, at the resolution it is shown at, up to letters of 1,024 pixels. **Pictures** are project assets, reduced with an area filter in linear light.
+- **Layers.** A node with an effect, a blend mode, a clip shape, a matte or children under a common opacity is drawn into a picture of its own first. Wide blurs are worked out on a reduced layer. Layers of one picture may together hold 64 times its area; what is beyond is drawn without blur, shadow and matte, so a hostile file cannot stall the app.
+- **What stands still is kept.** Neighbouring nodes that do not change between two times are drawn once and used again, up to a fixed size, least recently used out first. A chart of 500 nodes with one moving line costs one line per frame.
+- **Far outlines** are cut to the picture first (`far.rs`): `tiny-skia` calculates edges in fixed point and stops at coordinates of about 32,000.
+- **A zoom** on the clip draws the graphic larger, in steps of the square root of 2, up to 8K. A title that grows stays sharp and is not redrawn for every frame.
+
+**Motion blur** (`Clip.motion_blur`, the part of a frame the shutter is open) works for every clip with a picture: the clip is placed at 16 moments of the open shutter and the results are averaged. At 0, or where the clip does not move, the clip is drawn once and is exactly what it was before.
+
 ## Tests
 
 Hermetic: every media file is generated at test time with the media crate's own encoder (lossless FFV1 in Matroska with a palette colour per frame, WAV and FLAC sine tones, PNG stills made with the `png` crate); no network, no machine paths, no real media.
 
 | Suite | What it proves |
 |-------|----------------|
-| `src/**` (67 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages |
+| `src/**` (78 unit tests) | animation presets at every progress, unit conversions (sliders, masks of every shape, effect parameters, chroma), text style mapping, cache eviction, cache-file round trips and corruption, preset names, error messages; outlines, trims and far edges of graphics |
+| `tests/graphic.rs` (23) | shapes, strokes, gradients, groups, clips, mattes, blend modes, shadows, blur, pictures and text of a graphic against pictures that the test samples itself from the formula of the shape; text matches a text clip; the same picture after a seek and in a half-scale preview; motion blur is the average of the moments and leaves a clip that stands still alone; hostile numbers fail or draw within a time limit |
 | `tests/graph.rs` (67) | identity clip equals the decoded source exactly; empty timeline, gaps and time past the end; letterbox; position, flip, 180 degrees, scale, crop at analytic coordinates; opacity and blend maths; keyframed opacity, position, mask and adjustment at start, middle and end; speed 2x/0.5x, reverse, freeze, trim, source past its end; masks (circle, rectangle, invert, feather); chroma key; adjustments, filters, LUTs, effects with keyframed parameters; text, text animation, stickers; overlay order; transitions (in, out, at a cut, all 34 kinds); animations; effect layers; compound clips; blur and image backgrounds; preview scale; proxies; `frame_for_clock`; caches; 1/2/7-thread equality |
 | `tests/export.rs` (31) | **a lossless export decodes to exactly the preview frames** (max difference 0) at every frame; H.264, VP9 and AV1 within PSNR thresholds; range, frame rate and resolution; classical upscaling reaches its target dimensions and exactly matches `reframe_ai::upscale::upscale_to`; CRF/bitrate move encoded size in the expected direction; attached-picture probe and clear unsupported-container errors; determinism; cancel before, during (video, audio, GIF) leaves no `.part` and keeps an existing file; failure mid-export; typed errors; audio streams and durations; WAV and FLAC equal the mix; MP3, M4A, Ogg durations; loudness target; GIF frame count, size and rate cap |
 | `tests/audio.rs` (20) | untouched clips are bit-faithful, gain in dB, constant-power pan, fades, keyframed volume in dB, trim and placement, sample-exact ranges, additive mixing, 2x and 0.5x speed keep pitch (FFT) and set the length, varispeed, reverse, video sound, mute, mix formats (44.1 kHz, mono, 5.1), voice presets, loudness normalize, compound audio, error cases |
