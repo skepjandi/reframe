@@ -608,6 +608,26 @@ pub fn measure_text(style: &TextStyle, text: &str) -> Result<TextMetrics, FxErro
     shared().measure(style, text)
 }
 
+/// Left, top, right and bottom of every word in the box of the text, from its first to its last,
+/// without the space after it.
+pub fn word_boxes(style: &TextStyle, text: &str) -> Result<Vec<[f32; 4]>, FxError> {
+    style.validate()?;
+    draw::check_text(text)?;
+    let layout = shared().layout(style, text)?;
+    let letters = layout.boxes(Unit::Character);
+    let mut words = layout.boxes(Unit::Word).to_vec();
+    for (index, word) in words.iter_mut().enumerate() {
+        let drawn = layout.items.iter().filter(|item| item.word == index);
+        let drawn = drawn.filter_map(|item| letters.get(item.letter));
+        let left = drawn.clone().map(|b| b[0]).fold(f32::MAX, f32::min);
+        let right = drawn.map(|b| b[2]).fold(f32::MIN, f32::max);
+        if left < right {
+            (word[0], word[2]) = (left, right);
+        }
+    }
+    Ok(words)
+}
+
 /// The text with line breaks where this style breaks its lines, so that they stay there when some of
 /// it is replaced by something shorter. It has as many characters as before.
 pub fn break_lines(style: &TextStyle, text: &str) -> Result<String, FxError> {

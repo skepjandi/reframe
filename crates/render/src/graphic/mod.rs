@@ -10,6 +10,7 @@
 //! same and takes a fraction of the time.
 
 mod far;
+mod hand;
 mod kept;
 mod shape;
 
@@ -19,11 +20,14 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 use reframe_core::clip::Clip;
+use reframe_core::clip::ClipKind;
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::chart::Chart;
+use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
-    Fit, Graphic, ImageFit, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Place,
+    Cap, Fit, Graphic, ImageFit, Join, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Paint,
+    Place,
 };
 use reframe_core::motion::{Motion, Motions, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
@@ -33,11 +37,12 @@ use reframe_core::time::Ticks;
 use reframe_core::visual::BlendMode as CoreBlend;
 use reframe_engine::{BlurKind, ResizeFilter, blur, resize};
 use reframe_frame::Frame;
-use reframe_fx::text::{TextStyle, measure_text};
+use reframe_fx::text::{TextStyle, measure_text, word_boxes};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, Pattern, Pixmap, PixmapPaint, SpreadMode, Transform,
 };
 
+use hand::Sketch;
 pub(crate) use kept::Kept;
 use kept::Still;
 use shape::StrokeNow;
@@ -321,6 +326,7 @@ impl Renderer {
     ) -> bool {
         let mut still = moving_nodes(clip).is_empty() && clip.animations.is_empty();
         graphic.visit(&mut |node| {
+            still &= !changes_by_itself(node);
             still &= match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
                 NodeKind::Image { asset, .. } => {
@@ -430,6 +436,7 @@ impl Artist<'_> {
     fn is_still(&self, node: &Node) -> bool {
         !self.moving.contains(&node.id)
             && self.moment.motions.rests(node.id)
+            && !changes_by_itself(node)
             && match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
                 NodeKind::Image { asset, .. } => self
@@ -609,13 +616,14 @@ impl Artist<'_> {
         let parts = match &node.kind {
             NodeKind::Group { children, .. } => children.len() > 1,
             NodeKind::Chart { .. } => true,
-            _ => node.fill.is_some() && node.stroke.is_some(),
+            _ => (node.fill.is_some() && node.stroke.is_some()) || node.hand.is_some(),
         };
         let layered = node.shadow.is_some()
             || node.matte.is_some()
             || node.blend != CoreBlend::Normal
             || self.blur_of(placed) > 0.0
             || motion.glow > 0.0
+            || worked_over(node)
             || (alpha < 1.0 && parts);
         let at = At { alpha, ..at };
         let shape = !matches!(
@@ -624,6 +632,7 @@ impl Artist<'_> {
                 | NodeKind::Text { .. }
                 | NodeKind::Image { .. }
                 | NodeKind::Chart { .. }
+                | NodeKind::Particles(_)
         );
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
         // from the left.
@@ -644,6 +653,30 @@ impl Artist<'_> {
             return Ok(());
         }
         self.content(canvas, placed, at, mask)
+    }
+
+    /// Shakes the edges of letters and pictures, and lets the paper through.
+    fn by_hand(&self, mut picture: Pixmap, placed: &Placed<'_>, place: Transform) -> Pixmap {
+        let (Some(sketch), Some(to_node)) = (self.sketch(placed.node), place.invert()) else {
+            return picture;
+        };
+        let letters = match &placed.node.kind {
+            NodeKind::Text { content, .. } => Some(content.size * placed.text_scale),
+            NodeKind::Image { .. } => Some(placed.size[0].min(placed.size[1]) * 0.12),
+            _ => None,
+        };
+        if let Some(letters) = letters {
+            picture = sketch.shake(&picture, to_node, letters as f32, scale_of(place));
+        }
+        if sketch.has_grain() {
+            sketch.grain(&mut picture, to_node, (self.side() * 0.002) as f32);
+        }
+        picture
+    }
+
+    fn sketch(&self, node: &Node) -> Option<Sketch> {
+        let hand = node.hand?;
+        Some(Sketch::new(hand, hand.drawing(self.moment.time)))
     }
 
     /// Draws the node on a layer of its own; `false` when there is no allowance left for that.
@@ -686,6 +719,9 @@ impl Artist<'_> {
             ..at
         };
         self.content(&mut picture, placed, inside, None)?;
+        if worked_over(node) {
+            picture = self.by_hand(picture, placed, inside.place);
+        }
         if sigma > 0.0 {
             let frame = blur(&to_frame(picture)?, sigma / by, BlurKind::Gaussian)?;
             picture = to_pixmap(&frame)?;
@@ -818,6 +854,9 @@ impl Artist<'_> {
                     };
                     inner = Some(self.within(canvas, mask, &shape, at.place)?);
                 }
+                if let Some(scroll) = placed.node.scroll {
+                    return self.running(canvas, placed, scroll, at, mask);
+                }
                 self.nodes(canvas, &placed.children, at, inner.as_ref().or(mask))
             }
             NodeKind::Text {
@@ -827,6 +866,10 @@ impl Artist<'_> {
                 self.picture(canvas, placed, *asset, *fit, at, mask)
             }
             NodeKind::Chart { chart } => self.chart(canvas, placed, chart, at, mask),
+            NodeKind::Particles(particles) => {
+                self.particles(canvas, placed, particles, at, mask);
+                Ok(())
+            }
             _ => {
                 self.shape(canvas, placed, at, mask);
                 Ok(())
@@ -845,9 +888,13 @@ impl Artist<'_> {
     ) -> Result<()> {
         let state = self.number(placed.node, P::ChartState);
         let [width, height] = placed.size.map(|side| side.max(1.0));
+        let mut nodes = chart.nodes([width, height], state, placed.motion.drawn, &measured);
+        if let Some(hand) = placed.node.hand {
+            by_hand(&mut nodes, hand, &mut 0);
+        }
         let graphic = Graphic {
             fit: Fit::Own,
-            nodes: chart.nodes([width, height], state, placed.motion.drawn, &measured),
+            nodes,
             ..Graphic::new(width, height)
         };
         let rest = Motions::rest();
@@ -859,9 +906,124 @@ impl Artist<'_> {
         self.nodes(canvas, &parts, at, mask)
     }
 
+    /// The children of a group side by side without an end, on their way.
+    fn running(
+        &mut self,
+        canvas: &mut Pixmap,
+        placed: &Placed<'_>,
+        scroll: [f64; 2],
+        at: At,
+        mask: Option<&Mask>,
+    ) -> Result<()> {
+        let size = placed.size;
+        let window = shape::rounded_rect(size[0] as f32, size[1] as f32, 0.0);
+        let Some(window) = window else {
+            return Ok(());
+        };
+        let window = self.within(canvas, mask, &window, at.place)?;
+        let seconds = self.moment.time.as_secs_f64();
+        let places = |axis: usize| match scroll[axis] {
+            0.0 => vec![0.0],
+            speed => {
+                let on = (speed * seconds).rem_euclid(size[axis]);
+                vec![on - size[axis], on]
+            }
+        };
+        for x in places(0) {
+            for y in places(1) {
+                let place = at.place.pre_translate(x as f32, y as f32);
+                let moved = At {
+                    place,
+                    moves: true,
+                    ..at
+                };
+                self.nodes(canvas, &placed.children, moved, Some(&window))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn particles(
+        &self,
+        canvas: &mut Pixmap,
+        placed: &Placed<'_>,
+        particles: &Particles,
+        at: At,
+        mask: Option<&Mask>,
+    ) {
+        for grain in particles.at(placed.size, self.moment.time) {
+            let Some((path, line)) = hand::grain(particles.look, &grain) else {
+                continue;
+            };
+            let paint = Paint::solid(hand::color(&grain, at.alpha));
+            let paint = shape::paint_of(&paint, None, placed.size, 1.0);
+            match line {
+                Some(width) => {
+                    let stroke = tiny_skia::Stroke {
+                        width,
+                        line_cap: tiny_skia::LineCap::Round,
+                        ..tiny_skia::Stroke::default()
+                    };
+                    far::stroke(canvas, &path, &paint, &stroke, at.place, mask);
+                }
+                None => far::fill(canvas, &path, &paint, FillRule::Winding, at.place, mask),
+            }
+        }
+    }
+
+    /// What a mark lies on, in the box of the node it marks.
+    fn marked(&self, placed: &Placed<'_>, mark: &HandMark) -> Option<[f32; 4]> {
+        let [width, height] = placed.size.map(|side| side as f32);
+        let whole = [0.0, 0.0, width, height];
+        let Some([first, last]) = mark.words else {
+            return Some(whole);
+        };
+        let ClipKind::Graphic(graphic) = &self.clip.kind else {
+            return None;
+        };
+        let mut marked = None;
+        graphic.visit(&mut |node| {
+            if node.id == mark.on {
+                marked = Some(node);
+            }
+        });
+        let NodeKind::Text {
+            content, vertical, ..
+        } = &marked?.kind
+        else {
+            return Some(whole);
+        };
+        let by = (MAX_LETTERS / (content.size * placed.text_scale)).min(1.0);
+        let style = styled(content, placed.text_scale * by, placed.wrap * by);
+        let words = word_boxes(&style, &content.text).ok()?;
+        let text = measure_text(&style, &content.text).ok()?;
+        let along = part_along(content.align);
+        let down = part_down(*vertical);
+        let by = by as f32;
+        let x = (width - text.width / by) * along as f32;
+        let y = (height - text.height / by) * down as f32;
+        let words = words.get(usize::from(first)..)?;
+        let count = usize::from(last - first) + 1;
+        let around = |a: [f32; 4], b: &[f32; 4]| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        };
+        let one = words.first()?;
+        let all = words.iter().take(count).fold(*one, around);
+        let [left, top, right, bottom] = all.map(|v| v / by);
+        Some([left + x, top + y, right + x, bottom + y])
+    }
+
     /// The outline of a shape, on its way to another one if it is.
     fn outline(&self, placed: &Placed<'_>) -> Option<tiny_skia::Path> {
         let node = placed.node;
+        if let NodeKind::Mark(mark) = &node.kind {
+            return hand::mark(mark, self.marked(placed, mark)?);
+        }
         let radius = self.number(node, P::CornerRadius);
         let own = shape::outline(node, placed.size, radius)?;
         let Some(morph) = placed.motion.morph else {
@@ -877,6 +1039,7 @@ impl Artist<'_> {
         let Some(outline) = self.outline(placed) else {
             return;
         };
+        let sketch = self.sketch(node);
         let drawn = placed.motion.drawn;
         let color = |property| self.moment.value(node, property)?.color();
         if let Some(fill) = &node.fill {
@@ -885,29 +1048,71 @@ impl Artist<'_> {
                 true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
                 false => 1.0,
             };
-            let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha * filled);
-            far::fill(
-                canvas,
-                &outline,
-                &paint,
-                shape::fill_rule(node),
-                at.place,
-                mask,
-            );
+            let rule = shape::fill_rule(node);
+            let hatched = sketch.filter(|sketch| sketch.hand.shading != Shading::Solid);
+            if let Some(sketch) = hatched {
+                // Line by line, after the outline when there is one.
+                let there = match node.stroke.is_some() {
+                    true => (drawn - 0.5) / 0.5,
+                    false => drawn,
+                };
+                let (lines, width) = sketch.hatching(&outline, rule, there as f32);
+                let alpha = at.alpha * thin(&sketch);
+                let paint = shape::paint_of(fill, color(P::FillColor), size, alpha);
+                let stroke = tiny_skia::Stroke {
+                    width,
+                    line_cap: tiny_skia::LineCap::Round,
+                    line_join: tiny_skia::LineJoin::Round,
+                    ..tiny_skia::Stroke::default()
+                };
+                for line in &lines {
+                    far::stroke(canvas, line, &paint, &stroke, at.place, mask);
+                }
+            } else {
+                let area = sketch.and_then(|sketch| sketch.area(&outline));
+                let area = area.as_ref().unwrap_or(&outline);
+                let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha * filled);
+                far::fill(canvas, area, &paint, rule, at.place, mask);
+            }
         }
         if let Some(stroke) = &node.stroke {
             let trim = [P::TrimStart, P::TrimEnd].map(|property| self.number(node, property));
+            let broad = self.broad(placed);
             let now = StrokeNow {
                 color: color(P::StrokeColor),
-                width: self.number(node, P::StrokeWidth),
+                width: broad.unwrap_or_else(|| self.number(node, P::StrokeWidth)),
                 dash_offset: self.number(node, P::DashOffset),
                 trim: [trim[0], trim[0] + (trim[1] - trim[0]) * drawn],
                 trim_offset: self.number(node, P::TrimOffset),
             };
-            shape::stroke(
-                canvas, mask, &outline, stroke, now, size, at.place, at.alpha,
-            );
+            let Some(sketch) = sketch else {
+                shape::stroke(
+                    canvas, mask, &outline, stroke, now, size, at.place, at.alpha,
+                );
+                return;
+            };
+            let round = reframe_core::graphic::Outline {
+                cap: if broad.is_some() {
+                    Cap::Butt
+                } else {
+                    Cap::Round
+                },
+                join: Join::Round,
+                ..stroke.clone()
+            };
+            let alpha = at.alpha * thin(&sketch);
+            for line in sketch.strokes(&outline) {
+                shape::stroke(canvas, mask, &line, &round, now, size, at.place, alpha);
+            }
         }
+    }
+
+    /// The width of a mark that is as broad as what it marks.
+    fn broad(&self, placed: &Placed<'_>) -> Option<f64> {
+        let NodeKind::Mark(mark) = &placed.node.kind else {
+            return None;
+        };
+        Some(f64::from(hand::broad(mark, self.marked(placed, mark)?)?))
     }
 
     fn text(
@@ -961,16 +1166,7 @@ impl Artist<'_> {
             f64::from(drawn.metrics.width),
             f64::from(drawn.metrics.height),
         );
-        let along = match content.align {
-            Align::Left => 0.0,
-            Align::Center => 0.5,
-            Align::Right => 1.0,
-        };
-        let down = match vertical {
-            Place::Start => 0.0,
-            Place::Center => 0.5,
-            Place::End => 1.0,
-        };
+        let (along, down) = (part_along(content.align), part_down(vertical));
         let x = (placed.size[0] * scale - width) * along - f64::from(drawn.text_box.x);
         let y = (placed.size[1] * scale - height) * down - f64::from(drawn.text_box.y);
         let small = 1.0 / scale as f32;
@@ -1137,10 +1333,18 @@ impl Artist<'_> {
                 let around = chart.style.size * 2.0 + text::reach(&chart.style, REACH);
                 whole.grown(around as f32).placed(place)
             }
+            NodeKind::Particles(particles) => {
+                // The largest of them, half outside of the box.
+                whole
+                    .grown(w.min(h) * 0.03 * particles.size as f32)
+                    .placed(place)
+            }
             _ => {
                 let bounds = self.outline(placed)?.bounds();
                 // A sharp corner reaches up to four times half the width.
-                let line = self.number(node, P::StrokeWidth) as f32 * 2.0;
+                let line = self.broad(placed);
+                let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth)) as f32 * 2.0;
+                let line = line + node.hand.map_or(0.0, |hand| hand::strays(&bounds, &hand));
                 let edges = [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()];
                 Area(edges).grown(line).placed(place)
             }
@@ -1168,6 +1372,62 @@ fn window(wipe: Wipe, size: [f64; 2]) -> Option<tiny_skia::Path> {
     Some(tiny_skia::PathBuilder::from_rect(rect))
 }
 
+/// Where a text begins in a box that is wider, and in one that is higher.
+fn part_along(align: Align) -> f64 {
+    match align {
+        Align::Left => 0.0,
+        Align::Center => 0.5,
+        Align::Right => 1.0,
+    }
+}
+
+fn part_down(place: Place) -> f64 {
+    match place {
+        Place::Start => 0.0,
+        Place::Center => 0.5,
+        Place::End => 1.0,
+    }
+}
+
+/// Whether it looks different from moment to moment without any animation.
+fn changes_by_itself(node: &Node) -> bool {
+    let runs = node.scroll.is_some_and(|scroll| scroll != [0.0, 0.0]);
+    let boils = node.hand.is_some_and(|hand| hand.boil > Ticks::ZERO);
+    runs || boils || matches!(&node.kind, NodeKind::Particles(p) if p.speed > 0.0)
+}
+
+/// Everything a chart comes to is drawn by hand, each part a little differently.
+fn by_hand(nodes: &mut [Node], hand: Hand, count: &mut u32) {
+    for node in nodes {
+        *count += 1;
+        if let NodeKind::Group { children, .. } = &mut node.kind {
+            by_hand(children, hand, count);
+            continue;
+        }
+        let seed = hand.seed.wrapping_add(*count);
+        node.hand = Some(Hand { seed, ..hand });
+    }
+}
+
+/// Whether its picture has to be worked on after it was drawn.
+fn worked_over(node: &Node) -> bool {
+    if matches!(node.kind, NodeKind::Chart { .. }) {
+        return false;
+    }
+    let picture = matches!(node.kind, NodeKind::Text { .. } | NodeKind::Image { .. });
+    node.hand.is_some_and(|hand| {
+        (picture && hand.rough > 0.0) || matches!(hand.tool, Tool::Pencil | Tool::Chalk)
+    })
+}
+
+/// How much a tool covers.
+fn thin(sketch: &Sketch) -> f32 {
+    match sketch.hand.tool {
+        Tool::Marker => 0.85,
+        Tool::Pen | Tool::Pencil | Tool::Chalk => 1.0,
+    }
+}
+
 /// The nodes that cut others and are not drawn themselves.
 fn cutters(nodes: &[Placed<'_>]) -> HashSet<Id> {
     let mattes = nodes.iter().filter_map(|placed| placed.node.matte);
@@ -1180,8 +1440,11 @@ fn blends(node: &Node) -> bool {
 
 /// How much work it is to draw, in plain nodes.
 fn effort(node: &Node) -> usize {
-    let chart = matches!(node.kind, NodeKind::Chart { .. });
-    let heavy = chart || node.blur > 0.0 || node.shadow.is_some() || node.matte.is_some();
+    let heavy = matches!(node.kind, NodeKind::Chart { .. })
+        || node.blur > 0.0
+        || node.shadow.is_some()
+        || node.matte.is_some()
+        || node.hand.is_some();
     let own = if heavy { WORTH_KEEPING } else { 1 };
     own + node.children().iter().map(effort).sum::<usize>()
 }

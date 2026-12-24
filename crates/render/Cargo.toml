@@ -32,6 +32,7 @@ tiny-skia.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 png = "0.18"
+serde_json.workspace = true
 
 [lints]
 workspace = true

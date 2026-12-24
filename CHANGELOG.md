@@ -91,6 +91,7 @@ Not verified: with a real key.
 - Pictures, sound and video that come back are added to the project's media.
 
 Not verified: servers that need signing in, and phones.
+
 ### feat(app): know the footage before you ask, and see the data used
 
 **Area:** `feat(app)`, `feat(mobile)`
@@ -162,12 +163,25 @@ Not measured yet: how much a scout saves.
 - A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
 
 Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+
 ### feat(app): check the edit with one press, and see what an agent really did
 
 **Area:** `feat(app)`, `feat(session)`
 
 - *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
 - Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+
+### feat(core): hand-drawn looks, marks, weather and running layers
+
+**Area:** `feat(core)`, `feat(render)`, `feat(fx)`
+
+- Any shape, text or picture of a graphic can look drawn by hand, with pen, marker, pencil or chalk, and shapes can be hatched. The lines can tremble.
+- Underline, circle, box, highlight, cross out or point at a text or at single words of it. The mark goes along when the text moves or changes.
+- Snow, rain, dust, confetti, sparks and bubbles, and layers that run by without a seam.
+- Two effects: *Paper* and *Print*.
+
+There are no buttons for the graphics yet: the hand editing of graphics (#112) brings them, and the agent can use them (#110). Not measured: how fast it is on a phone.
+
 ### feat(app): speak a message instead of typing it
 
 **Area:** `feat(app)`, `feat(session)`
@@ -175,6 +189,7 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
 
 Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+
 ### feat(app): point at things: notes on the picture, and names in a message
 
 **Area:** `feat(app)`, `feat(core)`, `feat(agent)`
@@ -240,6 +255,7 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+
 ### feat(app): download on-device models instead of copying files by hand
 
 **Area:** `feat(app)`, `feat(session)`, `feat(agent)`
@@ -250,6 +266,7 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+
 ### feat(app): brand kits
 
 **Area:** `feat(core)`, `feat(session)`, `feat(app)`
@@ -289,6 +306,7 @@ Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(session): look an edit over for mistakes
 
 **Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
@@ -412,6 +430,7 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+
 ### feat(core): animations that survive moving, stretching and splitting
 
 **Area:** `feat(core)`, `feat(render)`, `feat(session)`
@@ -423,6 +442,12 @@ Not drawn yet: that is #108.
 - Projects with the older animations look the same.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
+
+### fix(core): charts with very long numbers
+
+**Area:** `fix(core)`
+
+- Numbers beside an axis that are nearly as long as the chart is wide are written smaller. They pushed the chart out of its box.
 
 ### feat(app): charts
 

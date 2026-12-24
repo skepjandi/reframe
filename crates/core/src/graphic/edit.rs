@@ -77,8 +77,13 @@ pub(crate) fn adopt(nodes: &mut [Node], alloc: &mut dyn FnMut() -> Id) -> Result
 
 /// Forgets what refers to nodes and properties that are gone.
 fn tidy(clip: &mut Clip) {
-    fn mattes(nodes: &mut [Node]) {
+    fn mattes(nodes: &mut Vec<Node>) {
         let beside: HashSet<Id> = nodes.iter().map(|node| node.id).collect();
+        // A mark without what it marks is nothing.
+        nodes.retain(|node| match &node.kind {
+            NodeKind::Mark(mark) => beside.contains(&mark.on),
+            _ => true,
+        });
         for node in nodes {
             node.matte = node.matte.filter(|matte| beside.contains(&matte.node));
             if let Some(children) = node.children_mut() {

@@ -8,6 +8,7 @@
 pub mod affine;
 pub mod chart;
 pub(crate) mod edit;
+pub mod hand;
 pub mod layout;
 pub mod path;
 pub mod trace;
@@ -24,6 +25,7 @@ use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
 use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
+use hand::{Hand, MAX_SCROLL, Mark, Particles};
 
 pub const MAX_NODES: usize = 2_000;
 /// How deep groups nest.
@@ -187,6 +189,13 @@ pub struct Node {
     pub fill: Option<Paint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<Outline>,
+    /// Drawn as if by hand. Not for groups: each thing is drawn by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand: Option<Hand>,
+    /// Groups with a size only: what is in it runs by without an end, so many units a second to the
+    /// right and down. What leaves on one side comes in on the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -233,6 +242,9 @@ pub enum NodeKind {
         #[serde(default, skip_serializing_if = "is_default")]
         vertical: Place,
     },
+    /// Has no place of its own: it lies on what it marks. Drawn with the stroke.
+    Mark(Mark),
+    Particles(Particles),
     Image {
         asset: Id,
         #[serde(default, skip_serializing_if = "is_default")]
@@ -652,6 +664,12 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
             let usable = beside.contains(&matte.node) && !cut.contains(&matte.node);
             own(check(usable, "node.matte"))?;
         }
+        if let NodeKind::Mark(mark) = &node.kind {
+            // Marks do not lie on marks, so they cannot go in a circle.
+            let on = nodes.iter().find(|other| other.id == mark.on);
+            let usable = on.is_some_and(|other| !matches!(other.kind, NodeKind::Mark(_)));
+            own(check(usable, "mark.on"))?;
+        }
         if let NodeKind::Path { data, .. } = &node.kind {
             seen.path_bytes = seen.path_bytes.saturating_add(data.len());
             own(check(seen.path_bytes <= MAX_PATH_BYTES, "graphic.paths"))?;
@@ -760,6 +778,8 @@ impl Node {
             shadow: None,
             fill: None,
             stroke: None,
+            hand: None,
+            scroll: None,
         }
     }
 
@@ -887,6 +907,18 @@ impl Node {
             stroke.validate()?;
         }
         let sized = self.width.is_some() && self.height.is_some();
+        let group = matches!(self.kind, NodeKind::Group { .. });
+        if let Some(hand) = &self.hand {
+            check(
+                !group && !matches!(self.kind, NodeKind::Particles(_)),
+                "node.hand",
+            )?;
+            hand.validate()?;
+        }
+        if let Some(scroll) = &self.scroll {
+            let speeds = scroll.iter().all(|v| in_range(*v, -MAX_SCROLL, MAX_SCROLL));
+            check(group && sized && speeds, "node.scroll")?;
+        }
         let shape = match &self.kind {
             NodeKind::Group { stack, .. } => {
                 let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
@@ -914,6 +946,16 @@ impl Node {
                 true
             }
             NodeKind::Ellipse {} => true,
+            NodeKind::Mark(mark) => {
+                mark.validate()?;
+                check(self.fill.is_none(), "node.fill")?;
+                return check(self.stroke.is_some(), "node.stroke");
+            }
+            NodeKind::Particles(particles) => {
+                particles.validate()?;
+                check(sized, "node.size")?;
+                false
+            }
             NodeKind::Polygon {
                 points,
                 inner_ratio,
@@ -953,6 +995,11 @@ pub(crate) fn refresh_nodes(
             && let Some(fresh) = renames.get(&matte.node)
         {
             matte.node = *fresh;
+        }
+        if let NodeKind::Mark(mark) = &mut node.kind
+            && let Some(fresh) = renames.get(&mark.on)
+        {
+            mark.on = *fresh;
         }
     });
 }

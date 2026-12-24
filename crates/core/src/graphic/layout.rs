@@ -92,10 +92,9 @@ impl Graphic {
             top: true,
             frame,
         };
-        place_all(&self.nodes, None, &room, moment, measure)
-            .into_iter()
-            .map(Loose::placed)
-            .collect()
+        let mut nodes = place_all(&self.nodes, None, &room, moment, measure);
+        put_marks(&mut nodes);
+        nodes.into_iter().map(Loose::placed).collect()
     }
 }
 
@@ -242,6 +241,7 @@ fn place<'a>(
             if let Some(stack) = stack {
                 line_up(&mut loose, stack, [width, height]);
             }
+            put_marks(&mut loose);
             let reach = |i: usize| {
                 let ends = loose.iter().map(|child| child.corner[i] + child.size()[i]);
                 ends.fold(0.0, f64::max)
@@ -315,6 +315,27 @@ fn place<'a>(
     }
 }
 
+/// Marks lie exactly on what they mark, wherever it is and however it turns.
+fn put_marks(nodes: &mut [Loose<'_>]) {
+    for index in 0..nodes.len() {
+        let NodeKind::Mark(mark) = &nodes[index].placed.node.kind else {
+            continue;
+        };
+        let marked = nodes.iter().find(|other| other.placed.node.id == mark.on);
+        let Some(marked) = marked else {
+            continue;
+        };
+        let (corner, shrink) = (marked.corner, marked.shrink);
+        let (turn, offset, size) = (marked.turn, marked.offset, marked.placed.size);
+        let text = (marked.placed.text_scale, marked.placed.wrap);
+        let own = &mut nodes[index];
+        // With these the words of the text can be found again.
+        (own.placed.text_scale, own.placed.wrap) = text;
+        (own.corner, own.shrink, own.turn, own.offset) = (corner, shrink, turn, offset);
+        own.placed.size = size;
+    }
+}
+
 /// The largest scale up to 1 at which the text fits the box.
 pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
     let fits = |scale: f64| {
@@ -338,6 +359,10 @@ pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
 }
 
 fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {
+    let children: Vec<&mut Loose<'_>> = children
+        .iter_mut()
+        .filter(|child| !matches!(child.placed.node.kind, NodeKind::Mark(_)))
+        .collect();
     let (along, across) = match stack.direction {
         Direction::Row => (0, 1),
         Direction::Column => (1, 0),
