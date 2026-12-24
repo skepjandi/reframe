@@ -16,7 +16,7 @@ name = "reframe_tools"
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }
-reframe-render = { path = "../render" }
+reframe-render = { path = "../render", features = ["neural"] }
 reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }
 reframe-fx = { path = "../fx" }
@@ -29,6 +29,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 reframe-skills = { path = "../skills" }
+reframe-neural = { path = "../neural" }
 proptest.workspace = true
 tempfile.workspace = true
 

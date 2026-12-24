@@ -487,6 +487,10 @@ fn stop_works_while_the_model_answers_and_while_a_tool_runs() {
 
     live.agent.send(Message::new("Two"), When::Soon);
     live.until(is_call("wait"));
+    // The call is announced before the tool begins.
+    while live.hands.log.lock().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     live.agent.stop();
     assert_eq!(live.end(), Outcome::Stopped);
     // The call after the one that was stopped never ran.
@@ -496,6 +500,37 @@ fn stop_works_while_the_model_answers_and_while_a_tool_runs() {
     assert_eq!(live.end(), Outcome::Finished);
     let conversation = live.agent.close().unwrap();
     valid(&conversation);
+}
+
+#[test]
+fn what_is_said_as_soon_as_a_turn_was_stopped_is_answered() {
+    let fake = Fake::new([Step::Hang, Step::Say("Hi.".into())]);
+    let (sender, events) = mpsc::channel();
+    let (go, said) = mpsc::channel::<()>();
+    let agent = Agent::start(
+        Arc::new(fake.clone()),
+        Arc::new(Hands::default()),
+        Conversation::unsaved(),
+        Settings::new("fake", Capabilities::default()),
+        move |event| {
+            if let Some(outcome) = ended(&event) {
+                let _ = sender.send(outcome);
+                // The next message is there before the agent goes on.
+                let _ = said.recv();
+            }
+        },
+    );
+    let agent = agent.unwrap();
+    agent.send(Message::new("One"), When::Soon);
+    while fake.requests().is_empty() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    agent.stop();
+    let wait = Duration::from_secs(20);
+    assert_eq!(events.recv_timeout(wait), Ok(Outcome::Stopped));
+    agent.send(Message::new("Two"), When::Soon);
+    drop(go);
+    assert_eq!(events.recv_timeout(wait), Ok(Outcome::Finished));
 }
 
 #[test]

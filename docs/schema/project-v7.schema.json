@@ -110,6 +110,59 @@
       ],
       "type": "object"
     },
+    "AspectPreset": {
+      "oneOf": [
+        {
+          "enum": [
+            "landscape16x9",
+            "square1x1",
+            "portrait4x5",
+            "landscape4x3",
+            "portrait3x4",
+            "ultrawide21x9"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "vertical9x16",
+          "description": "9:16 vertical short-form video.",
+          "type": "string"
+        },
+        {
+          "const": "cinema2_35",
+          "description": "2.35:1 cinema scope.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "custom": {
+              "properties": {
+                "height": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "width": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Asset": {
       "additionalProperties": false,
       "properties": {
@@ -381,6 +434,85 @@
         "saturation",
         "color",
         "luminosity"
+      ],
+      "type": "string"
+    },
+    "Brief": {
+      "additionalProperties": false,
+      "description": "Every part may be empty.",
+      "properties": {
+        "aspect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AspectPreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audience": {
+          "type": "string"
+        },
+        "by_user": {
+          "description": "What the user set. An agent leaves it alone.",
+          "items": {
+            "$ref": "#/$defs/BriefField"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "length": {
+          "description": "How long it should be.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "must_avoid": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "must_include": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "Style notes for this project. Only the user adds one, or accepts one an agent proposes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "platform": {
+          "description": "Where it will be shown.",
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "tone": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "BriefField": {
+      "enum": [
+        "purpose",
+        "audience",
+        "platform",
+        "tone",
+        "length",
+        "aspect",
+        "must_include",
+        "must_avoid",
+        "notes"
       ],
       "type": "string"
     },
@@ -3048,6 +3180,10 @@
         "$ref": "#/$defs/Asset"
       },
       "type": "array"
+    },
+    "brief": {
+      "$ref": "#/$defs/Brief",
+      "description": "What the video is for; left out while nothing is known (v7)."
     },
     "canvas": {
       "$ref": "#/$defs/Canvas"

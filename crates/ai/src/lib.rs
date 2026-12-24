@@ -21,6 +21,7 @@ pub mod interp;
 pub mod lk;
 pub mod motion;
 pub mod planner;
+pub mod quality;
 pub mod reframe;
 pub mod saliency;
 pub mod scene;
