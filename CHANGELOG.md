@@ -37,6 +37,13 @@ Not verified: with a real provider or a paid key, on a real phone, and with the 
 - All requests to one provider now share a pace, so that agents do not run into its limits for each other.
 
 No helper is part of reframe yet.
+### feat(core): a brief says what the video is for
+
+**Area:** `feat(core)`, `feat(agent)`
+
+- A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
+- What you set yourself the agent cannot change. Every change can be undone.
+- The app has no screen for it yet.
 
 ### feat(agent): skills that teach an agent how to edit well
 

@@ -43,6 +43,7 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
         captions: None,
         groups: None,
         teleprompter: None,
+        brief: None,
         magnet: None,
         layout: None,
         tracks: Vec::new(),
@@ -87,6 +88,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     }
     if old.teleprompter != new.teleprompter {
         patch.teleprompter = Some(old.teleprompter.clone());
+        kinds.insert(ChangeKind::Meta);
+    }
+    if old.brief != new.brief {
+        patch.brief = Some(old.brief.clone());
         kinds.insert(ChangeKind::Meta);
     }
     if old.timeline.magnet != new.timeline.magnet {
@@ -211,6 +216,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(teleprompter) = &patch.teleprompter {
         project.teleprompter = teleprompter.clone();
+    }
+    if let Some(brief) = &patch.brief {
+        project.brief = brief.clone();
     }
     if let Some(magnet) = patch.magnet {
         project.timeline.magnet = magnet;

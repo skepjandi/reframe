@@ -459,4 +459,15 @@ pub enum AgentEdit {
     Script {
         text: String,
     },
+    /// What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets
+    Brief {
+        purpose: Option<String>,
+        audience: Option<String>,
+        platform: Option<String>,
+        tone: Option<String>,
+        length: Option<Time>,
+        aspect: Option<String>,
+        must_include: Option<Vec<String>>,
+        must_avoid: Option<Vec<String>>,
+    },
 }

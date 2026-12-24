@@ -32,7 +32,7 @@ All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates ar
 ## Model (format version 7)
 
 ```
-Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], captions, teleprompter,
+Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], captions, teleprompter, brief?,
             extensions?, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
@@ -194,6 +194,8 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 **`min_version`.** `format_version` says who wrote a file, `min_version` the oldest reader that understands it. A build opens a file whose `min_version` is not above its own version and keeps the higher `format_version` when it saves. Otherwise it refuses with both numbers. A field this build does not know is still refused, so a later version that adds one must raise `min_version` or use `extensions`.
 
+<a id="the-brief"></a>**Brief (v7, optional).** What the video is for: `purpose`, `audience`, `platform` and `tone` (500 letters each), `length` (ticks), `aspect`, `must_include`, `must_avoid` and `notes` (20 texts each), all optional. Nothing is rendered from it; people and agents read it. `by_user` names the parts the user set: `Brief::change` refuses an agent that wants to replace one, and `notes` are the user's alone. It is left out of the file while it is empty.
+
 **Extensions.** A map from a namespaced name (`vendor.feature`) to any JSON value, on the project, an asset or a clip. Nothing reads it here; it is written back unchanged, copied with a clip that is split or duplicated, and part of undo.
 
 **Parts this build does not have.** An effect, filter, transition, animation or voice effect with an unknown id, or an effect with a newer `version`, is kept and skipped when drawing (`reframe_render::unavailable`). The app names them when the project opens and marks the effect as not available.
@@ -287,6 +289,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `caption_clips` | `clips[]`, `cues[]` (source time) | the clips play one asset; replaces what they had in the same lanes, so a translation joins the original |
 | `attach_cues` | `clip`, `cues[]` | moves timeline cues into the clip, where they are heard now |
 | `release_captions` | `clip` | the clip's captions become timeline cues |
+| `set_brief` | `brief` | what the video is for (v7); [`Brief::change`](#the-brief) builds it |
 | `set_teleprompter` | `script?`, `speed?`, `font_size?`, `mirror?`, `countdown?` | project-level display settings; validated and undoable |
 | `apply_template` | `template`, `fills?` | see Templates |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |

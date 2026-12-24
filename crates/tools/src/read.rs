@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::brief::Brief;
 use reframe_core::property::PropertyPath;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
 use reframe_session::state::EditorState;
@@ -221,6 +222,9 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
         "tracks": tracks,
         "clips": clips,
     });
+    if skip == 0 && !project.brief.is_empty() {
+        out["brief"] = brief(&project.brief);
+    }
     if skip == 0 && !project.markers.is_empty() {
         let markers = project.markers.iter().take(100);
         let markers = markers
@@ -231,6 +235,36 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
         out["next"] = next.into();
     }
     Ok(Reply::json(&out)?.from_others())
+}
+
+fn brief(brief: &Brief) -> Value {
+    let mut out = Map::new();
+    let texts = [
+        ("purpose", &brief.purpose),
+        ("audience", &brief.audience),
+        ("platform", &brief.platform),
+        ("tone", &brief.tone),
+    ];
+    for (name, text) in texts.into_iter().filter(|(_, text)| !text.is_empty()) {
+        out.insert(name.into(), text.as_str().into());
+    }
+    if let Some(length) = brief.length {
+        out.insert("length".into(), show(length).into());
+    }
+    if let Some(aspect) = brief.aspect {
+        out.insert("aspect".into(), registries::aspect_id(aspect).into());
+    }
+    let lists = [
+        ("must_include", &brief.must_include),
+        ("must_avoid", &brief.must_avoid),
+        ("notes", &brief.notes),
+    ];
+    for (name, list) in lists.into_iter().filter(|(_, list)| !list.is_empty()) {
+        out.insert(name.into(), json!(list));
+    }
+    let by_user = brief.by_user.iter().map(|field| field.name());
+    out.insert("by_user".into(), by_user.collect());
+    Value::Object(out)
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.

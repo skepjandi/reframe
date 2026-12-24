@@ -368,6 +368,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("style_cues", By("apply_edits style_captions")),
         ("attach_captions", By("apply_edits attach_captions")),
         ("remove_all_captions", By("apply_edits remove_all_captions")),
+        ("set_brief", By("apply_edits brief")),
         ("set_teleprompter", By("apply_edits script")),
         ("run_teleprompter", Left("the user reads from it")),
         ("start_smart", By("smart_edit")),
