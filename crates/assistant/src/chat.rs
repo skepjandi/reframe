@@ -305,7 +305,12 @@ impl Chat {
         if call.name == PLAN {
             return;
         }
-        if self.step(&call.id).is_none() {
+        // Some servers count their calls anew in every answer: the id of a step that is over is free.
+        let known = self.step(&call.id).is_some_and(|entry| {
+            let over = [StepState::Done, StepState::Failed];
+            matches!(&entry.what, ItemKind::Step { state, .. } if !over.contains(state))
+        });
+        if !known {
             self.writing(call.id.clone(), call.name.clone());
         }
         if let Some(entry) = self.step(&call.id) {
@@ -689,6 +694,27 @@ mod tests {
         assert!(!chat.ask(&[ask]));
         assert!(chat.ask(&[]));
         assert!(!chat.ask(&[]));
+    }
+
+    #[test]
+    fn an_id_that_comes_back_is_another_step() {
+        let mut chat = Chat::default();
+        for tool in ["look", "apply_edits"] {
+            chat.take(Event::ToolCalled(call("c", tool)));
+            chat.done("c", Shown::default());
+        }
+        let steps: Vec<(&str, StepState)> = chat
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.what {
+                ItemKind::Step { tool, state, .. } => Some((tool.as_str(), *state)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            [("look", StepState::Done), ("apply_edits", StepState::Done)]
+        );
     }
 
     #[test]

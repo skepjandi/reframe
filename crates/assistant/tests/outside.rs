@@ -39,8 +39,8 @@ fn say(text: &str) {
     update(json!({ "sessionUpdate": "agent_message_chunk", "content": content }));
 }
 
-/// Calls a tool of the server that the session was opened with.
-fn call(server: &Value, tool: &str, arguments: &Value) -> Value {
+/// Calls a tool of the server that the session was opened with. The answer as it was sent.
+fn call(server: &Value, tool: &str, arguments: &Value) -> String {
     let url = server["url"].as_str().unwrap();
     let host = url.strip_prefix("http://").unwrap();
     let host = host.strip_suffix("/mcp").unwrap();
@@ -71,14 +71,19 @@ fn call(server: &Value, tool: &str, arguments: &Value) -> Value {
         .unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
-    let (from, to) = (answer.find('{').unwrap(), answer.rfind('}').unwrap());
-    serde_json::from_str::<Value>(&answer[from..=to]).unwrap()["result"].clone()
+    answer
 }
 
-fn mark(server: &Value, label: &str) -> Value {
+fn failed(answer: &str) -> bool {
+    answer.replace(' ', "").contains(r#""isError":true"#)
+}
+
+/// Returns whether it was done.
+fn mark(server: &Value, label: &str) -> bool {
     let project = call(server, "get_project", &json!({}));
-    let text = project["content"][0]["text"].as_str().unwrap_or_default();
-    let known = text.split("\"revision\":").nth(1).unwrap_or("0");
+    // It is JSON inside of JSON, so there are other signs between the name and the number.
+    let known = project.split("revision").nth(1).unwrap_or_default();
+    let known = known.trim_start_matches(|c: char| !c.is_ascii_digit());
     let known: String = known.chars().take_while(char::is_ascii_digit).collect();
     let edits = json!([{ "do": "add_marker", "at": "0", "label": label }]);
     let arguments = json!({ "label": label, "edits": edits,
@@ -88,12 +93,8 @@ fn mark(server: &Value, label: &str) -> Value {
         json!({ "sessionUpdate": "tool_call", "toolCallId": id, "kind": "other",
         "title": "mcp__reframe__apply_edits", "rawInput": arguments }),
     );
-    let done = call(server, "apply_edits", &arguments);
-    let status = if done["isError"] == true {
-        "failed"
-    } else {
-        "completed"
-    };
+    let done = !failed(&call(server, "apply_edits", &arguments));
+    let status = if done { "completed" } else { "failed" };
     update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status }));
     done
 }
@@ -155,11 +156,7 @@ fn the_agent_itself() {
                         while next()["method"] != "session/cancel" {}
                         // It tries to finish its work all the same.
                         let late = mark(&server, "late");
-                        say(if late["isError"] == true {
-                            "refused"
-                        } else {
-                            "done anyway"
-                        });
+                        say(if late { "done anyway" } else { "refused" });
                         stop = "cancelled";
                     }
                     "die" => std::process::exit(5),
