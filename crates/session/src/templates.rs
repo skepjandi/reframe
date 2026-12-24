@@ -1,178 +1,269 @@
-//! Templates as the user's own files: a list read from a folder, and `apply_template`
-//! over the validated, undoable core operation. A template file is the plain JSON of a
-//! `core` `Template` (a project plus named slots); applying replaces the timeline with
-//! the template's, re-allocating every id, so it is one undo step like any other edit.
+//! Templates: those that come with reframe, the user's own as files in the config directory, and the
+//! controls of the graphics made from them. A template file may come from anyone, so
+//! [`Template::parse`] reads it.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use reframe_core::ClipKind;
-use reframe_core::project::MAX_PROJECT_JSON_BYTES;
-use reframe_core::template::{SlotFill, SlotKind, Template, apply_template};
-use serde_json::json;
+use reframe_core::clip::ClipKind;
+use reframe_core::graphic::Graphic;
+use reframe_core::graphic::control::{Control, ControlKind};
+use reframe_core::template::{MAX_TEMPLATE_BYTES, Template, template, template_ids};
+use reframe_core::{Clip, Id, Operation, Ticks};
+use serde_json::{Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::files::{self, file_stem};
 use crate::state::EditorState;
 
-impl EditorState {
-    /// The templates that come with the app and the ones in `folder` (default:
-    /// `<config dir>/templates`, which need not exist), sorted by name. Damaged files are skipped,
-    /// never fatal.
-    pub fn list_templates(&self, folder: Option<&Path>) -> Result<Outcome> {
-        let mut paths: Vec<(PathBuf, bool)> = match folder {
-            Some(_) => Vec::new(),
-            None => crate::bundled::files_of_kind("template")
-                .into_iter()
-                .map(|path| (path, true))
-                .collect(),
-        };
-        let own = match folder {
-            Some(dir) => Some(dir.to_path_buf()),
-            None => self.config_dir.as_ref().map(|c| c.join("templates")),
-        };
-        if let Some(dir) = own {
-            match std::fs::read_dir(&dir) {
-                Ok(entries) => paths.extend(entries.flatten().map(|e| (e.path(), false))),
-                Err(e) if folder.is_none() && e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(AppError::io(dir.display().to_string(), e)),
-            }
-        }
-        let mut templates = Vec::new();
-        for (path, bundled) in paths {
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            if let Ok(template) = read_template(&path) {
-                templates.push(json!({
-                    "name": template.name,
-                    "path": path.display().to_string(),
-                    "bundled": bundled,
-                    "slots": template.slots.iter().map(|s| json!({
-                        "name": s.name,
-                        "kind": match s.kind {
-                            SlotKind::Media => "media",
-                            SlotKind::Text => "text",
-                        },
-                        "text": match template.project.timeline.clip(s.clip).map(|c| &c.kind) {
-                            Some(ClipKind::Text(text)) => text.text.as_str(),
-                            _ => "",
-                        },
-                    })).collect::<Vec<_>>(),
-                }));
-            }
-        }
-        templates.sort_by(|a, b| {
-            a["name"]
-                .as_str()
-                .unwrap_or_default()
-                .cmp(b["name"].as_str().unwrap_or_default())
-        });
-        Ok(Outcome::data(json!({ "templates": templates })))
-    }
+const FOLDER: &str = "templates";
+const MAX_OWN: usize = 200;
+const OWN: &str = "own:";
+/// A picture with this name is the logo of the brand kit, unless another one is given.
+const LOGO: &str = "logo";
 
-    /// Applies the template file at `path`, filling its slots from `fills`
-    /// (`{"slot": {"type": "asset", "asset": id}` or `{"type": "text", "text": "..."}`).
-    /// One undo step.
-    pub fn apply_template(
-        &mut self,
-        path: &Path,
-        fills: BTreeMap<String, SlotFill>,
-    ) -> Result<Outcome> {
-        let template = read_template(path)?;
-        let filled = fills.len();
-        let operation = apply_template(self.project(), &template, fills)?;
-        let applied = self.apply(operation)?;
-        let mut outcome = Outcome::created(&applied.created);
-        outcome.data = json!({
-            "name": template.name,
-            "slots": template.slots.len(),
-            "filled": filled,
-        });
-        Ok(outcome)
-    }
+fn read(path: &Path) -> Result<Template> {
+    let data = files::read(path, MAX_TEMPLATE_BYTES)?;
+    Template::parse(&data).map_err(|e| AppError::invalid(format!("{}: {e}", path.display())))
 }
 
-/// Reads and validates a template file, with the project-format size limit.
-fn read_template(path: &Path) -> Result<Template> {
-    let len = std::fs::metadata(path)
-        .map_err(|e| AppError::io(path.display().to_string(), e))?
-        .len();
-    if len > MAX_PROJECT_JSON_BYTES as u64 {
-        return Err(AppError::invalid("that template file is too large"));
-    }
-    let text =
-        std::fs::read_to_string(path).map_err(|e| AppError::io(path.display().to_string(), e))?;
-    let template: Template = serde_json::from_str(&text)
-        .map_err(|e| AppError::invalid(format!("{} is not a template: {e}", path.display())))?;
-    template.validate().map_err(|e| {
-        AppError::invalid(format!("{} is not a valid template: {e}", path.display()))
-    })?;
-    Ok(template)
+fn to_text(template: &Template) -> Result<String> {
+    serde_json::to_string_pretty(template).map_err(|e| AppError::invalid(e.to_string()))
 }
 
-/// Parses `{"slot": {...}}` fills from JSON.
-pub fn fills_from_json(value: &serde_json::Value) -> Result<BTreeMap<String, SlotFill>> {
-    let mut fills = BTreeMap::new();
-    let Some(map) = value.as_object() else {
-        return Err(AppError::invalid("fills must be an object of slot names"));
+/// The controls as a list for people and agents, with what they stand at.
+pub fn shown_controls(graphic: &Graphic) -> Value {
+    let shown = |control: &Control| {
+        let mut out = json!({
+            "name": control.name,
+            "value": graphic.control_value(control),
+            "fact": control.fact,
+        });
+        let kind = match &control.kind {
+            ControlKind::Text {} => "text",
+            ControlKind::List {} => "list",
+            ControlKind::Number { min, max } => {
+                out["min"] = json!(min);
+                out["max"] = json!(max);
+                "number"
+            }
+            ControlKind::Color {} => "color",
+            ControlKind::Image {} => "image",
+            ControlKind::Toggle {} => "toggle",
+            ControlKind::Choice { options } => {
+                out["options"] = options.iter().map(|o| o.name.as_str()).collect();
+                "choice"
+            }
+            ControlKind::Table {} => "table",
+        };
+        out["kind"] = kind.into();
+        out
     };
-    for (name, fill) in map {
-        let parsed = match fill.get("type").and_then(|t| t.as_str()) {
-            Some("asset") => SlotFill::Asset {
-                asset: reframe_core::Id(fill.get("asset").and_then(|v| v.as_u64()).ok_or_else(
-                    || AppError::invalid(format!("fill {name:?} needs an asset id")),
-                )?),
-            },
-            Some("text") => SlotFill::Text {
-                text: fill
-                    .get("text")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| AppError::invalid(format!("fill {name:?} needs text")))?
-                    .to_owned(),
-            },
-            _ => {
-                return Err(AppError::invalid(format!(
-                    "fill {name:?} must be {{\"type\": \"asset\"}} or {{\"type\": \"text\"}}"
-                )));
-            }
-        };
-        fills.insert(name.clone(), parsed);
-    }
-    Ok(fills)
+    graphic.controls.iter().map(shown).collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn listed(id: &str, template: &Template, own: bool) -> Value {
+    json!({
+        "id": id,
+        "name": template.name,
+        "description": template.description,
+        "own": own,
+        "duration": template.duration.0,
+        "controls": shown_controls(&template.graphic),
+    })
+}
 
-    #[test]
-    fn fills_parse_both_slot_kinds_and_refuse_others() {
-        let value = json!({
-            "shot": {"type": "asset", "asset": 3},
-            "title": {"type": "text", "text": "Hello"},
+fn graphic_of(clip: &Clip) -> Option<&Graphic> {
+    match &clip.kind {
+        ClipKind::Graphic(graphic) => Some(graphic),
+        _ => None,
+    }
+}
+
+impl EditorState {
+    fn template_folder(&self) -> Option<PathBuf> {
+        Some(self.config_dir.as_ref()?.join(FOLDER))
+    }
+
+    fn own_templates(&self) -> Vec<(String, Template)> {
+        let folder = self.template_folder();
+        let Some(entries) = folder.and_then(|dir| fs::read_dir(dir).ok()) else {
+            return Vec::new();
+        };
+        let paths = entries.filter_map(|entry| Some(entry.ok()?.path()));
+        let paths = paths.filter(|path| path.extension().is_some_and(|e| e == "json"));
+        let mut own: Vec<(String, Template)> = paths
+            .take(MAX_OWN)
+            .filter_map(|path| {
+                let id = format!("{OWN}{}", path.file_stem()?.to_str()?);
+                Some((id, read(&path).ok()?))
+            })
+            .collect();
+        own.sort_by(|a, b| (&a.1.name, &a.0).cmp(&(&b.1.name, &b.0)));
+        own
+    }
+
+    /// The file of one of the user's templates. Only names from the list lead to a file.
+    fn own_template(&self, id: &str) -> Result<PathBuf> {
+        let missing = || AppError::missing("there is no such template");
+        let stem = id.strip_prefix(OWN).ok_or_else(missing)?;
+        if stem != file_stem(stem, "template") {
+            return Err(missing());
+        }
+        let path = self.template_folder().ok_or_else(missing)?;
+        let path = path.join(format!("{stem}.json"));
+        path.is_file().then_some(path).ok_or_else(missing)
+    }
+
+    fn find_template(&self, id: &str) -> Result<Template> {
+        match template(id) {
+            Some(template) => Ok(template),
+            None => read(&self.own_template(id)?),
+        }
+    }
+
+    /// All templates with their controls: those that come with reframe, then the user's own.
+    pub fn templates(&self) -> Value {
+        let included = template_ids().filter_map(|id| Some(listed(id, &template(id)?, false)));
+        let own = self.own_templates();
+        let own = own.iter().map(|(id, template)| listed(id, template, true));
+        json!({ "templates": included.chain(own).collect::<Vec<_>>() })
+    }
+
+    /// Adds a graphic from a template, over everything at that time.
+    pub fn add_template(
+        &mut self,
+        id: &str,
+        values: &serde_json::Map<String, Value>,
+        track: Option<Id>,
+        start: Option<Ticks>,
+        duration: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let template = self.find_template(id)?;
+        self.put_template(template, values, track, start, duration)
+    }
+
+    pub fn put_template(
+        &mut self,
+        template: Template,
+        values: &serde_json::Map<String, Value>,
+        track: Option<Id>,
+        start: Option<Ticks>,
+        duration: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let given = values
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()));
+        let mut values: BTreeMap<String, Value> = given.collect();
+        let logo = self.project().brand.as_ref().and_then(|b| b.logos.first());
+        if let Some(logo) = logo {
+            let pictures = template.graphic.controls.iter();
+            let pictures = pictures.filter(|c| matches!(c.kind, ControlKind::Image {}));
+            for control in pictures.filter(|c| c.name.eq_ignore_ascii_case(LOGO)) {
+                let value = values.entry(control.name.clone());
+                value.or_insert_with(|| logo.asset.0.into());
+            }
+        }
+        let start = start.unwrap_or(self.playhead);
+        let duration = duration.unwrap_or(template.duration);
+        let (track, mut ops) = self.overlay_for(start, duration, track);
+        ops.push(Operation::AddTemplate {
+            track,
+            start,
+            duration: Some(duration),
+            template: Box::new(template),
+            values,
         });
-        let fills = fills_from_json(&value).expect("fills");
-        assert_eq!(
-            fills.get("shot"),
-            Some(&SlotFill::Asset {
-                asset: reframe_core::Id(3)
-            })
-        );
-        assert_eq!(
-            fills.get("title"),
-            Some(&SlotFill::Text {
-                text: "Hello".to_owned()
-            })
-        );
+        self.follow_new(&mut ops, start);
+        let made = self.batch(ops)?;
+        Ok(self.selecting(made))
+    }
 
-        for bad in [
-            json!({"x": 1}),
-            json!([]),
-            json!({"x": {"type": "video"}}),
-            json!({"x": {"type": "asset"}}),
-        ] {
-            assert!(fills_from_json(&bad).is_err(), "{bad}");
+    /// The controls of a graphic clip. Nothing for another clip.
+    pub fn controls(&self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.clip(self.primary_or(clip)?)?;
+        let Some(graphic) = graphic_of(&clip) else {
+            return Ok(Outcome::none());
+        };
+        Ok(Outcome::data(json!({
+            "clip": clip.id.0,
+            "controls": shown_controls(graphic),
+        })))
+    }
+
+    pub fn set_control(&mut self, clip: Option<Id>, name: &str, value: Value) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        let name = name.to_owned();
+        self.batch(vec![Operation::SetControl { clip, name, value }])
+    }
+
+    /// Makes a graphic a plain one. It stays as it looks.
+    pub fn detach_template(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        let clip = self.primary_or(clip)?;
+        let controls = Vec::new();
+        self.batch(vec![Operation::SetControls { clip, controls }])
+    }
+
+    fn template_of(&self, clip: Option<Id>, name: Option<&str>) -> Result<Template> {
+        let clip = self.clip(self.primary_or(clip)?)?;
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        let name = name.unwrap_or("My template");
+        let made = Template::of(&clip, name);
+        let made = made.ok_or_else(|| AppError::state("select a graphic first"))?;
+        made.validate()
+            .map_err(|e| AppError::invalid(e.to_string()))?;
+        Ok(made)
+    }
+
+    fn keep_template(&self, template: &Template) -> Result<Outcome> {
+        let folder = self.template_folder();
+        let folder = folder.ok_or_else(|| AppError::state("there is no place for templates"))?;
+        fs::create_dir_all(&folder).map_err(|e| AppError::io(folder.display().to_string(), e))?;
+        let stem = file_stem(&template.name, "template");
+        files::write(&folder.join(format!("{stem}.json")), &to_text(template)?)?;
+        Ok(Outcome::data(json!({ "id": format!("{OWN}{stem}") })))
+    }
+
+    /// Keeps a graphic clip as a template of the user. One with the same name is replaced.
+    pub fn save_template(&self, clip: Option<Id>, name: &str) -> Result<Outcome> {
+        if name.trim().is_empty() {
+            return Err(AppError::invalid("a template needs a name"));
+        }
+        self.keep_template(&self.template_of(clip, Some(name))?)
+    }
+
+    pub fn delete_template(&self, id: &str) -> Result<Outcome> {
+        let path = self.own_template(id)?;
+        fs::remove_file(&path).map_err(|e| AppError::io(path.display().to_string(), e))?;
+        Ok(Outcome::none())
+    }
+
+    /// Adds a template file to the user's own.
+    pub fn import_template(&self, path: &Path) -> Result<Outcome> {
+        self.keep_template(&read(path)?)
+    }
+
+    /// Writes a graphic clip as a template file, to share.
+    pub fn export_template(&self, clip: Option<Id>, path: &Path) -> Result<Outcome> {
+        let name = path.file_stem().and_then(|stem| stem.to_str());
+        files::write(path, &to_text(&self.template_of(clip, name)?)?)?;
+        Ok(Outcome::none())
+    }
+}
+
+/// Reads a template of this name: one that comes with reframe, or a file.
+pub fn named_template(name: &str) -> Result<Template> {
+    match template(name) {
+        Some(template) => Ok(template),
+        None if name.ends_with(".json") => read(Path::new(name)),
+        None => {
+            let known: Vec<&str> = template_ids().collect();
+            Err(AppError::missing(format!(
+                "there is no template {name:?}; give a .json file or one of {}",
+                known.join(", ")
+            )))
         }
     }
 }

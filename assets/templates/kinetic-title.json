@@ -1,0 +1,96 @@
+{
+ "template_version": 1,
+ "name": "Kinetic title",
+ "description": "Few words that come one after the other",
+ "duration": 2822400000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 2,
+    "name": "Title",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 24,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Words",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "MAKE IT MOVE",
+         "size": 200,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "balance": true
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Words",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Colour",
+    "kind": {
+     "type": "color"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/color"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 1,
+   "spread": {
+    "over": "words",
+    "time": 564480000
+   }
+  },
+  {
+   "id": 1001,
+   "preset": "rise",
+   "slot": "out",
+   "duration": 246959999,
+   "node": 1,
+   "spread": {
+    "over": "words",
+    "time": 211680000
+   }
+  }
+ ]
+}

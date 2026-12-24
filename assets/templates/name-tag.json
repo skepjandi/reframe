@@ -1,0 +1,84 @@
+{
+ "template_version": 1,
+ "name": "Name tag",
+ "description": "A name on a label",
+ "duration": 3528000000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 2,
+    "name": "Tag",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 24,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Name",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Name",
+         "size": 60,
+         "color": "#101418FF background",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "background": {
+          "color": "#FFB020FF accent",
+          "padding": 26,
+          "corner_radius": 40
+         }
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 940.0,
+    "pin": {
+     "x": "center",
+     "y": "end"
+    },
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Name",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/text"
+     }
+    ],
+    "fact": true
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

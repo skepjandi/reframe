@@ -222,8 +222,15 @@ pub const ACTIONS: &[&str] = &[
     "set_cutout",
     "transcribe",
     "cancel_transcription",
-    "list_templates",
-    "apply_template",
+    "templates",
+    "add_template",
+    "controls",
+    "set_control",
+    "detach_template",
+    "save_template",
+    "delete_template",
+    "import_template",
+    "export_template",
     "generate_proxies",
     "cancel_proxies",
     "set_use_proxies",
@@ -244,6 +251,8 @@ pub const ACTIONS: &[&str] = &[
     "close_dictation",
     // export
     "start_export",
+    "start_batch",
+    "save_batch_table",
     "export_colors",
     "cancel_export",
 ];
@@ -285,6 +294,35 @@ fn ticks_of(key: &str, v: &Value) -> Result<Ticks> {
 }
 
 impl Args<'_> {
+    fn export_settings(&self) -> Result<ExportSettings> {
+        let mut settings = ExportSettings::new(self.path("output")?);
+        settings.preset = self.opt_str("preset")?.map(str::to_owned);
+        if let Some(name) = self.opt_str("colors")? {
+            settings.colors =
+                VideoColors::parse(name).ok_or_else(|| bad("colors", "normal, deep, hlg or pq"))?;
+        }
+        settings.also_normal = self.flag("also_normal", false)?;
+        settings.short_side = self.opt_u32("short_side")?;
+        settings.frame_rate = match (self.opt_u32("fps_num")?, self.opt_u32("fps_den")?) {
+            (Some(n), d) => Some((n, d.unwrap_or(1))),
+            (None, None) => None,
+            (None, Some(_)) => return Err(AppError::invalid("fps_den needs fps_num")),
+        };
+        settings.start = self.opt_ticks("start")?;
+        settings.end = self.opt_ticks("end")?;
+        settings.loudness = self.opt_f64("loudness")?;
+        settings.software = self.flag("software", false)?;
+        settings.crf = self
+            .opt_u32("crf")?
+            .map(|n| u8::try_from(n).map_err(|_| bad("crf", "0 to 51")))
+            .transpose()?;
+        settings.bitrate_kbps = self.opt_u32("bitrate_kbps")?;
+        settings.upscale = self.opt_f64("upscale")?;
+        settings.cover = self.flag("cover", false)?;
+        settings.cover_time = self.opt_ticks("cover_time")?;
+        Ok(settings)
+    }
+
     fn get(&self, key: &str) -> Option<&Value> {
         self.0.get(key).filter(|v| !v.is_null())
     }
@@ -1360,15 +1398,19 @@ impl EditorState {
                 self.cancel_transcription()?;
                 none
             }
-            "list_templates" => {
-                let folder = a.opt_str("folder")?.map(path_from_url);
-                self.list_templates(folder.as_deref())
-            }
-            "apply_template" => {
-                let fills = crate::templates::fills_from_json(
-                    a.get("fills").unwrap_or(&Value::Object(Map::new())),
-                )?;
-                self.apply_template(&a.path("path")?, fills)
+            "templates" => Ok(Outcome::data(self.templates())),
+            "add_template" => self.add_template(
+                a.str("template")?,
+                &a.fields("values")?,
+                a.opt_id("track")?,
+                a.opt_ticks("start")?,
+                a.opt_ticks("duration")?,
+            ),
+            "controls" => self.controls(a.opt_id("clip")?),
+            "set_control" => {
+                // `null` is a value: no picture.
+                let value = a.0.get("value").cloned().unwrap_or_default();
+                self.set_control(a.opt_id("clip")?, a.str("name")?, value)
             }
             "model_offer" => {
                 let models = a.texts("models")?;
@@ -1416,6 +1458,11 @@ impl EditorState {
                 self.delete_model(a.str("model")?)?;
                 none
             }
+            "detach_template" => self.detach_template(a.opt_id("clip")?),
+            "save_template" => self.save_template(a.opt_id("clip")?, a.str("name")?),
+            "delete_template" => self.delete_template(a.str("template")?),
+            "import_template" => self.import_template(&a.path("path")?),
+            "export_template" => self.export_template(a.opt_id("clip")?, &a.path("path")?),
             "generate_proxies" => {
                 self.generate_proxies(a.opt_f64("scale")?.unwrap_or(0.5))?;
                 none
@@ -1433,32 +1480,16 @@ impl EditorState {
             "cancel_voiceover" => self.cancel_voiceover(),
             // ---------------- export
             "start_export" => {
-                let mut settings = ExportSettings::new(a.path("output")?);
-                settings.preset = a.opt_str("preset")?.map(str::to_owned);
-                if let Some(name) = a.opt_str("colors")? {
-                    settings.colors = VideoColors::parse(name)
-                        .ok_or_else(|| bad("colors", "normal, deep, hlg or pq"))?;
-                }
-                settings.also_normal = a.flag("also_normal", false)?;
-                settings.short_side = a.opt_u32("short_side")?;
-                settings.frame_rate = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
-                    (Some(n), d) => Some((n, d.unwrap_or(1))),
-                    (None, None) => None,
-                    (None, Some(_)) => return Err(AppError::invalid("fps_den needs fps_num")),
-                };
-                settings.start = a.opt_ticks("start")?;
-                settings.end = a.opt_ticks("end")?;
-                settings.loudness = a.opt_f64("loudness")?;
-                settings.software = a.flag("software", false)?;
-                settings.crf = a
-                    .opt_u32("crf")?
-                    .map(|n| u8::try_from(n).map_err(|_| bad("crf", "0 to 51")))
-                    .transpose()?;
-                settings.bitrate_kbps = a.opt_u32("bitrate_kbps")?;
-                settings.upscale = a.opt_f64("upscale")?;
-                settings.cover = a.flag("cover", false)?;
-                settings.cover_time = a.opt_ticks("cover_time")?;
-                self.start_export(&settings)?;
+                self.start_export(&a.export_settings()?)?;
+                none
+            }
+            "start_batch" => {
+                self.start_batch(&read_batch_table(&a.path("table")?)?, &a.export_settings()?)?;
+                none
+            }
+            "save_batch_table" => {
+                let table = crate::batch::table_for(self.project())?;
+                crate::files::write(&a.path("path")?, &table)?;
                 none
             }
             "export_colors" => Ok(Outcome::data(json!(available_colors()))),
@@ -1469,6 +1500,11 @@ impl EditorState {
             other => Err(AppError::missing(format!("there is no action {other:?}"))),
         }
     }
+}
+
+fn read_batch_table(path: &std::path::Path) -> Result<String> {
+    let data = crate::files::read(path, crate::batch::MAX_TABLE_BYTES)?;
+    String::from_utf8(data).map_err(|_| AppError::invalid("the table is not text in UTF-8"))
 }
 
 fn read_caption_file(path: &std::path::Path) -> Result<String> {

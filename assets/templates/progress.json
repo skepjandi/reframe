@@ -1,0 +1,111 @@
+{
+ "template_version": 1,
+ "name": "Progress",
+ "description": "How far something has come",
+ "duration": 3528000000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 1,
+    "name": "Progress",
+    "kind": {
+     "type": "chart",
+     "chart": {
+      "kind": "progress",
+      "labels": [
+       "of the goal"
+      ],
+      "series": [
+       {
+        "name": "Done",
+        "color": "#FFB020FF accent",
+        "values": [
+         72.0
+        ]
+       }
+      ],
+      "style": {
+       "text": "",
+       "size": 60.0,
+       "color": "#FFFFFFFF text",
+       "font_family": "Inter",
+       "weight": 800,
+       "role": "heading"
+      }
+     }
+    },
+    "x": 360.0,
+    "y": 300.0,
+    "width": 1200.0,
+    "height": 480.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Percent",
+    "kind": {
+     "type": "number",
+     "min": 0.0,
+     "max": 100.0
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/chart/series/0/values/0"
+     }
+    ],
+    "fact": true
+   },
+   {
+    "name": "Label",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/chart/labels/0"
+     }
+    ],
+    "fact": true
+   },
+   {
+    "name": "Colour",
+    "kind": {
+     "type": "color"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/chart/series/0/color"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "draw",
+   "slot": "in",
+   "duration": 846720000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 211680000,
+   "node": 1
+  },
+  {
+   "id": 1002,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

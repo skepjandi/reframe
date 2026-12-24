@@ -9,7 +9,7 @@ use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::pin::{Area, Pin};
 use reframe_core::project::{Id, Project, TrackKind};
 use reframe_core::text::TextContent;
-use reframe_core::{ClipKind, OpError, Operation, Rgba, Ticks};
+use reframe_core::{OpError, Operation, Rgba, Ticks};
 
 /// The fixture (pictures 0 to 10 s and 10 to 20 s) with the sound of both separated.
 fn separated() -> (Fixture, Id, Id) {
@@ -510,24 +510,10 @@ fn a_note_has_limits() {
 }
 
 #[test]
-fn templates_and_files_keep_the_relations() {
+fn files_keep_the_relations() {
     let (mut f, sound, _) = separated();
-    let p = &mut f.project;
     let clips = vec![f.a, f.b];
-    ok(p, Operation::GroupClips { clips, name: None });
-    let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+    ok(&mut f.project, Operation::GroupClips { clips, name: None });
+    let back = Project::from_json(&f.project.to_json().unwrap()).unwrap();
     assert_eq!(back.linked_with(f.a), [sound]);
-    let template = Box::new(reframe_core::template::Template {
-        name: "T".into(),
-        project: p.clone(),
-        slots: Vec::new(),
-    });
-    let fills = Default::default();
-    let mut other = fixture().project;
-    ok(&mut other, Operation::ApplyTemplate { template, fills });
-    let (first, second) = (&other.timeline.main.clips[0], &other.timeline.main.clips[1]);
-    assert_eq!(other.linked_with(first.id).len(), 1);
-    assert_eq!(first.group, second.group);
-    assert_eq!(other.groups.len(), 1);
-    assert!(matches!(first.kind, ClipKind::Media { .. }));
 }
