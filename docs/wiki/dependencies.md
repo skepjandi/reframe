@@ -16,6 +16,8 @@
 | `rmcp` | 3.17.0 | Apache-2.0 | 71M (all time) | 2026-12 | The official SDK of the Model Context Protocol, in `reframe-mcp` only (desktop). Speaks 2026-07-28 and every version before it; its checks of `Host` and `Origin` are on. Without `macros` and `client` |
 | `tokio` | 1.55.0 | MIT | 1.4B (all time) | 2026-12 | Needed by `rmcp`. One thread, in `reframe-mcp` only; nothing else in reframe is async |
 | `hyper`, `hyper-util`, `http-body-util` | 1.13.1, 0.1.22, 0.1.5 | MIT | 1.3B (all time) | 2026-12 | HTTP/1 server for the running app, in `reframe-mcp` only |
+| `agent-client-protocol` | 5.10.0 | Apache-2.0 | 8.2M (all time) | 2026-12 | The official SDK of the Agent Client Protocol, in `reframe-acp` only (desktop). Its feature `process` starts the program without a shell, and ends it with everything it started; on Unix through a process group, on Windows through `windows-sys` |
+| `async-io`, `futures` | 2.7.0, 0.3.34 | MIT/Apache-2.0 | 75M, 265M | 2026-12, 2026-11 | Timers and channels around that SDK, which brings both. No second runtime: one thread waits on it |
 | `getrandom` | 0.4.3 | MIT/Apache-2.0 | 3.2B (all time) | 2026-12 | The token of the local server and the secret of a sign-in; already in the tree |
 | `keyring-core` | 1.1.0 | MIT/Apache-2.0 | 13.7M (all time) | 2026-11 | The common interface of the key stores below, in `reframe-assistant`. All five are by the maintainers of `keyring` |
 | `apple-native-keyring-store`, `windows-native-keyring-store`, `zbus-secret-service-keyring-store` | 1.0.3, 1.1.0, 1.0.1 | MIT/Apache-2.0 | 7.2M, 7.4M, 7.9M (all time) | 2026-11, 2026-05, 2026-12 | Keychain, Credential Manager and Secret Service |
