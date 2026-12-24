@@ -10,7 +10,7 @@ use reframe_ai::interp::PairFlow;
 use reframe_core::analysis::{self, AnalysisKey, Measured};
 use reframe_core::project::{AssetKind, Id, Project};
 use reframe_core::time::Ticks;
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Picture as AnyPicture, PictureKind, Raster};
 use reframe_fx::lut::Lut;
 use reframe_media::{
     DecodeOptions, HdrToSdr, HwPolicy, ImageSource, MediaError, Probe, VideoDecoder,
@@ -20,11 +20,14 @@ use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
 use crate::graphic::Kept;
 use crate::hearing::Ear;
+use crate::kind::Draw;
 use crate::pool::{BUDGET, Pool};
 
 /// A LUT file larger than this is refused before reading it.
 const MAX_LUT_BYTES: u64 = 33 * 1024 * 1024;
 const TEXT_CACHE_ENTRIES: usize = 64;
+/// One full-screen 4K picture in half floats has 66 MB.
+const MAX_ENTERED_BYTES: usize = BUDGET.picture_bytes / 2;
 
 /// A resolved asset: the file to read and what it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +43,8 @@ pub struct State {
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
+    /// Made pictures as the kind the project is drawn in, newest last.
+    pub entered: VecDeque<(Arc<Frame>, AnyPicture)>,
     /// How many font files were in use when text was drawn last.
     pub fonts: usize,
     pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
@@ -69,7 +74,7 @@ pub fn measured<T: Measured + Send + Sync + 'static>(
 }
 
 /// Two pictures and how one becomes the other.
-pub type Movement = (Arc<Frame>, Arc<Frame>, Arc<PairFlow>);
+pub type Movement = (AnyPicture, AnyPicture, Arc<PairFlow>);
 /// An hour of sound in three small tables.
 const MAX_EARS: usize = 180;
 /// Several frames are drawn at once, and several clips can be slowed down.
@@ -87,6 +92,7 @@ impl State {
             luts: HashMap::new(),
             probes: HashMap::new(),
             text: HashMap::new(),
+            entered: VecDeque::new(),
             fonts: 0,
             measured: HashMap::new(),
             flows: VecDeque::new(),
@@ -195,32 +201,37 @@ pub struct VideoReader<'a> {
 }
 
 impl Picture {
-    fn key(&self, path: PathBuf) -> PictureKey {
-        (path, self.time.0, self.hdr_to_sdr, self.shrink)
+    fn key(&self, path: PathBuf, kind: PictureKind) -> PictureKey {
+        (path, self.time.0, self.hdr_to_sdr, self.shrink, kind)
     }
 }
 
 impl VideoReader<'_> {
     /// The file to read: the proxy when there is one and proxies are used.
-    fn path(&self, wanted: &Picture) -> Result<PathBuf> {
+    fn path(&self, wanted: &Picture, kind: PictureKind) -> Result<PathBuf> {
         if self.use_proxies {
-            proxy_or_original(self.root, self.state, wanted.hdr_to_sdr, &wanted.asset)
+            // The proxy of an HDR video has lost its highlights.
+            let hdr_to_sdr = match kind {
+                PictureKind::Hdr => HdrToSdr::Off,
+                _ => wanted.hdr_to_sdr,
+            };
+            proxy_or_original(self.root, self.state, hdr_to_sdr, &wanted.asset)
         } else {
             Ok(wanted.asset.path.clone())
         }
     }
 
     /// Whether the picture is in the cache.
-    pub fn is_cached(&self, wanted: &Picture) -> bool {
-        self.path(wanted)
-            .is_ok_and(|path| lock(self.state).frames.contains(&wanted.key(path)))
+    pub fn is_cached(&self, wanted: &Picture, kind: PictureKind) -> bool {
+        self.path(wanted, kind)
+            .is_ok_and(|path| lock(self.state).frames.contains(&wanted.key(path, kind)))
     }
 
     /// A cached picture costs nothing; otherwise a decoder that reaches its time cheaply reads it.
     /// No lock is held while decoding, so other threads go on.
     ///
     /// A proxy that is no larger than the picture wanted comes as it is.
-    pub fn frame(&self, wanted: &Picture) -> Result<Arc<Frame>> {
+    pub fn frame<S: Draw>(&self, wanted: &Picture) -> Result<Arc<Raster<S>>> {
         let Picture {
             asset,
             time,
@@ -228,10 +239,10 @@ impl VideoReader<'_> {
             hdr_to_sdr,
         } = wanted;
         let (t, shrink, hdr_to_sdr) = (*time, *shrink, *hdr_to_sdr);
-        let picture = wanted.key(self.path(wanted)?);
+        let picture = wanted.key(self.path(wanted, S::KIND)?, S::KIND);
         let cached = lock(self.state).frames.get(&picture);
-        if let Some(hit) = cached {
-            return Ok(hit);
+        if let Some(hit) = cached.as_ref().and_then(S::of) {
+            return Ok(Arc::clone(hit));
         }
         let key = (picture.0.clone(), hdr_to_sdr);
         let open = |hardware| {
@@ -251,9 +262,9 @@ impl VideoReader<'_> {
             let smaller = f64::from(width) / f64::from(original.max(width));
             // A hair over, so that a proxy of rounded size still counts as a whole step.
             decoder.set_shrink((f64::from(shrink) * smaller + 0.05) as u32);
-            match decoder.frame_at(t) {
+            match decoder.picture_at::<S>(t) {
                 Err(MediaError::OutOfRange(_)) => {
-                    decoder.frame_at(Ticks((decoder.duration().0 - 1).max(0)))
+                    decoder.picture_at::<S>(Ticks((decoder.duration().0 - 1).max(0)))
                 }
                 other => other,
             }
@@ -277,7 +288,9 @@ impl VideoReader<'_> {
             )
             .map_err(|e| media_error(asset.id, &key.0, e))?;
         let frame = Arc::new(frame);
-        lock(self.state).frames.insert(picture, Arc::clone(&frame));
+        lock(self.state)
+            .frames
+            .insert(picture, S::picture(Arc::clone(&frame)));
         Ok(frame)
     }
 }
@@ -309,6 +322,35 @@ fn proxy_or_original(
     } else {
         asset.path.clone()
     })
+}
+
+/// A made picture as the kind a project is drawn in. Titles and photos stay on screen for many
+/// frames, so the last ones are kept, up to [`MAX_ENTERED_BYTES`].
+pub fn entered<S: Draw>(state: &Mutex<State>, frame: Arc<Frame>) -> Result<Arc<Raster<S>>> {
+    if S::KIND == PictureKind::Normal {
+        return Ok(S::enter(frame)?);
+    }
+    let same = |(from, _): &&(Arc<Frame>, AnyPicture)| Arc::ptr_eq(from, &frame);
+    let kept = lock(state)
+        .entered
+        .iter()
+        .rev()
+        .filter(same)
+        .find_map(|(_, to)| S::of(to).cloned());
+    if let Some(kept) = kept {
+        return Ok(kept);
+    }
+    let picture = S::enter(Arc::clone(&frame))?;
+    let new = S::picture(Arc::clone(&picture));
+    let entered = &mut lock(state).entered;
+    let mut bytes = new.bytes() + entered.iter().map(|(_, kept)| kept.bytes()).sum::<usize>();
+    while bytes > MAX_ENTERED_BYTES
+        && let Some((_, oldest)) = entered.pop_front()
+    {
+        bytes -= oldest.bytes();
+    }
+    entered.push_back((frame, new));
+    Ok(picture)
 }
 
 /// A still or animated image asset at animation time `t`.

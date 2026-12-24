@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use reframe_core::Project;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
-use reframe_media::{CancelToken, HwPolicy, RateControl};
+use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export};
 
 /// A point on the timeline as typed on the command line.
@@ -56,6 +56,13 @@ pub fn parse_scale(text: &str) -> Result<f64, String> {
     .validate()
     .map_err(|e| e.to_string())?;
     Ok(scale)
+}
+
+pub fn parse_colors(text: &str) -> Result<VideoColors, String> {
+    VideoColors::parse(text).ok_or_else(|| {
+        let names = VideoColors::ALL.map(VideoColors::name).join(", ");
+        format!("unknown colours {text:?}; choose one of {names}")
+    })
 }
 
 pub fn parse_preset(text: &str) -> Result<Preset, String> {
@@ -138,6 +145,8 @@ pub fn render(folder: &Path, time: TimeArg, out: &Path, scale: f64) -> Result<()
 #[derive(Debug, Clone, Default)]
 pub struct ExportArgs {
     pub preset: Option<Preset>,
+    /// How a video file stores colours: normal, deep (10-bit), hlg or pq.
+    pub colors: Option<VideoColors>,
     pub size: Option<(u32, u32)>,
     pub fps: Option<reframe_core::FrameRate>,
     pub start: Option<TimeArg>,
@@ -170,6 +179,15 @@ pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), St
         })?,
     };
     let mut request = ExportRequest::from_preset(preset, out);
+    if let Some(colors) = args.colors {
+        let ExportKind::Video(video) = &mut request.kind else {
+            return Err(format!(
+                "the {} preset has no colours to choose",
+                preset.name()
+            ));
+        };
+        video.colors = colors;
+    }
     request.resolution = args.size;
     request.frame_rate = args.fps;
     request.loudness_target = args.loudness;

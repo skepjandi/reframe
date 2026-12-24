@@ -35,6 +35,7 @@ const SUITES: [Suite; 2] = [
         cases: &[
             "frame-next-1080p",
             "frame-next-4k",
+            "frame-next-4k-hdr",
             "seek-random-1080p",
             "seek-random-4k",
             "layers-1",
@@ -42,6 +43,9 @@ const SUITES: [Suite; 2] = [
             "layers-3",
             "layers-2-same-file",
             "layers-3-text",
+            "layers-3-text-high",
+            "layers-3-text-light",
+            "layers-3-text-hdr",
             "graphic-title",
             "graphic-chart-500",
             "graphic-blurred-background",

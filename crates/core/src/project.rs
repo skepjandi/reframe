@@ -124,6 +124,34 @@ pub enum AssetKind {
     Font,
 }
 
+/// How the numbers in a LUT are meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TableColors {
+    /// The values of a normal video file. Log footage counts as one: a camera's LUT gets the log
+    /// values the camera recorded.
+    #[default]
+    Normal,
+    Hlg,
+    Pq,
+}
+
+/// What a LUT expects and what it gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct LutColors {
+    pub input: TableColors,
+    pub output: TableColors,
+}
+
+impl LutColors {
+    fn is_default(&self) -> bool {
+        *self == LutColors::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -134,6 +162,9 @@ pub struct Asset {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<AssetFacts>,
+    /// Only LUTs have colours of their own to state.
+    #[serde(default, skip_serializing_if = "LutColors::is_default")]
+    pub lut_colors: LutColors,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -146,6 +177,7 @@ impl Asset {
             kind,
             path,
             facts: None,
+            lut_colors: LutColors::default(),
             extensions: Extensions::default(),
         }
     }

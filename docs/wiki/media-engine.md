@@ -81,7 +81,7 @@ The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_fra
 | Linux | VAAPI; NVENC | same |
 | Android | MediaCodec | same |
 
-(Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback, every software HEVC encoder being GPL. Other rows are `[INFERENCE]` from FFmpeg's and each OS's codec APIs, to be verified per platform.)
+(Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback in our build: x265 is GPL. Kvazaar is BSD-3-Clause and would be one, but FFmpeg passes it only 8-bit pictures, so it does not help HDR ([#144](https://github.com/skepjandi/reframe/issues/144)). Other rows are `[INFERENCE]` from FFmpeg's and each OS's codec APIs, to be verified per platform.)
 
 Export settings: resolution up to 4K, frame rate up to 60 fps, MP4 or MOV, codec, bitrate, cover frame and title, and audio-only export as MP3, WAV or FLAC. Export is exact: it uses the project's `FrameRate`, not a floating rate.
 

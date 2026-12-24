@@ -52,11 +52,13 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `seek-random-4k` | The same at 4K. No budget. |
 | `frame-next-1080p` | Time to render the next frame in playback order, 1080p. Counts decoder opens and seeks. |
 | `frame-next-4k` | The same at 4K. |
+| `frame-next-4k-hdr` | The same in an HDR project. |
 | `layers-1` | Frames with one full-screen 1080p video layer. |
 | `layers-2` | Two layers, each from its own file. Shows the cost of a second decoder. |
 | `layers-3` | Three layers, each from its own file. |
 | `layers-2-same-file` | Two layers that show one file, 4 seconds apart: two cuts of one recording. |
 | `layers-3-text` | Three video layers plus one title layer. The title is not decoded: its decoder and frame counts match `layers-3`. This case times render calls only; it does not measure dropped frames or playback rate. |
+| `layers-3-text-high`, `-light`, `-hdr` | The same with high precision, with blending by light, and in an HDR project. |
 | `graphic-title` | A graphic at 1080p: a bar with a shadow and two lines of text that move together. |
 | `graphic-chart-500` | A graphic at 1080p: 480 bars and 19 labels that stand still, and one line that moves. |
 | `graphic-blurred-background` | A graphic at 1080p: four soft shapes across the whole frame, one of them moving. |
@@ -126,6 +128,17 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
 | `play-first-sound-10min` | ms | 60.2 | 59.5 |  |
 | `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; 8 ms since #136, 88 ms the first time, when the device opens |
+
+The colour settings of [#143](https://github.com/skepjandi/reframe/issues/143) were measured on the same machine while it was **much busier** (load 14 to 33), so compare these only with each other. Medians of two runs; the normal cases of three:
+
+| Project | `layers-3-text` | `frame-next-4k` |
+|---|---:|---:|
+| Normal | 65 to 78 ms | 71 to 88 ms |
+| High precision | 82 and 88 ms | |
+| Blending by light | 98 and 128 ms | |
+| HDR | 113 and 118 ms | 237 and 220 ms |
+
+Normal projects did not become slower: the same cases before and after take the same number of instructions within 0.1% (187 G and 163 G), and eight runs each in balanced order gave 52 and 55 ms with single runs between 39 and 73.
 | `edit-during-playback` | ms | 71.8 | 72.1 | 3 ms since #136 |
 | `timeline-json-50` | ms | 0.03 | 0.04 |  |
 | `timeline-json-500` | ms | 0.35 | 0.35 |  |

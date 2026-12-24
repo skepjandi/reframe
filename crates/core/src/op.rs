@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::brief::Brief;
-use crate::canvas::{Background, Canvas};
+use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
 use crate::clip::{ClipKind, SourceColor};
@@ -21,7 +21,9 @@ use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
 use crate::pin::Pin;
-use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
+use crate::project::{
+    Asset, AssetKind, Group, Id, LutColors, Marker, ProjectError, Track, TrackKind,
+};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
@@ -267,6 +269,11 @@ pub enum Operation {
         #[serde(default)]
         lut: Option<Id>,
     },
+    /// What the LUT expects and gives, for every clip that uses it.
+    SetLutColors {
+        asset: Id,
+        colors: LutColors,
+    },
     SetTransition {
         clip: Id,
         edge: Edge,
@@ -476,6 +483,11 @@ pub enum Operation {
     },
     SetBackground {
         background: Background,
+    },
+    /// Changes how the colours of the whole project are calculated. No clip is touched, so undo and
+    /// a second change bring back the look exactly.
+    SetColor {
+        color: ColorSettings,
     },
     RenameProject {
         name: String,

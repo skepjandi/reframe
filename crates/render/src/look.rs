@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use reframe_core::motion::{Motion, Side, Wipe};
 use reframe_core::visual::CropRect;
-use reframe_engine::{BlendMode, BlurKind, blur, composite};
-use reframe_frame::Frame;
+use reframe_engine::{BlendMode, BlurKind, blur, composite_in};
+use reframe_frame::{Light, Raster, Sample};
 
-use crate::error::Result;
+use crate::error::{RenderError, Result};
+use crate::kind::Draw;
 
 /// How far a glow reaches, as a standard deviation in parts of the shorter side.
 pub(crate) const GLOW: f64 = 0.02;
@@ -22,7 +23,7 @@ pub(crate) fn wiped(motion: &Motion) -> Option<Wipe> {
 }
 
 /// Hides what lies past the shown part of the cropped picture.
-pub(crate) fn wipe(frame: &Frame, wipe: Wipe, crop: &CropRect) -> Frame {
+pub(crate) fn wipe<S: Sample>(frame: &Raster<S>, wipe: Wipe, crop: &CropRect) -> Raster<S> {
     let mut out = frame.clone();
     let (w, h) = (f64::from(frame.width()), f64::from(frame.height()));
     let (left, right) = (w * crop.left, w * (1.0 - crop.right));
@@ -44,26 +45,36 @@ pub(crate) fn wipe(frame: &Frame, wipe: Wipe, crop: &CropRect) -> Frame {
         let whole = if across { 1.0 } else { part(y) };
         for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let part = columns.get(x).copied().unwrap_or(whole);
-            px[3] = (f64::from(px[3]) * part).round() as u8;
+            px[3] = S::alpha_from_unit(px[3].unit() * part as f32);
         }
     }
     out
 }
 
-/// Blur and glow of a clip that lies on the canvas already.
-pub(crate) fn soften(layer: Arc<Frame>, motion: &Motion) -> Result<Arc<Frame>> {
+/// Blur and glow of a clip that lies on the canvas already, mixed in the light of the project.
+pub(crate) fn soften<S: Draw>(
+    layer: Arc<Raster<S>>,
+    motion: &Motion,
+    light: Light,
+) -> Result<Arc<Raster<S>>> {
     let side = f64::from(layer.width().min(layer.height()));
     let sigma = |part: f64| (part * side).min(1000.0) as f32;
+    let blurred = |layer: &Raster<S>, sigma: f32| {
+        S::in_light(light, &[layer], |pictures| {
+            Ok::<_, RenderError>(blur(pictures[0], sigma, BlurKind::Gaussian)?)
+        })
+    };
     let mut layer = layer;
     if motion.blur > 0.0 {
-        layer = Arc::new(blur(&layer, sigma(motion.blur), BlurKind::Gaussian)?);
+        layer = Arc::new(blurred(&layer, sigma(motion.blur))?);
     }
     if motion.glow > 0.0 {
-        let light = blur(&layer, sigma(GLOW), BlurKind::Gaussian)?;
+        let glow = blurred(&layer, sigma(GLOW))?;
         let mut bright = (*layer).clone();
-        composite(
+        composite_in(
+            light,
             &mut bright,
-            &light,
+            &glow,
             BlendMode::Screen,
             motion.glow as f32,
             None,
@@ -75,7 +86,25 @@ pub(crate) fn soften(layer: Arc<Frame>, motion: &Motion) -> Result<Arc<Frame>> {
 
 #[cfg(test)]
 mod tests {
+    use reframe_frame::{Bright, Frame, HdrFrame};
+
     use super::*;
+
+    #[test]
+    fn highlights_of_an_hdr_picture_stay_when_it_is_softened() {
+        let highlight = Bright::from_linear(4.0);
+        let picture = [highlight, highlight, highlight, Bright::FULL];
+        let picture = Arc::new(HdrFrame::filled(40, 40, picture).unwrap());
+        let motion = Motion {
+            blur: 0.05,
+            ..Motion::REST
+        };
+        for light in [Light::Encoded, Light::Linear] {
+            let soft = soften(Arc::clone(&picture), &motion, light).unwrap();
+            let shown = soft.pixel(20, 20).unwrap()[0].to_linear();
+            assert!((shown - 4.0).abs() < 0.05, "{light:?}: {shown}");
+        }
+    }
 
     #[test]
     fn a_wipe_shows_one_side_of_what_the_crop_leaves() {

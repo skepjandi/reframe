@@ -15,7 +15,6 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use reframe_core::Canvas;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty, Paint};
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
@@ -23,7 +22,9 @@ use reframe_core::project::{Asset, AssetKind, Id, Project, Track};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Shadow, TextContent};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
-use reframe_core::{Operation, Rgba, apply};
+use reframe_core::{
+    Canvas, ColorBlending, ColorPrecision, ColorRange, ColorSettings, Operation, Rgba, apply,
+};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
 use reframe_render::{ExportRequest, Preset, RenderCounters, RenderOptions, Renderer, export};
@@ -34,6 +35,7 @@ type BenchResult<T> = Result<T, Box<dyn Error>>;
 const CASES: &[&str] = &[
     "frame-next-1080p",
     "frame-next-4k",
+    "frame-next-4k-hdr",
     "seek-random-1080p",
     "seek-random-4k",
     "layers-1",
@@ -41,6 +43,9 @@ const CASES: &[&str] = &[
     "layers-3",
     "layers-2-same-file",
     "layers-3-text",
+    "layers-3-text-high",
+    "layers-3-text-light",
+    "layers-3-text-hdr",
     "graphic-title",
     "graphic-chart-500",
     "graphic-blurred-background",
@@ -63,6 +68,24 @@ const FPS_60: u32 = 60;
 const MEDIA: &str = "media";
 const FHD: (u32, u32) = (1920, 1080);
 const UHD: (u32, u32) = (3840, 2160);
+
+const NORMAL: ColorSettings = ColorSettings {
+    range: ColorRange::Normal,
+    precision: ColorPrecision::Standard,
+    blending: ColorBlending::Classic,
+};
+const HIGH: ColorSettings = ColorSettings {
+    precision: ColorPrecision::High,
+    ..NORMAL
+};
+const LIGHT: ColorSettings = ColorSettings {
+    blending: ColorBlending::Light,
+    ..NORMAL
+};
+const HDR: ColorSettings = ColorSettings {
+    range: ColorRange::Hdr,
+    ..NORMAL
+};
 
 /// One case's raw result. `samples` are in `unit`; `extra` holds counters and side figures.
 struct Case {
@@ -110,22 +133,26 @@ fn main() -> BenchResult<()> {
 
 fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
     match name {
-        "frame-next-1080p" => sequential(name, dir, FHD, 1.0, quick),
-        "frame-next-4k" => sequential(name, dir, UHD, 1.0, quick),
+        "frame-next-1080p" => sequential(name, dir, FHD, 1.0, NORMAL, quick),
+        "frame-next-4k" => sequential(name, dir, UHD, 1.0, NORMAL, quick),
+        "frame-next-4k-hdr" => sequential(name, dir, UHD, 1.0, HDR, quick),
         "seek-random-1080p" => seek_random(name, dir, FHD, quick),
         "seek-random-4k" => seek_random(name, dir, UHD, quick),
-        "layers-1" => layers(name, dir, 1, false, false, quick),
-        "layers-2" => layers(name, dir, 2, false, false, quick),
-        "layers-3" => layers(name, dir, 3, false, false, quick),
-        "layers-2-same-file" => layers(name, dir, 2, true, false, quick),
-        "layers-3-text" => layers(name, dir, 3, false, true, quick),
+        "layers-1" => layers(name, dir, 1, false, false, NORMAL, quick),
+        "layers-2" => layers(name, dir, 2, false, false, NORMAL, quick),
+        "layers-3" => layers(name, dir, 3, false, false, NORMAL, quick),
+        "layers-2-same-file" => layers(name, dir, 2, true, false, NORMAL, quick),
+        "layers-3-text" => layers(name, dir, 3, false, true, NORMAL, quick),
+        "layers-3-text-high" => layers(name, dir, 3, false, true, HIGH, quick),
+        "layers-3-text-light" => layers(name, dir, 3, false, true, LIGHT, quick),
+        "layers-3-text-hdr" => layers(name, dir, 3, false, true, HDR, quick),
         "graphic-title" => graphic(name, dir, title(), quick),
         "graphic-chart-500" => graphic(name, dir, chart(), quick),
         "graphic-blurred-background" => graphic(name, dir, blurred_background(), quick),
-        "preview-100" => sequential(name, dir, FHD, 1.0, quick),
-        "preview-50" => sequential(name, dir, FHD, 0.5, quick),
-        "preview-25" => sequential(name, dir, FHD, 0.25, quick),
-        "preview-50-4k" => sequential(name, dir, UHD, 0.5, quick),
+        "preview-100" => sequential(name, dir, FHD, 1.0, NORMAL, quick),
+        "preview-50" => sequential(name, dir, FHD, 0.5, NORMAL, quick),
+        "preview-25" => sequential(name, dir, FHD, 0.25, NORMAL, quick),
+        "preview-50-4k" => sequential(name, dir, UHD, 0.5, NORMAL, quick),
         "export-1080p30" => export_case(name, dir, FHD, FPS, 1, quick),
         "export-4k30" => export_case(name, dir, UHD, FPS, 1, quick),
         "export-4k60" => export_case(name, dir, UHD, FPS_60, 1, quick),
@@ -388,11 +415,13 @@ fn sequential(
     dir: &Path,
     size: (u32, u32),
     preview_scale: f64,
+    color: ColorSettings,
     quick: bool,
 ) -> BenchResult<Case> {
     let secs = pick(quick, 10, 2);
     let frames = pick(quick, 20, 120);
-    let project = single_clip(dir, size, secs, FPS)?;
+    let mut project = single_clip(dir, size, secs, FPS)?;
+    project.canvas.color = color;
     let renderer = open_renderer(dir, preview_scale)?;
     let step = step()?;
     drop(renderer.render_frame(&project, Ticks(0))?);
@@ -442,6 +471,7 @@ fn layers(
     layer_count: usize,
     same_file: bool,
     text: bool,
+    color: ColorSettings,
     quick: bool,
 ) -> BenchResult<Case> {
     let secs = pick(quick, 10, 2);
@@ -454,6 +484,7 @@ fn layers(
         write_clip(&dir.join(MEDIA).join(file), FHD.0, FHD.1, secs, FPS)?;
     }
     let mut project = new_project(FHD.0, FHD.1, FPS)?;
+    project.canvas.color = color;
     let assets: Vec<Id> = names.iter().map(|f| add_asset(&mut project, f)).collect();
     for layer in 0..layer_count {
         let asset = if same_file { assets[0] } else { assets[layer] };

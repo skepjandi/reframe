@@ -1,17 +1,18 @@
 //! Export jobs: `reframe_render::export` on a worker thread, with progress and cancel.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_core::{FrameRate, Project, Ticks};
-use reframe_media::{CancelToken, HwPolicy, RateControl};
+use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{
     CutoutResolver, ExportKind, ExportProgress, ExportRequest, Preset, export,
     export_with_cutout_resolver,
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
@@ -27,6 +28,10 @@ pub struct ExportSettings {
     /// output's file extension.
     pub preset: Option<String>,
     pub output: PathBuf,
+    /// How a video file stores colours.
+    pub colors: VideoColors,
+    /// Write a second, normal file beside an HDR one.
+    pub also_normal: bool,
     /// The shorter side of the output in pixels; `None` keeps the canvas size.
     pub short_side: Option<u32>,
     /// Output frame rate as `(num, den)`; `None` keeps the project's.
@@ -53,6 +58,8 @@ impl ExportSettings {
         ExportSettings {
             preset: None,
             output: output.into(),
+            colors: VideoColors::Normal,
+            also_normal: false,
             short_side: None,
             frame_rate: None,
             start: None,
@@ -132,6 +139,15 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
     request.upscale = settings.upscale;
     request.cover = settings.cover;
     request.cover_time = settings.cover_time;
+    if settings.colors != VideoColors::Normal {
+        let ExportKind::Video(video) = &mut request.kind else {
+            return Err(AppError::invalid(format!(
+                "the {} preset has no colours to choose",
+                preset.name()
+            )));
+        };
+        video.colors = settings.colors;
+    }
     match (settings.crf, settings.bitrate_kbps) {
         (Some(_), Some(_)) => {
             return Err(AppError::invalid("choose either CRF or bitrate, not both"));
@@ -164,6 +180,56 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
     Ok(request)
 }
 
+/// The same export with normal colours, in a file beside the one of `request`.
+pub fn normal_version(request: &ExportRequest) -> ExportRequest {
+    let mut normal = request.clone();
+    if let ExportKind::Video(video) = &mut normal.kind {
+        video.colors = VideoColors::Normal;
+    }
+    let part = |part: Option<&std::ffi::OsStr>| {
+        let part = part.unwrap_or_default();
+        part.to_string_lossy().into_owned()
+    };
+    let (stem, ending) = (
+        part(request.output.file_stem()),
+        part(request.output.extension()),
+    );
+    let named = |number: usize| match number {
+        1 => format!("{stem}-normal.{ending}"),
+        number => format!("{stem}-normal-{number}.{ending}"),
+    };
+    let mut paths = (1..).map(|number| request.output.with_file_name(named(number)));
+    if let Some(free) = paths.find(|path| !path.exists()) {
+        normal.output = free;
+    }
+    normal
+}
+
+/// The colours that this device can write for every video preset, by preset id. An encoder may be
+/// there and still refuse 10 bits, so each one is opened once.
+pub fn available_colors() -> &'static BTreeMap<&'static str, Vec<&'static str>> {
+    static AVAILABLE: OnceLock<BTreeMap<&'static str, Vec<&'static str>>> = OnceLock::new();
+    AVAILABLE.get_or_init(|| {
+        let mut available = BTreeMap::new();
+        for preset in Preset::ALL {
+            let ExportKind::Video(video) = ExportRequest::from_preset(preset, "x").kind else {
+                continue;
+            };
+            let works = |colors: &VideoColors| {
+                let rate = FrameRate::FPS_30;
+                let (codec, container) = (video.codec, video.container);
+                let mut settings =
+                    reframe_media::ExportSettings::new(1280, 720, rate, codec, container);
+                settings.colors = *colors;
+                reframe_media::check_encoder(&settings).is_ok()
+            };
+            let colors = VideoColors::ALL.into_iter().filter(works);
+            available.insert(preset.name(), colors.map(VideoColors::name).collect());
+        }
+        available
+    })
+}
+
 /// A running (or finished, not yet collected) export.
 pub struct ExportJob {
     cancel: CancelToken,
@@ -174,7 +240,7 @@ impl ExportJob {
     pub fn start(
         root: PathBuf,
         project: Project,
-        request: ExportRequest,
+        requests: Vec<ExportRequest>,
         sink: EventSink,
         cutout: Option<Arc<dyn CutoutResolver>>,
     ) -> Result<ExportJob> {
@@ -187,28 +253,39 @@ impl ExportJob {
                     .checked_sub(PROGRESS_INTERVAL)
                     .unwrap_or_else(Instant::now);
                 let progress_sink = sink.clone();
-                let mut progress = move |p: ExportProgress| {
+                let files = requests.len() as u64;
+                // One bar for all files: they have the same frames.
+                let mut progress = move |file: u64, p: ExportProgress| {
                     if p.done >= p.total || last.elapsed() >= PROGRESS_INTERVAL {
                         last = Instant::now();
                         progress_sink.send(Event::ExportProgress {
-                            done: p.done,
-                            total: p.total,
+                            done: file * p.total + p.done,
+                            total: files * p.total,
                         });
                     }
                 };
-                let result = match cutout {
-                    Some(resolver) => export_with_cutout_resolver(
-                        &root,
-                        &project,
-                        &request,
-                        &mut progress,
-                        &token,
-                        resolver,
-                    ),
-                    None => export(&root, &project, &request, &mut progress, &token),
+                let mut write = |file: usize, request: &ExportRequest| {
+                    let progress = &mut |p| progress(file as u64, p);
+                    match &cutout {
+                        Some(resolver) => export_with_cutout_resolver(
+                            &root,
+                            &project,
+                            request,
+                            progress,
+                            &token,
+                            Arc::clone(resolver),
+                        ),
+                        None => export(&root, &project, request, progress, &token),
+                    }
                 };
-                let result = match result {
-                    Ok(summary) => Ok(summary.path.display().to_string()),
+                let files = requests.iter().enumerate();
+                let written: std::result::Result<Vec<_>, _> =
+                    files.map(|(file, request)| write(file, request)).collect();
+                let result = match written {
+                    Ok(files) => Ok(files
+                        .first()
+                        .map(|file| file.path.display().to_string())
+                        .unwrap_or_default()),
                     Err(error) => {
                         let error = AppError::from(error);
                         Err(if error.is_cancelled() {
@@ -359,6 +436,37 @@ mod tests {
             panic!("expected video export");
         };
         assert_eq!(video.rate_control, RateControl::Crf(18));
+    }
+
+    #[test]
+    fn hdr_can_have_a_normal_version_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = ExportSettings::new(dir.path().join("cut.webm"));
+        s.colors = VideoColors::Hlg;
+        let hdr = build_request(&s, &project(64, 48)).unwrap();
+        let normal = normal_version(&hdr);
+        assert_eq!(normal.output, dir.path().join("cut-normal.webm"));
+        let colors = |request: &ExportRequest| match request.kind {
+            ExportKind::Video(video) => video.colors,
+            _ => panic!("expected video export"),
+        };
+        assert_eq!(colors(&hdr), VideoColors::Hlg);
+        assert_eq!(colors(&normal), VideoColors::Normal);
+        std::fs::write(&normal.output, "").unwrap();
+        assert_eq!(
+            normal_version(&hdr).output,
+            dir.path().join("cut-normal-2.webm")
+        );
+        s.preset = Some("wav".into());
+        assert!(build_request(&s, &project(64, 48)).is_err());
+    }
+
+    #[test]
+    fn only_formats_with_room_for_them_offer_more_colours() {
+        let available = available_colors();
+        assert_eq!(available["mp4-h264"], ["normal"]);
+        assert_eq!(available["webm-vp9"], ["normal", "deep", "hlg", "pq"]);
+        assert!(!available.contains_key("wav"));
     }
 
     #[test]

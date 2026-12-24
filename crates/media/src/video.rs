@@ -7,11 +7,14 @@
 
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
-use reframe_frame::{Frame, MAX_DIMENSION};
+use reframe_frame::{
+    Bright, DeepFrame, Fine, Frame, HdrFrame, MAX_DIMENSION, Picture, PictureSample, Raster, Sample,
+};
 
-use crate::colour::Conversion;
+use crate::colour::{Conversion, HdrConversion, fine_signal, white_code};
 use crate::error::{MediaError, Result};
 use crate::ffi::{Decoder, Input, Packet, RawFrame, Scaler, StreamDesc, sys};
 use crate::probe::describe_file;
@@ -68,7 +71,7 @@ struct Decoded {
 struct Held {
     start: i64,
     end: i64,
-    frame: Frame,
+    picture: Picture,
 }
 
 impl Held {
@@ -100,7 +103,9 @@ pub struct VideoDecoder {
     scaled: (u32, u32),
     scaler: Scaler,
     /// Set when the stream needs HDR or wide-gamut conversion; `None` keeps the legacy path.
-    conversion: Option<Conversion>,
+    conversion: Option<Arc<Conversion>>,
+    /// Made when a picture for an HDR project is asked for first.
+    hdr_conversion: Option<HdrConversion>,
     packet: Packet,
     lookahead: Option<Decoded>,
     /// Presentation timestamp of the newest decoded frame, in stream units.
@@ -182,7 +187,7 @@ impl VideoDecoder {
         let decoder = Decoder::open(&input, desc.index, desc.time_base, hardware)?;
         let scaled = scaled_dimensions(&info, fit);
         let conversion = match hdr_to_sdr {
-            HdrToSdr::Automatic => Conversion::new(&info.colour),
+            HdrToSdr::Automatic => Conversion::new(&info.colour).map(Arc::new),
             HdrToSdr::Off => None,
         };
         let start_pts = desc.start_time.unwrap_or(0);
@@ -198,6 +203,7 @@ impl VideoDecoder {
             scaled,
             scaler: Scaler::new()?,
             conversion,
+            hdr_conversion: None,
             packet: Packet::new()?,
             lookahead: None,
             previous_pts: None,
@@ -268,18 +274,27 @@ impl VideoDecoder {
     /// The picture on screen at `t` (time since the start of the video). Times just past the
     /// last picture give the last picture; times more than a frame past the end are an error.
     pub fn frame_at(&mut self, t: Ticks) -> Result<Frame> {
+        self.picture_at(t)
+    }
+
+    /// [`VideoDecoder::frame_at`] as the kind of picture a project is calculated in. A picture for an
+    /// HDR project keeps its highlights, whatever [`DecodeOptions::hdr_to_sdr`] says.
+    pub fn picture_at<S: DecodeSample>(&mut self, t: Ticks) -> Result<Raster<S>> {
         let target = self.target_pts(t)?;
-        if let Some(held) = self.held.as_ref().filter(|held| held.covers(target)) {
-            return Ok(held.frame.clone());
+        if let Some(held) = self.held.as_ref().filter(|held| held.covers(target))
+            && let Some(picture) = S::of(&held.picture)
+        {
+            return Ok(Raster::clone(picture));
         }
         let (current, end) = self.position_at(target)?;
-        let frame = self.convert(current.raw)?;
+        let start = current.pts;
+        let picture = Arc::new(self.convert::<S>(current.raw)?);
         self.held = Some(Held {
-            start: current.pts,
+            start,
             end,
-            frame: frame.clone(),
+            picture: S::picture(Arc::clone(&picture)),
         });
-        Ok(frame)
+        Ok(Arc::unwrap_or_clone(picture))
     }
 
     /// The pictures shown from `range.start` (the one on screen at that moment included) up to
@@ -424,7 +439,7 @@ impl VideoDecoder {
         }
     }
 
-    fn convert(&mut self, mut raw: RawFrame) -> Result<Frame> {
+    fn convert<S: DecodeSample>(&mut self, mut raw: RawFrame) -> Result<Raster<S>> {
         if raw.is_hardware() {
             raw = raw.download()?;
         } else if self.hardware == HwPolicy::Required {
@@ -436,24 +451,80 @@ impl VideoDecoder {
                 ),
             });
         }
-        if let Some(conversion) = &self.conversion {
-            raw.set_color(conversion.colorspace(), conversion.full_range());
-            let mut wide = RawFrame::video(sys::AV_PIX_FMT_RGB48LE, self.scaled.0, self.scaled.1)?;
-            wide.copy_light_tags(&raw);
-            self.scaler.convert(&raw, &mut wide)?;
-            let frame = conversion.convert(
-                wide.plane0(),
-                wide.linesize(0),
-                self.scaled.0,
-                self.scaled.1,
-            )?;
-            return rotate_frame(&frame, self.info.rotation);
-        }
-        raw.ensure_colorspace(raw.height() >= 720 || raw.width() >= 1280);
-        let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
-        self.scaler.convert(&raw, &mut rgba)?;
+        let picture = S::convert(self, RawPicture(raw))?;
         self.counters.frames_converted += 1;
-        rotate_frame(&rgba.to_rgba_frame()?, self.info.rotation)
+        rotate_frame(&picture, self.info.rotation)
+    }
+
+    fn white(&self) -> f32 {
+        white_code(self.info.colour.range, self.info.bit_depth)
+    }
+
+    /// The picture scaled, in 16 bits per channel and otherwise as the stream stores it.
+    fn wide(&mut self, mut raw: RawFrame) -> Result<RawFrame> {
+        match &self.conversion {
+            Some(conversion) => raw.set_color(conversion.colorspace(), conversion.full_range()),
+            None => raw.ensure_colorspace(is_hd(&raw)),
+        }
+        let mut wide = RawFrame::video(sys::AV_PIX_FMT_RGB48LE, self.scaled.0, self.scaled.1)?;
+        wide.copy_light_tags(&raw);
+        self.scaler.convert(&raw, &mut wide)?;
+        Ok(wide)
+    }
+}
+
+fn is_hd(raw: &RawFrame) -> bool {
+    raw.height() >= 720 || raw.width() >= 1280
+}
+
+/// A kind of picture that video can be decoded to.
+pub trait DecodeSample: PictureSample {
+    #[doc(hidden)]
+    fn convert(decoder: &mut VideoDecoder, raw: RawPicture) -> Result<Raster<Self>>;
+}
+
+/// A decoded picture before its conversion.
+#[doc(hidden)]
+pub struct RawPicture(RawFrame);
+
+impl DecodeSample for u8 {
+    fn convert(decoder: &mut VideoDecoder, RawPicture(mut raw): RawPicture) -> Result<Frame> {
+        let (width, height) = decoder.scaled;
+        if let Some(conversion) = decoder.conversion.clone() {
+            let wide = decoder.wide(raw)?;
+            let stride = wide.linesize(0);
+            return conversion.convert(wide.plane0(), stride, width, height, Conversion::byte);
+        }
+        raw.ensure_colorspace(is_hd(&raw));
+        let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, width, height)?;
+        decoder.scaler.convert(&raw, &mut rgba)?;
+        rgba.to_rgba_frame()
+    }
+}
+
+impl DecodeSample for Fine {
+    fn convert(decoder: &mut VideoDecoder, RawPicture(raw): RawPicture) -> Result<DeepFrame> {
+        let (width, height) = decoder.scaled;
+        let wide = decoder.wide(raw)?;
+        let (pixels, stride) = (wide.plane0(), wide.linesize(0));
+        match &decoder.conversion {
+            Some(conversion) => conversion.convert(pixels, stride, width, height, |_, light| {
+                Fine::from_linear(light)
+            }),
+            None => fine_signal(pixels, stride, width, height, decoder.white()),
+        }
+    }
+}
+
+impl DecodeSample for Bright {
+    fn convert(decoder: &mut VideoDecoder, RawPicture(raw): RawPicture) -> Result<HdrFrame> {
+        let (width, height) = decoder.scaled;
+        let wide = decoder.wide(raw)?;
+        let (colour, white) = (decoder.info.colour, decoder.white());
+        let conversion = decoder
+            .hdr_conversion
+            .get_or_insert_with(|| HdrConversion::new(&colour, white));
+        conversion.convert(wide.plane0(), wide.linesize(0), width, height)
     }
 }
 
@@ -541,7 +612,7 @@ pub fn thumbnail_strip(path: impl AsRef<Path>, count: usize, height: u32) -> Res
 const MAX_THUMBNAILS: usize = 1024;
 
 /// Rotates `frame` counter-clockwise by `rotation`.
-pub fn rotate_frame(frame: &Frame, rotation: Rotation) -> Result<Frame> {
+pub fn rotate_frame<S: Sample>(frame: &Raster<S>, rotation: Rotation) -> Result<Raster<S>> {
     if rotation == Rotation::None {
         return Ok(frame.clone());
     }
@@ -552,7 +623,7 @@ pub fn rotate_frame(frame: &Frame, rotation: Rotation) -> Result<Frame> {
         (w, h)
     };
     let src = frame.data();
-    let mut out = vec![0u8; src.len()];
+    let mut out = vec![S::default(); src.len()];
     for y in 0..out_h {
         for x in 0..out_w {
             let (sx, sy) = match rotation {
@@ -566,7 +637,7 @@ pub fn rotate_frame(frame: &Frame, rotation: Rotation) -> Result<Frame> {
             out[to..to + 4].copy_from_slice(&src[from..from + 4]);
         }
     }
-    Ok(Frame::from_rgba(out_w as u32, out_h as u32, out)?)
+    Ok(Raster::from_rgba(out_w as u32, out_h as u32, out)?)
 }
 
 /// One frame's length in stream units, from the nominal frame rate (30 fps when unknown).

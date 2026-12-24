@@ -255,6 +255,7 @@ Effect: file.
 
 | Argument | Kind | About |
 |---|---|---|
+| `colors` | string, optional | `normal` without it. `deep` has 10 bits; `hlg` and `pq` are HDR, for HDR projects. Not for H.264 |
 | `from` | string, optional |  |
 | `loudness` | number, optional | Bring the sound to this loudness, such as -14 |
 | `name` | string | Name of the new file, without folder and ending |
@@ -290,6 +291,10 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_color` | HDR changes the look of the whole project; a person who sees it decides |
+| `try_color` | settings belong to the user |
+| `set_scopes` | settings belong to the user |
+| `set_hdr_view` | settings belong to the user |
 | `bundled_assets` | the media of the project are what the user chose |
 | `licences` | a page for people |
 | `licence_text` | a page for people |
@@ -298,6 +303,7 @@ Effect: file.
 | `start_import` | it takes a path on this computer |
 | `cancel_import` | imports are started by the user |
 | `remove_asset` | taking files out of the project is up to the user |
+| `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |

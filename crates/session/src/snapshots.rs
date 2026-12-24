@@ -7,7 +7,7 @@ use reframe_core::motion::AnimationSlot;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
 use reframe_core::{
-    AspectPreset, AssetKind, Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks, TrackKind,
+    AspectPreset, Asset, AssetKind, Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks, TrackKind,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -222,6 +222,11 @@ fn track_row(
     }
 }
 
+fn is_hdr(asset: &Asset) -> bool {
+    let color = asset.facts.as_ref().and_then(|facts| facts.color);
+    color.is_some_and(|color| color.is_hdr())
+}
+
 fn brief_json(brief: &Brief) -> BriefJson {
     let by_user = brief.by_user.iter().map(|field| field.name().to_owned());
     BriefJson {
@@ -261,6 +266,9 @@ impl EditorState {
             cue_count: project.placed_cues().len(),
             magnet: project.timeline.magnet,
             background: serde_json::to_value(canvas.background).unwrap_or(json!(null)),
+            color: canvas.color,
+            tried_color: self.tried_color(),
+            hdr_video_count: project.assets.iter().filter(|asset| is_hdr(asset)).count(),
             brief: brief_json(&project.brief),
             folder: self.folder().map(|f| f.display().to_string()),
             dirty: self.is_dirty(),
@@ -850,6 +858,7 @@ impl EditorState {
                             .as_ref()
                             .and_then(|a| a.poster.as_ref())
                             .map(|_| format!("image://thumbs/asset/{}", asset.id.0)),
+                        lut_colors: (asset.kind == AssetKind::Lut).then_some(asset.lut_colors),
                         waveform_buckets: analysis.and_then(|a| a.peaks).map_or(0, |p| p.len()),
                     }
                 })

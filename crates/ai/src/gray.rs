@@ -1,7 +1,7 @@
 //! A single-plane `f32` image (luma 0..255) and the small kernels every vision module shares.
 
 use crate::error::AiError;
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Raster, Sample};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gray {
@@ -26,17 +26,22 @@ impl Gray {
         Ok(Gray { w, h, data })
     }
 
-    /// Rec. 709 luma of the sRGB-encoded values; alpha is ignored.
+    /// Rec. 709 luma of the sRGB-encoded values; alpha is ignored. Everything that measures
+    /// pictures starts here, so it always sees normal ones.
     pub fn from_frame(frame: &Frame) -> Gray {
-        let data = frame
-            .data()
-            .chunks_exact(4)
-            .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
-            .collect();
+        Gray::edges_of(frame)
+    }
+
+    /// [`Gray::from_frame`] for a picture of any kind. Good enough to find edges, not to compare
+    /// brightness: the weights are those of normal pictures.
+    pub(crate) fn edges_of<S: Sample>(frame: &Raster<S>) -> Gray {
+        let pixels = frame.data().as_chunks::<4>().0.iter();
+        let luma =
+            |p: &[S; 4]| 0.2126 * p[0].level() + 0.7152 * p[1].level() + 0.0722 * p[2].level();
         Gray {
             w: frame.width() as usize,
             h: frame.height() as usize,
-            data,
+            data: pixels.map(luma).collect(),
         }
     }
 
@@ -210,7 +215,7 @@ impl Gray {
 }
 
 /// Bilinear RGBA sample with border clamping (pixel centres at integer coordinates).
-pub(crate) fn sample_rgba(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
+pub(crate) fn sample_rgba<S: Sample>(frame: &Raster<S>, x: f32, y: f32) -> [f32; 4] {
     let (w, h) = (frame.width() as usize, frame.height() as usize);
     if !(x.is_finite() && y.is_finite()) {
         return [0.0; 4];
@@ -221,7 +226,7 @@ pub(crate) fn sample_rgba(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
     let (xj, yj) = ((xi + 1).min(w - 1), (yi + 1).min(h - 1));
     let (fx, fy) = (x - xi as f32, y - yi as f32);
     let d = frame.data();
-    let px = |xx: usize, yy: usize, c: usize| f32::from(d[(yy * w + xx) * 4 + c]);
+    let px = |xx: usize, yy: usize, c: usize| d[(yy * w + xx) * 4 + c].level();
     let mut out = [0.0; 4];
     for c in 0..4 {
         let top = px(xi, yi, c) * (1.0 - fx) + px(xj, yi, c) * fx;
