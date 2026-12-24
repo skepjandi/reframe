@@ -20,11 +20,12 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use reframe_core::clip::Clip;
 use reframe_core::graphic::affine::Affine;
+use reframe_core::graphic::chart::Chart;
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
     Fit, Graphic, ImageFit, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Place,
 };
-use reframe_core::motion::{Motion, Side, Wipe};
+use reframe_core::motion::{Motion, Motions, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Align, Shadow, TextContent};
@@ -607,6 +608,7 @@ impl Artist<'_> {
         }
         let parts = match &node.kind {
             NodeKind::Group { children, .. } => children.len() > 1,
+            NodeKind::Chart { .. } => true,
             _ => node.fill.is_some() && node.stroke.is_some(),
         };
         let layered = node.shadow.is_some()
@@ -618,10 +620,15 @@ impl Artist<'_> {
         let at = At { alpha, ..at };
         let shape = !matches!(
             node.kind,
-            NodeKind::Group { .. } | NodeKind::Text { .. } | NodeKind::Image { .. }
+            NodeKind::Group { .. }
+                | NodeKind::Text { .. }
+                | NodeKind::Image { .. }
+                | NodeKind::Chart { .. }
         );
-        // The outline of a shape is drawn along its line, everything else from the left.
-        let wipe = match shape && node.stroke.is_some() {
+        // The outline of a shape is drawn along its line and a chart grows; everything else comes
+        // from the left.
+        let grows = matches!(node.kind, NodeKind::Chart { .. });
+        let wipe = match grows || (shape && node.stroke.is_some()) {
             true => motion.wipe,
             false => look::wiped(motion),
         };
@@ -819,11 +826,37 @@ impl Artist<'_> {
             NodeKind::Image { asset, fit, .. } => {
                 self.picture(canvas, placed, *asset, *fit, at, mask)
             }
+            NodeKind::Chart { chart } => self.chart(canvas, placed, chart, at, mask),
             _ => {
                 self.shape(canvas, placed, at, mask);
                 Ok(())
             }
         }
+    }
+
+    /// A chart is drawn as the shapes and texts it comes to at this moment.
+    fn chart(
+        &mut self,
+        canvas: &mut Pixmap,
+        placed: &Placed<'_>,
+        chart: &Chart,
+        at: At,
+        mask: Option<&Mask>,
+    ) -> Result<()> {
+        let state = self.number(placed.node, P::ChartState);
+        let [width, height] = placed.size.map(|side| side.max(1.0));
+        let graphic = Graphic {
+            fit: Fit::Own,
+            nodes: chart.nodes([width, height], state, placed.motion.drawn, &measured),
+            ..Graphic::new(width, height)
+        };
+        let rest = Motions::rest();
+        let moment = Moment {
+            motions: &rest,
+            ..self.moment
+        };
+        let parts = graphic.layout([width, height], moment, &measured);
+        self.nodes(canvas, &parts, at, mask)
     }
 
     /// The outline of a shape, on its way to another one if it is.
@@ -1099,6 +1132,11 @@ impl Artist<'_> {
                 whole.grown(around).placed(place)
             }
             NodeKind::Image { .. } => whole.placed(place),
+            // Labels may reach a little past its box.
+            NodeKind::Chart { chart } => {
+                let around = chart.style.size * 2.0 + text::reach(&chart.style, REACH);
+                whole.grown(around as f32).placed(place)
+            }
             _ => {
                 let bounds = self.outline(placed)?.bounds();
                 // A sharp corner reaches up to four times half the width.
@@ -1142,7 +1180,8 @@ fn blends(node: &Node) -> bool {
 
 /// How much work it is to draw, in plain nodes.
 fn effort(node: &Node) -> usize {
-    let heavy = node.blur > 0.0 || node.shadow.is_some() || node.matte.is_some();
+    let chart = matches!(node.kind, NodeKind::Chart { .. });
+    let heavy = chart || node.blur > 0.0 || node.shadow.is_some() || node.matte.is_some();
     let own = if heavy { WORTH_KEEPING } else { 1 };
     own + node.children().iter().map(effort).sum::<usize>()
 }

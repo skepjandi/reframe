@@ -5,6 +5,7 @@ use reframe_core::brand::{Brand, Feel, Logo, Palette, Type, TypeRole};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::ClipKind;
 use reframe_core::color::Role;
+use reframe_core::graphic::chart::{Chart, ChartKind, Series};
 use reframe_core::graphic::{Graphic, Node, NodeKind, Outline, Paint, Stop};
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::project::{Id, TrackKind};
@@ -310,4 +311,50 @@ fn a_kit_file_is_read_with_care() {
     ] {
         assert!(Brand::parse(bad).is_err());
     }
+}
+
+#[test]
+fn a_chart_follows_the_kit_where_it_has_roles() {
+    let first = Series {
+        color: Some(Rgba::WHITE.with_role(Role::Accent)),
+        ..Series::new("A")
+    };
+    let second = Series {
+        color: Some(GREY),
+        ..Series::new("B")
+    };
+    let mut chart = Chart::new(ChartKind::Bar, vec!["a".into()], vec![first, second]);
+    for series in &mut chart.series {
+        series.values = vec![Some(1.0)];
+    }
+    chart.style.role = Some(TypeRole::Body);
+    chart.style.color = Rgba::WHITE.with_role(Role::Text);
+    let node = NodeKind::Chart {
+        chart: Box::new(chart),
+    };
+    let mut p = project();
+    let add = Operation::AddClip {
+        track: p.timeline.overlay[0].id,
+        kind: ClipKind::Graphic(Box::new(Graphic {
+            nodes: vec![Node::new(node).at(0.0, 0.0, 100.0, 100.0)],
+            ..Graphic::new(200.0, 200.0)
+        })),
+        start: Ticks(100 * TICKS_PER_SECOND),
+        duration: Ticks(TICKS_PER_SECOND),
+        trim_in: Ticks::ZERO,
+    };
+    let clip = apply(&mut p, add).unwrap().created[0];
+    let brand = kit(77, "Lora");
+    set(&mut p, Some(brand.clone()));
+    let ClipKind::Graphic(graphic) = &p.timeline.clip(clip).unwrap().kind else {
+        panic!("a graphic");
+    };
+    let NodeKind::Chart { chart } = &graphic.nodes[0].kind else {
+        panic!("a chart");
+    };
+    let role = |role| Some(brand.colors.get(role).with_role(role));
+    assert_eq!(chart.series[0].color, role(Role::Accent));
+    assert_eq!(chart.series[1].color, Some(GREY));
+    assert_eq!(Some(chart.style.color), role(Role::Text));
+    assert_eq!(chart.style.font_family, "Lora");
 }
