@@ -2989,6 +2989,7 @@ dependencies = [
  "reframe-mcp",
  "reframe-media",
  "reframe-session",
+ "reframe-skills",
  "reframe-tools",
  "serde",
  "serde_json",

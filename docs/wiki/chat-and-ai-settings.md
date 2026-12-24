@@ -39,6 +39,12 @@ Nothing is sent before the user agreed to the address shown, with the kinds of d
 
 *What was sent* lists every request since the app started, with its new part in full.
 
+## Skills
+
+`/name` at the start of a message starts a [skill](./agent-skills.md); the chat offers the ones that fit while the name is typed. *Skills* lists all of them with a switch, and shows the whole text of each. One's own can be written, changed, imported from a file or an address, or drafted from the conversation. All of these are a draft until the user saves the text they see.
+
+A skill that came with the project is not named to any model before the user opened it and let the agent follow it. What is trusted is the text that was shown: if it changes in between, that is refused.
+
 ## Limits and cost
 
 Tokens are counted for the conversation. A cost is shown, and a cost limit works, only where the price is known: OpenRouter reports it, or it is in `agent.json`.
