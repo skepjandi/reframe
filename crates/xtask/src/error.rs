@@ -40,6 +40,14 @@ pub enum XtaskError {
     NotLgpl(Vec<String>),
     #[error("cannot determine the host target from `rustc -vV`")]
     UnknownHost,
+    #[error(
+        "{0} is a link to the FFmpeg of another checkout, and that build does not fit this one; replacing it would break the others. Run `cargo xtask ffmpeg` in the checkout that owns it, or add --force"
+    )]
+    SharedBuild(PathBuf),
+    #[error("ready-made FFmpeg: {0}")]
+    Prebuilt(String),
+    #[error("{0} missing; the commands above install what this project needs")]
+    Setup(usize),
     #[error("bench: {0}")]
     Bench(String),
 }

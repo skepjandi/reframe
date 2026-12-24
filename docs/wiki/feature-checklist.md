@@ -167,7 +167,7 @@
 | Cover frame and title before export | R | 2 | Metadata and a cover-frame picker | **Implemented** — CLI `--cover [--cover-at TIME]` and desktop/phone first-frame or current playhead selection attach `attached_pic` metadata for MP4; MOV and other containers refuse with a clear error; `crates/render/tests/export.rs`, `crates/cli/tests/render.rs`, `crates/session/tests/session.rs` |
 | Export GIF | M | 3 | Palette-quantized encoder | **Implemented** — palette-quantized, dithered GIF encoder (`crates/media/src/gif.rs`), CLI preset `gif`; `crates/media/tests/gif.rs`, `crates/render/tests/export.rs` |
 | Quick share to social platforms | R | — | **Not built.** Replaced by the OS share sheet (iOS, Android, macOS) and "reveal in folder" (desktop); no accounts ([Security](./security.md#network)) | **Not started** — deliberate non-goal; the OS share-sheet replacement itself is not implemented either |
-| Background export that survives app switching | M | 5 | iOS background tasks and Android foreground service `[INFERENCE]` | **Not started** — no platform background-task shims |
+| Background export that survives app switching | M | 5 | One mechanism for exports and the agent ([Work in the Background](./background-work.md)) | **Partial** — written, never run on a phone |
 
 ## Deliberate non-goals
 

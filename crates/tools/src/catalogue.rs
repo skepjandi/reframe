@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::apply::{self, MAX_EDITS};
+use crate::check::CheckEdit;
 use crate::edit::AgentEdit;
 use crate::error::{Code, Result, ToolError};
 use crate::export::Export;
@@ -20,7 +21,7 @@ use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
 use crate::view::{AskUser, History, ShowUser};
-use crate::{Started, export, find, listen, look, read, schema, smart, speech, view};
+use crate::{Started, check, export, find, listen, look, read, schema, smart, speech, view};
 
 /// A request that is longer than this is a mistake or an attack.
 const MAX_ARGUMENTS: usize = 1 << 20;
@@ -121,6 +122,8 @@ tools! {
         "See pictures of the timeline, as they will be exported, or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each. For footage you do not know, begin with `per_shot`."
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
+    "check_edit" CheckEdit(CheckEdit) Read
+        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "smart_edit" SmartEdit(SmartEdit) Edit
@@ -165,7 +168,8 @@ impl Call {
             | Call::GetTranscript(_)
             | Call::ListCatalog(_)
             | Call::Look(_)
-            | Call::Listen(_) => Effect::Read,
+            | Call::Listen(_)
+            | Call::CheckEdit(_) => Effect::Read,
         }
     }
 
@@ -184,6 +188,7 @@ impl Call {
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
+            Call::CheckEdit(args) => Started::Work(check::check(state, args)?),
             Call::ApplyEdits(args) => Started::Done(apply_edits(state, turn, args)?),
             Call::SmartEdit(args) => {
                 label(&args.label)?;

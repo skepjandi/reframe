@@ -1,11 +1,15 @@
 package surf.reframe;
 
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
@@ -31,6 +35,59 @@ public class ReframeActivity extends QtActivity {
     private static final int REQUEST_PICK = 0x5246;
     private static final int KIND_FILES = 1;
     private static final String STAGING_DIRECTORY = "reframe-imports";
+    private static final int REQUEST_NOTIFICATIONS = 0x5247;
+
+    // Only touched on the main thread. A static reference would leak without onDestroy.
+    private static ReframeActivity open;
+    private static boolean inFront;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        open = this;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        inFront = true;
+    }
+
+    @Override
+    protected void onPause() {
+        inFront = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (open == this) {
+            open = null;
+        }
+        super.onDestroy();
+    }
+
+    static boolean isInFront() {
+        return inFront;
+    }
+
+    /**
+     * Asked when the first long work begins, never at the start of the app, and once: whoever says no
+     * finds it in the system's settings. The work goes on without it, only unseen.
+     */
+    static void askForNotifications() {
+        if (open == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        String permission = Manifest.permission.POST_NOTIFICATIONS;
+        SharedPreferences asked = open.getPreferences(MODE_PRIVATE);
+        if (open.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                || asked.getBoolean(permission, false)) {
+            return;
+        }
+        asked.edit().putBoolean(permission, true).apply();
+        open.requestPermissions(new String[] {permission}, REQUEST_NOTIFICATIONS);
+    }
 
     /** Registered from C++ (cpp/media_picker_android.cpp); always answers, also on cancel. */
     private static native void nativePicked(String[] paths, int failed);

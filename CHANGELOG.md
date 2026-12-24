@@ -19,6 +19,16 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
@@ -64,6 +74,18 @@ No helper is part of reframe yet.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
 
+### build: one Qt version, and a setup that says what is missing
+
+**Area:** `build`
+
+- `cargo xtask setup` checks this computer and gives the command for everything that is missing, for the core only, for video or for the app. `cargo xtask run` starts the app.
+- The Qt version is in one file, `.qt-version`, for all scripts, workflows and platforms.
+- `cargo xtask ffmpeg` can download our FFmpeg build instead of compiling it, once builds are published. It trusts only the checksums in this repository.
+- FFmpeg is found on every Mac and on Linux without setting a variable.
+- A build without our FFmpeg stops with a clear message. Until now it could take the system's FFmpeg without a word.
+
+Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
@@ -73,6 +95,15 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(session): look an edit over for mistakes
+
+**Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
+
+- `reframe check <folder>` finds gaps, black and frozen pictures, flashes, words that a cut goes through, distorted sound, music that drowns a voice, and text that is too small, too short, cut off or hard to see. With `--duration`, `--shape` and `--loudness` it compares the project with what was asked for.
+- It also tells numbers about pace and rhythm, which are no verdict.
+- Agents have the same as the tool `check_edit`.
+
+Not verified: how often it is right on real edits. The app does not show it yet.
 
 ### feat(app): HDR projects and scopes
 

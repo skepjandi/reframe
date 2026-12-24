@@ -16,6 +16,8 @@ use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 #[cfg(feature = "agent")]
 mod agent_cmd;
 #[cfg(feature = "render")]
+mod check_cmd;
+#[cfg(feature = "render")]
 mod render_cmd;
 mod skill_cmd;
 #[cfg(feature = "render")]
@@ -81,6 +83,24 @@ enum Command {
     Captions {
         #[command(subcommand)]
         command: CaptionsCommand,
+    },
+    /// Look for mistakes that can be measured, and print numbers about pace and rhythm.
+    /// Fails when it found an error. The project is not changed.
+    #[cfg(feature = "render")]
+    Check {
+        folder: PathBuf,
+        /// How long the video should be: seconds (`30`) or a frame number (`900f`).
+        #[arg(long, value_parser = render_cmd::parse_time)]
+        duration: Option<render_cmd::TimeArg>,
+        /// The shape it should have, as WIDTHxHEIGHT or a ratio such as 9x16.
+        #[arg(long, value_parser = parse_size)]
+        shape: Option<(u32, u32)>,
+        /// The loudness it should have in LUFS.
+        #[arg(long, allow_hyphen_values = true)]
+        loudness: Option<f64>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Render one frame of the project to a PNG (read-only; the same frame graph as the editor).
     #[cfg(feature = "render")]
@@ -388,6 +408,14 @@ fn run(command: Command) -> Result<(), String> {
                 progress,
             },
         ),
+        #[cfg(feature = "render")]
+        Command::Check {
+            folder,
+            duration,
+            shape,
+            loudness,
+            json,
+        } => check_cmd::run(&folder, duration, shape, loudness, json),
         #[cfg(feature = "render")]
         Command::Smart { folder, command } => smart_cmd::run(&folder, command),
         Command::Recover { folder, discard } => recover(&folder, discard),

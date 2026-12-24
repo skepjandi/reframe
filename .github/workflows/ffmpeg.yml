@@ -1,0 +1,83 @@
+name: FFmpeg builds
+
+# Compiles the pinned LGPL FFmpeg (vendor/ffmpeg.toml) once for each platform, so that nobody else has to, and
+# puts the builds into a release of their own. Run it by hand after vendor/ffmpeg.toml changed (Actions > FFmpeg
+# builds > Run workflow). It prints the entries for vendor/ffmpeg-prebuilt.toml; add them with a pull request.
+# Until then, and for every release of the app, FFmpeg is compiled from the sources.
+#
+# These are libraries for developers, not the app. The release is a pre-release, so that `latest`, which the app
+# and the website look at, stays the app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the new release, for example ffmpeg-9.1-1
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.target }}
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { target: aarch64-apple-darwin, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Tools
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential pkg-config nasm yasm cmake curl \
+              xz-utils zlib1g-dev libclang-dev libva-dev
+          else
+            brew install cmake nasm yasm pkgconf
+          fi
+      - name: Build and pack
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo xtask ffmpeg --build --target "$TARGET" --jobs "$(getconf _NPROCESSORS_ONLN)"
+          cargo xtask ffmpeg --target "$TARGET" --package "ffmpeg-$TARGET.tar.gz" | tee "entry-$TARGET.toml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: |
+            ffmpeg-*.tar.gz
+            entry-*.toml
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: unix
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: builds
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^ffmpeg-[0-9.]+-[0-9]+$ ]] || { echo "the tag must look like ffmpeg-9.1-1" >&2; exit 1; }
+          cat > notes.md <<NOTES
+          The LGPL build of FFmpeg that reframe is developed with, made from \`vendor/ffmpeg.toml\` at ${GITHUB_SHA}. It is for people who work on reframe; \`cargo xtask ffmpeg\` downloads and checks it. The app itself is under the latest release. Licence texts and the versions of all parts are in the packages.
+          NOTES
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "FFmpeg for developers, ${TAG#ffmpeg-}" \
+            --notes-file notes.md --prerelease --latest=false builds/ffmpeg-*.tar.gz
+          { echo '```toml'; sed "s/<tag>/$TAG/" builds/entry-*.toml; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
