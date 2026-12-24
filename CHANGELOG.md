@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(agent): lose nothing when the app is closed in the middle of a request
+
+**Area:** `fix(agent)`, `fix(ui)`
+
+- When the agent does several things in one go, each result is saved as soon as it is there. Before, all of them were saved after the last one, so an app that was closed in between forgot what was already done.
+- The agent sees which exports are finished, so it does not make a second one when it goes on.
+- The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
+
+Not verified: on a phone that ends the app by itself.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
