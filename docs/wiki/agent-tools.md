@@ -309,6 +309,7 @@ Effect: file.
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
+| `export_timeline` | the user takes the cut to another program |
 | `set_brand` | what a kit contains is up to the user |
 | `save_kit` | the kits of the user are theirs |
 | `delete_kit` | the kits of the user are theirs |
