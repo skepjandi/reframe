@@ -19,6 +19,15 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(render): layers on the graphics card
+
+**Area:** `gpu`, `render`, `session`
+
+- The player and exports place and mix layers on the graphics card (Metal, Vulkan, Direct3D 12). Several layers and motion blur are 2 to 5 times faster on an M2 Pro. The processor takes over when there is no card or it fails, and the picture stays the same.
+- `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
+
+Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
 ### feat(mobile): exports and the agent go on when you leave the app
 
 **Area:** `feat(mobile)`

@@ -58,6 +58,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `frame` | The picture and sound buffers the other crates pass around | no |
 | `media` | Probe, decode with seek, encode and mux over the pinned LGPL FFmpeg; hardware codecs ([Media Crate](./media-crate.md)). One of the two crates that may use `unsafe` | no |
 | `engine` | The compositor: transforms, masks, blend modes ([Engine Crate](./engine-crate.md)) | no |
+| `gpu` | The same placing and mixing on the graphics card, checked against `engine` ([Engine Crate](./engine-crate.md#on-the-graphics-card)) | no |
 | `fx` | Effects, filters, transitions, text, LUTs, backgrounds ([FX Crate](./fx-crate.md)) | no |
 | `audio` | Mixer, playback clock, resampling, time-stretch, waveforms, loudness ([Audio Crate](./audio-crate.md)) | no |
 | `ai` | Classical analysis: motion, scenes, beats, speech, reframing, colour ([AI Crate](./ai-crate.md)) | no |
