@@ -7,6 +7,7 @@ use reframe_core::canvas::{ColorBlending, ColorRange, ColorSettings};
 use reframe_engine::{BlendMode, composite_pixel};
 use reframe_frame::{Bright, Fine, Frame, FrameError, Light, PictureKind, Raster, Sample};
 use reframe_fx::effects::EffectSample;
+use reframe_gpu::CardSample;
 use reframe_media::DecodeSample;
 
 /// What the pictures of a project with these colours are calculated in.
@@ -28,7 +29,7 @@ pub(crate) fn light_of(color: &ColorSettings) -> Light {
 }
 
 /// A sample the frame graph can draw in.
-pub(crate) trait Draw: DecodeSample + EffectSample {
+pub(crate) trait Draw: DecodeSample + EffectSample + CardSample {
     /// A made picture as this kind. Its white becomes the white of the project.
     fn enter(frame: Arc<Frame>) -> Result<Arc<Raster<Self>>, FrameError>;
 

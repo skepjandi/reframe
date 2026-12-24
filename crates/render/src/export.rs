@@ -568,6 +568,7 @@ pub fn export(
         root,
         RenderOptions {
             hardware: request.hardware,
+            graphics_card: request.hardware != HwPolicy::Off,
             ..RenderOptions::default()
         },
     )?;
@@ -591,6 +592,7 @@ pub fn export_with_cutout_resolver(
         root,
         RenderOptions {
             hardware: request.hardware,
+            graphics_card: request.hardware != HwPolicy::Off,
             ..RenderOptions::default()
         },
         resolver,

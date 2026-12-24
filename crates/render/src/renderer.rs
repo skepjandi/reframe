@@ -44,19 +44,19 @@ use reframe_core::property::PropertyPath;
 use reframe_core::text::{BOLD, REGULAR};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_core::visual::{CropRect, Transform};
-use reframe_engine::{
-    Background, BlurKind, FitMode, Mask, ResizeFilter, composite_in, transform_frame, transition,
-};
+use reframe_engine::{Background, BlendMode, BlurKind, FitMode, Mask, ResizeFilter, transition};
 use reframe_frame::{Frame, Light, Picture as AnyPicture, PictureSample, Raster, Sample};
 use reframe_fx::effects::Context;
 use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
+use reframe_gpu::Layer;
 use reframe_media::HdrToSdr;
 
 use crate::convert;
 use crate::error::{RenderError, Result};
 use crate::kind::{Draw, kind_of, light_of, with_kind};
 use crate::look;
+use crate::mix::{Card, Stack};
 use crate::options::RenderOptions;
 use crate::pool::{BUDGET, Pool};
 use crate::source::{self, Picture, State, VideoReader, lock};
@@ -105,6 +105,8 @@ pub struct Renderer {
     pub(crate) options: RenderOptions,
     pub(crate) state: Mutex<State>,
     pub(crate) pool: Pool,
+    /// Used only when the options allow it.
+    card: Card,
     /// Numbers the renders, so a decoder read can tell how old it is.
     render_seq: AtomicU64,
     #[cfg(feature = "neural")]
@@ -311,6 +313,7 @@ impl Renderer {
             options,
             state: Mutex::new(State::new()),
             pool: Pool::new(BUDGET.decoders),
+            card: Card::default(),
             render_seq: AtomicU64::new(0),
             #[cfg(feature = "neural")]
             cutout_resolver: None,
@@ -330,6 +333,12 @@ impl Renderer {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The graphics card that places and mixes layers, if one is allowed, there and working.
+    pub fn graphics_card(&self) -> Option<&str> {
+        let allowed = self.options.graphics_card;
+        allowed.then(|| self.card.name()).flatten()
     }
 
     pub fn options(&self) -> RenderOptions {
@@ -543,20 +552,27 @@ impl Renderer {
         ctx: &Ctx<'_>,
         timeline: &Timeline,
         t: Ticks,
-        mut canvas: Raster<S>,
+        canvas: Raster<S>,
         depth: usize,
     ) -> Result<Raster<S>> {
         if depth > MAX_NESTING {
             return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
         }
+        let mut stack = self.stack(ctx, canvas);
         for track in from_below(timeline).skip(self.lowest_seen(ctx, timeline, t)) {
             if !track.hidden
                 && let Some(idx) = active(track, t)
             {
-                canvas = self.apply_clip(ctx, track, idx, t, canvas, depth)?;
+                self.apply_clip(ctx, track, idx, t, &mut stack, depth)?;
             }
         }
-        Ok(canvas)
+        stack.into_canvas()
+    }
+
+    /// A canvas to lay clips on, on the graphics card if that is allowed.
+    pub(crate) fn stack<S: Draw>(&self, ctx: &Ctx<'_>, canvas: Raster<S>) -> Stack<'_, S> {
+        let card = self.options.graphics_card.then_some(&self.card);
+        Stack::new(canvas, ctx.light, card)
     }
 
     fn apply_clip<S: Draw>(
@@ -565,69 +581,72 @@ impl Renderer {
         track: &Track,
         idx: usize,
         t: Ticks,
-        canvas: Raster<S>,
+        stack: &mut Stack<'_, S>,
         depth: usize,
-    ) -> Result<Raster<S>> {
+    ) -> Result<()> {
         let clip = &track.clips[idx];
         let rel = Ticks(t.0 - clip.start.0);
         if let Some(tr) = &clip.transition_in
             && rel < tr.duration
             && let Some(kind) = convert::transition_kind(&tr.kind)
         {
-            let mut to = canvas.clone();
+            let mut to = stack.copy()?;
             self.draw_clip(ctx, clip, rel, rel, &mut to, depth, false)?;
-            let mut from = canvas;
+            // The stack itself becomes the picture it comes from.
             if let Some(prev) = idx.checked_sub(1).map(|i| &track.clips[i])
                 && prev.end()? == clip.start
             {
                 let src = Ticks(t.0 - prev.start.0);
                 let vis = Ticks(src.0.min(prev.duration.0 - 1));
-                self.draw_clip(ctx, prev, vis, src, &mut from, depth, true)?;
+                self.draw_clip(ctx, prev, vis, src, stack, depth, true)?;
             }
             let p = convert::eased_progress(tr.ease, rel.0 as f64 / tr.duration.0 as f64);
-            return S::in_light(ctx.light, &[&from, &to], |pictures| {
-                Ok(transition(
+            let to = to.into_canvas()?;
+            let from = stack.canvas()?;
+            *from = S::in_light(ctx.light, &[&*from, &to], |pictures| {
+                Ok::<_, RenderError>(transition(
                     pictures[0],
                     pictures[1],
                     kind,
                     p,
                     convert::linear_ease(),
                 )?)
-            });
+            })?;
+            return Ok(());
         }
         if let Some(tr) = &clip.transition_out {
             let start = clip.duration.0 - tr.duration.0;
             if rel.0 >= start
                 && let Some(kind) = convert::transition_kind(&tr.kind)
             {
-                let mut from = canvas.clone();
+                let mut from = stack.copy()?;
                 self.draw_clip(ctx, clip, rel, rel, &mut from, depth, false)?;
-                let mut to = canvas;
                 if let Some(next) = track.clips.get(idx + 1)
                     && next.start == clip.end()?
                 {
                     let src = Ticks(t.0 - next.start.0);
-                    self.draw_clip(ctx, next, Ticks::ZERO, src, &mut to, depth, true)?;
+                    self.draw_clip(ctx, next, Ticks::ZERO, src, stack, depth, true)?;
                 }
                 let fraction = (rel.0 - start) as f64 / tr.duration.0 as f64;
                 let p = convert::eased_progress(tr.ease, fraction);
-                return S::in_light(ctx.light, &[&from, &to], |pictures| {
-                    Ok(transition(
+                let from = from.into_canvas()?;
+                let to = stack.canvas()?;
+                *to = S::in_light(ctx.light, &[&from, &*to], |pictures| {
+                    Ok::<_, RenderError>(transition(
                         pictures[0],
                         pictures[1],
                         kind,
                         p,
                         convert::linear_ease(),
                     )?)
-                });
+                })?;
+                return Ok(());
             }
         }
-        let mut canvas = canvas;
-        self.draw_clip(ctx, clip, rel, rel, &mut canvas, depth, false)?;
-        Ok(canvas)
+        self.draw_clip(ctx, clip, rel, rel, stack, depth, false)
     }
 
-    /// Draws one clip onto `canvas`. `rel_vis` is the clip-relative time for keyframes and
+    /// Lays one clip on `stack`. `rel_vis` is the clip-relative time for keyframes and
     /// animations, `rel_src` the one for the source (they differ only for the neighbour that
     /// stands in during a transition, which skips in/out animations).
     #[allow(clippy::too_many_arguments)]
@@ -637,17 +656,18 @@ impl Renderer {
         clip: &Clip,
         rel_vis: Ticks,
         rel_src: Ticks,
-        canvas: &mut Raster<S>,
+        stack: &mut Stack<'_, S>,
         depth: usize,
         neighbour: bool,
     ) -> Result<()> {
         if clip.motion_blur > 0.0
-            && self.draw_moving(ctx, clip, rel_vis, rel_src, canvas, depth, neighbour)?
+            && self.draw_moving(ctx, clip, rel_vis, rel_src, stack, depth, neighbour)?
         {
             return Ok(());
         }
         let res = self.shown(ctx, clip, rel_vis, rel_src, neighbour)?;
         if let ClipKind::Effect = clip.kind {
+            let canvas = stack.canvas()?;
             let below = Source {
                 frame: Arc::new(canvas.clone()),
                 native: true,
@@ -716,23 +736,25 @@ impl Renderer {
         };
         let scale = f64::from(ctx.w) / f64::from(ctx.project.canvas.width);
         let transform = convert::engine_transform(&res.transform, scale, extra, FitMode::Fit);
-        // A picture that lies on the canvas as it is needs no copy.
-        let layer = if transform.keeps((fw, fh), (ctx.w, ctx.h)) {
-            frame
-        } else {
-            Arc::new(S::in_light(ctx.light, &[&*frame], |pictures| {
-                Ok::<_, RenderError>(transform_frame(pictures[0], &transform, ctx.w, ctx.h)?)
-            })?)
+        let mut layer = Layer {
+            picture: frame,
+            transform,
+            mode: convert::blend_mode(clip.blend),
+            opacity: res.opacity as f32,
         };
-        let layer = look::soften(layer, &res.motion, ctx.light)?;
-        composite_in(
-            ctx.light,
-            canvas,
-            &layer,
-            convert::blend_mode(clip.blend),
-            res.opacity as f32,
-            None,
-        )?;
+        // Blur and glow go over the edge of the picture, so they need it on the canvas.
+        if look::softens(&res.motion) {
+            let mut alone = stack.beside(Raster::new(ctx.w, ctx.h)?);
+            alone.lay(Layer {
+                mode: BlendMode::Normal,
+                opacity: 1.0,
+                ..layer
+            });
+            let placed = Arc::new(alone.into_canvas()?);
+            layer.picture = look::soften(placed, &res.motion, ctx.light)?;
+            layer.transform = reframe_engine::Transform::default();
+        }
+        stack.lay(layer);
         Ok(())
     }
 
@@ -1367,11 +1389,11 @@ impl Renderer {
             .ok_or(RenderError::NoSuchClip(clip.0))?;
         let rel = Ticks(t.0 - clip.start.0);
         with_kind!(kind_of(&project.canvas.color), S => {
-            let mut canvas = Raster::<S>::new(ctx.w, ctx.h)?;
+            let mut stack = self.stack(&ctx, Raster::<S>::new(ctx.w, ctx.h)?);
             if rel >= Ticks::ZERO && rel < clip.duration {
-                self.draw_clip(&ctx, clip, rel, rel, &mut canvas, 0, false)?;
+                self.draw_clip(&ctx, clip, rel, rel, &mut stack, 0, false)?;
             }
-            Ok(S::leave(canvas)?)
+            Ok(S::leave(stack.into_canvas()?)?)
         })
     }
 
