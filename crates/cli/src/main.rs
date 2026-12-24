@@ -31,6 +31,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Let an agent (Claude Code, Codex, Cursor and others) edit a project: a Model Context
+    /// Protocol server over standard input and output.
+    #[cfg(feature = "mcp")]
+    Mcp {
+        /// The project folder. It is locked while the server runs.
+        #[arg(long)]
+        project: PathBuf,
+        /// The agent can look at everything and change nothing.
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Create an empty project folder.
     New {
         folder: PathBuf,
@@ -270,6 +281,12 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        #[cfg(feature = "mcp")]
+        Command::Mcp { project, read_only } => {
+            use reframe_tools::policy::Mode;
+            let mode = if read_only { Mode::Plan } else { Mode::Edit };
+            reframe_mcp::serve_folder(&project, mode).map_err(|error| error.to_string())
+        }
         Command::New {
             folder,
             name,

@@ -1,0 +1,36 @@
+[package]
+name = "reframe-mcp"
+description = "The agent's tools over the Model Context Protocol. Desktop only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_mcp"
+
+[dependencies]
+reframe-media = { path = "../media" }
+reframe-session = { path = "../session" }
+reframe-tools = { path = "../tools" }
+base64 = "0.22"
+getrandom = "0.4"
+# The official SDK. It brings tokio, so this crate stays out of the phone builds.
+rmcp = { version = "3.17", default-features = false, features = ["base64", "server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", default-features = false, features = ["net", "rt", "sync", "time"] }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rmcp = { version = "3.17", default-features = false, features = ["client"] }
+tokio = { version = "1", features = ["io-util", "macros"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

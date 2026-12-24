@@ -289,6 +289,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe projects list <directory>` | list direct child project folders |
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |
+| `reframe mcp --project <folder> [--read-only]` | let an agent edit the project ([Connect an Agent](./connect-an-agent.md)); needs `--features mcp` |
 | `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
 
 Errors exit with code 2 and a message on stderr.

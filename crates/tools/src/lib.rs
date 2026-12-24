@@ -9,6 +9,7 @@
 mod apply;
 mod catalogue;
 mod contact;
+pub mod desk;
 pub mod edit;
 pub mod error;
 mod export;

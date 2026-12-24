@@ -283,7 +283,8 @@ pub struct EditorState {
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
     pub(crate) revision: u64,
     pub(crate) log: ChangeLog,
-    pub(crate) turn: Option<ActiveTurn>,
+    pub(crate) turns: Vec<ActiveTurn>,
+    pub(crate) turns_begun: u64,
     /// The open document is a copy for the moment: nothing is shown or recorded.
     pub(crate) on_copy: bool,
     /// The turn, and its label, that asked for the running tool.
@@ -401,7 +402,8 @@ impl EditorState {
             cutout: None,
             revision: 0,
             log: ChangeLog::default(),
-            turn: None,
+            turns: Vec::new(),
+            turns_begun: 0,
             on_copy: false,
             job_turn: None,
             gestures: Gestures::default(),
@@ -669,7 +671,7 @@ impl EditorState {
         self.last_preview_frame = None;
         self.revision += 1;
         self.log.restart(self.revision);
-        self.turn = None;
+        self.turns.clear();
         self.changed = Changed::all();
     }
 
@@ -997,7 +999,7 @@ impl EditorState {
     }
 
     pub fn undo(&mut self) -> Result<bool> {
-        self.stop_turn();
+        self.stop_turns();
         self.step_back()
     }
 
@@ -1010,7 +1012,7 @@ impl EditorState {
 
     pub fn redo(&mut self) -> Result<bool> {
         self.end_gesture();
-        self.stop_turn();
+        self.stop_turns();
         let step = self.doc.redo()?;
         self.after_step(step.as_ref(), "redo");
         Ok(step.is_some())

@@ -63,7 +63,7 @@ impl ChangeLog {
     }
 }
 
-/// The turn that runs.
+/// A turn that runs.
 #[derive(Debug, Clone)]
 pub(crate) struct ActiveTurn {
     id: String,
@@ -137,12 +137,16 @@ fn stale(changes: &[&Change]) -> AppError {
 }
 
 impl EditorState {
-    /// Starts a turn and returns its id. An earlier turn that still runs is over.
+    /// Starts a turn and returns its id. Others may run beside it: the agent of the app and a
+    /// connected one, for example.
     pub fn begin_turn(&mut self, agent: &str, label: &str) -> String {
         self.end_gesture();
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let id = format!("turn-{:x}", now.map_or(0, |since| since.as_nanos()));
-        self.turn = Some(ActiveTurn {
+        let now = now.map_or(0, |since| since.as_nanos());
+        // Two can begin within one tick of the clock.
+        self.turns_begun += 1;
+        let id = format!("turn-{now:x}-{}", self.turns_begun);
+        self.turns.push(ActiveTurn {
             id: id.clone(),
             agent: agent.to_owned(),
             label: label.to_owned(),
@@ -152,13 +156,15 @@ impl EditorState {
         id
     }
 
-    pub fn end_turn(&mut self) {
-        self.turn = None;
+    pub fn end_turn(&mut self, turn: &str) {
+        self.turns.retain(|running| running.id != turn);
     }
 
-    /// Whether the user stopped the running turn by taking an edit back.
-    pub fn turn_stopped(&self) -> bool {
-        self.turn.as_ref().is_some_and(|turn| turn.stopped)
+    /// Whether the user stopped a running turn by taking an edit back.
+    pub fn turn_stopped(&self, turn: &str) -> bool {
+        self.turns
+            .iter()
+            .any(|running| running.id == turn && running.stopped)
     }
 
     /// Runs `edit` for the running turn and records everything it did as one undo step. When it
@@ -242,7 +248,7 @@ impl EditorState {
     }
 
     fn running_turn(&self, id: &str) -> Result<ActiveTurn> {
-        let turn = self.turn.clone().filter(|turn| turn.id == id);
+        let turn = self.turns.iter().find(|turn| turn.id == id).cloned();
         let turn = turn.ok_or_else(|| AppError::state("this turn is over"))?;
         if turn.stopped {
             return Err(AppError::state("the user stopped this turn"));
@@ -272,8 +278,8 @@ impl EditorState {
         if let Doc::Stored(store) = &self.doc {
             store.checkpoint(&turn.id, &turn.label)?;
         }
-        if let Some(active) = &mut self.turn {
-            active.kept = true;
+        for running in self.turns.iter_mut().filter(|other| other.id == turn.id) {
+            running.kept = true;
         }
         Ok(())
     }
@@ -281,7 +287,7 @@ impl EditorState {
     /// Takes a whole turn back. Refused when something was edited after it, because undo goes
     /// backwards only; the version before the turn can be restored then.
     pub fn undo_turn(&mut self, turn: &str) -> Result<usize> {
-        self.stop_turn();
+        self.stop_turns();
         self.take_back(turn)
     }
 
@@ -325,7 +331,7 @@ impl EditorState {
     /// Goes back to a kept version. This is an edit of its own, so it can be undone.
     pub fn restore_version(&mut self, id: &str) -> Result<()> {
         let op = self.project().change_into(&self.version(id)?);
-        self.stop_turn();
+        self.stop_turns();
         self.end_gesture();
         let origin = Origin {
             label: Some("restore_version".to_owned()),
@@ -335,8 +341,9 @@ impl EditorState {
         Ok(())
     }
 
-    pub(crate) fn stop_turn(&mut self) {
-        if let Some(turn) = &mut self.turn {
+    /// The user takes something back: whatever agents were doing is based on what is gone.
+    pub(crate) fn stop_turns(&mut self) {
+        for turn in &mut self.turns {
             turn.stopped = true;
         }
     }

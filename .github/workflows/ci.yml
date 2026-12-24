@@ -133,9 +133,9 @@ jobs:
         if: failure()
         run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
       - name: Clippy
-        run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-cli --features reframe-cli/render --all-targets -- -D warnings
+        run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-mcp -p reframe-cli --features reframe-cli/mcp --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-cli --features reframe-cli/render
+        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-mcp -p reframe-cli --features reframe-cli/mcp
 
   linux-app:
     name: Linux, Qt app (self-tests without a screen)

@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(cli): `reframe mcp` lets other agents edit a project
+
+**Area:** `feat(cli)`
+
+- Claude Code, Codex, Gemini CLI, opencode and others can edit a project folder: look at it, cut, add text, transcribe and export. Each of their turns can be undone as one thing.
+- They reach only the project. They cannot name other files, and what they export goes into the project's `exports` folder.
+- How to set it up: *Connect an Agent* in the wiki.
+
+Not verified: a full edit by a real client. Claude Code, Gemini CLI and opencode connect and read the tools.
+
 ### feat(agent): the tools an agent edits with
 
 **Area:** `feat(agent)`

@@ -132,9 +132,9 @@ fn undo_stops_the_running_turn() {
     let turn = state.begin_turn("Reframe", "Move things");
     let base = state.revision();
     run(&mut state, edits(&turn, base), &[(one, 5)]).unwrap();
-    assert!(!state.turn_stopped());
+    assert!(!state.turn_stopped(&turn));
     state.undo().unwrap();
-    assert!(state.turn_stopped());
+    assert!(state.turn_stopped(&turn));
     let now = state.revision();
     let refused = run(&mut state, edits(&turn, now), &[(one, 5)]);
     assert!(matches!(refused, Err(AppError::State(_))));
@@ -158,7 +158,7 @@ fn the_version_before_a_turn_comes_back_after_a_restart() {
     for seconds in [5, 6] {
         run(&mut state, edits(&turn, base), &[(one, seconds)]).unwrap();
     }
-    state.end_turn();
+    state.end_turn(&turn);
     state.apply(shift(&state, two, 50)).unwrap();
     assert!(matches!(state.undo_turn(&turn), Err(AppError::State(_))));
     state.save_project().unwrap();
