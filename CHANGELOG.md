@@ -13,6 +13,15 @@ All notable changes to reframe are documented here.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+### feat(app): skills in the chat
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- Start a message with `/rough-cut`, `/captions` or another skill, and the agent works by it. The chat offers names while you type.
+- *Skills* shows what each one tells the agent. Switch them on and off, write your own, import one from a file or an address, or let the agent turn a conversation into a draft that you change and save.
+- A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
+
+Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
 
 ### feat(app): edit by chatting, with your own AI provider
 
@@ -25,6 +34,15 @@ All notable changes to reframe are documented here.
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+### feat(agent): a runtime for helpers
+
+**Area:** `feat(agent)`
+
+- Groundwork: the agent can give parts of its work to helpers that run beside it, each with its own budget and fewer rights, and that bring back a checked result. They survive a restart and stop with the agent.
+- All requests to one provider now share a pace, so that agents do not run into its limits for each other.
+
+No helper is part of reframe yet.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`

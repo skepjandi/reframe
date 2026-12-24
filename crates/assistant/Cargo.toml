@@ -21,6 +21,7 @@ reframe-agent = { path = "../agent", features = ["project"] }
 reframe-core = { path = "../core" }
 reframe-mcp = { path = "../mcp", optional = true }
 reframe-session = { path = "../session" }
+reframe-skills = { path = "../skills" }
 reframe-tools = { path = "../tools" }
 base64 = "0.22"
 # The system's own store for keys, one crate for each system.

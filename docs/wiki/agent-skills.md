@@ -1,6 +1,6 @@
 # Agent Skills
 
-> **Status: Implemented** in crate `reframe-skills`, the agent's loop, `reframe mcp` and the command line. The app's settings for skills and `/name` in its chat are [#95](https://github.com/skepjandi/reframe/issues/95).
+> **Status: Implemented** in crate `reframe-skills`, the agent's loop, `reframe mcp`, the command line and the app ([Chat and AI Settings](./chat-and-ai-settings.md#skills)).
 
 A skill is a text that tells an agent how to do one kind of work well: a folder with a `SKILL.md`, in the open [Agent Skills](https://agentskills.io/specification) format that many agents read. The agent sees a list of names and descriptions, and reads a skill when a task calls for it.
 
