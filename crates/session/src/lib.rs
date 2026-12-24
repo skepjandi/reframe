@@ -27,6 +27,7 @@ pub mod smart;
 pub mod smart_job;
 pub mod snapshots;
 pub mod state;
+pub mod strain;
 pub mod templates;
 pub mod text;
 pub mod transcribe;

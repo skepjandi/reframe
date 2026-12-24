@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(mobile): be gentle with a warm phone
+
+**Area:** `feat(mobile)`, `feat(session)`
+
+- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
+- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
+
+Not verified: on a real phone.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
