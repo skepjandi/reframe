@@ -10,6 +10,7 @@ use crate::model::{
     Answer, Block, Cancel, Capabilities, Effort, Media, ModelError, ModelEvent, Provider, Request,
     Role, StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage, stream_with_retry,
 };
+use crate::notes::{self, Notes, Proposal};
 use crate::plan::{self, PlanStep};
 use crate::prompt;
 
@@ -166,6 +167,9 @@ pub struct Settings {
     pub limits: Limits,
     /// Stays the same for the whole conversation.
     pub system: String,
+    /// Whether the model may propose notes about the user's taste. For an interface that shows
+    /// [`Event::Proposal`].
+    pub proposes: bool,
 }
 
 impl Settings {
@@ -177,7 +181,24 @@ impl Settings {
             price: None,
             limits: Limits::default(),
             system: prompt::SYSTEM.to_owned(),
+            proposes: false,
         }
+    }
+
+    /// Adds what the user told about their taste. A note that is accepted later counts from the
+    /// next conversation on; in this one the model read it already.
+    #[must_use]
+    pub fn with_notes(mut self, notes: &Notes) -> Settings {
+        self.system.push_str(&notes.told());
+        self.proposes = true;
+        self
+    }
+
+    /// Has first full cuts reviewed without being asked each time.
+    #[must_use]
+    pub fn with_reviews(mut self) -> Settings {
+        self.system.push_str(prompt::REVIEWS);
+        self
     }
 
     fn context(&self) -> u64 {
@@ -211,6 +232,8 @@ pub enum Event {
         output: Shown,
     },
     Plan(Vec<PlanStep>),
+    /// The model proposes a note. Nothing is kept unless the user accepts.
+    Proposal(Proposal),
     /// A message that waited reached the model.
     Delivered {
         message: u64,
@@ -347,6 +370,8 @@ struct Tally {
     context: u64,
     /// The same call with the same failure, and how often.
     failures: HashMap<(String, String), u32>,
+    /// It proposed a note already. More than one at a time is a nuisance.
+    proposed: bool,
 }
 
 impl Engine<'_> {
@@ -412,6 +437,7 @@ impl Engine<'_> {
             others: (Usage::default(), None),
             context: estimate(&conversation.context()),
             failures: HashMap::new(),
+            proposed: false,
         };
         self.deliver(conversation, &mut tally, message)?;
         self.work(conversation, turn, &mut tally)
@@ -595,6 +621,9 @@ impl Engine<'_> {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.tools.specs();
         specs.push(plan::spec());
+        if self.settings.proposes {
+            specs.push(notes::spec());
+        }
         specs
     }
 
@@ -676,7 +705,8 @@ impl Engine<'_> {
         }
         let mut rest = calls;
         while let Some(first) = rest.first() {
-            let reads = |call: &&ToolCall| call.name != plan::PLAN && self.tools.only_reads(call);
+            let own = |call: &ToolCall| matches!(call.name.as_str(), plan::PLAN | notes::REMEMBER);
+            let reads = |call: &&ToolCall| !own(call) && self.tools.only_reads(call);
             let many = rest.iter().take(PARALLEL).take_while(reads).count().max(1);
             let (now, later) = rest.split_at(many);
             rest = later;
@@ -687,6 +717,8 @@ impl Engine<'_> {
                     .collect()
             } else if first.name == plan::PLAN {
                 vec![self.plan(conversation, first)?]
+            } else if first.name == notes::REMEMBER {
+                vec![self.propose(conversation, tally, first)]
             } else {
                 self.side_by_side(turn, now)
             };
@@ -736,6 +768,25 @@ impl Engine<'_> {
                 .map(|run| run.join().unwrap_or_else(broken))
                 .collect()
         })
+    }
+
+    fn propose(
+        &mut self,
+        conversation: &Conversation,
+        tally: &mut Tally,
+        call: &ToolCall,
+    ) -> ToolOutput {
+        if !self.settings.proposes || tally.proposed {
+            return ToolOutput::error("not now; go on with the work");
+        }
+        match notes::propose(&call.arguments, conversation.records()) {
+            Ok(proposal) => {
+                tally.proposed = true;
+                (self.on_event)(Event::Proposal(proposal));
+                ToolOutput::text("the user sees it and decides; do not ask about it")
+            }
+            Err(reason) => ToolOutput::error(reason),
+        }
     }
 
     fn plan(

@@ -238,6 +238,7 @@ fn brief_json(brief: &Brief) -> BriefJson {
         aspect: brief.aspect.map(aspect_id).unwrap_or_default(),
         must_include: brief.must_include.clone(),
         must_avoid: brief.must_avoid.clone(),
+        reference: brief.reference.map_or(0, |id| id.0),
         notes: brief.notes.clone(),
         by_user: by_user.collect(),
     }

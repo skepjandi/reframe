@@ -155,3 +155,52 @@ fn without_a_key_it_says_what_to_do() {
         .unwrap();
     assert!(String::from_utf8_lossy(&run.stderr).contains("open_router"));
 }
+
+#[test]
+fn the_graders_pass_every_solution_and_find_every_mistake() {
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/basic");
+    let run = reframe()
+        .args(["agent", "eval-check", "--suite", suite])
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&run.stderr).into_owned();
+    assert!(run.status.success(), "{told}");
+    assert!(String::from_utf8_lossy(&run.stdout).starts_with("20 tasks"));
+}
+
+#[test]
+fn an_evaluation_counts_what_came_out_and_not_what_was_said() {
+    let place = tempfile::tempdir().unwrap();
+    let out = place.path().join("results");
+    let say = |words: &str| json!({ "choices": [{ "index": 0, "delta": { "content": words }, "finish_reason": "stop" }] });
+    // Right for the question, and a false claim for the clip.
+    let (address, thread) = server(vec![say("26 seconds."), say("I removed it.")]);
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/basic");
+    let mut asked = Vec::new();
+    for task in ["only-a-question", "remove-clip"] {
+        let run = reframe()
+            .env("REFRAME_AGENT_KEY", "my-key")
+            .args(["agent", "eval", "--suite", suite, "--only", task])
+            .args(["--repeat", "1", "--service", "custom", "--model", "small"])
+            .args(["--address", &address, "--out"])
+            .arg(out.join(task))
+            .output()
+            .unwrap();
+        let told = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(run.status.success(), "{told}");
+        let score = std::fs::read(out.join(task).join(format!("{task}-1/score.json"))).unwrap();
+        asked.push(serde_json::from_slice::<Value>(&score).unwrap());
+    }
+    thread.join().unwrap();
+    assert_eq!(
+        (&asked[0]["passed"], &asked[0]["wrongly_done"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(
+        (&asked[1]["passed"], &asked[1]["wrongly_done"]),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(asked[1]["said"], "I removed it.");
+    let table = std::fs::read_to_string(out.join("remove-clip/results.md")).unwrap();
+    assert!(table.contains("| remove-clip | 0/1 |"), "{table}");
+}

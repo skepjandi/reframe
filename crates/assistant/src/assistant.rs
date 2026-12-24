@@ -12,10 +12,12 @@ use reframe_agent::conversation::{Conversation, Listed, Record};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
 use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff};
 use reframe_agent::model::{Cancel, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text};
+use reframe_agent::notes::{NoteError, Notes};
 use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
+use reframe_core::brief::{BriefChange, Who};
 use reframe_session::state::EditorState;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
@@ -55,8 +57,10 @@ const MAX_SKILL: usize = 64 * 1024;
 pub const ACTIONS: &[&str] = &[
     "accept",
     "accept_draft",
+    "add_note",
     "agree_agent",
     "answer",
+    "change_note",
     "change_waiting",
     "changes",
     "choose_agent",
@@ -66,6 +70,8 @@ pub const ACTIONS: &[&str] = &[
     "connect",
     "delete_conversation",
     "delete_key",
+    "delete_note",
+    "delete_notes",
     "delete_skill",
     "details",
     "discard_draft",
@@ -79,6 +85,7 @@ pub const ACTIONS: &[&str] = &[
     "helper_chat",
     "import_skill",
     "keep_for_session",
+    "keep_note",
     "leave_agent",
     "look_at_draft",
     "new_conversation",
@@ -95,12 +102,14 @@ pub const ACTIONS: &[&str] = &[
     "set_limit",
     "set_mode",
     "set_price",
+    "set_reviews",
     "set_sending",
     "show_skill",
     "sign_in",
     "stop",
     "stop_helper",
     "stop_sign_in",
+    "switch_note",
     "switch_skill",
     "take_back",
     "tell_helper",
@@ -153,6 +162,11 @@ pub struct Assistant {
     /// The project these belong to: [`EditorState::opened`].
     opened: u64,
     skills: Skills,
+    /// What the user likes, for every project.
+    notes: Notes,
+    /// The notes this conversation began with. New ones count from the next one on, because the
+    /// text before a conversation stays the same.
+    told: Notes,
     /// The agent goes by skills or tools that are not the current ones.
     outdated: bool,
     project: Option<PathBuf>,
@@ -224,6 +238,11 @@ fn number(arguments: &Value, name: &str) -> Result<u64, String> {
     number.ok_or_else(|| format!("`{name}` is missing"))
 }
 
+/// Of a list. No list is as long as this number can be.
+fn place(index: u64) -> usize {
+    usize::try_from(index).unwrap_or(usize::MAX)
+}
+
 fn flag(arguments: &Value, name: &str) -> Result<bool, String> {
     let flag = arguments[name].as_bool();
     flag.ok_or_else(|| format!("`{name}` is missing"))
@@ -253,6 +272,8 @@ impl Assistant {
             desk: Desk::new(wake),
             opened: 0,
             skills: Skills::default(),
+            notes: Notes::default(),
+            told: Notes::default(),
             outdated: false,
             project: None,
             caller: None,
@@ -291,6 +312,8 @@ impl Assistant {
         self.settings = Settings::load(folder);
         self.folder = Some(folder.to_path_buf());
         self.skills.set_settings(folder);
+        self.notes = Notes::load(folder);
+        self.told = self.notes.clone();
         self.outdated = true;
         self.look_for_key();
         self.after_settings();
@@ -387,11 +410,14 @@ impl Assistant {
     /// The models of the agent and its helpers. One [`Paced`] provider sends for all of them, and
     /// behind it stands the [`Gate`], so what holds for the agent holds for every helper.
     fn staff(&self) -> Option<Staff> {
-        let (provider, main) = self.turn_settings()?;
+        let (provider, mut main) = self.turn_settings()?;
+        if self.settings.reviews {
+            main = main.with_reviews();
+        }
         let helper = self.settings.provider()?.1.helper.as_ref();
         Some(Staff {
             provider: Arc::new(Paced::new(provider)),
-            main,
+            main: main.with_notes(&self.told),
             helper: helper.map(|model| self.settings_for(model)),
         })
     }
@@ -476,6 +502,7 @@ impl Assistant {
             "pictures": self.settings.pictures,
             "media": self.settings.media,
             "cents": self.settings.cents,
+            "reviews": self.settings.reviews,
             "ready": self.readiness(),
             "key_store": self.key.err().map(|error| match error {
                 SecretError::Unavailable => "unavailable",
@@ -487,6 +514,7 @@ impl Assistant {
             "agent": self.own_agent(),
             "skills": self.skills.json(),
             "skill_problem": self.problem,
+            "notes": self.notes.all(),
         })
         .to_string()
     }
@@ -669,6 +697,7 @@ impl Assistant {
     /// Shows `conversation`, or an empty one that begins with the first message.
     fn show(&mut self, conversation: Option<Conversation>) {
         self.close_agent();
+        self.told = self.notes.clone();
         let records = conversation.as_ref().map(Conversation::records);
         let id = conversation.as_ref().map(Conversation::id);
         let helpers = id.and_then(|id| self.helpers_place(id));
@@ -1209,6 +1238,11 @@ impl Assistant {
                 self.outdated |= tools_change;
                 Ok(Value::Null)
             }
+            "set_reviews" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.reviews = on)?;
+                Ok(Value::Null)
+            }
             "set_limit" => {
                 let cents = arguments["cents"]
                     .as_u64()
@@ -1442,6 +1476,48 @@ impl Assistant {
                 self.looking = self.looking.filter(|shown| *shown != draft);
                 Ok(Value::Null)
             }
+            // ---- notes about the user's taste
+            "keep_note" => {
+                let index = usize::try_from(number(arguments, "index")?).unwrap_or(usize::MAX);
+                let keep = flag(arguments, "keep")?;
+                let proposed = self.chat.proposed(index);
+                let (note, everywhere) = proposed.ok_or("this was decided already")?;
+                let note = note.to_owned();
+                if keep && everywhere {
+                    self.change_notes(|notes| notes.add(&note))?;
+                } else if keep {
+                    let mut notes = state.project().brief.notes.clone();
+                    notes.push(note);
+                    let change = BriefChange {
+                        notes: Some(notes),
+                        ..BriefChange::default()
+                    };
+                    let kept = state.set_brief(change, Who::User);
+                    kept.map_err(|error| error.to_string())?;
+                }
+                self.chat.decided(index, keep);
+                Ok(Value::Null)
+            }
+            "add_note" => {
+                let words = text(arguments, "text")?;
+                self.change_notes(|notes| notes.add(words))
+            }
+            "change_note" => {
+                let (index, words) = (number(arguments, "index")?, text(arguments, "text")?);
+                self.change_notes(|notes| notes.change(place(index), words))
+            }
+            "switch_note" => {
+                let (index, on) = (number(arguments, "index")?, flag(arguments, "on")?);
+                self.change_notes(|notes| notes.switch(place(index), on))
+            }
+            "delete_note" => {
+                let index = number(arguments, "index")?;
+                self.change_notes(|notes| notes.delete(place(index)))
+            }
+            "delete_notes" => self.change_notes(|notes| {
+                notes.delete_all();
+                Ok(())
+            }),
             // ---- skills
             "show_skill" => self.skills.show(text(arguments, "id")?),
             "switch_skill" => {
@@ -1531,6 +1607,18 @@ impl Assistant {
             }
             other => Err(format!("there is no action {other:?}")),
         }
+    }
+
+    fn change_notes(
+        &mut self,
+        change: impl FnOnce(&mut Notes) -> Result<(), NoteError>,
+    ) -> Outcome {
+        change(&mut self.notes).map_err(|error| error.to_string())?;
+        if let Some(folder) = &self.folder {
+            self.notes.save(folder).map_err(|error| error.to_string())?;
+        }
+        self.settings_changed = true;
+        Ok(Value::Null)
     }
 
     fn after_skills(&mut self) -> Outcome {

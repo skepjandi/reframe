@@ -151,3 +151,6 @@ xcuserdata/
 .gradle/
 local.properties
 /vendor/vendor
+
+# reframe agent eval
+/eval-results/

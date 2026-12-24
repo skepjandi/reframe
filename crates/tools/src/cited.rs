@@ -13,6 +13,8 @@ use crate::time::{Time, show};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Footage {
     rate: FrameRate,
+    /// How long the edit is.
+    timeline: Ticks,
     /// Without a length: a still image, or a file that cannot be read.
     files: BTreeMap<u64, Option<Ticks>>,
 }
@@ -29,6 +31,7 @@ impl Footage {
             });
         Footage {
             rate: project.canvas.frame_rate,
+            timeline: project.duration(),
             files: files.collect(),
         }
     }
@@ -42,7 +45,8 @@ impl Footage {
             .sum()
     }
 
-    /// Checks every `media` in `value`, and the `from` and `to` beside it.
+    /// Checks every `media` in `value`, and the `from` and `to` beside it, and those in every
+    /// `timeline`.
     ///
     /// # Errors
     /// Names the first one that does not exist, in words for a model.
@@ -51,7 +55,17 @@ impl Footage {
             Value::Array(items) => items.iter().try_for_each(|item| self.check(item)),
             Value::Object(fields) => {
                 if let Some(media) = fields.get("media") {
-                    self.range(media, fields.get("from"), fields.get("to"))?;
+                    let number = media.as_u64().or_else(|| media.as_str()?.parse().ok());
+                    let length = number.and_then(|number| self.files.get(&number));
+                    let length = length.ok_or_else(|| {
+                        let known = self.files.keys().take(50).map(u64::to_string);
+                        let known: Vec<String> = known.collect();
+                        format!("there is no media {media}; there are: {}", known.join(", "))
+                    })?;
+                    self.range(&format!("media {media}"), *length, fields)?;
+                }
+                if let Some(Value::Object(place)) = fields.get("timeline") {
+                    self.range("the timeline", Some(self.timeline), place)?;
                 }
                 fields.values().try_for_each(|field| self.check(field))
             }
@@ -59,13 +73,13 @@ impl Footage {
         }
     }
 
-    fn range(&self, media: &Value, from: Option<&Value>, to: Option<&Value>) -> Result<(), String> {
-        let number = media.as_u64().or_else(|| media.as_str()?.parse().ok());
-        let length = number.and_then(|number| self.files.get(&number));
-        let length = length.ok_or_else(|| {
-            let known: Vec<String> = self.files.keys().take(50).map(u64::to_string).collect();
-            format!("there is no media {media}; there are: {}", known.join(", "))
-        })?;
+    /// Checks `from` and `to` in `fields` against the length of `what`.
+    fn range(
+        &self,
+        what: &str,
+        length: Option<Ticks>,
+        fields: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
         let time = |value: Option<&Value>| match value {
             None => Ok(None),
             Some(value) => {
@@ -76,12 +90,12 @@ impl Footage {
                     .map_err(|error| error.message)
             }
         };
-        let (from, to) = (time(from)?, time(to)?);
+        let (from, to) = (time(fields.get("from"))?, time(fields.get("to"))?);
         if let (Some(from), Some(to)) = (from, to)
             && from >= to
         {
             let (from, to) = (show(from), show(to));
-            return Err(format!("in media {media}, {from} is not before {to}"));
+            return Err(format!("in {what}, {from} is not before {to}"));
         }
         // The end of a file rarely falls on a frame of the project.
         let frame = self.rate.ticks_per_frame();
@@ -90,9 +104,9 @@ impl Footage {
             .filter(|last| length.is_some_and(|length| last.0 > length.0 + frame.0));
         match (last, length) {
             (Some(last), Some(length)) => {
-                let (last, length) = (show(last), show(*length));
+                let (last, length) = (show(last), show(length));
                 Err(format!(
-                    "media {media} is only {length} long, so {last} is not in it"
+                    "{what} is only {length} long, so {last} is not in it"
                 ))
             }
             _ => Ok(()),
@@ -111,6 +125,7 @@ mod tests {
     fn a_range_has_to_be_in_its_file() {
         let footage = Footage {
             rate: FrameRate::FPS_30,
+            timeline: Ticks(4 * TICKS_PER_SECOND),
             files: [(1, Some(Ticks(10 * TICKS_PER_SECOND))), (2, None)].into(),
         };
         assert_eq!(footage.seconds(), 10.0);
@@ -142,5 +157,15 @@ mod tests {
         assert!(one(json!({ "media": 1, "from": "11" })).is_err());
         assert_eq!(one(json!({ "media": 1, "note": "from 0 to 99" })), Ok(()));
         assert_eq!(one(json!({ "from": "99", "to": "1" })), Ok(()));
+        let note = |from: &str, to: &str| {
+            one(json!({ "notes": [{ "timeline": { "from": from, "to": to } }] }))
+        };
+        assert_eq!(note("1", "4"), Ok(()));
+        let error = note("3", "5").unwrap_err();
+        assert!(
+            error.contains("the timeline is only 4 long, so 5"),
+            "{error}"
+        );
+        assert!(note("3", "2").is_err());
     }
 }

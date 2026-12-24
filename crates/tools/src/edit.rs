@@ -514,6 +514,8 @@ pub enum AgentEdit {
         aspect: Option<String>,
         must_include: Option<Vec<String>>,
         must_avoid: Option<Vec<String>>,
+        /// A video of the project the user wants this one to be like, 0 for none
+        reference: Option<u64>,
     },
     /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
     BrandKit {

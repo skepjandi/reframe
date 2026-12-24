@@ -1,0 +1,19 @@
+ask = ["Put the title The Bakery at the start."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "title", contains = "The Bakery", by = 2 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea"] },
+]
+solution = [[
+  { do = "add_text", text = "The Bakery", at = "0", duration = "3" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_text", text = "The Bakery", at = "10", duration = "3" },
+]
+fails = ["title"]

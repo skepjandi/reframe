@@ -1414,7 +1414,17 @@ ApplicationWindow {
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
             onHelperRequested: name => helperDialog.read(name)
+            onBriefRequested: briefDialog.open()
         }
+    }
+    BriefDialog {
+        id: briefDialog
+        brief: win.project.brief || ({})
+        notes: win.agentSettings.notes || []
+        presets: win.registriesData.aspect_presets
+        media: win.assetData.assets
+        edit: win.edit
+        run: win.agent
     }
     HelperDialog {
         id: helperDialog

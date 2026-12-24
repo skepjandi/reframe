@@ -23,7 +23,7 @@ Item {
     Loader {
         id: content
         width: parent.width
-        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, helper: helper, ask: ask,
+        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, helper: helper, proposal: proposal, ask: ask,
                             end: end, note: note })[root.kind] || null
     }
     Component {
@@ -176,6 +176,13 @@ Item {
         }
     }
     Component {
+        id: proposal
+        ChatNote {
+            item: root.item
+            onDecided: keep => root.run("keep_note", { index: root.item.index, keep: keep })
+        }
+    }
+    Component {
         id: ask
         ChatCard {
             item: root.item
@@ -234,6 +241,12 @@ Item {
                     icon: "list-checks"
                     name: "Check the edit for mistakes"
                     onActivated: root.checkRequested()
+                }
+                IconBtn {
+                    icon: "users"
+                    name: "Have the video reviewed with fresh eyes"
+                    enabled: !root.working
+                    onActivated: root.run("send", { text: "Have the video reviewed with fresh eyes, then improve what convinces you.", without: [] })
                 }
             }
         }

@@ -106,7 +106,7 @@ Effect: read.
 | `duration` | string, optional | How long it should be. The brief of the project is used without it |
 | `fps` | number, optional |  |
 | `loudness` | number, optional | The loudness it should have in LUFS, such as -14 |
-| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with |
+| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with. The one of the brief is used without it |
 
 ## `apply_edits`
 
@@ -186,7 +186,7 @@ Effect: edit.
 | `background` | `blur`?, `color`?, `media`? | Behind everything: a colour, an image file, or the main track enlarged and blurred (0 to 100) |
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
-| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 | `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
 
 ## `smart_edit`

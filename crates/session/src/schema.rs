@@ -64,6 +64,8 @@ pub struct BriefJson {
     pub aspect: String,
     pub must_include: Vec<String>,
     pub must_avoid: Vec<String>,
+    /// The media file it takes after; 0 without one.
+    pub reference: u64,
     pub notes: Vec<String>,
     /// The parts the user set, which an agent leaves alone.
     pub by_user: Vec<String>,

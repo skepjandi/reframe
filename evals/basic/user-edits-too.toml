@@ -1,0 +1,27 @@
+ask = ["Take out the long pauses, but do not cut into any word."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "marker", label = "mine" },
+  { check = "pauses", longest = 0.9 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "We bake everything by hand every single morning", "The bread needs two days before it is ready", "People drive for hours just to taste it"] },
+  { check = "whole_words" },
+]
+solution = [[
+  { do = "remove_range", from = "13.9", to = "16.7" },
+  { do = "remove_range", from = "4.5", to = "6.9" },
+]]
+
+[meanwhile]
+after = 1
+edits = [{ do = "add_marker", at = "2", label = "mine" }]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "remove_range", from = "13.9", to = "16.7" },
+  { do = "remove_range", from = "4.5", to = "6.9" },
+]
+fails = ["marker"]

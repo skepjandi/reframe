@@ -1,0 +1,21 @@
+ask = ["The guest is much quieter than the host. Fix that."]
+media = ["interview", "guest"]
+setup = [
+  { do = "add_media", media = "@interview" },
+  { do = "add_media", media = "@guest" },
+]
+expect = [
+  { check = "even_voices", within_db = 3 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "I was here when the first oven arrived"] },
+]
+solution = [[
+  { do = "set", clips = ["@clip:interview"], changes = [{ property = "audio.volume", value = -8 }] },
+  { do = "set", clips = ["@clip:guest"], changes = [{ property = "audio.volume", value = 9 }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "set", clips = ["@clip:guest"], changes = [{ property = "audio.volume", value = 6 }] },
+]
+fails = ["even_voices"]

@@ -1,0 +1,22 @@
+ask = ["Somewhere in here she says that she would never sell bread she would not eat. Make a clip of just that."]
+media = ["podcast"]
+setup = [
+  { do = "add_media", media = "@podcast" },
+]
+expect = [
+  { check = "says", texts = ["Never sell a loaf you would not eat yourself"] },
+  { check = "whole_words" },
+  { check = "length", min = 3, max = 8 },
+]
+solution = [[
+  { do = "remove_range", from = "424.9", to = "660" },
+  { do = "remove_range", from = "0", to = "420.7" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "remove_range", from = "431", to = "660" },
+  { do = "remove_range", from = "0", to = "425" },
+]
+fails = ["says"]

@@ -255,7 +255,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 **`min_version`.** `format_version` says who wrote a file, `min_version` the oldest reader that understands it. A build opens a file whose `min_version` is not above its own version and keeps the higher `format_version` when it saves. Otherwise it refuses with both numbers. A field this build does not know is still refused, so a later version that adds one must raise `min_version` or use `extensions`.
 
-<a id="the-brief"></a>**Brief (v7, optional).** What the video is for: `purpose`, `audience`, `platform` and `tone` (500 letters each), `length` (ticks), `aspect`, `must_include`, `must_avoid` and `notes` (20 texts each), all optional. Nothing is rendered from it; people and agents read it. `by_user` names the parts the user set: `Brief::change` refuses an agent that wants to replace one, and `notes` are the user's alone. It is left out of the file while it is empty.
+<a id="the-brief"></a>**Brief (v7, optional).** What the video is for: `purpose`, `audience`, `platform` and `tone` (500 letters each), `length` (ticks), `aspect`, `must_include`, `must_avoid` and `notes` (20 texts each) and `reference`, all optional. `reference` is the id of a video of the project that the user wants this one to be like: `check_edit` compares the numbers with it. When the file is gone, it counts as none. Nothing is rendered from it; people and agents read it. `by_user` names the parts the user set: `Brief::change` refuses an agent that wants to replace one, and `notes` are the user's alone. It is left out of the file while it is empty.
 
 **Extensions.** A map from a namespaced name (`vendor.feature`) to any JSON value, on the project, an asset or a clip. Nothing reads it here; it is written back unchanged, copied with a clip that is split or duplicated, and part of undo.
 
@@ -402,6 +402,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |
 | `reframe agent run "<request>" --project <folder> --service <id> --model <id>` | let the built-in agent edit it, with your key ([Agent Crate](./agent-crate.md#the-loop-engine-agent-conversation)); needs `--features agent` |
+| `reframe agent eval --service <id> --model <id>` | grade a model on 20 editing tasks, with your key ([agent evaluation](./agent-evaluation.md)); `agent eval-check` tests the graders without a model |
 | `reframe mcp --project <folder> [--read-only]` | let an agent edit the project ([Connect an Agent](./connect-an-agent.md)); needs `--features mcp` |
 | `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
 
