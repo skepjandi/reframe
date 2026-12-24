@@ -1299,6 +1299,7 @@ fn every_action_errors_typed() {
         // captions
         ("import_captions", json!({}).to_string()), // neither text nor path
         ("export_captions", json!({ "format": "bogus" }).to_string()),
+        ("export_timeline", String::new()), // no path
         ("add_cue", json!({ "text": "x", "lane": 999 }).to_string()), // lane out of range
         (
             "update_cue",
