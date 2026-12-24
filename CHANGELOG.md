@@ -56,6 +56,18 @@ Not verified: files from the design tools people use, and phones.
 
 Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
 
+### feat(app): thumbnails, covers and store screenshots
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`, `feat(cli)`
+
+- *Thumbnails and pictures* in the project menu makes stills that belong to the project: blank, from a template, or from a moment of the video with a title where there is room. *Find good moments* offers sharp and bright ones. The player shows the open still, and it is edited like any graphic.
+- One design can be copied to other sizes, one wide picture can be cut into several screens, and the words can be given in other languages.
+- Sizes and rules for YouTube, Instagram, link previews, the App Store and Google Play, each with its source and the day it was read. A set that breaks a rule writes nothing and names the file and the rule. Words that no longer fit in a translation are reported.
+- `reframe stills` writes them without the app, and the export preset *App Store preview* makes a video as Apple asks for.
+- Agents make, translate, look at and export stills.
+
+Not verified: phones, and an upload to a store. Whether eyes are open is not checked.
+
 ### feat(agent): graphics by chat
 
 **Area:** `feat(tools)`, `feat(session)`

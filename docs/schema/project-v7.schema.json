@@ -4528,6 +4528,69 @@
       ],
       "type": "object"
     },
+    "Still": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "$ref": "#/$defs/Rgba",
+          "description": "Behind the graphic. See-through when its alpha says so."
+        },
+        "clip": {
+          "$ref": "#/$defs/Clip",
+          "description": "A graphic. Its times do not matter: a still shows it at rest."
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "languages": {
+          "description": "The words in other languages.",
+          "items": {
+            "$ref": "#/$defs/Translation"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "purpose": {
+          "description": "What it is for: the id of a [`purpose::Purpose`]. One that this version does not know is kept.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "set": {
+          "description": "Stills with the same name here are written and checked together, in their order.",
+          "type": "string"
+        },
+        "slices": {
+          "description": "Written as so many pictures of the same width, side by side.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "description": "In pixels, all slices together. The graphic adapts to it as a graphic does to a video.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "width",
+        "height",
+        "background",
+        "clip"
+      ],
+      "type": "object"
+    },
     "Stop": {
       "additionalProperties": false,
       "properties": {
@@ -5059,6 +5122,27 @@
       ],
       "type": "object"
     },
+    "Translation": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "description": "Such as `de` or `pt-BR`; also the name of its folder.",
+          "type": "string"
+        },
+        "words": {
+          "description": "Texts that are not here stay as they are.",
+          "items": {
+            "$ref": "#/$defs/Words"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "language",
+        "words"
+      ],
+      "type": "object"
+    },
     "Type": {
       "additionalProperties": false,
       "properties": {
@@ -5139,6 +5223,22 @@
         "text"
       ],
       "type": "object"
+    },
+    "Words": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/Id"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "text"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5215,6 +5315,13 @@
       "description": "Notes on the picture, in the order they were written (v7).",
       "items": {
         "$ref": "#/$defs/Pin2"
+      },
+      "type": "array"
+    },
+    "stills": {
+      "description": "Thumbnails, covers and other pictures that go with the video (v7).",
+      "items": {
+        "$ref": "#/$defs/Still"
       },
       "type": "array"
     },

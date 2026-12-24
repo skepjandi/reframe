@@ -22,6 +22,7 @@ use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
+use reframe_core::still::purpose::Format;
 use reframe_core::{
     Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
 };
@@ -38,6 +39,7 @@ use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
 use crate::state::EditorState;
+use crate::stills::{self, NewStill, StillChange, StillExport};
 
 /// Every action name `invoke` understands.
 pub const ACTIONS: &[&str] = &[
@@ -186,6 +188,17 @@ pub const ACTIONS: &[&str] = &[
     "add_pin",
     "set_pin",
     "remove_pin",
+    // stills
+    "still_purposes",
+    "add_still",
+    "copy_still",
+    "set_still",
+    "translate_still",
+    "remove_still",
+    "open_still",
+    "find_moments",
+    "close_moments",
+    "export_stills",
     // captions
     "import_captions",
     "export_captions",
@@ -375,6 +388,15 @@ impl Args<'_> {
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
             .ok_or_else(|| bad(key, "a whole number"))
+    }
+
+    /// `width` and `height`, both or none.
+    fn opt_size(&self) -> Result<Option<(u32, u32)>> {
+        match (self.opt_u32("width")?, self.opt_u32("height")?) {
+            (Some(width), Some(height)) => Ok(Some((width, height))),
+            (None, None) => Ok(None),
+            _ => Err(AppError::invalid("give both width and height")),
+        }
     }
 
     fn opt_u32(&self, key: &str) -> Result<Option<u32>> {
@@ -1227,6 +1249,81 @@ impl EditorState {
                 self.set_pin(a.id("pin")?, a.opt_str("text")?, answer)
             }
             "remove_pin" => self.remove_pin(a.id("pin")?),
+            // ---------------- stills
+            "still_purposes" => Ok(Outcome::data(stills::purposes())),
+            "add_still" => {
+                let made = self.add_still(&NewStill {
+                    purpose: a.opt_str("purpose")?.map(str::to_owned),
+                    size: a.opt_size()?,
+                    name: a.opt_str("name")?.map(str::to_owned),
+                    at: a.opt_ticks("at")?,
+                    template: a.opt_str("template")?.map(str::to_owned),
+                    title: a.opt_str("title")?.map(str::to_owned),
+                    set: a.opt_str("set")?.map(str::to_owned),
+                })?;
+                self.open_still(made.created.first().copied().map(Id), None)?;
+                Ok(made)
+            }
+            "copy_still" => {
+                let (purpose, size) = (a.opt_str("purpose")?, a.opt_size()?);
+                let made = self.copy_still(a.id("still")?, purpose, size)?;
+                self.open_still(made.created.first().copied().map(Id), None)?;
+                Ok(made)
+            }
+            "set_still" => {
+                // An empty purpose is none.
+                let purpose = a.opt_str("purpose")?;
+                let purpose = purpose.map(|id| (!id.is_empty()).then(|| id.to_owned()));
+                let index = a.opt_u32("index")?.map(|index| index as usize);
+                let change = StillChange {
+                    name: a.opt_str("name")?.map(str::to_owned),
+                    size: a.opt_size()?,
+                    purpose,
+                    slices: a.opt_u32("slices")?,
+                    set: a.opt_str("set")?.map(str::to_owned),
+                    background: a.color("background")?,
+                    index,
+                };
+                self.set_still(a.id("still")?, &change)
+            }
+            "translate_still" => {
+                let wrong = || bad("words", "a list of {node, text}");
+                let mut words = Vec::new();
+                for word in a.get("words").and_then(Value::as_array).ok_or_else(wrong)? {
+                    let text = word["text"].as_str().ok_or_else(wrong)?;
+                    words.push((id_of("words", &word["node"])?, text.to_owned()));
+                }
+                self.translate_still(a.id("still")?, a.str("language")?, &words)
+            }
+            "remove_still" => self.remove_still(a.id("still")?),
+            "open_still" => {
+                self.open_still(a.opt_id("still")?, a.opt_str("language")?)?;
+                none
+            }
+            "find_moments" => {
+                self.start_moments()?;
+                none
+            }
+            "close_moments" => {
+                self.close_moments();
+                none
+            }
+            "export_stills" => {
+                let formats = Format::ALL.into_iter();
+                let format = a.opt_str("format")?.map(|name| {
+                    let mut known = formats.clone();
+                    let found = known.find(|format| format.name().eq_ignore_ascii_case(name));
+                    found.ok_or_else(|| bad("format", "png, jpeg or webp"))
+                });
+                self.export_stills(StillExport {
+                    stills: a.ids("stills")?.unwrap_or_default(),
+                    folder: a.path("folder")?,
+                    format: format.transpose()?,
+                    anyway: a.flag("anyway", false)?,
+                    replace: a.flag("replace", false)?,
+                })?;
+                none
+            }
             // ---------------- captions
             "import_captions" => {
                 let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {

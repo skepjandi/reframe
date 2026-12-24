@@ -275,6 +275,9 @@ impl EditorState {
             folder: self.folder().map(|f| f.display().to_string()),
             dirty: self.is_dirty(),
             revision: self.revision(),
+            stills: self.stills_snapshot(),
+            open_still: self.open_still_snapshot(),
+            still_moments: self.moments_snapshot(),
             recovery_pending: self.recovery_pending(),
             missing_media: self
                 .missing_media()

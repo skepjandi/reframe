@@ -7,6 +7,7 @@ use reframe_core::color::Role;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::pin::Pin;
 use reframe_core::property::PropertyPath;
+use reframe_core::still::Still;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
 use reframe_session::state::EditorState;
 use reframe_session::{props, registries};
@@ -49,6 +50,7 @@ pub enum Catalog {
     Transitions,
     Animations,
     GraphicProperties,
+    StillPurposes,
     CameraMoves,
     TextPresets,
     TextAnimations,
@@ -219,6 +221,9 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
     if skip == 0 && open.clone().count() > 0 {
         out["notes_on_the_picture"] = open.take(100).map(note).collect();
     }
+    if skip == 0 && !project.stills.is_empty() {
+        out["stills"] = project.stills.iter().take(100).map(still).collect();
+    }
     let exports = state.folder().filter(|_| skip == 0).map(export::finished);
     if let Some(exports) = exports.filter(|exports| !exports.is_empty()) {
         out["exports"] = json!(exports);
@@ -249,6 +254,30 @@ fn brand(kit: &Brand) -> Value {
         "logos": kit.logos.iter().map(|logo| json!({ "name": short(&logo.name), "media": logo.asset.0 })).collect::<Vec<_>>(),
         "use": "Give colours as written here, with the role, so that they follow the kit. Change the kit only when the user asks.",
     })
+}
+
+/// `clip` is its graphic, which `get_clips` and `edit_graphic` take.
+fn still(still: &Still) -> Value {
+    let mut out = json!({
+        "clip": still.clip.id.0,
+        "name": short(&still.name),
+        "width": still.width,
+        "height": still.height,
+    });
+    if let Some(purpose) = &still.purpose {
+        out["purpose"] = short(purpose).into();
+    }
+    if !still.set.is_empty() {
+        out["set"] = short(&still.set).into();
+    }
+    if still.slices > 1 {
+        out["slices"] = still.slices.into();
+    }
+    if !still.languages.is_empty() {
+        let languages = still.languages.iter().map(|own| own.language.as_str());
+        out["languages"] = languages.collect();
+    }
+    out
 }
 
 fn brief(project: &Project) -> Value {
@@ -575,6 +604,10 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
             json!({ "slots": ["loop"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Loop) }),
             json!({ "slots": ["once"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Once) }),
         ],
+        Catalog::StillPurposes => {
+            let all = reframe_session::stills::purposes();
+            all.as_array().cloned().unwrap_or_default()
+        }
         Catalog::GraphicProperties => crate::graphic::properties(),
         Catalog::CameraMoves => strings(&all.camera_presets),
         Catalog::TextPresets => {

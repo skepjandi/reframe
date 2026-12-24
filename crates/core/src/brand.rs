@@ -228,6 +228,10 @@ pub(crate) fn bind(project: &mut Project) {
         brand.captions = Some(style);
     }
     of_timeline(&mut project.timeline, &brand);
+    for still in &mut project.stills {
+        color(&mut still.background, &brand);
+        of_clip(&mut still.clip, &brand);
+    }
     let sets = project
         .captions
         .sets

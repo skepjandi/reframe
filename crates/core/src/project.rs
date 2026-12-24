@@ -27,6 +27,7 @@ use crate::facts::AssetFacts;
 use crate::keyframe::KeyframeError;
 use crate::pin::{MAX_PINS, Pin};
 use crate::speed::SpeedError;
+use crate::still::{MAX_STILLS, Still};
 use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
 use crate::visual::{FieldResult, check};
@@ -465,6 +466,9 @@ pub struct Project {
     /// Colours, type and motion that the project holds on to (v7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand: Option<Box<Brand>>,
+    /// Thumbnails, covers and other pictures that go with the video (v7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stills: Vec<Still>,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -520,6 +524,7 @@ impl Project {
             teleprompter: Teleprompter::default(),
             brief: Brief::default(),
             brand: None,
+            stills: Vec::new(),
             extensions: Extensions::default(),
             next_id: 2,
         }
@@ -564,8 +569,10 @@ impl Project {
         self.timeline.clip_count()
     }
 
+    /// A clip of the timeline, or the picture of a still.
     pub fn clip(&self, id: Id) -> Option<&Clip> {
-        self.timeline.clip(id)
+        let still = || self.still_of(id).map(|still| &still.clip);
+        self.timeline.clip(id).or_else(still)
     }
 
     /// The operation that turns this project into `other`, another version of it.
@@ -647,6 +654,11 @@ impl Project {
             registry,
         };
         validate_timeline(&ctx, &self.timeline, 0)?;
+        field(Id(0), check(self.stills.len() <= MAX_STILLS, "stills"))?;
+        for still in &self.stills {
+            field(still.id, still.validate())?;
+            validate_clip(&ctx, &still.clip, TrackKind::Overlay, 0)?;
+        }
         self.check_relations()?;
         check_markers(&self.markers)?;
         field(Id(0), check(self.pins.len() <= MAX_PINS, "pins"))?;
@@ -726,6 +738,9 @@ impl Project {
         self.timeline.collect_ids(&mut ids);
         ids.extend(self.markers.iter().map(|m| m.id));
         ids.extend(self.pins.iter().map(|pin| pin.id));
+        self.stills
+            .iter()
+            .for_each(|still| still.collect_ids(&mut ids));
         ids.extend(self.captions.cues.iter().map(|c| c.id));
         for set in &self.captions.sets {
             ids.push(set.id);

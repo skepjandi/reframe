@@ -19,6 +19,7 @@ use reframe_session::actions::Outcome;
 use reframe_session::error::AppError;
 use reframe_session::registries::{self, brief_aspect};
 use reframe_session::state::EditorState;
+use reframe_session::stills::{NewStill, StillChange};
 use reframe_session::{dispatch, props, stock};
 use serde_json::{Map, Value, json};
 
@@ -954,11 +955,97 @@ impl Run<'_> {
                 };
                 self.act(None, |state| state.set_brief(change, Who::Agent))?;
             }
+            AgentEdit::Still {
+                clip,
+                like,
+                purpose,
+                width,
+                height,
+                at,
+                template,
+                title,
+                name,
+                set,
+                slices,
+                r#as,
+            } => {
+                let size = match (width, height) {
+                    (Some(width), Some(height)) => Some((*width, *height)),
+                    (None, None) => None,
+                    _ => {
+                        let reason = "give both `width` and `height`";
+                        return Err(ToolError::invalid(reason).at("width"));
+                    }
+                };
+                let (mut id, mut made) = (None, Vec::new());
+                if let Some(clip) = clip {
+                    id = Some(self.still(clip, "clip")?);
+                } else if let Some(like) = like {
+                    let like = self.still(like, "like")?;
+                    made = self.act(None, |state| {
+                        state.copy_still(like, purpose.as_deref(), size)
+                    })?;
+                } else {
+                    let new = NewStill {
+                        purpose: purpose.clone(),
+                        size,
+                        name: name.clone(),
+                        at: self.opt_time(at.as_ref(), "at")?,
+                        template: template.clone(),
+                        title: title.clone(),
+                        set: set.clone(),
+                    };
+                    made = self.act(None, |state| state.add_still(&new))?;
+                }
+                let is_new = id.is_none();
+                let id = id.or(made.first().copied());
+                let id = id.ok_or_else(|| ToolError::not_now("the still was not made"))?;
+                let change = StillChange {
+                    name: name.clone(),
+                    size: size.filter(|_| !is_new),
+                    purpose: purpose.clone().filter(|_| !is_new).map(Some),
+                    slices: *slices,
+                    set: set.clone(),
+                    ..StillChange::default()
+                };
+                if change != StillChange::default() {
+                    self.act(None, |state| state.set_still(id, &change))?;
+                }
+                let clip = self.project().still(id).map(|still| still.clip.id);
+                self.name(r#as.as_ref(), clip)?;
+            }
+            AgentEdit::TranslateStill {
+                clip,
+                language,
+                words,
+            } => {
+                let id = self.still(clip, "clip")?;
+                let graphic = self.project().still(id).and_then(|still| still.graphic());
+                let mut said = Vec::new();
+                for word in words {
+                    let node = graphic.map(|graphic| crate::graphic::part(graphic, &word.node));
+                    let node = node.ok_or_else(|| ToolError::not_now("the still is empty"))?;
+                    let node = node.map_err(|error| error.at("words"))?;
+                    said.push((node.id, word.text.clone()));
+                }
+                self.act(None, |state| state.translate_still(id, language, &said))?;
+            }
+            AgentEdit::RemoveStill { clip } => {
+                let id = self.still(clip, "clip")?;
+                self.act(None, |state| state.remove_still(id))?;
+            }
             AgentEdit::BrandKit { kit } => {
                 self.act(None, |state| state.use_kit(kit))?;
             }
         }
         Ok(())
+    }
+
+    /// The still with this graphic.
+    fn still(&self, clip: &Ref, field: &str) -> Result<Id> {
+        let clip = self.clip(clip).map_err(|error| error.at(field))?.id;
+        let still = self.project().still_of(clip).map(|still| still.id);
+        still.ok_or_else(|| ToolError::invalid("this clip is in the video and no still").at(field))
     }
 
     // ------------------------------------------------------------ the longer ones

@@ -1,6 +1,7 @@
 //! Mistakes in titles and captions: where they are, how large, how long, and whether they can be read
 //! on what is behind them.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -139,6 +140,24 @@ pub fn read(
     contrast(bench, root, cutout, &titles, false, cancel)?;
     contrast(bench, root, cutout, &captions, true, cancel)?;
     Ok(())
+}
+
+/// What is wrong with the words of a still, given as a project: cut off, or one on another.
+pub fn of_still(project: &Project, root: &Path, cancel: &CancelToken) -> Result<Vec<String>> {
+    let infos = HashMap::new();
+    let mut bench = Bench {
+        project,
+        infos: &infos,
+        known: HashMap::new(),
+        words: HashMap::new(),
+        findings: Vec::new(),
+        unchecked: Vec::new(),
+    };
+    read(&mut bench, root, None, cancel)?;
+    let wrong = [Code::TextCutOff, Code::TextOverlap];
+    let found = bench.findings.into_iter();
+    let found = found.filter(|finding| wrong.contains(&finding.code));
+    Ok(found.map(|finding| finding.message).collect())
 }
 
 /// When to look at something that rests in this part of a clip: where a camera move begins and ends,

@@ -26,11 +26,19 @@ pub(crate) fn refuse_locked(project: &Project, track: Id) -> Result<(), OpError>
 
 /// Refuse an operation that would edit the locked track a clip sits on.
 pub(crate) fn refuse_clip_locked(project: &Project, clip: Id) -> Result<(), OpError> {
+    if project.still_of(clip).is_some() {
+        return Ok(());
+    }
     let loc = locate(&project.timeline, clip)?;
     refuse_locked(project, loc.track)
 }
 
+/// A clip of the timeline, or the picture of a still. What moves, cuts or sorts clips looks for them
+/// with [`locate`] and so never finds a still.
 pub(crate) fn clip_mut(project: &mut Project, id: Id) -> Result<&mut Clip, OpError> {
+    if let Some(at) = project.stills.iter().position(|still| still.clip.id == id) {
+        return Ok(&mut project.stills[at].clip);
+    }
     let loc = locate(&project.timeline, id)?;
     let (track, _) = project
         .timeline

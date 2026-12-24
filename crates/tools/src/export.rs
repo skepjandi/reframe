@@ -7,6 +7,7 @@ use reframe_media::VideoColors;
 use reframe_render::export::Preset;
 use reframe_session::export_job::{ExportSettings, ExportState};
 use reframe_session::state::EditorState;
+use reframe_session::stills::StillExport;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -37,6 +38,8 @@ pub struct Export {
     pub loudness: Option<f64>,
     /// No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp`
     pub transparent: Option<bool>,
+    /// The stills instead of the video, all under this name. When one breaks a rule, nothing is written
+    pub stills: Option<bool>,
 }
 
 fn is_plain(name: &str) -> bool {
@@ -81,7 +84,8 @@ pub(crate) fn finished(root: &Path) -> Vec<String> {
 }
 
 /// A new file in the export folder. Existing ones are never replaced.
-fn place(root: &Path, name: &str, ending: &str) -> Result<PathBuf> {
+/// Without an ending it is a folder.
+fn place(root: &Path, name: &str, ending: Option<&str>) -> Result<PathBuf> {
     let name = name.trim();
     if name.chars().count() > MAX_NAME || !is_plain(name) {
         let reason = "a file name has letters, digits, spaces and - _ ( ) + , . only";
@@ -101,8 +105,11 @@ fn place(root: &Path, name: &str, ending: &str) -> Result<PathBuf> {
         Err(_) => fs::create_dir(&folder).map_err(|_| refused())?,
     }
     let free = |path: &PathBuf| fs::symlink_metadata(path).is_err();
-    let names = std::iter::once(format!("{name}.{ending}"))
-        .chain((2..1000).map(|n| format!("{name}-{n}.{ending}")));
+    let ending = ending
+        .map(|ending| format!(".{ending}"))
+        .unwrap_or_default();
+    let names = std::iter::once(format!("{name}{ending}"))
+        .chain((2..1000).map(|n| format!("{name}-{n}{ending}")));
     let mut paths = names.map(|name| folder.join(name));
     paths
         .find(free)
@@ -115,6 +122,18 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
             "the project has to be saved in a folder first",
         ));
     };
+    if args.stills == Some(true) {
+        let others = (args.preset.is_some(), args.colors.is_some());
+        if others != (false, false) || args.short_side.is_some() || args.loudness.is_some() {
+            let reason = "`stills` takes nothing but a `name`";
+            return Err(ToolError::invalid(reason).at("stills"));
+        }
+        state.export_stills(StillExport {
+            folder: place(&root, &args.name, None)?,
+            ..StillExport::default()
+        })?;
+        return Ok(Job::Export);
+    }
     let id = args.preset.as_deref().unwrap_or("mp4-h264");
     let presets = &reframe_session::registries::registries().export_presets;
     // A folder of pictures cannot be shown in the chat; the user exports those in the editor.
@@ -130,7 +149,7 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
         time.transpose().map_err(|error| error.at(field))
     };
     let (start, end) = (time(&args.from, "from")?, time(&args.to, "to")?);
-    let mut settings = ExportSettings::new(place(&root, &args.name, preset.extension())?);
+    let mut settings = ExportSettings::new(place(&root, &args.name, Some(preset.extension()))?);
     settings.preset = Some(id.to_owned());
     if let Some(name) = &args.colors {
         settings.colors = VideoColors::parse(name).ok_or_else(|| {
@@ -175,12 +194,12 @@ mod tests {
         for name in [
             "", "..", "../out", "a/b", "/etc/x", "a\\b", ".hidden", "a\0b", "C:x", "a.",
         ] {
-            assert!(place(root.path(), name, "mp4").is_err(), "{name:?}");
+            assert!(place(root.path(), name, Some("mp4")).is_err(), "{name:?}");
         }
-        let first = place(root.path(), "My cut", "mp4").unwrap();
+        let first = place(root.path(), "My cut", Some("mp4")).unwrap();
         assert_eq!(first, root.path().join("exports/My cut.mp4"));
         fs::write(&first, "").unwrap();
-        let second = place(root.path(), "My cut", "mp4").unwrap();
+        let second = place(root.path(), "My cut", Some("mp4")).unwrap();
         assert!(second.ends_with("My cut-2.mp4"));
     }
 
@@ -226,7 +245,7 @@ mod tests {
     fn a_link_is_no_export_folder() {
         let (root, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::os::unix::fs::symlink(elsewhere.path(), root.path().join(FOLDER)).unwrap();
-        let refused = place(root.path(), "cut", "mp4").unwrap_err();
+        let refused = place(root.path(), "cut", Some("mp4")).unwrap_err();
         assert_eq!(refused.code, Code::Refused);
         // A file that is a link counts as taken, wherever it leads.
         let root = tempfile::tempdir().unwrap();
@@ -234,7 +253,7 @@ mod tests {
         let link = root.path().join("exports/cut.mp4");
         std::os::unix::fs::symlink(elsewhere.path().join("gone"), link).unwrap();
         assert!(
-            place(root.path(), "cut", "mp4")
+            place(root.path(), "cut", Some("mp4"))
                 .unwrap()
                 .ends_with("cut-2.mp4")
         );

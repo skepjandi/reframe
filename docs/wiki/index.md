@@ -44,6 +44,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Pointing at Things](./pointing-at-things.md) | Notes on the picture: how the user shows an agent what they mean |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
 | [Importing Graphics](./import-graphics.md) | SVG and Lottie files as graphics that can be edited, and what is refused |
+| [Stills](./stills.md) | Thumbnails, covers and store screenshots of a project, and the rules of those who take them |
 | [Servers for the Agent](./servers-for-the-agent.md) | Tools the user adds for the built-in agent, over the Model Context Protocol, and what has to be allowed |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
 | [Agents You Already Have](./outside-agents.md) | Claude Code, Codex, Gemini CLI, opencode and others in reframe's own chat, over the Agent Client Protocol |

@@ -61,7 +61,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `templates`, `library`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `still_purposes`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `templates`, `library`, `caption_formats`, `export_presets` |  |
 | `search` | string, optional | For `library`: words such as "arrow" |
 | `skip` | integer, optional |  |
 
@@ -79,8 +79,10 @@ Effect: read.
 | `detail` | `low`, `normal`, `high`, optional | How large the pictures are. More detail costs more |
 | `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
 | `grid` | boolean, optional | Lines with the pixels of the video, to place something exactly |
+| `language` | string, optional |  |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
+| `still` | number or text, optional | See a still, by its clip |
 | `to` | string, optional |  |
 
 ## `watch`
@@ -204,6 +206,9 @@ Effect: edit.
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `still` | `as`?, `at`?, `clip`?, `height`?, `like`?, `name`?, `purpose`?, `set`?, `slices`?, `template`?, `title`?, `width`? | A thumbnail, cover or store screenshot: a graphic that is not in the video. Without `clip` a new one, like another, from a template or with the video `at` a moment; then `edit_graphic` |
+| `translate_still` | `clip`, `language`, `words` | All its texts in another language; none remove it |
+| `remove_still` | `clip` |  |
 | `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for |
 
 ## `edit_graphic`
@@ -334,6 +339,7 @@ Effect: file.
 | `name` | string | Name of the new file, without folder and ending |
 | `preset` | string, optional | From `list_catalog` export_presets; `mp4-h264` without it |
 | `short_side` | integer, optional | The shorter side in pixels, such as 1080 |
+| `stills` | boolean, optional | The stills instead of the video, all under this name. When one breaks a rule, nothing is written |
 | `to` | string, optional |  |
 | `transparent` | boolean, optional | No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp` |
 
@@ -392,6 +398,8 @@ Effect: file.
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
+| `open_still` | what the player shows is up to the user |
+| `close_moments` | the search of the interface |
 | `export_timeline` | the user takes the cut to another program |
 | `set_brand` | what a kit contains is up to the user |
 | `save_kit` | the kits of the user are theirs |

@@ -111,6 +111,7 @@ fn overlap(a: &ChangeSet, b: &ChangeSet) -> bool {
         ChangeKind::Canvas,
         ChangeKind::Markers,
         ChangeKind::Pins,
+        ChangeKind::Stills,
         ChangeKind::Captions,
         ChangeKind::Meta,
         ChangeKind::Magnet,

@@ -108,6 +108,7 @@ fn export_label(preset: Preset) -> &'static str {
     match preset {
         Preset::Mp4H264 => "MP4 (H.264)",
         Preset::MovH264 => "MOV (H.264)",
+        Preset::AppPreview => "App Store preview",
         Preset::Mp4Hevc => "MP4 (HEVC)",
         Preset::WebmVp9 => "WebM (VP9)",
         Preset::WebmAv1 => "WebM (AV1)",

@@ -185,6 +185,9 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
     if settings.software {
         request.hardware = HwPolicy::Off;
     }
+    if preset == Preset::AppPreview {
+        reframe_render::fit_app_preview(project, &mut request)?;
+    }
     Ok(request)
 }
 
@@ -433,6 +436,35 @@ mod tests {
         assert!(size_for_short_side(1920, 1080, 8).is_err());
         assert!(size_for_short_side(1920, 1080, 9000).is_err());
         assert!(size_for_short_side(8192, 16, 8192).is_err());
+    }
+
+    #[test]
+    fn an_app_preview_is_made_to_apples_rules_or_refused_with_them() {
+        let second = reframe_core::TICKS_PER_SECOND;
+        let canvas = Canvas::new(1290, 2796, FrameRate::FPS_60);
+        let mut p = Project::new("p", canvas).unwrap();
+        let mut s = ExportSettings::new("/tmp/out.mp4");
+        s.preset = Some("app-preview".into());
+        let refused = build_request(&s, &p).unwrap_err().to_string();
+        assert!(refused.contains("15 to 30 seconds"), "{refused}");
+        let wide = build_request(&s, &project(1000, 1000)).unwrap_err();
+        assert!(wide.to_string().contains("886 × 1920"), "{wide}");
+        let add = reframe_core::Operation::AddTrack {
+            kind: reframe_core::TrackKind::Overlay,
+            index: None,
+        };
+        let track = reframe_core::apply(&mut p, add).unwrap().created[0];
+        let clip = reframe_core::Operation::AddClip {
+            track,
+            kind: reframe_core::ClipKind::Effect,
+            start: Ticks::ZERO,
+            duration: Ticks(20 * second),
+            trim_in: Ticks::ZERO,
+        };
+        reframe_core::apply(&mut p, clip).unwrap();
+        let made = build_request(&s, &p).unwrap();
+        assert_eq!(made.resolution, Some((886, 1920)));
+        assert_eq!(made.frame_rate, Some(FrameRate::FPS_30));
     }
 
     #[test]

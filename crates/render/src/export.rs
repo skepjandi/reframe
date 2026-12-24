@@ -43,6 +43,8 @@ pub enum Preset {
     Mp4H264,
     /// H.264 in MOV with AAC.
     MovH264,
+    /// H.264 in MP4 as the App Store takes app previews ([`fit_app_preview`]).
+    AppPreview,
     /// HEVC in MP4 with AAC (hardware encoders only).
     Mp4Hevc,
     /// VP9 in WebM with Opus.
@@ -66,9 +68,10 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 15] = [
+    pub const ALL: [Preset; 16] = [
         Preset::Mp4H264,
         Preset::MovH264,
+        Preset::AppPreview,
         Preset::Mp4Hevc,
         Preset::WebmVp9,
         Preset::WebmAv1,
@@ -88,6 +91,7 @@ impl Preset {
         match self {
             Preset::Mp4H264 => "mp4-h264",
             Preset::MovH264 => "mov-h264",
+            Preset::AppPreview => "app-preview",
             Preset::Mp4Hevc => "mp4-hevc",
             Preset::WebmVp9 => "webm-vp9",
             Preset::WebmAv1 => "webm-av1",
@@ -111,7 +115,7 @@ impl Preset {
     /// The conventional file extension.
     pub fn extension(self) -> &'static str {
         match self {
-            Preset::Mp4H264 | Preset::Mp4Hevc => "mp4",
+            Preset::Mp4H264 | Preset::Mp4Hevc | Preset::AppPreview => "mp4",
             Preset::MovH264 | Preset::MovProRes => "mov",
             Preset::WebmVp9 | Preset::WebmAv1 => "webm",
             Preset::MkvFfv1 => "mkv",
@@ -275,6 +279,18 @@ impl ExportRequest {
                 RateControl::Crf(23),
                 AudioCodec::Aac,
             ),
+            Preset::AppPreview => {
+                let mut kind = video(
+                    VideoCodec::H264,
+                    Container::Mp4,
+                    RateControl::Bitrate(11_000_000),
+                    AudioCodec::Aac,
+                );
+                if let ExportKind::Video(video) = &mut kind {
+                    video.audio_bitrate = 256_000;
+                }
+                kind
+            }
             Preset::Mp4Hevc => video(
                 VideoCodec::Hevc,
                 Container::Mp4,
@@ -500,6 +516,42 @@ fn video_settings(
 }
 
 /// Whether this device can write what `request` asks for, before anything is drawn or written.
+/// Gives an export the size and rate of an app preview, or says which of Apple's rules the video
+/// breaks. The rules are [`reframe_core::still::purpose::APP_PREVIEW`].
+pub fn fit_app_preview(project: &Project, request: &mut ExportRequest) -> Result<()> {
+    let rules = reframe_core::still::purpose::APP_PREVIEW;
+    let refused = |rule: String| Err(RenderError::InvalidRequest(rule));
+    let canvas = &project.canvas;
+    let Some([width, height]) = rules.size_for(canvas.width, canvas.height) else {
+        let sizes = rules.sizes.iter().map(|[w, h]| format!("{w} × {h}"));
+        let sizes: Vec<String> = sizes.collect();
+        return refused(format!(
+            "an app preview has {}, and this video has the shape of {} × {}",
+            sizes.join(", "),
+            canvas.width,
+            canvas.height
+        ));
+    };
+    let end = project.duration();
+    let length = request
+        .range
+        .as_ref()
+        .map_or(end, |range| Ticks(range.end.min(end).0 - range.start.0));
+    let seconds = length.0 as f64 / reframe_core::TICKS_PER_SECOND as f64;
+    let [least, most] = rules.seconds;
+    if !(least..=most).contains(&seconds) {
+        return refused(format!(
+            "an app preview is {least:.0} to {most:.0} seconds long, and this one {seconds:.1}"
+        ));
+    }
+    request.resolution = Some((width, height));
+    let rate = request.frame_rate.unwrap_or(canvas.frame_rate);
+    if rate.as_f64() > rules.frame_rate {
+        request.frame_rate = Some(FrameRate::FPS_30);
+    }
+    Ok(())
+}
+
 pub fn check_export(project: &Project, request: &ExportRequest) -> Result<()> {
     check_request(project, request)?;
     if let ExportKind::Video(video) = request.kind {

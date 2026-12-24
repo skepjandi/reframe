@@ -117,7 +117,7 @@ impl EditorState {
         path.is_file().then_some(path).ok_or_else(missing)
     }
 
-    fn find_template(&self, id: &str) -> Result<Template> {
+    pub(crate) fn find_template(&self, id: &str) -> Result<Template> {
         match template(id) {
             Some(template) => Ok(template),
             None => read(&self.own_template(id)?),

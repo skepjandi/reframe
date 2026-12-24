@@ -62,6 +62,11 @@ pub enum Event {
         id: u64,
         result: Result<Box<crate::check::Report>, String>,
     },
+    /// Moments that make a good still, or why none were looked for; empty when it was stopped.
+    MomentsFound {
+        id: u64,
+        result: Result<Vec<crate::stills::Moment>, String>,
+    },
     /// What was dictated, or why it could not be written down.
     DictationFinished {
         id: u64,

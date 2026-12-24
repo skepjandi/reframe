@@ -271,8 +271,8 @@ fn every_edit_works() {
         .iter()
         .map(|edit| edit["do"].as_str().unwrap())
         .collect();
-    // These need a picture file, a colour table, a catalogue entry, a model or a note, and are
-    // tested below.
+    // These need a picture file, a colour table, a catalogue entry, a model, a note or a still, and
+    // are tested below or in stills.rs.
     let apart = [
         "add_sticker",
         "lut",
@@ -285,6 +285,9 @@ fn every_edit_works() {
         "smooth_slow_motion",
         "answer_note",
         "add_from_library",
+        "still",
+        "translate_still",
+        "remove_still",
     ];
     let page = reframe_tools::reference();
     let section = page.split("`edits`, by `do`:").nth(1).unwrap();
