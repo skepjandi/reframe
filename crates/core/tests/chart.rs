@@ -436,6 +436,23 @@ fn any_chart() -> impl Strategy<Value = Chart> {
         })
 }
 
+/// Numbers that are longer than the chart is wide.
+#[test]
+fn long_numbers_beside_an_axis_leave_room_for_the_chart() {
+    for kind in [ChartKind::Scatter, ChartKind::Line, ChartKind::Bar] {
+        let own = Series {
+            values: vec![Some(0.0), Some(-833_052_261_477_353.8)],
+            ..Series::new("A")
+        };
+        let chart = Chart::new(kind, vec!["a".into(), "b".into()], vec![own]);
+        for node in chart.nodes([210.0, 1160.0], 0.0, 1.0, &measure) {
+            let wide = node.width.unwrap_or(0.0);
+            let shape = !matches!(node.kind, NodeKind::Text { .. });
+            assert!(!shape || node.x + wide <= 212.0, "{kind:?}: {node:?}");
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 300, ..ProptestConfig::default() })]
 
