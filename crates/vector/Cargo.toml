@@ -14,7 +14,13 @@ name = "reframe_vector"
 
 [dependencies]
 reframe-core = { path = "../core" }
+resvg = { version = "0.51", default-features = false }
+serde_json.workspace = true
 thiserror.workspace = true
+usvg = { version = "0.51", default-features = false }
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
