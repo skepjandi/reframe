@@ -696,6 +696,7 @@ fn settings(staff: &Staff, definition: &Definition) -> Settings {
         prompt::HELPER_READS
     };
     settings.system = format!("{}{rights}\n\n{}", prompt::HELPER, definition.instructions);
+    settings.proposes = false;
     settings.limits.rounds = definition.budget.rounds;
     settings.limits.time = definition.budget.time();
     settings.limits.tokens = definition.budget.tokens;

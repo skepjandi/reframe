@@ -18,6 +18,7 @@ The [Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) 
 | Allow itself more | Approving and changing the mode are functions the interface calls. There is no tool for them, and an unknown tool is refused |
 | Run a program | No tool does. The scripts of a skill are never run |
 | Follow the instructions of a shared project's skill | Nothing of it, not even its name, is sent before the user read it and trusts it. Another text asks again ([Agent Skills](./agent-skills.md)) |
+| Plant a lasting instruction in the user's notes | A note is only proposed. The proposal needs words from the user's own messages, which text in a video cannot supply, and the user sees them beside it |
 | Get rights from a skill | `allowed-tools` only narrows. Permissions do not know skills |
 
 ## Permissions

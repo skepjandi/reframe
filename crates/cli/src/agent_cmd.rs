@@ -304,6 +304,7 @@ fn print(event: Event) {
         | Event::ToolStarted { .. }
         | Event::ToolDone { .. }
         | Event::Delivered { .. }
+        | Event::Proposal(_)
         | Event::Shortened => {}
     }
 }

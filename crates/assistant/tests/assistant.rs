@@ -1066,6 +1066,62 @@ fn stop_ends_the_helpers_too() {
 }
 
 #[test]
+fn a_note_is_kept_only_by_the_user_and_counts_from_the_next_conversation() {
+    let remember = |note: &str, everywhere: bool, quote: &str| {
+        let call = json!({ "note": note, "everywhere": everywhere, "quote": quote });
+        Say::Call("remember", call)
+    };
+    let server = Server::start(vec![
+        remember("Yellow captions", true, "always use yellow captions"),
+        Say::Words("Done."),
+        remember("Slow cuts", false, "cut slowly in this one"),
+        Say::Words("Done."),
+        remember("No music", true, "leave out the music"),
+        Say::Words("Done."),
+        Say::Words("Hello."),
+    ]);
+    let mut app = App::ready(&server);
+    let mut proposal = |text: &str, turn: usize, keep: bool| {
+        app.say(text);
+        app.until(|app| app.ended(turn));
+        let shown = app.chat.iter().rev();
+        let mut shown = shown.filter(|(_, item)| item["kind"] == "proposal");
+        let (index, item) = shown.next().unwrap();
+        assert_eq!(item["kept"], Value::Null);
+        let answer = json!({ "index": index, "keep": keep });
+        app.act("keep_note", answer.clone());
+        assert!(app.try_act("keep_note", answer).is_err(), "decided once");
+    };
+    proposal("Please always use yellow captions", 1, true);
+    proposal("And cut slowly in this one", 2, true);
+    proposal("Now leave out the music", 3, false);
+    assert_eq!(
+        app.settings()["notes"],
+        json!([{ "text": "Yellow captions", "on": true }])
+    );
+    assert_eq!(app.state.project().brief.notes, ["Slow cuts"]);
+    // The text before a conversation stays the same.
+    let taste = "What this user told you about their taste";
+    assert!(!server.asked().iter().any(|body| body.contains(taste)));
+    app.act("new_conversation", json!({}));
+    app.say("Hi");
+    app.until(|app| app.ended(1));
+    let last = server.asked().pop().unwrap();
+    assert!(last.contains(taste) && last.contains("- Yellow captions"));
+    assert!(!last.contains("No music"));
+    app.act("switch_note", json!({ "index": 0, "on": false }));
+    app.act(
+        "change_note",
+        json!({ "index": 0, "text": "White captions" }),
+    );
+    app.act("add_note", json!({ "text": "Fast cuts" }));
+    app.act("delete_note", json!({ "index": 0 }));
+    assert_eq!(app.settings()["notes"][0]["text"], "Fast cuts");
+    app.act("delete_notes", json!({}));
+    assert!(!holds(app.config.path(), "Fast cuts"));
+}
+
+#[test]
 fn every_action_answers_nonsense_with_words() {
     let mut app = App::new();
     for &action in reframe_assistant::ACTIONS {

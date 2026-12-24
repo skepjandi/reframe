@@ -14,6 +14,7 @@ pub mod engine;
 pub mod fake;
 pub mod helpers;
 pub mod model;
+pub mod notes;
 pub mod plan;
 #[cfg(feature = "project")]
 pub mod project;

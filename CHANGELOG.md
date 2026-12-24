@@ -97,6 +97,14 @@ Not verified: a full turn with a real, signed-in agent.
 - A version waits as a draft. The agent looks at it, then applies it, keeps it as a project of its own, or throws it away. Applying is one undo step, and is refused where you changed the same thing meanwhile.
 - `reframe agent run` uses them.
 
+### feat(app): a brief for the video, and notes about your taste
+
+**Area:** `feat(app)`, `feat(agent)`, `feat(assistant)`
+
+- *Brief* above the chat says what the video is for: purpose, audience, length, what must be in it. The agent fills in what it understood and leaves alone what you set.
+- Notes about your taste hold for every project and go with each new conversation. The agent may propose one when you state a rule, and shows your own words with it. Nothing is kept unless you press *Remember*.
+- The notes are plain text in the settings. Deleting all of them deletes the file.
+
 ### feat(agent): a scout for long footage
 
 **Area:** `feat(agent)`, `feat(cli)`

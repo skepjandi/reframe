@@ -23,7 +23,7 @@ Item {
     Loader {
         id: content
         width: parent.width
-        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, helper: helper, ask: ask,
+        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, helper: helper, proposal: proposal, ask: ask,
                             end: end, note: note })[root.kind] || null
     }
     Component {
@@ -173,6 +173,13 @@ Item {
             working: root.working
             run: root.run
             onReadRequested: root.helperRequested(root.item.name)
+        }
+    }
+    Component {
+        id: proposal
+        ChatNote {
+            item: root.item
+            onDecided: keep => root.run("keep_note", { index: root.item.index, keep: keep })
         }
     }
     Component {
