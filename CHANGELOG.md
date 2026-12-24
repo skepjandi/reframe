@@ -54,6 +54,13 @@ Nothing uses this in the app yet.
 - Path data is read by the parser from OpenDesigner.
 
 Not drawn yet: that is #108.
+### feat(engine): effects, filters and blending on high-precision and HDR pictures
+
+**Area:** `feat(engine)`, `feat(fx)`
+
+- Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
+- Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
+- Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
 
 ### perf(render): exports are about three times as fast
 

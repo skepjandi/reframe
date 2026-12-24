@@ -5,11 +5,24 @@
 //!
 //! * [`Frame`]: 8-bit RGBA, **straight (non-premultiplied) alpha**, sRGB-encoded, row-major with
 //!   no row padding (`stride == width * 4`), origin at the top-left.
+//! * [`DeepFrame`]: the same picture in half floats, for 10-bit video and strong grading.
+//! * [`HdrFrame`]: half floats with BT.2020 primaries, on the same curve continued above 1.0. White of
+//!   text and graphics is 1.0; brighter values are highlights.
 //! * [`Audio`]: 32-bit float samples, **interleaved** by channel, nominal range -1.0 to 1.0.
+//!
+//! The sample type carries range and colours, so pictures of different kinds cannot be mixed by
+//! mistake. Code that works on all of them is generic over [`Sample`].
+
+mod sample;
+mod transfer;
+
+pub use half::f16;
+pub use sample::{Bright, Fine, HalfSample, MAX_SIGNAL, Sample};
+pub use transfer::{Light, linear_to_srgb, srgb_to_linear};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FrameError {
-    #[error("{width}x{height} frame needs {expected} bytes, got {got}")]
+    #[error("{width}x{height} frame needs {expected} samples, got {got}")]
     BadFrameLength {
         width: u32,
         height: u32,
@@ -26,34 +39,45 @@ pub enum FrameError {
 
 pub const MAX_DIMENSION: u32 = 16384;
 
+/// A picture with four samples per pixel. Use it through [`Frame`], [`DeepFrame`] or
+/// [`HdrFrame`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame {
+pub struct Raster<S> {
     width: u32,
     height: u32,
-    data: Vec<u8>,
+    data: Vec<S>,
 }
 
-impl Frame {
+/// The 8-bit picture of normal projects.
+pub type Frame = Raster<u8>;
+
+/// The high-precision picture of normal projects.
+pub type DeepFrame = Raster<Fine>;
+
+/// The picture of HDR projects.
+pub type HdrFrame = Raster<Bright>;
+
+impl<S: Sample> Raster<S> {
     /// A fully transparent frame.
-    pub fn new(width: u32, height: u32) -> Result<Frame, FrameError> {
-        Frame::filled(width, height, [0, 0, 0, 0])
+    pub fn new(width: u32, height: u32) -> Result<Raster<S>, FrameError> {
+        Raster::filled(width, height, [S::default(); 4])
     }
 
-    pub fn filled(width: u32, height: u32, rgba: [u8; 4]) -> Result<Frame, FrameError> {
+    pub fn filled(width: u32, height: u32, rgba: [S; 4]) -> Result<Raster<S>, FrameError> {
         check_dimensions(width, height)?;
         let pixels = width as usize * height as usize;
         let mut data = Vec::with_capacity(pixels * 4);
         for _ in 0..pixels {
             data.extend_from_slice(&rgba);
         }
-        Ok(Frame {
+        Ok(Raster {
             width,
             height,
             data,
         })
     }
 
-    pub fn from_rgba(width: u32, height: u32, data: Vec<u8>) -> Result<Frame, FrameError> {
+    pub fn from_rgba(width: u32, height: u32, data: Vec<S>) -> Result<Raster<S>, FrameError> {
         check_dimensions(width, height)?;
         let expected = width as usize * height as usize * 4;
         if data.len() != expected {
@@ -64,7 +88,7 @@ impl Frame {
                 got: data.len(),
             });
         }
-        Ok(Frame {
+        Ok(Raster {
             width,
             height,
             data,
@@ -79,24 +103,25 @@ impl Frame {
         self.height
     }
 
-    pub fn data(&self) -> &[u8] {
+    pub fn data(&self) -> &[S] {
         &self.data
     }
 
-    pub fn data_mut(&mut self) -> &mut [u8] {
+    pub fn data_mut(&mut self) -> &mut [S] {
         &mut self.data
     }
 
-    pub fn into_data(self) -> Vec<u8> {
+    pub fn into_data(self) -> Vec<S> {
         self.data
     }
 
-    pub fn row_bytes(&self) -> usize {
+    /// Samples in one row: four per pixel.
+    pub fn row_len(&self) -> usize {
         self.width as usize * 4
     }
 
     /// The pixel at `(x, y)`, or `None` outside the frame.
-    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[S; 4]> {
         if x >= self.width || y >= self.height {
             return None;
         }
@@ -110,7 +135,7 @@ impl Frame {
     }
 
     /// Sets the pixel at `(x, y)`; returns false (and does nothing) outside the frame.
-    pub fn set_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) -> bool {
+    pub fn set_pixel(&mut self, x: u32, y: u32, rgba: [S; 4]) -> bool {
         if x >= self.width || y >= self.height {
             return false;
         }
@@ -208,7 +233,7 @@ mod tests {
     fn frames_validate_shape_and_index_pixels() {
         let mut frame = Frame::filled(3, 2, [10, 20, 30, 255]).unwrap();
         assert_eq!(frame.data().len(), 24);
-        assert_eq!(frame.row_bytes(), 12);
+        assert_eq!(frame.row_len(), 12);
         assert_eq!(frame.pixel(2, 1), Some([10, 20, 30, 255]));
         assert_eq!(frame.pixel(3, 0), None);
         assert!(frame.set_pixel(0, 0, [1, 2, 3, 4]));

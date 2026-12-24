@@ -1,7 +1,7 @@
 //! The basic adjustment sliders. Every parameter has a documented range and a neutral value; the
 //! neutral set is a bit-exact identity.
 
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::error::{FxError, check_range};
 use crate::grade::Look;
@@ -255,7 +255,7 @@ impl Adjustments {
     }
 
     /// Applies only these sliders (a [`Look`] with everything else neutral).
-    pub fn apply(&self, frame: &Frame) -> Result<Frame, FxError> {
+    pub fn apply<S: Sample>(&self, frame: &Raster<S>) -> Result<Raster<S>, FxError> {
         Look {
             adjustments: *self,
             ..Look::default()
@@ -265,11 +265,15 @@ impl Adjustments {
 }
 
 /// Unsharp mask: `out = in + amount * (in - gaussian(in, sigma))` on colour; alpha is kept.
-pub(crate) fn unsharp(frame: &Frame, amount: f32, sigma: f32) -> Result<Frame, FxError> {
+pub(crate) fn unsharp<S: Sample>(
+    frame: &Raster<S>,
+    amount: f32,
+    sigma: f32,
+) -> Result<Raster<S>, FxError> {
     let blurred = gaussian_blur(frame, sigma)?;
     let src = frame.data();
     let blur = blurred.data();
-    let w = frame.row_bytes();
+    let w = frame.row_len();
     pixels::build_rows(frame.width(), frame.height(), |y, row| {
         let base = y as usize * w;
         for (i, out) in row.iter_mut().enumerate().take(w) {
@@ -277,8 +281,8 @@ pub(crate) fn unsharp(frame: &Frame, amount: f32, sigma: f32) -> Result<Frame, F
             *out = if i % 4 == 3 {
                 src[k]
             } else {
-                let s = f32::from(src[k]);
-                pixels::to_u8(s + amount * (s - f32::from(blur[k])))
+                let s = src[k].level();
+                S::from_level(s + amount * (s - blur[k].level()))
             };
         }
     })
@@ -287,6 +291,7 @@ pub(crate) fn unsharp(frame: &Frame, amount: f32, sigma: f32) -> Result<Frame, F
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reframe_frame::Frame;
 
     #[test]
     fn default_is_neutral_and_matches_table() {

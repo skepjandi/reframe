@@ -18,7 +18,7 @@
 //! edge and fade the edge with an analytic one-pixel coverage ramp (anti-aliased borders);
 //! `Nearest` keeps hard edges. The crop rectangle is rounded to whole source pixels.
 
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::color::{premultiply_pixel, unpremultiply_pixel};
 use crate::error::EngineError;
@@ -152,8 +152,8 @@ fn sin_cos_deg(deg: f64) -> (f64, f64) {
 }
 
 /// A validated transform bound to a source and canvas size, ready to evaluate per pixel.
-pub(crate) struct Sampler<'a> {
-    src: &'a Frame,
+pub(crate) struct Sampler<'a, S> {
+    src: &'a Raster<S>,
     x0: i64,
     y0: i64,
     x1: i64,
@@ -171,9 +171,9 @@ pub(crate) struct Sampler<'a> {
     shift: Option<(i64, i64)>,
 }
 
-impl<'a> Sampler<'a> {
+impl<'a, S: Sample> Sampler<'a, S> {
     pub(crate) fn new(
-        src: &'a Frame,
+        src: &'a Raster<S>,
         t: &Transform,
         canvas_w: u32,
         canvas_h: u32,
@@ -238,14 +238,14 @@ impl<'a> Sampler<'a> {
         })
     }
 
-    /// The straight RGBA8 value the transformed layer has at canvas pixel `(x, y)`.
-    pub(crate) fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+    /// The straight pixel the transformed layer has at canvas pixel `(x, y)`.
+    pub(crate) fn pixel(&self, x: u32, y: u32) -> [S; 4] {
         if let Some((dx, dy)) = self.shift {
             let (ix, iy) = (i64::from(x) + dx, i64::from(y) + dy);
             return if ix >= self.x0 && ix < self.x1 && iy >= self.y0 && iy < self.y1 {
                 self.texel(ix, iy)
             } else {
-                [0, 0, 0, 0]
+                [S::default(); 4]
             };
         }
         let qx = f64::from(x) + 0.5 - self.origin[0];
@@ -257,7 +257,7 @@ impl<'a> Sampler<'a> {
         self.sample(u, v)
     }
 
-    fn texel(&self, ix: i64, iy: i64) -> [u8; 4] {
+    fn texel(&self, ix: i64, iy: i64) -> [S; 4] {
         let ix = ix.clamp(self.x0, self.x1 - 1) as usize;
         let iy = iy.clamp(self.y0, self.y1 - 1) as usize;
         let i = (iy * self.src.width() as usize + ix) * 4;
@@ -265,15 +265,15 @@ impl<'a> Sampler<'a> {
         [d[i], d[i + 1], d[i + 2], d[i + 3]]
     }
 
-    fn sample(&self, u: f64, v: f64) -> [u8; 4] {
-        const CLEAR: [u8; 4] = [0, 0, 0, 0];
+    fn sample(&self, u: f64, v: f64) -> [S; 4] {
+        let clear = [S::default(); 4];
         let inside =
             u >= self.x0 as f64 && u < self.x1 as f64 && v >= self.y0 as f64 && v < self.y1 as f64;
         if self.sampling == Sampling::Nearest {
             return if inside {
                 self.texel(u.floor() as i64, v.floor() as i64)
             } else {
-                CLEAR
+                clear
             };
         }
         let cov_x = ((u - self.x0 as f64).min(self.x1 as f64 - u) * self.abs_scale[0] + 0.5)
@@ -282,7 +282,7 @@ impl<'a> Sampler<'a> {
             .clamp(0.0, 1.0);
         let coverage = cov_x * cov_y;
         if coverage <= 0.0 {
-            return CLEAR;
+            return clear;
         }
         let (fu, fv) = (u - 0.5, v - 0.5);
         let (iu, iv) = (fu.floor(), fv.floor());
@@ -327,10 +327,11 @@ impl<'a> Sampler<'a> {
             }
         }
         let a = out[3].clamp(0.0, 1.0);
+        let brightest = a * S::CEILING;
         [
-            out[0].clamp(0.0, a),
-            out[1].clamp(0.0, a),
-            out[2].clamp(0.0, a),
+            out[0].clamp(0.0, brightest),
+            out[1].clamp(0.0, brightest),
+            out[2].clamp(0.0, brightest),
             a,
         ]
     }
@@ -361,12 +362,12 @@ impl Transform {
 }
 
 /// Renders `src` through `transform` onto a transparent `canvas_w` x `canvas_h` frame.
-pub fn transform_frame(
-    src: &Frame,
+pub fn transform_frame<S: Sample>(
+    src: &Raster<S>,
     transform: &Transform,
     canvas_w: u32,
     canvas_h: u32,
-) -> Result<Frame, EngineError> {
+) -> Result<Raster<S>, EngineError> {
     let sampler = Sampler::new(src, transform, canvas_w, canvas_h)?;
     build_frame(canvas_w, canvas_h, |y, row| {
         for (x, out) in row.chunks_exact_mut(4).enumerate() {
@@ -380,6 +381,7 @@ mod tests {
     use super::*;
     use crate::generate::noise;
     use crate::testing::max_abs_diff;
+    use reframe_frame::Frame;
 
     fn tf(f: impl FnOnce(&mut Transform)) -> Transform {
         let mut t = Transform::default();

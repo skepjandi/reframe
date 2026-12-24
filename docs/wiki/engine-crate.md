@@ -4,11 +4,19 @@
 
 ## Colour model
 
-Frames are `reframe_frame::Frame`: RGBA8, straight alpha, sRGB-encoded.
+Pictures are `reframe_frame::Raster<S>`: four samples per pixel, straight alpha, on the sRGB curve. The sample type says which kind of picture it is, so two kinds cannot be mixed by mistake: it does not compile.
+
+| Type | Sample | Colours | Range | For |
+|---|---|---|---|---|
+| `Frame` | `u8` | BT.709 | 0 to 255 | Normal projects |
+| `DeepFrame` | `Fine`, a half float | BT.709 | 0 to 1, ends at white like bytes | 10-bit video and strong grading in normal projects: the same look, finer |
+| `HdrFrame` | `Bright`, a half float | BT.2020 | 0 to 64 (`MAX_SIGNAL`), white of text and graphics at 1.0 | HDR projects |
+
+Every operation here and in [`fx`](./fx-crate.md) is one function, generic over `Sample`. For bytes it calculates exactly what it did before the other kinds existed. **The render graph still draws on `Frame` only**; choosing another kind for a project is the next step of [#143](https://github.com/skepjandi/reframe/issues/143).
 
 - **Blend modes and alpha compositing** follow the W3C Compositing and Blending Level 1 formulas evaluated on the sRGB-encoded values (what browsers and the GPU path do), straight alpha in and out.
 - **Transform resampling** interpolates premultiplied sRGB-encoded values, so transparent texels never bleed colour.
-- **`resize`** (proxies, previews) filters premultiplied values in linear light (sRGB LUTs in `color`).
+- **`resize`** (proxies, previews) filters premultiplied values in linear light (tables in `reframe-frame`).
 - Blurs and gradients interpolate premultiplied sRGB-encoded values.
 - Every output pixel depends only on its own inputs; rows run on `rayon`, so results are **bit-identical for any thread count** (tested on 1, 2 and 7 threads).
 
@@ -24,7 +32,7 @@ Frames are `reframe_frame::Frame`: RGBA8, straight alpha, sRGB-encoded.
 | `background` | `Background` (solid, gradient, blurred scaled copy, image), `letterbox`, `blur` (box / three-pass Gaussian). |
 | `resize` | `resize` with `Area` or `Lanczos3`. |
 | `generate` | `solid`, `linear_gradient`, `radial_gradient`, `checkerboard`, `noise` (seeded). |
-| `color` | premultiply/unpremultiply (frame and pixel), sRGB<->linear LUTs. |
+| `color` | premultiply/unpremultiply (frame and pixel). The sRGB curve and its tables are in `reframe-frame`. |
 | `layers` | `Layer { frame, transform, opacity, blend, mask, order }`, `render_layers(w, h, background, layers)`; transform and blend run fused per pixel and equal transform-then-composite (asserted). |
 | `testing` | `max_abs_diff`, `mean_abs_error`, `psnr`, `assert_frames_close` for goldens. |
 
@@ -56,4 +64,4 @@ The 25 ms target for 1080p was not met on the loaded machine; it was not re-meas
 ## Known limitations
 
 - CPU only; the GPU path does not exist yet, and speed is below real-time headroom at 4K.
-- Blending is done on sRGB-encoded values (W3C default), not in linear light.
+- The render graph blends sRGB-encoded values (W3C default). Linear light exists (`composite_in`) but no project can choose it yet.

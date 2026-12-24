@@ -1,6 +1,6 @@
 //! Layer composition: the frame-graph precursor. No dependency on the project model.
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use crate::background::Background;
 use crate::blend::{BlendMode, composite_with};
@@ -10,8 +10,8 @@ use crate::transform::{Sampler, Transform};
 
 /// One picture to draw: transformed onto the canvas, then blended with `opacity` and `mask`.
 #[derive(Debug, Clone, Copy)]
-pub struct Layer<'a> {
-    pub frame: &'a Frame,
+pub struct Layer<'a, S> {
+    pub frame: &'a Raster<S>,
     pub transform: Transform,
     pub opacity: f32,
     pub blend: BlendMode,
@@ -21,9 +21,9 @@ pub struct Layer<'a> {
     pub order: i32,
 }
 
-impl<'a> Layer<'a> {
+impl<'a, S: Sample> Layer<'a, S> {
     /// A fully opaque `Normal` layer at order 0.
-    pub fn new(frame: &'a Frame, transform: Transform) -> Layer<'a> {
+    pub fn new(frame: &'a Raster<S>, transform: Transform) -> Layer<'a, S> {
         Layer {
             frame,
             transform,
@@ -38,12 +38,12 @@ impl<'a> Layer<'a> {
 /// Renders `background`, then draws every layer bottom to top. Each layer's transform and blend
 /// run in one fused pass; the result equals transforming into a temporary frame and calling
 /// [`composite`](crate::composite) (the tests assert this).
-pub fn render_layers(
+pub fn render_layers<S: Sample>(
     canvas_width: u32,
     canvas_height: u32,
-    background: &Background<'_>,
-    layers: &[Layer<'_>],
-) -> Result<Frame, EngineError> {
+    background: &Background<'_, S>,
+    layers: &[Layer<'_, S>],
+) -> Result<Raster<S>, EngineError> {
     let mut canvas = background.render(canvas_width, canvas_height)?;
     let mut order: Vec<usize> = (0..layers.len()).collect();
     order.sort_by_key(|i| layers[*i].order);
@@ -51,6 +51,7 @@ pub fn render_layers(
         let layer = &layers[i];
         let sampler = Sampler::new(layer.frame, &layer.transform, canvas_width, canvas_height)?;
         composite_with(
+            Light::Encoded,
             &mut canvas,
             layer.blend,
             layer.opacity,
@@ -68,8 +69,9 @@ mod tests {
     use crate::generate::noise;
     use crate::mask::{MaskShape, MaskSpec};
     use crate::transform::{Sampling, transform_frame};
+    use reframe_frame::Frame;
 
-    const BLACK: Background<'static> = Background::Solid([0, 0, 0, 255]);
+    const BLACK: Background<'static, u8> = Background::Solid([0, 0, 0, 255]);
 
     #[test]
     fn no_layers_renders_the_background() {

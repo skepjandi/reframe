@@ -70,16 +70,17 @@ fn params(specs: &[ParamSpec]) -> String {
 
 fn effect_table() -> String {
     let mut s = format!(
-        "{} effects.\n\n| Id | Name | Category | Parameters: kind min..max (default) |\n|---|---|---|---|\n",
+        "{} effects.\n\n| Id | Name | Category | Light | Parameters: kind min..max (default) |\n|---|---|---|---|---|\n",
         effects::all().len()
     );
     for e in effects::all() {
         let _ = writeln!(
             s,
-            "| `{}` | {} | {} | {} |",
+            "| `{}` | {} | {} | {:?} | {} |",
             e.id,
             e.name,
             e.category.label(),
+            e.light,
             params(e.params)
         );
     }

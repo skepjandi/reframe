@@ -3,18 +3,19 @@
 
 use std::f32::consts::TAU;
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use super::{Category, Context, EffectDef, ParamSpec, Resolved, SEED, over};
 use crate::color::hash01;
 use crate::error::FxError;
-use crate::pixels::{build_rows, to_u8};
+use crate::pixels::build_rows;
 
 pub(super) static DEFS: &[EffectDef] = &[
     EffectDef::new(
         "snow",
         "Snow",
         Category::Particles,
+        Light::Encoded,
         &[
             ParamSpec::float("density", 0.0, 1.0, 0.3),
             ParamSpec::float("size", 1.0, 12.0, 3.0),
@@ -22,12 +23,13 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::float("wind", -300.0, 300.0, 20.0),
             SEED,
         ],
-        snow,
+        runs!(snow),
     ),
     EffectDef::new(
         "rain",
         "Rain",
         Category::Particles,
+        Light::Encoded,
         &[
             ParamSpec::float("density", 0.0, 1.0, 0.3),
             ParamSpec::float("length", 2.0, 100.0, 18.0),
@@ -36,19 +38,20 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::float("opacity", 0.0, 1.0, 0.5),
             SEED,
         ],
-        rain,
+        runs!(rain),
     ),
     EffectDef::new(
         "sparks",
         "Sparks",
         Category::Particles,
+        Light::Encoded,
         &[
             ParamSpec::float("density", 0.0, 1.0, 0.2),
             ParamSpec::float("size", 1.0, 10.0, 2.5),
             ParamSpec::float("speed", 0.0, 500.0, 80.0),
             SEED,
         ],
-        sparks,
+        runs!(sparks),
     ),
 ];
 
@@ -56,7 +59,7 @@ const MAX_PARTICLES: usize = 20_000;
 
 /// Particle count for a frame: about `density` particles per 400 pixels, at least one when the
 /// density is above zero.
-fn particle_count(f: &Frame, density: f32) -> usize {
+fn particle_count<S: Sample>(f: &Raster<S>, density: f32) -> usize {
     if density <= 0.0 {
         return 0;
     }
@@ -72,7 +75,7 @@ struct Overlay {
 }
 
 impl Overlay {
-    fn new(f: &Frame) -> Overlay {
+    fn new<S: Sample>(f: &Raster<S>) -> Overlay {
         Overlay {
             w: i64::from(f.width()),
             h: i64::from(f.height()),
@@ -126,8 +129,12 @@ impl Overlay {
     }
 }
 
-fn composite_over(f: &Frame, overlay: &Overlay, colour: [f32; 3]) -> Result<Frame, FxError> {
-    let w = f.row_bytes();
+fn composite_over<S: Sample>(
+    f: &Raster<S>,
+    overlay: &Overlay,
+    colour: [f32; 3],
+) -> Result<Raster<S>, FxError> {
+    let w = f.row_len();
     build_rows(f.width(), f.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let i = y as usize * w + x * 4;
@@ -143,21 +150,25 @@ fn composite_over(f: &Frame, overlay: &Overlay, colour: [f32; 3]) -> Result<Fram
     })
 }
 
-fn composite_add(f: &Frame, overlay: &Overlay, colour: [f32; 3]) -> Result<Frame, FxError> {
-    let w = f.row_bytes();
+fn composite_add<S: Sample>(
+    f: &Raster<S>,
+    overlay: &Overlay,
+    colour: [f32; 3],
+) -> Result<Raster<S>, FxError> {
+    let w = f.row_len();
     build_rows(f.width(), f.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let i = y as usize * w + x * 4;
             let a = overlay.at(x, y as usize);
             for c in 0..3 {
-                out[c] = to_u8(f32::from(f.data()[i + c]) + colour[c] * a);
+                out[c] = S::from_level(f.data()[i + c].level() + colour[c] * a);
             }
             out[3] = f.data()[i + 3];
         }
     })
 }
 
-fn snow(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn snow<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (size, speed, wind, seed) = (r.f("size"), r.f("speed"), r.f("wind"), r.seed("seed"));
     let t = c.time as f32;
     let (w, h) = (f.width() as f32, f.height() as f32);
@@ -174,7 +185,7 @@ fn snow(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     composite_over(f, &overlay, [255.0; 3])
 }
 
-fn rain(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn rain<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (length, speed, opacity, seed) =
         (r.f("length"), r.f("speed"), r.f("opacity"), r.seed("seed"));
     let (sin, cos) = r.f("lean").to_radians().sin_cos();
@@ -197,7 +208,7 @@ fn rain(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     composite_over(f, &overlay, [200.0, 215.0, 235.0])
 }
 
-fn sparks(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn sparks<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (size, speed, seed) = (r.f("size"), r.f("speed"), r.seed("seed"));
     let t = c.time as f32;
     let (w, h) = (f.width() as f32, f.height() as f32);
@@ -220,6 +231,7 @@ fn sparks(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
 mod tests {
     use super::super::{Params, apply};
     use super::*;
+    use reframe_frame::Frame;
 
     fn black(w: u32, h: u32) -> Frame {
         Frame::filled(w, h, [0, 0, 0, 255]).unwrap()

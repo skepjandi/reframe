@@ -7,11 +7,11 @@
 //! pictures left; `WipeLeft` reveals `b` from the right edge towards the left; `WipeRight` from
 //! the left edge. Edges of wipes are anti-aliased by a one-pixel ramp. Mixing is premultiplied.
 
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::background::{BlurKind, blur};
 use crate::blend::{BlendMode, composite};
-use crate::color::{premultiply_pixel, to_u8, unpremultiply_pixel};
+use crate::color::{premultiply_pixel, unpremultiply_pixel};
 use crate::error::EngineError;
 use crate::generate::{solid, splitmix64};
 use crate::transform::{FitMode, Sampling, Transform, transform_frame};
@@ -230,16 +230,16 @@ impl TransitionKind {
 }
 
 /// Premultiplied mix of two straight pixels; `t <= 0` is exactly `a`, `t >= 1` exactly `b`.
-fn mix(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
+fn mix<S: Sample>(a: [S; 4], b: [S; 4], t: f32) -> [S; 4] {
     if t <= 0.0 {
         return a;
     }
     if t >= 1.0 {
         return b;
     }
-    if a[3] == 255 && b[3] == 255 {
-        let m = |x: u8, y: u8| to_u8((f32::from(x) + (f32::from(y) - f32::from(x)) * t) / 255.0);
-        return [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), 255];
+    if a[3] == S::FULL && b[3] == S::FULL {
+        let m = |x: S, y: S| S::from_unit((x.level() + (y.level() - x.level()) * t) / 255.0);
+        return [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), S::FULL];
     }
     let (pa, pb) = (premultiply_pixel(a), premultiply_pixel(b));
     let mut m = [0.0f32; 4];
@@ -309,7 +309,7 @@ fn reveal(kind: TransitionKind, g: &Geo, x: u32, y: u32) -> Option<f32> {
     })
 }
 
-fn zoomed(frame: &Frame, factor: f32) -> Result<Frame, EngineError> {
+fn zoomed<S: Sample>(frame: &Raster<S>, factor: f32) -> Result<Raster<S>, EngineError> {
     let t = Transform {
         scale: [factor, factor],
         fit: FitMode::Stretch,
@@ -319,10 +319,10 @@ fn zoomed(frame: &Frame, factor: f32) -> Result<Frame, EngineError> {
     transform_frame(frame, &t, frame.width(), frame.height())
 }
 
-fn mix_frames(a: &Frame, b: &Frame, t: f32) -> Result<Frame, EngineError> {
+fn mix_frames<S: Sample>(a: &Raster<S>, b: &Raster<S>, t: f32) -> Result<Raster<S>, EngineError> {
     let (da, db) = (a.data(), b.data());
     build_frame(a.width(), a.height(), |y, row| {
-        let start = y as usize * a.row_bytes();
+        let start = y as usize * a.row_len();
         for (i, out) in row.chunks_exact_mut(4).enumerate() {
             let o = start + i * 4;
             let pa = [da[o], da[o + 1], da[o + 2], da[o + 3]];
@@ -332,7 +332,12 @@ fn mix_frames(a: &Frame, b: &Frame, t: f32) -> Result<Frame, EngineError> {
     })
 }
 
-fn shifted(a: &Frame, b: &Frame, kind: TransitionKind, p: f64) -> Result<Frame, EngineError> {
+fn shifted<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
+    kind: TransitionKind,
+    p: f64,
+) -> Result<Raster<S>, EngineError> {
     use TransitionKind::*;
     let (w, h) = (i64::from(a.width()), i64::from(a.height()));
     let ox = (p * w as f64).round() as i64;
@@ -356,19 +361,24 @@ fn shifted(a: &Frame, b: &Frame, kind: TransitionKind, p: f64) -> Result<Frame, 
     })
 }
 
-fn pick<'f>(
+fn pick<'f, S>(
     first: bool,
-    a: &'f Frame,
+    a: &'f Raster<S>,
     ax: i64,
     ay: i64,
-    b: &'f Frame,
+    b: &'f Raster<S>,
     bx: i64,
     by: i64,
-) -> (&'f Frame, i64, i64) {
+) -> (&'f Raster<S>, i64, i64) {
     if first { (a, ax, ay) } else { (b, bx, by) }
 }
 
-fn glitch(a: &Frame, b: &Frame, seed: u64, p: f64) -> Result<Frame, EngineError> {
+fn glitch<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
+    seed: u64,
+    p: f64,
+) -> Result<Raster<S>, EngineError> {
     const BANDS: u32 = 16;
     let (w, h) = (i64::from(a.width()), a.height());
     let band_h = h.div_ceil(BANDS).max(1);
@@ -388,22 +398,22 @@ fn glitch(a: &Frame, b: &Frame, seed: u64, p: f64) -> Result<Frame, EngineError>
     })
 }
 
-fn luma_of(p: [u8; 4]) -> f32 {
-    (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0
+fn luma_of<S: Sample>(p: [S; 4]) -> f32 {
+    (0.299 * p[0].level() + 0.587 * p[1].level() + 0.114 * p[2].level()) / 255.0
 }
 
 const LUMA_SOFTNESS: f32 = 0.1;
 
 /// Reveals `b` where the luminance of `map` is low first: a pixel switches when progress passes
 /// its luminance, with a `softness` (0..=1) wide blend.
-pub fn luma_wipe(
-    a: &Frame,
-    b: &Frame,
-    map: &Frame,
+pub fn luma_wipe<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
+    map: &Raster<S>,
     progress: f32,
     softness: f32,
     ease: Ease,
-) -> Result<Frame, EngineError> {
+) -> Result<Raster<S>, EngineError> {
     same_size(a, b)?;
     same_size(a, map)?;
     ease.validate()?;
@@ -428,13 +438,13 @@ pub fn luma_wipe(
 
 /// Blends `a` into `b` as `progress` runs 0 to 1, after shaping it with `ease`. Frames must be
 /// the same size.
-pub fn transition(
-    a: &Frame,
-    b: &Frame,
+pub fn transition<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
     kind: TransitionKind,
     progress: f32,
     ease: Ease,
-) -> Result<Frame, EngineError> {
+) -> Result<Raster<S>, EngineError> {
     use TransitionKind::*;
     same_size(a, b)?;
     ease.validate()?;
@@ -454,8 +464,12 @@ pub fn transition(
             shifted(a, b, kind, pd)
         }
         DipToBlack | DipToWhite => {
-            let level = if kind == DipToBlack { 0 } else { 255 };
-            let dip = solid(w, h, [level, level, level, 255])?;
+            let level = if kind == DipToBlack {
+                S::default()
+            } else {
+                S::FULL
+            };
+            let dip = solid(w, h, [level, level, level, S::FULL])?;
             if p < 0.5 {
                 mix_frames(a, &dip, p * 2.0)
             } else {
@@ -484,7 +498,7 @@ pub fn transition(
                 fit: FitMode::Stretch,
                 ..Transform::default()
             };
-            let mut canvas = solid(w, h, [0, 0, 0, 255])?;
+            let mut canvas = solid(w, h, [S::default(), S::default(), S::default(), S::FULL])?;
             composite(
                 &mut canvas,
                 &transform_frame(face, &t, w, h)?,
@@ -502,10 +516,10 @@ pub fn transition(
                 p: pd,
             };
             let (da, db) = (a.data(), b.data());
-            let row_bytes = a.row_bytes();
+            let row_len = a.row_len();
             build_frame(w, h, |y, row| {
                 for (x, out) in row.chunks_exact_mut(4).enumerate() {
-                    let o = y as usize * row_bytes + x * 4;
+                    let o = y as usize * row_len + x * 4;
                     let pa = [da[o], da[o + 1], da[o + 2], da[o + 3]];
                     let pb = [db[o], db[o + 1], db[o + 2], db[o + 3]];
                     let t = reveal(kind, &geo, x as u32, y).unwrap_or(0.0);
@@ -521,6 +535,7 @@ mod tests {
     use super::*;
     use crate::generate::noise;
     use proptest::prelude::*;
+    use reframe_frame::Frame;
     use std::collections::HashSet;
 
     fn pair(w: u32, h: u32) -> (Frame, Frame) {

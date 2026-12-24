@@ -1,6 +1,6 @@
 # fx crate: colour, effects and text
 
-> **Status: implemented and tested** (`crates/fx`, package `reframe-fx`). Everything operates on `reframe_frame::Frame` (RGBA8, straight alpha, sRGB). The tables below are generated from the registries by `crates/fx/tests/wiki_tables.rs` and cannot drift: the test fails when they differ from the code, and `REFRAME_UPDATE_DOCS=1 cargo test -p reframe-fx --test wiki_tables` rewrites them.
+> **Status: implemented and tested** (`crates/fx`, package `reframe-fx`). Effects and grading work on every kind of picture (`Raster<S>`, see [Engine crate](./engine-crate.md)); text is drawn on `Frame` (RGBA8, straight alpha, sRGB). The tables below are generated from the registries by `crates/fx/tests/wiki_tables.rs` and cannot drift: the test fails when they differ from the code, and `REFRAME_UPDATE_DOCS=1 cargo test -p reframe-fx --test wiki_tables` rewrites them.
 
 ## Guarantees
 
@@ -24,7 +24,7 @@
 
 ### Grading order
 
-`Look::apply` validates every parameter, returns a clone for the neutral look (bit-exact identity), and otherwise runs per pixel in this order: levels, exposure (linear light), white balance (temperature, tint; linear light), colour balance, highlights/shadows/whites/blacks, brightness, contrast, HSL bands, hue rotation, saturation, vibrance, curves, LUT layer, fade, vignette, grain; then unsharp-mask sharpening over the result. Saturation -1 is exact Rec. 709 luma, exposure +1 stop doubles linear light; both are tested.
+`Look::apply` validates every parameter, returns a clone for the neutral look (bit-exact identity), and otherwise runs per pixel in this order: levels, exposure (linear light), white balance (temperature, tint; linear light), colour balance, highlights/shadows/whites/blacks, brightness, contrast, HSL bands, hue rotation, saturation, vibrance, curves, LUT layer, fade, vignette, grain; then unsharp-mask sharpening over the result. Stages that are only defined up to white (levels, colour balance, tone, HSL, vibrance, curves, LUT) scale brighter colours into their range and back, so highlights take the look of white instead of being cut off. Saturation -1 is exact Rec. 709 luma, exposure +1 stop doubles linear light; both are tested.
 
 ### LUTs
 
@@ -32,7 +32,7 @@
 
 ### Effects
 
-An effect is `fn(frame, resolved params, context) -> Frame`. `ParamSpec` carries name, kind (`float`, `int`, `bool`, `angle`, `seed`), min, max and default so the UI can build controls and core can validate keyframed values. Output dimensions always equal input dimensions. Unknown parameter names, non-finite and out-of-range values, and non-integral values for integer kinds are rejected. `Context::at(seconds)` supplies time; a seed parameter makes random patterns repeatable.
+An effect is one generic function `fn(picture, resolved params, context) -> picture`, registered for all three kinds of picture with `runs!`. Its `light` says what it is made for: averaging pixels (blurs, tiles, distortions) is closest to nature in linear light, while looks and sliders expect encoded values. `Context::in_light(Light::Linear)` turns linear light on; `EffectDef::apply` then converts around the effects that want it. Bytes are always calculated encoded, because they have too few dark levels. `tests/deep.rs` runs the whole registry on every kind. `ParamSpec` carries name, kind (`float`, `int`, `bool`, `angle`, `seed`), min, max and default so the UI can build controls and core can validate keyframed values. Output dimensions always equal input dimensions. Unknown parameter names, non-finite and out-of-range values, and non-integral values for integer kinds are rejected. `Context::at(seconds)` supplies time; a seed parameter makes random patterns repeatable.
 
 ### Text
 
@@ -134,55 +134,55 @@ All looks are original parameter sets (several use a generated 3D LUT); none is 
 <!-- BEGIN GENERATED:effects -->
 47 effects.
 
-| Id | Name | Category | Parameters: kind min..max (default) |
-|---|---|---|---|
-| `gaussian_blur` | Gaussian blur | Blur | `radius` float 0..64 (4) |
-| `box_blur` | Box blur | Blur | `radius` int 0..64 (3) |
-| `motion_blur` | Motion blur | Blur | `length` float 0..200 (20)<br>`angle` angle 0..360 (0) |
-| `radial_blur` | Spin blur | Blur | `amount` float 0..90 (10)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `zoom_blur` | Zoom blur | Blur | `amount` float 0..1 (0.2)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `sharpen` | Sharpen | Blur | `amount` float 0..4 (1)<br>`radius` float 0.5..10 (1) |
-| `tilt_shift` | Tilt shift | Blur | `radius` float 0..32 (6)<br>`focus` float 0..1 (0.5)<br>`band` float 0..1 (0.15)<br>`softness` float 0.01..1 (0.25) |
-| `blur_vignette` | Blur vignette | Blur | `radius` float 0..32 (6)<br>`inner` float 0..1 (0.4)<br>`softness` float 0.01..1 (0.4) |
-| `pixelate` | Pixelate | Distort | `size` int 1..256 (8) |
-| `mosaic` | Mosaic tiles | Distort | `size` int 2..256 (16)<br>`gap` int 0..16 (1) |
-| `mirror` | Mirror | Distort | `mode` int 0..3 (0) |
-| `kaleidoscope` | Kaleidoscope | Distort | `segments` int 2..32 (6)<br>`angle` angle 0..360 (0)<br>`zoom` float 0.25..4 (1)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `wave` | Wave | Distort | `amplitude` float 0..100 (10)<br>`wavelength` float 2..1000 (80)<br>`speed` float 0..10 (1)<br>`vertical` bool 0..1 (0) |
-| `ripple` | Ripple | Distort | `amplitude` float 0..50 (8)<br>`wavelength` float 4..500 (60)<br>`speed` float 0..10 (1)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `swirl` | Swirl | Distort | `angle` float -720..720 (90)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `bulge` | Bulge | Distort | `strength` float -1..1 (0.5)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `pinch` | Pinch | Distort | `strength` float 0..1 (0.5)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `fisheye` | Fisheye lens | Distort | `strength` float 0..1 (0.5) |
-| `shake` | Camera shake | Distort | `amplitude` float 0..100 (8)<br>`frequency` float 0..60 (12)<br>`rotation` float 0..10 (1)<br>`seed` seed 0..1000000 (1) |
-| `pulse` | Zoom pulse | Distort | `amount` float 0..0.5 (0.1)<br>`speed` float 0..10 (2) |
-| `vignette` | Vignette | Stylize | `amount` float 0..1 (0.6)<br>`radius` float 0..1 (0.35)<br>`softness` float 0.01..1 (0.65) |
-| `duotone` | Duotone | Colour | `shadow_r` int 0..255 (24)<br>`shadow_g` int 0..255 (16)<br>`shadow_b` int 0..255 (72)<br>`highlight_r` int 0..255 (255)<br>`highlight_g` int 0..255 (196)<br>`highlight_b` int 0..255 (140)<br>`amount` float 0..1 (1) |
-| `tritone` | Tritone | Colour | `shadow_r` int 0..255 (10)<br>`shadow_g` int 0..255 (20)<br>`shadow_b` int 0..255 (60)<br>`mid_r` int 0..255 (200)<br>`mid_g` int 0..255 (60)<br>`mid_b` int 0..255 (90)<br>`highlight_r` int 0..255 (255)<br>`highlight_g` int 0..255 (240)<br>`highlight_b` int 0..255 (170)<br>`amount` float 0..1 (1) |
-| `posterize` | Posterize | Colour | `levels` int 2..32 (4) |
-| `solarize` | Solarize | Colour | `threshold` float 0..1 (0.5) |
-| `invert` | Invert | Colour | `amount` float 0..1 (1) |
-| `threshold` | Black and white threshold | Colour | `level` float 0..1 (0.5) |
-| `color_wash` | Colour wash | Colour | `color_r` int 0..255 (255)<br>`color_g` int 0..255 (140)<br>`color_b` int 0..255 (60)<br>`amount` float 0..1 (0.3) |
-| `edge_detect` | Edge detect | Stylize | `strength` float 0..4 (1)<br>`mix` float 0..1 (1) |
-| `sketch` | Pencil sketch | Stylize | `strength` float 0..4 (1.5)<br>`color` float 0..1 (0) |
-| `emboss` | Emboss | Stylize | `strength` float 0..4 (1)<br>`angle` angle 0..360 (135) |
-| `halftone` | Halftone | Stylize | `size` int 2..64 (8)<br>`angle` angle 0..360 (45) |
-| `scanlines` | Scanlines | Stylize | `strength` float 0..1 (0.4)<br>`spacing` int 2..16 (3) |
-| `film_grain` | Film grain | Stylize | `amount` float 0..1 (0.3)<br>`size` int 1..8 (1)<br>`animated` bool 0..1 (1)<br>`seed` seed 0..1000000 (1) |
-| `glitch` | Digital glitch | Glitch | `amount` float 0..1 (0.5)<br>`slices` int 1..32 (8)<br>`rgb_split` int 0..64 (6)<br>`scanlines` float 0..1 (0.3)<br>`rate` int 1..60 (12)<br>`seed` seed 0..1000000 (1) |
-| `rgb_shift` | RGB shift | Glitch | `dx` int -128..128 (6)<br>`dy` int -128..128 (0) |
-| `chromatic_aberration` | Chromatic aberration | Glitch | `strength` float 0..1 (0.3)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
-| `vhs` | VHS tape | Glitch | `bleed` int 0..32 (4)<br>`noise` float 0..1 (0.3)<br>`jitter` int 0..32 (2)<br>`seed` seed 0..1000000 (1) |
-| `line_jitter` | Line jitter | Glitch | `amount` float 0..32 (4)<br>`rate` int 1..60 (24)<br>`seed` seed 0..1000000 (1) |
-| `bloom` | Bloom | Light | `threshold` float 0..1 (0.7)<br>`radius` float 0..64 (12)<br>`intensity` float 0..2 (0.8) |
-| `glow` | Soft glow | Light | `radius` float 0..64 (8)<br>`intensity` float 0..2 (0.6) |
-| `flash` | Flash | Light | `start` float 0..3600 (0)<br>`duration` float 0.01..60 (0.5)<br>`intensity` float 0..1 (0.8)<br>`color_r` int 0..255 (255)<br>`color_g` int 0..255 (255)<br>`color_b` int 0..255 (255) |
-| `strobe` | Strobe | Light | `rate` float 0.1..30 (4)<br>`duty` float 0.05..0.95 (0.5)<br>`intensity` float 0..1 (0.6) |
-| `light_leak` | Light leak | Light | `intensity` float 0..1 (0.6)<br>`hue` float 0..360 (25)<br>`speed` float 0..2 (0.2)<br>`seed` seed 0..1000000 (1) |
-| `snow` | Snow | Particles | `density` float 0..1 (0.3)<br>`size` float 1..12 (3)<br>`speed` float 0..600 (60)<br>`wind` float -300..300 (20)<br>`seed` seed 0..1000000 (1) |
-| `rain` | Rain | Particles | `density` float 0..1 (0.3)<br>`length` float 2..100 (18)<br>`speed` float 100..3000 (900)<br>`lean` float -45..45 (10)<br>`opacity` float 0..1 (0.5)<br>`seed` seed 0..1000000 (1) |
-| `sparks` | Sparks | Particles | `density` float 0..1 (0.2)<br>`size` float 1..10 (2.5)<br>`speed` float 0..500 (80)<br>`seed` seed 0..1000000 (1) |
+| Id | Name | Category | Light | Parameters: kind min..max (default) |
+|---|---|---|---|---|
+| `gaussian_blur` | Gaussian blur | Blur | Linear | `radius` float 0..64 (4) |
+| `box_blur` | Box blur | Blur | Linear | `radius` int 0..64 (3) |
+| `motion_blur` | Motion blur | Blur | Linear | `length` float 0..200 (20)<br>`angle` angle 0..360 (0) |
+| `radial_blur` | Spin blur | Blur | Linear | `amount` float 0..90 (10)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `zoom_blur` | Zoom blur | Blur | Linear | `amount` float 0..1 (0.2)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `sharpen` | Sharpen | Blur | Encoded | `amount` float 0..4 (1)<br>`radius` float 0.5..10 (1) |
+| `tilt_shift` | Tilt shift | Blur | Linear | `radius` float 0..32 (6)<br>`focus` float 0..1 (0.5)<br>`band` float 0..1 (0.15)<br>`softness` float 0.01..1 (0.25) |
+| `blur_vignette` | Blur vignette | Blur | Linear | `radius` float 0..32 (6)<br>`inner` float 0..1 (0.4)<br>`softness` float 0.01..1 (0.4) |
+| `pixelate` | Pixelate | Distort | Linear | `size` int 1..256 (8) |
+| `mosaic` | Mosaic tiles | Distort | Linear | `size` int 2..256 (16)<br>`gap` int 0..16 (1) |
+| `mirror` | Mirror | Distort | Encoded | `mode` int 0..3 (0) |
+| `kaleidoscope` | Kaleidoscope | Distort | Linear | `segments` int 2..32 (6)<br>`angle` angle 0..360 (0)<br>`zoom` float 0.25..4 (1)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `wave` | Wave | Distort | Linear | `amplitude` float 0..100 (10)<br>`wavelength` float 2..1000 (80)<br>`speed` float 0..10 (1)<br>`vertical` bool 0..1 (0) |
+| `ripple` | Ripple | Distort | Linear | `amplitude` float 0..50 (8)<br>`wavelength` float 4..500 (60)<br>`speed` float 0..10 (1)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `swirl` | Swirl | Distort | Linear | `angle` float -720..720 (90)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `bulge` | Bulge | Distort | Linear | `strength` float -1..1 (0.5)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `pinch` | Pinch | Distort | Linear | `strength` float 0..1 (0.5)<br>`radius` float 0..1 (0.5)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `fisheye` | Fisheye lens | Distort | Linear | `strength` float 0..1 (0.5) |
+| `shake` | Camera shake | Distort | Linear | `amplitude` float 0..100 (8)<br>`frequency` float 0..60 (12)<br>`rotation` float 0..10 (1)<br>`seed` seed 0..1000000 (1) |
+| `pulse` | Zoom pulse | Distort | Linear | `amount` float 0..0.5 (0.1)<br>`speed` float 0..10 (2) |
+| `vignette` | Vignette | Stylize | Encoded | `amount` float 0..1 (0.6)<br>`radius` float 0..1 (0.35)<br>`softness` float 0.01..1 (0.65) |
+| `duotone` | Duotone | Colour | Encoded | `shadow_r` int 0..255 (24)<br>`shadow_g` int 0..255 (16)<br>`shadow_b` int 0..255 (72)<br>`highlight_r` int 0..255 (255)<br>`highlight_g` int 0..255 (196)<br>`highlight_b` int 0..255 (140)<br>`amount` float 0..1 (1) |
+| `tritone` | Tritone | Colour | Encoded | `shadow_r` int 0..255 (10)<br>`shadow_g` int 0..255 (20)<br>`shadow_b` int 0..255 (60)<br>`mid_r` int 0..255 (200)<br>`mid_g` int 0..255 (60)<br>`mid_b` int 0..255 (90)<br>`highlight_r` int 0..255 (255)<br>`highlight_g` int 0..255 (240)<br>`highlight_b` int 0..255 (170)<br>`amount` float 0..1 (1) |
+| `posterize` | Posterize | Colour | Encoded | `levels` int 2..32 (4) |
+| `solarize` | Solarize | Colour | Encoded | `threshold` float 0..1 (0.5) |
+| `invert` | Invert | Colour | Encoded | `amount` float 0..1 (1) |
+| `threshold` | Black and white threshold | Colour | Encoded | `level` float 0..1 (0.5) |
+| `color_wash` | Colour wash | Colour | Encoded | `color_r` int 0..255 (255)<br>`color_g` int 0..255 (140)<br>`color_b` int 0..255 (60)<br>`amount` float 0..1 (0.3) |
+| `edge_detect` | Edge detect | Stylize | Encoded | `strength` float 0..4 (1)<br>`mix` float 0..1 (1) |
+| `sketch` | Pencil sketch | Stylize | Encoded | `strength` float 0..4 (1.5)<br>`color` float 0..1 (0) |
+| `emboss` | Emboss | Stylize | Encoded | `strength` float 0..4 (1)<br>`angle` angle 0..360 (135) |
+| `halftone` | Halftone | Stylize | Encoded | `size` int 2..64 (8)<br>`angle` angle 0..360 (45) |
+| `scanlines` | Scanlines | Stylize | Encoded | `strength` float 0..1 (0.4)<br>`spacing` int 2..16 (3) |
+| `film_grain` | Film grain | Stylize | Encoded | `amount` float 0..1 (0.3)<br>`size` int 1..8 (1)<br>`animated` bool 0..1 (1)<br>`seed` seed 0..1000000 (1) |
+| `glitch` | Digital glitch | Glitch | Encoded | `amount` float 0..1 (0.5)<br>`slices` int 1..32 (8)<br>`rgb_split` int 0..64 (6)<br>`scanlines` float 0..1 (0.3)<br>`rate` int 1..60 (12)<br>`seed` seed 0..1000000 (1) |
+| `rgb_shift` | RGB shift | Glitch | Encoded | `dx` int -128..128 (6)<br>`dy` int -128..128 (0) |
+| `chromatic_aberration` | Chromatic aberration | Glitch | Linear | `strength` float 0..1 (0.3)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |
+| `vhs` | VHS tape | Glitch | Encoded | `bleed` int 0..32 (4)<br>`noise` float 0..1 (0.3)<br>`jitter` int 0..32 (2)<br>`seed` seed 0..1000000 (1) |
+| `line_jitter` | Line jitter | Glitch | Encoded | `amount` float 0..32 (4)<br>`rate` int 1..60 (24)<br>`seed` seed 0..1000000 (1) |
+| `bloom` | Bloom | Light | Encoded | `threshold` float 0..1 (0.7)<br>`radius` float 0..64 (12)<br>`intensity` float 0..2 (0.8) |
+| `glow` | Soft glow | Light | Encoded | `radius` float 0..64 (8)<br>`intensity` float 0..2 (0.6) |
+| `flash` | Flash | Light | Encoded | `start` float 0..3600 (0)<br>`duration` float 0.01..60 (0.5)<br>`intensity` float 0..1 (0.8)<br>`color_r` int 0..255 (255)<br>`color_g` int 0..255 (255)<br>`color_b` int 0..255 (255) |
+| `strobe` | Strobe | Light | Encoded | `rate` float 0.1..30 (4)<br>`duty` float 0.05..0.95 (0.5)<br>`intensity` float 0..1 (0.6) |
+| `light_leak` | Light leak | Light | Encoded | `intensity` float 0..1 (0.6)<br>`hue` float 0..360 (25)<br>`speed` float 0..2 (0.2)<br>`seed` seed 0..1000000 (1) |
+| `snow` | Snow | Particles | Encoded | `density` float 0..1 (0.3)<br>`size` float 1..12 (3)<br>`speed` float 0..600 (60)<br>`wind` float -300..300 (20)<br>`seed` seed 0..1000000 (1) |
+| `rain` | Rain | Particles | Encoded | `density` float 0..1 (0.3)<br>`length` float 2..100 (18)<br>`speed` float 100..3000 (900)<br>`lean` float -45..45 (10)<br>`opacity` float 0..1 (0.5)<br>`seed` seed 0..1000000 (1) |
+| `sparks` | Sparks | Particles | Encoded | `density` float 0..1 (0.2)<br>`size` float 1..10 (2.5)<br>`speed` float 0..500 (80)<br>`seed` seed 0..1000000 (1) |
 <!-- END GENERATED:effects -->
 
 ## Text presets

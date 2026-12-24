@@ -1,38 +1,43 @@
 //! Light effects: bloom, glow, flash, strobe and a procedural light leak.
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
-use super::{Category, Context, EffectDef, ParamSpec, Resolved, SEED, map_rgb, screen_float};
-use crate::color::{hash01, hsl_to_rgb, lerp, luma, to_unit};
+use super::{
+    Category, Context, EffectDef, ParamSpec, Resolved, SEED, map_rgb, screen, screen_float,
+};
+use crate::color::{hash01, hsl_to_rgb, lerp, luma};
 use crate::error::FxError;
-use crate::pixels::{FloatImage, build_rows, gaussian_kernel, to_u8};
+use crate::pixels::{FloatImage, build_rows, gaussian_kernel};
 
 pub(super) static DEFS: &[EffectDef] = &[
     EffectDef::new(
         "bloom",
         "Bloom",
         Category::Light,
+        Light::Encoded,
         &[
             ParamSpec::float("threshold", 0.0, 1.0, 0.7),
             ParamSpec::float("radius", 0.0, 64.0, 12.0),
             ParamSpec::float("intensity", 0.0, 2.0, 0.8),
         ],
-        bloom,
+        runs!(bloom),
     ),
     EffectDef::new(
         "glow",
         "Soft glow",
         Category::Light,
+        Light::Encoded,
         &[
             ParamSpec::float("radius", 0.0, 64.0, 8.0),
             ParamSpec::float("intensity", 0.0, 2.0, 0.6),
         ],
-        glow,
+        runs!(glow),
     ),
     EffectDef::new(
         "flash",
         "Flash",
         Category::Light,
+        Light::Encoded,
         &[
             ParamSpec::float("start", 0.0, 3600.0, 0.0),
             ParamSpec::float("duration", 0.01, 60.0, 0.5),
@@ -41,30 +46,32 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::int("color_g", 0, 255, 255),
             ParamSpec::int("color_b", 0, 255, 255),
         ],
-        flash,
+        runs!(flash),
     ),
     EffectDef::new(
         "strobe",
         "Strobe",
         Category::Light,
+        Light::Encoded,
         &[
             ParamSpec::float("rate", 0.1, 30.0, 4.0),
             ParamSpec::float("duty", 0.05, 0.95, 0.5),
             ParamSpec::float("intensity", 0.0, 1.0, 0.6),
         ],
-        strobe,
+        runs!(strobe),
     ),
     EffectDef::new(
         "light_leak",
         "Light leak",
         Category::Light,
+        Light::Encoded,
         &[
             ParamSpec::float("intensity", 0.0, 1.0, 0.6),
             ParamSpec::float("hue", 0.0, 360.0, 25.0),
             ParamSpec::float("speed", 0.0, 2.0, 0.2),
             SEED,
         ],
-        light_leak,
+        runs!(light_leak),
     ),
 ];
 
@@ -75,7 +82,7 @@ fn blurred(img: &FloatImage, sigma: f32) -> FloatImage {
     }
 }
 
-fn bloom(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn bloom<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let thr = r.f("threshold");
     let mut bright = FloatImage::from_frame(f);
     for px in bright.data.as_chunks_mut::<4>().0.iter_mut() {
@@ -87,7 +94,7 @@ fn bloom(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     screen_float(f, &blurred(&bright, r.f("radius")), r.f("intensity"))
 }
 
-fn glow(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn glow<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     screen_float(
         f,
         &blurred(&FloatImage::from_frame(f), r.f("radius")),
@@ -95,7 +102,11 @@ fn glow(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     )
 }
 
-fn mix_toward(f: &Frame, colour: [f32; 3], amount: f32) -> Result<Frame, FxError> {
+fn mix_toward<S: Sample>(
+    f: &Raster<S>,
+    colour: [f32; 3],
+    amount: f32,
+) -> Result<Raster<S>, FxError> {
     map_rgb(f, |_, _, rgb| {
         [
             lerp(rgb[0], colour[0], amount),
@@ -105,7 +116,7 @@ fn mix_toward(f: &Frame, colour: [f32; 3], amount: f32) -> Result<Frame, FxError
     })
 }
 
-fn flash(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn flash<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let elapsed = (c.time as f32 - r.f("start")) / r.f("duration");
     let envelope = if (0.0..1.0).contains(&elapsed) {
         (1.0 - elapsed).powi(2)
@@ -116,13 +127,13 @@ fn flash(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     mix_toward(f, colour, r.f("intensity") * envelope)
 }
 
-fn strobe(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn strobe<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let phase = (c.time * f64::from(r.f("rate"))).rem_euclid(1.0);
     let on = phase < f64::from(r.f("duty"));
     mix_toward(f, [1.0; 3], if on { r.f("intensity") } else { 0.0 })
 }
 
-fn light_leak(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn light_leak<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (intensity, hue, seed) = (r.f("intensity"), r.f("hue"), r.seed("seed"));
     let t = r.f("speed") * c.time as f32;
     let (w, h) = (f.width() as f32, f.height() as f32);
@@ -144,7 +155,7 @@ fn light_leak(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
             }
         })
         .collect();
-    let (src, row_bytes) = (f.data(), f.row_bytes());
+    let (src, row_bytes) = (f.data(), f.row_len());
     build_rows(f.width(), f.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let mut light = [0.0f32; 3];
@@ -157,9 +168,9 @@ fn light_leak(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
             }
             let i = y as usize * row_bytes + x * 4;
             for ch in 0..3 {
-                let s = to_unit(src[i + ch]);
+                let s = src[i + ch].unit();
                 let l = (light[ch] * intensity).clamp(0.0, 1.0);
-                out[ch] = to_u8((1.0 - (1.0 - s) * (1.0 - l)) * 255.0);
+                out[ch] = S::from_unit(screen(s, l));
             }
             out[3] = src[i + 3];
         }
@@ -170,6 +181,7 @@ fn light_leak(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
 mod tests {
     use super::super::{Params, apply, tests::test_frame};
     use super::*;
+    use reframe_frame::Frame;
 
     fn run(id: &str, f: &Frame, p: Params, t: f64) -> Frame {
         apply(id, f, &p, &Context::at(t)).unwrap()

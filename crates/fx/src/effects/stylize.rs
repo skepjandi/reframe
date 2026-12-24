@@ -1,10 +1,10 @@
 //! Stylising and colour effects: vignette, duotone, tritone, posterize, solarize, invert,
 //! threshold, colour wash, edge detect, sketch, emboss, halftone, scanlines and film grain.
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use super::{Category, Context, EffectDef, ParamSpec, Resolved, SEED, half_diagonal, map_rgb};
-use crate::color::{clamp01, lerp, luma, noise, smoothstep, to_byte, to_unit};
+use crate::color::{clamp01, lerp, luma, noise, smoothstep};
 use crate::error::FxError;
 use crate::pixels::{build_rows, fetch, map_pixels, sample, unpremultiply};
 
@@ -13,17 +13,19 @@ pub(super) static DEFS: &[EffectDef] = &[
         "vignette",
         "Vignette",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("amount", 0.0, 1.0, 0.6),
             ParamSpec::float("radius", 0.0, 1.0, 0.35),
             ParamSpec::float("softness", 0.01, 1.0, 0.65),
         ],
-        vignette,
+        runs!(vignette),
     ),
     EffectDef::new(
         "duotone",
         "Duotone",
         Category::Colour,
+        Light::Encoded,
         &[
             ParamSpec::int("shadow_r", 0, 255, 24),
             ParamSpec::int("shadow_g", 0, 255, 16),
@@ -33,12 +35,13 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::int("highlight_b", 0, 255, 140),
             ParamSpec::float("amount", 0.0, 1.0, 1.0),
         ],
-        duotone,
+        runs!(duotone),
     ),
     EffectDef::new(
         "tritone",
         "Tritone",
         Category::Colour,
+        Light::Encoded,
         &[
             ParamSpec::int("shadow_r", 0, 255, 10),
             ParamSpec::int("shadow_g", 0, 255, 20),
@@ -51,113 +54,124 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::int("highlight_b", 0, 255, 170),
             ParamSpec::float("amount", 0.0, 1.0, 1.0),
         ],
-        tritone,
+        runs!(tritone),
     ),
     EffectDef::new(
         "posterize",
         "Posterize",
         Category::Colour,
+        Light::Encoded,
         &[ParamSpec::int("levels", 2, 32, 4)],
-        posterize,
+        runs!(posterize),
     ),
     EffectDef::new(
         "solarize",
         "Solarize",
         Category::Colour,
+        Light::Encoded,
         &[ParamSpec::float("threshold", 0.0, 1.0, 0.5)],
-        solarize,
+        runs!(solarize),
     ),
     EffectDef::new(
         "invert",
         "Invert",
         Category::Colour,
+        Light::Encoded,
         &[ParamSpec::float("amount", 0.0, 1.0, 1.0)],
-        invert,
+        runs!(invert),
     ),
     EffectDef::new(
         "threshold",
         "Black and white threshold",
         Category::Colour,
+        Light::Encoded,
         &[ParamSpec::float("level", 0.0, 1.0, 0.5)],
-        threshold,
+        runs!(threshold),
     ),
     EffectDef::new(
         "color_wash",
         "Colour wash",
         Category::Colour,
+        Light::Encoded,
         &[
             ParamSpec::int("color_r", 0, 255, 255),
             ParamSpec::int("color_g", 0, 255, 140),
             ParamSpec::int("color_b", 0, 255, 60),
             ParamSpec::float("amount", 0.0, 1.0, 0.3),
         ],
-        color_wash,
+        runs!(color_wash),
     ),
     EffectDef::new(
         "edge_detect",
         "Edge detect",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("strength", 0.0, 4.0, 1.0),
             ParamSpec::float("mix", 0.0, 1.0, 1.0),
         ],
-        edge_detect,
+        runs!(edge_detect),
     ),
     EffectDef::new(
         "sketch",
         "Pencil sketch",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("strength", 0.0, 4.0, 1.5),
             ParamSpec::float("color", 0.0, 1.0, 0.0),
         ],
-        sketch,
+        runs!(sketch),
     ),
     EffectDef::new(
         "emboss",
         "Emboss",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("strength", 0.0, 4.0, 1.0),
             ParamSpec::angle("angle", 135.0),
         ],
-        emboss,
+        runs!(emboss),
     ),
     EffectDef::new(
         "halftone",
         "Halftone",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::int("size", 2, 64, 8),
             ParamSpec::angle("angle", 45.0),
         ],
-        halftone,
+        runs!(halftone),
     ),
     EffectDef::new(
         "scanlines",
         "Scanlines",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("strength", 0.0, 1.0, 0.4),
             ParamSpec::int("spacing", 2, 16, 3),
         ],
-        scanlines,
+        runs!(scanlines),
     ),
     EffectDef::new(
         "film_grain",
         "Film grain",
         Category::Stylize,
+        Light::Encoded,
         &[
             ParamSpec::float("amount", 0.0, 1.0, 0.3),
             ParamSpec::int("size", 1, 8, 1),
             ParamSpec::boolean("animated", true),
             SEED,
         ],
-        film_grain,
+        runs!(film_grain),
     ),
 ];
 
-fn vignette(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn vignette<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (amount, radius, soft) = (r.f("amount"), r.f("radius"), r.f("softness"));
     let diag = half_diagonal(f);
     let (cx, cy) = (
@@ -183,14 +197,14 @@ fn mix_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
-fn duotone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn duotone<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (dark, light, amount) = (colour(r, "shadow"), colour(r, "highlight"), r.f("amount"));
     map_rgb(f, |_, _, rgb| {
-        mix_rgb(rgb, mix_rgb(dark, light, luma(rgb)), amount)
+        mix_rgb(rgb, mix_rgb(dark, light, luma(rgb).min(1.0)), amount)
     })
 }
 
-fn tritone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn tritone<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (dark, mid, light, amount) = (
         colour(r, "shadow"),
         colour(r, "mid"),
@@ -198,7 +212,7 @@ fn tritone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
         r.f("amount"),
     );
     map_rgb(f, |_, _, rgb| {
-        let l = luma(rgb);
+        let l = luma(rgb).min(1.0);
         let toned = if l < 0.5 {
             mix_rgb(dark, mid, l * 2.0)
         } else {
@@ -208,22 +222,22 @@ fn tritone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn posterize(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn posterize<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let steps = (r.i("levels") - 1) as f32;
     map_rgb(f, |_, _, rgb| rgb.map(|v| (v * steps).round() / steps))
 }
 
-fn solarize(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn solarize<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let t = r.f("threshold");
     map_rgb(f, |_, _, rgb| rgb.map(|v| if v > t { 1.0 - v } else { v }))
 }
 
-fn invert(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn invert<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let amount = r.f("amount");
     map_rgb(f, |_, _, rgb| rgb.map(|v| lerp(v, 1.0 - v, amount)))
 }
 
-fn threshold(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn threshold<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let level = r.f("level");
     map_rgb(f, |_, _, rgb| {
         if luma(rgb) > level {
@@ -234,27 +248,27 @@ fn threshold(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn color_wash(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn color_wash<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (tint, amount) = (colour(r, "color"), r.f("amount"));
     map_rgb(f, |_, _, rgb| mix_rgb(rgb, tint, amount))
 }
 
 /// Luma of the pixel at `(x, y)`, clamped to the frame.
-fn luma_at(f: &Frame, x: i64, y: i64) -> f32 {
+fn luma_at<S: Sample>(f: &Raster<S>, x: i64, y: i64) -> f32 {
     let p = fetch(f, x, y);
     let a = (p[3] / 255.0).max(f32::EPSILON);
     luma([p[0] / (255.0 * a), p[1] / (255.0 * a), p[2] / (255.0 * a)])
 }
 
 /// Sobel gradient magnitude of luma at `(x, y)`, normalised so a full black/white step is 1.
-fn sobel(f: &Frame, x: i64, y: i64) -> f32 {
+fn sobel<S: Sample>(f: &Raster<S>, x: i64, y: i64) -> f32 {
     let l = |dx: i64, dy: i64| luma_at(f, x + dx, y + dy);
     let gx = -l(-1, -1) - 2.0 * l(-1, 0) - l(-1, 1) + l(1, -1) + 2.0 * l(1, 0) + l(1, 1);
     let gy = -l(-1, -1) - 2.0 * l(0, -1) - l(1, -1) + l(-1, 1) + 2.0 * l(0, 1) + l(1, 1);
     (gx * gx + gy * gy).sqrt() * 0.25
 }
 
-fn edge_detect(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn edge_detect<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (strength, mix) = (r.f("strength"), r.f("mix"));
     map_rgb(f, |x, y, rgb| {
         let e = clamp01(sobel(f, i64::from(x), i64::from(y)) * strength);
@@ -262,7 +276,7 @@ fn edge_detect(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn sketch(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn sketch<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (strength, colour_amount) = (r.f("strength"), r.f("color"));
     map_rgb(f, |x, y, rgb| {
         let ink = clamp01(1.0 - sobel(f, i64::from(x), i64::from(y)) * strength);
@@ -270,23 +284,23 @@ fn sketch(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn emboss(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn emboss<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let strength = r.f("strength");
     let (s, c) = r.f("angle").to_radians().sin_cos();
     map_rgb(f, |x, y, _| {
         let (px, py) = (x as f32, y as f32);
-        let l1 = luma(unit_rgb(sample(f, px + c, py + s)));
-        let l0 = luma(unit_rgb(sample(f, px - c, py - s)));
+        let l1 = luma(unit_rgb::<S>(sample(f, px + c, py + s)));
+        let l0 = luma(unit_rgb::<S>(sample(f, px - c, py - s)));
         [clamp01(0.5 + (l1 - l0) * strength); 3]
     })
 }
 
-fn unit_rgb(p: [f32; 4]) -> [f32; 3] {
-    let a = unpremultiply(p);
-    [to_unit(a[0]), to_unit(a[1]), to_unit(a[2])]
+fn unit_rgb<S: Sample>(p: [f32; 4]) -> [f32; 3] {
+    let a: [S; 4] = unpremultiply(p);
+    [a[0].unit(), a[1].unit(), a[2].unit()]
 }
 
-fn halftone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn halftone<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let size = r.i("size") as f32;
     let (s, c) = r.f("angle").to_radians().sin_cos();
     build_rows(f.width(), f.height(), |y, row| {
@@ -298,23 +312,23 @@ fn halftone(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
                 ((v / size).floor() + 0.5) * size,
             );
             let (sx, sy) = (cu * c - cv * s, cu * s + cv * c);
-            let cell = unpremultiply(sample(f, sx, sy));
-            let rgb = [to_unit(cell[0]), to_unit(cell[1]), to_unit(cell[2])];
+            let cell: [S; 4] = unpremultiply(sample(f, sx, sy));
+            let rgb = [cell[0].unit(), cell[1].unit(), cell[2].unit()];
             let radius = size * std::f32::consts::FRAC_1_SQRT_2 * luma(rgb).sqrt();
             let dist = ((u - cu).powi(2) + (v - cv).powi(2)).sqrt();
             let cover = clamp01(radius - dist + 0.5);
-            let alpha = unpremultiply(sample(f, px, py))[3];
+            let alpha = unpremultiply::<S>(sample(f, px, py))[3];
             out.copy_from_slice(&[
-                to_byte(rgb[0] * cover),
-                to_byte(rgb[1] * cover),
-                to_byte(rgb[2] * cover),
+                S::from_unit(rgb[0] * cover),
+                S::from_unit(rgb[1] * cover),
+                S::from_unit(rgb[2] * cover),
                 alpha,
             ]);
         }
     })
 }
 
-fn scanlines(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn scanlines<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (strength, spacing) = (r.f("strength"), r.i("spacing") as u32);
     map_rgb(f, |_, y, rgb| {
         if y % spacing == 0 {
@@ -325,7 +339,7 @@ fn scanlines(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn film_grain(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn film_grain<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amount, size, seed) = (r.f("amount"), r.i("size") as u32, r.seed("seed"));
     let frame_index = if r.b("animated") {
         (c.time * 24.0).floor() as i64 as u32
@@ -334,7 +348,7 @@ fn film_grain(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     };
     map_pixels(f, |x, y, p| {
         let n = noise(seed, x / size, y / size, frame_index) * amount * 0.3;
-        let apply = |v: u8| to_byte(to_unit(v) + n);
+        let apply = |v: S| S::from_unit(v.unit() + n);
         [apply(p[0]), apply(p[1]), apply(p[2]), p[3]]
     })
 }
@@ -343,6 +357,7 @@ fn film_grain(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
 mod tests {
     use super::super::{Params, apply, tests::test_frame};
     use super::*;
+    use reframe_frame::Frame;
 
     fn run(id: &str, f: &Frame, p: Params) -> Frame {
         apply(id, f, &p, &Context::at(0.0)).unwrap()

@@ -98,7 +98,7 @@ impl RawFrame {
     /// Copies an RGBA [`Frame`] into a new `AV_PIX_FMT_RGBA` frame.
     pub(crate) fn from_rgba(frame: &Frame) -> Result<RawFrame> {
         let raw = RawFrame::video(sys::AV_PIX_FMT_RGBA, frame.width(), frame.height())?;
-        let row = frame.row_bytes();
+        let row = frame.row_len();
         let stride = raw.linesize(0);
         let data = raw.data_ptr(0);
         for y in 0..frame.height() as usize {

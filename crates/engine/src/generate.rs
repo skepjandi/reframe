@@ -1,16 +1,16 @@
 //! Solid, gradient, checkerboard and noise generators. All deterministic.
 
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Raster, Sample};
 
 use crate::color::{premultiply_pixel, unpremultiply_pixel};
 use crate::error::EngineError;
 use crate::util::{build_frame, finite};
 
-pub fn solid(width: u32, height: u32, rgba: [u8; 4]) -> Result<Frame, EngineError> {
-    Ok(Frame::filled(width, height, rgba)?)
+pub fn solid<S: Sample>(width: u32, height: u32, rgba: [S; 4]) -> Result<Raster<S>, EngineError> {
+    Ok(Raster::filled(width, height, rgba)?)
 }
 
-fn lerp_px(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
+fn lerp_px<S: Sample>(a: [S; 4], b: [S; 4], t: f32) -> [S; 4] {
     let (pa, pb) = (premultiply_pixel(a), premultiply_pixel(b));
     let mut m = [0.0f32; 4];
     for i in 0..4 {
@@ -22,13 +22,13 @@ fn lerp_px(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
 /// Linear gradient from `from` to `to`. `angle_deg` is the direction of increasing `t`, measured
 /// clockwise from "left to right" (0 = left to right, 90 = top to bottom). `t` is 0 at the
 /// corner the direction starts from and 1 at the opposite corner; interpolation is premultiplied.
-pub fn linear_gradient(
+pub fn linear_gradient<S: Sample>(
     width: u32,
     height: u32,
-    from: [u8; 4],
-    to: [u8; 4],
+    from: [S; 4],
+    to: [S; 4],
     angle_deg: f32,
-) -> Result<Frame, EngineError> {
+) -> Result<Raster<S>, EngineError> {
     finite("angle_deg", angle_deg)?;
     let (s, c) = f64::from(angle_deg).to_radians().sin_cos();
     let (w, h) = (f64::from(width), f64::from(height));
@@ -44,12 +44,12 @@ pub fn linear_gradient(
 }
 
 /// Radial gradient: `inner` at the centre, `outer` at the distance of the farthest corner.
-pub fn radial_gradient(
+pub fn radial_gradient<S: Sample>(
     width: u32,
     height: u32,
-    inner: [u8; 4],
-    outer: [u8; 4],
-) -> Result<Frame, EngineError> {
+    inner: [S; 4],
+    outer: [S; 4],
+) -> Result<Raster<S>, EngineError> {
     let (w, h) = (f64::from(width), f64::from(height));
     let radius = (w * w + h * h).sqrt() / 2.0;
     build_frame(width, height, |y, row| {
@@ -63,13 +63,13 @@ pub fn radial_gradient(
 }
 
 /// Checkerboard of `cell` x `cell` squares; the top-left square is `a`.
-pub fn checkerboard(
+pub fn checkerboard<S: Sample>(
     width: u32,
     height: u32,
     cell: u32,
-    a: [u8; 4],
-    b: [u8; 4],
-) -> Result<Frame, EngineError> {
+    a: [S; 4],
+    b: [S; 4],
+) -> Result<Raster<S>, EngineError> {
     if cell == 0 {
         return Err(EngineError::Degenerate {
             what: "checkerboard cell",
