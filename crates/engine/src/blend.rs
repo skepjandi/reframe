@@ -9,13 +9,16 @@
 //!
 //! `Add` is linear dodge: `min(1, Cb + Cs)`; the other 16 are the spec's separable and
 //! non-separable functions.
+//!
+//! Pictures with highlights go above 1, where the specification says nothing. `Normal`, `Multiply`
+//! and `Add` simply continue; every other mode works on colours scaled into 0 to 1 and scales the
+//! result back, so highlights keep their hue and are neither clipped nor inverted.
 
 use std::str::FromStr;
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
-use crate::color::{to_u8, unit};
 use crate::error::EngineError;
 use crate::mask::Mask;
 use crate::util::{in_range, same_size};
@@ -83,6 +86,17 @@ impl BlendMode {
             BlendMode::Saturation => "saturation",
             BlendMode::Color => "color",
             BlendMode::Luminosity => "luminosity",
+        }
+    }
+}
+
+impl BlendMode {
+    /// The light this mode mixes in when a project blends in linear light. Laying one picture over
+    /// another and adding light follow nature there; the other formulas are made for encoded values.
+    pub fn light(self) -> Light {
+        match self {
+            BlendMode::Normal | BlendMode::Add => Light::Linear,
+            _ => Light::Encoded,
         }
     }
 }
@@ -208,6 +222,22 @@ fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
     out
 }
 
+/// [`blend_rgb`] for colours that may be brighter than white.
+fn blend_highlights(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
+    let brightest = cb.iter().chain(&cs).copied().fold(1.0, f32::max);
+    if brightest <= 1.0 {
+        return blend_rgb(mode, cb, cs);
+    }
+    match mode {
+        BlendMode::Multiply => std::array::from_fn(|i| cb[i] * cs[i]),
+        BlendMode::Add => std::array::from_fn(|i| cb[i] + cs[i]),
+        _ => {
+            let scaled = |colour: [f32; 3]| colour.map(|v| v / brightest);
+            blend_rgb(mode, scaled(cb), scaled(cs)).map(|v| v * brightest)
+        }
+    }
+}
+
 /// The blend function `B(Cb, Cs)` of the spec for one RGB triple in 0..=1 (backdrop, source).
 pub fn blend_rgb(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
     match mode {
@@ -224,43 +254,84 @@ pub fn blend_rgb(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// Composites one straight RGBA8 source pixel over a backdrop pixel. `weight` (0..=1) is
-/// opacity times mask coverage.
-pub fn composite_pixel(dst: [u8; 4], src: [u8; 4], mode: BlendMode, weight: f32) -> [u8; 4] {
-    let a_s = unit(src[3]) * weight;
+/// Composites one straight source pixel over a backdrop pixel. `weight` (0..=1) is opacity times
+/// mask coverage.
+pub fn composite_pixel<S: Sample>(
+    dst: [S; 4],
+    src: [S; 4],
+    mode: BlendMode,
+    weight: f32,
+) -> [S; 4] {
+    composite_pixel_in(Light::Encoded, dst, src, mode, weight)
+}
+
+/// [`composite_pixel`], with encoded pixels mixed in `light`.
+fn composite_pixel_in<S: Sample>(
+    light: Light,
+    dst: [S; 4],
+    src: [S; 4],
+    mode: BlendMode,
+    weight: f32,
+) -> [S; 4] {
+    let a_s = src[3].unit() * weight;
     if a_s <= 0.0 {
         return dst;
     }
-    if mode == BlendMode::Normal && src[3] == 255 && weight >= 1.0 {
+    if mode == BlendMode::Normal && src[3] == S::FULL && weight >= 1.0 {
         return src;
     }
-    let a_b = unit(dst[3]);
+    let a_b = dst[3].unit();
     let a_r = a_s + a_b * (1.0 - a_s);
     if a_r <= 0.0 {
-        return [0, 0, 0, 0];
+        return [S::default(); 4];
     }
-    let cb = [unit(dst[0]), unit(dst[1]), unit(dst[2])];
-    let cs = [unit(src[0]), unit(src[1]), unit(src[2])];
+    let load = |sample: S| match light {
+        Light::Encoded => sample.unit(),
+        Light::Linear => sample.to_linear(),
+    };
+    let store = |value: f32| match light {
+        Light::Encoded => S::from_unit(value),
+        Light::Linear => S::from_linear(value),
+    };
+    let cb = [load(dst[0]), load(dst[1]), load(dst[2])];
+    let cs = [load(src[0]), load(src[1]), load(src[2])];
     let blended = if a_b > 0.0 && mode != BlendMode::Normal {
-        blend_rgb(mode, cb, cs)
+        if S::CEILING > 1.0 {
+            blend_highlights(mode, cb, cs)
+        } else {
+            blend_rgb(mode, cb, cs)
+        }
     } else {
         cs
     };
     let k = a_s / a_r;
-    let mut out = [0u8; 4];
+    let mut out = [S::default(); 4];
     for i in 0..3 {
         let mixed = (1.0 - a_b) * cs[i] + a_b * blended[i];
-        out[i] = to_u8((1.0 - k) * cb[i] + k * mixed);
+        out[i] = store((1.0 - k) * cb[i] + k * mixed);
     }
-    out[3] = to_u8(a_r);
+    out[3] = S::alpha_from_unit(a_r);
     out
 }
 
 /// Composites `src` onto `dst` in place. Sizes must match; `opacity` is 0..=1; a mask must
 /// match the frame size and scales the source alpha per pixel.
-pub fn composite(
-    dst: &mut Frame,
-    src: &Frame,
+pub fn composite<S: Sample>(
+    dst: &mut Raster<S>,
+    src: &Raster<S>,
+    mode: BlendMode,
+    opacity: f32,
+    mask: Option<&Mask>,
+) -> Result<(), EngineError> {
+    composite_in(Light::Encoded, dst, src, mode, opacity, mask)
+}
+
+/// [`composite`], mixing in linear light where the blend mode is made for it
+/// ([`BlendMode::light`]). The pictures themselves are encoded either way.
+pub fn composite_in<S: Sample>(
+    light: Light,
+    dst: &mut Raster<S>,
+    src: &Raster<S>,
     mode: BlendMode,
     opacity: f32,
     mask: Option<&Mask>,
@@ -268,7 +339,7 @@ pub fn composite(
     same_size(dst, src)?;
     let width = src.width();
     let src_data = src.data();
-    composite_with(dst, mode, opacity, mask, |x, y| {
+    composite_with(light, dst, mode, opacity, mask, |x, y| {
         let i = (y as usize * width as usize + x as usize) * 4;
         [
             src_data[i],
@@ -284,22 +355,23 @@ pub fn composite(
 fn opaque_table(opacity: f32) -> Vec<u8> {
     let pair = |both: u32| {
         let [_, _, below, above] = both.to_be_bytes();
-        let (below, above) = ([below, below, below, 255], [above, above, above, 255]);
+        let (below, above) = ([below, below, below, 255u8], [above, above, above, 255]);
         composite_pixel(below, above, BlendMode::Normal, opacity)[0]
     };
     (0..1 << 16).map(pair).collect()
 }
 
 /// Shared core: composites whatever `source(x, y)` yields onto `dst`.
-pub(crate) fn composite_with<F>(
-    dst: &mut Frame,
+pub(crate) fn composite_with<S: Sample, F>(
+    light: Light,
+    dst: &mut Raster<S>,
     mode: BlendMode,
     opacity: f32,
     mask: Option<&Mask>,
     source: F,
 ) -> Result<(), EngineError>
 where
-    F: Fn(u32, u32) -> [u8; 4] + Sync,
+    F: Fn(u32, u32) -> [S; 4] + Sync,
 {
     in_range("opacity", opacity, 0.0, 1.0)?;
     if let Some(m) = mask
@@ -315,10 +387,18 @@ where
     if opacity == 0.0 {
         return Ok(());
     }
+    let light = match mode.light() {
+        Light::Linear => light,
+        Light::Encoded => Light::Encoded,
+    };
     let width = dst.width() as usize;
     // Between opaque pixels a channel depends on nothing but itself. With one opacity for the whole
-    // layer there are only 65,536 answers.
-    let table = (mode == BlendMode::Normal && mask.is_none() && opacity < 1.0)
+    // layer there are only 65,536 answers for bytes.
+    let table = (S::default().byte().is_some()
+        && light == Light::Encoded
+        && mode == BlendMode::Normal
+        && mask.is_none()
+        && opacity < 1.0)
         .then(|| opaque_table(opacity));
     dst.data_mut()
         .par_chunks_mut(width * 4)
@@ -338,19 +418,23 @@ where
                     None => opacity,
                 };
                 let s = source(x, y);
-                if s[3] == 0 {
+                if s[3] == S::default() {
                     continue;
                 }
                 if let Some(table) = &table
-                    && s[3] == 255
-                    && out[3] == 255
+                    && s[3] == S::FULL
+                    && out[3] == S::FULL
                 {
                     for (out, s) in out.iter_mut().zip(&s[..3]) {
-                        *out = table[usize::from(*out) << 8 | usize::from(*s)];
+                        if let (Some(below), Some(above)) = (out.byte(), s.byte()) {
+                            let pair = usize::from(below) << 8 | usize::from(above);
+                            *out = S::from_byte(table[pair]);
+                        }
                     }
                     continue;
                 }
-                out.copy_from_slice(&composite_pixel(
+                out.copy_from_slice(&composite_pixel_in(
+                    light,
                     [out[0], out[1], out[2], out[3]],
                     s,
                     mode,
@@ -366,6 +450,7 @@ mod tests {
     use super::*;
     use crate::generate::noise;
     use proptest::prelude::*;
+    use reframe_frame::Frame;
 
     fn reference_separable(mode: BlendMode, cb: f64, cs: f64) -> f64 {
         match mode {

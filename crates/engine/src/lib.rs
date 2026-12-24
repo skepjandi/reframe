@@ -33,7 +33,7 @@ pub mod transition;
 mod util;
 
 pub use background::{Background, BlurKind, blur, letterbox};
-pub use blend::{BlendMode, blend_rgb, composite, composite_pixel};
+pub use blend::{BlendMode, blend_rgb, composite, composite_in, composite_pixel};
 pub use chroma::{ChromaKey, chroma_key};
 pub use error::EngineError;
 pub use layers::{Layer, render_layers};

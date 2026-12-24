@@ -1,9 +1,9 @@
 //! Glitch and analogue-video effects: glitch, RGB shift, chromatic aberration, VHS, line jitter.
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use super::{CENTER_X, CENTER_Y, Category, Context, EffectDef, ParamSpec, Resolved, SEED, center};
-use crate::color::{hash01, luma, noise, to_byte, to_unit};
+use crate::color::{hash01, luma, noise};
 use crate::error::FxError;
 use crate::pixels::{build_rows, raw, sample, unpremultiply};
 
@@ -12,6 +12,7 @@ pub(super) static DEFS: &[EffectDef] = &[
         "glitch",
         "Digital glitch",
         Category::Glitch,
+        Light::Encoded,
         &[
             ParamSpec::float("amount", 0.0, 1.0, 0.5),
             ParamSpec::int("slices", 1, 32, 8),
@@ -20,51 +21,55 @@ pub(super) static DEFS: &[EffectDef] = &[
             ParamSpec::int("rate", 1, 60, 12),
             SEED,
         ],
-        glitch,
+        runs!(glitch),
     ),
     EffectDef::new(
         "rgb_shift",
         "RGB shift",
         Category::Glitch,
+        Light::Encoded,
         &[
             ParamSpec::int("dx", -128, 128, 6),
             ParamSpec::int("dy", -128, 128, 0),
         ],
-        rgb_shift,
+        runs!(rgb_shift),
     ),
     EffectDef::new(
         "chromatic_aberration",
         "Chromatic aberration",
         Category::Glitch,
+        Light::Linear,
         &[
             ParamSpec::float("strength", 0.0, 1.0, 0.3),
             CENTER_X,
             CENTER_Y,
         ],
-        chromatic_aberration,
+        runs!(chromatic_aberration),
     ),
     EffectDef::new(
         "vhs",
         "VHS tape",
         Category::Glitch,
+        Light::Encoded,
         &[
             ParamSpec::int("bleed", 0, 32, 4),
             ParamSpec::float("noise", 0.0, 1.0, 0.3),
             ParamSpec::int("jitter", 0, 32, 2),
             SEED,
         ],
-        vhs,
+        runs!(vhs),
     ),
     EffectDef::new(
         "line_jitter",
         "Line jitter",
         Category::Glitch,
+        Light::Encoded,
         &[
             ParamSpec::float("amount", 0.0, 32.0, 4.0),
             ParamSpec::int("rate", 1, 60, 24),
             SEED,
         ],
-        line_jitter,
+        runs!(line_jitter),
     ),
 ];
 
@@ -72,7 +77,7 @@ fn step_index(time: f64, rate: i32) -> u32 {
     (time * f64::from(rate)).floor() as i64 as u32
 }
 
-fn glitch(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn glitch<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amount, slices, split) = (r.f("amount"), r.i("slices") as u32, r.i("rgb_split") as i64);
     let (lines, seed) = (r.f("scanlines"), r.seed("seed"));
     let step = step_index(c.time, r.i("rate"));
@@ -92,13 +97,13 @@ fn glitch(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
             let red = raw(f, sx + split, i64::from(y));
             let green = raw(f, sx, i64::from(y));
             let blue = raw(f, sx - split, i64::from(y));
-            let scale = |v: u8| to_byte(to_unit(v) * dim);
+            let scale = |v: S| S::from_unit(v.unit() * dim);
             out.copy_from_slice(&[scale(red[0]), scale(green[1]), scale(blue[2]), green[3]]);
         }
     })
 }
 
-fn rgb_shift(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn rgb_shift<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (dx, dy) = (i64::from(r.i("dx")), i64::from(r.i("dy")));
     build_rows(f.width(), f.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -111,7 +116,11 @@ fn rgb_shift(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn chromatic_aberration(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn chromatic_aberration<S: Sample>(
+    f: &Raster<S>,
+    r: &Resolved,
+    _: &Context,
+) -> Result<Raster<S>, FxError> {
     let k = r.f("strength") * 0.04;
     let (cx, cy) = center(f, r);
     build_rows(f.width(), f.height(), |y, row| {
@@ -126,7 +135,7 @@ fn chromatic_aberration(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, F
     })
 }
 
-fn vhs(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn vhs<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (bleed, noise_amount, jitter, seed) = (
         r.i("bleed") as i64,
         r.f("noise"),
@@ -140,13 +149,13 @@ fn vhs(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
         let dim = if y % 2 == 0 { 0.94 } else { 1.0 };
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let base = raw(f, x as i64 + line_shift, i64::from(y));
-            let l = luma([to_unit(base[0]), to_unit(base[1]), to_unit(base[2])]);
+            let l = luma([base[0].unit(), base[1].unit(), base[2].unit()]);
             let mut chroma = [0.0f32; 3];
             for k in 0..=bleed {
                 let p = raw(f, x as i64 + line_shift - k, i64::from(y));
-                let pl = luma([to_unit(p[0]), to_unit(p[1]), to_unit(p[2])]);
+                let pl = luma([p[0].unit(), p[1].unit(), p[2].unit()]);
                 for ch in 0..3 {
-                    chroma[ch] += to_unit(p[ch]) - pl;
+                    chroma[ch] += p[ch].unit() - pl;
                 }
             }
             let inv = 1.0 / (bleed + 1) as f32;
@@ -155,10 +164,10 @@ fn vhs(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
             } else {
                 0.0
             };
-            let mut px = [0u8; 4];
+            let mut px = [S::default(); 4];
             for ch in 0..3 {
                 let v = (l + chroma[ch] * inv) * dim;
-                px[ch] = to_byte(if streak { v * 0.4 + grain } else { v });
+                px[ch] = S::from_unit(if streak { v * 0.4 + grain } else { v });
             }
             px[3] = base[3];
             out.copy_from_slice(&px);
@@ -166,7 +175,7 @@ fn vhs(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn line_jitter(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn line_jitter<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amount, seed) = (r.f("amount"), r.seed("seed"));
     let step = step_index(c.time, r.i("rate"));
     build_rows(f.width(), f.height(), |y, row| {
@@ -181,6 +190,7 @@ fn line_jitter(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
 mod tests {
     use super::super::{Params, apply, tests::test_frame};
     use super::*;
+    use reframe_frame::Frame;
 
     fn run(id: &str, f: &Frame, p: Params, t: f64) -> Frame {
         apply(id, f, &p, &Context::at(t)).unwrap()

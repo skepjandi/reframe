@@ -1,6 +1,6 @@
 //! Blur family: gaussian, box, motion, spin, zoom, sharpen, tilt-shift and blur vignette.
 
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use super::{
     CENTER_X, CENTER_Y, Category, Context, EffectDef, ParamSpec, Resolved, center, half_diagonal,
@@ -16,88 +16,96 @@ pub(super) static DEFS: &[EffectDef] = &[
         "gaussian_blur",
         "Gaussian blur",
         Category::Blur,
+        Light::Linear,
         &[ParamSpec::float("radius", 0.0, 64.0, 4.0)],
-        gaussian,
+        runs!(gaussian),
     ),
     EffectDef::new(
         "box_blur",
         "Box blur",
         Category::Blur,
+        Light::Linear,
         &[ParamSpec::int("radius", 0, 64, 3)],
-        boxed,
+        runs!(boxed),
     ),
     EffectDef::new(
         "motion_blur",
         "Motion blur",
         Category::Blur,
+        Light::Linear,
         &[
             ParamSpec::float("length", 0.0, 200.0, 20.0),
             ParamSpec::angle("angle", 0.0),
         ],
-        motion,
+        runs!(motion),
     ),
     EffectDef::new(
         "radial_blur",
         "Spin blur",
         Category::Blur,
+        Light::Linear,
         &[
             ParamSpec::float("amount", 0.0, 90.0, 10.0),
             CENTER_X,
             CENTER_Y,
         ],
-        spin,
+        runs!(spin),
     ),
     EffectDef::new(
         "zoom_blur",
         "Zoom blur",
         Category::Blur,
+        Light::Linear,
         &[
             ParamSpec::float("amount", 0.0, 1.0, 0.2),
             CENTER_X,
             CENTER_Y,
         ],
-        zoom,
+        runs!(zoom),
     ),
     EffectDef::new(
         "sharpen",
         "Sharpen",
         Category::Blur,
+        Light::Encoded,
         &[
             ParamSpec::float("amount", 0.0, 4.0, 1.0),
             ParamSpec::float("radius", 0.5, 10.0, 1.0),
         ],
-        sharpen,
+        runs!(sharpen),
     ),
     EffectDef::new(
         "tilt_shift",
         "Tilt shift",
         Category::Blur,
+        Light::Linear,
         &[
             ParamSpec::float("radius", 0.0, 32.0, 6.0),
             ParamSpec::float("focus", 0.0, 1.0, 0.5),
             ParamSpec::float("band", 0.0, 1.0, 0.15),
             ParamSpec::float("softness", 0.01, 1.0, 0.25),
         ],
-        tilt_shift,
+        runs!(tilt_shift),
     ),
     EffectDef::new(
         "blur_vignette",
         "Blur vignette",
         Category::Blur,
+        Light::Linear,
         &[
             ParamSpec::float("radius", 0.0, 32.0, 6.0),
             ParamSpec::float("inner", 0.0, 1.0, 0.4),
             ParamSpec::float("softness", 0.01, 1.0, 0.4),
         ],
-        blur_vignette,
+        runs!(blur_vignette),
     ),
 ];
 
-fn gaussian(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn gaussian<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     pixels::gaussian_blur(f, r.f("radius"))
 }
 
-fn boxed(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn boxed<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     pixels::box_blur(f, r.i("radius") as u32)
 }
 
@@ -119,7 +127,7 @@ fn tap_offset(i: usize, n: usize) -> f32 {
     }
 }
 
-fn motion(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn motion<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let length = r.f("length");
     let (sin, cos) = r.f("angle").to_radians().sin_cos();
     let n = taps(length);
@@ -129,7 +137,7 @@ fn motion(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn spin(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn spin<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let amount = r.f("amount").to_radians();
     let (cx, cy) = center(f, r);
     let n = if amount == 0.0 { 1 } else { 24 };
@@ -140,7 +148,7 @@ fn spin(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn zoom(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn zoom<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let amount = r.f("amount");
     let (cx, cy) = center(f, r);
     let n = if amount == 0.0 { 1 } else { 24 };
@@ -150,11 +158,11 @@ fn zoom(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn sharpen(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn sharpen<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     unsharp(f, r.f("amount"), r.f("radius"))
 }
 
-fn tilt_shift(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn tilt_shift<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let blurred = pixels::gaussian_blur(f, r.f("radius"))?;
     let (focus, band, soft) = (r.f("focus"), r.f("band"), r.f("softness"));
     let h = f.height() as f32;
@@ -163,7 +171,11 @@ fn tilt_shift(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn blur_vignette(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn blur_vignette<S: Sample>(
+    f: &Raster<S>,
+    r: &Resolved,
+    _: &Context,
+) -> Result<Raster<S>, FxError> {
     let blurred = pixels::gaussian_blur(f, r.f("radius"))?;
     let (inner, soft) = (r.f("inner"), r.f("softness"));
     let (cx, cy) = (
@@ -181,6 +193,7 @@ fn blur_vignette(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError>
 mod tests {
     use super::super::{Params, apply, tests::test_frame};
     use super::*;
+    use reframe_frame::Frame;
 
     fn ctx() -> Context {
         Context::at(0.0)

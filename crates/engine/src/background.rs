@@ -1,7 +1,7 @@
 //! Canvas backgrounds and blur.
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::error::EngineError;
 use crate::generate::{linear_gradient, solid};
@@ -18,29 +18,29 @@ pub enum BlurKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Background<'a> {
-    Solid([u8; 4]),
+pub enum Background<'a, S> {
+    Solid([S; 4]),
     /// Linear gradient, see [`linear_gradient`].
     Gradient {
-        from: [u8; 4],
-        to: [u8; 4],
+        from: [S; 4],
+        to: [S; 4],
         angle_deg: f32,
     },
     /// The source scaled to cover the canvas, then blurred (the "blurred copy" letterbox fill).
     Blurred {
-        source: &'a Frame,
+        source: &'a Raster<S>,
         sigma: f32,
         kind: BlurKind,
     },
     /// An image placed on the canvas with the given fit mode (uncovered area transparent).
     Image {
-        image: &'a Frame,
+        image: &'a Raster<S>,
         fit: FitMode,
     },
 }
 
-impl Background<'_> {
-    pub fn render(&self, width: u32, height: u32) -> Result<Frame, EngineError> {
+impl<S: Sample> Background<'_, S> {
+    pub fn render(&self, width: u32, height: u32) -> Result<Raster<S>, EngineError> {
         check_dims(width, height)?;
         match *self {
             Background::Solid(rgba) => solid(width, height, rgba),
@@ -73,12 +73,12 @@ impl Background<'_> {
 
 /// Places `source` on a `width` x `height` canvas with the whole picture visible (fit), filling
 /// the letterbox or pillarbox bars with `background`.
-pub fn letterbox(
-    source: &Frame,
+pub fn letterbox<S: Sample>(
+    source: &Raster<S>,
     width: u32,
     height: u32,
-    background: &Background<'_>,
-) -> Result<Frame, EngineError> {
+    background: &Background<'_, S>,
+) -> Result<Raster<S>, EngineError> {
     let layer = Layer::new(
         source,
         Transform {
@@ -152,7 +152,11 @@ fn transpose(src: &[f32], width: usize, height: usize) -> Vec<f32> {
 }
 
 /// Blurs on premultiplied values with edge replication. `sigma` 0 to 1000 pixels.
-pub fn blur(frame: &Frame, sigma: f32, kind: BlurKind) -> Result<Frame, EngineError> {
+pub fn blur<S: Sample>(
+    frame: &Raster<S>,
+    sigma: f32,
+    kind: BlurKind,
+) -> Result<Raster<S>, EngineError> {
     in_range("sigma", sigma, 0.0, 1000.0)?;
     let radii: Vec<usize> = match kind {
         BlurKind::Box => vec![sigma.round() as usize],
@@ -184,13 +188,13 @@ pub fn blur(frame: &Frame, sigma: f32, kind: BlurKind) -> Result<Frame, EngineEr
         box_pass(&mut buf, h, *r);
     }
     let buf = transpose(&buf, h, w);
-    let mut data = vec![0u8; w * h * 4];
+    let mut data = vec![S::default(); w * h * 4];
     data.par_chunks_mut(4)
         .zip(buf.par_chunks(4))
         .for_each(|(o, p)| {
             o.copy_from_slice(&crate::color::unpremultiply_pixel([p[0], p[1], p[2], p[3]]));
         });
-    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+    Ok(Raster::from_rgba(frame.width(), frame.height(), data)?)
 }
 
 #[cfg(test)]
@@ -198,6 +202,7 @@ mod tests {
     use super::*;
     use crate::generate::noise;
     use crate::testing::max_abs_diff;
+    use reframe_frame::Frame;
 
     fn impulse(n: u32) -> Frame {
         let mut f = Frame::filled(n, n, [0, 0, 0, 255]).unwrap();

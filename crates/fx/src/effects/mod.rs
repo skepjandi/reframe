@@ -4,6 +4,17 @@
 //! core and UI can enumerate and validate parameters. Applying an effect is pure: the output is
 //! a function of the frame, the parameters and the [`Context`] time only.
 
+/// One effect function for every kind of picture.
+macro_rules! runs {
+    ($run:ident) => {
+        $crate::effects::Runs {
+            bytes: $run,
+            fine: $run,
+            bright: $run,
+        }
+    };
+}
+
 mod blurs;
 mod distort;
 mod glitch;
@@ -15,7 +26,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use reframe_frame::Frame;
+use reframe_frame::{Bright, Fine, HalfSample, Light, Raster, Sample};
 
 use crate::error::{FxError, check_range};
 use crate::pixels::{FloatImage, build_rows};
@@ -180,11 +191,21 @@ impl Params {
 pub struct Context {
     /// Seconds from the start of the clip.
     pub time: f64,
+    /// The light effects made for linear light work in. 8-bit pictures are always calculated
+    /// encoded, as they have too few dark levels for anything else.
+    pub light: Light,
 }
 
 impl Context {
     pub fn at(time: f64) -> Context {
-        Context { time }
+        Context {
+            time,
+            light: Light::Encoded,
+        }
+    }
+
+    pub fn in_light(self, light: Light) -> Context {
+        Context { light, ..self }
     }
 }
 
@@ -228,14 +249,23 @@ impl Resolved<'_> {
     }
 }
 
-type RunFn = fn(&Frame, &Resolved, &Context) -> Result<Frame, FxError>;
+type RunFn<S> = fn(&Raster<S>, &Resolved, &Context) -> Result<Raster<S>, FxError>;
+
+/// The function of an effect, compiled for each kind of picture. Made by `runs!`.
+pub(crate) struct Runs {
+    bytes: RunFn<u8>,
+    fine: RunFn<Fine>,
+    bright: RunFn<Bright>,
+}
 
 pub struct EffectDef {
     pub id: &'static str,
     pub name: &'static str,
     pub category: Category,
+    /// The light the effect is made for.
+    pub light: Light,
     pub params: &'static [ParamSpec],
-    run: RunFn,
+    runs: Runs,
 }
 
 impl EffectDef {
@@ -243,15 +273,17 @@ impl EffectDef {
         id: &'static str,
         name: &'static str,
         category: Category,
+        light: Light,
         params: &'static [ParamSpec],
-        run: RunFn,
+        runs: Runs,
     ) -> EffectDef {
         EffectDef {
             id,
             name,
             category,
+            light,
             params,
-            run,
+            runs,
         }
     }
 
@@ -283,16 +315,83 @@ impl EffectDef {
         })
     }
 
-    pub fn apply(&self, frame: &Frame, params: &Params, ctx: &Context) -> Result<Frame, FxError> {
+    pub fn apply<S: EffectSample>(
+        &self,
+        frame: &Raster<S>,
+        params: &Params,
+        ctx: &Context,
+    ) -> Result<Raster<S>, FxError> {
         if !ctx.time.is_finite() {
             return Err(FxError::BadTime(ctx.time));
         }
         let resolved = self.resolve(params)?;
-        (self.run)(frame, &resolved, ctx)
+        S::run_effect(self, frame, &resolved, ctx)
     }
 
-    pub fn apply_default(&self, frame: &Frame, ctx: &Context) -> Result<Frame, FxError> {
+    pub fn apply_default<S: EffectSample>(
+        &self,
+        frame: &Raster<S>,
+        ctx: &Context,
+    ) -> Result<Raster<S>, FxError> {
         self.apply(frame, &self.default_params(), ctx)
+    }
+}
+
+/// The samples effects run on: bytes and both half floats.
+pub trait EffectSample: Sample {
+    #[doc(hidden)]
+    fn run_effect(
+        def: &EffectDef,
+        frame: &Raster<Self>,
+        params: &Resolved,
+        ctx: &Context,
+    ) -> Result<Raster<Self>, FxError>;
+}
+
+impl EffectSample for u8 {
+    fn run_effect(
+        def: &EffectDef,
+        frame: &Raster<u8>,
+        params: &Resolved,
+        ctx: &Context,
+    ) -> Result<Raster<u8>, FxError> {
+        (def.runs.bytes)(frame, params, ctx)
+    }
+}
+
+fn run_half<S: HalfSample>(
+    run: RunFn<S>,
+    light: Light,
+    frame: &Raster<S>,
+    params: &Resolved,
+    ctx: &Context,
+) -> Result<Raster<S>, FxError> {
+    if ctx.light == Light::Linear && light == Light::Linear {
+        let linear = frame.clone().to_linear();
+        return Ok(run(&linear, params, ctx)?.to_encoded());
+    }
+    run(frame, params, ctx)
+}
+
+impl EffectSample for Fine {
+    fn run_effect(
+        def: &EffectDef,
+        frame: &Raster<Fine>,
+        params: &Resolved,
+        ctx: &Context,
+    ) -> Result<Raster<Fine>, FxError> {
+        run_half(def.runs.fine, def.light, frame, params, ctx)
+    }
+}
+
+impl EffectSample for Bright {
+    fn run_effect(
+        def: &EffectDef,
+        frame: &Raster<Bright>,
+        params: &Resolved,
+        ctx: &Context,
+    ) -> Result<Raster<Bright>, FxError> {
+        run_half(def.runs.bright, def.light, frame, params, ctx)
     }
 }
 
@@ -329,7 +428,12 @@ pub fn get_or_err(id: &str) -> Result<&'static EffectDef, FxError> {
 }
 
 /// Applies the effect `id` with `params`.
-pub fn apply(id: &str, frame: &Frame, params: &Params, ctx: &Context) -> Result<Frame, FxError> {
+pub fn apply<S: EffectSample>(
+    id: &str,
+    frame: &Raster<S>,
+    params: &Params,
+    ctx: &Context,
+) -> Result<Raster<S>, FxError> {
     get_or_err(id)?.apply(frame, params, ctx)
 }
 
@@ -340,7 +444,7 @@ pub(crate) const CENTER_Y: ParamSpec = ParamSpec::float("center_y", 0.0, 1.0, 0.
 pub(crate) const SEED: ParamSpec = ParamSpec::seed("seed");
 
 /// Pixel coordinates of the normalised centre parameters.
-pub(crate) fn center(frame: &Frame, r: &Resolved) -> (f32, f32) {
+pub(crate) fn center<S: Sample>(frame: &Raster<S>, r: &Resolved) -> (f32, f32) {
     (
         r.f("center_x") * (frame.width() - 1) as f32,
         r.f("center_y") * (frame.height() - 1) as f32,
@@ -348,79 +452,80 @@ pub(crate) fn center(frame: &Frame, r: &Resolved) -> (f32, f32) {
 }
 
 /// Half the frame diagonal in pixels, the unit for radial effects.
-pub(crate) fn half_diagonal(frame: &Frame) -> f32 {
+pub(crate) fn half_diagonal<S: Sample>(frame: &Raster<S>) -> f32 {
     let (w, h) = (frame.width() as f32, frame.height() as f32);
     (w * w + h * h).sqrt() * 0.5
 }
 
 /// `a * (1 - t) + b * t` per channel, with `t(x, y)` in 0..=1. Alpha is mixed too.
-pub(crate) fn mix(
-    a: &Frame,
-    b: &Frame,
+pub(crate) fn mix<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
     t: impl Fn(u32, u32) -> f32 + Sync,
-) -> Result<Frame, FxError> {
+) -> Result<Raster<S>, FxError> {
     let (da, db) = (a.data(), b.data());
-    let w = a.row_bytes();
+    let w = a.row_len();
     build_rows(a.width(), a.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let k = t(x as u32, y).clamp(0.0, 1.0);
             let i = y as usize * w + x * 4;
             for c in 0..4 {
-                let (p, q) = (f32::from(da[i + c]), f32::from(db[i + c]));
-                out[c] = crate::pixels::to_u8(p + (q - p) * k);
+                let (p, q) = (da[i + c].level(), db[i + c].level());
+                out[c] = S::from_level(p + (q - p) * k);
             }
         }
     })
 }
 
 /// Maps colour channels while keeping alpha: `f(x, y, [r, g, b] in 0..1) -> [r, g, b]`.
-pub(crate) fn map_rgb(
-    frame: &Frame,
+pub(crate) fn map_rgb<S: Sample>(
+    frame: &Raster<S>,
     f: impl Fn(u32, u32, [f32; 3]) -> [f32; 3] + Sync,
-) -> Result<Frame, FxError> {
+) -> Result<Raster<S>, FxError> {
     crate::pixels::map_pixels(frame, |x, y, p| {
-        let rgb = f(
-            x,
-            y,
-            [
-                crate::color::to_unit(p[0]),
-                crate::color::to_unit(p[1]),
-                crate::color::to_unit(p[2]),
-            ],
-        );
+        let rgb = f(x, y, [p[0].unit(), p[1].unit(), p[2].unit()]);
         [
-            crate::color::to_byte(rgb[0]),
-            crate::color::to_byte(rgb[1]),
-            crate::color::to_byte(rgb[2]),
+            S::from_unit(rgb[0]),
+            S::from_unit(rgb[1]),
+            S::from_unit(rgb[2]),
             p[3],
         ]
     })
 }
 
 /// Source-over of a straight-alpha colour (`src_rgb` on 0..255, `src_a` in 0..1) onto `dst`.
-pub(crate) fn over(dst: [u8; 4], src_rgb: [f32; 3], src_a: f32) -> [u8; 4] {
+pub(crate) fn over<S: Sample>(dst: [S; 4], src_rgb: [f32; 3], src_a: f32) -> [S; 4] {
     let a = src_a.clamp(0.0, 1.0);
-    let da = f32::from(dst[3]) / 255.0;
+    let da = dst[3].level() / 255.0;
     let out_a = a + da * (1.0 - a);
     if out_a <= 0.0 {
-        return [0, 0, 0, 0];
+        return [S::default(); 4];
     }
-    let mut out = [0u8; 4];
+    let mut out = [S::default(); 4];
     for c in 0..3 {
-        let d = f32::from(dst[c]);
-        out[c] = crate::pixels::to_u8((src_rgb[c] * a + d * da * (1.0 - a)) / out_a);
+        let d = dst[c].level();
+        out[c] = S::from_level((src_rgb[c] * a + d * da * (1.0 - a)) / out_a);
     }
-    out[3] = crate::pixels::to_u8(out_a * 255.0);
+    out[3] = S::alpha_from_level(out_a * 255.0);
     out
 }
 
+/// The screen blend of a channel with light in 0..=1. Highlights are brighter than any screen and stay.
+pub(crate) fn screen(value: f32, light: f32) -> f32 {
+    if value >= 1.0 {
+        value
+    } else {
+        1.0 - (1.0 - value) * (1.0 - light)
+    }
+}
+
 /// Screen-blends `light` (RGB 0..1 per pixel) onto the frame, scaled by `strength`.
-pub(crate) fn screen_float(
-    frame: &Frame,
+pub(crate) fn screen_float<S: Sample>(
+    frame: &Raster<S>,
     light: &FloatImage,
     strength: f32,
-) -> Result<Frame, FxError> {
-    let w = frame.row_bytes();
+) -> Result<Raster<S>, FxError> {
+    let w = frame.row_len();
     let src = frame.data();
     build_rows(frame.width(), frame.height(), |y, row| {
         let base = y as usize * w;
@@ -429,9 +534,9 @@ pub(crate) fn screen_float(
             *out = if i % 4 == 3 {
                 src[k]
             } else {
-                let s = f32::from(src[k]) / 255.0;
+                let s = src[k].level() / 255.0;
                 let l = (light.data[k] / 255.0 * strength).clamp(0.0, 1.0);
-                crate::color::to_byte(1.0 - (1.0 - s) * (1.0 - l))
+                S::from_unit(screen(s, l))
             };
         }
     })
@@ -440,6 +545,7 @@ pub(crate) fn screen_float(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reframe_frame::Frame;
 
     pub(crate) fn test_frame(w: u32, h: u32) -> Frame {
         let mut data = Vec::new();
@@ -510,7 +616,7 @@ mod tests {
                 assert_eq!((a.width(), a.height()), (37, 23), "{}", d.id);
             }
             let resolved = d.resolve(&d.default_params()).unwrap();
-            let _ = (d.run)(&f, &resolved, &Context::at(0.3)).unwrap();
+            let _ = (d.runs.bytes)(&f, &resolved, &Context::at(0.3)).unwrap();
             assert_eq!(
                 resolved.undeclared_reads(),
                 0,

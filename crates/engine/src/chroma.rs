@@ -20,9 +20,8 @@
 //!   `shadow * (1 - t) * (Yk - Y) / Yk`.
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
-use crate::color::to_u8;
 use crate::error::EngineError;
 use crate::util::{build_frame, in_range};
 
@@ -67,22 +66,18 @@ impl ChromaKey {
     }
 }
 
-/// `(Y, Cb, Cr)` of an 8-bit RGB triple: Y in 0..=1, Cb/Cr in -0.5..=0.5.
-pub fn rgb_to_ycbcr(rgb: [u8; 3]) -> [f32; 3] {
-    let (r, g, b) = (
-        f32::from(rgb[0]) / 255.0,
-        f32::from(rgb[1]) / 255.0,
-        f32::from(rgb[2]) / 255.0,
-    );
+/// `(Y, Cb, Cr)` of an RGB triple. Up to white, Y is in 0..=1 and Cb/Cr in -0.5..=0.5.
+pub fn rgb_to_ycbcr<S: Sample>(rgb: [S; 3]) -> [f32; 3] {
+    let [r, g, b] = rgb.map(Sample::unit);
     let y = 0.299 * r + 0.587 * g + 0.114 * b;
     [y, (b - y) / 1.772, (r - y) / 1.402]
 }
 
-fn ycbcr_to_rgb(y: f32, cb: f32, cr: f32) -> [u8; 3] {
+fn ycbcr_to_rgb<S: Sample>(y: f32, cb: f32, cr: f32) -> [S; 3] {
     let r = y + 1.402 * cr;
     let b = y + 1.772 * cb;
     let g = (y - 0.299 * r - 0.114 * b) / 0.587;
-    [to_u8(r), to_u8(g), to_u8(b)]
+    [S::from_unit(r), S::from_unit(g), S::from_unit(b)]
 }
 
 struct Prepared {
@@ -104,7 +99,7 @@ impl Prepared {
         }
     }
 
-    fn pixel(&self, p: [u8; 4]) -> [u8; 4] {
+    fn pixel<S: Sample>(&self, p: [S; 4]) -> [S; 4] {
         let [y, cb, cr] = rgb_to_ycbcr([p[0], p[1], p[2]]);
         let d = (cb - self.key_chroma[0]).hypot(cr - self.key_chroma[1]);
         let k = &self.key;
@@ -128,26 +123,26 @@ impl Prepared {
         } else {
             0.0
         };
-        let a = f32::from(p[3]) / 255.0;
+        let a = p[3].unit();
         let alpha = (t + shadow).min(1.0);
-        let out_alpha = to_u8(a * alpha);
-        if alpha <= 0.0 || out_alpha == 0 {
-            return [0, 0, 0, 0];
+        let out_alpha = S::alpha_from_unit(a * alpha);
+        if alpha <= 0.0 || out_alpha == S::default() {
+            return [S::default(); 4];
         }
         let weight = t / alpha;
-        let c = |v: u8| to_u8(f32::from(v) / 255.0 * weight);
+        let c = |v: S| S::from_unit(v.unit() * weight);
         [c(rgb[0]), c(rgb[1]), c(rgb[2]), out_alpha]
     }
 }
 
 /// Applies the key to every pixel; the output keeps straight alpha.
-pub fn chroma_key(frame: &Frame, key: &ChromaKey) -> Result<Frame, EngineError> {
+pub fn chroma_key<S: Sample>(frame: &Raster<S>, key: &ChromaKey) -> Result<Raster<S>, EngineError> {
     key.validate()?;
     let prepared = Prepared::new(*key);
     let src = frame.data();
-    let row_bytes = frame.row_bytes();
+    let row_len = frame.row_len();
     build_frame(frame.width(), frame.height(), |y, row| {
-        let line = &src[y as usize * row_bytes..(y as usize + 1) * row_bytes];
+        let line = &src[y as usize * row_len..(y as usize + 1) * row_len];
         for (out, p) in row.chunks_exact_mut(4).zip(line.chunks_exact(4)) {
             out.copy_from_slice(&prepared.pixel([p[0], p[1], p[2], p[3]]));
         }
@@ -155,7 +150,7 @@ pub fn chroma_key(frame: &Frame, key: &ChromaKey) -> Result<Frame, EngineError> 
 }
 
 /// Parallel helper used by tests and callers that want only the matte (alpha) plane.
-pub fn key_matte(frame: &Frame, key: &ChromaKey) -> Result<Vec<u8>, EngineError> {
+pub fn key_matte<S: Sample>(frame: &Raster<S>, key: &ChromaKey) -> Result<Vec<S>, EngineError> {
     key.validate()?;
     let prepared = Prepared::new(*key);
     Ok(frame
@@ -170,6 +165,7 @@ mod tests {
     use super::*;
     use crate::blend::{BlendMode, composite};
     use proptest::prelude::*;
+    use reframe_frame::Frame;
 
     fn one(key: &ChromaKey, p: [u8; 4]) -> [u8; 4] {
         let f = Frame::from_rgba(1, 1, p.to_vec()).unwrap();
@@ -178,17 +174,17 @@ mod tests {
 
     #[test]
     fn ycbcr_known_values() {
-        let [y, cb, cr] = rgb_to_ycbcr([255, 255, 255]);
+        let [y, cb, cr] = rgb_to_ycbcr([255u8, 255, 255]);
         assert!((y - 1.0).abs() < 1e-6 && cb.abs() < 1e-6 && cr.abs() < 1e-6);
-        let [y, cb, cr] = rgb_to_ycbcr([0, 0, 255]);
+        let [y, cb, cr] = rgb_to_ycbcr([0u8, 0, 255]);
         assert!((y - 0.114).abs() < 1e-6 && (cb - 0.5).abs() < 1e-6);
         assert!(cr < 0.0);
-        let [_, _, cr] = rgb_to_ycbcr([255, 0, 0]);
+        let [_, _, cr] = rgb_to_ycbcr([255u8, 0, 0]);
         assert!((cr - 0.5).abs() < 1e-6);
         // round trip
         for rgb in [[10u8, 200, 30], [255, 0, 255], [0, 0, 0], [128, 128, 128]] {
             let [y, cb, cr] = rgb_to_ycbcr(rgb);
-            assert_eq!(ycbcr_to_rgb(y, cb, cr), rgb);
+            assert_eq!(ycbcr_to_rgb::<u8>(y, cb, cr), rgb);
         }
     }
 
@@ -279,7 +275,7 @@ mod tests {
         let [y0, cb0, cr0] = rgb_to_ycbcr([px[0], px[1], px[2]]);
         let [y1, cb1, cr1] = rgb_to_ycbcr([out[0], out[1], out[2]]);
         assert!((y0 - y1).abs() < 0.01, "luma {y0} -> {y1}");
-        let [_, kcb, kcr] = rgb_to_ycbcr([0, 255, 0]);
+        let [_, kcb, kcr] = rgb_to_ycbcr([0u8, 255, 0]);
         let mag = kcb.hypot(kcr);
         let along0 = (cb0 * kcb + cr0 * kcr) / mag;
         let along1 = (cb1 * kcb + cr1 * kcr) / mag;
@@ -323,7 +319,7 @@ mod tests {
 
     #[test]
     fn shadow_keeps_darkness_of_keyed_pixels() {
-        let [ky, _, _] = rgb_to_ycbcr([0, 255, 0]);
+        let [ky, _, _] = rgb_to_ycbcr([0u8, 255, 0]);
         let key = ChromaKey {
             shadow: 1.0,
             spill: 0.0,
@@ -336,7 +332,7 @@ mod tests {
             ..key
         };
         let px = [0u8, 100, 0, 255];
-        let [y, _, _] = rgb_to_ycbcr([0, 100, 0]);
+        let [y, _, _] = rgb_to_ycbcr([0u8, 100, 0]);
         let out = one(&key, px);
         let expected_alpha = ((ky - y) / ky * 255.0).round() as u8;
         assert!(

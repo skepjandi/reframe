@@ -2,9 +2,8 @@
 //! values (so averaging is physically correct and transparent pixels carry no colour).
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
-use crate::color::{linear_to_srgb_u8, srgb_to_linear};
 use crate::error::EngineError;
 use crate::util::{build_frame, check_dims};
 
@@ -79,12 +78,12 @@ fn axis_taps(src_len: u32, dst_len: u32, filter: ResizeFilter) -> Vec<Taps> {
 }
 
 /// Resizes to `width` x `height`. Equal size returns a copy.
-pub fn resize(
-    src: &Frame,
+pub fn resize<S: Sample>(
+    src: &Raster<S>,
     width: u32,
     height: u32,
     filter: ResizeFilter,
-) -> Result<Frame, EngineError> {
+) -> Result<Raster<S>, EngineError> {
     check_dims(width, height)?;
     if src.width() == width && src.height() == height {
         return Ok(src.clone());
@@ -101,10 +100,10 @@ pub fn resize(
             let mut acc = [0.0f32; 4];
             for (k, w) in taps.weights.iter().enumerate() {
                 let i = (taps.start + k) * 4;
-                let a = f32::from(line[i + 3]) / 255.0;
-                acc[0] += w * srgb_to_linear(line[i]) * a;
-                acc[1] += w * srgb_to_linear(line[i + 1]) * a;
-                acc[2] += w * srgb_to_linear(line[i + 2]) * a;
+                let a = line[i + 3].unit();
+                acc[0] += w * line[i].to_linear() * a;
+                acc[1] += w * line[i + 1].to_linear() * a;
+                acc[2] += w * line[i + 2].to_linear() * a;
                 acc[3] += w * a;
             }
             row[x * 4..x * 4 + 4].copy_from_slice(&acc);
@@ -123,15 +122,10 @@ pub fn resize(
             }
             let a = acc[3].clamp(0.0, 1.0);
             let px = if a <= 0.0 {
-                [0, 0, 0, 0]
+                [S::default(); 4]
             } else {
-                let enc = |v: f32| linear_to_srgb_u8((v / a).clamp(0.0, 1.0));
-                [
-                    enc(acc[0]),
-                    enc(acc[1]),
-                    enc(acc[2]),
-                    crate::color::to_u8(a),
-                ]
+                let enc = |v: f32| S::from_linear(v / a);
+                [enc(acc[0]), enc(acc[1]), enc(acc[2]), S::alpha_from_unit(a)]
             };
             out_row[x * 4..x * 4 + 4].copy_from_slice(&px);
         }
@@ -143,6 +137,7 @@ mod tests {
     use super::*;
     use crate::generate::{linear_gradient, noise};
     use proptest::prelude::*;
+    use reframe_frame::Frame;
 
     #[test]
     fn same_size_is_a_copy() {

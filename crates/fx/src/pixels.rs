@@ -4,30 +4,30 @@
 //! bit-identical for any rayon thread count.
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::error::FxError;
 
 /// Builds a frame whose row `y` is produced by `f(y, row)`.
-pub fn build_rows(
+pub fn build_rows<S: Sample>(
     width: u32,
     height: u32,
-    f: impl Fn(u32, &mut [u8]) + Sync,
-) -> Result<Frame, FxError> {
+    f: impl Fn(u32, &mut [S]) + Sync,
+) -> Result<Raster<S>, FxError> {
     let row_bytes = width as usize * 4;
-    let mut data = vec![0u8; row_bytes * height as usize];
+    let mut data = vec![S::default(); row_bytes * height as usize];
     data.par_chunks_mut(row_bytes)
         .enumerate()
         .for_each(|(y, row)| f(y as u32, row));
-    Ok(Frame::from_rgba(width, height, data)?)
+    Ok(Raster::from_rgba(width, height, data)?)
 }
 
 /// Maps every pixel through `f(x, y, rgba)`.
-pub fn map_pixels(
-    frame: &Frame,
-    f: impl Fn(u32, u32, [u8; 4]) -> [u8; 4] + Sync,
-) -> Result<Frame, FxError> {
-    let w = frame.row_bytes();
+pub fn map_pixels<S: Sample>(
+    frame: &Raster<S>,
+    f: impl Fn(u32, u32, [S; 4]) -> [S; 4] + Sync,
+) -> Result<Raster<S>, FxError> {
+    let w = frame.row_len();
     let src = frame.data();
     build_rows(frame.width(), frame.height(), |y, row| {
         let line = &src[y as usize * w..(y as usize + 1) * w];
@@ -44,32 +44,33 @@ pub fn map_pixels(
 }
 
 /// Straight-alpha pixel to premultiplied floats on the 0..255 scale.
-pub fn premultiply(px: [u8; 4]) -> [f32; 4] {
-    let a = f32::from(px[3]) / 255.0;
+pub fn premultiply<S: Sample>(px: [S; 4]) -> [f32; 4] {
+    let a = px[3].level() / 255.0;
     [
-        f32::from(px[0]) * a,
-        f32::from(px[1]) * a,
-        f32::from(px[2]) * a,
-        f32::from(px[3]),
+        px[0].level() * a,
+        px[1].level() * a,
+        px[2].level() * a,
+        px[3].level(),
     ]
 }
 
-/// Premultiplied floats back to a straight-alpha byte pixel.
-pub fn unpremultiply(p: [f32; 4]) -> [u8; 4] {
+/// Premultiplied floats back to a straight-alpha pixel.
+pub fn unpremultiply<S: Sample>(p: [f32; 4]) -> [S; 4] {
     let a = p[3];
     if a <= 0.0 {
-        return [0, 0, 0, 0];
+        return [S::default(); 4];
     }
     let k = 255.0 / a;
-    [to_u8(p[0] * k), to_u8(p[1] * k), to_u8(p[2] * k), to_u8(a)]
-}
-
-pub fn to_u8(v: f32) -> u8 {
-    (v + 0.5).clamp(0.0, 255.0) as u8
+    [
+        S::from_level(p[0] * k),
+        S::from_level(p[1] * k),
+        S::from_level(p[2] * k),
+        S::alpha_from_level(a),
+    ]
 }
 
 /// The straight-alpha pixel at integer coordinates, clamped to the frame edge.
-pub fn raw(frame: &Frame, x: i64, y: i64) -> [u8; 4] {
+pub fn raw<S: Sample>(frame: &Raster<S>, x: i64, y: i64) -> [S; 4] {
     let cx = x.clamp(0, i64::from(frame.width()) - 1) as usize;
     let cy = y.clamp(0, i64::from(frame.height()) - 1) as usize;
     let i = (cy * frame.width() as usize + cx) * 4;
@@ -78,7 +79,7 @@ pub fn raw(frame: &Frame, x: i64, y: i64) -> [u8; 4] {
 }
 
 /// Premultiplied pixel at integer coordinates, clamped to the frame edge.
-pub fn fetch(frame: &Frame, x: i64, y: i64) -> [f32; 4] {
+pub fn fetch<S: Sample>(frame: &Raster<S>, x: i64, y: i64) -> [f32; 4] {
     let cx = x.clamp(0, i64::from(frame.width()) - 1) as u32;
     let cy = y.clamp(0, i64::from(frame.height()) - 1) as u32;
     let i = (cy as usize * frame.width() as usize + cx as usize) * 4;
@@ -88,7 +89,7 @@ pub fn fetch(frame: &Frame, x: i64, y: i64) -> [f32; 4] {
 
 /// Bilinear sample at continuous coordinates where pixel centres sit on integers; edges clamp.
 /// Returns premultiplied floats. Non-finite coordinates sample pixel (0, 0).
-pub fn sample(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
+pub fn sample<S: Sample>(frame: &Raster<S>, x: f32, y: f32) -> [f32; 4] {
     let (x, y) = if x.is_finite() && y.is_finite() {
         (x.clamp(-1.0e6, 1.0e6), y.clamp(-1.0e6, 1.0e6))
     } else {
@@ -113,10 +114,10 @@ pub fn sample(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
 }
 
 /// Output pixel `(x, y)` takes the bilinear sample of the input at `map(x, y)`.
-pub fn gather(
-    frame: &Frame,
+pub fn gather<S: Sample>(
+    frame: &Raster<S>,
     map: impl Fn(f32, f32) -> (f32, f32) + Sync,
-) -> Result<Frame, FxError> {
+) -> Result<Raster<S>, FxError> {
     build_rows(frame.width(), frame.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (sx, sy) = map(x as f32, y as f32);
@@ -126,11 +127,11 @@ pub fn gather(
 }
 
 /// Output pixel is the mean of the bilinear samples at `map(x, y, i)` for `i in 0..samples`.
-pub fn gather_average(
-    frame: &Frame,
+pub fn gather_average<S: Sample>(
+    frame: &Raster<S>,
     samples: usize,
     map: impl Fn(f32, f32, usize) -> (f32, f32) + Sync,
-) -> Result<Frame, FxError> {
+) -> Result<Raster<S>, FxError> {
     let inv = 1.0 / samples.max(1) as f32;
     build_rows(frame.width(), frame.height(), |y, row| {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -156,7 +157,7 @@ pub struct FloatImage {
 }
 
 impl FloatImage {
-    pub fn from_frame(frame: &Frame) -> FloatImage {
+    pub fn from_frame<S: Sample>(frame: &Raster<S>) -> FloatImage {
         let data = frame
             .data()
             .par_chunks_exact(4)
@@ -169,7 +170,7 @@ impl FloatImage {
         }
     }
 
-    pub fn to_frame(&self) -> Result<Frame, FxError> {
+    pub fn to_frame<S: Sample>(&self) -> Result<Raster<S>, FxError> {
         let row = self.width as usize * 4;
         build_rows(self.width, self.height, |y, out| {
             let line = &self.data[y as usize * row..(y as usize + 1) * row];
@@ -252,7 +253,7 @@ pub fn gaussian_kernel(sigma: f32) -> Option<Vec<f32>> {
 
 /// Separable gaussian blur with standard deviation `sigma` pixels. Colour is weighted by alpha so
 /// transparent pixels do not bleed black. `sigma` below 0.05 returns the input unchanged.
-pub fn gaussian_blur(frame: &Frame, sigma: f32) -> Result<Frame, FxError> {
+pub fn gaussian_blur<S: Sample>(frame: &Raster<S>, sigma: f32) -> Result<Raster<S>, FxError> {
     match gaussian_kernel(sigma) {
         None => Ok(frame.clone()),
         Some(k) => blur_with(frame, &k),
@@ -260,7 +261,7 @@ pub fn gaussian_blur(frame: &Frame, sigma: f32) -> Result<Frame, FxError> {
 }
 
 /// Separable box blur of the given integer radius (`2 * radius + 1` taps).
-pub fn box_blur(frame: &Frame, radius: u32) -> Result<Frame, FxError> {
+pub fn box_blur<S: Sample>(frame: &Raster<S>, radius: u32) -> Result<Raster<S>, FxError> {
     if radius == 0 {
         return Ok(frame.clone());
     }
@@ -268,7 +269,7 @@ pub fn box_blur(frame: &Frame, radius: u32) -> Result<Frame, FxError> {
     blur_with(frame, &vec![1.0 / n as f32; n])
 }
 
-fn blur_with(frame: &Frame, kernel: &[f32]) -> Result<Frame, FxError> {
+fn blur_with<S: Sample>(frame: &Raster<S>, kernel: &[f32]) -> Result<Raster<S>, FxError> {
     FloatImage::from_frame(frame)
         .convolve_horizontal(kernel)
         .convolve_vertical(kernel)
@@ -278,6 +279,7 @@ fn blur_with(frame: &Frame, kernel: &[f32]) -> Result<Frame, FxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reframe_frame::Frame;
 
     fn gradient(w: u32, h: u32) -> Frame {
         let mut data = Vec::new();
@@ -299,11 +301,11 @@ mod tests {
     #[test]
     fn premultiply_round_trip() {
         assert_eq!(
-            unpremultiply(premultiply([200, 100, 50, 255])),
+            unpremultiply::<u8>(premultiply([200u8, 100, 50, 255])),
             [200, 100, 50, 255]
         );
-        assert_eq!(unpremultiply([0.0; 4]), [0, 0, 0, 0]);
-        let half = unpremultiply(premultiply([200, 100, 50, 128]));
+        assert_eq!(unpremultiply::<u8>([0.0; 4]), [0; 4]);
+        let half: [u8; 4] = unpremultiply(premultiply([200u8, 100, 50, 128]));
         assert!(half[0].abs_diff(200) <= 1 && half[3] == 128);
     }
 

@@ -525,10 +525,10 @@ pub fn hstack(frames: &[Frame]) -> Result<Frame> {
     let width: u64 = frames.iter().map(|f| u64::from(f.width())).sum();
     let width = u32::try_from(width).map_err(|_| AppError::invalid("strip too wide"))?;
     let mut out = Frame::new(width, height).map_err(|e| AppError::invalid(e.to_string()))?;
-    let stride = out.row_bytes();
+    let stride = out.row_len();
     let mut x = 0usize;
     for frame in frames {
-        let row = frame.row_bytes();
+        let row = frame.row_len();
         for y in 0..frame.height() as usize {
             let src = &frame.data()[y * row..(y + 1) * row];
             let at = y * stride + x * 4;
