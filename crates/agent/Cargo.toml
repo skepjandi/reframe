@@ -27,6 +27,7 @@ reframe-frame = { path = "../frame", optional = true }
 reframe-media = { path = "../media", optional = true }
 reframe-session = { path = "../session", optional = true }
 reframe-tools = { path = "../tools", optional = true }
+reframe-skills = { path = "../skills" }
 base64 = "0.22"
 serde.workspace = true
 # `raw_value` keeps a provider's opaque items byte for byte.

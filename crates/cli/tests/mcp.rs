@@ -133,7 +133,7 @@ fn old_and_new_clients_edit_and_the_project_is_saved() {
             .map(|tool| tool.name)
             .collect();
         known.retain(|name| !["ask_user", "show_user"].contains(name));
-        known.push("wait_for_job");
+        known.extend(["wait_for_job", "use_skill"]);
         assert_eq!(names, known);
 
         let (_, text) = client.call("get_project", json!({}));

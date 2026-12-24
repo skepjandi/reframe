@@ -10,8 +10,10 @@ use reframe_agent::engine::{Engine, Event, Message, Settings, SharedProvider};
 use reframe_agent::model::{ApiKey, Cancel, Capabilities, ModelInfo};
 use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
+use reframe_agent::skills::Skilled;
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
+use reframe_skills::Library;
 use reframe_tools::desk::Desk;
 use reframe_tools::policy::{Mode, Policy};
 
@@ -29,6 +31,12 @@ pub enum AgentCommand {
         /// Describe the edit, do not make it.
         #[arg(long)]
         plan: bool,
+        /// Start with this skill; `reframe skill list` names them.
+        #[arg(long, conflicts_with = "no_skills")]
+        skill: Option<String>,
+        /// Work without skills, to compare.
+        #[arg(long)]
+        no_skills: bool,
     },
     /// The models a key can use.
     Models {
@@ -98,11 +106,25 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
             project,
             model,
             plan,
+            skill,
+            no_skills,
         } => {
             let provider = model.service.connect()?;
             let settings = settings(&*provider, &model)?;
             let mode = if plan { Mode::Plan } else { Mode::Edit };
-            let outcome = edit(&project, provider, settings, mode, &request)?;
+            let library = if no_skills {
+                Library::default()
+            } else {
+                Library::built_in()
+            };
+            if let Some(name) = &skill {
+                library.find(name).map_err(|error| error.to_string())?;
+            }
+            let message = Message {
+                skill,
+                ..Message::new(request)
+            };
+            let outcome = edit(&project, provider, settings, mode, library, message)?;
             match outcome {
                 Outcome::Finished => Ok(()),
                 other => Err(format!("the agent stopped before it was done: {other:?}")),
@@ -137,7 +159,8 @@ pub fn edit(
     provider: SharedProvider,
     settings: Settings,
     mode: Mode,
-    request: &str,
+    library: Library,
+    message: Message,
 ) -> Result<Outcome, String> {
     let mut state = EditorState::with_audio(silent_factory());
     let summary = state
@@ -151,9 +174,9 @@ pub fn edit(
     let tools = ProjectTools::new(caller, |tool| {
         !matches!(tool.name, "ask_user" | "show_user")
     });
+    let tools = Skilled::new(tools, library);
     let conversation = Conversation::create(&folder.join("conversations"));
     let mut conversation = conversation.map_err(|error| error.to_string())?;
-    let message = Message::new(request);
     let agent = std::thread::Builder::new().name("agent".to_owned());
     let agent = agent.spawn(move || {
         Engine {

@@ -68,6 +68,14 @@ pub trait Tools: Send + Sync {
 
     fn call(&self, turn: &TurnTag, call: &ToolCall, cancel: &Cancel) -> ToolOutput;
 
+    /// The user starts a skill with a message. Returns what the model reads.
+    ///
+    /// # Errors
+    /// In words, when there is no such skill.
+    fn start_skill(&self, name: &str) -> Result<String, String> {
+        Err(format!("there is no skill {name:?}"))
+    }
+
     /// The turn is over.
     fn end_turn(&self, turn: &TurnTag);
 }
@@ -149,7 +157,7 @@ impl Settings {
         self.capabilities.context.map_or(USUAL_CONTEXT, u64::from)
     }
 
-    fn output(&self) -> u32 {
+    pub(crate) fn output(&self) -> u32 {
         let most = self.capabilities.output.unwrap_or(USUAL_OUTPUT);
         // An answer never needs more than a quarter of what fits.
         let quarter = u32::try_from(self.context() / 4).unwrap_or(u32::MAX);
@@ -239,6 +247,8 @@ pub struct Message {
     pub pictures: Vec<crate::model::Media>,
     /// What the program knows at this moment: the selection, the playhead, the user's own edits.
     pub context: Option<String>,
+    /// A skill the user started with this message, by name or id.
+    pub skill: Option<String>,
 }
 
 impl Message {
@@ -249,7 +259,8 @@ impl Message {
         }
     }
 
-    fn into_turn(self) -> Turn {
+    /// The user's words come first; whatever shows the conversation goes by that.
+    fn into_turn(self, skill: Option<String>) -> Turn {
         let context = self
             .context
             .map(|context| Block::Text(format!("<context>\n{context}\n</context>")));
@@ -257,7 +268,10 @@ impl Message {
         let blocks = std::iter::once(Block::Text(self.text)).chain(pictures);
         Turn {
             role: Role::User,
-            blocks: blocks.chain(context).collect(),
+            blocks: blocks
+                .chain(context)
+                .chain(skill.map(Block::Text))
+                .collect(),
         }
     }
 }
@@ -388,7 +402,13 @@ impl Engine<'_> {
         message: Message,
     ) -> Result<(), Halt> {
         let id = message.id;
-        let message = message.into_turn();
+        let skill = message.skill.as_deref().map(|name| {
+            let text = self.tools.start_skill(name);
+            text.unwrap_or_else(|reason| {
+                format!("<program>The skill the user started cannot be read: {reason}. Say so.</program>")
+            })
+        });
+        let message = message.into_turn(skill);
         tally.context += estimate(std::slice::from_ref(&message));
         conversation.add(Record::Message {
             by: Speaker::User,
@@ -728,7 +748,7 @@ fn last_words(conversation: &Conversation) -> String {
 }
 
 /// The conversation as plain words, for a model that did not take part in it. Long results are cut.
-fn retell(turns: &[Turn]) -> String {
+pub(crate) fn retell(turns: &[Turn]) -> String {
     const LONGEST: usize = 1_500;
     const WHOLE: usize = 60_000;
     let mut lines = Vec::new();

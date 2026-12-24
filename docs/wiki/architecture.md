@@ -66,6 +66,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `session` | The editor session: the open project, its named actions, snapshots, previews, exports and jobs ([App Session](./app-session.md)) | no |
 | `tools` | What an agent can do in an open project: the typed tools and edits ([Agent Tools](./agent-tools.md)) | no |
 | `assistant` | What the chat and the AI settings do, without Qt: keys, consent, the conversation as a list of changes ([Chat and AI Settings](./chat-and-ai-settings.md)) | no |
+| `skills` | Editing know-how as text, in the open Agent Skills format: reading, trust, handing out ([Agent Skills](./agent-skills.md)) | no |
 | `mcp` | The same tools for other programs, over the Model Context Protocol; desktop only ([Connect an Agent](./connect-an-agent.md)) | no |
 | `agent` | The built-in agent's connection to the user's own model provider ([Agent Crate](./agent-crate.md)) | no |
 | `update` | Signed self-updates for Windows and Linux ([Update Crate](./update-crate.md)) | no |

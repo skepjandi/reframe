@@ -21,6 +21,7 @@ mod gemini;
 pub(crate) mod http;
 mod key;
 mod openai;
+mod page;
 mod quirks;
 mod retry;
 mod sse;
@@ -36,6 +37,7 @@ pub use error::ModelError;
 pub use gemini::{GEMINI_ENDPOINT, Gemini};
 pub use key::ApiKey;
 pub use openai::{OPENAI_ENDPOINT, OpenAi};
+pub use page::fetch_text;
 pub use retry::stream_with_retry;
 pub use types::{
     Answer, Block, Capabilities, Effort, Media, ModelEvent, ModelInfo, ProviderItem, ProviderKind,

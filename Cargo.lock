@@ -2916,6 +2916,7 @@ dependencies = [
  "reframe-frame",
  "reframe-media",
  "reframe-session",
+ "reframe-skills",
  "reframe-tools",
  "rustls",
  "serde",
@@ -3012,6 +3013,7 @@ dependencies = [
  "reframe-media",
  "reframe-render",
  "reframe-session",
+ "reframe-skills",
  "reframe-tools",
  "serde_json",
  "tempfile",
@@ -3071,6 +3073,7 @@ dependencies = [
  "hyper-util",
  "reframe-media",
  "reframe-session",
+ "reframe-skills",
  "reframe-tools",
  "rmcp",
  "serde_json",
@@ -3161,6 +3164,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "reframe-skills"
+version = "1.1.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "reframe-tools"
 version = "1.1.2"
 dependencies = [
@@ -3173,6 +3187,7 @@ dependencies = [
  "reframe-media",
  "reframe-render",
  "reframe-session",
+ "reframe-skills",
  "schemars",
  "serde",
  "serde_json",

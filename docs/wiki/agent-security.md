@@ -16,7 +16,9 @@ The [Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) 
 | Destroy the edit | Every change of a turn is undone together, and the project before the turn is kept ([Project Format](./project-format.md#autosave-saving-and-recovery-projectstore)) |
 | Spend money | Asked for every time, with the estimate |
 | Allow itself more | Approving and changing the mode are functions the interface calls. There is no tool for them, and an unknown tool is refused |
-| Run a program | No tool does |
+| Run a program | No tool does. The scripts of a skill are never run |
+| Follow the instructions of a shared project's skill | Nothing of it, not even its name, is sent before the user read it and trusts it. Another text asks again ([Agent Skills](./agent-skills.md)) |
+| Get rights from a skill | `allowed-tools` only narrows. Permissions do not know skills |
 
 ## Permissions
 
@@ -49,4 +51,7 @@ Answers that hold words of others are put between `<from_the_project>` marks, an
 
 - `tests/injection.rs`: a stand-in for a model that **obeys every instruction it reads**, from captions, titles, markers, the project name and file names, in every mode. No file outside the project's own data appears or changes, and one undo of the turn brings the project back exactly.
 - `tests/policy.rs`: planning changes nothing, answers count once, helpers cannot get more rights, unknown tools are refused.
+- `tests/injection.rs` also obeys a hostile skill the user imported by mistake.
 - `tests/hostile.rs`: 1,500 batches of odd edits leave a valid project.
+
+`cargo test -p reframe-skills` and `cargo test -p reframe-agent --features fake --test skills`: untrusted, changed, oversized and malformed skills, links out of the folder, two of one name, and that no request ever holds a word of an untrusted one.
