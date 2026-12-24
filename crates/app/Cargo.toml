@@ -18,6 +18,7 @@ name = "reframe-app"
 path = "src/main.rs"
 
 [dependencies]
+reframe-assistant = { path = "../assistant" }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }
@@ -29,8 +30,12 @@ cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
 serde.workspace = true
 serde_json.workspace = true
 
-# The HTTPS stack is linked only where releases are downloaded from GitHub; the store builds
-# (macOS, iOS, Android) have no update transport.
+# Other programs reach the open project only on a desktop.
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
+reframe-assistant = { path = "../assistant", features = ["connect"] }
+
+# Releases are downloaded from GitHub only here; the store builds (macOS, iOS, Android) have no
+# update transport.
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 reframe-update = { path = "../update", features = ["http"] }
 

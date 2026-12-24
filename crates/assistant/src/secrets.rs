@@ -3,7 +3,7 @@
 //! never read one back.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use keyring_core::{CredentialStore, Error};
 use zeroize::Zeroizing;
@@ -156,11 +156,30 @@ impl SecretStore for NoStore {
     }
 }
 
-/// The store of this system, or one that says why there is none.
-pub fn system() -> Arc<dyn SecretStore> {
-    match SystemStore::new() {
-        Ok(store) => Arc::new(store),
-        Err(error) => Arc::new(NoStore(error)),
+/// The store of this system, opened when it is first needed: without a provider it never is.
+#[derive(Default)]
+pub struct System {
+    opened: OnceLock<std::result::Result<SystemStore, SecretError>>,
+}
+
+impl System {
+    fn store(&self) -> Result<&SystemStore> {
+        let opened = self.opened.get_or_init(SystemStore::new);
+        opened.as_ref().map_err(|error| *error)
+    }
+}
+
+impl SecretStore for System {
+    fn set(&self, name: &str, secret: &str) -> Result<()> {
+        self.store()?.set(name, secret)
+    }
+
+    fn get(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
+        self.store()?.get(name)
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        self.store()?.delete(name)
     }
 }
 

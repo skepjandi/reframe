@@ -2995,6 +2995,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "embed-resource",
+ "reframe-assistant",
  "reframe-core",
  "reframe-frame",
  "reframe-media",

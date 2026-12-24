@@ -362,21 +362,19 @@ fn the_key_is_in_no_file_and_cannot_be_read_back() {
             .contains("my-secret-key")
     );
     app.act("delete_key", json!({}));
-    let services = app.settings()["services"].clone();
-    let custom = services
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["id"] == "custom")
-        .unwrap();
-    assert_eq!(custom["has_key"], false);
+    assert_eq!(app.settings()["has_key"], false);
 }
 
 #[test]
 fn a_system_without_a_store_keeps_a_key_only_when_the_user_agrees() {
     let mut app = App::with(Arc::new(NoStore(SecretError::Unavailable)));
-    assert_eq!(app.settings()["key_store"], "unavailable");
+    assert_eq!(
+        app.settings()["key_store"],
+        Value::Null,
+        "nobody asked for a key yet"
+    );
     app.act("choose_service", json!({ "service": "anthropic" }));
+    assert_eq!(app.settings()["key_store"], "unavailable");
     assert!(
         app.try_act("set_key", json!({ "key": "sk-ant-x" }))
             .is_err()
@@ -385,7 +383,8 @@ fn a_system_without_a_store_keeps_a_key_only_when_the_user_agrees() {
     assert_eq!(app.settings()["key_store"], Value::Null);
     app.act("set_key", json!({ "key": "sk-ant-x" }));
     assert!(!holds(app.config.path(), "sk-ant-x"));
-    let locked = App::with(Arc::new(NoStore(SecretError::Locked)));
+    let mut locked = App::with(Arc::new(NoStore(SecretError::Locked)));
+    locked.act("choose_service", json!({ "service": "anthropic" }));
     assert_eq!(locked.settings()["key_store"], "locked");
 }
 

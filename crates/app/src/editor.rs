@@ -43,6 +43,9 @@ pub mod qobject {
         #[qproperty(QString, playhead)]
         #[qproperty(QString, selection)]
         #[qproperty(QString, zoom)]
+        #[qproperty(QString, chat)]
+        #[qproperty(QString, agent_status, cxx_name = "agentStatus")]
+        #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -52,6 +55,11 @@ pub mod qobject {
         /// Handles worker events and the audio clock, then republishes what changed.
         #[qinvokable]
         fn poll(self: Pin<&mut Self>);
+
+        /// Runs an action of the assistant (`reframe_assistant::ACTIONS`): `{ok, result}` or
+        /// `{ok, error}`.
+        #[qinvokable]
+        fn agent(self: Pin<&mut Self>, action: &QString, args: &QString) -> QString;
 
         /// Republishes every snapshot.
         #[qinvokable]
@@ -123,6 +131,8 @@ use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use reframe_assistant::Assistant;
+use reframe_assistant::secrets::{SecretStore, SessionStore, System};
 use reframe_core::{FrameRate, Ticks};
 
 use crate::media_picker::{self, PickerKind};
@@ -131,6 +141,8 @@ use reframe_session::state::{Changed, EditorState};
 
 /// How often the playhead is read while playing (about 60 Hz).
 const TICK: Duration = Duration::from_millis(16);
+
+const EMPTY_CHAT: &str = r#"{"reset":true,"count":0,"items":[]}"#;
 
 pub struct EditorRust {
     state: EditorState,
@@ -158,6 +170,10 @@ pub struct EditorRust {
     playhead: QString,
     selection: QString,
     zoom: QString,
+    assistant: Assistant,
+    chat: QString,
+    agent_status: QString,
+    agent_settings: QString,
     /// Tells the ticker thread whether to wake the GUI thread.
     ticking: Arc<AtomicBool>,
 }
@@ -165,6 +181,8 @@ pub struct EditorRust {
 impl Default for EditorRust {
     fn default() -> Self {
         let mut state = EditorState::new();
+        // Replaced in `initialize`, which has the thread to wake.
+        let assistant = Assistant::new(Arc::new(SessionStore::default()), Arc::new(|| {}));
         EditorRust {
             snapshot: QString::from(&state.snapshot_json()),
             message: QString::default(),
@@ -189,6 +207,10 @@ impl Default for EditorRust {
             playhead: QString::from(&state.playhead_json()),
             selection: QString::from(&state.selection_json()),
             zoom: QString::from(&state.zoom_json()),
+            chat: QString::from(EMPTY_CHAT),
+            agent_status: QString::from(&assistant.status_json(&state)),
+            agent_settings: QString::from(&assistant.settings_json()),
+            assistant,
             ticking: Arc::new(AtomicBool::new(false)),
             state,
         }
@@ -204,9 +226,22 @@ impl cxx_qt::Initialize for qobject::Editor {
                 let _ = notify.queue(|editor| editor.poll());
             })));
             providers::set_active_hub(Some(state.provider_hub()));
-            if let Some(dir) = std::env::var_os("REFRAME_CONFIG_DIR") {
-                state.set_config_dir(Some(dir.into()));
-            }
+        }
+        let config = std::env::var_os("REFRAME_CONFIG_DIR").map(std::path::PathBuf::from);
+        // A run with its own settings folder, a test for example, leaves the user's keys alone.
+        let secrets: Arc<dyn SecretStore> = match config {
+            Some(_) => Arc::new(SessionStore::default()),
+            None => Arc::new(System::default()),
+        };
+        let wake = self.qt_thread();
+        self.as_mut().rust_mut().assistant = Assistant::new(
+            secrets,
+            Arc::new(move || {
+                let _ = wake.queue(|editor| editor.poll());
+            }),
+        );
+        if let Some(dir) = config {
+            self.as_mut().use_config_dir(Some(dir));
         }
         let ticking = Arc::clone(&self.rust().ticking);
         let tick = self.qt_thread();
@@ -317,9 +352,14 @@ impl qobject::Editor {
         }
         // a recording is collected, and the teleprompter scrolled, on the tick that follows the playhead
         let prompting = self.rust().state.prompter_playing();
-        self.rust()
-            .ticking
-            .store(playing || recording || prompting, Ordering::Relaxed);
+        let writing = self.rust().assistant.is_working();
+        self.as_mut().publish_assistant(
+            changed.selection || changed.history || (changed.playhead && !playing),
+        );
+        self.rust().ticking.store(
+            playing || recording || prompting || writing,
+            Ordering::Relaxed,
+        );
         self.as_mut().set_playing(playing);
         self.as_mut().set_recording(recording);
         // the same text twice in a row does not change the property, so clear it first
@@ -331,8 +371,13 @@ impl qobject::Editor {
     }
 
     fn run_state<R>(mut self: Pin<&mut Self>, f: impl FnOnce(&mut EditorState) -> R) -> R {
-        let result = f(&mut self.as_mut().rust_mut().state);
-        let changed = self.as_mut().rust_mut().state.poll();
+        let mut rust = self.as_mut().rust_mut();
+        let EditorRust {
+            state, assistant, ..
+        } = &mut *rust;
+        let result = f(state);
+        assistant.poll(state);
+        let changed = state.poll();
         self.publish(changed);
         result
     }
@@ -357,7 +402,49 @@ impl qobject::Editor {
         self.run_state(|_| ());
     }
 
+    pub fn agent(mut self: Pin<&mut Self>, action: &QString, args: &QString) -> QString {
+        let args = serde_json::from_str(&args.to_string()).unwrap_or_default();
+        let result = {
+            let mut rust = self.as_mut().rust_mut();
+            let EditorRust {
+                state, assistant, ..
+            } = &mut *rust;
+            assistant.act(state, &action.to_string(), &args)
+        };
+        self.poll();
+        let answer = match result {
+            Ok(result) => serde_json::json!({ "ok": true, "result": result }),
+            Err(error) => serde_json::json!({ "ok": false, "error": error }),
+        };
+        QString::from(&answer.to_string())
+    }
+
+    fn use_config_dir(mut self: Pin<&mut Self>, dir: Option<std::path::PathBuf>) {
+        let mut rust = self.as_mut().rust_mut();
+        if let Some(dir) = &dir {
+            rust.assistant.set_folder(dir);
+        }
+        rust.state.set_config_dir(dir);
+    }
+
+    /// The chat grows by changes; its state follows the selection too.
+    fn publish_assistant(mut self: Pin<&mut Self>, looks_elsewhere: bool) {
+        if let Some(delta) = self.as_mut().rust_mut().assistant.chat_json() {
+            self.as_mut().set_chat(QString::from(&delta));
+        }
+        if self.as_mut().rust_mut().assistant.settings_changed() {
+            let json = self.rust().assistant.settings_json();
+            self.as_mut().set_agent_settings(QString::from(&json));
+        }
+        if self.as_mut().rust_mut().assistant.status_changed() || looks_elsewhere {
+            let rust = self.rust();
+            let json = rust.assistant.status_json(&rust.state);
+            self.as_mut().set_agent_status(QString::from(&json));
+        }
+    }
+
     pub fn refresh(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().assistant.start_over();
         self.as_mut().rust_mut().state.poll();
         self.as_mut().rust_mut().state.forget_timeline_base();
         let registries = QString::from(self.rust().state.registries_json());
@@ -392,13 +479,11 @@ impl qobject::Editor {
         self.run_simple(|s| s.seek(Ticks(time)));
     }
 
-    pub fn set_config_dir(self: Pin<&mut Self>, dir: &QString) {
+    pub fn set_config_dir(mut self: Pin<&mut Self>, dir: &QString) {
         let dir = dir.to_string();
-        self.run_state(|state| {
-            state.set_config_dir(
-                (!dir.is_empty()).then(|| reframe_session::dispatch::path_from_url(&dir)),
-            );
-        });
+        let dir = (!dir.is_empty()).then(|| reframe_session::dispatch::path_from_url(&dir));
+        self.as_mut().use_config_dir(dir);
+        self.poll();
     }
 
     pub fn new_project(

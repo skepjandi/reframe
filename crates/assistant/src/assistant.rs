@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use reframe_agent::agent::{Agent, When};
-use reframe_agent::conversation::Conversation;
+use reframe_agent::conversation::{Conversation, Listed};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
 use reframe_agent::model::{Cancel, Media, ModelError, ModelInfo, Provider, Usage};
 use reframe_agent::project::ProjectTools;
@@ -86,8 +86,9 @@ pub struct Assistant {
     folder: Option<PathBuf>,
     settings: Settings,
     secrets: Arc<dyn SecretStore>,
-    /// Why there is no lasting place for keys.
-    no_store: Option<SecretError>,
+    /// Whether the store has a key for the chosen provider, or why it cannot tell. Asked once, not
+    /// with every look at the settings.
+    key: Result<bool, SecretError>,
     gate: Arc<Gate>,
     wake: Wake,
 
@@ -104,6 +105,7 @@ pub struct Assistant {
     agent: Option<Agent>,
     conversation: Option<Conversation>,
     current: String,
+    saved: Vec<Listed>,
     events: Option<Receiver<Event>>,
     chat: Chat,
     /// The turn that runs, as the agent calls it.
@@ -162,13 +164,11 @@ impl Assistant {
     /// `secrets` keeps the keys; `wake` is called from other threads when [`Assistant::poll`] has
     /// something to do.
     pub fn new(secrets: Arc<dyn SecretStore>, wake: Wake) -> Assistant {
-        // Asking for a key that is not there tells whether the store works.
-        let no_store = secrets.get("probe").err();
         Assistant {
             folder: None,
             settings: Settings::default(),
             secrets,
-            no_store,
+            key: Ok(false),
             gate: Arc::default(),
             wake: Arc::clone(&wake),
             models: Vec::new(),
@@ -182,6 +182,7 @@ impl Assistant {
             agent: None,
             conversation: None,
             current: String::new(),
+            saved: Vec::new(),
             events: None,
             chat: Chat::default(),
             turn: None,
@@ -202,6 +203,7 @@ impl Assistant {
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
         self.folder = Some(folder.to_path_buf());
+        self.look_for_key();
         self.after_settings();
         #[cfg(feature = "connect")]
         self.connection
@@ -280,8 +282,10 @@ impl Assistant {
         Some((provider, settings))
     }
 
-    fn has_key(&self, service: Service) -> bool {
-        matches!(self.secrets.get(service.id()), Ok(Some(_)))
+    fn look_for_key(&mut self) {
+        let service = self.settings.service;
+        let found = service.map(|service| self.secrets.get(service.id()));
+        self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
     }
 
     /// Why the agent cannot work yet: `no_provider`, `no_key`, `no_model`, `no_consent`, or `ready`.
@@ -289,7 +293,7 @@ impl Assistant {
         let Some(service) = self.settings.service else {
             return "no_provider";
         };
-        if self.settings.address().is_none() || (service.needs_key() && !self.has_key(service)) {
+        if self.settings.address().is_none() || (service.needs_key() && self.key != Ok(true)) {
             return "no_key";
         }
         if self
@@ -314,7 +318,6 @@ impl Assistant {
                 "needs_key": service.needs_key(),
                 "takes_address": service.takes_address(),
                 "address": set_up.and_then(|p| p.address.as_deref()).or(service.address()),
-                "has_key": self.has_key(service),
                 "signs_in": service == Service::OpenRouter,
             })
         });
@@ -334,6 +337,7 @@ impl Assistant {
             "services": services.collect::<Vec<_>>(),
             "service": self.settings.service.map(Service::id),
             "address": self.settings.address(),
+            "has_key": self.key == Ok(true),
             "model": provider.and_then(|provider| provider.model.as_ref()),
             "helper": provider.and_then(|provider| provider.helper.as_ref()),
             "models": models.map(|model| json!({ "id": model.id, "name": model.name })).collect::<Vec<_>>(),
@@ -343,7 +347,7 @@ impl Assistant {
             "media": self.settings.media,
             "cents": self.settings.cents,
             "ready": self.readiness(),
-            "key_store": self.no_store.map(|error| match error {
+            "key_store": self.key.err().map(|error| match error {
                 SecretError::Unavailable => "unavailable",
                 SecretError::Locked => "locked",
                 SecretError::Failed => "failed",
@@ -401,6 +405,7 @@ impl Assistant {
         reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
         let kept = self.secrets.set(service.id(), &key);
         kept.map_err(|error| error.to_string())?;
+        self.look_for_key();
         self.after_settings();
         self.start_test()
     }
@@ -425,10 +430,9 @@ impl Assistant {
                             settings.service = Some(Service::OpenRouter);
                             settings.providers.entry(Service::OpenRouter).or_default();
                         });
-                        if let Err(error) = self.set_key(&key) {
-                            self.no_store = self.secrets.get("probe").err();
+                        self.look_for_key();
+                        if self.set_key(&key).is_err() {
                             self.test = Test::Failed("key_not_kept");
-                            let _ = error;
                         }
                     }
                     Err(ModelError::Cancelled) => {}
@@ -442,6 +446,14 @@ impl Assistant {
 
     fn place(&self) -> Option<PathBuf> {
         self.project.as_ref().map(|folder| folder.join(FOLDER))
+    }
+
+    fn list(&mut self) {
+        let place = self.place();
+        self.saved = place
+            .map(|place| Conversation::list(&place))
+            .unwrap_or_default();
+        self.status_changed = true;
     }
 
     /// Follows the project that is open.
@@ -458,6 +470,7 @@ impl Assistant {
                 {
                     conversation.id().clone_into(&mut self.current);
                 }
+                self.list();
             }
             return;
         }
@@ -504,7 +517,7 @@ impl Assistant {
             .as_ref()
             .map_or_else(String::new, |c| c.id().to_owned());
         self.conversation = conversation;
-        self.status_changed = true;
+        self.list();
     }
 
     fn send(&mut self, state: &EditorState, message: Send) -> Outcome {
@@ -604,6 +617,8 @@ impl Assistant {
                 if let Some(at) = self.texts.iter().position(|(id, ..)| *id == message) {
                     let (_, text, pictures) = self.texts.remove(at);
                     self.chat.user(text, pictures);
+                    // The first message gives the conversation its name.
+                    self.list();
                 }
             }
             Event::Used { usage, cost } => self.usage = (usage, cost),
@@ -679,10 +694,6 @@ impl Assistant {
         let waiting = waiting.iter().map(|waiting| {
             json!({ "id": waiting.id, "text": waiting.text, "after": waiting.when == When::After })
         });
-        let list = self
-            .place()
-            .map(|place| Conversation::list(&place))
-            .unwrap_or_default();
         let (usage, cost) = self.usage;
         json!({
             "ready": self.readiness(),
@@ -693,7 +704,7 @@ impl Assistant {
             "asking": self.wants_attention(),
             "comparing": self.comparing,
             "conversation": self.current,
-            "conversations": list,
+            "conversations": self.saved,
             "tokens": usage.input + usage.output,
             "cached": usage.cached_input,
             "cost": cost,
@@ -723,6 +734,7 @@ impl Assistant {
                     settings.service = Some(service);
                     settings.providers.entry(service).or_default();
                 })?;
+                self.look_for_key();
                 Ok(Value::Null)
             }
             "set_address" => {
@@ -740,6 +752,7 @@ impl Assistant {
                 let service = self.settings.service.ok_or("choose a provider first")?;
                 let deleted = self.secrets.delete(service.id());
                 deleted.map_err(|error| error.to_string())?;
+                self.look_for_key();
                 self.models.clear();
                 self.test = Test::None;
                 self.after_settings();
@@ -747,7 +760,7 @@ impl Assistant {
             }
             "keep_for_session" => {
                 self.secrets = Arc::new(SessionStore::default());
-                self.no_store = None;
+                self.look_for_key();
                 self.after_settings();
                 Ok(Value::Null)
             }
@@ -932,7 +945,7 @@ impl Assistant {
                     self.conversation = None;
                 }
                 Conversation::delete(&place, id).map_err(|error| error.to_string())?;
-                self.status_changed = true;
+                self.list();
                 Ok(Value::Null)
             }
             other => Err(format!("there is no action {other:?}")),
