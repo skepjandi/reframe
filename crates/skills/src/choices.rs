@@ -58,9 +58,13 @@ impl Choices {
         self.trusted.insert(digest.to_owned());
     }
 
+    pub fn trusts(&self, digest: &str) -> bool {
+        self.trusted.contains(digest)
+    }
+
     pub(crate) fn state(&self, source: Source, id: &str, digest: &str) -> State {
         if source == Source::Project {
-            return if self.trusted.contains(digest) {
+            return if self.trusts(digest) {
                 State::On
             } else {
                 State::Untrusted

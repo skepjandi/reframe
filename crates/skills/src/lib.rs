@@ -9,7 +9,7 @@ mod built_in;
 mod choices;
 mod document;
 mod folder;
-mod front;
+pub mod front;
 pub mod hand;
 pub mod install;
 mod library;

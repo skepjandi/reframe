@@ -1,0 +1,85 @@
+# Agent Helpers
+
+> **Status: Implemented** as a runtime in `crates/agent/src/helpers/`. The first helpers are [#100](https://github.com/skepjandi/reframe/issues/100), helpers that edit are [#126](https://github.com/skepjandi/reframe/issues/126), and the app does not show them yet.
+
+A helper is an agent that the main agent starts for a part of its work: reading three hours of footage, for example. It runs the same loop with a conversation of its own and brings back a short result of a fixed shape. The main conversation grows by the results only.
+
+The idea and many of the rules come from [oh-my-pi](https://github.com/can1357/oh-my-pi) (MIT), rebuilt in Rust for an app that also runs on phones. No code was taken over.
+
+## How it goes
+
+```mermaid
+sequenceDiagram
+  participant M as Main agent
+  participant H as Helpers
+  participant S as Scout
+  participant P as Open project
+  M->>H: delegate { context, tasks }
+  H-->>M: started: scout-1, scout-2
+  H->>S: the task, and nothing else
+  S->>P: tools, through a seat of its own
+  S->>H: report { ... }, checked against the schema
+  H-->>M: the result, as a new message
+```
+
+- **`delegate`** starts several at once, with a shared context and one task each. A helper knows nothing of the conversation. The main agent goes on, or ends its answer and waits; the turn is not over while a helper works for it.
+- **`helper`** asks one something more, which it answers with all it knows, or stops it.
+- **`report`** is how a helper ends. A wrong shape is sent back with the place of the mistake. One that stops without reporting is reminded twice, then it has failed.
+- **Budget.** At three quarters of its rounds, time or tokens it is told to come to an end. When they are used up, only `report` is left, and the result is marked as unfinished.
+- **How many:** three at once on a desktop, one on a phone, the others wait; twelve for one request.
+- One that fails tells the main agent why and does not end the turn. Stop ends all of them.
+- What helpers use counts toward the limits of the turn while they work, and is in its cost.
+- All requests to a provider go through one `Paced`: at most four at once, and when one is told to wait, everybody waits.
+
+## Rights
+
+A helper never has more rights than the agent it works for, and that is not up to its instructions:
+
+- `Caller::helper` gives it a seat of its own at the [desk](./agent-security.md#permissions), with some of the tools and no approvals. `ProjectWorkshop` stops at *View*: helpers look, listen and ask. One timeline has one writer.
+- It goes by the mode of its agent, also when the user changes that meanwhile, and its seat is worth nothing once the agent is gone.
+- When it asks the user something, the question carries its name.
+- It cannot start helpers.
+- It reads what others wrote, so its result is marked as [untrusted](./agent-security.md#marks-around-untrusted-text), too.
+
+## Writing one
+
+A `.md` file, in the user's folder or in `.agents/helpers` of a project:
+
+```markdown
+---
+name: scout
+description: 'Finds moments in long footage. One for each file.'
+tools: get_transcript look listen
+skills: talking-head
+model: helper
+limits:
+  rounds: 20
+  minutes: 5
+  tokens: 200000
+result: |
+  { "type": "object",
+    "properties": { "found": { "type": "string" } },
+    "required": ["found"] }
+---
+What to do, and how to know that it is done.
+```
+
+| Field | |
+|---|---|
+| `tools` | Names from [Agent Tools](./agent-tools.md). One that does not exist is an error; one that changes something is not given |
+| `skills` | The only [skills](./agent-skills.md) it sees |
+| `model` | `helper` (usual): the model the user chose for helpers, or the main one without a choice. `main`: always the main one |
+| `limits` | At most 40 rounds, 15 minutes and 500,000 tokens |
+| `result` | JSON Schema of an object, in the part all providers read |
+
+A file that came with a project does nothing until the user read and trusts its exact text, as with skills.
+
+## On disk
+
+`conversations/<id>.helpers/` holds for each helper its conversation and a small file with task, state, result and cost, replaced whole at every change. After a restart, one that was at work shows as stopped, and can be asked to go on: it still knows everything. Deleting the conversation deletes the folder.
+
+## Evidence
+
+`cargo test -p reframe-agent --features project-tests`: three at once with one that fails and one that reports the wrong shape, the same on a phone's single place, one that never reports, a budget that runs out, stop during requests, a limit reached by helpers alone, the program closed in the middle, messages that arrive at any moment, a helper that tries to start helpers or to edit, and a question of a helper in a real project.
+
+Not run on Android; the crate has no code for a single platform. When starting a helper is cheaper than doing the work directly is for [#94](https://github.com/skepjandi/reframe/issues/94) to measure.
