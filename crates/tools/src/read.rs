@@ -435,6 +435,15 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
     if let ClipKind::Text(text) = &clip.kind {
         out.insert("text".into(), text.text.clone().into());
     }
+    if let Ok(chart) = state.chart(Some(clip.id))
+        && chart.data.is_object()
+    {
+        let part = |key: &str| chart.data[key].clone();
+        out.insert(
+            "chart".into(),
+            json!({ "data": part("data"), "set": part("set") }),
+        );
+    }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);
         let shown = json!({ "from": source(clip.start), "to": source(end(clip)) });

@@ -916,6 +916,134 @@
       ],
       "type": "object"
     },
+    "Chart": {
+      "additionalProperties": false,
+      "properties": {
+        "first_state": {
+          "description": "What the numbers of the series are called, when there are other states.",
+          "type": "string"
+        },
+        "highlight": {
+          "description": "The series that stands out, or the label when there is one series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "horizontal": {
+          "description": "Bars from left to right.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ChartKind"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "$ref": "#/$defs/NumberFormat"
+        },
+        "range": {
+          "description": "The ends of the axis. Absent: round numbers around the values, and zero for bars and areas.\nBars that do not begin at zero get a mark that says so.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "series": {
+          "items": {
+            "$ref": "#/$defs/Series"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "Where the numbers are from.",
+          "type": "string"
+        },
+        "stacked": {
+          "description": "Bars and areas on top of each other.",
+          "type": "boolean"
+        },
+        "state": {
+          "description": "Which state is shown: 0 for the series, 1 for the first of `states`, 0.5 half way there.",
+          "format": "double",
+          "type": "number"
+        },
+        "states": {
+          "description": "What comes after the numbers of the series.",
+          "items": {
+            "$ref": "#/$defs/State"
+          },
+          "type": "array"
+        },
+        "style": {
+          "$ref": "#/$defs/TextContent",
+          "description": "The look of everything written in it. Its own text is not used."
+        },
+        "title": {
+          "type": "string"
+        },
+        "values": {
+          "description": "Writes the values beside what they belong to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "series",
+        "style"
+      ],
+      "type": "object"
+    },
+    "ChartKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "table"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "donut",
+          "description": "Parts of a whole, from the first series.",
+          "type": "string"
+        },
+        {
+          "const": "progress",
+          "description": "The first number as a part of 100, or of the end of `range`.",
+          "type": "string"
+        },
+        {
+          "const": "number",
+          "description": "The last number of the first series, large, with how it changed from the one before.",
+          "type": "string"
+        },
+        {
+          "const": "scatter",
+          "description": "Points at `x` and the values of a series.",
+          "type": "string"
+        },
+        {
+          "const": "race",
+          "description": "Bars in order of size, which overtake each other from state to state.",
+          "type": "string"
+        }
+      ]
+    },
     "ChromaKey": {
       "additionalProperties": false,
       "properties": {
@@ -2993,8 +3121,56 @@
             "asset"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Numbers, drawn as a chart.",
+          "properties": {
+            "chart": {
+              "$ref": "#/$defs/Chart"
+            },
+            "type": {
+              "const": "chart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "chart"
+          ],
+          "type": "object"
         }
       ]
+    },
+    "NumberFormat": {
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "description": "1.2K, 3.4M and 5.6B instead of all digits.",
+          "type": "boolean"
+        },
+        "decimal_comma": {
+          "description": "1.234,5 instead of 1,234.5.",
+          "type": "boolean"
+        },
+        "decimals": {
+          "description": "Digits after the point. Absent: as many as the number needs, up to two.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "Order": {
       "description": "Which part goes first.",
@@ -3430,6 +3606,50 @@
       "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
       "type": "string"
     },
+    "Series": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "values": {
+          "description": "One for every label; `null` is a missing one.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "For points only.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "type": "object"
+    },
     "Shadow": {
       "additionalProperties": false,
       "properties": {
@@ -3685,6 +3905,33 @@
       },
       "required": [
         "direction"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "additionalProperties": false,
+      "description": "Other numbers for the same labels and series, to move on to.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "values": {
+          "description": "The values of every series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "values"
       ],
       "type": "object"
     },

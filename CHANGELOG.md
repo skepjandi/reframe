@@ -324,6 +324,14 @@ Not drawn yet: that is #108.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
 
+### feat(app): charts
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`, `feat(app)`
+
+- The new Charts tool turns a table into a chart: bars, lines, areas, a donut, progress, a big number, a table, points or a race. Type the numbers, or paste them from a spreadsheet or a CSV file.
+- A chart keeps its numbers. Change one and the chart follows. It grows when it appears, and it can move from one set of numbers to another.
+- Bars begin at zero, an axis that does not says so, and labels never overlap.
+
 ### feat(render): graphics are drawn, and clips can have motion blur
 
 **Area:** `feat(render)`

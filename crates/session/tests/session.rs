@@ -1326,6 +1326,9 @@ fn every_action_errors_typed() {
         ("export_kit", json!({ "path": "/no/such/x" }).to_string()),
         ("set_default_kit", json!({ "kit": "no such" }).to_string()),
         ("suggest_palette", json!({ "asset": 999_999 }).to_string()),
+        ("add_chart", json!({ "data": "no numbers" }).to_string()),
+        ("chart", String::new()), // nothing is selected
+        ("set_chart", json!({ "set": { "colour": 1 } }).to_string()),
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
         ("set_project_library", String::new()),

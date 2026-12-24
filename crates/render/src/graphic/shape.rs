@@ -45,7 +45,10 @@ pub fn outline(node: &Node, [w, h]: [f64; 2], corner_radius: f64) -> Option<Path
             let scale = view.map_or([1.0, 1.0], |view| [w / view[0], h / view[1]]);
             path(data, scale)
         }
-        NodeKind::Group { .. } | NodeKind::Text { .. } | NodeKind::Image { .. } => None,
+        NodeKind::Group { .. }
+        | NodeKind::Text { .. }
+        | NodeKind::Image { .. }
+        | NodeKind::Chart { .. } => None,
     }
 }
 
