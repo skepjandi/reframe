@@ -57,12 +57,40 @@ pub struct Staff {
 
 /// Gives a helper its tools.
 pub trait Workshop: Send + Sync {
-    /// `name` is what the user reads when the helper asks for something. What the definition wants
-    /// is only a wish: a helper never gets more than the agent it works for.
+    /// The name of `helper` is what the user reads when it asks for something. What the definition
+    /// wants is only a wish: a helper never gets more than the agent it works for. `sees`: its
+    /// model reads pictures.
     ///
     /// # Errors
     /// In words for the main agent.
-    fn tools(&self, name: &str, definition: &Definition) -> Result<Box<dyn Tools>, String>;
+    fn tools(
+        &self,
+        helper: &Helper,
+        definition: &Definition,
+        sees: bool,
+    ) -> Result<Box<dyn Tools>, String>;
+
+    /// The draft that the helper called `name` was given.
+    fn draft(&self, _name: &str) -> Option<u32> {
+        None
+    }
+
+    /// Whether there is enough to do for it. A helper that is started for little costs more than it
+    /// saves.
+    ///
+    /// # Errors
+    /// In words for the main agent, which does the work itself then.
+    fn is_worth_it(&self, _: &Definition) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Holds what a helper reports against what is really there.
+    ///
+    /// # Errors
+    /// In words for the helper, which corrects itself.
+    fn check(&self, _result: &Value) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 type OnChange = Arc<dyn Fn(&Helper) + Send + Sync>;
@@ -101,7 +129,7 @@ struct Shared {
     inner: Mutex<Inner>,
     changed: Condvar,
     roster: Roster,
-    workshop: Box<dyn Workshop>,
+    workshop: Arc<dyn Workshop>,
     room: Room,
     place: Option<PathBuf>,
     on_change: OnChange,
@@ -149,7 +177,7 @@ impl Helpers {
                 }),
                 changed: Condvar::new(),
                 roster,
-                workshop: Box::new(workshop),
+                workshop: Arc::new(workshop),
                 room,
                 place,
                 on_change: Arc::new(on_change),
@@ -229,13 +257,11 @@ impl Helpers {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        if self.roster().get(agent).is_none() {
-            return Err(format!(
-                "there is no helper {agent:?}; there are: {}",
-                known()
-            ));
-        }
+        let definition = self.roster().get(agent);
+        let definition = definition
+            .ok_or_else(|| format!("there is no helper {agent:?}; there are: {}", known()))?;
         fits(task)?;
+        self.shared.workshop.is_worth_it(definition)?;
         let changes = self.changes();
         let mut inner = self.inner();
         let of_turn = |entry: &&Entry| entry.helper.turn.as_deref() == Some(turn);
@@ -263,6 +289,7 @@ impl Helpers {
             partial: false,
             usage: Usage::default(),
             cost: None,
+            draft: None,
             conversation: None,
         };
         let entry = Entry {
@@ -517,6 +544,7 @@ impl Helpers {
         helper.reason = end.reason;
         helper.result = end.result;
         helper.partial = end.partial;
+        helper.draft = end.draft.or(helper.draft);
         self.tell_everybody(&helper);
 
         let mut inner = self.inner();
@@ -582,19 +610,22 @@ impl Helpers {
         self.tell_everybody(&helper);
         drop(changes);
 
-        let tools = match self.shared.workshop.tools(name, definition) {
-            Ok(tools) => Reporting::new(tools, definition.result.clone()),
+        let settings = settings(&staff, definition);
+        let sees = settings.capabilities.images;
+        let tools = match self.shared.workshop.tools(&helper, definition, sees) {
+            Ok(tools) => Reporting::new(tools, definition, Arc::clone(&self.shared.workshop)),
             Err(reason) => return End::failed(&reason),
         };
         let run = Run {
             helpers: self,
             name,
             provider: &staff.provider,
-            settings: settings(&staff, definition),
+            settings,
             budget: definition.budget,
             cancel: &cancel,
         };
         let mut end = run.carry_out(&mut conversation, tools, task);
+        end.draft = self.shared.workshop.draft(name);
         if place.is_none() {
             end.kept = Some(conversation);
         }
@@ -659,7 +690,12 @@ fn settings(staff: &Staff, definition: &Definition) -> Settings {
         Which::Main => None,
     };
     let mut settings = chosen.unwrap_or(&staff.main).clone();
-    settings.system = format!("{}\n\n{}", prompt::HELPER, definition.instructions);
+    let rights = if definition.drafts {
+        prompt::HELPER_DRAFTS
+    } else {
+        prompt::HELPER_READS
+    };
+    settings.system = format!("{}{rights}\n\n{}", prompt::HELPER, definition.instructions);
     settings.limits.rounds = definition.budget.rounds;
     settings.limits.time = definition.budget.time();
     settings.limits.tokens = definition.budget.tokens;
@@ -690,6 +726,11 @@ fn told(helper: &Helper) -> String {
             "\n<from_the_project>\n{inside}\n</from_the_project>"
         ));
     }
+    if let Some(draft) = helper.draft {
+        text.push_str(&format!(
+            "\nIf it changed something, that is in draft {draft} and not in the project. Look at it with `draft`, then apply, keep or discard it."
+        ));
+    }
     text.push_str("\n</helper>");
     text
 }
@@ -700,6 +741,7 @@ struct End {
     result: Option<Value>,
     partial: bool,
     kept: Option<Conversation>,
+    draft: Option<u32>,
 }
 
 impl End {
@@ -710,6 +752,7 @@ impl End {
             result: None,
             partial: false,
             kept: None,
+            draft: None,
         }
     }
 

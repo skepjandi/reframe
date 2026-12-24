@@ -75,7 +75,7 @@ One model, one conversation, one loop. `Engine::run` carries out one turn: ask t
 - **Helpers** ([Agent Helpers](./agent-helpers.md)) run the same loop beside it. A turn waits for them and hears their results through `Tools::news`.
 - **Skills** are a layer around the tools (`skills::Skilled`): one more tool that hands out [know-how](./agent-skills.md), and a check that keeps to the tools a skill names. After a summary the model reads the skills it works by again.
 
-Conversations are files in `conversations/` in the project folder, one line for each step, written before the next step begins. If the program ends in the middle, the last turn shows as interrupted and is not run again by itself; a call without a result gets one that says so. 96 MiB is the most for one. Copying a project with *Duplicate* leaves them out.
+Conversations are files in `conversations/` in the project folder, one line for each step, written before the next step begins. If the program ends in the middle, the last turn shows as interrupted and is not run again by itself; a call without a result gets one that says so. 96 MiB is the most for one. Copying a project with *Duplicate* leaves them out. The chat names the last request that did not get to its end, for whatever reason, and offers *Continue*; the next message then tells the agent to look at what is there before it repeats an export or anything paid.
 
 `service` lists the providers a user can choose. `reframe agent run "<request>" --project <folder> --service <id> --model <id>` runs the same loop without the app; the key comes from the variable that service usually uses.
 

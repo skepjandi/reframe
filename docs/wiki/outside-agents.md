@@ -1,6 +1,6 @@
 # Agents You Already Have
 
-> **Status: Design** for the chat. **Implemented**: the client (`reframe-acp`) and the door it gets into the project (`reframe-mcp`, `Live::for_chat`).
+> **Status: Implemented.** The client is `reframe-acp`, its way into the project `Live::for_chat` in `reframe-mcp`, its place in the chat `crates/assistant/src/outside.rs`. **A full turn with a real, signed-in agent has not been tried**; the steps are on [#103](https://github.com/skepjandi/reframe/issues/103).
 
 On a desktop, Claude Code, Codex, Gemini CLI, opencode and others can answer in reframe's own chat, without an API key in reframe. reframe starts the program the user already has and speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP, version 1) with it. The program signs in and pays by itself; reframe never sees the sign-in.
 
@@ -32,6 +32,16 @@ sequenceDiagram
 - **Stop** asks the agent to stop. If it has not after 10 seconds, the program is ended, with everything it started.
 
 What it reports is shown as reported: its models and modes, commands, plan, steps, and what it says it used. reframe's own limits on steps and cost cannot bind another program.
+
+## In the app
+
+*AI settings*, *An agent you already have*: look for agents, choose one or type a command. Before the first start the user reads what the program may do and agrees; another choice asks again. *Use a provider instead* goes back.
+
+- **The conversation stays.** Whoever comes next, the user's own agent or a provider's model, is told in words what was said before. Reopening an old conversation works the same way, so it does not depend on whether the agent can reopen sessions.
+- **Messages sent while it works wait** until the turn is over: these agents take one message at a time. After a stop they wait until the user says something.
+- **Skills**: `/name` of one of ours sends its text along. Any other `/command` goes to the agent as it is.
+- **If the program ends**, the turn ends with its last words, and the next message starts it again.
+- Our helpers, drafts, cost limit and *What was sent* do not apply: another program does the sending.
 
 ## Which agents
 

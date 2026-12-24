@@ -13,10 +13,12 @@ publish.workspace = true
 name = "reframe_assistant"
 
 [features]
-# Other programs of this computer in the open project (`reframe-mcp`).
-connect = ["dep:reframe-mcp"]
+# Other programs of this computer in the open project (`reframe-mcp`), and agents the user already has in
+# the chat (`reframe-acp`).
+connect = ["dep:reframe-acp", "dep:reframe-mcp"]
 
 [dependencies]
+reframe-acp = { path = "../acp", optional = true }
 reframe-agent = { path = "../agent", features = ["project"] }
 reframe-core = { path = "../core" }
 reframe-mcp = { path = "../mcp", optional = true }

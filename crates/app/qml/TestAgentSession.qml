@@ -70,6 +70,15 @@ QtObject {
         }
         drv.settle()
     }
+    function send() {
+        field(shell).forceActiveFocus()
+        if (Theme.phone) {
+            press("Send")
+        } else {
+            drv.key(0, Qt.Key_Return, 0, "\r")
+            drv.key(1, Qt.Key_Return, 0, "\r")
+        }
+    }
     function swap() {
         shell.forceActiveFocus()
         drv.key(0, Qt.Key_J, Qt.ControlModifier, "j")
@@ -212,13 +221,7 @@ QtObject {
         // the draft outlives a look at the editor
         swap()
         swap()
-        field(shell).forceActiveFocus()
-        if (Theme.phone) {
-            press("Send")
-        } else {
-            drv.key(0, Qt.Key_Return, 0, "\r")
-            drv.key(1, Qt.Key_Return, 0, "\r")
-        }
+        send()
         until(function () { return win.agentStatus.asking }, "the question before the export")
         check(win.timelineData.markers.length === 1, "the agent's edit is not there")
         press("Allow")
@@ -245,6 +248,27 @@ QtObject {
         press("Undo everything from this turn")
         check(win.timelineData.markers.length === 0, "the turn was not undone")
 
+        // A helper makes a version, and nothing of it is in the project before it is used.
+        win.agent("choose_model", { model: "small", helper: true })
+        check(win.agentSettings.helper.id === "small", "the model for helpers was not chosen")
+        type("Make a version")
+        send()
+        until(function () { return ends() === 2 && !win.agentStatus.working }, "the end of the turn with a helper")
+        var helpers = rows().filter(function (row) { return row.kind === "helper" })
+        check(helpers.length === 1 && helpers[0].state === "done", "the helper is shown as " + JSON.stringify(helpers))
+        check(win.timelineData.markers.length === 0, "the draft is in the project already")
+        press("Show the draft of drafter-1")
+        check(win.agentStatus.looking === helpers[0].draft, "the draft is not shown")
+        press("Use the draft of drafter-1")
+        check(win.timelineData.markers.length === 1, "the draft was not used")
+        check(control(shell, "Use the draft of drafter-1") === null, "a used draft can be used again")
+        press("What drafter-1 did")
+        drv.wait(300)
+        check(names().indexOf("Mark it, done") >= 0 && names().indexOf("Ask drafter-1") >= 0, "what the helper did is not shown")
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+
         swap()
         check(!shell.chatting, "the shortcut did not switch back to Edit")
         var clip = win.allClips()[0]
@@ -252,7 +276,7 @@ QtObject {
         win.edit("trim_clip", { clip: String(clip.id), edge: "tail", delta: String(-Math.round(before / 4)), snap: false })
         check(win.allClips()[0].duration < before, "trimming by hand did not work")
         swap()
-        check(ends() === 1, "the chat lost its messages")
+        check(ends() === 2, "the chat lost its messages")
         check(win.agentStatus.chips.some(function (chip) { return chip.kind === "changes" }), "the agent is not told what was changed by hand")
         check(names().indexOf("Message to the agent") >= 0, "the message field has no accessible name")
         drv.report("AGENT PASS " + LayoutClass.name)

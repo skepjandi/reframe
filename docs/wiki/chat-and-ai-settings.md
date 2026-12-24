@@ -15,13 +15,23 @@ Editing by hand never needs AI. Without a provider a project opens in *Edit*, th
 | `Assistant` | `crates/assistant`, no Qt | Lives on the project's thread. `act` runs an action of the interface, `poll` takes in what the agent reports and serves its calls |
 | `Chat` | `crates/assistant/src/chat.rs` | The conversation as a list of items |
 | `Editor` | `crates/app/src/editor.rs` | Publishes `chat`, `agentStatus` and `agentSettings`, and takes actions with `agent(action, arguments)` |
-| `ChatView`, `ChatRow`, `ChatCard`, `ChatStep`, `ChatComposer`, `AgentSettings` | `crates/app/qml` | Draw them |
+| `ChatView`, `ChatRow`, `ChatCard`, `ChatStep`, `ChatHelper`, `HelperDialog`, `ChatComposer`, `AgentSettings` | `crates/app/qml` | Draw them |
 
 `chat` carries **changes**, not the conversation: `{ reset, count, items: [{ index, … }] }`. Words are published at most every 50 ms and replace one row; the project is not published again. The arguments, result and pictures of a step are fetched when it is opened.
 
 A finished export has a card that plays it or shows its folder. The file name comes from the conversation, which may be somebody else's, so `exported_file` in `crates/tools` accepts only a film or sound in the project's `exports/`: no link, no other folder, no program.
 
 Under each turn: undo it, compare with the version before it (the player shows that version, nothing changes), and select the clips it changed. These clips carry a mark on the timeline until the next turn.
+
+## Helpers
+
+A [helper](./agent-helpers.md) has one row from its start on: name, task, what it is doing, then what it reported. *What … did* opens its own conversation step by step, also after a restart and without a provider, and takes a question. A question of a helper appears as a card of the chat with its name. Stop ends the agent and all helpers.
+
+While the draft of a helper waits, its row can show it in the player, use it (one undo step) or discard it. The agent can decide too, unless it asks first; the user's buttons are off while it works.
+
+*Model for helpers* in the settings chooses a cheaper model for the ones that read. A helper file with `model: main`, such as the drafter's, stays with the main one. `.md` files in `helpers/` of the app's settings folder are helpers of one's own.
+
+A model that reads no pictures gets no tool that makes them, and words in place of pictures that are in the conversation already, so changing the model in the middle works.
 
 ## Keys
 
@@ -35,7 +45,7 @@ Under each turn: undo it, compare with the version before it (the player shows t
 
 ## Consent
 
-Nothing is sent before the user agreed to the address shown, with the kinds of data named. `Gate` checks this right before each request, so it also holds for a turn that already runs. Another address needs agreement again; taking it back counts at once. Pictures have a switch of their own; without it the agent does not get the tool `look`.
+Nothing is sent before the user agreed to the address shown, with the kinds of data named. `Gate` checks this right before each request, whoever makes it, so it also holds for a turn that already runs and for a helper between two steps. Another address needs agreement again; taking it back counts at once. Pictures have a switch of their own; without it the agent does not get the tool `look`.
 
 *What was sent* lists every request since the app started, with its new part in full.
 
@@ -51,8 +61,8 @@ Tokens are counted for the conversation. A cost is shown, and a cost limit works
 
 ## Evidence
 
-- `cargo test -p reframe-assistant --features connect`: set-up step by step with nothing sent before the end, a turn with undo and compare, the key searched for in the project, the conversation and the settings, a system without a store and one that is locked, approvals, stop, waiting messages, conversations of several projects.
-- `cargo test -p reframe-app`: a scripted turn in the real window in all three layouts (`TestAgentSession.qml`): type, stream, approve, undo, trim by hand, come back. The model's answer holds a picture address, and the server checks that nobody asked for it. A chat of 500 messages keeps fewer than 60 rows, and a word that arrives makes no row anew.
+- `cargo test -p reframe-assistant --features connect`: set-up step by step with nothing sent before the end, a turn with undo and compare, the key searched for in the project, the conversation and the settings, a system without a store and one that is locked, approvals, stop, waiting messages, conversations of several projects, a helper with a draft from its start to its undo, the model for helpers, and a helper that sends nothing more once the address is not the one agreed to.
+- `cargo test -p reframe-app`: a scripted turn in the real window in all three layouts (`TestAgentSession.qml`): type, stream, approve, undo, send a helper, look at its draft and use it, trim by hand, come back. The model's answer holds a picture address, and the server checks that nobody asked for it. A chat of 500 messages keeps fewer than 60 rows, and a word that arrives makes no row anew.
 
 ## Not verified
 

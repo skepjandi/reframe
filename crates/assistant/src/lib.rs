@@ -8,6 +8,8 @@ mod connect;
 mod context;
 mod download;
 pub mod markdown;
+#[cfg(feature = "connect")]
+mod outside;
 mod provider;
 pub mod secrets;
 pub mod settings;

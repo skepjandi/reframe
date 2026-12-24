@@ -8,6 +8,8 @@ use serde::Serialize;
 
 const MAX_CLIPS: usize = 20;
 const MAX_CHANGES: usize = 20;
+/// Goes along with the message after a request that did not get to its end.
+const UNFINISHED: &str = "The last request did not get to its end. If the user wants to go on with it, first look at the project and its exports: what was done there counts, also if you got no result for it. Do not make an export again or repeat anything that costs money if it is there already.";
 
 /// One piece the user can take away before sending.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -82,10 +84,13 @@ pub fn chips(state: &EditorState, seen: Option<u64>) -> Vec<Chip> {
 }
 
 /// The chips the user left, as the model reads them.
-pub fn text(chips: &[Chip], without: &[String]) -> Option<String> {
+pub fn text(chips: &[Chip], without: &[String], unfinished: bool) -> Option<String> {
     let kept = chips
         .iter()
         .filter(|chip| !without.iter().any(|kind| kind == chip.kind));
-    let kept: Vec<&str> = kept.map(|chip| chip.text.as_str()).collect();
+    let mut kept: Vec<&str> = kept.map(|chip| chip.text.as_str()).collect();
+    if unfinished {
+        kept.push(UNFINISHED);
+    }
     (!kept.is_empty()).then(|| kept.join("\n"))
 }

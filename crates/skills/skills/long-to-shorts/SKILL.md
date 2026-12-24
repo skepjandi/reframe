@@ -18,6 +18,6 @@ A part works when someone who knows nothing about the rest understands it and fe
    - It ends. The last sentence is an answer or a punch line, not half a thought.
 3. **Repair the start and the end** by moving them to the start and end of a sentence. A name that is missing can go into a title.
 4. **Tell the user** what you found before you build many: for each part its time, its first sentence and why it works. Say how sure you are. Three good ones are better than ten.
-5. **Build** the chosen one. A project holds one video: keep that part, remove the rest with `remove_range` from the end to the start, and go on with the skill `short-form`.
+5. **Build** the chosen one. A project holds one video: keep that part, remove the rest with `remove_range` from the end to the start, and go on with the skill `short-form`. For more than one, send a drafter for each part if you have such helpers: every one works in its own draft, and `draft` with `keep` makes a project of each that is good.
 
 **Check:** read the transcript of the result as a stranger. If you need the context to understand it, it is not ready.
