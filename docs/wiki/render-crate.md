@@ -71,6 +71,12 @@ Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decod
 
 ## Export
 
+Frames pass three stages at the same time (`crates/render/src/in_order.rs`): one thread decodes the pictures of the next frames in order, up to four draw (two on phones, to stay cool; `ExportRequest::workers` overrides it), and the exporting thread takes the drawn frames in order, adds their sound and encodes them. A frame takes a place before it is decoded and gives it back when it is encoded, so at most 256 MB of drawn frames wait (64 MB on phones). Which thread draws a frame does not change it. The error reported is that of the earliest frame, and nothing is left on disk.
+
+**What is not drawn.** A plain, opaque video that has the shape of the canvas hides everything under it: those layers are neither decoded nor drawn, in the preview too. A frame on which nothing moves (stills, titles and freeze frames without animation) is the one before it, encoded again. A picture that lies on the canvas as it is skips the transform. Opaque layers with one opacity are blended through a table with the 65,536 possible results.
+
+Slow motion keeps the movement between two pictures for all the pictures it puts between them.
+
 `ExportRequest::upscale` scales the canvas by 1.0–4.0 and sends enlargements through `reframe_ai::upscale::upscale_to` (Lanczos-3 plus edge-aware sharpening, no learned model); `resolution` remains an explicit output-size override. Optional cover frames render at `cover_time` or the exported range's first tick and become attached-picture metadata in MP4; other containers return an error. Video rate control uses `media::RateControl` (CRF or target bitrate), surfaced by the CLI and both export sheets.
 
 ## Timeline media

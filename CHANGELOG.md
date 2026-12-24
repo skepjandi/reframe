@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### perf(render): exports are about three times as fast
+
+**Area:** `perf(render)`, `perf(media)`
+
+- Decoding, drawing and encoding run at the same time, and several frames are drawn at once. A 1080p video with one layer takes a third of the time, 4K as well.
+- Layers hidden behind a full-screen video are not drawn. Stills and titles that do not move are drawn once.
+- Colour conversion of each picture uses several processor cores, which also makes the preview faster.
+- Slow motion works out the movement between two pictures once instead of for every picture between them.
+
+Not verified: phones, and how warm they get.
+
 ### perf(audio): playback starts at once, however long the project is
 
 **Area:** `perf(audio)`, `perf(app)`

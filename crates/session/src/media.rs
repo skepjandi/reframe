@@ -278,7 +278,7 @@ fn poster(kind: AssetKind, file: &Path) -> Result<Option<Frame>, String> {
             let image = ImageSource::open(file).map_err(|e| e.to_string())?;
             let frame = image.frame_at(Ticks::ZERO);
             if frame.height() <= POSTER_HEIGHT {
-                return Ok(Some(frame.clone()));
+                return Ok(Some(Frame::clone(frame)));
             }
             let width = (u64::from(frame.width()) * u64::from(POSTER_HEIGHT)
                 / u64::from(frame.height()))

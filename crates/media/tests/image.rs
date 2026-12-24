@@ -55,10 +55,10 @@ fn png_decodes_exactly_with_alpha() {
     );
     assert!(!image.is_animated());
     assert_eq!(image.duration(), Ticks::ZERO);
-    assert_eq!(image.frames()[0].frame, frame);
+    assert_eq!(*image.frames()[0].frame, frame);
     // A still ignores the time.
     for t in [-5, 0, 1, i64::MAX] {
-        assert_eq!(image.frame_at(Ticks(t)), &frame);
+        assert_eq!(**image.frame_at(Ticks(t)), frame);
     }
     assert_eq!(ImageSource::from_bytes(&png_bytes(&frame)).unwrap(), image);
 }
@@ -88,7 +88,7 @@ fn jpeg_and_webp_decode() {
     let path = dir.path().join("a.webp");
     std::fs::write(&path, &webp).unwrap();
     let decoded = ImageSource::open(&path).unwrap();
-    assert_eq!(decoded.frames()[0].frame, frame, "lossless WebP is exact");
+    assert_eq!(*decoded.frames()[0].frame, frame, "lossless WebP is exact");
     assert!(!decoded.is_animated());
 }
 
@@ -284,7 +284,7 @@ fn encode_png_is_what_covers_use() {
     let frame = gradient(8, 8, 200);
     let cursor = Cursor::new(png_bytes(&frame));
     assert_eq!(
-        ImageSource::from_bytes(cursor.get_ref()).unwrap().frames()[0].frame,
+        *ImageSource::from_bytes(cursor.get_ref()).unwrap().frames()[0].frame,
         frame
     );
 }

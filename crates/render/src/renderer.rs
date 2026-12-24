@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use reframe_ai::interp::{InterpConfig, interpolate_frame};
+use reframe_ai::interp::{InterpConfig, PairFlow, interpolate_with, pair_flow};
 use reframe_core::Background as CoreBackground;
 use reframe_core::analysis::{Brightness, CameraPath};
 use reframe_core::caption::{CaptionStyle, Cue};
@@ -281,6 +281,11 @@ fn cutout_frame(resolver: &dyn CutoutResolver, clip: u64, frame: &Frame) -> Resu
     Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
 }
 
+/// The tracks with pictures, in the order they are drawn.
+fn from_below(timeline: &Timeline) -> impl Iterator<Item = &Track> {
+    std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev())
+}
+
 impl Renderer {
     /// A renderer for the project folder at `project_root` (the folder holding `media/`).
     pub fn new(project_root: impl Into<PathBuf>, options: RenderOptions) -> Result<Renderer> {
@@ -398,7 +403,11 @@ impl Renderer {
         options.validate()?;
         let ctx = self.ctx(project, quality, self.next_render());
         self.decode_together(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
-        let canvas = self.background(&ctx, t)?;
+        let canvas = if self.covering(&ctx, &project.timeline, t) > 0 {
+            Frame::filled(ctx.w, ctx.h, [0, 0, 0, 255])?
+        } else {
+            self.background(&ctx, t)?
+        };
         let mut frame = self.render_timeline(&ctx, &project.timeline, t, canvas, 0)?;
         let mut active = project.captions_at(t);
         active.sort_by_key(|cue| (cue.lane, cue.start, cue.id));
@@ -484,8 +493,7 @@ impl Renderer {
         if depth > MAX_NESTING {
             return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
         }
-        let tracks = std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev());
-        for track in tracks {
+        for track in from_below(timeline).skip(self.lowest_seen(ctx, timeline, t)) {
             if !track.hidden
                 && let Some(idx) = active(track, t)
             {
@@ -628,7 +636,12 @@ impl Renderer {
         };
         let scale = f64::from(ctx.w) / f64::from(ctx.project.canvas.width);
         let transform = convert::engine_transform(&res.transform, scale, extra, FitMode::Fit);
-        let layer = transform_frame(&frame, &transform, ctx.w, ctx.h)?;
+        // A picture that lies on the canvas as it is needs no copy.
+        let layer = if transform.keeps((fw, fh), (ctx.w, ctx.h)) {
+            frame
+        } else {
+            Arc::new(transform_frame(&frame, &transform, ctx.w, ctx.h)?)
+        };
         composite(
             canvas,
             &layer,
@@ -801,9 +814,9 @@ impl Renderer {
     /// drawing it reports why.
     fn pictures_at(&self, ctx: &Ctx<'_>, t: Ticks) -> Vec<Picture> {
         let timeline = &ctx.project.timeline;
-        let tracks = std::iter::once(&timeline.main).chain(timeline.overlay.iter().rev());
         let mut wanted: Vec<Picture> = Vec::new();
-        for track in tracks.filter(|track| !track.hidden) {
+        let seen = from_below(timeline).skip(self.lowest_seen(ctx, timeline, t));
+        for track in seen.filter(|track| !track.hidden) {
             let clip = active(track, t).map(|index| &track.clips[index]);
             let Some(clip) = clip.filter(|clip| !clip.slowmo) else {
                 continue;
@@ -819,6 +832,113 @@ impl Renderer {
             }
         }
         wanted
+    }
+
+    /// The first track, from below, that can be seen at `t`: a video that fills the canvas hides
+    /// everything under it.
+    fn lowest_seen(&self, ctx: &Ctx<'_>, timeline: &Timeline, t: Ticks) -> usize {
+        self.covering(ctx, timeline, t).saturating_sub(1)
+    }
+
+    /// The number, from below and counted from 1, of the topmost track whose clip hides all under
+    /// it; 0 when there is none.
+    fn covering(&self, ctx: &Ctx<'_>, timeline: &Timeline, t: Ticks) -> usize {
+        let hides = |track: &&Track| {
+            !track.hidden
+                && active(track, t).is_some_and(|index| self.fills(ctx, &track.clips[index]))
+        };
+        let tracks = 1 + timeline.overlay.len();
+        let above = std::iter::once(&timeline.main)
+            .chain(timeline.overlay.iter().rev())
+            .rev();
+        above
+            .enumerate()
+            .find(|(_, track)| hides(track))
+            .map_or(0, |(index, _)| tracks - index)
+    }
+
+    /// Whether the clip is a plain, opaque video that covers the canvas exactly, all the time it
+    /// is shown. Anything that could let something through says no.
+    fn fills(&self, ctx: &Ctx<'_>, clip: &Clip) -> bool {
+        let ClipKind::Media { asset } = &clip.kind else {
+            return false;
+        };
+        let plain = clip.opacity == 1.0
+            && clip.blend == reframe_core::visual::BlendMode::Normal
+            && clip.transform == Transform::default()
+            && clip.keyframes.is_empty()
+            && clip.effects.is_empty()
+            && clip.mask.is_none()
+            && clip.chroma_key.is_none()
+            && !clip.cutout
+            && clip.transition_in.is_none()
+            && clip.transition_out.is_none()
+            && clip.animation_in.is_none()
+            && clip.animation_out.is_none()
+            && clip.animation_loop.is_none()
+            && clip.stabilization.is_none();
+        if !plain {
+            return false;
+        }
+        let asset = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, *asset);
+        let probe = asset
+            .ok()
+            .filter(|asset| matches!(asset.kind, AssetKind::Video))
+            .and_then(|asset| source::probe(&self.state, &asset).ok());
+        let Some(video) = probe.as_ref().and_then(|probe| probe.video.as_ref()) else {
+            return false;
+        };
+        let same_shape =
+            u64::from(video.width) * u64::from(ctx.h) == u64::from(video.height) * u64::from(ctx.w);
+        same_shape && !video.has_alpha
+    }
+
+    /// Whether the pictures at `a` and `b` are the same because nothing moves: only stills, titles
+    /// and colours without animation are shown, the same ones at both times.
+    pub(crate) fn is_still(&self, project: &Project, a: Ticks, b: Ticks) -> bool {
+        let timeline = &project.timeline;
+        if matches!(project.canvas.background, CoreBackground::BlurMain { .. }) {
+            return false;
+        }
+        let same = from_below(timeline)
+            .filter(|track| !track.hidden)
+            .all(|track| {
+                let clip = active(track, a);
+                clip == active(track, b)
+                    && clip.is_none_or(|index| self.holds_still(project, &track.clips[index]))
+            });
+        same && project.captions_at(a) == project.captions_at(b)
+    }
+
+    fn holds_still(&self, project: &Project, clip: &Clip) -> bool {
+        let moves = !clip.keyframes.is_empty()
+            || !clip.effects.is_empty()
+            || clip.transition_in.is_some()
+            || clip.transition_out.is_some()
+            || clip.animation_in.is_some()
+            || clip.animation_out.is_some()
+            || clip.animation_loop.is_some();
+        if moves {
+            return false;
+        }
+        match &clip.kind {
+            ClipKind::Freeze { .. } => true,
+            ClipKind::Text(content) => content.char_animation.is_none(),
+            ClipKind::Media { asset } | ClipKind::Sticker { asset } => {
+                let asset = source::resolve(&self.root, &self.state, project, clip.id.0, *asset);
+                asset.is_ok_and(|asset| {
+                    matches!(asset.kind, AssetKind::Image)
+                        && source::is_still_image(&self.state, &asset)
+                })
+            }
+            ClipKind::Effect | ClipKind::Compound { .. } => false,
+        }
+    }
+
+    /// Decodes what the frame at `t` shows, so that drawing it later finds it.
+    pub(crate) fn decode_for(&self, project: &Project, t: Ticks) {
+        let ctx = self.ctx(project, self.quality(), self.next_render());
+        self.decode_together(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
     }
 
     /// The video picture that a media clip shows at `rel`.
@@ -972,12 +1092,32 @@ impl Renderer {
         let Some(second) = self.decode(ctx, clip, asset, end, shrink)? else {
             return Ok(Some(first));
         };
-        Ok(Some(Arc::new(interpolate_frame(
-            &first,
-            &second,
-            progress,
-            &InterpConfig::default(),
-        )?)))
+        let config = InterpConfig::default();
+        let flow = self.flow_between(&first, &second, &config)?;
+        let between = interpolate_with(&first, &second, &flow, progress, &config)?;
+        Ok(Some(Arc::new(between)))
+    }
+
+    /// The movement between two pictures. Slow motion asks for it again for every picture between
+    /// them, so the last few are kept.
+    fn flow_between(
+        &self,
+        first: &Arc<Frame>,
+        second: &Arc<Frame>,
+        config: &InterpConfig,
+    ) -> Result<Arc<PairFlow>> {
+        let same = |(a, b, _): &&source::Movement| Arc::ptr_eq(a, first) && Arc::ptr_eq(b, second);
+        if let Some((_, _, flow)) = lock(&self.state).flows.iter().find(same) {
+            return Ok(Arc::clone(flow));
+        }
+        let flow = Arc::new(pair_flow(first, second, config)?);
+        let mut state = lock(&self.state);
+        if state.flows.len() >= source::MAX_FLOWS {
+            state.flows.pop_front();
+        }
+        let movement = (Arc::clone(first), Arc::clone(second), Arc::clone(&flow));
+        state.flows.push_back(movement);
+        Ok(flow)
     }
 
     /// The raw picture of a clip at `rel_src`, `None` when the clip has nothing to draw. A video
@@ -993,9 +1133,10 @@ impl Renderer {
         let (frame, native) = match &clip.kind {
             ClipKind::Media { asset } => {
                 let t = self.query_time(clip, rel_src)?;
-                let frame = self
-                    .slowmo_frame(ctx, clip, *asset, rel_src, shrink)?
-                    .or(self.decode(ctx, clip, *asset, t, shrink)?);
+                let frame = match self.slowmo_frame(ctx, clip, *asset, rel_src, shrink)? {
+                    Some(between) => Some(between),
+                    None => self.decode(ctx, clip, *asset, t, shrink)?,
+                };
                 (frame, false)
             }
             ClipKind::Freeze { asset, source_time } => {

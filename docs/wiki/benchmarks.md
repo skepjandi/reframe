@@ -62,6 +62,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
 | `export-4k30` | The same at 4K, 30 fps. No budget. |
 | `export-4k60` | The same at 4K, 60 fps. Matches the export 4K60 budget. |
+| `export-1080p30-layers-3`, `-6`, `export-4k30-layers-3`, `-6` | The same with three and six layers. Every layer above the first is slightly transparent, else it would hide the ones below and they would not be drawn. |
 | `open-20-files` | Resident memory in MiB after opening 20 one-second 1080p files and rendering the first frame. |
 
 ### Session (`reframe-session`)
@@ -112,9 +113,9 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `preview-100` | ms | 20.8 | 20.7 |  |
 | `preview-50` | ms | 19.9 | 19.8 | 7.6 ms since #135 |
 | `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time; 5.1 ms since #135 |
-| `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; budget 2x: **missed** (#139) |
-| `export-4k30` | s | 25.1 | 25.0 | 0.40x real time |
-| `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; budget 1x: **missed** (#139) |
+| `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; 2.1 s and 4.7x since #139: budget 2x met |
+| `export-4k30` | s | 25.1 | 25.0 | 0.40x real time; 7.6 s and 1.3x since #139 |
+| `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; 14.5 s and 0.69x since #139: budget 1x still **missed** (#145) |
 | `open-20-files` | MiB | 591 | 591 | 20 decoders stay open; at most 8 since #134 |
 | `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
 | `play-first-sound-10min` | ms | 60.2 | 59.5 |  |

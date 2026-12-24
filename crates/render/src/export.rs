@@ -24,6 +24,7 @@ use reframe_media::{
 
 use crate::audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP};
 use crate::error::{RenderError, Result};
+use crate::in_order::{Frames, default_workers};
 use crate::options::RenderOptions;
 use crate::renderer::Renderer;
 
@@ -180,6 +181,8 @@ pub struct ExportRequest {
     /// the first frame of the exported range when `cover_time` is `None`.
     pub cover: bool,
     pub cover_time: Option<Ticks>,
+    /// Threads that draw frames; `None` chooses by the device. The result is the same for any.
+    pub workers: Option<usize>,
 }
 
 impl ExportRequest {
@@ -198,6 +201,7 @@ impl ExportRequest {
             upscale: None,
             cover: false,
             cover_time: None,
+            workers: None,
         }
     }
 
@@ -624,20 +628,27 @@ fn export_video(
     };
     let frames = frame_count(rate, total);
     let result = (|| -> Result<()> {
-        for i in 0..frames {
+        let drawing = Frames {
+            renderer,
+            project,
+            count: frames,
+            time: &|i| Ok(Ticks(start.0 + rate.frame_start(i as i64)?.0)),
+            finish: &|frame| export_sized(frame, size, upscale),
+            workers: request.workers.unwrap_or_else(default_workers).max(1),
+        };
+        drawing.for_each(|i, frame| {
             cancelled(cancel)?;
-            let t = Ticks(start.0 + rate.frame_start(i as i64)?.0);
-            let frame = export_sized(renderer.render_frame(project, t)?, size, upscale)?;
             if let Some(feed) = &mut feed {
                 let frame_end = rate.frame_start(i as i64 + 1)?;
                 feed.feed_to(frame_end, &mut |a| Ok(encoder.push_audio(a)?))?;
             }
-            encoder.push_video(&frame, i as i64)?;
+            encoder.push_video(frame, i as i64)?;
             progress(ExportProgress {
                 done: i + 1,
                 total: frames,
             });
-        }
+            Ok(())
+        })?;
         if let Some(feed) = &mut feed {
             feed.feed_to(total, &mut |a| Ok(encoder.push_audio(a)?))?;
         }

@@ -5,6 +5,9 @@ use super::sys;
 use super::{check, cstring, ffmpeg_error};
 use crate::error::{MediaError, Result};
 
+/// Threads that convert one picture. More gain little: the memory is the limit.
+const MAX_THREADS: usize = 4;
+
 /// Pixel-format conversion and scaling (`libswscale`), with colour handled from the frame tags.
 pub(crate) struct Scaler {
     ctx: *mut sys::SwsContext,
@@ -27,6 +30,15 @@ impl Scaler {
         let code = unsafe { sys::av_opt_set(ctx.cast(), name.as_ptr(), value.as_ptr(), 0) };
         let scaler = Scaler { ctx };
         check(code, "sws flags")?;
+        // The rows of a picture are shared out; each comes out as it would alone.
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let name = cstring("threads")?;
+        // SAFETY: as above.
+        let code = unsafe {
+            let threads = threads.min(MAX_THREADS) as i64;
+            sys::av_opt_set_int(scaler.ctx.cast(), name.as_ptr(), threads, 0)
+        };
+        check(code, "sws threads")?;
         Ok(scaler)
     }
 

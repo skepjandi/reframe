@@ -44,6 +44,10 @@ const CASES: &[&str] = &[
     "export-1080p30",
     "export-4k30",
     "export-4k60",
+    "export-1080p30-layers-3",
+    "export-1080p30-layers-6",
+    "export-4k30-layers-3",
+    "export-4k30-layers-6",
     "open-20-files",
 ];
 
@@ -112,9 +116,13 @@ fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
         "preview-50" => sequential(name, dir, FHD, 0.5, quick),
         "preview-25" => sequential(name, dir, FHD, 0.25, quick),
         "preview-50-4k" => sequential(name, dir, UHD, 0.5, quick),
-        "export-1080p30" => export_case(name, dir, FHD, FPS, quick),
-        "export-4k30" => export_case(name, dir, UHD, FPS, quick),
-        "export-4k60" => export_case(name, dir, UHD, FPS_60, quick),
+        "export-1080p30" => export_case(name, dir, FHD, FPS, 1, quick),
+        "export-4k30" => export_case(name, dir, UHD, FPS, 1, quick),
+        "export-4k60" => export_case(name, dir, UHD, FPS_60, 1, quick),
+        "export-1080p30-layers-3" => export_case(name, dir, FHD, FPS, 3, quick),
+        "export-1080p30-layers-6" => export_case(name, dir, FHD, FPS, 6, quick),
+        "export-4k30-layers-3" => export_case(name, dir, UHD, FPS, 3, quick),
+        "export-4k30-layers-6" => export_case(name, dir, UHD, FPS, 6, quick),
         "open-20-files" => open_many(name, dir, 20),
         _ => Err(format!("unknown case `{name}`").into()),
     }
@@ -185,11 +193,10 @@ fn add_asset(project: &mut Project, file: &str) -> Id {
 /// Puts a clip at the start of layer `layer` (0 is the main track, 1 the first overlay, ...).
 fn place(project: &mut Project, layer: usize, asset: Id, duration: Ticks, trim_in: Ticks) {
     let id = project.alloc_id();
-    place_clip(
-        project,
-        layer,
-        Clip::media(id, asset, Ticks(0), duration, trim_in),
-    );
+    let mut clip = Clip::media(id, asset, Ticks(0), duration, trim_in);
+    // An opaque layer would hide the ones under it, and they would not be drawn.
+    clip.opacity = if layer == 0 { 1.0 } else { 0.9 };
+    place_clip(project, layer, clip);
 }
 
 /// Puts a title at the start of layer `layer`.
@@ -356,22 +363,33 @@ fn layers(
 }
 
 /// Export through the same path the app uses, with the preset's default encoder. The sample is
-/// the wall time of the whole export.
+/// the wall time of the whole export. `one_by_one_s` is the time of the same frames drawn and
+/// encoded one after the other, for comparison.
 fn export_case(
     name: &'static str,
     dir: &Path,
     size: (u32, u32),
     rate: u32,
+    layer_count: usize,
     quick: bool,
 ) -> BenchResult<Case> {
     let secs = pick(quick, 10, 2);
-    let project = single_clip(dir, size, secs, rate)?;
+    let mut project = new_project(size.0, size.1, rate)?;
+    for layer in 0..layer_count {
+        let file = format!("clip{layer}.mp4");
+        write_clip(&dir.join(MEDIA).join(&file), size.0, size.1, secs, rate)?;
+        let asset = add_asset(&mut project, &file);
+        place(&mut project, layer, asset, span(secs), Ticks(0));
+    }
     let out = dir.join("export.mp4");
     let request = ExportRequest::from_preset(Preset::Mp4H264, out.clone());
     let start = Instant::now();
     export(dir, &project, &request, &mut |_| {}, &CancelToken::new())?;
     let wall = start.elapsed().as_secs_f64();
     let bytes = fs::metadata(&out)?.len() as f64;
+    let start = Instant::now();
+    one_by_one(dir, &project, size, &dir.join("one.mp4"))?;
+    let before = start.elapsed().as_secs_f64();
     Ok(Case {
         name,
         unit: "s",
@@ -380,8 +398,23 @@ fn export_case(
             ("media_seconds", f64::from(secs)),
             ("realtime_factor", f64::from(secs) / wall),
             ("output_bytes", bytes),
+            ("one_by_one_s", before),
         ],
     })
+}
+
+fn one_by_one(dir: &Path, project: &Project, size: (u32, u32), out: &Path) -> BenchResult<()> {
+    let rate = project.canvas.frame_rate;
+    let settings = ExportSettings::new(size.0, size.1, rate, VideoCodec::H264, Container::Mp4);
+    let mut encoder = Encoder::create(out, &settings)?;
+    let renderer = Renderer::new(dir, RenderOptions::default())?;
+    let frames = project.duration().0 / rate.ticks_per_frame().0;
+    for index in 0..frames {
+        let frame = renderer.render_frame(project, rate.frame_start(index)?)?;
+        encoder.push_video(&frame, index)?;
+    }
+    encoder.finish()?;
+    Ok(())
 }
 
 /// Resident memory of this process, in MiB, from `ps`.

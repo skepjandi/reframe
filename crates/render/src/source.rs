@@ -2,10 +2,11 @@
 //! cache, still images and LUT files.
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use reframe_ai::interp::PairFlow;
 use reframe_core::analysis::{self, AnalysisKey, Measured};
 use reframe_core::project::{AssetKind, Id, Project};
 use reframe_core::time::Ticks;
@@ -38,6 +39,8 @@ pub struct State {
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
     pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
+    /// The movements worked out last, for slow motion.
+    pub flows: VecDeque<Movement>,
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
 }
@@ -58,6 +61,11 @@ pub fn measured<T: Measured + Send + Sync + 'static>(
     Some(values)
 }
 
+/// Two pictures and how one becomes the other.
+pub type Movement = (Arc<Frame>, Arc<Frame>, Arc<PairFlow>);
+/// Several frames are drawn at once, and several clips can be slowed down.
+pub const MAX_FLOWS: usize = 4;
+
 pub fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -71,6 +79,7 @@ impl State {
             probes: HashMap::new(),
             text: HashMap::new(),
             measured: HashMap::new(),
+            flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
         }
     }
@@ -276,21 +285,23 @@ fn proxy_or_original(
 
 /// A still or animated image asset at animation time `t`.
 pub fn image_frame(state: &Mutex<State>, asset: &Resolved, t: Ticks) -> Result<Arc<Frame>> {
-    let source = {
-        let mut guard = lock(state);
-        match guard.images.get(&asset.path) {
-            Some(source) => Arc::clone(source),
-            None => {
-                let source = Arc::new(
-                    ImageSource::open(&asset.path)
-                        .map_err(|e| media_error(asset.id, &asset.path, e))?,
-                );
-                guard.images.insert(asset.path.clone(), Arc::clone(&source));
-                source
-            }
-        }
-    };
-    Ok(Arc::new(source.frame_at(t).clone()))
+    Ok(Arc::clone(image(state, asset)?.frame_at(t)))
+}
+
+/// Whether the asset is a picture that never changes. One that cannot be read is not.
+pub fn is_still_image(state: &Mutex<State>, asset: &Resolved) -> bool {
+    image(state, asset).is_ok_and(|image| !image.is_animated())
+}
+
+fn image(state: &Mutex<State>, asset: &Resolved) -> Result<Arc<ImageSource>> {
+    let mut guard = lock(state);
+    if let Some(source) = guard.images.get(&asset.path) {
+        return Ok(Arc::clone(source));
+    }
+    let source = ImageSource::open(&asset.path);
+    let source = Arc::new(source.map_err(|e| media_error(asset.id, &asset.path, e))?);
+    guard.images.insert(asset.path.clone(), Arc::clone(&source));
+    Ok(source)
 }
 
 /// The parsed `.cube` LUT of an asset.

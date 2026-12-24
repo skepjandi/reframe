@@ -14,6 +14,7 @@ mod cache_files;
 pub mod convert;
 pub mod error;
 pub mod export;
+mod in_order;
 pub mod options;
 mod pool;
 pub mod renderer;
