@@ -17,6 +17,7 @@ QtObject {
         phoneToolbar()
         phoneBack()
         phoneBounds()
+        colours()
         panelEdges()
         phoneSheets()
         phoneHome()
@@ -203,6 +204,16 @@ QtObject {
         t.clear()
     }
 
+    function findByText(root, text) {
+        if (root.text === text && root.visible)
+            return root
+        for (var i = 0; i < root.children.length; i++) {
+            var found = findByText(root.children[i], text)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
     function findByName(root, name) {
         var found = null
         function walk(it) {
@@ -508,6 +519,53 @@ QtObject {
         t.same(insp.log, [["speed", 2]], "the speed tool offers preset rates")
         t.clear()
         t.setClass("desktop")
+    }
+
+    function colours() {
+        t.setClass("desktop")
+        var normal = '{ range: "normal", precision: "standard", blending: "classic" }'
+        var canvas = t.make('CanvasPanel { x: 0; y: 0; width: 360; height: 900; property var log: [];'
+            + ' project: ({ width: 1920, height: 1080, fps_num: 30, fps_den: 1, background: { solid: "#000000" }, color: ' + normal + ', tried_color: null, hdr_video_count: 2 });'
+            + ' onColorTried: c => { log.push(["try", c === null ? null : c.range]); project = Object.assign({}, project, { tried_color: c }) }'
+            + ' onColorPicked: c => { log.push(["set", c.range, c.precision, c.blending]); project = Object.assign({}, project, { color: c, tried_color: null }) } }')
+        t.settle()
+        var range = findByName(canvas, "Brightness range")
+        t.check(findByName(canvas, "Use HDR") === null, "nothing is asked before HDR is picked")
+        range.choose(1)
+        t.settle()
+        t.same(canvas.log, [["try", "hdr"]], "picking HDR only tries it")
+        t.eq(range.current, 1, "the control shows what is tried")
+        t.check(findByText(canvas, "2 HDR videos keep their full highlights.") !== null, "the card says what changes")
+        findByName(canvas, "Keep as it was").activated()
+        t.settle()
+        t.same(canvas.log[1], ["try", null], "the trial can be ended")
+        t.eq(range.current, 0, "and the control returns")
+        range.choose(1)
+        t.settle()
+        findByName(canvas, "Use HDR").activated()
+        t.settle()
+        t.same(canvas.log[3], ["set", "hdr", "standard", "classic"], "HDR is set from the card")
+        t.check(findByName(canvas, "Use HDR") === null, "the card is gone afterwards")
+        t.check(!findByName(canvas, "Finer steps, for 10-bit video").enabled, "HDR always has the finer steps")
+        t.clear()
+
+        var scale = '{ unit: "%", levels: [{ value: 0, position: 0 }, { value: 100, position: 1 }], targets: [{ name: "R", x: 0.4, y: 0.1 }] }'
+        var nits = '{ unit: "nits", levels: [{ value: 0, position: 0 }, { value: 10000, position: 1 }], targets: [] }'
+        var grade = t.make('ColorPanel { x: 0; y: 0; width: 360; height: 900; property var log: []; inspector: ({ clip: 1, kind: "video", lut: 7, curves: {}, hsl: [] });'
+            + ' luts: [{ id: 7, name: "log.cube", lut_colors: { input: "normal", output: "normal" } }]; scales: ({ normal: ' + scale + ', hdr: ' + nits + ', skin_tone: 123 });'
+            + ' onMeasuringToggled: on => { log.push(on); measuring = on } onLutColorsEdited: (id, c) => log.push([id, c.input, c.output]) }')
+        t.settle()
+        t.check(findByName(grade, "Scope") === null, "the scopes are off at first")
+        findByName(grade, "Show scopes").toggled(true)
+        t.settle()
+        t.check(findByName(grade, "Scope") !== null, "they can be switched on")
+        t.check(findByText(grade, "Brightness in percent. What reaches 0 or 100 may be cut off") !== null, "normal projects are in percent")
+        grade.hdr = true
+        t.settle()
+        t.check(findByText(grade, "Brightness in nits. 203 is a white page") !== null, "HDR projects are in nits")
+        findByName(grade, "Look is made for").picked(1, "hlg")
+        t.same(grade.log, [true, ["7", "hlg", "normal"]], "a look says what it is made for")
+        t.clear()
     }
 
     function phoneBounds() {

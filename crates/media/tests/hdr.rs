@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use reframe_core::time::Ticks;
-use reframe_frame::{Bright, Fine, Sample};
+use reframe_frame::{Bright, Fine, Sample, hdr};
 use reframe_media::*;
 use std::path::PathBuf;
 
@@ -305,4 +305,60 @@ fn a_held_picture_is_not_given_out_as_another_kind() {
     let hdr = decoder.picture_at::<Bright>(Ticks::ZERO).unwrap();
     assert!(hdr.pixel(55, 30).unwrap()[0].unit() > 1.5);
     assert_eq!(decoder.frame_at(Ticks::ZERO).unwrap(), normal);
+}
+
+/// What the fixtures were made from, by band; see `generate.py`.
+const PATCHES: [[f32; 3]; 6] = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.5, 0.5, 0.5],
+    [0.75, 0.75, 0.75],
+    [1.0, 1.0, 1.0],
+];
+
+#[test]
+fn every_kind_of_video_comes_back_from_an_hdr_project() {
+    type Back = fn([f32; 3]) -> [f32; 3];
+    let p3: Back =
+        |light| solve(&hdr::DISPLAY_P3_TO_BT2020, light).map(|v| Bright::from_linear(v).unit());
+    let normal: Back =
+        |light| hdr::convert(&hdr::BT2020_TO_BT709, light).map(|v| Bright::from_linear(v).unit());
+    // The purest red of P3 is just outside BT.2020: it needs -0.0012 of blue light, which becomes 0.
+    let cases: [(&str, Back, f32); 4] = [
+        (HLG, hdr::hlg_from_light, 0.012),
+        (PQ, hdr::pq_from_light, 0.012),
+        (P3, p3, 0.02),
+        (SDR, normal, 0.012),
+    ];
+    for (name, back, tolerance) in cases {
+        let picture = picture::<Bright>(name);
+        for (x, patch) in BAND_CENTRES.into_iter().zip(PATCHES) {
+            let [r, g, b, _] = picture.pixel(x, 30).unwrap();
+            let signal = back([r.to_linear(), g.to_linear(), b.to_linear()]);
+            for (got, expected) in signal.into_iter().zip(patch) {
+                assert!(
+                    (got - expected).abs() < tolerance,
+                    "{name} at {x}: {signal:?}, expected {patch:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Cramer's rule: `x` in `matrix * x = result`.
+fn solve(matrix: &hdr::Matrix, result: [f32; 3]) -> [f32; 3] {
+    let determinant = |m: &hdr::Matrix| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let whole = determinant(matrix);
+    std::array::from_fn(|column| {
+        let mut replaced = *matrix;
+        for (row, value) in replaced.iter_mut().zip(result) {
+            row[column] = value;
+        }
+        determinant(&replaced) / whole
+    })
 }

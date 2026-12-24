@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Bright, Fine, Raster, Sample};
+use crate::{Bright, Fine, Frame, FrameError, Raster, Sample};
 
 /// Which kind of picture a project is calculated in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -29,6 +29,15 @@ impl Picture {
             Picture::Normal(_) => PictureKind::Normal,
             Picture::Deep(_) => PictureKind::Deep,
             Picture::Hdr(_) => PictureKind::Hdr,
+        }
+    }
+
+    /// The picture for a normal screen.
+    pub fn to_normal(&self) -> Result<Arc<Frame>, FrameError> {
+        match self {
+            Picture::Normal(picture) => Ok(Arc::clone(picture)),
+            Picture::Deep(picture) => picture.to_normal().map(Arc::new),
+            Picture::Hdr(picture) => picture.to_normal().map(Arc::new),
         }
     }
 

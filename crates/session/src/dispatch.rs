@@ -17,7 +17,9 @@ use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
-use reframe_core::{Background, ColorSettings, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
+use reframe_core::{
+    Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
+};
 use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
 
@@ -79,6 +81,8 @@ pub const ACTIONS: &[&str] = &[
     "set_aspect",
     "set_background",
     "set_color",
+    "try_color",
+    "set_scopes",
     "set_magnet",
     // assets
     "bundled_assets",
@@ -125,6 +129,7 @@ pub const ACTIONS: &[&str] = &[
     "apply_filter",
     "remove_filter",
     "set_lut",
+    "set_lut_colors",
     "set_curves",
     "set_hsl",
     "add_effect",
@@ -484,6 +489,11 @@ fn auto_cut_config(a: &Args<'_>) -> Result<AutoCutConfig> {
     Ok(config)
 }
 
+fn color_settings(value: &Value) -> Result<ColorSettings> {
+    serde_json::from_value(value.clone())
+        .map_err(|e| AppError::invalid(format!("not colour settings: {e}")))
+}
+
 impl EditorState {
     /// The background form of a smart action: the same arguments as the action named `tool`.
     fn smart_request(&self, tool: &str, a: &Args<'_>) -> Result<SmartRequest> {
@@ -782,10 +792,14 @@ impl EditorState {
                         .map_err(|e| AppError::invalid(format!("not a background: {e}")))?;
                 self.set_background(background)
             }
-            "set_color" => {
-                let color: ColorSettings = serde_json::from_value(a.req("color")?.clone())
-                    .map_err(|e| AppError::invalid(format!("not colour settings: {e}")))?;
-                self.set_color(color)
+            "set_color" => self.set_color(color_settings(a.req("color")?)?),
+            "try_color" => {
+                self.try_color(a.get("color").map(color_settings).transpose()?);
+                none
+            }
+            "set_scopes" => {
+                self.set_scopes(a.flag("on", true)?);
+                none
             }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),
             // ---------------- assets
@@ -921,6 +935,11 @@ impl EditorState {
             }
             "remove_filter" => self.remove_filter(a.opt_id("clip")?),
             "set_lut" => self.set_lut(a.opt_id("clip")?, a.opt_id("lut")?),
+            "set_lut_colors" => {
+                let colors: LutColors = serde_json::from_value(a.req("colors")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not the colours of a look: {e}")))?;
+                self.set_lut_colors(a.id("lut")?, colors)
+            }
             "set_curves" => {
                 let curves = serde_json::from_value(a.req("curves")?.clone())
                     .map_err(|e| AppError::invalid(format!("not tone curves: {e}")))?;

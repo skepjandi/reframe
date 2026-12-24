@@ -31,6 +31,7 @@ Every operation here and in [`fx`](./fx-crate.md) is one function, generic over 
 | `transition` | `transition(a, b, kind, progress, ease)`, 34 `TransitionKind`s (fade, dips, slides, pushes, wipes, iris, clock, radial, zooms, cross-zoom, blur dissolve, seeded glitch slice, barn doors, splits, flip, checkerboard, blinds, luma), `luma_wipe`, `Ease` incl. CSS cubic-bezier. Progress 0 returns `a` and 1 returns `b` exactly for every kind. |
 | `background` | `Background` (solid, gradient, blurred scaled copy, image), `letterbox`, `blur` (box / three-pass Gaussian). |
 | `resize` | `resize` with `Area` or `Lanczos3`. |
+| `scopes` | `Scopes::of(&Picture)`: waveform, vectorscope and histogram as pictures of 256 pixels square, from about 150,000 pixels; `levels` and `targets` for the lines over them. Percent of the stored values, or nits on the PQ scale for HDR. |
 | `generate` | `solid`, `linear_gradient`, `radial_gradient`, `checkerboard`, `noise` (seeded). |
 | `color` | premultiply/unpremultiply (frame and pixel). The sRGB curve and its tables are in `reframe-frame`. |
 | `layers` | `Layer { frame, transform, opacity, blend, mask, order }`, `render_layers(w, h, background, layers)`; transform and blend run fused per pixel and equal transform-then-composite (asserted). |

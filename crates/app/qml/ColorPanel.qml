@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 
 // Colour grading of the selected clip: a look (a LUT from the project or included with the app), tone
-// curves, and hue / saturation / luminance for one range of colours at a time.
-// Properties: inspector, luts [{id, name}] (the project's), included [{key, name}] (the app's),
-//   ranges (HSL range ids). Signals: lutPicked(id), includedPicked(key), lutCleared(),
+// curves, and hue / saturation / luminance for one range of colours at a time. The scopes can stay above it.
+// Properties: inspector, luts [{id, name, lut_colors}] (the project's), included [{key, name}] (the app's),
+//   ranges (HSL range ids), scales, hdr and generation (see ScopesView), measuring (the scopes are shown).
+//   Signals: measuringToggled(bool), lutColorsEdited(id, colors) ({input, output}), lutPicked(id), includedPicked(key), lutCleared(),
 //   importRequested(), curvesEdited(var curves) (channel -> [{x, y}]), hslEdited(var shift).
 ColumnLayout {
     id: root
@@ -12,6 +13,27 @@ ColumnLayout {
     property var luts: []
     property var included: []
     property var ranges: []
+    property var scales: null
+    property bool hdr: false
+    property string generation: ""
+    property bool measuring: false
+    signal measuringToggled(bool on)
+    signal lutColorsEdited(string id, var colors)
+    readonly property var look: {
+        for (var i = 0; i < luts.length; i++)
+            if (hasClip && luts[i].id === inspector.lut)
+                return luts[i]
+        return null
+    }
+    readonly property var _tableColors: [{ value: "normal", label: "Normal, camera log" }, { value: "hlg", label: "HLG" }, { value: "pq", label: "PQ" }]
+    function _tableIndex(key) {
+        return look === null ? 0 : Math.max(0, _tableColors.findIndex(function (c) { return c.value === look.lut_colors[key] }))
+    }
+    function _editTable(key, value) {
+        var next = Object.assign({}, look.lut_colors)
+        next[key] = value
+        lutColorsEdited(String(look.id), next)
+    }
     property int page: 0
     property int rangeIndex: 0
     readonly property bool hasClip: inspector.clip !== null && inspector.clip !== undefined && inspector.kind !== "audio"
@@ -57,6 +79,19 @@ ColumnLayout {
     }
 
     spacing: Theme.space2
+    Check {
+        Layout.fillWidth: true
+        text: "Show scopes"
+        follows: root.measuring
+        onToggled: on => root.measuringToggled(on)
+    }
+    ScopesView {
+        visible: root.measuring
+        Layout.fillWidth: true
+        scales: root.scales
+        hdr: root.hdr
+        generation: root.generation
+    }
     EmptyState {
         visible: !root.hasClip
         Layout.fillWidth: true
@@ -92,6 +127,22 @@ ColumnLayout {
         text: "Import a .cube look"
         icon: "plus"
         onActivated: root.importRequested()
+    }
+    Repeater {
+        model: [{ key: "input", label: "Look is made for" }, { key: "output", label: "Look gives" }]
+        delegate: RowLayout {
+            id: tableRow
+            required property var modelData
+            visible: root.page === 0 && root.look !== null
+            Layout.fillWidth: true
+            Txt { text: tableRow.modelData.label; muted: true; Layout.fillWidth: true }
+            Dropdown {
+                name: tableRow.modelData.label
+                model: root._tableColors
+                selection: root._tableIndex(tableRow.modelData.key)
+                onPicked: (index, value) => root._editTable(tableRow.modelData.key, value)
+            }
+        }
     }
     CurvesPanel {
         visible: root.hasClip && root.page === 1

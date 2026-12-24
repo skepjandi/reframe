@@ -16,7 +16,7 @@ use reframe_core::history::{GestureId, History, HistoryLimits, Step};
 use reframe_core::origin::{Entered, Origin};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
-    Applied, Asset, AssetKind, Canvas, ClipKind, FrameRate, Id, Operation, Project,
+    Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Operation, Project,
     TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
@@ -321,6 +321,10 @@ pub struct EditorState {
     prompter: PrompterClock,
     /// The clip the player shows in its own colours while the one to key out is being picked.
     unkeyed: Option<Id>,
+    /// Colours that the player shows instead of the project's, to see what would change.
+    tried_color: Option<ColorSettings>,
+    /// The preview is measured.
+    scopes: bool,
     /// An earlier version that the player shows in place of the project.
     shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
@@ -436,6 +440,8 @@ impl EditorState {
             recording_from: Ticks::ZERO,
             prompter: PrompterClock::default(),
             unkeyed: None,
+            tried_color: None,
+            scopes: false,
             shown_instead: None,
             context,
             snapshot: None,
@@ -637,6 +643,7 @@ impl EditorState {
     fn stop_document_jobs(&mut self) {
         self.preview.cancel_pending();
         self.unkeyed = None;
+        self.tried_color = None;
         self.shown_instead = None;
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
@@ -1479,6 +1486,9 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
+        if let Some(color) = self.tried_color {
+            Arc::make_mut(&mut project).canvas.color = color;
+        }
         let result = self.preview.request(preview::Request {
             project,
             root: self.root(),
@@ -1486,6 +1496,7 @@ impl EditorState {
             scale: self.preview_scale,
             use_proxies: self.use_proxies,
             playing: self.playing,
+            scopes: self.scopes,
             cutout: self.cutout.clone(),
         });
         match result {
@@ -1504,6 +1515,27 @@ impl EditorState {
     pub(crate) fn show_instead(&mut self, version: Option<Project>) {
         self.shown_instead = version.map(Arc::new);
         self.request_preview();
+    }
+
+    /// Shows the project as if `color` were its setting (`None`: as it is). It does not change.
+    pub fn try_color(&mut self, color: Option<ColorSettings>) {
+        if self.tried_color != color {
+            self.tried_color = color;
+            self.changed.project = true;
+            self.request_preview();
+        }
+    }
+
+    pub fn tried_color(&self) -> Option<ColorSettings> {
+        self.tried_color
+    }
+
+    /// Whether the preview is measured; see [`reframe_engine::Scopes`].
+    pub fn set_scopes(&mut self, on: bool) {
+        if self.scopes != on {
+            self.scopes = on;
+            self.request_preview();
+        }
     }
 
     /// Shows `clip` alone in the colours its chroma key works on (`None`: everything as it is)

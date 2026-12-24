@@ -323,6 +323,13 @@ ApplicationWindow {
     property bool pickingColor: false
     readonly property bool canCrop: inspectorData.stage !== null && ["video", "image"].indexOf(inspectorData.kind) >= 0
     onCanCropChanged: if (!canCrop) cropping = false
+    // The scopes cost time for every picture, so they are measured only while they can be seen.
+    property bool scopesWanted: false
+    function _toolShown(id) { return shell.tool === id && !shell.chatting && (!Theme.phone || shell.toolPanel.opened) }
+    readonly property bool measuring: scopesWanted && _toolShown("color")
+    onMeasuringChanged: act("set_scopes", { on: measuring })
+    readonly property bool canvasShown: _toolShown("canvas")
+    onCanvasShownChanged: if (!canvasShown && project.tried_color) act("try_color", {})
     property bool windowedMaximized: false
     function setFullscreen(on) {
         if (on)
@@ -1477,6 +1484,8 @@ ApplicationWindow {
             onRatePicked: (num, den) => act("set_canvas", { width: win.project.width, height: win.project.height, fps_num: num, fps_den: den })
             onAspectPicked: id => act("set_aspect", { preset: id })
             onBackgroundPicked: background => act("set_background", { background: background })
+            onColorTried: color => act("try_color", color === null ? {} : { color: color })
+            onColorPicked: color => act("set_color", { color: color })
         }
     }
     Component {
@@ -1538,6 +1547,12 @@ ApplicationWindow {
                     act("set_lut", { lut: asset })
             })
             onLutCleared: act("set_lut", {})
+            onLutColorsEdited: (id, colors) => act("set_lut_colors", { lut: id, colors: colors })
+            scales: registriesData.scopes
+            hdr: (win.project.tried_color || win.project.color).range === "hdr"
+            generation: backend.previewUrl.toString().split("/").pop()
+            measuring: win.scopesWanted
+            onMeasuringToggled: on => win.scopesWanted = on
             onImportRequested: win.requestImport()
             onCurvesEdited: curves => act("set_curves", { curves: curves })
             onHslEdited: shift => act("set_hsl", { shift: shift })

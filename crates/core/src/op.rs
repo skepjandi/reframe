@@ -18,7 +18,9 @@ use crate::color::Rgba;
 use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
-use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
+use crate::project::{
+    Asset, AssetKind, Group, Id, LutColors, Marker, ProjectError, Track, TrackKind,
+};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
@@ -265,6 +267,11 @@ pub enum Operation {
         clip: Id,
         #[serde(default)]
         lut: Option<Id>,
+    },
+    /// What the LUT expects and gives, for every clip that uses it.
+    SetLutColors {
+        asset: Id,
+        colors: LutColors,
     },
     SetTransition {
         clip: Id,

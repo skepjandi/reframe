@@ -133,6 +133,10 @@
         "kind": {
           "$ref": "#/$defs/AssetKind"
         },
+        "lut_colors": {
+          "$ref": "#/$defs/LutColors",
+          "description": "Only LUTs have colours of their own to state."
+        },
         "path": {
           "description": "Relative, forward-slash path under `media/` inside the project folder.",
           "type": "string"
@@ -1716,6 +1720,21 @@
       ],
       "type": "object"
     },
+    "LutColors": {
+      "additionalProperties": false,
+      "description": "What a LUT expects and what it gives.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        },
+        "output": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        }
+      },
+      "type": "object"
+    },
     "Marker": {
       "additionalProperties": false,
       "properties": {
@@ -2744,6 +2763,23 @@
         "width"
       ],
       "type": "object"
+    },
+    "TableColors": {
+      "description": "How the numbers in a LUT are meant.",
+      "oneOf": [
+        {
+          "enum": [
+            "hlg",
+            "pq"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "The values of a normal video file. Log footage counts as one: a camera's LUT gets the log\nvalues the camera recorded.",
+          "type": "string"
+        }
+      ]
     },
     "Teleprompter": {
       "additionalProperties": false,

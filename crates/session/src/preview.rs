@@ -20,6 +20,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_core::{Id, Project, Ticks};
+use reframe_engine::{Scope, Scopes};
 use reframe_frame::Frame;
 use reframe_media::Peak;
 use reframe_render::{Quality, RenderOptions, Renderer};
@@ -66,6 +67,8 @@ pub struct Published {
     pub load: PreviewLoad,
     pub time: Ticks,
     pub frame: std::result::Result<Arc<Frame>, String>,
+    /// When the request asked for them.
+    pub scopes: Option<Arc<Scopes>>,
 }
 
 /// What to show.
@@ -79,6 +82,8 @@ pub struct Request {
     pub use_proxies: bool,
     /// Pictures follow each other at the project's frame rate.
     pub playing: bool,
+    /// Measure the picture too.
+    pub scopes: bool,
     pub cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
@@ -222,6 +227,22 @@ impl Shared {
     }
 }
 
+/// A picture and its scopes. They measure it before it is made ready for a normal screen.
+fn measured(
+    renderer: &Renderer,
+    project: &Project,
+    time: Ticks,
+    quality: Quality,
+) -> Result<(Arc<Frame>, Option<Arc<Scopes>>)> {
+    let invalid = |e: reframe_frame::FrameError| AppError::invalid(e.to_string());
+    let picture = renderer.render_picture_with(project, time, quality)?;
+    let scopes = Scopes::of(&picture).map_err(invalid)?;
+    Ok((
+        picture.to_normal().map_err(invalid)?,
+        Some(Arc::new(scopes)),
+    ))
+}
+
 fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
     let mut cached: Option<Cached> = None;
     let mut pace = Pace::default();
@@ -257,16 +278,25 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
             use_proxies: newest.use_proxies,
         };
         let draw = |generation, quality, load| {
-            let frame = renderer.clone().and_then(|renderer| {
-                let frame = renderer.render_frame_with(&newest.project, newest.time, quality);
-                frame.map(Arc::new).map_err(|e| e.to_string())
+            let (project, time) = (&newest.project, newest.time);
+            let drawn = renderer.clone().and_then(|renderer| {
+                if newest.scopes {
+                    return measured(&renderer, project, time, quality).map_err(|e| e.to_string());
+                }
+                let frame = renderer.render_frame_with(project, time, quality);
+                let frame = frame.map_err(|e| e.to_string())?;
+                Ok((Arc::new(frame), None))
             });
-            let time = newest.time;
+            let (frame, scopes) = match drawn {
+                Ok((frame, scopes)) => (Ok(frame), scopes),
+                Err(error) => (Err(error), None),
+            };
             Published {
                 generation,
                 load,
                 time,
                 frame,
+                scopes,
             }
         };
         // A picture that a newer request overtook is still newer than the one on screen: showing it
@@ -442,6 +472,8 @@ type ProjectRenderer = (PathBuf, Arc<Renderer>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageId {
     Frame(u64),
+    /// Of the newest picture.
+    Scope(Scope),
     ClipStrip {
         clip: Id,
         count: usize,
@@ -457,7 +489,7 @@ pub enum ImageId {
     },
 }
 
-/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
+/// Parses `frames/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
 /// `thumbs/asset/<id>[/<anything>]` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
@@ -468,6 +500,15 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
     let number = |s: &str| s.parse::<u64>().map_err(|_| bad());
     match parts.as_slice() {
         ["frames", generation] => Ok(ImageId::Frame(number(generation)?)),
+        ["scopes", scope, generation] => {
+            number(generation)?;
+            Ok(ImageId::Scope(match *scope {
+                "waveform" => Scope::Waveform,
+                "vectorscope" => Scope::Vectorscope,
+                "histogram" => Scope::Histogram,
+                _ => return Err(bad()),
+            }))
+        }
         ["thumbs", "clip", clip, count, height, ..] => Ok(ImageId::ClipStrip {
             clip: Id(number(clip)?),
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
@@ -586,6 +627,11 @@ impl ProviderHub {
                     .ok_or_else(|| AppError::state("no preview picture yet"))?;
                 published.frame.map_err(AppError::State)
             }
+            ImageId::Scope(scope) => {
+                let scopes = self.frames.latest().and_then(|published| published.scopes);
+                let scopes = scopes.ok_or_else(|| AppError::state("no scopes yet"))?;
+                Ok(Arc::new(scopes.diagram(scope).clone()))
+            }
             ImageId::ClipStrip {
                 clip,
                 count,
@@ -649,6 +695,10 @@ mod tests {
     fn image_ids_parse() {
         assert_eq!(parse_image_id("frames/12").unwrap(), ImageId::Frame(12));
         assert_eq!(
+            parse_image_id("scopes/histogram/12").unwrap(),
+            ImageId::Scope(Scope::Histogram)
+        );
+        assert_eq!(
             parse_image_id("thumbs/clip/5/8/60/7?x").unwrap(),
             ImageId::ClipStrip {
                 clip: Id(5),
@@ -679,6 +729,8 @@ mod tests {
             "frames",
             "frames/x",
             "frames/-1",
+            "scopes/waveform",
+            "scopes/parade/1",
             "thumbs/clip/1/2",
             "thumbs/clip/a/2/3",
             "thumbs/asset/x",
@@ -722,6 +774,7 @@ mod tests {
             scale,
             use_proxies: false,
             playing: false,
+            scopes: false,
             cutout: None,
         }
     }
@@ -734,6 +787,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         provider.latest().unwrap()
+    }
+
+    #[test]
+    fn scopes_measure_the_picture_before_it_is_made_normal() {
+        let provider = FrameProvider::start(crate::events::Events::new().sink());
+        let reader = provider.reader();
+        let hub = ProviderHub::new(reader, Arc::default());
+        let mut project = Project::untitled();
+        project.canvas.background = reframe_core::Background::Solid(reframe_core::Rgba::WHITE);
+        let show = |project: &Project, scopes| {
+            let request = Request {
+                scopes,
+                ..still(&Arc::new(project.clone()), 0.1)
+            };
+            let generation = provider.request(request).unwrap();
+            let limit = Duration::from_secs(20);
+            provider.wait_for(generation, limit).unwrap()
+        };
+        assert!(show(&project, false).scopes.is_none());
+        assert!(hub.image("scopes/waveform/1").is_err());
+        let normal = show(&project, true);
+        assert!(!normal.scopes.unwrap().hdr);
+        // White is the top line of a normal project, and 203 nits of 10,000 in HDR.
+        let top = |hub: &ProviderHub| {
+            let waveform = hub.image("scopes/waveform/1").unwrap();
+            let lit = |row: &u32| waveform.pixel(0, *row).unwrap()[3] > 0;
+            (0..waveform.height()).find(lit).unwrap()
+        };
+        assert_eq!(top(&hub), 0);
+        project.canvas.color.range = reframe_core::ColorRange::Hdr;
+        let hdr = show(&project, true);
+        assert!(hdr.scopes.unwrap().hdr);
+        assert!(top(&hub).abs_diff(107) <= 2, "{}", top(&hub));
     }
 
     #[test]

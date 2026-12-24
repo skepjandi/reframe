@@ -18,7 +18,7 @@ use reframe_core::property::PropertyPath;
 use reframe_core::visual::{Animation, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Id,
-    Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -201,6 +201,7 @@ impl EditorState {
     }
 
     pub fn set_color(&mut self, color: ColorSettings) -> Result<Outcome> {
+        self.try_color(None);
         self.batch(vec![Operation::SetColor { color }])
     }
 
@@ -1014,6 +1015,11 @@ impl EditorState {
     pub fn set_lut(&mut self, clip: Option<Id>, lut: Option<Id>) -> Result<Outcome> {
         let clip = self.primary_or(clip)?;
         self.batch(vec![Operation::SetLut { clip, lut }])
+    }
+
+    /// States which colours a look from the media pool expects and gives.
+    pub fn set_lut_colors(&mut self, asset: Id, colors: LutColors) -> Result<Outcome> {
+        self.batch(vec![Operation::SetLutColors { asset, colors }])
     }
 
     /// Replaces the clip's tone curves. One undo step per drag, like a property.

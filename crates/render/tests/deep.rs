@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 
 use common::*;
 use reframe_core::clip::ClipKind;
-use reframe_core::project::AssetKind;
+use reframe_core::project::{AssetKind, LutColors, TableColors};
 use reframe_core::text::TextContent;
-use reframe_core::{ColorBlending, ColorPrecision, ColorRange, ColorSettings};
+use reframe_core::{ColorBlending, ColorPrecision, ColorRange, ColorSettings, Operation, apply};
 use reframe_frame::hdr::HDR_WHITE_NITS;
 use reframe_frame::{Bright, Frame, HalfSample, Picture, PictureKind, PictureSample, Sample};
 use reframe_render::kind_of;
@@ -170,4 +170,31 @@ fn switching_hdr_off_again_gives_the_first_picture() {
     renderer.render_frame(&fx.project, at(1)).unwrap();
     fx.project.canvas.color = ColorSettings::default();
     assert_eq!(renderer.render_frame(&fx.project, at(1)).unwrap(), before);
+}
+
+#[test]
+fn a_lut_is_used_in_the_colours_it_states() {
+    let mut fx = Fixture::new();
+    let video = hdr_fixture(&mut fx, "hlg-bt2020-10bit.mkv");
+    let clip = fx.main_clip(video, 0, 6, 0);
+    let same = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+    std::fs::write(fx.media("same.cube"), same).unwrap();
+    let lut = fx.asset(AssetKind::Lut, "same.cube");
+    fx.project.canvas.color.range = ColorRange::Hdr;
+    let nits = |fx: &Fixture| match picture(fx) {
+        Picture::Hdr(picture) => picture.pixel(55, 30).unwrap()[0].to_linear() * HDR_WHITE_NITS,
+        other => panic!("{:?}", other.kind()),
+    };
+    let without = nits(&fx);
+    fx.clip_mut(clip).lut = Some(lut);
+    let mut state = |input, output| {
+        let colors = LutColors { input, output };
+        let op = Operation::SetLutColors { asset: lut, colors };
+        apply(&mut fx.project, op).unwrap();
+        nits(&fx)
+    };
+    let hlg = state(TableColors::Hlg, TableColors::Hlg);
+    assert!((hlg - without).abs() < 0.02 * without, "{without} {hlg}");
+    let normal = state(TableColors::Hlg, TableColors::Normal);
+    assert!((normal - HDR_WHITE_NITS).abs() < 4.0, "{normal}");
 }

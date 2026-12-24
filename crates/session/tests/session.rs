@@ -1175,6 +1175,8 @@ fn every_action_errors_typed() {
             "set_color",
             json!({ "color": { "range": "brightest" } }).to_string(),
         ),
+        ("try_color", json!({ "color": 5 }).to_string()),
+        ("set_scopes", json!({ "on": 5 }).to_string()),
         ("set_aspect", json!({ "preset": "bogus" }).to_string()),
         (
             "set_background",
@@ -1239,6 +1241,10 @@ fn every_action_errors_typed() {
         (
             "set_lut",
             json!({ "clip": 999_999, "lut": 999_999 }).to_string(),
+        ),
+        (
+            "set_lut_colors",
+            json!({ "lut": 999_999, "colors": { "input": "hlg" } }).to_string(),
         ),
         ("set_curves", json!({ "curves": { "hue": [] } }).to_string()),
         (
@@ -3315,6 +3321,17 @@ fn colour_and_speed_tools_round_trip() {
     must(&mut state, "set_hsl", &shift(40.0));
     let shown = inspect(&state);
     assert_eq!(shown.lut, Some(lut));
+    let colors = |state: &EditorState| {
+        let assets: serde_json::Value = serde_json::from_str(&state.assets_json()).unwrap();
+        let look = assets["assets"].as_array().unwrap().iter();
+        look.clone().find(|a| a["id"] == lut).unwrap()["lut_colors"].clone()
+    };
+    let hlg = json!({ "input": "hlg", "output": "normal" });
+    let args = json!({ "lut": lut, "colors": { "input": "hlg" } }).to_string();
+    must(&mut state, "set_lut_colors", &args);
+    assert_eq!(colors(&state), hlg);
+    must(&mut state, "undo", "");
+    assert_eq!(colors(&state)["input"], "normal");
     assert_eq!(shown.curves["red"][0]["y"], json!(0.1));
     assert_eq!(shown.hsl[0]["hue"], json!(40.0));
     must(&mut state, "set_hsl", &shift(0.0));

@@ -116,12 +116,14 @@ mod tests {
                 scale: 0.05,
                 use_proxies: false,
                 playing: true,
+                scopes: true,
                 cutout: None,
             })
             .unwrap();
         provider
             .wait_for(generation, Duration::from_secs(20))
             .unwrap();
+        assert!(fetch(&format!("scopes/waveform/{generation}")).is_ok());
         let frame = fetch(&format!("frames/{generation}")).unwrap();
         assert!(frame.width() > 0);
         assert!(fetch("nonsense").is_err());
