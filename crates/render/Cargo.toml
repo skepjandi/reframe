@@ -19,6 +19,7 @@ reframe-neural = { path = "../neural", optional = true }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-engine = { path = "../engine" }
+reframe-gpu = { path = "../gpu" }
 reframe-fx = { path = "../fx" }
 reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }

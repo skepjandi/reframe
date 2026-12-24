@@ -1,0 +1,26 @@
+[package]
+name = "reframe-gpu"
+description = "Placing and mixing layers on the graphics card, checked against the processor's compositor in reframe-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_gpu"
+
+[dependencies]
+reframe-engine = { path = "../engine" }
+reframe-frame = { path = "../frame" }
+rayon.workspace = true
+thiserror.workspace = true
+half.workspace = true
+# Metal, Vulkan and Direct3D 12 behind one interface.
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "dx12"] }
+pollster = "1"
+
+[lints]
+workspace = true

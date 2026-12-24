@@ -19,6 +19,15 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(render): layers on the graphics card
+
+**Area:** `gpu`, `render`, `session`
+
+- The player and exports place and mix layers on the graphics card (Metal, Vulkan, Direct3D 12). Several layers and motion blur are 2 to 5 times faster on an M2 Pro. The processor takes over when there is no card or it fails, and the picture stays the same.
+- `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
+
+Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
 ### feat(mobile): exports and the agent go on when you leave the app
 
 **Area:** `feat(mobile)`
@@ -135,6 +144,14 @@ Not verified: on a phone that ends the app by itself.
 
 Not verified: on a real phone.
 
+### feat(mobile): share a video into reframe on Android
+
+**Area:** `feat(mobile)`
+
+- *Share* in your gallery or file manager now offers *Edit in reframe*, for one or more videos, pictures and sounds. reframe asks whether to start a new project or add them to the open one, and copies nothing before that.
+
+Not verified: on a real phone. The iPhone's share sheet does not offer reframe yet.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -161,6 +178,14 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+### feat(app): brand kits
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`
+
+- The new Brand tool gives a project its colours, fonts and shapes. Titles and captions that use them change together, and one undo brings the old look back.
+- Eight kits to start from. Save your own, share it as a file, use it for every new project, or take colours from a picture. That happens on your device.
+- The check of an edit notes colours and fonts that are not in the kit. An agent sees the kit and changes it only when you ask.
+
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`

@@ -771,7 +771,8 @@ impl EditorState {
         // Named as its folder, "Untitled 2" is not one more "Untitled" in the list.
         let own_name = own.as_ref().and_then(|f| f.file_name()?.to_str());
         let name = own_name.filter(|_| folder.is_none()).unwrap_or(name);
-        let project = Project::new(name, Canvas::new(width, height, fps))?;
+        let mut project = Project::new(name, Canvas::new(width, height, fps))?;
+        project.brand = self.first_brand();
         let doc = match folder.or(own.as_deref()) {
             Some(folder) => Doc::Stored(Box::new(ProjectStore::create(folder, project)?)),
             None => Doc::scratch(project),

@@ -477,4 +477,8 @@ pub enum AgentEdit {
         must_include: Option<Vec<String>>,
         must_avoid: Option<Vec<String>>,
     },
+    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
+    BrandKit {
+        kit: String,
+    },
 }

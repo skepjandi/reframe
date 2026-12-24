@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{AnalysisKey, Method};
+use crate::brand::Brand;
 use crate::brief::Brief;
 use crate::canvas::Canvas;
 use crate::caption::Captions;
@@ -441,6 +442,9 @@ pub struct Project {
     /// What the video is for; left out while nothing is known (v7).
     #[serde(default, skip_serializing_if = "Brief::is_empty")]
     pub brief: Brief,
+    /// Colours, type and motion that the project holds on to (v7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<Box<Brand>>,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -490,6 +494,7 @@ impl Project {
             groups: Vec::new(),
             teleprompter: Teleprompter::default(),
             brief: Brief::default(),
+            brand: None,
             extensions: Extensions::default(),
             next_id: 2,
         }
@@ -622,7 +627,21 @@ impl Project {
         }
         field(Id(0), self.captions.validate())?;
         field(Id(0), self.teleprompter.validate())?;
-        field(Id(0), self.brief.validate())
+        field(Id(0), self.brief.validate())?;
+        self.check_brand()
+    }
+
+    fn check_brand(&self) -> Result<(), ProjectError> {
+        let Some(brand) = &self.brand else {
+            return Ok(());
+        };
+        field(Id(0), brand.validate())?;
+        let picture = |id| {
+            let mut assets = self.assets.iter();
+            assets.any(|asset| asset.id == id && asset.kind == AssetKind::Image)
+        };
+        let there = brand.logos.iter().all(|logo| picture(logo.asset));
+        field(Id(0), check(there, "brand.logos"))
     }
 
     /// Extensions count together, those inside compound clips included, so that many small ones

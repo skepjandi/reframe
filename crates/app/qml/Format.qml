@@ -95,9 +95,10 @@ QtObject {
         var a = Math.round(c.a * 255).toString(16)
         return hex(c) + (a.length < 2 ? "0" + a : a)
     }
-    // The project's "#rrggbb[aa]" as a color. Not Qt.color(): that reads eight digits as "#aarrggbb".
+    // The project's "#rrggbb[aa]" as a color. Not Qt.color(): that reads eight digits as "#aarrggbb". A role of the brand kit
+    // may stand after it: "#rrggbbaa accent".
     function projectColor(text, fallback) {
-        var c = parseHex(text)
+        var c = parseHex(String(text).split(" ")[0])
         return c !== null ? c : fallback
     }
     // Parses "#rgb", "#rrggbb[aa]" or "rrggbb[aa]"; returns null when invalid.

@@ -254,6 +254,7 @@ fn every_edit_works() {
         { "do": "remove_all_captions" },
         { "do": "add_track", "kind": "audio", "as": "spare" },
         { "do": "remove_track", "track": "$spare" },
+        { "do": "brand_kit", "kit": "studio" },
         { "do": "brief", "purpose": "Show the beach", "aspect": "vertical9x16" }
     ]"##;
     let batch: serde_json::Value =
