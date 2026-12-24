@@ -244,6 +244,8 @@ pub struct FootageIndex {
 pub(crate) struct Footage {
     index: FootageIndex,
     started: bool,
+    /// It belongs to another session, which looks after the worker.
+    lent: bool,
 }
 
 /// A place in the queue. Dropping it takes the wish back.
@@ -419,6 +421,16 @@ impl Footage {
                 shared: Arc::default(),
             },
             started: false,
+            lent: false,
+        }
+    }
+
+    /// The same index, for a session that works in a draft of the same project.
+    pub fn lend(&self) -> Footage {
+        Footage {
+            index: self.index(),
+            started: true,
+            lent: true,
         }
     }
 
@@ -492,6 +504,9 @@ impl Footage {
 
 impl Drop for Footage {
     fn drop(&mut self) {
+        if self.lent {
+            return;
+        }
         let mut inner = self.index.shared.lock();
         inner.closed = true;
         // It ends at the next picture or sentence, and nobody waits for that.

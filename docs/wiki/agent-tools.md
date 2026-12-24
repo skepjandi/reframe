@@ -282,6 +282,10 @@ Effect: file.
 | `redo` | an agent makes the edit again instead |
 | `versions` | going back past a turn is up to the user |
 | `restore_version` | going back past a turn is up to the user |
+| `drafts` | its helpers tell it which drafts there are |
+| `look_at_draft` | how the user looks at the timeline is theirs |
+| `accept_draft` | the user's own decision |
+| `discard_draft` | the user's own decision |
 | `begin_gesture` | for dragging with the mouse |
 | `end_gesture` | for dragging with the mouse |
 | `set_snapping` | how the user looks at the timeline is theirs |

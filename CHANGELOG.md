@@ -65,6 +65,14 @@ Not verified: with a real provider or a paid key, on a real phone, and with the 
 - Fixed: a model that called a tool it was not offered, such as a question where nobody sits at the screen, could wait for ever.
 
 Not measured yet: how much a scout saves.
+### feat(core): drafts beside the project
+
+**Area:** `feat(core)`, `feat(session)`
+
+- A draft is a copy of the project that somebody else works in while you go on editing. It comes into the project as one undo step, together with what you did meanwhile.
+- When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
+- Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
+- Nothing makes drafts yet: the helpers that work in them come next (#126).
 
 ### feat(agent): a runtime for helpers
 

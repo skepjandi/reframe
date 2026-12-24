@@ -118,6 +118,13 @@ impl Events {
         *self.sink.notifier.lock().unwrap_or_else(|e| e.into_inner()) = notifier;
     }
 
+    /// Wakes whoever `other` wakes now.
+    pub(crate) fn wake_like(&self, other: &Events) {
+        let theirs = other.sink.notifier.lock();
+        let notifier = theirs.unwrap_or_else(|e| e.into_inner()).clone();
+        self.set_notifier(notifier);
+    }
+
     pub fn drain(&self) -> Vec<Event> {
         self.rx.try_iter().collect()
     }

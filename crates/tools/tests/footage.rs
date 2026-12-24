@@ -11,8 +11,9 @@ use std::sync::Arc;
 use common::Bench;
 use reframe_core::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
-use reframe_media::ImageSource;
+use reframe_media::{CancelToken, ImageSource};
 use reframe_render::{RenderOptions, Renderer};
+use reframe_session::footage::Part as Known;
 use reframe_tools::{Code, Part, Reply};
 use serde_json::{Value, json};
 use speech::FakeSpeech;
@@ -200,4 +201,26 @@ fn a_file_without_sound_or_picture_is_refused_by_name() {
         Code::Missing,
         "the timeline is empty"
     );
+}
+
+#[test]
+fn a_draft_reads_the_speech_of_its_project_and_leaves_the_index_alone() {
+    let mut bench = listening();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+    let asset = bench.video;
+    let number = bench.state.open_draft("drafter-1", "Shorter").unwrap();
+    let draft = bench.state.draft_editor(number).unwrap();
+    // Nothing is known yet, and the worker of the project finds it out.
+    let ask = draft.footage().ask(asset, Known::Speech, None).unwrap();
+    let known = ask.wait(&CancelToken::new(), |_, _| {}).unwrap();
+    drop(ask);
+    assert!(known.speech.is_some());
+    draft.poll();
+    let project = bench.state.footage();
+    assert!(project.known(asset).speech.is_some());
+    bench.state.discard_draft(number).unwrap();
+    // The worker goes on when the draft is gone.
+    let ask = project.ask(asset, Known::Sound, None).unwrap();
+    assert!(ask.wait(&CancelToken::new(), |_, _| {}).unwrap().sound.is_some());
 }

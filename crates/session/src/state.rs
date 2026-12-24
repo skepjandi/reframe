@@ -23,6 +23,7 @@ use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
+use crate::drafts::Drafts;
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
@@ -92,7 +93,7 @@ impl Doc {
         }
     }
 
-    fn folder(&self) -> Option<&Path> {
+    pub(crate) fn folder(&self) -> Option<&Path> {
         match self {
             Doc::Memory(_) => None,
             Doc::Stored(store) => Some(store.folder()),
@@ -265,6 +266,9 @@ impl Gestures {
 
 pub struct EditorState {
     pub(crate) doc: Doc,
+    /// The folder of the project that this is a draft of.
+    pub(crate) media_root: Option<PathBuf>,
+    pub(crate) drafts: Drafts,
     pub(crate) config_dir: Option<PathBuf>,
     pub(crate) models_dir: Option<PathBuf>,
     /// The folder that holds every project (phones), with what was found in it.
@@ -313,7 +317,7 @@ pub struct EditorState {
     pub(crate) jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
-    footage: Footage,
+    pub(crate) footage: Footage,
     /// Speech is written down by this instead of the installed models.
     speech_engine: Option<Arc<dyn SpeechEngine>>,
     /// Media files are looked through ahead of time.
@@ -395,6 +399,8 @@ impl EditorState {
         let context = Arc::new(Mutex::new(MediaContext::default()));
         let mut state = EditorState {
             doc: Doc::scratch(Project::untitled()),
+            media_root: None,
+            drafts: Drafts::default(),
             config_dir: None,
             models_dir: None,
             library: None,
@@ -498,9 +504,8 @@ impl EditorState {
 
     /// The folder media is resolved against (`.` for a scratch project, which has no media).
     pub fn root(&self) -> PathBuf {
-        self.doc
-            .folder()
-            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        let own = self.doc.folder().or(self.media_root.as_deref());
+        own.map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -696,6 +701,7 @@ impl EditorState {
         self.opened += 1;
         self.log.restart(self.revision);
         self.turns.clear();
+        self.drafts = Drafts::default();
         self.changed = Changed::all();
     }
 
@@ -751,6 +757,7 @@ impl EditorState {
         }
         let (store, report) = ProjectStore::open(folder)?;
         self.replace_doc(Doc::Stored(Box::new(store)), discard);
+        self.load_drafts();
         self.recovery_pending = report.recoverable_ops;
         self.missing_media = report
             .missing_media
@@ -790,6 +797,8 @@ impl EditorState {
     /// Without a `folder` it goes to a free one in the project library.
     pub fn save_project_as(&mut self, folder: Option<&Path>) -> Result<()> {
         self.refuse_while_recording()?;
+        self.refuse_in_draft()?;
+        self.drafts.save_again();
         let own = self.library.as_ref();
         let own = own.map(|(library, _)| library::free_folder(library, &self.doc.project().name));
         let folder = folder
@@ -1120,6 +1129,9 @@ impl EditorState {
     }
 
     fn refresh_assets(&mut self) {
+        if self.is_draft() {
+            return;
+        }
         let root = self.root();
         let assets: Vec<Asset> = self.doc.project().assets.clone();
         for unread in self.assets.sync(&root, &assets) {
@@ -1486,6 +1498,9 @@ impl EditorState {
     /// Asks the preview worker for the picture at the playhead; returns its generation.
     pub fn request_preview(&mut self) -> Option<u64> {
         self.load_cutout_if_used();
+        if self.is_draft() {
+            return None;
+        }
         let shown = self.shown_instead.clone();
         let mut project = shown.unwrap_or_else(|| self.project_arc());
         if let Some(unkeyed) = self.unkeyed {
@@ -1576,6 +1591,7 @@ impl EditorState {
     // ------------------------------------------------------------ export
 
     pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
+        self.refuse_in_draft()?;
         if self.export_status.state == ExportState::Running {
             return Err(AppError::state("an export is already running"));
         }
@@ -1621,6 +1637,7 @@ impl EditorState {
     }
 
     pub fn generate_proxies(&mut self, scale: f64) -> Result<()> {
+        self.refuse_in_draft()?;
         if self.proxy_status.state == ProxyState::Running {
             return Err(AppError::state("proxy generation is already running"));
         }
@@ -1705,6 +1722,9 @@ impl EditorState {
     }
 
     fn pace_footage(&self) {
+        if self.is_draft() {
+            return;
+        }
         let busy = self.playing
             || self.is_recording()
             || self.is_importing()
@@ -1715,6 +1735,10 @@ impl EditorState {
     }
 
     fn follow_footage(&mut self) {
+        // A draft looks into the index of its project.
+        if self.is_draft() {
+            return;
+        }
         let Doc::Stored(store) = &self.doc else {
             self.footage.follow(None, Vec::new());
             return;
@@ -1800,6 +1824,7 @@ impl EditorState {
         self.measure_missing();
         self.continue_importing();
         self.pace_footage();
+        self.follow_drafts();
         // The device writes into a small ring; what is not collected in time is lost.
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();

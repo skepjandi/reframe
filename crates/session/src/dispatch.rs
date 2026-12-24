@@ -55,6 +55,10 @@ pub const ACTIONS: &[&str] = &[
     "undo_turn",
     "versions",
     "restore_version",
+    "drafts",
+    "look_at_draft",
+    "accept_draft",
+    "discard_draft",
     "begin_gesture",
     "end_gesture",
     // selection
@@ -674,6 +678,19 @@ impl EditorState {
             "versions" => Ok(Outcome::data(json!({ "versions": self.versions() }))),
             "restore_version" => {
                 self.restore_version(a.str("version")?)?;
+                none
+            }
+            "drafts" => Ok(Outcome::data(json!({ "drafts": self.drafts() }))),
+            "look_at_draft" => {
+                self.look_at_draft(a.opt_u32("draft")?)?;
+                none
+            }
+            "accept_draft" => {
+                self.accept_draft(a.u32("draft")?)?;
+                none
+            }
+            "discard_draft" => {
+                self.discard_draft(a.u32("draft")?)?;
                 none
             }
             "begin_gesture" => Ok(Outcome::data(json!({ "gesture": self.begin_gesture() }))),
