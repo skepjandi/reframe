@@ -92,9 +92,9 @@ fn paste(canvas: &mut Frame, tile: &Frame, (left, top): (i32, i32)) {
     let (Ok(left), Ok(top)) = (usize::try_from(left), usize::try_from(top)) else {
         return;
     };
-    let (width, stride) = (canvas.width() as usize, canvas.row_bytes());
-    let bytes = tile.row_bytes().min(width.saturating_sub(left) * 4);
-    let rows = tile.data().chunks_exact(tile.row_bytes());
+    let (width, stride) = (canvas.width() as usize, canvas.row_len());
+    let bytes = tile.row_len().min(width.saturating_sub(left) * 4);
+    let rows = tile.data().chunks_exact(tile.row_len());
     let below = canvas.data_mut().chunks_exact_mut(stride).skip(top);
     for (to, from) in below.zip(rows) {
         if bytes > 0 {
@@ -112,7 +112,7 @@ fn crop(canvas: &Frame, (left, top, width, height): (u32, u32, u32, u32)) -> Opt
         return None;
     }
     let mut data = Vec::with_capacity(width as usize * height as usize * 4);
-    let rows = canvas.data().chunks_exact(canvas.row_bytes());
+    let rows = canvas.data().chunks_exact(canvas.row_len());
     for row in rows.skip(top as usize).take(height as usize) {
         data.extend_from_slice(&row[left as usize * 4..(left + width) as usize * 4]);
     }
@@ -137,7 +137,7 @@ fn orient(frame: Frame, matrix: &[i32; 9]) -> Result<Frame> {
 }
 
 fn mirror(mut frame: Frame) -> Frame {
-    let stride = frame.row_bytes();
+    let stride = frame.row_len();
     for row in frame.data_mut().chunks_exact_mut(stride) {
         row.as_chunks_mut::<4>().0.reverse();
     }

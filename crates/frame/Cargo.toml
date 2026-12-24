@@ -13,6 +13,8 @@ publish.workspace = true
 name = "reframe_frame"
 
 [dependencies]
+half.workspace = true
+rayon.workspace = true
 thiserror.workspace = true
 
 [lints]

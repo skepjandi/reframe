@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::adjust::Adjustments;
 use crate::curves::Curve;
@@ -52,13 +52,17 @@ pub struct Filter {
 
 impl Filter {
     /// Applies the look at full strength.
-    pub fn apply(&self, frame: &Frame) -> Result<Frame, FxError> {
+    pub fn apply<S: Sample>(&self, frame: &Raster<S>) -> Result<Raster<S>, FxError> {
         self.look.apply(frame)
     }
 
     /// Applies the look mixed with the original: `strength` 0 returns the input, 1 the full
     /// look. Rejects NaN and values outside 0..=1.
-    pub fn apply_with_strength(&self, frame: &Frame, strength: f32) -> Result<Frame, FxError> {
+    pub fn apply_with_strength<S: Sample>(
+        &self,
+        frame: &Raster<S>,
+        strength: f32,
+    ) -> Result<Raster<S>, FxError> {
         crate::error::check_range("strength", f64::from(strength), 0.0, 1.0)?;
         let graded = self.look.apply(frame)?;
         if strength >= 1.0 {
@@ -67,13 +71,13 @@ impl Filter {
         if strength <= 0.0 {
             return Ok(frame.clone());
         }
-        let data: Vec<u8> = frame
+        let data: Vec<S> = frame
             .data()
             .iter()
             .zip(graded.data())
-            .map(|(&a, &b)| (f32::from(a) + (f32::from(b) - f32::from(a)) * strength).round() as u8)
+            .map(|(&a, &b)| S::from_level(a.level() + (b.level() - a.level()) * strength))
             .collect();
-        Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+        Ok(Raster::from_rgba(frame.width(), frame.height(), data)?)
     }
 }
 
@@ -395,6 +399,7 @@ const SPECS: &[Spec] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reframe_frame::Frame;
     use std::collections::BTreeSet;
 
     fn image() -> Frame {

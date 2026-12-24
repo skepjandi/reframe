@@ -22,6 +22,7 @@
 | `android-native-keyring-store` | 1.0.0 | MIT/Apache-2.0 | 0.5M (all time) | 2026-11 | Android's Keystore; little used so far, but the only one that needs no Java code of ours. If it is abandoned: a small class in `android/package` behind the same trait |
 | `ndk-context` | 0.1.1 | MIT/Apache-2.0 | already in the tree | 2022-04 | How the key store gets Android's context |
 | `jsonschema` (dev) | 0.67.0 | MIT | 64M | 2026-12 | Checks the published schema against the example projects (`crates/xtask/tests/schema.rs`); no default features, so no HTTP |
+| `half` | 2.7.1 | MIT/Apache-2.0 | 201M | 2025-10 (commits 2026-02) | 16-bit floats for high-precision and HDR pictures (`reframe-frame`). Rust's own `f16` is not stable. Was already in the lock file through `tract`. One main maintainer: exception and exit plan in the [decision log](./roadmap.md#decision-log) |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `ureq` | 3.5.2 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only) and for model providers (`reframe-agent`, every platform; `Agent::shutdown` cancels a blocked stream). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |
 | `rustls` | 0.23.46 | Apache-2.0/ISC/MIT | 311M | 2026-11 | TLS for `ureq`, with the `ring` provider (the crypto provider is passed to `ureq` explicitly) |

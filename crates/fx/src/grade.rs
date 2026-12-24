@@ -8,12 +8,10 @@
 
 use std::sync::Arc;
 
-use reframe_frame::Frame;
+use reframe_frame::{Raster, Sample};
 
 use crate::adjust::{Adjustments, unsharp};
-use crate::color::{
-    clamp01, linear_to_srgb, luma, noise, smoothstep, srgb_to_linear, to_byte, to_unit,
-};
+use crate::color::{clamp01, linear_to_srgb, luma, noise, smoothstep, srgb_to_linear};
 use crate::curves::{CompiledCurves, Curves};
 use crate::error::{FxError, check_range};
 use crate::hsl::Hsl;
@@ -180,9 +178,10 @@ enum Stage {
 }
 
 impl Stage {
-    fn run(&self, rgb: [f32; 3], pos: Pos) -> [f32; 3] {
+    /// Results are limited to `ceiling`, the brightest value the picture can hold.
+    fn run(&self, rgb: [f32; 3], pos: Pos, ceiling: f32) -> [f32; 3] {
         let out = match self {
-            Stage::Levels(l) => rgb.map(|v| l.map(v)),
+            Stage::Levels(l) => below_white(rgb, |rgb| rgb.map(|v| l.map(v))),
             Stage::Exposure(gain) => rgb.map(|v| linear_to_srgb(srgb_to_linear(v) * gain)),
             Stage::WhiteBalance(g) => {
                 let mut o = rgb;
@@ -191,34 +190,34 @@ impl Stage {
                 }
                 o
             }
-            Stage::Balance(b) => b.map(rgb),
+            Stage::Balance(b) => below_white(rgb, |rgb| b.map(rgb)),
             Stage::Tone {
                 highlights,
                 shadows,
                 whites,
                 blacks,
-            } => {
+            } => below_white(rgb, |rgb| {
                 let l = luma(rgb);
                 let shift = 0.35 * (shadows * (1.0 - l) * (1.0 - l) + highlights * l * l);
                 let white_gain = 1.0 + 0.25 * whites;
                 let black_point = -0.2 * blacks;
                 rgb.map(|v| ((v + shift) * white_gain - black_point) / (1.0 - black_point))
-            }
+            }),
             Stage::Brightness(b) => rgb.map(|v| v + b),
             Stage::Contrast(k) => rgb.map(|v| (v - 0.5) * k + 0.5),
-            Stage::Hsl(h) => h.apply(rgb),
+            Stage::Hsl(h) => below_white(rgb, |rgb| h.apply(rgb)),
             Stage::Hue(m) => [
                 m[0][0] * rgb[0] + m[0][1] * rgb[1] + m[0][2] * rgb[2],
                 m[1][0] * rgb[0] + m[1][1] * rgb[1] + m[1][2] * rgb[2],
                 m[2][0] * rgb[0] + m[2][1] * rgb[1] + m[2][2] * rgb[2],
             ],
             Stage::Saturation(f) => scale_chroma(rgb, *f),
-            Stage::Vibrance(v) => {
+            Stage::Vibrance(v) => below_white(rgb, |rgb| {
                 let chroma = rgb[0].max(rgb[1]).max(rgb[2]) - rgb[0].min(rgb[1]).min(rgb[2]);
                 scale_chroma(rgb, 1.0 + v * (1.0 - chroma))
-            }
-            Stage::Curves(c) => c.apply(rgb),
-            Stage::Lut(layer) => {
+            }),
+            Stage::Curves(c) => below_white(rgb, |rgb| c.apply(rgb)),
+            Stage::Lut(layer) => below_white(rgb, |rgb| {
                 let mapped = layer.lut.sample(rgb, layer.interpolation);
                 let k = layer.intensity;
                 [
@@ -226,7 +225,7 @@ impl Stage {
                     rgb[1] + (mapped[1] - rgb[1]) * k,
                     rgb[2] + (mapped[2] - rgb[2]) * k,
                 ]
-            }
+            }),
             Stage::Fade(f) => rgb.map(|v| f * 0.25 + v * (1.0 - f * 0.25)),
             Stage::Vignette(a) => {
                 let dx = (pos.x + 0.5 - pos.w * 0.5) / (pos.w * 0.5);
@@ -240,8 +239,18 @@ impl Stage {
                 rgb.map(|v| v + n)
             }
         };
-        out.map(clamp01)
+        out.map(|v| v.clamp(0.0, ceiling))
     }
+}
+
+/// Runs a stage that is only defined up to white. Brighter colours are scaled into its range and
+/// the result is scaled back, so highlights take the look of white instead of being cut off.
+fn below_white(rgb: [f32; 3], stage: impl Fn([f32; 3]) -> [f32; 3]) -> [f32; 3] {
+    let brightest = rgb[0].max(rgb[1]).max(rgb[2]);
+    if brightest <= 1.0 {
+        return stage(rgb);
+    }
+    stage(rgb.map(|v| v / brightest)).map(|v| v * brightest)
 }
 
 fn scale_chroma(rgb: [f32; 3], factor: f32) -> [f32; 3] {
@@ -364,7 +373,7 @@ impl Look {
     }
 
     /// Validates, then grades `frame`; alpha is untouched.
-    pub fn apply(&self, frame: &Frame) -> Result<Frame, FxError> {
+    pub fn apply<S: Sample>(&self, frame: &Raster<S>) -> Result<Raster<S>, FxError> {
         self.validate()?;
         if self.is_neutral() {
             return Ok(frame.clone());
@@ -381,11 +390,16 @@ impl Look {
                     w,
                     h,
                 };
-                let mut rgb = [to_unit(px[0]), to_unit(px[1]), to_unit(px[2])];
+                let mut rgb = [px[0].unit(), px[1].unit(), px[2].unit()];
                 for stage in &stages {
-                    rgb = stage.run(rgb, pos);
+                    rgb = stage.run(rgb, pos, S::CEILING);
                 }
-                [to_byte(rgb[0]), to_byte(rgb[1]), to_byte(rgb[2]), px[3]]
+                [
+                    S::from_unit(rgb[0]),
+                    S::from_unit(rgb[1]),
+                    S::from_unit(rgb[2]),
+                    px[3],
+                ]
             })?
         };
         if self.adjustments.sharpen == 0.0 {
@@ -400,6 +414,7 @@ impl Look {
 mod tests {
     use super::*;
     use crate::curves::Curve;
+    use reframe_frame::Frame;
 
     fn test_image() -> Frame {
         let mut data = Vec::new();
@@ -507,8 +522,8 @@ mod tests {
         let look = adj(|a| a.exposure = 1.0);
         for v in [10u8, 40, 90, 120] {
             let out = px(&look, [v, v, v])[0];
-            let before = srgb_to_linear(to_unit(v));
-            let after = srgb_to_linear(to_unit(out));
+            let before = srgb_to_linear(v.unit());
+            let after = srgb_to_linear(out.unit());
             assert!(
                 (after - 2.0 * before).abs() < 0.004,
                 "{v}: {before} -> {after}"
@@ -516,7 +531,7 @@ mod tests {
         }
         assert_eq!(px(&look, [200, 200, 200]), [255, 255, 255]);
         let down = px(&adj(|a| a.exposure = -1.0), [200, 200, 200])[0];
-        let (b, a) = (srgb_to_linear(to_unit(200)), srgb_to_linear(to_unit(down)));
+        let (b, a) = (srgb_to_linear(200.unit()), srgb_to_linear(down.unit()));
         assert!((a - 0.5 * b).abs() < 0.004);
         assert_eq!(px(&look, [0, 0, 0]), [0, 0, 0]);
     }

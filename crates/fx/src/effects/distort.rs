@@ -5,7 +5,7 @@
 use std::f32::consts::TAU;
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::{Light, Raster, Sample};
 
 use super::{
     CENTER_X, CENTER_Y, Category, Context, EffectDef, ParamSpec, Resolved, SEED, center,
@@ -20,30 +20,34 @@ pub(super) static DEFS: &[EffectDef] = &[
         "pixelate",
         "Pixelate",
         Category::Distort,
+        Light::Linear,
         &[ParamSpec::int("size", 1, 256, 8)],
-        pixelate,
+        runs!(pixelate),
     ),
     EffectDef::new(
         "mosaic",
         "Mosaic tiles",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::int("size", 2, 256, 16),
             ParamSpec::int("gap", 0, 16, 1),
         ],
-        mosaic,
+        runs!(mosaic),
     ),
     EffectDef::new(
         "mirror",
         "Mirror",
         Category::Distort,
+        Light::Encoded,
         &[ParamSpec::int("mode", 0, 3, 0)],
-        mirror,
+        runs!(mirror),
     ),
     EffectDef::new(
         "kaleidoscope",
         "Kaleidoscope",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::int("segments", 2, 32, 6),
             ParamSpec::angle("angle", 0.0),
@@ -51,24 +55,26 @@ pub(super) static DEFS: &[EffectDef] = &[
             CENTER_X,
             CENTER_Y,
         ],
-        kaleidoscope,
+        runs!(kaleidoscope),
     ),
     EffectDef::new(
         "wave",
         "Wave",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("amplitude", 0.0, 100.0, 10.0),
             ParamSpec::float("wavelength", 2.0, 1000.0, 80.0),
             ParamSpec::float("speed", 0.0, 10.0, 1.0),
             ParamSpec::boolean("vertical", false),
         ],
-        wave,
+        runs!(wave),
     ),
     EffectDef::new(
         "ripple",
         "Ripple",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("amplitude", 0.0, 50.0, 8.0),
             ParamSpec::float("wavelength", 4.0, 500.0, 60.0),
@@ -76,77 +82,83 @@ pub(super) static DEFS: &[EffectDef] = &[
             CENTER_X,
             CENTER_Y,
         ],
-        ripple,
+        runs!(ripple),
     ),
     EffectDef::new(
         "swirl",
         "Swirl",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("angle", -720.0, 720.0, 90.0),
             ParamSpec::float("radius", 0.0, 1.0, 0.5),
             CENTER_X,
             CENTER_Y,
         ],
-        swirl,
+        runs!(swirl),
     ),
     EffectDef::new(
         "bulge",
         "Bulge",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("strength", -1.0, 1.0, 0.5),
             ParamSpec::float("radius", 0.0, 1.0, 0.5),
             CENTER_X,
             CENTER_Y,
         ],
-        bulge,
+        runs!(bulge),
     ),
     EffectDef::new(
         "pinch",
         "Pinch",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("strength", 0.0, 1.0, 0.5),
             ParamSpec::float("radius", 0.0, 1.0, 0.5),
             CENTER_X,
             CENTER_Y,
         ],
-        pinch,
+        runs!(pinch),
     ),
     EffectDef::new(
         "fisheye",
         "Fisheye lens",
         Category::Distort,
+        Light::Linear,
         &[ParamSpec::float("strength", 0.0, 1.0, 0.5)],
-        fisheye,
+        runs!(fisheye),
     ),
     EffectDef::new(
         "shake",
         "Camera shake",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("amplitude", 0.0, 100.0, 8.0),
             ParamSpec::float("frequency", 0.0, 60.0, 12.0),
             ParamSpec::float("rotation", 0.0, 10.0, 1.0),
             SEED,
         ],
-        shake,
+        runs!(shake),
     ),
     EffectDef::new(
         "pulse",
         "Zoom pulse",
         Category::Distort,
+        Light::Linear,
         &[
             ParamSpec::float("amount", 0.0, 0.5, 0.1),
             ParamSpec::float("speed", 0.0, 10.0, 2.0),
         ],
-        pulse,
+        runs!(pulse),
     ),
 ];
 
 /// Mean colour of each `size`-square block, row-major by block.
-fn block_averages(frame: &Frame, size: u32) -> (u32, Vec<[u8; 4]>) {
+fn block_averages<S: Sample>(frame: &Raster<S>, size: u32) -> (u32, Vec<[S; 4]>) {
     let (w, h) = (frame.width(), frame.height());
     let bw = w.div_ceil(size);
     let bh = h.div_ceil(size);
@@ -171,7 +183,11 @@ fn block_averages(frame: &Frame, size: u32) -> (u32, Vec<[u8; 4]>) {
     (bw, avg)
 }
 
-fn pixelate(f: &Frame, r: &Resolved, _: &super::Context) -> Result<Frame, FxError> {
+fn pixelate<S: Sample>(
+    f: &Raster<S>,
+    r: &Resolved,
+    _: &super::Context,
+) -> Result<Raster<S>, FxError> {
     let size = r.i("size") as u32;
     let (bw, avg) = block_averages(f, size);
     build_rows(f.width(), f.height(), |y, row| {
@@ -181,7 +197,7 @@ fn pixelate(f: &Frame, r: &Resolved, _: &super::Context) -> Result<Frame, FxErro
     })
 }
 
-fn mosaic(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn mosaic<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let size = r.i("size") as u32;
     let gap = (r.i("gap") as u32).min(size - 1);
     let (bw, avg) = block_averages(f, size);
@@ -189,12 +205,16 @@ fn mosaic(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
         for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let c = avg[((y / size) * bw + x as u32 / size) as usize];
             let in_gap = (x as u32 % size) >= size - gap || (y % size) >= size - gap;
-            out.copy_from_slice(&if in_gap { [0, 0, 0, c[3]] } else { c });
+            out.copy_from_slice(&if in_gap {
+                [S::default(), S::default(), S::default(), c[3]]
+            } else {
+                c
+            });
         }
     })
 }
 
-fn mirror(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn mirror<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let (w, h) = (f.width() as i64 - 1, f.height() as i64 - 1);
     let mode = r.i("mode");
     gather(f, |x, y| {
@@ -209,7 +229,7 @@ fn mirror(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn kaleidoscope(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn kaleidoscope<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let segment = TAU / r.i("segments") as f32;
     let rot = r.f("angle").to_radians();
     let zoom = r.f("zoom");
@@ -223,7 +243,7 @@ fn kaleidoscope(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> 
     })
 }
 
-fn wave(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn wave<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amp, len, vertical) = (r.f("amplitude"), r.f("wavelength"), r.b("vertical"));
     let phase = TAU * r.f("speed") * c.time as f32;
     gather(f, |x, y| {
@@ -235,7 +255,7 @@ fn wave(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn ripple(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn ripple<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amp, len) = (r.f("amplitude"), r.f("wavelength"));
     let phase = r.f("speed") * c.time as f32;
     let (cx, cy) = center(f, r);
@@ -250,7 +270,7 @@ fn ripple(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn swirl(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn swirl<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let radius = r.f("radius") * half_diagonal(f);
     let angle = r.f("angle").to_radians();
     let (cx, cy) = center(f, r);
@@ -266,7 +286,11 @@ fn swirl(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn radial_scale(f: &Frame, r: &Resolved, strength: f32) -> Result<Frame, FxError> {
+fn radial_scale<S: Sample>(
+    f: &Raster<S>,
+    r: &Resolved,
+    strength: f32,
+) -> Result<Raster<S>, FxError> {
     let radius = r.f("radius") * half_diagonal(f);
     let (cx, cy) = center(f, r);
     gather(f, |x, y| {
@@ -280,15 +304,15 @@ fn radial_scale(f: &Frame, r: &Resolved, strength: f32) -> Result<Frame, FxError
     })
 }
 
-fn bulge(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn bulge<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     radial_scale(f, r, r.f("strength"))
 }
 
-fn pinch(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn pinch<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     radial_scale(f, r, -r.f("strength"))
 }
 
-fn fisheye(f: &Frame, r: &Resolved, _: &Context) -> Result<Frame, FxError> {
+fn fisheye<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
     let k = r.f("strength");
     let diag = half_diagonal(f);
     let (cx, cy) = (
@@ -315,7 +339,7 @@ fn value_noise(seed: u64, channel: u32, u: f32) -> f32 {
     )
 }
 
-fn shake(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn shake<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let (amp, rot, seed) = (r.f("amplitude"), r.f("rotation"), r.seed("seed"));
     let u = r.f("frequency") * c.time as f32;
     let dx = amp * value_noise(seed, 0, u);
@@ -331,7 +355,7 @@ fn shake(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
     })
 }
 
-fn pulse(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
+fn pulse<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Raster<S>, FxError> {
     let phase = (TAU * r.f("speed") * c.time as f32).sin();
     let scale = 1.0 + r.f("amount") * (0.5 + 0.5 * phase);
     let (cx, cy) = (
@@ -345,6 +369,7 @@ fn pulse(f: &Frame, r: &Resolved, c: &Context) -> Result<Frame, FxError> {
 mod tests {
     use super::super::{Params, apply, tests::test_frame};
     use super::*;
+    use reframe_frame::Frame;
 
     fn run(id: &str, f: &Frame, p: Params) -> Frame {
         apply(id, f, &p, &Context::at(0.3)).unwrap()
