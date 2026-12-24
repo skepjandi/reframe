@@ -823,9 +823,11 @@ impl EditorState {
                     .map_err(|e| AppError::state(e.to_string()))?;
                 Ok(Outcome::data(json!({"text": text})))
             }
-            "fonts" => Ok(Outcome::data(
-                json!({"families": reframe_fx::text::font_families()}),
-            )),
+            "fonts" => {
+                self.load_fonts();
+                let families = reframe_fx::text::font_families();
+                Ok(Outcome::data(json!({"families": families})))
+            }
             "import_bundled" => self.import_bundled(a.str("key")?),
             "remove_asset" => self.remove_asset(a.id("asset")?),
             "asset_waveform" => self.asset_waveform(

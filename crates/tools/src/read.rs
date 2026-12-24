@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::edit::Ref;
 use crate::error::{Result, ToolError};
+use crate::export;
 use crate::reply::{Reply, page};
 use crate::time::{Time, show};
 
@@ -201,6 +202,10 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
             .map(|m| json!({ "marker": m.id.0, "at": show(m.time), "label": short(&m.label) }));
         out["markers"] = markers.collect();
     }
+    let exports = state.folder().filter(|_| skip == 0).map(export::finished);
+    if let Some(exports) = exports.filter(|exports| !exports.is_empty()) {
+        out["exports"] = json!(exports);
+    }
     if let Some(next) = next {
         out["next"] = next.into();
     }
@@ -238,7 +243,7 @@ fn brief(brief: &Brief) -> Value {
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 56] = [
+const PROPERTIES: [&str; 62] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -279,6 +284,12 @@ const PROPERTIES: [&str; 56] = [
     "text.animation",
     "text.size",
     "text.bold",
+    "text.weight",
+    "text.max_lines",
+    "text.balance",
+    "text.box_width",
+    "text.box_height",
+    "text.box_shrink",
     "text.italic",
     "text.underline",
     "text.align",

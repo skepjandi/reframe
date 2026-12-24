@@ -307,7 +307,7 @@ impl Renderer {
                             return Ok(None);
                         }
                     }
-                    AssetKind::Image | AssetKind::Lut => return Ok(None),
+                    AssetKind::Image | AssetKind::Lut | AssetKind::Font => return Ok(None),
                 }
                 let name = file_name(&a.path);
                 let (asset, path) = (a.id, a.path);

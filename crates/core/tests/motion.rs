@@ -848,3 +848,43 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn only_text_counts() {
+    let (mut p, id) = title(100);
+    let mut count = animation("count", In, 10);
+    count.ease = Some(Interpolation::Linear);
+    add(&mut p, id, vec![count.clone()]);
+    assert_eq!(at(clip(&p, id), 4).count, 0.4);
+    assert_eq!(at(clip(&p, id), 10), Motion::REST);
+    let graphic = Graphic {
+        nodes: vec![rect(0.0)],
+        ..Graphic::new(1000.0, 500.0)
+    };
+    let (mut p, id) = project(ClipKind::Graphic(Box::new(graphic)), 100);
+    assert!(refused(&mut p, id, count));
+}
+
+#[test]
+fn a_changed_word_keeps_its_animations() {
+    let (mut p, id) = title(100);
+    let letters = Animation {
+        spread: Some(Spread {
+            over: Parts::Letters,
+            time: frames(10),
+            from: Order::First,
+        }),
+        ..animation("rise", In, 10)
+    };
+    add(&mut p, id, vec![letters]);
+    let before = clip(&p, id).animations.clone();
+    let content = TextContent::new("Two longer words");
+    apply(&mut p, Operation::UpdateText { clip: id, content }).unwrap();
+    assert_eq!(clip(&p, id).animations, before);
+    // The letters that are new move like the others.
+    let moving = |t: i64| {
+        let motions = clip(&p, id).motions(frames(t), DEAF);
+        motions.pieces(None).len()
+    };
+    assert!(moving(5) > 0 && moving(50) == 0);
+}

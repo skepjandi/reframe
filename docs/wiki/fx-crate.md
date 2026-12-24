@@ -38,21 +38,24 @@ An effect is one generic function `fn(picture, resolved params, context) -> pict
 
 - `TextEngine::new()` holds only the bundled fonts (hermetic). `with_system_fonts()` adds installed fonts; `load_font_data` / `load_font_file` add a user font and return the family name to use in `FontSource::Family`. `font_families()` lists the bundled and installed families; installed fonts are looked up once, when a text first names one or the list is asked for. A family that is not there falls back to Noto Sans. Unknown families fall back to a bundled font.
 - Shaping, bidi and complex scripts come from cosmic-text (harfrust). RTL paragraphs are detected automatically (`TextMetrics::rtl`); `TextAlign::Start` follows the paragraph direction.
-- `TextStyle`: font, size (1..=1024 px), weight (100..=900), synthetic italic (12 degree shear), colour, `Stroke`, `Shadow` (offset, gaussian blur, colour), `Background` (padding, corner radius), alignment (start/left/center/right/justify), line height, letter spacing (em), underline, `max_width` wrapping.
-- Compositing order: background, shadow (from stroke + fill), stroke, fill. The stroke is an exact Euclidean distance outline.
+- `TextStyle`: font, size (1..=1024 px), weight (100..=900; a font with a `wght` axis has every weight), synthetic italic (12 degree shear), colour or gradient `fill`, `Stroke`, more `outlines` around it, `Shadow` (offset, gaussian blur, colour), `Background` (padding, corner radius), alignment (start/left/center/right/justify), line height, letter spacing (em), underline, `max_width` wrapping, `max_lines` with an ellipsis, `balance` for lines of similar length, and `path`, a line that the letters stand on.
+- `spans` give a range of characters its own font, scale, weight, italic, underline, colour, letter spacing or highlight box. Letters that a script joins stay one piece, whatever the spans and animations do.
+- Compositing order: background, highlights, shadow (from stroke + fill), outlines from the widest to the narrowest, stroke, fill. Outlines are exact Euclidean distance outlines. Colour emoji keep their own colours.
 - Limits: text up to 20,000 bytes; canvases up to 8192 x 8192 pixels (typed error beyond).
 - Animation: `render_text_animated(style, text, &TextAnimation { unit, effect, stagger, seed }, progress)` or the pure `element_state(anim, index, count, progress)`. Every effect is neutral at progress 1; the canvas is padded so its size is identical for every progress value.
-- Known limitations: colour emoji render as single-colour coverage; italic is synthetic, not a real italic face; the bundled font covers Latin, Greek, Cyrillic and (Arabic file) Arabic scripts only, other scripts need a user or system font.
+- A letter that no loaded font has is looked up among the installed fonts. `use_font_file` makes the font of a project known, before an installed one of the same name; `reframe_core::font::embedding` reads from the file whether its licence allows a copy, and the store refuses the import if not.
+- Known limitations: italic is synthetic, not a real italic face; only the weight of a variable font can be chosen, because `cosmic-text` 0.19 sets no other axis (so width and optical size stay at their defaults); the bundled fonts cover Latin, Greek, Cyrillic and Arabic scripts, others need a font of the project or the system.
 
 ### Fonts
 
-`assets/fonts`: Noto Sans Regular and Bold, Noto Sans Arabic Regular, SIL OFL 1.1 (`OFL.txt`, `OFL-Arabic.txt`), with source URLs and SHA-256 sums in `assets/fonts/README.md`. They are embedded with `include_bytes!`.
+`assets/fonts` (4.3 MB): Noto Sans Regular and Bold, Noto Sans Arabic Regular, and Anton, Bangers, Bebas Neue, Caveat, DM Serif Display, Fredoka, Inter, JetBrains Mono, Oswald, Pacifico, Playfair Display and Space Grotesk. All are SIL OFL 1.1 (`OFL*.txt`), with source URLs and SHA-256 sums in `assets/fonts/README.md`. They are embedded with `include_bytes!`.
 
 ## Dependencies added
 
 | Crate | Version | License | Recent downloads (90 days) | Last release |
 |---|---|---|---|---|
 | `cosmic-text` | 0.19.0 | MIT OR Apache-2.0 | 5.8 M | 2026-04-22 |
+| `unicode-segmentation` | 1.12 | MIT OR Apache-2.0 | see [Dependencies](./dependencies.md) | |
 | `rayon` | 1.12.0 | MIT OR Apache-2.0 | 183.7 M | 2026-04-14 |
 | `proptest` (dev) | 1.12.0 | MIT OR Apache-2.0 | 86.3 M | 2026-10-10 |
 

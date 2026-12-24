@@ -97,7 +97,16 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 **Track placement:** main and overlay tracks take video/image media, freeze, compound and graphic clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
 
-**TextContent:** `text, font_family, size, color, stroke{color,width}, shadow{color,dx,dy,blur}, background{color,padding,corner_radius}, align, letter_spacing, line_spacing, bold, italic, underline, preset?, char_animation{id,stagger}?`.
+**TextContent:** `text, font_family, size, color, fill?, weight, stroke{color,width}?, outlines[], shadow{color,dx,dy,blur}?, background{color,padding,corner_radius}?, align, letter_spacing, line_spacing, italic, underline, spans[], area?, max_lines?, balance, path?, preset?, char_animation{id,stagger}?`.
+
+- `weight` is 100 to 900 and replaces `bold` (files with `bold` are migrated). It takes keyframes as `text.weight`.
+- `fill` is a `Paint` as in graphics, over the whole text; `outlines` lie around `stroke`, each outside of the one before.
+- `spans` are `{from, to, font_family?, scale?, weight?, italic?, underline?, color?, letter_spacing?, highlight?}`, in characters. When the text changes, they stay on the words they were on.
+- `area` is `{width, height?, vertical, fit}` in canvas pixels: the box of a text clip. `fit: shrink` makes the letters smaller until they fit. A text in a graphic has the box of its node instead.
+- `path` is `{data, offset}`: the text stands on the first line of this SVG path.
+- The animation preset `count` counts the numbers in a text up to what is written, in the same form.
+
+**Fonts** are assets of the kind `font` (`.ttf`, `.otf`, `.ttc`), copied into the project like other media unless the file says that its licence forbids it. A family that is neither in the project, bundled nor installed is reported when the project opens and drawn with Noto Sans.
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
 

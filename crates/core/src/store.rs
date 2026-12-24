@@ -12,6 +12,7 @@ use crate::analysis::{ANALYSIS_DIR, AnalysisKey, INDEX_DIR};
 use crate::apply::apply;
 use crate::checkpoint::{self, Checkpoint};
 use crate::facts::AssetFacts;
+use crate::font::{Embedding, embedding};
 use crate::history::{History, HistoryLimits, Step};
 use crate::import::{self, ImportError, ImportPlan, Imported};
 use crate::journal::{self, Journal, Logged, crc32};
@@ -44,6 +45,12 @@ pub enum StoreError {
     PathEscape(String),
     #[error("{0} is not a regular file")]
     NotAFile(PathBuf),
+    #[error("{0} is not a font that can be read")]
+    NotAFont(PathBuf),
+    #[error(
+        "the licence of the font {0} does not allow a copy in the project; install it on each computer instead"
+    )]
+    FontLicence(PathBuf),
     #[error("{path} is {size} bytes; the import limit is {limit}")]
     TooLarge {
         path: PathBuf,
@@ -135,6 +142,7 @@ fn media_kind(name: &str) -> Option<AssetKind> {
             AssetKind::Image
         }
         "cube" => AssetKind::Lut,
+        "ttf" | "otf" | "ttc" => AssetKind::Font,
         _ => return None,
     })
 }
@@ -724,6 +732,16 @@ impl ProjectStore {
         let kind = kind
             .or_else(|| media_kind(file_name))
             .ok_or_else(|| StoreError::UnknownMediaType(file_name.to_owned()))?;
+        if kind == AssetKind::Font {
+            let data = fs::read(source).map_err(io_error(source.display().to_string()))?;
+            match embedding(&data) {
+                Some(Embedding::Allowed) => {}
+                Some(Embedding::Forbidden) => {
+                    return Err(StoreError::FontLicence(source.to_path_buf()));
+                }
+                None => return Err(StoreError::NotAFont(source.to_path_buf())),
+            }
+        }
         let media_dir = self.root.join(MEDIA_DIR);
         fs::create_dir_all(&media_dir).map_err(io_error(media_dir.display().to_string()))?;
         let media_canon =

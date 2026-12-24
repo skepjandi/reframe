@@ -852,6 +852,7 @@ FocusScope {
         title: "Rename project"
         acceptText: "Rename"
         onAboutToShow: renameField.forceActiveFocus()
+        onAccepted: if (renameField.text !== "") root.renameRequested(renameField.text)
         Field {
             id: renameField
             anchors.left: parent.left
@@ -859,11 +860,6 @@ FocusScope {
             anchors.margins: Theme.space4
             name: "Project name"
             text: root.projectName
-            onAccepted: {
-                if (text !== "")
-                    root.renameRequested(text)
-                renameDialog.close()
-            }
         }
     }
     ToastHost {

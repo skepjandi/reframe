@@ -21,6 +21,7 @@ mod ease;
 pub mod effects;
 pub mod extensions;
 pub mod facts;
+pub mod font;
 pub mod graphic;
 pub mod history;
 pub mod import;

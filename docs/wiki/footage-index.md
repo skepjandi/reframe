@@ -34,7 +34,7 @@ One thread (`reframe-footage`) works on one part of one file at a time:
 
 1. Read what is stored.
 2. What somebody waits for. `FootageIndex::ask` gives an `Ask`; `Ask::wait` blocks a worker thread, never the interface. Dropping it takes the wish back.
-3. With `set_index_ahead(true)`: everything else, sound first, then pictures, then speech when its model is installed. This rests while the editor plays, records, imports, exports or runs another tool.
+3. With `set_index_ahead(true)`: everything else, sound first, then pictures, then speech when its model is installed. This rests while the editor plays, records, imports, exports or runs another tool, and while a phone is warm or saves power (`EditorState::set_strain`). A phone leaves speech out here: writing it down takes by far the most power, so it happens when something asks for it.
 
 Work that is stopped goes on where it was: a transcript is stored after every ten minutes of sound, shots after every five minutes of footage. A file is held in memory only in pieces: a minute of sound for speech and beats, ten for the transcript, about 600 small pictures' features for shots.
 
@@ -55,4 +55,3 @@ Work that is stopped goes on where it was: a transcript is stored after every te
 
 - **Video for providers that watch it** (Gemini). Motion is judged from stills until then.
 - Who speaks, and searching for what is in a picture. Each needs a model with a permissive licence.
-- Battery and heat on phones: the switch exists (`Footage::pace`), but no platform reports them yet.

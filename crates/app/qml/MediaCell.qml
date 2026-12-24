@@ -1,7 +1,7 @@
 import QtQuick
 
 // A media-pool cell: thumbnail (image url or a placeholder icon by kind), name, duration badge and
-// state. Properties: source (image url), kind ("video" | "image" | "audio" | "lut"), title, duration
+// state. Properties: source (image url), kind ("video" | "image" | "audio" | "lut" | "font"), title, duration
 // (ticks), selected, loading, missing, addable (draws a plus: a tap adds it to the timeline). Signals: activated() (select), opened() (double-click or
 // Enter), dragStarted() (the cell was dragged; the host starts a drop onto the timeline).
 Interactive {
@@ -42,7 +42,7 @@ Interactive {
         Icon {
             anchors.centerIn: parent
             visible: root.source == "" || root.missing
-            name: root.missing ? "circle-exclamation-point" : (root.kind === "audio" ? "audio-lines" : (root.kind === "image" ? "image" : (root.kind === "lut" ? "pipette" : "film")))
+            name: root.missing ? "circle-exclamation-point" : (root.kind === "audio" ? "audio-lines" : (root.kind === "image" ? "image" : (root.kind === "lut" ? "pipette" : (root.kind === "font" ? "type" : "film"))))
             color: root.missing ? Theme.danger : Theme.muted
             size: Theme.iconSizeLarge
         }

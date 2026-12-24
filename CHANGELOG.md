@@ -93,6 +93,24 @@ Not measured yet: how much a scout saves.
 - A draft is a copy of the project that somebody else works in while you go on editing. It comes into the project as one undo step, together with what you did meanwhile.
 - When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
 - Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
+### fix(agent): lose nothing when the app is closed in the middle of a request
+
+**Area:** `fix(agent)`, `fix(ui)`
+
+- When the agent does several things in one go, each result is saved as soon as it is there. Before, all of them were saved after the last one, so an app that was closed in between forgot what was already done.
+- The agent sees which exports are finished, so it does not make a second one when it goes on.
+- The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
+
+Not verified: on a phone that ends the app by itself.
+
+### feat(mobile): be gentle with a warm phone
+
+**Area:** `feat(mobile)`, `feat(session)`
+
+- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
+- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
+
+Not verified: on a real phone.
 
 ### feat(agent): a runtime for helpers
 
@@ -110,6 +128,15 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(fx): rich text
+
+**Area:** `feat(fx)`, `feat(core)`, `feat(render)`
+
+- Parts of a text can have their own font, size, weight, colour or highlight. Text can have any weight, a gradient, several outlines, a box it shrinks to fit, evenly broken lines, or follow a path. Emoji are in colour.
+- Numbers count up in the form they are written in, such as `$4.2M` or `1,204`.
+- Twelve more fonts are included. Your own fonts can be imported into a project, unless their licence forbids a copy, and a project says which fonts are missing.
+
+The app has controls for the weight, the box and the number of lines. The other settings are in the project format for now.
 
 ### build: one Qt version, and a setup that says what is missing
 

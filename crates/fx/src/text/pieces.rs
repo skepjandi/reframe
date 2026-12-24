@@ -1,7 +1,9 @@
 //! Letters, words and lines that move on their own, each about its own middle.
 
+use super::Unit;
+use super::draw::Extent;
+use super::layout::Layout;
 use super::raster::{Bitmap, Mask};
-use super::{Extent, Layout, Unit};
 
 /// How one piece of a text is drawn. Offsets and blur are in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,12 +50,24 @@ pub struct Pieces<'a> {
 pub(super) struct Matrix([f32; 6]);
 
 impl Matrix {
+    pub const NONE: Matrix = Matrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    /// Turned about a point, which is then put somewhere else.
+    pub fn turn(degrees: f32, about: (f32, f32), to: (f32, f32)) -> Matrix {
+        let piece = Piece {
+            rotation: degrees,
+            offset: [to.0 - about.0, to.1 - about.1],
+            ..Piece::REST
+        };
+        Matrix::of(&piece, about)
+    }
+
     pub fn apply(self, x: f32, y: f32) -> (f32, f32) {
         let [a, b, c, d, e, f] = self.0;
         (a * x + c * y + e, b * x + d * y + f)
     }
 
-    fn after(self, first: Matrix) -> Matrix {
+    pub fn after(self, first: Matrix) -> Matrix {
         let [a, b, c, d, e, f] = first.0;
         let [ta, tb, tc, td, ..] = self.0;
         let (e, f) = self.apply(e, f);
@@ -78,7 +92,7 @@ impl Matrix {
     }
 
     /// Leans letters over from the line they stand on.
-    fn slant(by: f32, baseline: f32) -> Matrix {
+    pub fn slant(by: f32, baseline: f32) -> Matrix {
         Matrix([1.0, 0.0, -by, 1.0, by * baseline, 0.0])
     }
 
@@ -102,25 +116,26 @@ impl Matrix {
 /// A letter with where it goes now.
 pub(super) struct Moved {
     pub bm: Bitmap,
-    pub matrix: Matrix,
+    pub letter: usize,
+    pub color: Option<[u8; 4]>,
     pub alpha: f32,
+    matrix: Matrix,
 }
 
-impl Moved {
-    pub fn extent(&self) -> Extent {
-        let mut extent = Extent::empty();
-        let (l, t) = (self.bm.left as f32, self.bm.top as f32);
-        let (r, b) = (l + self.bm.w as f32, t + self.bm.h as f32);
-        for (x, y) in [(l, t), (r, t), (l, b), (r, b)] {
-            let (x, y) = self.matrix.apply(x, y);
-            extent.add(x, y, x, y);
-        }
-        extent
+/// Where a letter ends up.
+pub(super) fn extent(bm: &Bitmap, matrix: Matrix) -> Extent {
+    let mut extent = Extent::empty();
+    let (l, t) = (bm.left as f32, bm.top as f32);
+    let (r, b) = (l + bm.w as f32, t + bm.h as f32);
+    for (x, y) in [(l, t), (r, t), (l, b), (r, b)] {
+        let (x, y) = matrix.apply(x, y);
+        extent.add(x, y, x, y);
     }
+    extent
 }
 
 /// Every letter that can be seen, moved by all of `layers`, the first of them first.
-pub(super) fn place(lay: &Layout, layers: &[Pieces<'_>], slant: f32) -> Vec<Moved> {
+pub(super) fn place(lay: &Layout, layers: &[Pieces<'_>]) -> Vec<Moved> {
     let states: Vec<(Unit, Vec<Piece>)> = layers
         .iter()
         .map(|layer| {
@@ -132,16 +147,13 @@ pub(super) fn place(lay: &Layout, layers: &[Pieces<'_>], slant: f32) -> Vec<Move
     let mut moved = Vec::with_capacity(lay.items.len());
     for item in &lay.items {
         let mut bm = item.bm.clone();
-        let mut matrix = match slant == 0.0 {
-            true => Matrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
-            false => Matrix::slant(slant, item.baseline),
-        };
+        let mut matrix = item.matrix;
         let (mut alpha, mut blur) = (1.0, 0.0f32);
         for (unit, pieces) in &states {
             let index = match unit {
-                Unit::Character => item.char_i,
-                Unit::Word => item.word_i,
-                Unit::Line => item.line_i,
+                Unit::Character => item.letter,
+                Unit::Word => item.word,
+                Unit::Line => item.line,
             };
             let (Some(piece), Some(place)) = (pieces.get(index), lay.boxes(*unit).get(index))
             else {
@@ -161,7 +173,13 @@ pub(super) fn place(lay: &Layout, layers: &[Pieces<'_>], slant: f32) -> Vec<Move
         if blur > 0.0 {
             bm = bm.blurred(blur);
         }
-        moved.push(Moved { bm, matrix, alpha });
+        moved.push(Moved {
+            bm,
+            letter: item.letter,
+            color: item.color,
+            alpha,
+            matrix,
+        });
     }
     moved
 }
@@ -193,52 +211,101 @@ impl Bitmap {
 
     fn blurred(&self, sigma: f32) -> Bitmap {
         let more = (sigma * 3.0).ceil() as usize;
-        let mut mask = Mask::new(self.w + 2 * more, self.h + 2 * more);
-        for (y, row) in self.data.chunks_exact(self.w).enumerate() {
-            let start = (y + more) * mask.w + more;
-            for (out, value) in mask.a[start..].iter_mut().zip(row) {
-                *out = f32::from(*value) / 255.0;
+        let (w, h) = (self.w + 2 * more, self.h + 2 * more);
+        let plane = |value: &dyn Fn(usize) -> f32| {
+            let mut mask = Mask::new(w, h);
+            for i in 0..self.data.len() {
+                let (x, y) = (i % self.w + more, i / self.w + more);
+                mask.a[y * w + x] = value(i);
             }
-        }
-        let mask = mask.blurred(sigma);
+            mask.blurred(sigma).a
+        };
+        let alpha = |i: usize| f32::from(self.data[i]) / 255.0;
+        let shown = plane(&alpha);
+        let picture = self.picture.as_ref().map(|colors| {
+            let [r, g, b] = [0, 1, 2].map(|c| plane(&|i| f32::from(colors[i][c]) * alpha(i)));
+            let mean = |plane: &[f32], i: usize| (plane[i] / shown[i].max(1e-6)).round() as u8;
+            let pixels = 0..shown.len();
+            pixels
+                .map(|i| [mean(&r, i), mean(&g, i), mean(&b, i)])
+                .collect()
+        });
         Bitmap {
             left: self.left - more as i32,
             top: self.top - more as i32,
-            w: mask.w,
-            h: mask.h,
-            data: mask.a.iter().map(|v| (v * 255.0).round() as u8).collect(),
+            w,
+            h,
+            data: shown.iter().map(|v| (v * 255.0).round() as u8).collect(),
+            picture,
+        }
+    }
+
+    /// The colour next to a point, for letters with a picture.
+    fn color(&self, x: f32, y: f32) -> Option<[u8; 3]> {
+        let picture = self.picture.as_ref()?;
+        let clamp = |v: f32, side: usize| (v.max(0.0) as usize).min(side - 1);
+        picture
+            .get(clamp(y, self.h) * self.w + clamp(x, self.w))
+            .copied()
+    }
+}
+
+impl Moved {
+    pub fn extent(&self) -> Extent {
+        extent(&self.bm, self.matrix)
+    }
+
+    /// Calls `put` with the index of each pixel it covers in a picture of this size, how much of
+    /// the pixel, and the colour if it has a picture. `origin` is where (0, 0) of the layout lies.
+    pub fn each_pixel(
+        &self,
+        origin: (i32, i32),
+        (w, h): (usize, usize),
+        mut put: impl FnMut(usize, f32, Option<[u8; 3]>),
+    ) {
+        let bm = &self.bm;
+        let (ox, oy) = (i64::from(origin.0), i64::from(origin.1));
+        if let Some((dx, dy)) = self.matrix.whole() {
+            let (left, top) = (i64::from(bm.left) + dx + ox, i64::from(bm.top) + dy + oy);
+            for (i, value) in bm.data.iter().enumerate().filter(|(_, v)| **v > 0) {
+                let (x, y) = (left + (i % bm.w) as i64, top + (i / bm.w) as i64);
+                if x >= 0 && y >= 0 && x < w as i64 && y < h as i64 {
+                    let color = bm.picture.as_ref().and_then(|p| p.get(i).copied());
+                    let index = y as usize * w + x as usize;
+                    put(index, f32::from(*value) / 255.0 * self.alpha, color);
+                }
+            }
+            return;
+        }
+        let Some(back) = self.matrix.inverse() else {
+            return;
+        };
+        let extent = self.extent();
+        let range = |from: f32, to: f32, origin: i64, side: usize| {
+            let from = (from.floor() as i64 + origin).max(0);
+            from..(to.ceil() as i64 + origin).min(side as i64)
+        };
+        for y in range(extent.y0, extent.y1, oy, h) {
+            for x in range(extent.x0, extent.x1, ox, w) {
+                let (px, py) = back.apply((x - ox) as f32 + 0.5, (y - oy) as f32 + 0.5);
+                let (px, py) = (px - bm.left as f32, py - bm.top as f32);
+                let coverage = bm.sample(px, py) * self.alpha;
+                if coverage > 0.0 {
+                    put(y as usize * w + x as usize, coverage, bm.color(px, py));
+                }
+            }
         }
     }
 }
 
 impl Mask {
-    /// Draws a letter; `origin` is where (0, 0) of the layout lies in this mask.
-    pub(super) fn draw(&mut self, moved: &Moved, origin: (i32, i32)) {
-        let bm = &moved.bm;
-        let (ox, oy) = (i64::from(origin.0), i64::from(origin.1));
-        if let Some((dx, dy)) = moved.matrix.whole() {
-            let (left, top) = (i64::from(bm.left) + dx + ox, i64::from(bm.top) + dy + oy);
-            for (i, value) in bm.data.iter().enumerate() {
-                let (x, y) = ((i % bm.w) as i64, (i / bm.w) as i64);
-                self.add(left + x, top + y, f32::from(*value) / 255.0 * moved.alpha);
-            }
-            return;
-        }
-        let Some(back) = moved.matrix.inverse() else {
-            return;
-        };
-        let extent = moved.extent();
-        let range = |from: f32, to: f32, origin: i64, side: usize| {
-            let from = (from.floor() as i64 + origin).max(0);
-            from..(to.ceil() as i64 + origin).min(side as i64)
-        };
-        for y in range(extent.y0, extent.y1, oy, self.h) {
-            for x in range(extent.x0, extent.x1, ox, self.w) {
-                let (px, py) = back.apply((x - ox) as f32 + 0.5, (y - oy) as f32 + 0.5);
-                let value = bm.sample(px - bm.left as f32, py - bm.top as f32);
-                self.add(x, y, value * moved.alpha);
-            }
-        }
+    /// Adds a letter; `origin` is where (0, 0) of the layout lies in this mask.
+    pub(super) fn draw(&mut self, letter: &Moved, origin: (i32, i32)) {
+        let size = (self.w, self.h);
+        letter.each_pixel(origin, size, |index, coverage, _| {
+            let held = &mut self.a[index];
+            *held = *held + coverage - *held * coverage;
+        });
     }
 }
 

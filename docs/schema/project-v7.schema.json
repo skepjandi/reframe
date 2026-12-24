@@ -409,6 +409,11 @@
           "const": "lut",
           "description": "A `.cube` or Hald LUT used by color-grade clips.",
           "type": "string"
+        },
+        {
+          "const": "font",
+          "description": "A font of the user, kept in the project so that it looks the same elsewhere.",
+          "type": "string"
         }
       ]
     },
@@ -1072,6 +1077,16 @@
               "$ref": "#/$defs/Align",
               "default": "center"
             },
+            "area": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextArea"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "background": {
               "anyOf": [
                 {
@@ -1082,8 +1097,8 @@
                 }
               ]
             },
-            "bold": {
-              "default": false,
+            "balance": {
+              "description": "Breaks lines so that they are about as long as each other.",
               "type": "boolean"
             },
             "char_animation": {
@@ -1099,6 +1114,17 @@
             "color": {
               "$ref": "#/$defs/Rgba",
               "default": "#FFFFFFFF"
+            },
+            "fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Paint"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A gradient over the whole text, in place of `color`."
             },
             "font_family": {
               "default": "sans-serif",
@@ -1119,6 +1145,33 @@
               "description": "Multiplier on the font's line height.",
               "format": "double",
               "type": "number"
+            },
+            "max_lines": {
+              "description": "What does not fit into this many lines ends in an ellipsis.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "outlines": {
+              "description": "More outlines around `stroke`, each outside of the one before.",
+              "items": {
+                "$ref": "#/$defs/Stroke"
+              },
+              "type": "array"
+            },
+            "path": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextPath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "preset": {
               "type": [
@@ -1142,6 +1195,13 @@
               "format": "double",
               "type": "number"
             },
+            "spans": {
+              "description": "In their order, without overlaps.",
+              "items": {
+                "$ref": "#/$defs/Span"
+              },
+              "type": "array"
+            },
             "stroke": {
               "anyOf": [
                 {
@@ -1162,6 +1222,12 @@
             "underline": {
               "default": false,
               "type": "boolean"
+            },
+            "weight": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [
@@ -3102,6 +3168,91 @@
         }
       ]
     },
+    "Span": {
+      "additionalProperties": false,
+      "description": "Letters that look different from the rest. What is absent is as in the rest of the text.",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The first letter and the one after the last, counted in Unicode characters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A box behind these letters on every line they are on."
+        },
+        "italic": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "letter_spacing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scale": {
+          "description": "Times the size of the rest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "to": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "underline": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "Speed": {
       "additionalProperties": false,
       "description": "A constant rate or a curve, plus the reverse flag.",
@@ -3302,6 +3453,34 @@
       },
       "type": "object"
     },
+    "TextArea": {
+      "additionalProperties": false,
+      "description": "The box of a text clip, in canvas pixels. A text in a graphic has the box of its node instead.",
+      "properties": {
+        "fit": {
+          "$ref": "#/$defs/TextFit"
+        },
+        "height": {
+          "description": "Absent: as high as the text.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vertical": {
+          "$ref": "#/$defs/Place"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "width"
+      ],
+      "type": "object"
+    },
     "TextBox": {
       "additionalProperties": false,
       "properties": {
@@ -3331,6 +3510,16 @@
           "$ref": "#/$defs/Align",
           "default": "center"
         },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextArea"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "background": {
           "anyOf": [
             {
@@ -3341,8 +3530,8 @@
             }
           ]
         },
-        "bold": {
-          "default": false,
+        "balance": {
+          "description": "Breaks lines so that they are about as long as each other.",
           "type": "boolean"
         },
         "char_animation": {
@@ -3358,6 +3547,17 @@
         "color": {
           "$ref": "#/$defs/Rgba",
           "default": "#FFFFFFFF"
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A gradient over the whole text, in place of `color`."
         },
         "font_family": {
           "default": "sans-serif",
@@ -3378,6 +3578,33 @@
           "description": "Multiplier on the font's line height.",
           "format": "double",
           "type": "number"
+        },
+        "max_lines": {
+          "description": "What does not fit into this many lines ends in an ellipsis.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outlines": {
+          "description": "More outlines around `stroke`, each outside of the one before.",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "type": "array"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "preset": {
           "type": [
@@ -3401,6 +3628,13 @@
           "format": "double",
           "type": "number"
         },
+        "spans": {
+          "description": "In their order, without overlaps.",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "type": "array"
+        },
         "stroke": {
           "anyOf": [
             {
@@ -3417,6 +3651,12 @@
         "underline": {
           "default": false,
           "type": "boolean"
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -3437,6 +3677,25 @@
           "type": "string"
         }
       ]
+    },
+    "TextPath": {
+      "additionalProperties": false,
+      "description": "A line that the text stands on.",
+      "properties": {
+        "data": {
+          "description": "SVG path data, in canvas pixels or the units of the graphic.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Moves the text along, in parts of the length. `align` says where it is without this.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object"
     },
     "Timeline": {
       "additionalProperties": false,

@@ -68,6 +68,10 @@ impl Pieces<'_> {
                 drawn: (1.0 - u).clamp(0.0, 1.0),
                 ..Motion::REST
             },
+            "count" => Motion {
+                count: (1.0 - u).max(0.0),
+                ..Motion::REST
+            },
             "path" => match a.slot {
                 AnimationSlot::In => self.follow(1.0 - u, 1.0),
                 _ => self.follow(u, 0.0),
