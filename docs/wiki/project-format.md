@@ -11,6 +11,8 @@ my-video.reframe/
 ├── project.json        # the model below (format_version 7)
 ├── media/              # imported sources; the only place assets may live
 ├── analysis/           # what was measured in the videos (disposable; see Analysis)
+├── conversations/      # what was said to the agent, and what it did (not copied by Duplicate)
+├── exports/            # videos the agent exported
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
 │   ├── journal.log     # append-only operation log with checksums (see Autosave)
@@ -289,6 +291,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe projects list <directory>` | list direct child project folders |
 | `reframe projects duplicate <source> <target>` | copy a validated project and its present media |
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |
+| `reframe agent run "<request>" --project <folder> --service <id> --model <id>` | let the built-in agent edit it, with your key ([Agent Crate](./agent-crate.md#the-loop-engine-agent-conversation)); needs `--features agent` |
 | `reframe mcp --project <folder> [--read-only]` | let an agent edit the project ([Connect an Agent](./connect-an-agent.md)); needs `--features mcp` |
 | `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
 

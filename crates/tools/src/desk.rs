@@ -6,15 +6,20 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reframe_media::CancelToken;
+use reframe_session::error::AppError;
 use reframe_session::state::EditorState;
 use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
 use crate::policy::{Approval, Decision, Policy, Step};
 use crate::{Job, Question, Reply, Started};
+
+/// An edit is saved when nothing happened for so long.
+const QUIET: Duration = Duration::from_millis(500);
+const TICK: Duration = Duration::from_millis(50);
 
 /// Wakes the owner of the desk so that it serves.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -165,6 +170,34 @@ impl Desk {
             self.take(order, state);
         }
         self.serve(state);
+    }
+
+    /// Serves until `over`, for a program that does nothing else, and saves the project whenever it
+    /// is quiet for a moment.
+    ///
+    /// # Errors
+    /// When the project cannot be saved.
+    pub fn attend(
+        &mut self,
+        state: &mut EditorState,
+        mut over: impl FnMut() -> bool,
+    ) -> Result<(), AppError> {
+        let (mut seen, mut since) = (state.revision(), Instant::now());
+        while !over() {
+            self.wait(state, TICK);
+            state.poll();
+            if state.revision() != seen {
+                (seen, since) = (state.revision(), Instant::now());
+            }
+            if state.is_dirty() && !self.is_busy() && since.elapsed() > QUIET {
+                state.save_project()?;
+                seen = state.revision();
+            }
+        }
+        if state.is_dirty() {
+            state.save_project()?;
+        }
+        Ok(())
     }
 
     /// Whether calls wait for the user or for a tool in the background.

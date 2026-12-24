@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): an agent that edits by request, from the command line
+
+**Area:** `feat(agent)`, `feat(cli)`
+
+- `reframe agent run "Shorten the intro and add captions" --project <folder>` edits a project with a model of your choice and your own key: Anthropic, OpenAI, Google Gemini, OpenRouter, or a model on your own computer.
+- Everything it does for a request can be undone together. It stops at limits for time, steps and money.
+- The app does not have it yet.
+
+Not verified: with a real provider. All tests use a scripted model and a local server.
+
 ### feat(cli): `reframe mcp` lets other agents edit a project
 
 **Area:** `feat(cli)`

@@ -1,15 +1,22 @@
 //! Stopping a request from another thread.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 type Hook = Box<dyn FnOnce() + Send>;
 
 #[derive(Default)]
+struct Hooks {
+    next: u64,
+    waiting: BTreeMap<u64, Hook>,
+}
+
+#[derive(Default)]
 struct Inner {
     cancelled: AtomicBool,
-    hook: Mutex<Option<Hook>>,
+    hooks: Mutex<Hooks>,
     wake: Condvar,
 }
 
@@ -24,45 +31,48 @@ impl Cancel {
 
     /// Stops the request, even while it waits for the network.
     pub fn cancel(&self) {
-        let hook = {
-            let mut slot = self.0.hook.lock().unwrap_or_else(PoisonError::into_inner);
+        let hooks = {
+            let mut hooks = self.hooks();
             self.0.cancelled.store(true, Ordering::SeqCst);
-            slot.take()
+            std::mem::take(&mut hooks.waiting)
         };
         self.0.wake.notify_all();
-        if let Some(hook) = hook {
+        for (_, hook) in hooks {
             hook();
         }
+    }
+
+    fn hooks(&self) -> MutexGuard<'_, Hooks> {
+        self.0.hooks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn is_cancelled(&self) -> bool {
         self.0.cancelled.load(Ordering::SeqCst)
     }
 
-    /// Runs `hook` when [`Cancel::cancel`] is called, or now if it already was. It replaces the hook
-    /// of an earlier request.
-    pub(crate) fn on_cancel(&self, hook: impl FnOnce() + Send + 'static) {
-        let mut slot = self.0.hook.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Runs `hook` when [`Cancel::cancel`] is called, or now if it already was. Dropping what comes
+    /// back takes the hook away.
+    #[must_use]
+    pub fn on_cancel(&self, hook: impl FnOnce() + Send + 'static) -> Hooked {
+        let mut hooks = self.hooks();
+        hooks.next += 1;
+        let id = hooks.next;
         if self.is_cancelled() {
-            drop(slot);
+            drop(hooks);
             hook();
         } else {
-            *slot = Some(Box::new(hook));
+            hooks.waiting.insert(id, Box::new(hook));
         }
-    }
-
-    pub(crate) fn clear_hook(&self) {
-        self.0
-            .hook
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        Hooked {
+            cancel: self.clone(),
+            id,
+        }
     }
 
     /// Sleeps for `duration`, or less when cancelled. Returns whether it was cancelled.
     pub(crate) fn sleep(&self, duration: Duration) -> bool {
         let end = Instant::now() + duration;
-        let mut slot = self.0.hook.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.hooks();
         while !self.is_cancelled() {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -79,6 +89,18 @@ impl Cancel {
     }
 }
 
+/// A hook that waits.
+pub struct Hooked {
+    cancel: Cancel,
+    id: u64,
+}
+
+impl Drop for Hooked {
+    fn drop(&mut self) {
+        self.cancel.hooks().waiting.remove(&self.id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,11 +113,12 @@ mod tests {
             let count = Arc::clone(count);
             move || *count.lock().unwrap() += 1
         };
-        cancel.on_cancel(bump(&count));
+        drop(cancel.on_cancel(bump(&count)));
+        let _one = cancel.on_cancel(bump(&count));
         cancel.clone().cancel();
         cancel.cancel();
         assert_eq!(*count.lock().unwrap(), 1);
-        cancel.on_cancel(bump(&count));
+        let _late = cancel.on_cancel(bump(&count));
         assert_eq!(*count.lock().unwrap(), 2);
     }
 

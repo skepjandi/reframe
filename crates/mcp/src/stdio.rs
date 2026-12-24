@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use reframe_session::error::AppError;
 use reframe_session::state::EditorState;
@@ -12,10 +11,6 @@ use reframe_tools::policy::{Mode, Policy};
 use rmcp::service::ServiceExt;
 
 use crate::Server;
-
-/// An edit is saved when nothing happened for so long.
-const QUIET: Duration = Duration::from_millis(500);
-const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -48,36 +43,17 @@ pub fn serve_folder(folder: &Path, mode: Mode) -> Result<(), ServeError> {
         let _ = over.send(talk(server));
     });
     connection.map_err(|error| ServeError::Connection(error.to_string()))?;
-    let result = attend(&mut state, &mut desk, &ended);
-    if state.is_dirty() {
-        state.save_project()?;
-    }
+    let mut result = Ok(());
+    let over = || match ended.try_recv() {
+        Ok(how) => {
+            result = how;
+            true
+        }
+        Err(mpsc::TryRecvError::Disconnected) => true,
+        Err(mpsc::TryRecvError::Empty) => false,
+    };
+    desk.attend(&mut state, over)?;
     result
-}
-
-/// Serves calls until the connection ends, and saves in quiet moments.
-fn attend(
-    state: &mut EditorState,
-    desk: &mut Desk,
-    ended: &mpsc::Receiver<Result<(), ServeError>>,
-) -> Result<(), ServeError> {
-    let (mut seen, mut since) = (state.revision(), Instant::now());
-    loop {
-        desk.wait(state, TICK);
-        state.poll();
-        if state.revision() != seen {
-            (seen, since) = (state.revision(), Instant::now());
-        }
-        if state.is_dirty() && !desk.is_busy() && since.elapsed() > QUIET {
-            state.save_project()?;
-            seen = state.revision();
-        }
-        match ended.try_recv() {
-            Ok(result) => return result,
-            Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
-            Err(mpsc::TryRecvError::Empty) => {}
-        }
-    }
 }
 
 fn talk(server: Server) -> Result<(), ServeError> {

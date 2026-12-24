@@ -29,7 +29,7 @@ mod testing;
 mod types;
 
 pub use anthropic::{ANTHROPIC_ENDPOINT, Anthropic};
-pub use cancel::Cancel;
+pub use cancel::{Cancel, Hooked};
 pub use compatible::OpenAiCompatible;
 pub use endpoint::Endpoint;
 pub use error::ModelError;
