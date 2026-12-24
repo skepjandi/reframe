@@ -60,7 +60,7 @@ fn text(reply: Reply) -> String {
     let parts = reply.marked().parts.into_iter();
     let texts = parts.filter_map(|part| match part {
         Part::Text(text) => Some(text),
-        Part::Jpeg(_) => None,
+        Part::Jpeg(_) | Part::Mp4(_) => None,
     });
     texts.collect()
 }

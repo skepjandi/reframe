@@ -16,7 +16,8 @@ fn import_and_remove_assets() {
             &mut p,
             Operation::ImportAsset {
                 kind: AssetKind::Image,
-                path: "media/x.png".into()
+                path: "media/x.png".into(),
+                made: None,
             }
         ),
         OpError::DuplicateAsset(_)
@@ -35,7 +36,8 @@ fn import_and_remove_assets() {
                     &mut p,
                     Operation::ImportAsset {
                         kind: AssetKind::Image,
-                        path: bad.into()
+                        path: bad.into(),
+                        made: None,
                     }
                 ),
                 OpError::Project(ProjectError::BadAssetPath(_))

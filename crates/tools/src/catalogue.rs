@@ -22,7 +22,10 @@ use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
 use crate::view::{AskUser, History, ShowUser};
-use crate::{Started, check, draft, export, find, listen, look, read, schema, smart, speech, view};
+use crate::watch::Watch;
+use crate::{
+    Started, check, draft, export, find, listen, look, read, schema, smart, speech, view, watch,
+};
 
 /// Only for an agent whose helpers make drafts; for others there is nothing to decide.
 pub const DRAFT: &str = "draft";
@@ -123,6 +126,8 @@ tools! {
         "The exact names of what the editor has: effects with their parameters, filters, transitions, animations, text presets, fonts, properties and more. Never guess a name."
     "look" Look(Look) Read
         "See pictures of the timeline, as they will be exported, or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each. For footage you do not know, begin with `per_shot`."
+    "watch" Watch(Watch) Read
+        "Watch up to 30 seconds move, with sound, of the timeline or of a media file. For what still pictures cannot show: whether a movement is smooth, a cut falls on the beat, an animation looks right. It costs more than `look`, so find the place first."
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
@@ -174,6 +179,7 @@ impl Call {
             | Call::GetTranscript(_)
             | Call::ListCatalog(_)
             | Call::Look(_)
+            | Call::Watch(_)
             | Call::Listen(_)
             | Call::CheckEdit(_) => Effect::Read,
         }
@@ -197,6 +203,7 @@ impl Call {
                 Started::Work(Box::new(move |_| read::catalog(&args, &kits)))
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
+            Call::Watch(args) => Started::Work(watch::watch(state, args)?),
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
             Call::CheckEdit(args) => Started::Work(check::check(state, args)?),
             Call::ApplyEdits(args) => Started::Done(apply_edits(state, turn, args)?),

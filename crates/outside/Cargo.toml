@@ -1,0 +1,48 @@
+[package]
+name = "reframe-outside"
+description = "Connects the agent to MCP servers the user adds, over HTTPS or as a local program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_outside"
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+http = "1"
+# Official SDK for the Model Context Protocol. Its auth module handles sign-in.
+rmcp = { version = "3.17", default-features = false, features = ["client", "auth", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+# Only the pieces we need. TLS uses ring, the same provider as the agent.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "net", "macros"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7"
+
+# Android reads its certificates from PEM files, so it needs the PEM parser.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-pki-types = { version = "1", features = ["std"] }
+
+# Programs can only run on desktop. Phones have no way to start one.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["process"] }
+rmcp = { version = "3.17", default-features = false, features = ["transport-child-process"] }
+
+# The stdio test runs its own main: the test binary is also the child server.
+[[test]]
+name = "stdio"
+harness = false
+
+[lints]
+workspace = true

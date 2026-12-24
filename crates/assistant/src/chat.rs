@@ -192,6 +192,9 @@ pub enum Question {
         tool: String,
         effect: Effect,
         arguments: Vec<(String, String)>,
+        /// The server of the user that gets them.
+        server: Option<String>,
+        may_repeat: bool,
     },
     Choice {
         question: String,
@@ -569,6 +572,8 @@ impl Chat {
                     tool: approval.tool.clone(),
                     effect: approval.effect,
                     arguments: approval.arguments.clone(),
+                    server: approval.server.clone(),
+                    may_repeat: approval.may_repeat,
                 },
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),

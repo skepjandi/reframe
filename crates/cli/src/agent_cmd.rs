@@ -220,8 +220,8 @@ pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<O
     }
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::alone(mode, ["export", DRAFT]));
-    // Nobody sits at a screen.
-    let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user");
+    // Nobody sits at a screen, and recordings are only sent where somebody can agree to it.
+    let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user" | "watch");
     let place = folder.join("conversations");
     let mut conversation = Conversation::create(&place).map_err(|error| error.to_string())?;
     let kept = Conversation::helpers_folder(&place, conversation.id());

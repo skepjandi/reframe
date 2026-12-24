@@ -46,6 +46,7 @@ struct File {
     kind: MediaKind,
     info: AssetInfo,
     used: usize,
+    generated: bool,
     /// Captions made for it: start, end, text.
     captions: Vec<(Ticks, Ticks, String)>,
 }
@@ -71,6 +72,7 @@ fn files(state: &EditorState, args: &FindMedia) -> Vec<File> {
         Some(File {
             kind,
             info: state.asset_info(asset.id)?.clone(),
+            generated: asset.made.is_some(),
             used: clips.filter(|clip| clip.asset() == Some(asset.id)).count(),
             captions: cues
                 .map(|cue| (cue.start, cue.end, cue.text.clone()))
@@ -129,6 +131,9 @@ fn list(files: &[File], args: &FindMedia, index: &FootageIndex) -> Result<Reply>
             entry["duration"] = show(info.duration).into();
             entry["has_sound"] = (info.has_audio || file.kind == MediaKind::Audio).into();
             entry["has_transcript"] = (!silent).into();
+        }
+        if file.generated {
+            entry["generated"] = true.into();
         }
         if let Some(picture) = &known.picture {
             entry["shots"] = picture.shots.len().into();

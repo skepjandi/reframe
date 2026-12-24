@@ -26,6 +26,9 @@ pub enum Mode {
     Ask,
 }
 
+/// The most that is sent to a tool from outside at once.
+const MAX_SENT: usize = 8_000;
+
 /// Something the user has to allow. It shows what will really happen, not what the model says about
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,6 +39,10 @@ pub struct Approval {
     pub effect: Effect,
     /// The arguments as they will be used, by name.
     pub arguments: Vec<(String, String)>,
+    /// The server of the user that gets them, for a tool from outside.
+    pub server: Option<String>,
+    /// Whether it can be allowed for the rest of the conversation.
+    pub may_repeat: bool,
 }
 
 /// The user's answer. Nothing that a model, a skill or another program sends leads here.
@@ -46,6 +53,19 @@ pub enum Decision {
     /// This tool, until the conversation ends.
     Conversation,
     No,
+}
+
+/// A call of a tool that is none of ours. The desk only asks; the caller carries it out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outside {
+    /// Names the server for good.
+    pub server: String,
+    /// What the user calls it.
+    pub name: String,
+    pub tool: String,
+    /// Exactly what is sent.
+    pub arguments: Value,
+    pub may_repeat: bool,
 }
 
 /// What became of a call.
@@ -60,6 +80,8 @@ pub struct Policy {
     mode: Mode,
     /// Tools the user allowed for this conversation.
     allowed: BTreeSet<&'static str>,
+    /// Server and tool from outside, allowed for this conversation.
+    outside: BTreeSet<(String, String)>,
     /// Calls that wait for an answer, exactly as they were shown.
     waiting: BTreeMap<u64, Call>,
     next: u64,
@@ -159,6 +181,8 @@ impl Policy {
             tool: call.name().to_owned(),
             effect,
             arguments: shown(arguments),
+            server: None,
+            may_repeat: effect <= Effect::File,
         };
         self.waiting.insert(self.next, call);
         Ok(Step::Ask(approval))
@@ -200,6 +224,50 @@ impl Policy {
         call.start(state, turn)
     }
 
+    /// Whether a tool of a server that the user added may be called, and what to ask before.
+    /// `may_repeat` is the user's own judgment of the tool, never the server's.
+    pub(crate) fn outside(&self, call: &Outside) -> Result<Option<Approval>> {
+        if self.limits.tools.is_some() {
+            return Err(refused("this tool was not given to you"));
+        }
+        if self.mode == Mode::Plan {
+            return Err(refused(
+                "the user chose to plan first: say what you would do with it",
+            ));
+        }
+        if self.alone {
+            return Err(refused("nobody is there to allow this"));
+        }
+        // The user sees all of what is sent, so there cannot be more than a person reads.
+        if call.arguments.to_string().len() > MAX_SENT {
+            return Err(ToolError::invalid(format!(
+                "this is too much for the user to read; send at most {MAX_SENT} letters"
+            )));
+        }
+        if call.may_repeat
+            && self
+                .outside
+                .contains(&(call.server.clone(), call.tool.clone()))
+        {
+            return Ok(None);
+        }
+        Ok(Some(Approval {
+            id: 0,
+            tool: call.tool.clone(),
+            effect: Effect::Network,
+            arguments: shown_up_to(MAX_SENT, &call.arguments),
+            server: Some(call.name.clone()),
+            may_repeat: call.may_repeat,
+        }))
+    }
+
+    pub(crate) fn allow_outside(&mut self, call: &Outside) {
+        if call.may_repeat {
+            self.outside
+                .insert((call.server.clone(), call.tool.clone()));
+        }
+    }
+
     /// Forgets the questions of a turn that ended.
     pub fn drop_questions(&mut self) {
         self.waiting.clear();
@@ -212,6 +280,10 @@ fn refused(reason: &str) -> ToolError {
 
 /// Arguments as a person reads them, none left out and none shortened silently.
 fn shown(arguments: &Value) -> Vec<(String, String)> {
+    shown_up_to(2000, arguments)
+}
+
+fn shown_up_to(most: usize, arguments: &Value) -> Vec<(String, String)> {
     let fields = arguments.as_object().into_iter().flatten();
     let fields = fields.map(|(name, value)| {
         let text = match value {
@@ -219,9 +291,9 @@ fn shown(arguments: &Value) -> Vec<(String, String)> {
             other => other.to_string(),
         };
         let length = text.chars().count();
-        let text = if length > 2000 {
-            let start: String = text.chars().take(2000).collect();
-            format!("{start}… (and {} more letters)", length - 2000)
+        let text = if length > most {
+            let start: String = text.chars().take(most).collect();
+            format!("{start}… (and {} more letters)", length - most)
         } else {
             text
         };

@@ -854,6 +854,7 @@ impl EditorState {
                         has_audio: info.is_some_and(|i| i.has_audio),
                         missing: info.is_some_and(|i| i.missing),
                         error: info.and_then(|i| i.error.clone()),
+                        made_by: asset.made.as_ref().map(|made| made.by.clone()),
                         uses: uses(asset.id),
                         poster: analysis
                             .as_ref()

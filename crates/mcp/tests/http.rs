@@ -166,8 +166,8 @@ fn a_new_client_edits_the_open_project() {
     let known: Vec<&str> = reframe_tools::catalogue()
         .iter()
         .map(|tool| tool.name)
-        // For an agent with helpers of ours.
-        .filter(|name| *name != reframe_tools::DRAFT)
+        // For an agent with helpers of ours, and for models that take video.
+        .filter(|name| ![reframe_tools::DRAFT, "watch"].contains(name))
         .chain(["wait_for_job", "use_skill"])
         .collect();
     assert_eq!(names, known);

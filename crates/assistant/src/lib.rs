@@ -3,15 +3,20 @@
 
 mod assistant;
 mod chat;
+#[cfg(test)]
+#[path = "../../tools/tests/common/mod.rs"]
+mod common;
 #[cfg(feature = "connect")]
 mod connect;
 mod context;
 mod download;
+mod making;
 pub mod markdown;
 #[cfg(feature = "connect")]
 mod outside;
 mod provider;
 pub mod secrets;
+mod servers;
 pub mod settings;
 mod skills;
 mod things;
