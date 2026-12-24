@@ -7,7 +7,7 @@
 
 use crate::error::{AiError, check_range};
 use crate::gray::Gray;
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Raster, Sample};
 
 /// Largest output side and pixel count accepted.
 pub const MAX_SIDE: u32 = 16_384;
@@ -90,15 +90,15 @@ fn taps(src: usize, dst: usize) -> Taps {
 }
 
 /// Premultiplied RGBA as four planes of f32.
-fn to_planes(frame: &Frame) -> [Vec<f32>; 4] {
+fn to_planes<S: Sample>(frame: &Raster<S>) -> [Vec<f32>; 4] {
     let n = frame.data().len() / 4;
     let mut planes = [vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]];
     for (i, p) in frame.data().chunks_exact(4).enumerate() {
-        let a = f32::from(p[3]) / 255.0;
+        let a = p[3].level() / 255.0;
         for c in 0..3 {
-            planes[c][i] = f32::from(p[c]) * a;
+            planes[c][i] = p[c].level() * a;
         }
-        planes[3][i] = f32::from(p[3]);
+        planes[3][i] = p[3].level();
     }
     planes
 }
@@ -144,7 +144,7 @@ fn check_size(w: u32, h: u32) -> Result<(), AiError> {
 }
 
 /// Lanczos-3 resize to exactly `w` x `h` (no sharpening).
-pub fn resize_lanczos(frame: &Frame, w: u32, h: u32) -> Result<Frame, AiError> {
+pub fn resize_lanczos<S: Sample>(frame: &Raster<S>, w: u32, h: u32) -> Result<Raster<S>, AiError> {
     check_size(w, h)?;
     let (sw, sh) = (frame.width() as usize, frame.height() as usize);
     let (dw, dh) = (w as usize, h as usize);
@@ -159,32 +159,31 @@ pub fn resize_lanczos(frame: &Frame, w: u32, h: u32) -> Result<Frame, AiError> {
         let a = out[3][i].clamp(0.0, 255.0);
         for c in 0..3 {
             let v = if a > 0.5 { out[c][i] * 255.0 / a } else { 0.0 };
-            data.push(v.round().clamp(0.0, 255.0) as u8);
+            data.push(S::from_level(v));
         }
-        data.push(a.round() as u8);
+        data.push(S::alpha_from_level(a));
     }
-    Ok(Frame::from_rgba(w, h, data)?)
+    Ok(Raster::from_rgba(w, h, data)?)
 }
 
 /// Edge-aware unsharp mask (alpha untouched).
-pub fn sharpen_edges(frame: &Frame, cfg: &UpscaleConfig) -> Result<Frame, AiError> {
+pub fn sharpen_edges<S: Sample>(
+    frame: &Raster<S>,
+    cfg: &UpscaleConfig,
+) -> Result<Raster<S>, AiError> {
     cfg.validate()?;
     if cfg.sharpen == 0.0 {
         return Ok(frame.clone());
     }
     let (w, h) = (frame.width() as usize, frame.height() as usize);
-    let luma = Gray::from_frame(frame);
+    let luma = Gray::edges_of(frame);
     let (gx, gy) = luma.blur(0.7).gradients();
     let mut out = frame.clone();
     for c in 0..3 {
         let plane = Gray::from_vec(
             w,
             h,
-            frame
-                .data()
-                .chunks_exact(4)
-                .map(|p| f32::from(p[c]))
-                .collect(),
+            frame.data().chunks_exact(4).map(|p| p[c].level()).collect(),
         )?;
         let soft = plane.blur(cfg.sharpen_sigma);
         for y in 0..h {
@@ -202,7 +201,7 @@ pub fn sharpen_edges(frame: &Frame, cfg: &UpscaleConfig) -> Result<Frame, AiErro
                     }
                 }
                 let sharp = v + cfg.sharpen * weight * (v - soft.data()[i]);
-                out.data_mut()[i * 4 + c] = sharp.clamp(lo, hi).round().clamp(0.0, 255.0) as u8;
+                out.data_mut()[i * 4 + c] = S::from_level(sharp.clamp(lo, hi));
             }
         }
     }
@@ -210,7 +209,12 @@ pub fn sharpen_edges(frame: &Frame, cfg: &UpscaleConfig) -> Result<Frame, AiErro
 }
 
 /// Upscales to `w` x `h` with Lanczos-3 and sharpens the result.
-pub fn upscale_to(frame: &Frame, w: u32, h: u32, cfg: &UpscaleConfig) -> Result<Frame, AiError> {
+pub fn upscale_to<S: Sample>(
+    frame: &Raster<S>,
+    w: u32,
+    h: u32,
+    cfg: &UpscaleConfig,
+) -> Result<Raster<S>, AiError> {
     cfg.validate()?;
     let resized = resize_lanczos(frame, w, h)?;
     sharpen_edges(&resized, cfg)

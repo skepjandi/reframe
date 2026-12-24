@@ -7,14 +7,15 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use reframe_core::time::FrameRate;
-use reframe_frame::{Audio, Frame, MAX_DIMENSION};
+use reframe_frame::{Audio, Frame, MAX_DIMENSION, Picture};
 
 use crate::cancel::{CancelToken, Progress};
 use crate::error::{MediaError, Result};
 use crate::ffi::{
-    self, AudioSpec, Dict, EncoderContext, EncoderSpec, Output, Packet, RawFrame, SampleKind,
-    Scaler, VideoSpec, sys,
+    self, AudioSpec, ColorTags, Dict, EncoderContext, EncoderSpec, Output, Packet, RawFrame,
+    SampleKind, Scaler, VideoSpec, sys,
 };
+use crate::signal::{Brightness, VideoColors, raw_signal};
 use crate::types::{HwPolicy, Rotation};
 use crate::video::MIN_ENCODED_SIDE;
 
@@ -23,12 +24,21 @@ use crate::video::MIN_ENCODED_SIDE;
 pub enum VideoCodec {
     /// Hardware where the OS has it, OpenH264 (BSD) in software.
     H264,
-    /// Hardware only: every software HEVC encoder is GPL.
+    /// Hardware only. x265 is GPL; Kvazaar (BSD) is not in our build yet.
     Hevc,
     Av1,
     Vp9,
     /// Lossless (FFV1, RGBA kept bit-exact).
     Ffv1,
+}
+
+impl VideoCodec {
+    /// Whether a file of this codec can hold these colours. A device may still lack an encoder:
+    /// see [`check_encoder`].
+    pub fn stores(self, colors: VideoColors) -> bool {
+        // H.264 with 10 bits exists, but phones, browsers and hardware decoders do not play it.
+        self != VideoCodec::H264 || colors == VideoColors::Normal
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +108,7 @@ pub struct ExportSettings {
     pub height: u32,
     pub frame_rate: FrameRate,
     pub codec: VideoCodec,
+    pub colors: VideoColors,
     pub container: Container,
     pub rate_control: RateControl,
     pub audio: Option<AudioExport>,
@@ -124,6 +135,7 @@ impl ExportSettings {
             height,
             frame_rate,
             codec,
+            colors: VideoColors::Normal,
             container,
             rate_control: RateControl::Crf(23),
             audio: None,
@@ -152,6 +164,12 @@ impl ExportSettings {
             return bad(format!(
                 "{:?} needs even dimensions, got {}x{}",
                 self.codec, self.width, self.height
+            ));
+        }
+        if !self.codec.stores(self.colors) {
+            return bad(format!(
+                "{:?} files hold 8 bits per colour; HEVC, VP9 and AV1 can hold more",
+                self.codec
             ));
         }
         let video_ok = match self.container {
@@ -395,6 +413,9 @@ fn video_options(
                     quality = Some(q.clamp(1, 100) * 118);
                 }
             }
+            if settings.colors != VideoColors::Normal {
+                options.push(("profile".to_owned(), "main10".to_owned()));
+            }
             options.push(("allow_sw".to_owned(), "0".to_owned()));
             options.push(("realtime".to_owned(), "0".to_owned()));
         }
@@ -419,7 +440,14 @@ fn video_options(
     (bit_rate, quality, options)
 }
 
-fn pixel_formats(name: &str) -> Vec<i32> {
+fn pixel_formats(name: &str, colors: VideoColors) -> Vec<i32> {
+    if colors != VideoColors::Normal {
+        return match name {
+            "hevc_videotoolbox" => vec![sys::AV_PIX_FMT_P010LE],
+            "ffv1" => vec![sys::AV_PIX_FMT_GBRP12LE],
+            _ => vec![sys::AV_PIX_FMT_YUV420P10LE],
+        };
+    }
     match name {
         "h264_videotoolbox" | "hevc_videotoolbox" => {
             vec![sys::AV_PIX_FMT_NV12, sys::AV_PIX_FMT_YUV420P]
@@ -431,6 +459,34 @@ fn pixel_formats(name: &str) -> Vec<i32> {
         ],
         _ => vec![sys::AV_PIX_FMT_YUV420P],
     }
+}
+
+fn color_tags(settings: &ExportSettings) -> Option<ColorTags> {
+    let rgb = settings.codec == VideoCodec::Ffv1;
+    let (primaries, transfer, matrix) = match settings.colors {
+        VideoColors::Hlg => (
+            sys::AVCOL_PRI_BT2020,
+            sys::AVCOL_TRC_ARIB_STD_B67,
+            sys::AVCOL_SPC_BT2020_NCL,
+        ),
+        VideoColors::Pq => (
+            sys::AVCOL_PRI_BT2020,
+            sys::AVCOL_TRC_SMPTE2084,
+            sys::AVCOL_SPC_BT2020_NCL,
+        ),
+        VideoColors::Normal | VideoColors::Deep if rgb => return None,
+        VideoColors::Normal | VideoColors::Deep => (
+            sys::AVCOL_PRI_BT709,
+            sys::AVCOL_TRC_BT709,
+            sys::AVCOL_SPC_BT709,
+        ),
+    };
+    Some(ColorTags {
+        primaries,
+        transfer,
+        matrix: if rgb { sys::AVCOL_SPC_RGB } else { matrix },
+        full_range: rgb,
+    })
 }
 
 fn gop_for(frame_rate: FrameRate) -> i32 {
@@ -457,6 +513,8 @@ struct VideoStream {
     width: u32,
     height: u32,
     yuv: bool,
+    colors: VideoColors,
+    brightness: Brightness,
     last_index: Option<i64>,
 }
 
@@ -544,8 +602,10 @@ fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<
                 } else {
                     gop_for(settings.frame_rate)
                 },
-                pixel_formats: pixel_formats(candidate.name),
-                bt709: settings.codec != VideoCodec::Ffv1,
+                pixel_formats: pixel_formats(candidate.name, settings.colors),
+                // Otherwise 10 bits would quietly become 8.
+                exact_format: settings.colors != VideoColors::Normal,
+                tags: color_tags(settings),
                 max_b_frames: Some(0),
             }),
             audio: None,
@@ -642,6 +702,8 @@ impl Encoder {
             width: settings.width,
             height: settings.height,
             yuv,
+            colors: settings.colors,
+            brightness: Brightness::default(),
             last_index: None,
         });
         if let Some(audio) = &settings.audio {
@@ -783,17 +845,38 @@ impl Encoder {
     /// Encodes the picture shown at frame `index` of the output frame rate. Indices must
     /// strictly increase; gaps hold the previous picture.
     pub fn push_video(&mut self, frame: &Frame, index: i64) -> Result<()> {
+        self.push(frame.width(), frame.height(), index, |_| {
+            Ok((RawFrame::from_rgba(frame)?, Brightness::default()))
+        })
+    }
+
+    /// [`Encoder::push_video`] for a picture of any kind. It becomes what the file stores.
+    pub fn push_picture(&mut self, picture: &Picture, index: i64) -> Result<()> {
+        let (width, height) = picture.size();
+        self.push(width, height, index, |colors| match colors {
+            VideoColors::Normal => Ok((
+                RawFrame::from_rgba(&*picture.to_normal()?)?,
+                Brightness::default(),
+            )),
+            _ => raw_signal(picture, colors),
+        })
+    }
+
+    fn push(
+        &mut self,
+        width: u32,
+        height: u32,
+        index: i64,
+        source: impl FnOnce(VideoColors) -> Result<(RawFrame, Brightness)>,
+    ) -> Result<()> {
         self.check_live()?;
         let video = self.video.as_mut().ok_or_else(|| {
             MediaError::InvalidArgument("this file has no video stream".to_owned())
         })?;
-        if frame.width() != video.width || frame.height() != video.height {
+        if (width, height) != (video.width, video.height) {
             return Err(MediaError::InvalidArgument(format!(
-                "frame is {}x{} but the export is {}x{}",
-                frame.width(),
-                frame.height(),
-                video.width,
-                video.height
+                "frame is {width}x{height} but the export is {}x{}",
+                video.width, video.height
             )));
         }
         if index < 0 {
@@ -806,11 +889,17 @@ impl Encoder {
         {
             return Err(MediaError::NonMonotonic { last, got: index });
         }
-        let source = RawFrame::from_rgba(frame)?;
+        let (source, brightness) = source(video.colors)?;
+        video.brightness.include(brightness);
         let mut converted =
             RawFrame::video(video.encoder.pixel_format(), video.width, video.height)?;
         if video.yuv {
-            converted.set_color(sys::AVCOL_SPC_BT709 as i32, false);
+            let matrix = if video.colors.is_hdr() {
+                sys::AVCOL_SPC_BT2020_NCL
+            } else {
+                sys::AVCOL_SPC_BT709
+            };
+            converted.set_color(matrix as i32, false);
         }
         video.scaler.convert(&source, &mut converted)?;
         converted.set_pts(index);
@@ -927,6 +1016,13 @@ impl Encoder {
             Self::drain_audio(&mut self.output, stream)?;
         }
         self.check_live()?;
+        if let Some(video) = self.video.as_ref().filter(|v| v.colors == VideoColors::Pq) {
+            // MP4 and MOV write it with the index at the end. WebM and Matroska have written their
+            // header long ago; there the data is optional.
+            let nits = |value: f32| value.ceil().clamp(0.0, 10_000.0) as u32;
+            let (peak, average) = (nits(video.brightness.peak), nits(video.brightness.average));
+            self.output.set_brightness(video.stream, peak, average)?;
+        }
         self.output.finish()?;
         std::fs::rename(&self.part.path, &self.path).map_err(|e| MediaError::io(&self.path, e))?;
         self.part.armed = false;
@@ -945,6 +1041,12 @@ impl Encoder {
     pub fn cancel(self) {
         drop(self);
     }
+}
+
+/// The encoder that this device would use for `settings`, or why there is none. Writes nothing.
+pub fn check_encoder(settings: &ExportSettings) -> Result<String> {
+    settings.validate()?;
+    Ok(open_video_encoder(settings, false)?.name().to_owned())
 }
 
 /// Writes `audio` as a complete audio-only file.

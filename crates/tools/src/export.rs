@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use reframe_media::VideoColors;
 use reframe_render::export::Preset;
 use reframe_session::export_job::{ExportSettings, ExportState};
 use reframe_session::state::EditorState;
@@ -26,6 +27,8 @@ pub struct Export {
     pub name: String,
     /// From `list_catalog` export_presets; `mp4-h264` without it
     pub preset: Option<String>,
+    /// `normal` without it. `deep` has 10 bits; `hlg` and `pq` are HDR, for HDR projects. Not for H.264
+    pub colors: Option<String>,
     /// The shorter side in pixels, such as 1080
     pub short_side: Option<u32>,
     pub from: Option<Time>,
@@ -124,6 +127,12 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
     let (start, end) = (time(&args.from, "from")?, time(&args.to, "to")?);
     let mut settings = ExportSettings::new(place(&root, &args.name, preset.extension())?);
     settings.preset = Some(id.to_owned());
+    if let Some(name) = &args.colors {
+        settings.colors = VideoColors::parse(name).ok_or_else(|| {
+            let known = VideoColors::ALL.map(VideoColors::name);
+            ToolError::unknown("colours", name, known).at("colors")
+        })?;
+    }
     settings.short_side = args.short_side;
     (settings.start, settings.end) = (start, end);
     settings.loudness = args.loudness;

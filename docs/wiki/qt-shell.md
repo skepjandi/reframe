@@ -67,6 +67,15 @@ The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, s
 
 Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provider.cpp` calling into `preview.rs`): the session publishes `previewUrl` as `image://frames/<generation>`, and clip thumbnails and asset posters come from the same bridge (`image://thumbs/…`). Details in [App Session](./app-session.md#preview-pipeline); the design options considered are in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
 
+### HDR on screen
+
+`qml/HdrWindow.qml` is a window of its own for the picture of an HDR project (macOS and Windows). Everything else is drawn for normal screens.
+
+- It asks for scRGB with `_qt_sg_hdr_format`, a property that Qt 6.9.3 reads when it makes the window's swap chain (`QSGRhiSupport::applySwapChainFormat`). On a screen without HDR, Qt silently takes the normal format, so `cpp/hdr_window.cpp` reads what it became and sets `showsHdr`. It needs `rhi/qrhi.h`; `build.rs` finds the folder.
+- Qt Quick turns every picture into 8 bits. `image://frames/hdr/<generation>` therefore holds the high and the low bytes of the 16-bit PQ signal side by side, and `shaders/hdr_view.frag` joins them, converts to linear BT.709 and scales to the window's white: 1.0 on a Mac, 203/80 on Windows.
+- `shaders/build.sh` compiles the shader with `qsb`; the result is committed.
+- **After a Qt update**, check that the property still works: on an HDR screen the window's title must be "HDR picture".
+
 ## Qt version and modules
 
 Local development: Qt 6.12.0 from Homebrew (`qmake -v` read 2026-11-28). Releases and CI use **Qt 6.9.3 on every platform** (`.qt-version`, read by the workflows, `scripts/qt-env.sh`). **6.9 is the minimum**: the interface uses `SafeArea`, which older versions do not have. The Windows and Linux releases up to 1.1.2 were built with 6.8.3 and logged QML errors for it. A 2025 report in `cxx-qt` issue #1250 had 6.9.3 working on iOS and 6.10.1 showing UI errors, so a newer minor is taken deliberately. The mobile spikes ([Mobile Build](./mobile-build.md)) used **6.9.3 on all three kits** (macOS, Android, iOS), which built and passed `--selftest` on Android and iOS; 6.10 and later were not tried on mobile.

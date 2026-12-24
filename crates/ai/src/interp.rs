@@ -9,8 +9,8 @@
 
 use crate::error::{AiError, check_range};
 use crate::flow::{FlowConfig, FlowField, dense_flow};
-use crate::gray::{analysis_gray, sample_rgba, to_u8};
-use reframe_frame::Frame;
+use crate::gray::{analysis_gray, sample_rgba};
+use reframe_frame::{Frame, Raster, Sample};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InterpConfig {
@@ -65,7 +65,7 @@ pub fn pair_flow(a: &Frame, b: &Frame, cfg: &InterpConfig) -> Result<PairFlow, A
     Ok(PairFlow { forward, backward })
 }
 
-fn check_pair(a: &Frame, b: &Frame) -> Result<(), AiError> {
+fn check_pair<S: Sample>(a: &Raster<S>, b: &Raster<S>) -> Result<(), AiError> {
     if a.width() != b.width() || a.height() != b.height() {
         return Err(AiError::SizeMismatch {
             index: 1,
@@ -148,13 +148,13 @@ fn fill_holes(u: &mut [f32], v: &mut [f32], mag: &mut [f32], w: usize, h: usize)
 }
 
 /// The frame at fraction `t` (0 = `a`, 1 = `b`) between `a` and `b`.
-pub fn interpolate_with(
-    a: &Frame,
-    b: &Frame,
+pub fn interpolate_with<S: Sample>(
+    a: &Raster<S>,
+    b: &Raster<S>,
     flows: &PairFlow,
     t: f32,
     cfg: &InterpConfig,
-) -> Result<Frame, AiError> {
+) -> Result<Raster<S>, AiError> {
     cfg.validate()?;
     check_pair(a, b)?;
     check_range("t", f64::from(t), 0.0, 1.0)?;
@@ -191,12 +191,12 @@ pub fn interpolate_with(
             let wb = t * (-eb * eb * inv_sigma2).exp().max(1e-3);
             let (pa, pb) = (sample_rgba(a, ax, ay), sample_rgba(b, bx, by));
             let norm = wa + wb;
-            for c in 0..4 {
-                data.push(to_u8((pa[c] * wa + pb[c] * wb) / norm));
-            }
+            let mixed = |c: usize| (pa[c] * wa + pb[c] * wb) / norm;
+            data.extend([0, 1, 2].map(|c| S::from_level(mixed(c))));
+            data.push(S::alpha_from_level(mixed(3)));
         }
     }
-    Ok(Frame::from_rgba(a.width(), a.height(), data)?)
+    Ok(Raster::from_rgba(a.width(), a.height(), data)?)
 }
 
 /// One-shot interpolation (computes the flows itself).

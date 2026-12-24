@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use reframe_frame::Frame;
+use reframe_frame::{Picture, PictureKind};
 use reframe_media::HdrToSdr;
 
 /// Which picture: the file, the source time, the HDR conversion, and how many times smaller than
 /// the file it is.
-pub type PictureKey = (PathBuf, i64, HdrToSdr, u32);
+/// Last, the kind of picture.
+pub type PictureKey = (PathBuf, i64, HdrToSdr, u32, PictureKind);
 
 /// Decoded pictures kept between frames.
 #[derive(Debug)]
@@ -24,12 +24,8 @@ pub struct FrameCache {
 
 #[derive(Debug)]
 struct Entry {
-    frame: Arc<Frame>,
+    picture: Picture,
     used: u64,
-}
-
-fn weight(frame: &Frame) -> usize {
-    frame.data().len()
 }
 
 impl FrameCache {
@@ -46,14 +42,14 @@ impl FrameCache {
         }
     }
 
-    pub fn get(&mut self, key: &PictureKey) -> Option<Arc<Frame>> {
+    pub fn get(&mut self, key: &PictureKey) -> Option<Picture> {
         self.clock += 1;
         let clock = self.clock;
         match self.map.get_mut(key) {
             Some(entry) => {
                 entry.used = clock;
                 self.hits += 1;
-                Some(Arc::clone(&entry.frame))
+                Some(entry.picture.clone())
             }
             None => {
                 self.misses += 1;
@@ -67,15 +63,15 @@ impl FrameCache {
         self.map.contains_key(key)
     }
 
-    pub fn insert(&mut self, key: PictureKey, frame: Arc<Frame>) {
+    pub fn insert(&mut self, key: PictureKey, picture: Picture) {
         self.clock += 1;
-        let added = weight(&frame);
+        let added = picture.bytes();
         let entry = Entry {
-            frame,
+            picture,
             used: self.clock,
         };
         if let Some(old) = self.map.insert(key, entry) {
-            self.bytes -= weight(&old.frame);
+            self.bytes -= old.picture.bytes();
         }
         self.bytes += added;
         while self.bytes > self.capacity && self.map.len() > 1 {
@@ -86,7 +82,7 @@ impl FrameCache {
                 .map(|(k, _)| k.clone());
             let Some(key) = oldest else { break };
             if let Some(gone) = self.map.remove(&key) {
-                self.bytes -= weight(&gone.frame);
+                self.bytes -= gone.picture.bytes();
             }
         }
     }
@@ -120,17 +116,26 @@ impl FrameCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
-    fn frame(v: u8) -> Arc<Frame> {
-        Arc::new(Frame::filled(4, 4, [v, v, v, 255]).unwrap())
+    use reframe_frame::{Frame, PictureSample};
+
+    fn frame(v: u8) -> Picture {
+        u8::picture(Arc::new(Frame::filled(4, 4, [v, v, v, 255]).unwrap()))
     }
 
     fn key(n: &str, ticks: i64) -> PictureKey {
-        (PathBuf::from(n), ticks, HdrToSdr::Automatic, 1)
+        (
+            PathBuf::from(n),
+            ticks,
+            HdrToSdr::Automatic,
+            1,
+            PictureKind::Normal,
+        )
     }
 
     fn raw(n: &str) -> PictureKey {
-        (PathBuf::from(n), 0, HdrToSdr::Off, 1)
+        (PathBuf::from(n), 0, HdrToSdr::Off, 1, PictureKind::Normal)
     }
 
     #[test]
@@ -140,7 +145,7 @@ mod tests {
         assert!(c.get(&key("a", 0)).is_none());
         c.insert(key("a", 0), frame(7));
         let got = c.get(&key("a", 0)).unwrap();
-        assert_eq!(got.pixel(0, 0), Some([7, 7, 7, 255]));
+        assert_eq!(u8::of(&got).unwrap().pixel(0, 0), Some([7, 7, 7, 255]));
         assert_eq!((c.len(), c.bytes(), c.hits(), c.misses()), (1, 64, 1, 1));
         assert!(c.get(&key("a", 1)).is_none());
         assert!(c.get(&key("b", 0)).is_none());
@@ -153,13 +158,22 @@ mod tests {
         assert!(c.get(&raw("a")).is_none());
         c.insert(raw("a"), frame(2));
         assert_eq!(c.len(), 2);
-        let half = (PathBuf::from("a"), 0, HdrToSdr::Automatic, 2);
+        let half = (
+            PathBuf::from("a"),
+            0,
+            HdrToSdr::Automatic,
+            2,
+            PictureKind::Normal,
+        );
         assert!(c.get(&half).is_none());
         assert_eq!(
-            c.get(&key("a", 0)).unwrap().pixel(0, 0),
+            u8::of(&c.get(&key("a", 0)).unwrap()).unwrap().pixel(0, 0),
             Some([1, 1, 1, 255])
         );
-        assert_eq!(c.get(&raw("a")).unwrap().pixel(0, 0), Some([2, 2, 2, 255]));
+        assert_eq!(
+            u8::of(&c.get(&raw("a")).unwrap()).unwrap().pixel(0, 0),
+            Some([2, 2, 2, 255])
+        );
     }
 
     #[test]
@@ -193,7 +207,7 @@ mod tests {
         c.insert(key("a", 0), frame(2));
         assert_eq!((c.len(), c.bytes()), (1, 64));
         assert_eq!(
-            c.get(&key("a", 0)).unwrap().pixel(0, 0),
+            u8::of(&c.get(&key("a", 0)).unwrap()).unwrap().pixel(0, 0),
             Some([2, 2, 2, 255])
         );
         c.clear();

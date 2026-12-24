@@ -2,9 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 
 // The canvas: its shape, size, frame rate and what shows behind the clips.
+// The colours of the project: normal or HDR, and how finely and in which way they are calculated. HDR is
+//   tried in the player first (project.tried_color) and applied from the card that says what changes.
 // Properties: presets (aspect presets), project (the project snapshot), assets, sizes (short sides
 //   in pixels), rates ([{num, den, label}]). Signals: aspectPicked(id), sizePicked(shortSide),
-//   ratePicked(num, den), backgroundPicked(background).
+//   ratePicked(num, den), backgroundPicked(background),
+//   colorTried(color) (null ends it), colorPicked(color).
+// In an HDR project: canShowHdr (this system can), hdrWindow and hdrOnScreen (it is open, and the screen really
+//   shows HDR), marking; hdrWindowToggled(bool), markingToggled(bool).
 ScrollArea {
     id: root
     name: "Canvas"
@@ -20,6 +25,35 @@ ScrollArea {
     signal sizePicked(int shortSide)
     signal ratePicked(int num, int den)
     signal backgroundPicked(var background)
+    signal colorTried(var color)
+    signal colorPicked(var color)
+    property bool canShowHdr: false
+    property bool hdrWindow: false
+    property bool hdrOnScreen: false
+    property bool marking: false
+    signal hdrWindowToggled(bool on)
+    signal markingToggled(bool on)
+    readonly property var colors: project.color || ({ range: "normal", precision: "standard", blending: "classic" })
+    readonly property var tried: project.tried_color || null
+    readonly property bool hdr: colors.range === "hdr"
+    readonly property var _changes: {
+        if (tried === null)
+            return []
+        var videos = project.hdr_video_count || 0
+        if (tried.range !== "hdr")
+            return ["Highlights brighter than white are rolled off again, as before."]
+        return [videos === 1 ? "1 HDR video keeps its full highlights."
+                : videos > 1 ? videos + " HDR videos keep their full highlights."
+                : "There is no HDR video in this project yet. Nothing gets brighter.",
+                "Titles, photos and normal video keep the brightness of a white page.",
+                "Playback needs more power and memory.",
+                "The player still shows normal colours. The export can keep the HDR."]
+    }
+    function _with(key, value) {
+        var next = Object.assign({}, colors)
+        next[key] = value
+        return next
+    }
     readonly property var images: assets.filter(function(asset) { return asset.kind === "image" })
     readonly property var background: project.background || ({})
     readonly property int backgroundIndex: background.blur_main !== undefined ? 1 : (background.image !== undefined ? 2 : 0)
@@ -73,6 +107,98 @@ ScrollArea {
                 selection: root._rateIndex(root._rates)
                 onPicked: index => root.ratePicked(root._rates[index].num, root._rates[index].den)
             }
+        }
+        Txt { text: "Colours"; font.weight: Font.Medium }
+        Segmented {
+            Layout.fillWidth: true
+            name: "Brightness range"
+            model: [{ value: "normal", label: "Normal" }, { value: "hdr", label: "HDR" }]
+            selection: (root.tried || root.colors).range === "hdr" ? 1 : 0
+            onPicked: (index, value) => root.colorTried(value === root.colors.range ? null : root._with("range", value))
+        }
+        Rectangle {
+            visible: root.tried !== null
+            Layout.fillWidth: true
+            implicitHeight: changes.implicitHeight + 2 * Theme.space3
+            color: Theme.raised
+            radius: Theme.radius
+            border.color: Theme.outline
+            border.width: Theme.borderWidth
+            ColumnLayout {
+                id: changes
+                x: Theme.space3
+                y: Theme.space3
+                width: parent.width - 2 * Theme.space3
+                spacing: Theme.space2
+                Txt {
+                    Layout.fillWidth: true
+                    text: root.tried && root.tried.range === "hdr" ? "Trying HDR in the player" : "Trying normal colours in the player"
+                    font.weight: Font.Medium
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: root._changes
+                    delegate: Txt {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        text: modelData
+                        small: true
+                        muted: true
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Btn {
+                        Layout.fillWidth: true
+                        text: "Keep as it was"
+                        onActivated: root.colorTried(null)
+                    }
+                    Btn {
+                        Layout.fillWidth: true
+                        text: root.tried && root.tried.range === "hdr" ? "Use HDR" : "Use normal"
+                        variant: "primary"
+                        onActivated: root.colorPicked(root.tried)
+                    }
+                }
+            }
+        }
+        Check {
+            visible: root.hdr
+            Layout.fillWidth: true
+            text: "Mark what is brighter than white"
+            follows: root.marking
+            onToggled: on => root.markingToggled(on)
+        }
+        Check {
+            visible: root.hdr && root.canShowHdr
+            Layout.fillWidth: true
+            text: "HDR picture in its own window"
+            follows: root.hdrWindow
+            onToggled: on => root.hdrWindowToggled(on)
+        }
+        Txt {
+            visible: root.hdr && root.hdrWindow
+            Layout.fillWidth: true
+            text: root.hdrOnScreen ? "Drag across the picture to compare it with a normal screen."
+                                   : "This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings."
+            small: true
+            muted: true
+            wrapMode: Text.WordWrap
+        }
+        Check {
+            Layout.fillWidth: true
+            text: "Finer steps, for 10-bit video"
+            // HDR and mixing by light need them.
+            enabled: !root.hdr && root.colors.blending !== "light"
+            follows: !enabled || root.colors.precision === "high"
+            onToggled: on => root.colorPicked(root._with("precision", on ? "high" : "standard"))
+        }
+        Check {
+            Layout.fillWidth: true
+            text: "Mix by light, like a camera"
+            follows: root.colors.blending === "light"
+            onToggled: on => root.colorPicked(root._with("blending", on ? "light" : "classic"))
         }
         Txt { text: "Background"; font.weight: Font.Medium }
         Segmented {
