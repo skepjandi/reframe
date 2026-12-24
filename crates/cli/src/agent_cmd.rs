@@ -207,7 +207,7 @@ fn print(event: Event) {
             let start: String = arguments.chars().take(200).collect();
             eprintln!("\n> {} {start}", call.name);
         }
-        Event::ToolDone { is_error: true, .. } => eprintln!("  refused or failed"),
+        Event::ToolDone { output, .. } if output.is_error => eprintln!("  {}", output.text),
         Event::Plan(steps) => {
             for step in steps {
                 eprintln!("  [{:?}] {}", step.state, step.text);

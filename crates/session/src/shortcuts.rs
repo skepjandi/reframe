@@ -244,6 +244,12 @@ pub const REGISTRY: &[Shortcut] = &[
         keys: &["Ctrl+E"],
     },
     Shortcut {
+        id: "workspace",
+        label: "Switch between Chat and Edit",
+        group: "Project",
+        keys: &["Ctrl+J"],
+    },
+    Shortcut {
         id: "sheet",
         label: "Keyboard shortcuts",
         group: "Project",

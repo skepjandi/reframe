@@ -105,6 +105,19 @@ One family, everywhere.
 - **Inspector.** Sections with one header style; each row is a muted label left, value right, numbers in the mono face.
 - **Empty states.** Icon on a raised disc, one title, one hint, at most one action. Every empty surface has one; nothing is a dead rectangle.
 
+### Chat
+
+The video is judged, not the log: the chat is quieter than the player next to it.
+
+- **Workspaces.** *Chat* and *Edit* are two layouts of the same open project, chosen with one segmented control in the top bar (an icon button on a phone). Player, timeline, playhead and selection are the same objects in both.
+- **Messages.** What the user wrote is a `raised` block at the right, at most 85% wide, radius 8. What the agent writes is plain text on the panel, with no bubble, avatar or name.
+- **Step row.** One line for one thing the agent did: a 16 px state icon, the step in words, a chevron. It opens to the arguments and the result in the mono face on `field`, and the pictures the agent looked at. A running step has a dot, a finished one a check in `muted`, a failed one an icon in `danger`. No spinner and no shimmer.
+- **Plan.** A list of steps in the same rhythm, on `raised`; it stays where it began and is updated there.
+- **Card.** Something that waits for the user: `raised`, 1 px `outline`, a title, what it is about, and the answers as buttons. Approving is the one `primary`. Once answered it becomes one muted line.
+- **End of a turn.** Ghost buttons: undo, compare, show changes. While comparing, the button is the filled tile and the timeline says that it shows an earlier version.
+- **Composer.** A `field` that grows from one line to six, the round send button (`arrow-up`, accent) at its right; while the agent works there is a stop button (`square`) next to it and a message waits instead. Under it: mode, model and what the conversation used, in label size.
+- **States.** No provider, no key, offline, bad key, no credit and a reached limit each have one sentence that says what to do and at most one button. None of them appears in *Edit*.
+
 ## Brand
 
 The mark is three clips on a timeline cut by a playhead: the editor's own surface, drawn as one shape. Clips are `text`, the playhead is `accent`; it is the one place the accent is used as identity rather than as an action (the timeline's own playhead stays `playhead`). Made here, with provenance in `crates/app/assets/brand/README.md`.

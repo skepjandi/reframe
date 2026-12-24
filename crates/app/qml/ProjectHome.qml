@@ -11,6 +11,8 @@ Item {
     property var recent: []
     property string resumeName: ""
     property bool resumeUnsaved: false
+    property bool canAsk: false // an AI provider is set up
+    signal makeRequested(string text)
     signal resumeRequested
     signal newRequested
     signal openRequested
@@ -75,6 +77,20 @@ Item {
                 subtitle: root.resumeName + (root.resumeUnsaved ? " \u00B7 unsaved changes" : "")
                 name: "Continue editing " + root.resumeName
                 onActivated: root.resumeRequested()
+            }
+            Field {
+                id: wish
+                visible: root.canAsk
+                width: parent.width
+                name: "What do you want to make?"
+                placeholder: "What do you want to make?"
+                icon: "bot"
+                onAccepted: {
+                    if (text.trim() === "")
+                        return
+                    root.makeRequested(text.trim())
+                    text = ""
+                }
             }
             Btn {
                 width: parent.width

@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): edit by chatting, with your own AI provider
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- A new *Chat* workspace: say what you want, watch the steps, approve exports, and undo or compare everything from one request. *Edit* is one click or `Ctrl+J` away and shows the same project.
+- *AI settings*: choose Anthropic, OpenAI, Google Gemini, OpenRouter, a server of your own or a model on your computer. The key is kept in the system's key store. Nothing is sent until you agree to what goes where, and you can look at everything that was sent.
+- Without a provider nothing changes: the app opens in *Edit* and makes no connection.
+- *Other programs*: let Claude Code, Gemini CLI and others on your computer edit the open project. `reframe-app mcp --project <folder>` serves a project without a window.
+- **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
+
+Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`

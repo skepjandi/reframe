@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::conversation::{Conversation, ConversationError, LimitKind, Outcome, Record, Speaker};
 use crate::model::{
-    Answer, Block, Cancel, Capabilities, Effort, ModelError, ModelEvent, Provider, Request, Role,
-    StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage, stream_with_retry,
+    Answer, Block, Cancel, Capabilities, Effort, Media, ModelError, ModelEvent, Provider, Request,
+    Role, StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage, stream_with_retry,
 };
 use crate::plan::{self, PlanStep};
 use crate::prompt;
@@ -181,7 +181,7 @@ pub enum Event {
     ToolCalled(ToolCall),
     ToolDone {
         id: String,
-        is_error: bool,
+        output: Shown,
     },
     Plan(Vec<PlanStep>),
     /// A message that waited reached the model.
@@ -199,6 +199,31 @@ pub enum Event {
         turn: String,
         outcome: Outcome,
     },
+}
+
+/// The result of a call, as the user can look at it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shown {
+    pub is_error: bool,
+    pub text: String,
+    pub pictures: Vec<Media>,
+}
+
+impl Shown {
+    pub fn new(content: &[Block], is_error: bool) -> Shown {
+        let mut shown = Shown {
+            is_error,
+            ..Shown::default()
+        };
+        for block in content {
+            match block {
+                Block::Text(text) => shown.text.push_str(text),
+                Block::Image(media) => shown.pictures.push(media.clone()),
+                _ => {}
+            }
+        }
+        shown
+    }
 }
 
 /// Messages of the user that arrive while a turn runs.
@@ -301,8 +326,14 @@ impl Engine<'_> {
             None => Outcome::Finished,
             Some(Halt::Outcome(outcome)) => outcome,
             Some(Halt::Model(ModelError::Cancelled)) => Outcome::Stopped,
-            Some(Halt::Model(error)) => Outcome::Failed(error.to_string()),
-            Some(Halt::Conversation(error)) => Outcome::Failed(error.to_string()),
+            Some(Halt::Model(error)) => Outcome::Failed {
+                code: error.code().to_owned(),
+                message: error.to_string(),
+            },
+            Some(Halt::Conversation(error)) => Outcome::Failed {
+                code: "conversation".to_owned(),
+                message: error.to_string(),
+            },
         };
         let outcome = if self.cancel.is_cancelled() {
             Outcome::Stopped
@@ -558,7 +589,7 @@ impl Engine<'_> {
             for (call, output) in now.iter().zip(&results) {
                 (self.on_event)(Event::ToolDone {
                     id: call.id.clone(),
-                    is_error: output.is_error,
+                    output: Shown::new(&output.content, output.is_error),
                 });
                 tally.note(call, output);
             }

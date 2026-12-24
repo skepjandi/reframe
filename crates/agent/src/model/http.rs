@@ -122,10 +122,45 @@ fn stopped_or(cancel: &Cancel, error: ModelError) -> ModelError {
     }
 }
 
+/// Whom the system trusts.
+#[cfg(not(target_os = "android"))]
+fn trusted() -> RootCerts {
+    RootCerts::PlatformVerifier
+}
+
+/// Android's verifier can only be reached through a Java library of its own, and panics without it.
+/// The certificates it goes by are files that every app can read.
+#[cfg(target_os = "android")]
+fn trusted() -> RootCerts {
+    use std::sync::OnceLock;
+    use ureq::tls::Certificate;
+    static SYSTEM: OnceLock<Arc<Vec<Certificate<'static>>>> = OnceLock::new();
+    let certificates = SYSTEM.get_or_init(|| {
+        // Newer systems update them as a module, in the first folder.
+        let folders = [
+            "/apex/com.android.conscrypt/cacerts",
+            "/system/etc/security/cacerts",
+        ];
+        let read = |folder: &str| -> Vec<Certificate<'static>> {
+            let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            let contents = files.filter_map(|file| std::fs::read(file.path()).ok());
+            contents
+                .filter_map(|pem| Certificate::from_pem(&pem).ok())
+                .collect()
+        };
+        let found = folders
+            .into_iter()
+            .map(read)
+            .find(|found| !found.is_empty());
+        Arc::new(found.unwrap_or_default())
+    });
+    RootCerts::Specific(Arc::clone(certificates))
+}
+
 fn agent(endpoint: &Endpoint, idle: Duration) -> ureq::Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
-        .root_certs(RootCerts::PlatformVerifier)
+        .root_certs(trusted())
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
     let mut config = ureq::Agent::config_builder()

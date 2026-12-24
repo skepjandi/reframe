@@ -32,8 +32,9 @@ pub enum Outcome {
     Stopped,
     /// One of the limits was reached; it can go on when the user says so.
     Limit(LimitKind),
-    /// In fixed words, never the provider's.
-    Failed(String),
+    /// `code` is a [`crate::model::ModelError::code`], or `conversation`; the message is in fixed
+    /// words, never the provider's.
+    Failed { code: String, message: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +181,22 @@ impl Conversation {
             bytes: 0,
             records: Vec::new(),
         }
+    }
+
+    /// Begins to save a conversation that was only in memory: the project got a folder.
+    pub fn keep_in(&mut self, folder: &Path) -> Result<()> {
+        if self.file.is_some() {
+            return Ok(());
+        }
+        let mut kept = Conversation::create(folder)?;
+        for record in self.records.drain(..) {
+            // The new file has its own beginning.
+            if !matches!(record, Record::Start { .. }) {
+                kept.add(record)?;
+            }
+        }
+        *self = kept;
+        Ok(())
     }
 
     /// Reads a conversation and goes on with it. A last line that was cut off is dropped.

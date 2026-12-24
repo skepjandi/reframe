@@ -293,7 +293,11 @@ fn an_error_of_the_provider_leaves_a_usable_conversation() {
             step,
             Step::Say("Again.".into()),
         ]);
-        assert_eq!(run.say("Go"), Outcome::Failed(expected.to_string()));
+        let failed = Outcome::Failed {
+            code: expected.code().to_owned(),
+            message: expected.to_string(),
+        };
+        assert_eq!(run.say("Go"), failed);
         // What broke off is not part of what the model reads next.
         assert_eq!(run.say("Go on"), Outcome::Finished);
         assert!(!text(run.fake.requests().last().unwrap()).contains("Half a sen"));
