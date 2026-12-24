@@ -305,12 +305,16 @@ fn nothing_goes_to_a_server_before_the_user_saw_all_of_it() {
                     // It cannot be allowed for longer when the user did not say so before.
                     _ => Decision::Conversation,
                 };
-                desk.answer(ask.id, Answer::Decision(decision), state).unwrap();
+                desk.answer(ask.id, Answer::Decision(decision), state)
+                    .unwrap();
             }
         },
     );
     let refused = Some(Code::Refused);
-    assert_eq!(results, [refused, None, None, None, Some(Code::InvalidValue)]);
+    assert_eq!(
+        results,
+        [refused, None, None, None, Some(Code::InvalidValue)]
+    );
     // Shown whole; the second purchase was allowed with the first, the long one never asked.
     assert_eq!(seen, [(5_000, false), (5_000, false), (1, true)]);
 }

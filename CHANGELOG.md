@@ -35,6 +35,14 @@ Not verified: on a real phone. iOS before version 26 allows only about half a mi
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+### feat(agent): let a model watch short parts of a video
+
+**Area:** `feat(agent)`, `feat(app)`
+
+- With a model that takes video, such as Gemini, *AI settings* offers *Also send short parts of videos, with sound*. It is off at first. The agent can then watch up to 30 seconds of the timeline or of a file, made small before it is sent.
+
+Not verified: with a real key.
+
 ### feat(agent): voice-overs, pictures, music and short videos with your own key
 
 **Area:** `feat(agent)`, `feat(app)`

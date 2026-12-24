@@ -162,7 +162,10 @@ fn a_user_signs_in_once_and_only_our_own_browser_visit_counts() {
     let (kept, stop) = (Arc::new(Memory::default()), Stop::default());
     let keys = || Arc::clone(&kept) as Arc<dyn Credentials>;
     let refused = Connection::open(&config, keys(), &stop).map(|_| ());
-    assert!(matches!(refused, Err(OutsideError::SignInNeeded)), "{refused:?}");
+    assert!(
+        matches!(refused, Err(OutsideError::SignInNeeded)),
+        "{refused:?}"
+    );
 
     let signing = SignIn::begin(&config).unwrap();
     let page = Url::parse(&signing.url).unwrap();
@@ -206,6 +209,9 @@ fn a_sign_in_can_be_given_up() {
     let (kept, stop) = (Memory::default(), Stop::default());
     let signing = SignIn::begin(&config).unwrap();
     stop.stop();
-    assert!(matches!(signing.finish(&kept, &stop), Err(OutsideError::Stopped)));
+    assert!(matches!(
+        signing.finish(&kept, &stop),
+        Err(OutsideError::Stopped)
+    ));
     assert!(asked.lock().unwrap().is_empty() && kept.load("server-1").is_none());
 }

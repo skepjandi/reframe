@@ -83,7 +83,10 @@ impl Record {
 
     /// Counts a request whose end is not known as paid.
     fn count(&mut self, begun: &Begun) {
-        self.projects.entry(begun.project.clone()).or_default().cents += begun.cents;
+        self.projects
+            .entry(begun.project.clone())
+            .or_default()
+            .cents += begun.cents;
     }
 }
 
@@ -138,7 +141,10 @@ impl Purse {
     }
 
     pub fn is_on(&self) -> bool {
-        self.record.lock().unwrap_or_else(PoisonError::into_inner).on
+        self.record
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .on
     }
 
     pub fn switch(&self, on: bool) -> Outcome {
@@ -182,7 +188,12 @@ impl Purse {
     fn fits(record: &Record, project: &Path, cents: u64) -> Outcome {
         let spending = record.projects.get(project).cloned().unwrap_or_default();
         let here = |begun: &&Begun| begun.project == project;
-        let under_way: u64 = record.begun.iter().filter(here).map(|begun| begun.cents).sum();
+        let under_way: u64 = record
+            .begun
+            .iter()
+            .filter(here)
+            .map(|begun| begun.cents)
+            .sum();
         let (used, limit) = (spending.cents + under_way, spending.limit.unwrap_or(LIMIT));
         if used + cents <= limit {
             return Ok(());
@@ -308,15 +319,15 @@ impl Maker {
                 terms: TERMS.to_owned(),
             };
             let reply = self.caller.bring_in(&turn, file.clone(), Some(made), token);
-            let reply = reply.map_err(|error| {
-                format!("{}; the file is in {}", error.message, file.display())
-            })?;
+            let reply = reply
+                .map_err(|error| format!("{}; the file is in {}", error.message, file.display()))?;
             // The project has its own copy.
             let _ = fs::remove_file(file);
             Ok(reply)
         });
         let problem = brought.as_ref().err();
-        let note = problem.map(|error| format!("{what} was paid for but is not in the project: {error}"));
+        let note =
+            problem.map(|error| format!("{what} was paid for but is not in the project: {error}"));
         // It was paid for either way, and the file matters more than the record.
         let _ = self.purse.end(number, true, note);
         match brought?.parts.first() {
@@ -357,7 +368,10 @@ impl<T: Tools> Tools for Making<T> {
         let mut specs = self.tools.specs();
         if self.maker.is_some() {
             let voices = VOICES.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-            let sound: Vec<_> = VOICES.iter().map(|(name, how)| format!("{name} {how}")).collect();
+            let sound: Vec<_> = VOICES
+                .iter()
+                .map(|(name, how)| format!("{name} {how}"))
+                .collect();
             specs.push(ToolSpec {
                 name: MAKE.to_owned(),
                 description: format!(
@@ -453,10 +467,17 @@ mod tests {
                 let length = length.lines().next().unwrap().parse().unwrap();
                 let mut body = vec![0; length];
                 lines.read_exact(&mut body).unwrap();
-                theirs.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+                theirs
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_slice(&body).unwrap());
                 let size = answer.len();
                 let head = "Content-Type: application/json\r\nConnection: close";
-                write!(stream, "HTTP/1.1 {status} X\r\n{head}\r\nContent-Length: {size}\r\n\r\n{answer}").unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\n{head}\r\nContent-Length: {size}\r\n\r\n{answer}"
+                )
+                .unwrap();
             }
         });
         (address, asked)
@@ -485,7 +506,11 @@ mod tests {
         let answers = vec![(200, sound()), (400, blocked), (500, "{}".to_owned())];
         let (address, asked) = provider(answers);
         let folder = tempfile::tempdir().unwrap();
-        let Bench { mut state, folder: project, .. } = Bench::new();
+        let Bench {
+            mut state,
+            folder: project,
+            ..
+        } = Bench::new();
         let mut desk = Desk::new(Arc::new(|| {}));
         let secrets = SessionStore::default();
         secrets.set(Service::Gemini.id(), "secret-key").unwrap();
@@ -499,12 +524,21 @@ mod tests {
             address,
         };
         let thread = std::thread::spawn(move || {
-            let turn = TurnTag { name: "one".to_owned(), label: "x".to_owned() };
+            let turn = TurnTag {
+                name: "one".to_owned(),
+                label: "x".to_owned(),
+            };
             let say = |words: &str| {
                 let wish = json!({ "kind": "voice_over", "prompt": words });
                 maker.run(&turn, &wish, &Cancel::new(), &CancelToken::new())
             };
-            [say("No."), say("Yes."), say("Blocked."), say("Broken."), say("Too much.")]
+            [
+                say("No."),
+                say("Yes."),
+                say("Blocked."),
+                say("Broken."),
+                say("Too much."),
+            ]
         });
         let (limit, mut shown) = (Instant::now() + Duration::from_secs(30), Vec::new());
         while !thread.is_finished() {
@@ -517,8 +551,13 @@ mod tests {
                 assert_eq!(approval.server.as_deref(), Some(PROVIDER));
                 assert!(!approval.may_repeat);
                 shown.push(approval.arguments);
-                let decision = if shown.len() == 1 { Decision::No } else { Decision::Once };
-                desk.answer(ask.id, Answer::Decision(decision), &mut state).unwrap();
+                let decision = if shown.len() == 1 {
+                    Decision::No
+                } else {
+                    Decision::Once
+                };
+                desk.answer(ask.id, Answer::Decision(decision), &mut state)
+                    .unwrap();
             }
             assert!(Instant::now() < limit, "a call never ends");
         }
@@ -526,24 +565,65 @@ mod tests {
 
         assert!(results[0].is_err());
         assert!(results[1].as_ref().unwrap().contains("marked as generated"));
-        assert!(results[2].as_ref().unwrap_err().contains("nothing was charged"));
-        assert!(results[3].as_ref().unwrap_err().contains("may have been charged"));
-        assert!(results[4].as_ref().unwrap_err().contains("$0.03"), "{results:?}");
+        assert!(
+            results[2]
+                .as_ref()
+                .unwrap_err()
+                .contains("nothing was charged")
+        );
+        assert!(
+            results[3]
+                .as_ref()
+                .unwrap_err()
+                .contains("may have been charged")
+        );
+        assert!(
+            results[4].as_ref().unwrap_err().contains("$0.03"),
+            "{results:?}"
+        );
         // The user saw the words and the price of all that was sent, and of nothing else.
         let asked = asked.lock().unwrap();
-        let sent: Vec<_> = asked.iter().map(|body| &body["input"][0]["content"][0]["text"]).collect();
+        let sent: Vec<_> = asked
+            .iter()
+            .map(|body| &body["input"][0]["content"][0]["text"])
+            .collect();
         assert_eq!(sent, ["Yes.", "Blocked.", "Broken."]);
         assert_eq!(shown.len(), 4);
-        assert!(shown.iter().flatten().filter(|(name, text)| name == "cost" && text.contains("$0.01")).count() == 4);
+        assert!(
+            shown
+                .iter()
+                .flatten()
+                .filter(|(name, text)| name == "cost" && text.contains("$0.01"))
+                .count()
+                == 4
+        );
         let told = purse.json(Some(project.path()), true);
-        assert_eq!((&told["cents"], told["notes"].as_array().unwrap().len()), (&json!(2), 1));
+        assert_eq!(
+            (&told["cents"], told["notes"].as_array().unwrap().len()),
+            (&json!(2), 1)
+        );
 
-        let made: Vec<_> = state.project().assets.iter().filter_map(|a| a.made.clone()).collect();
+        let made: Vec<_> = state
+            .project()
+            .assets
+            .iter()
+            .filter_map(|a| a.made.clone())
+            .collect();
         assert_eq!(made.len(), 1);
-        assert_eq!((made[0].prompt.as_str(), made[0].by.as_str()), ("Yes.", PROVIDER));
+        assert_eq!(
+            (made[0].prompt.as_str(), made[0].by.as_str()),
+            ("Yes.", PROVIDER)
+        );
         assert!(state.undo().unwrap());
         assert!(state.redo().unwrap());
-        assert!(state.project().assets.iter().any(|asset| asset.made.is_some()), "undo keeps the mark");
+        assert!(
+            state
+                .project()
+                .assets
+                .iter()
+                .any(|asset| asset.made.is_some()),
+            "undo keeps the mark"
+        );
     }
 
     #[test]
@@ -560,7 +640,11 @@ mod tests {
             let purse = Purse::load(folder.path());
             let told = purse.json(Some(project), true);
             assert_eq!((&told["on"], &told["cents"]), (&json!(true), &json!(11)));
-            assert_eq!(told["notes"].as_array().unwrap().len(), 1, "told once: {told}");
+            assert_eq!(
+                told["notes"].as_array().unwrap().len(),
+                1,
+                "told once: {told}"
+            );
         }
         let purse = Purse::load(folder.path());
         purse.forget_notes().unwrap();
@@ -577,7 +661,12 @@ mod tests {
         let purse = Purse::load(folder.path());
         purse.set_limit(one, 20).unwrap();
         let first = purse.begin(one, "lyria-4", 11).unwrap();
-        assert!(purse.begin(one, "lyria-4", 11).unwrap_err().contains("$0.20"));
+        assert!(
+            purse
+                .begin(one, "lyria-4", 11)
+                .unwrap_err()
+                .contains("$0.20")
+        );
         purse.begin(two, "lyria-4", 11).unwrap();
         // What was refused there cost nothing.
         purse.end(first, false, None).unwrap();

@@ -220,9 +220,7 @@ fn request_target(head: &[u8]) -> Option<String> {
 
 /// Some providers put a slash or an equals sign in their codes; RFC 6749 allows all of this.
 fn valid_code(code: &str) -> bool {
-    !code.is_empty()
-        && code.len() <= MAX_CODE
-        && code.bytes().all(|byte| byte.is_ascii_graphic())
+    !code.is_empty() && code.len() <= MAX_CODE && code.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 /// Sends a short answer and closes. Write errors do not matter to us.

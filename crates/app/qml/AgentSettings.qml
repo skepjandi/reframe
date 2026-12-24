@@ -167,6 +167,12 @@ Modal {
             follows: root.settings.pictures === true
             onToggled: on => root.run("set_sending", { pictures: on, media: root.settings.media })
         }
+        Toggle {
+            visible: root.usable && !!root.settings.model && root.settings.model.capabilities.video === true
+            text: "Also send short parts of videos, with sound"
+            follows: root.settings.media === true
+            onToggled: on => root.run("set_sending", { pictures: root.settings.pictures, media: on })
+        }
         Btn {
             visible: root.usable
             width: parent.width

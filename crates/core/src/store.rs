@@ -19,7 +19,7 @@ use crate::journal::{self, Journal, Logged, crc32};
 use crate::op::{Applied, OpError, Operation};
 use crate::origin::{Entered, Origin};
 use crate::project::{
-    AssetKind, FORMAT_VERSION, Id, Made, MAX_PROJECT_JSON_BYTES, Project, ProjectError,
+    AssetKind, FORMAT_VERSION, Id, MAX_PROJECT_JSON_BYTES, Made, Project, ProjectError,
 };
 
 pub const PROJECT_FILE: &str = "project.json";

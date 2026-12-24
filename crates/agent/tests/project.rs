@@ -379,6 +379,7 @@ fn a_helper_reads_the_open_project_and_cannot_change_it() {
         caller: caller.clone(),
         skills: Library::built_in(),
         pictures: true,
+        video: false,
     };
     let helpers = Helpers::new(staff, roster, workshop, Room::DESKTOP, None, |_| ());
     let tools = Delegating::new(ProjectTools::new(caller, |_| true), helpers.clone());

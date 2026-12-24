@@ -131,7 +131,8 @@ impl Servers {
     /// Adds a server, switched on and without a tool the agent may use.
     pub fn add(&mut self, name: &str, place: Place) -> Outcome<String> {
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+        if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control)
+        {
             return Err(format!("a name has 1 to {MAX_NAME} letters"));
         }
         if self.all.len() >= MAX_SERVERS {
@@ -461,8 +462,16 @@ impl<T: Tools> Reaching<T> {
         let mut servers = self.servers.iter();
         let server = servers.find(|server| server.config.name == wanted.server);
         let server = server.ok_or_else(|| {
-            let known: Vec<_> = self.servers.iter().map(|s| s.config.name.as_str()).collect();
-            format!("there is no server {:?}; there are: {}", wanted.server, known.join(", "))
+            let known: Vec<_> = self
+                .servers
+                .iter()
+                .map(|s| s.config.name.as_str())
+                .collect();
+            format!(
+                "there is no server {:?}; there are: {}",
+                wanted.server,
+                known.join(", ")
+            )
         })?;
         // Asked anew each time: a server may change a tool between two calls.
         let usable = server.usable(&self.credentials, stop)?;
@@ -562,7 +571,11 @@ impl<T: Tools> Tools for Reaching<T> {
         if self.servers.is_empty() {
             return specs;
         }
-        let names: Vec<_> = self.servers.iter().map(|s| s.config.name.as_str()).collect();
+        let names: Vec<_> = self
+            .servers
+            .iter()
+            .map(|s| s.config.name.as_str())
+            .collect();
         specs.push(ToolSpec {
             name: LIST.to_owned(),
             description: format!(

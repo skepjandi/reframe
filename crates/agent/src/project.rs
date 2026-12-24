@@ -62,6 +62,10 @@ impl Tools for ProjectTools {
                         mime: "image/jpeg".to_owned(),
                         data: Arc::from(bytes),
                     }),
+                    Part::Mp4(bytes) => Block::Video(Media {
+                        mime: "video/mp4".to_owned(),
+                        data: Arc::from(bytes),
+                    }),
                 });
                 ToolOutput {
                     content: content.collect(),
@@ -88,6 +92,8 @@ pub struct ProjectWorkshop {
     pub skills: Library,
     /// Whether the user lets pictures be sent.
     pub pictures: bool,
+    /// Whether the model takes video and the user lets recordings be sent.
+    pub video: bool,
 }
 
 const MOST: Effect = Effect::View;
@@ -110,6 +116,7 @@ impl Workshop for ProjectWorkshop {
             definition.tools.iter().any(|wanted| wanted == tool.name)
                 && tool.effect <= MOST
                 && (self.pictures || tool.name != "look")
+                && (self.video || tool.name != "watch")
         };
         let tools = ProjectTools::new(caller, offered);
         Ok(Box::new(Skilled::new(

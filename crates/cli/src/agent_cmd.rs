@@ -172,7 +172,8 @@ pub fn edit(
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::alone(mode, ["export"]));
     let tools = ProjectTools::new(caller, |tool| {
-        !matches!(tool.name, "ask_user" | "show_user")
+        // Recordings are only sent where somebody can agree to it.
+        !matches!(tool.name, "ask_user" | "show_user" | "watch")
     });
     let tools = Skilled::new(tools, library);
     let conversation = Conversation::create(&folder.join("conversations"));

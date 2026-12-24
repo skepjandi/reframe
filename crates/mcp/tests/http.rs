@@ -166,6 +166,7 @@ fn a_new_client_edits_the_open_project() {
     let known: Vec<&str> = reframe_tools::catalogue()
         .iter()
         .map(|tool| tool.name)
+        .filter(|name| *name != "watch")
         .chain(["wait_for_job", "use_skill"])
         .collect();
     assert_eq!(names, known);

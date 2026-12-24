@@ -25,13 +25,13 @@ reframe-session = { path = "../session" }
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 reframe-skills = { path = "../skills" }
 reframe-neural = { path = "../neural" }
 proptest.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
