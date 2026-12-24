@@ -8,8 +8,8 @@ use reframe_agent::engine::{Event, Shown};
 use reframe_agent::helpers::{DELEGATE, Helper, State};
 use reframe_agent::model::{Block as Part, ToolCall};
 use reframe_agent::plan::{self, PLAN, PlanStep};
-use reframe_tools::Effect;
 use reframe_tools::desk::{Ask, Asked};
+use reframe_tools::{Call, Effect};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -73,6 +73,7 @@ pub enum ItemKind {
         /// As the session calls it, for undoing it. Empty after a restart.
         turn: String,
         outcome: Outcome,
+        facts: Facts,
     },
     /// `shortened` or `interrupted`.
     Note {
@@ -132,6 +133,58 @@ impl HelperRow {
     }
 }
 
+/// What a turn did, going by what was recorded and not by what the agent says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Facts {
+    pub changes: usize,
+    pub after: Looked,
+    /// What the last check found, when `after` is [`Looked::Checked`].
+    pub errors: usize,
+    pub warnings: usize,
+    /// Steps of the plan that were neither done nor dropped.
+    pub open: Vec<String>,
+}
+
+/// What the agent did after its last change to see whether it is good.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Looked {
+    #[default]
+    Nothing,
+    /// It looked, listened or read the captions.
+    Seen,
+    Checked,
+}
+
+impl Facts {
+    /// Takes in one step that worked.
+    fn add(&mut self, call: &ToolCall, result: &str) {
+        let effect = Call::parse(&call.name, &call.arguments).map(|call| call.effect());
+        match call.name.as_str() {
+            _ if effect == Ok(Effect::Edit) => {
+                self.changes = match (call.name.as_str(), &call.arguments["edits"]) {
+                    // It took everything back.
+                    ("history", _) => 0,
+                    (_, Value::Array(edits)) => self.changes + edits.len(),
+                    _ => self.changes + 1,
+                };
+                self.after = Looked::Nothing;
+            }
+            "check_edit" => {
+                // A long report is cut, so it is not read as JSON.
+                let count = |severity: &str| result.matches(severity).count();
+                self.after = Looked::Checked;
+                self.errors = count("\"severity\":\"error\"");
+                self.warnings = count("\"severity\":\"warning\"");
+            }
+            "look" | "listen" | "get_transcript" if self.after == Looked::Nothing => {
+                self.after = Looked::Seen;
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "asks", rename_all = "snake_case")]
 pub enum Question {
@@ -143,6 +196,12 @@ pub enum Question {
     Choice {
         question: String,
         options: Vec<String>,
+    },
+    /// Whether to download on-device models.
+    Models {
+        names: Vec<String>,
+        bytes: u64,
+        hosts: Vec<String>,
     },
 }
 
@@ -436,7 +495,36 @@ impl Chat {
                 _ => {}
             }
         }
-        self.push(ItemKind::End { turn, outcome });
+        let facts = self.facts();
+        self.push(ItemKind::End {
+            turn,
+            outcome,
+            facts,
+        });
+    }
+
+    /// What happened since the last turn ended.
+    fn facts(&self) -> Facts {
+        let over = |entry: &Entry| matches!(entry.what, ItemKind::End { .. });
+        let start = self.entries.iter().rposition(over).map_or(0, |at| at + 1);
+        let mut facts = Facts::default();
+        for entry in &self.entries[start..] {
+            match (&entry.what, &entry.call) {
+                (
+                    ItemKind::Step {
+                        state: StepState::Done,
+                        ..
+                    },
+                    Some((call, shown)),
+                ) => facts.add(call, &shown.text),
+                (ItemKind::Plan { steps }, _) => {
+                    let open = steps.iter().filter(|step| step.is_open());
+                    facts.open = open.map(|step| step.text.clone()).collect();
+                }
+                _ => {}
+            }
+        }
+        facts
     }
 
     /// Takes in what the agent reports, except the beginning and end of a turn.
@@ -485,6 +573,11 @@ impl Chat {
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),
                     options: question.options.clone(),
+                },
+                Asked::Models(offer) => Question::Models {
+                    names: offer.names.clone(),
+                    bytes: offer.bytes,
+                    hosts: offer.hosts.clone(),
                 },
             };
             self.push(ItemKind::Ask {
@@ -675,6 +768,65 @@ mod tests {
         let details = chat.details(0).unwrap();
         assert_eq!(details["result"], "{\n  \"revision\": 3\n}");
         assert!(chat.details(9).is_none());
+    }
+
+    #[test]
+    fn the_end_of_a_turn_tells_what_was_recorded() {
+        let mut chat = Chat::default();
+        let mut number = 0;
+        let mut step =
+            |chat: &mut Chat, name: &str, arguments: Value, output: &str, fails: bool| {
+                number += 1;
+                let id = number.to_string();
+                chat.take(Event::ToolCalled(ToolCall {
+                    id: id.clone(),
+                    name: name.into(),
+                    arguments,
+                }));
+                let output = Shown {
+                    text: output.into(),
+                    is_error: fails,
+                    ..Shown::default()
+                };
+                chat.take(Event::ToolDone { id, output });
+            };
+        let facts = |chat: &mut Chat| {
+            chat.end("t".into(), Outcome::Finished);
+            match chat.delta().items.pop().unwrap().what {
+                ItemKind::End { facts, .. } => facts,
+                other => panic!("{other:?}"),
+            }
+        };
+        let edits = json!({ "label": "Cut", "base_revision": 1, "edits": [
+            { "do": "add_marker", "at": "1" }, { "do": "add_marker", "at": "2" }] });
+        let mut dry = edits.clone();
+        dry["dry_run"] = true.into();
+        let report =
+            r#"{"findings":[{"severity":"error"},{"severity":"warning"},{"severity":"note"}]}"#;
+
+        // It looked first and changed something afterwards.
+        step(&mut chat, "look", json!({}), "", false);
+        step(&mut chat, "apply_edits", edits.clone(), "", false);
+        step(&mut chat, "apply_edits", edits.clone(), "refused", true);
+        step(&mut chat, "apply_edits", dry, "", false);
+        let told = facts(&mut chat);
+        assert_eq!((told.changes, told.after), (2, Looked::Nothing));
+
+        step(&mut chat, "apply_edits", edits.clone(), "", false);
+        step(&mut chat, "look", json!({}), "", false);
+        assert_eq!(facts(&mut chat).after, Looked::Seen);
+
+        step(&mut chat, "apply_edits", edits.clone(), "", false);
+        step(&mut chat, "check_edit", json!({}), report, false);
+        step(&mut chat, "look", json!({}), "", false);
+        let told = facts(&mut chat);
+        assert_eq!(
+            (told.after, told.errors, told.warnings),
+            (Looked::Checked, 1, 1)
+        );
+
+        // Nothing of the turns before counts.
+        assert_eq!(facts(&mut chat), Facts::default());
     }
 
     /// The status of the interface goes by this: a question can come when nothing else changes.

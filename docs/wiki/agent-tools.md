@@ -61,7 +61,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `caption_formats`, `export_presets` |  |
 | `skip` | integer, optional |  |
 
 ## `look`
@@ -96,7 +96,7 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story.
 
 Effect: read.
 
@@ -169,6 +169,7 @@ Effect: edit.
 | `add_marker` | `as`?, `at`, `color`?, `label`? |  |
 | `move_marker` | `marker`, `to` |  |
 | `remove_markers` | `markers` |  |
+| `answer_note` | `answer`, `note` | Marks a note of the user as done |
 | `add_caption` | `as`?, `from`, `lane`?, `language`?, `text`, `to` |  |
 | `import_captions` | `format`, `lane`?, `language`?, `replace`?, `text` | Many captions at once, as the text of an SRT, VTT, ASS or LRC file |
 | `set_caption` | `caption`, `from`?, `text`?, `to`? |  |
@@ -184,6 +185,7 @@ Effect: edit.
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
 
 ## `smart_edit`
 
@@ -266,6 +268,7 @@ Effect: file.
 
 | Argument | Kind | About |
 |---|---|---|
+| `colors` | string, optional | `normal` without it. `deep` has 10 bits; `hlg` and `pq` are HDR, for HDR projects. Not for H.264 |
 | `from` | string, optional |  |
 | `loudness` | number, optional | Bring the sound to this loudness, such as -14 |
 | `name` | string | Name of the new file, without folder and ending |
@@ -305,6 +308,10 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_color` | HDR changes the look of the whole project; a person who sees it decides |
+| `try_color` | settings belong to the user |
+| `set_scopes` | settings belong to the user |
+| `set_hdr_view` | settings belong to the user |
 | `bundled_assets` | the media of the project are what the user chose |
 | `licences` | a page for people |
 | `licence_text` | a page for people |
@@ -313,8 +320,18 @@ Effect: file.
 | `start_import` | it takes a path on this computer |
 | `cancel_import` | imports are started by the user |
 | `remove_asset` | taking files out of the project is up to the user |
+| `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
+| `add_pin` | notes are what the user tells the agent |
+| `remove_pin` | only the user deletes a note |
+| `set_brand` | what a kit contains is up to the user |
+| `save_kit` | the kits of the user are theirs |
+| `delete_kit` | the kits of the user are theirs |
+| `import_kit` | the user chooses files outside of the project |
+| `export_kit` | the user chooses files outside of the project |
+| `set_default_kit` | a setting of the user |
+| `suggest_palette` | it is a start for the user's own kit |
 | `run_teleprompter` | the user reads from it |
 | `cancel_smart` | stopping the turn stops its tools |
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
@@ -328,4 +345,12 @@ Effect: file.
 | `start_voiceover` | only the user switches the microphone on |
 | `stop_voiceover` | only the user switches the microphone on |
 | `cancel_voiceover` | only the user switches the microphone on |
+| `model_offer` | only the user allows a download |
+| `download_models` | only the user allows a download |
+| `cancel_download` | only the user allows a download |
+| `delete_model` | settings belong to the user |
+| `close_check` | stopping the turn stops its tools |
+| `start_dictation` | only the user switches the microphone on |
+| `stop_dictation` | only the user switches the microphone on |
+| `close_dictation` | only the user switches the microphone on |
 | `cancel_export` | stopping the turn stops its tools |

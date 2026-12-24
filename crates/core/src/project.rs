@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{AnalysisKey, Method};
+use crate::brand::Brand;
 use crate::brief::Brief;
 use crate::canvas::Canvas;
 use crate::caption::Captions;
@@ -23,6 +24,7 @@ use crate::effects::{EffectRegistry, SyntaxOnly};
 use crate::extensions::{Extensions, MAX_EXTENSION_BYTES};
 use crate::facts::AssetFacts;
 use crate::keyframe::KeyframeError;
+use crate::pin::{MAX_PINS, Pin};
 use crate::speed::SpeedError;
 use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
@@ -123,6 +125,34 @@ pub enum AssetKind {
     Font,
 }
 
+/// How the numbers in a LUT are meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TableColors {
+    /// The values of a normal video file. Log footage counts as one: a camera's LUT gets the log
+    /// values the camera recorded.
+    #[default]
+    Normal,
+    Hlg,
+    Pq,
+}
+
+/// What a LUT expects and what it gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct LutColors {
+    pub input: TableColors,
+    pub output: TableColors,
+}
+
+impl LutColors {
+    fn is_default(&self) -> bool {
+        *self == LutColors::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -133,6 +163,9 @@ pub struct Asset {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<AssetFacts>,
+    /// Only LUTs have colours of their own to state.
+    #[serde(default, skip_serializing_if = "LutColors::is_default")]
+    pub lut_colors: LutColors,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -145,6 +178,7 @@ impl Asset {
             kind,
             path,
             facts: None,
+            lut_colors: LutColors::default(),
             extensions: Extensions::default(),
         }
     }
@@ -364,6 +398,9 @@ pub struct Project {
     /// Sorted by `(time, id)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
+    /// Notes on the picture, in the order they were written (v7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<Pin>,
     #[serde(default, skip_serializing_if = "Captions::is_empty")]
     pub captions: Captions,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -374,6 +411,9 @@ pub struct Project {
     /// What the video is for; left out while nothing is known (v7).
     #[serde(default, skip_serializing_if = "Brief::is_empty")]
     pub brief: Brief,
+    /// Colours, type and motion that the project holds on to (v7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<Box<Brand>>,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -418,10 +458,12 @@ impl Project {
             assets: Vec::new(),
             timeline: Timeline::new(Id(1)),
             markers: Vec::new(),
+            pins: Vec::new(),
             captions: Captions::default(),
             groups: Vec::new(),
             teleprompter: Teleprompter::default(),
             brief: Brief::default(),
+            brand: None,
             extensions: Extensions::default(),
             next_id: 2,
         }
@@ -545,9 +587,27 @@ impl Project {
         validate_timeline(&ctx, &self.timeline, 0)?;
         self.check_relations()?;
         check_markers(&self.markers)?;
+        field(Id(0), check(self.pins.len() <= MAX_PINS, "pins"))?;
+        for pin in &self.pins {
+            field(pin.id, pin.validate())?;
+        }
         field(Id(0), self.captions.validate())?;
         field(Id(0), self.teleprompter.validate())?;
-        field(Id(0), self.brief.validate())
+        field(Id(0), self.brief.validate())?;
+        self.check_brand()
+    }
+
+    fn check_brand(&self) -> Result<(), ProjectError> {
+        let Some(brand) = &self.brand else {
+            return Ok(());
+        };
+        field(Id(0), brand.validate())?;
+        let picture = |id| {
+            let mut assets = self.assets.iter();
+            assets.any(|asset| asset.id == id && asset.kind == AssetKind::Image)
+        };
+        let there = brand.logos.iter().all(|logo| picture(logo.asset));
+        field(Id(0), check(there, "brand.logos"))
     }
 
     /// Extensions count together, those inside compound clips included, so that many small ones
@@ -603,6 +663,7 @@ impl Project {
         let mut ids: Vec<Id> = self.assets.iter().map(|a| a.id).collect();
         self.timeline.collect_ids(&mut ids);
         ids.extend(self.markers.iter().map(|m| m.id));
+        ids.extend(self.pins.iter().map(|pin| pin.id));
         ids.extend(self.captions.cues.iter().map(|c| c.id));
         for set in &self.captions.sets {
             ids.push(set.id);

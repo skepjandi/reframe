@@ -7,6 +7,7 @@
 //! ticks to pixels with the zoom (`pps`, pixels per second) it gets from the `zoom` snapshot.
 
 use reframe_core::caption::CaptionStyle;
+use reframe_core::{ColorSettings, LutColors};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,7 +32,14 @@ pub struct ProjectJson {
     pub magnet: bool,
     /// The project's background as stored in the project file.
     pub background: Value,
+    pub color: ColorSettings,
+    /// What the player shows instead of `color` while a setting is tried.
+    pub tried_color: Option<ColorSettings>,
+    /// How many videos of the project have highlights only an HDR project keeps.
+    pub hdr_video_count: usize,
     pub brief: BriefJson,
+    /// The brand kit as in the project file; `null` without one.
+    pub brand: Value,
     /// The folder the project lives in; `None` for an unsaved scratch project.
     pub folder: Option<String>,
     /// There are edits that are not in `project.json` yet.
@@ -77,6 +85,9 @@ pub struct TimelineHeaderJson {
     /// The player's picture size relative to the canvas (1 is full quality).
     pub preview_scale: f64,
     pub markers: Vec<MarkerJson>,
+    /// Notes on the picture, in the order they were written.
+    #[serde(default)]
+    pub pins: Vec<crate::pins::PinJson>,
     pub teleprompter: TeleprompterJson,
 }
 
@@ -403,6 +414,8 @@ pub struct AssetJson {
     pub uses: usize,
     /// `image://thumbs/asset/<id>` once the background worker made the poster.
     pub poster: Option<String>,
+    /// What a look expects and gives; `None` for everything else.
+    pub lut_colors: Option<LutColors>,
     /// Peak count of the asset waveform once made (read them with `asset_waveform`).
     pub waveform_buckets: usize,
 }
@@ -470,6 +483,39 @@ pub struct RegistriesJson {
     pub mask_shapes: Vec<String>,
     pub interpolations: Vec<String>,
     pub caption_formats: Vec<String>,
+    pub scopes: ScopesEntry,
+}
+
+/// What to draw over the scopes of a normal and of an HDR project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScopesEntry {
+    pub normal: ScopeScale,
+    pub hdr: ScopeScale,
+    /// Degrees from the right, counter-clockwise.
+    pub skin_tone: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScopeScale {
+    /// `"%"` or `"nits"`.
+    pub unit: String,
+    pub levels: Vec<ScopeLevel>,
+    pub targets: Vec<ScopeTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScopeLevel {
+    pub value: u32,
+    /// From black, 0 to 1.
+    pub position: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScopeTarget {
+    pub name: String,
+    /// From the top left corner, 0 to 1.
+    pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -593,7 +639,8 @@ pub struct ActionResult {
     pub error: Option<String>,
     /// Ids the action created (clips, tracks, assets, markers, effects).
     pub created: Vec<u64>,
-    /// Anything else an action reports (a count, a path, a list).
+    /// Anything else an action reports (a count, a path, a list). With an error: `offer`, the
+    /// models to download so that it works.
     pub data: Value,
 }
 

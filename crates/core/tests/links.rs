@@ -6,6 +6,7 @@ mod common;
 
 use common::*;
 use reframe_core::op::{Edge, TrackSwitch};
+use reframe_core::pin::{Area, Pin};
 use reframe_core::project::{Id, Project, TrackKind};
 use reframe_core::text::TextContent;
 use reframe_core::{ClipKind, OpError, Operation, Rgba, Ticks};
@@ -405,6 +406,107 @@ fn followers_hold_on_to_the_clip_under_them() {
             on: true,
         },
     );
+}
+
+#[test]
+fn a_note_stays_with_the_picture_it_is_about() {
+    let mut f = fixture();
+    let p = &mut f.project;
+    let pin = |text: &str, from: i64, to: i64| Operation::AddPin {
+        pin: Box::new(Pin {
+            id: Id(0),
+            text: text.into(),
+            from: secs(from),
+            to: secs(to),
+            area: Some(Area {
+                x: 0.5,
+                y: 0.5,
+                width: 0.5,
+                height: 0.0,
+            }),
+            clips: vec![f.a],
+            answer: None,
+        }),
+    };
+    let before = p.clone();
+    let made = ok(p, pin("bigger", 12, 14));
+    let id = made.created[0];
+    ok(p, pin("on nothing", 100, 100));
+    let place = |p: &Project| (p.pins[0].from.0 / SEC, p.pins[0].to.0 / SEC);
+    // Three seconds more before it, then four less.
+    let (main, video) = (f.main, f.video);
+    add_media(p, main, video, 0, 3);
+    assert_eq!(place(p), (15, 17));
+    ok(p, trim(f.a, Edge::Tail, -4));
+    assert_eq!(place(p), (11, 13));
+    // Without its clip it stays where it was, and still says what it was about.
+    ok(p, delete(f.b));
+    assert_eq!(place(p), (11, 13));
+    assert_eq!(
+        (p.pins[0].clips.as_slice(), p.pins[1].from),
+        (&[f.a][..], secs(100))
+    );
+
+    let mut done = p.pins[0].clone();
+    done.answer = Some("made it bigger".into());
+    let undo = ok(
+        p,
+        Operation::SetPin {
+            pin: Box::new(done.clone()),
+        },
+    )
+    .inverse;
+    assert!(!p.pins[0].is_open());
+    ok(p, undo);
+    assert!(p.pins[0].is_open());
+    ok(p, Operation::RemovePin { pin: id });
+    let gone = Operation::SetPin {
+        pin: Box::new(done),
+    };
+    assert_eq!(fails(p, gone), OpError::MissingPin(id));
+
+    let mut fresh = before.clone();
+    ok(&mut fresh, made.inverse);
+    let text = serde_json::to_string(&before).unwrap();
+    assert!(
+        !text.contains("pins"),
+        "a project without notes stays as it was"
+    );
+}
+
+#[test]
+fn a_note_has_limits() {
+    let good = Pin {
+        id: Id(1),
+        text: "é".repeat(1_000),
+        from: Ticks(0),
+        to: Ticks(0),
+        area: None,
+        clips: Vec::new(),
+        answer: Some(String::new()),
+    };
+    assert_eq!(good.validate(), Ok(()));
+    let area = |x, width| {
+        let (y, height) = (0.0, 1.0);
+        Some(Area {
+            x,
+            y,
+            width,
+            height,
+        })
+    };
+    let change = |change: &dyn Fn(&mut Pin)| {
+        let mut pin = good.clone();
+        change(&mut pin);
+        pin.validate().unwrap_err()
+    };
+    assert_eq!(change(&|pin| pin.text = " \n".into()), "pin.text");
+    assert_eq!(change(&|pin| pin.text.push('a')), "pin.text");
+    assert_eq!(change(&|pin| pin.from = Ticks(1)), "pin.time");
+    assert_eq!(change(&|pin| pin.area = area(0.6, 0.5)), "pin.area");
+    assert_eq!(change(&|pin| pin.area = area(f64::NAN, 0.0)), "pin.area");
+    assert_eq!(change(&|pin| pin.clips = vec![Id(2); 21]), "pin.clips");
+    assert_eq!(change(&|pin| pin.answer = Some("\0".into())), "pin.answer");
 }
 
 #[test]

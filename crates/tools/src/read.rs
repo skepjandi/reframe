@@ -2,8 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::brand::{Brand, Type};
 use reframe_core::brief::Brief;
+use reframe_core::color::Role;
 use reframe_core::motion::AnimationSlot;
+use reframe_core::pin::Pin;
 use reframe_core::property::PropertyPath;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
 use reframe_session::state::EditorState;
@@ -57,6 +60,7 @@ pub enum Catalog {
     HslRanges,
     SpeedCurves,
     AspectPresets,
+    BrandKits,
     CaptionFormats,
     ExportPresets,
 }
@@ -196,11 +200,20 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
     if skip == 0 && !project.brief.is_empty() {
         out["brief"] = brief(&project.brief);
     }
+    if skip == 0
+        && let Some(kit) = &project.brand
+    {
+        out["brand"] = brand(kit);
+    }
     if skip == 0 && !project.markers.is_empty() {
         let markers = project.markers.iter().take(100);
         let markers = markers
             .map(|m| json!({ "marker": m.id.0, "at": show(m.time), "label": short(&m.label) }));
         out["markers"] = markers.collect();
+    }
+    let open = project.pins.iter().filter(|pin| pin.is_open());
+    if skip == 0 && open.clone().count() > 0 {
+        out["notes_on_the_picture"] = open.take(100).map(note).collect();
     }
     let exports = state.folder().filter(|_| skip == 0).map(export::finished);
     if let Some(exports) = exports.filter(|exports| !exports.is_empty()) {
@@ -210,6 +223,28 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
         out["next"] = next.into();
     }
     Ok(Reply::json(&out)?.from_others())
+}
+
+/// The kit in short, with how to use it.
+fn brand(kit: &Brand) -> Value {
+    let colors = Role::ALL.map(|role| {
+        (
+            role.name().to_owned(),
+            json!(kit.colors.get(role).with_role(role)),
+        )
+    });
+    let font = |font: &Type| json!({ "font": font.family, "weight": font.weight });
+    json!({
+        "name": short(&kit.name),
+        "colors": Map::from_iter(colors),
+        "heading": font(&kit.heading),
+        "body": font(&kit.body),
+        "corner_radius": kit.corner_radius,
+        "stroke_width": kit.stroke_width,
+        "motion": kit.motion,
+        "logos": kit.logos.iter().map(|logo| json!({ "name": short(&logo.name), "media": logo.asset.0 })).collect::<Vec<_>>(),
+        "use": "Give colours as written here, with the role, so that they follow the kit. Change the kit only when the user asks.",
+    })
 }
 
 fn brief(brief: &Brief) -> Value {
@@ -242,8 +277,29 @@ fn brief(brief: &Brief) -> Value {
     Value::Object(out)
 }
 
+/// A note of the user. `area` is written as `look` takes it.
+fn note(pin: &Pin) -> Value {
+    let mut told = json!({ "note": pin.id.0, "at": show(pin.from), "text": pin.text });
+    if pin.to > pin.from {
+        told["to"] = show(pin.to).into();
+    }
+    if let Some(area) = pin.area {
+        let round = |side: f64| (side * 1000.0).round() / 1000.0;
+        told["area"] = json!({
+            "x": round(area.x),
+            "y": round(area.y),
+            "width": round(area.width),
+            "height": round(area.height),
+        });
+    }
+    if !pin.clips.is_empty() {
+        told["clips"] = pin.clips.iter().map(|clip| json!(clip.0)).collect();
+    }
+    told
+}
+
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 62] = [
+const PROPERTIES: [&str; 63] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -281,6 +337,7 @@ const PROPERTIES: [&str; 62] = [
     "animation_loop.duration",
     "text.text",
     "text.font_family",
+    "text.role",
     "text.animation",
     "text.size",
     "text.bold",
@@ -459,7 +516,7 @@ pub fn answer(name: &str, items: Vec<Value>, skip: Option<usize>, mut out: Value
     Reply::json(&out)
 }
 
-pub fn catalog(args: &ListCatalog) -> Result<Reply> {
+pub fn catalog(args: &ListCatalog, kits: &Value) -> Result<Reply> {
     let all = registries::registries();
     let strings = |names: &[String]| names.iter().map(|name| json!(name)).collect::<Vec<_>>();
     let number = |value: f64| (value * 1000.0).round() / 1000.0;
@@ -515,6 +572,11 @@ pub fn catalog(args: &ListCatalog) -> Result<Reply> {
             let aspects = all.aspect_presets.iter();
             let entry = |a: &reframe_session::schema::AspectEntry| json!({ "id": a.id, "ratio": format!("{}:{}", a.ratio_w, a.ratio_h) });
             aspects.map(entry).collect()
+        }
+        Catalog::BrandKits => {
+            let kits = kits["kits"].as_array().into_iter().flatten();
+            let entry = |kit: &Value| json!({ "id": kit["id"], "name": kit["name"], "colors": kit["brand"]["colors"] });
+            kits.map(entry).collect()
         }
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {

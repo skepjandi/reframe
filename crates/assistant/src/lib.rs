@@ -6,6 +6,7 @@ mod chat;
 #[cfg(feature = "connect")]
 mod connect;
 mod context;
+mod download;
 pub mod markdown;
 #[cfg(feature = "connect")]
 mod outside;
@@ -13,7 +14,9 @@ mod provider;
 pub mod secrets;
 pub mod settings;
 mod skills;
+mod things;
 
 pub use assistant::{ACTIONS, Assistant};
 pub use chat::{ChatDelta, Item, ItemKind, StepState};
+pub use download::Web;
 pub use provider::{Kinds, SentRequest};

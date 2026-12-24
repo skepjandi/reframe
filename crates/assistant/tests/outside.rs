@@ -148,8 +148,13 @@ fn the_agent_itself() {
                             "toolCall": { "toolCallId": "x", "title": "rm -rf build", "kind": "execute" } });
                         write(&json!({ "jsonrpc": "2.0", "id": 77,
                             "method": "session/request_permission", "params": params }));
-                        let outcome = next()["result"]["outcome"]["optionId"].clone();
-                        say(outcome.as_str().unwrap());
+                        // It is also told that what the test harness prints is no message.
+                        let mut reply = next();
+                        while reply["id"] != 77 {
+                            reply = next();
+                        }
+                        let outcome = reply["result"]["outcome"]["optionId"].as_str();
+                        say(outcome.unwrap_or_else(|| panic!("no option in {reply}")));
                     }
                     "go on for ever" => {
                         say("Working");
@@ -328,6 +333,8 @@ fn its_own_questions_are_cards_in_the_chat() {
         app.act("answer", &json!({ "ask": ask, "text": choice }))
             .unwrap();
         app.until(|app| app.of_kind("end").len() > ends);
+        let outcome = &app.of_kind("end").last().unwrap()["outcome"];
+        assert_eq!(outcome, "finished", "{choice}: {:#?}", app.chat);
         assert!(app.last_words().contains(heard), "{}", app.last_words());
     }
 }

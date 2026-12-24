@@ -8,6 +8,51 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
+
+**Area:** `fix(build)`, `fix(audio)`
+
+- The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
+- The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
+- The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
+- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
+- The wiki sync says when the GitHub wiki is switched off instead of failing.
+- The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(render): layers on the graphics card
+
+**Area:** `gpu`, `render`, `session`
+
+- The player and exports place and mix layers on the graphics card (Metal, Vulkan, Direct3D 12). Several layers and motion blur are 2 to 5 times faster on an M2 Pro. The processor takes over when there is no card or it fails, and the picture stays the same.
+- `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
+
+Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
+
+### build(deps): connections that also resist quantum computers
+
+**Area:** `update`, `agent`
+
+- Updates and AI providers are reached with `rustls` 0.23.49 over `aws-lc-rs` in place of `ring`. Where the server can do it too, recorded traffic cannot be read later with a quantum computer.
+- The signature of an update is checked by the same library. Keys and signatures stay as they are.
+
+Not verified: a real update from an older version, and the size of the packages.
+
+### fix(core): a speed curve no longer pulls sound and picture apart
+
+**Area:** `fix(core)`
+
+- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
 ### feat(app): know the footage before you ask, and see the data used
 
 **Area:** `feat(app)`, `feat(mobile)`
@@ -35,35 +80,6 @@ Not verified: on a phone whose system ended the app.
 
 Not verified: a full turn with a real, signed-in agent.
 
-### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
-
-**Area:** `fix(build)`, `fix(audio)`
-
-- The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
-- The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
-- The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
-- The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
-- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
-- The wiki sync says when the GitHub wiki is switched off instead of failing.
-- The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
-
-### feat(mobile): exports and the agent go on when you leave the app
-
-**Area:** `feat(mobile)`
-
-- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
-- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
-- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
-- **New permissions on Android:** to keep running for this, and notifications.
-
-Not verified: on a real phone. iOS before version 26 allows only about half a minute.
-
-### fix(core): a speed curve no longer pulls sound and picture apart
-
-**Area:** `fix(core)`
-
-- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
-
 ### feat(app): helpers in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
@@ -72,28 +88,6 @@ Not verified: on a real phone. iOS before version 26 allows only about half a mi
 - A version waits as a draft. Look at it in the player, then use it with one undo step or discard it.
 - *AI settings* has a second model for helpers. A cheaper one is often enough for reading.
 - **Fixed:** changing to a model that reads no pictures in the middle of a conversation made every further request fail.
-
-### feat(app): skills in the chat
-
-**Area:** `feat(app)`, `feat(assistant)`
-
-- Start a message with `/rough-cut`, `/captions` or another skill, and the agent works by it. The chat offers names while you type.
-- *Skills* shows what each one tells the agent. Switch them on and off, write your own, import one from a file or an address, or let the agent turn a conversation into a draft that you change and save.
-- A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
-
-Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
-
-### feat(app): edit by chatting, with your own AI provider
-
-**Area:** `feat(app)`, `feat(assistant)`
-
-- A new *Chat* workspace: say what you want, watch the steps, approve exports, and undo or compare everything from one request. *Edit* is one click or `Ctrl+J` away and shows the same project.
-- *AI settings*: choose Anthropic, OpenAI, Google Gemini, OpenRouter, a server of your own or a model on your computer. The key is kept in the system's key store. Nothing is sent until you agree to what goes where, and you can look at everything that was sent.
-- Without a provider nothing changes: the app opens in *Edit* and makes no connection.
-- *Other programs*: let Claude Code, Gemini CLI and others on your computer edit the open project. `reframe-app mcp --project <folder>` serves a project without a window.
-- **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
-
-Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
 
 ### feat(agent): helpers that make versions
 
@@ -121,6 +115,50 @@ Not measured yet: how much a scout saves.
 - When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
 - Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
 
+### feat(app): skills in the chat
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- Start a message with `/rough-cut`, `/captions` or another skill, and the agent works by it. The chat offers names while you type.
+- *Skills* shows what each one tells the agent. Switch them on and off, write your own, import one from a file or an address, or let the agent turn a conversation into a draft that you change and save.
+- A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
+
+Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+### feat(app): check the edit with one press, and see what an agent really did
+
+**Area:** `feat(app)`, `feat(session)`
+
+- *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
+- Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+### feat(app): speak a message instead of typing it
+
+**Area:** `feat(app)`, `feat(session)`
+
+- The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
+
+Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+### feat(app): point at things: notes on the picture, and names in a message
+
+**Area:** `feat(app)`, `feat(core)`, `feat(agent)`
+
+- Point at a place in the video, or drag a box, and write what should change there. Notes are saved with the project, can be undone, stay with their clip and are never in the export.
+- Agents read the open notes and say what they did about each. You can open one again.
+- `@` in a message names clips, media files, tracks, markers and notes. *Ask the agent about this clip* is in the clip's menu, and dragging over the ruler with Shift picks a part to ask or write a note about.
+
+Not verified: touch on a real phone.
+
+### feat(app): edit by chatting, with your own AI provider
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- A new *Chat* workspace: say what you want, watch the steps, approve exports, and undo or compare everything from one request. *Edit* is one click or `Ctrl+J` away and shows the same project.
+- *AI settings*: choose Anthropic, OpenAI, Google Gemini, OpenRouter, a server of your own or a model on your computer. The key is kept in the system's key store. Nothing is sent until you agree to what goes where, and you can look at everything that was sent.
+- Without a provider nothing changes: the app opens in *Edit* and makes no connection.
+- *Other programs*: let Claude Code, Gemini CLI and others on your computer edit the open project. `reframe-app mcp --project <folder>` serves a project without a window.
+- **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
+
+Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+
 ### fix(agent): lose nothing when the app is closed in the middle of a request
 
 **Area:** `fix(agent)`, `fix(ui)`
@@ -140,6 +178,14 @@ Not verified: on a phone that ends the app by itself.
 
 Not verified: on a real phone.
 
+### feat(mobile): share a video into reframe on Android
+
+**Area:** `feat(mobile)`
+
+- *Share* in your gallery or file manager now offers *Edit in reframe*, for one or more videos, pictures and sounds. reframe asks whether to start a new project or add them to the open one, and copies nothing before that.
+
+Not verified: on a real phone. The iPhone's share sheet does not offer reframe yet.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -156,6 +202,23 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(app): download on-device models instead of copying files by hand
+
+**Area:** `feat(app)`, `feat(session)`, `feat(agent)`
+
+- Captions and cutouts ask to download the model they need, with its size and server. After a yes the download runs and what you wanted goes on by itself. Nothing is requested before.
+- *On-device models* in the project menu lists every model, with its licence, and downloads, stops and deletes them. Whisper base, which makes fewer mistakes, is used when it is installed.
+- When an agent needs a model, the chat shows the same question and the agent goes on after the install. The agent cannot answer it.
+- A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
+
+Not verified: phones.
+### feat(app): brand kits
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`
+
+- The new Brand tool gives a project its colours, fonts and shapes. Titles and captions that use them change together, and one undo brings the old look back.
+- Eight kits to start from. Save your own, share it as a file, use it for every new project, or take colours from a picture. That happens on your device.
+- The check of an edit notes colours and fonts that are not in the kit. An agent sees the kit and changes it only when you ask.
 
 ### feat(fx): rich text
 
@@ -188,7 +251,6 @@ Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
-
 ### feat(session): look an edit over for mistakes
 
 **Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
@@ -198,6 +260,52 @@ Not measured yet: how much each skill helps. The app has no settings for skills 
 - Agents have the same as the tool `check_edit`.
 
 Not verified: how often it is right on real edits. The app does not show it yet.
+
+### feat(app): HDR projects and scopes
+
+**Area:** `feat(app)`, `feat(engine)`
+
+- *Canvas > Colours* switches a project to HDR and back. The player shows the result first, and a card says what changes before you apply it. Finer steps for 10-bit video and mixing by light are there too.
+- *Colour > Show scopes*: a waveform, a vectorscope and a histogram of the picture in the player, in percent, or in nits for HDR projects.
+
+Not verified: on a phone or a tablet, and by eye on real HDR footage.
+
+### feat(app): see an HDR project in HDR
+
+**Area:** `app`, `session`
+
+- On a Mac, an iPhone, an iPad and on Windows, *Canvas > HDR picture in its own window* shows the player's picture with its real highlights on an HDR screen. Drag across it to compare with what a normal screen shows. The app says so when the screen is a normal one.
+- *Mark what is brighter than white* draws stripes where a normal screen cannot show how bright the picture is.
+- The player says that it shows an HDR project in normal colours.
+
+Not verified: on any real HDR screen.
+
+### feat(app): export in 10 bits and in HDR
+
+**Area:** `feat(app)`, `feat(media)`, `feat(cli)`
+
+- An HDR project can be written as HLG or HDR10, and any project with 10 bits, which keeps skies and gradients smooth. *Export > Colours* offers what this device can write in the chosen format, and can add a normal version beside the HDR file.
+- HEVC (on Apple devices), VP9, AV1 and lossless MKV hold them. H.264 stays at 8 bits.
+- On the command line: `reframe export --colors deep|hlg|pq`.
+- Lossless HDR files that store red, green and blue directly are read with the right colours.
+
+Not verified: on YouTube, a phone, a television or in other editors.
+
+### feat(core): a LUT states which colours it is made for
+
+**Area:** `feat(core)`, `feat(render)`
+
+- A LUT can be marked as made for normal, HLG or PQ video, separately for what it expects and what it gives. The picture is converted for it.
+- LUTs for normal video and for camera log give the same colours in an HDR project as in a normal one. Until now they got the values of the HDR picture.
+- It is set under *Colour > Looks* when a look is selected.
+
+### feat(core): choose how the colours of a project are calculated
+
+**Area:** `feat(core)`, `feat(render)`, `feat(media)`
+
+- A project can calculate in more than 8 bits, blend by light instead of by stored values, or be an HDR project that keeps the highlights of HLG and PQ video. It is one step to undo, and no clip changes.
+- A 10-bit gradient keeps its 1,024 levels. Text and photos in HDR projects have the 203 nits of a white sheet.
+- Existing projects look the same. HDR files and HDR on screen follow in #144 and #146; until then HDR projects are shown and exported in normal colours.
 
 ### feat(session): footage is read once and remembered
 
@@ -266,7 +374,6 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
-
 ### feat(core): animations that survive moving, stretching and splitting
 
 **Area:** `feat(core)`, `feat(render)`, `feat(session)`
@@ -288,6 +395,7 @@ The app shows the new presets in its Animations panel. Everything else is for fi
 - `set_motion_blur` blurs a clip along its movement, as a camera does. The app has no control for it yet.
 
 Not verified: the speed on a phone.
+- Nothing changes in existing projects: 844 test pictures are the same, byte for byte.
 
 ### perf(render): exports are about three times as fast
 
@@ -645,7 +753,6 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 - The Media panel's Included with Reframe menu imports WAV, PNG and LUT files through the normal undoable media import path. Templates remain plain operation files.
 - `cargo test -p reframe-xtask --test starter_assets`, `cargo test -p reframe-media --test bundled_packs` and the app session/UI tests verify generated files, real loader decode, import and picker behavior.
 
-
 ### feat(app): update from GitHub Releases
 
 **Area:** `feat(app)`, `feat(build)`, `docs(wiki)`
@@ -834,7 +941,6 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 
 - Fit the player transport and timeline actions to phone widths; make the tool rail horizontally scrollable.
 - Cover 320–430 px portrait layouts, landscape, and the complete editing session at 393 px.
-
 
 ### feat(ui): one component family, elevation scale and intentional empty states
 

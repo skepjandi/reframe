@@ -151,36 +151,41 @@ fn sin_cos_deg(deg: f64) -> (f64, f64) {
     }
 }
 
-/// A validated transform bound to a source and canvas size, ready to evaluate per pixel.
-pub(crate) struct Sampler<'a, S> {
-    src: &'a Raster<S>,
-    x0: i64,
-    y0: i64,
-    x1: i64,
-    y1: i64,
-    anchor: [f64; 2],
-    origin: [f64; 2],
-    sin: f64,
-    cos: f64,
-    inv_scale: [f64; 2],
-    abs_scale: [f64; 2],
-    sampling: Sampling,
+/// A validated transform for one size of source and canvas. The compositor for the graphics card
+/// (`reframe-gpu`) calculates with the same numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    /// The crop rectangle in source pixels.
+    pub x0: i64,
+    pub y0: i64,
+    pub x1: i64,
+    pub y1: i64,
+    /// The fixed point, in the crop rectangle and on the canvas.
+    pub anchor: [f64; 2],
+    pub origin: [f64; 2],
+    pub sin: f64,
+    pub cos: f64,
+    pub inv_scale: [f64; 2],
+    pub abs_scale: [f64; 2],
+    pub sampling: Sampling,
     /// `Some((dx, dy))` when canvas pixel `(x, y)` maps exactly onto source texel
     /// `(x + dx, y + dy)` (no rotation, unit scale, whole-pixel offset): every sampler then
     /// returns that texel unchanged, so the per-pixel maths is skipped.
-    shift: Option<(i64, i64)>,
+    pub shift: Option<(i64, i64)>,
 }
 
-impl<'a, S: Sample> Sampler<'a, S> {
-    pub(crate) fn new(
-        src: &'a Raster<S>,
-        t: &Transform,
+impl Transform {
+    /// Where a source of `size` lies on a canvas.
+    pub fn place(
+        &self,
+        size: (u32, u32),
         canvas_w: u32,
         canvas_h: u32,
-    ) -> Result<Self, EngineError> {
+    ) -> Result<Placement, EngineError> {
+        let t = self;
         t.validate()?;
         check_dims(canvas_w, canvas_h)?;
-        let (sw, sh) = (i64::from(src.width()), i64::from(src.height()));
+        let (sw, sh) = (i64::from(size.0), i64::from(size.1));
         let round = |frac: f32, len: i64| (f64::from(frac) * len as f64).round() as i64;
         let x0 = round(t.crop.left, sw);
         let x1 = sw - round(t.crop.right, sw);
@@ -221,8 +226,7 @@ impl<'a, S: Sample> Sampler<'a, S> {
             && shift_x.abs() < 1e9
             && shift_y.abs() < 1e9)
             .then_some((shift_x as i64, shift_y as i64));
-        Ok(Sampler {
-            src,
+        Ok(Placement {
             x0,
             y0,
             x1,
@@ -237,29 +241,47 @@ impl<'a, S: Sample> Sampler<'a, S> {
             shift,
         })
     }
+}
+
+/// A placed source, ready to evaluate per pixel.
+pub(crate) struct Sampler<'a, S> {
+    src: &'a Raster<S>,
+    at: Placement,
+}
+
+impl<'a, S: Sample> Sampler<'a, S> {
+    pub(crate) fn new(
+        src: &'a Raster<S>,
+        t: &Transform,
+        canvas_w: u32,
+        canvas_h: u32,
+    ) -> Result<Self, EngineError> {
+        let at = t.place((src.width(), src.height()), canvas_w, canvas_h)?;
+        Ok(Sampler { src, at })
+    }
 
     /// The straight pixel the transformed layer has at canvas pixel `(x, y)`.
     pub(crate) fn pixel(&self, x: u32, y: u32) -> [S; 4] {
-        if let Some((dx, dy)) = self.shift {
+        if let Some((dx, dy)) = self.at.shift {
             let (ix, iy) = (i64::from(x) + dx, i64::from(y) + dy);
-            return if ix >= self.x0 && ix < self.x1 && iy >= self.y0 && iy < self.y1 {
+            return if ix >= self.at.x0 && ix < self.at.x1 && iy >= self.at.y0 && iy < self.at.y1 {
                 self.texel(ix, iy)
             } else {
                 [S::default(); 4]
             };
         }
-        let qx = f64::from(x) + 0.5 - self.origin[0];
-        let qy = f64::from(y) + 0.5 - self.origin[1];
-        let rx = self.cos * qx + self.sin * qy;
-        let ry = -self.sin * qx + self.cos * qy;
-        let u = self.x0 as f64 + self.anchor[0] + rx * self.inv_scale[0];
-        let v = self.y0 as f64 + self.anchor[1] + ry * self.inv_scale[1];
+        let qx = f64::from(x) + 0.5 - self.at.origin[0];
+        let qy = f64::from(y) + 0.5 - self.at.origin[1];
+        let rx = self.at.cos * qx + self.at.sin * qy;
+        let ry = -self.at.sin * qx + self.at.cos * qy;
+        let u = self.at.x0 as f64 + self.at.anchor[0] + rx * self.at.inv_scale[0];
+        let v = self.at.y0 as f64 + self.at.anchor[1] + ry * self.at.inv_scale[1];
         self.sample(u, v)
     }
 
     fn texel(&self, ix: i64, iy: i64) -> [S; 4] {
-        let ix = ix.clamp(self.x0, self.x1 - 1) as usize;
-        let iy = iy.clamp(self.y0, self.y1 - 1) as usize;
+        let ix = ix.clamp(self.at.x0, self.at.x1 - 1) as usize;
+        let iy = iy.clamp(self.at.y0, self.at.y1 - 1) as usize;
         let i = (iy * self.src.width() as usize + ix) * 4;
         let d = self.src.data();
         [d[i], d[i + 1], d[i + 2], d[i + 3]]
@@ -267,18 +289,22 @@ impl<'a, S: Sample> Sampler<'a, S> {
 
     fn sample(&self, u: f64, v: f64) -> [S; 4] {
         let clear = [S::default(); 4];
-        let inside =
-            u >= self.x0 as f64 && u < self.x1 as f64 && v >= self.y0 as f64 && v < self.y1 as f64;
-        if self.sampling == Sampling::Nearest {
+        let inside = u >= self.at.x0 as f64
+            && u < self.at.x1 as f64
+            && v >= self.at.y0 as f64
+            && v < self.at.y1 as f64;
+        if self.at.sampling == Sampling::Nearest {
             return if inside {
                 self.texel(u.floor() as i64, v.floor() as i64)
             } else {
                 clear
             };
         }
-        let cov_x = ((u - self.x0 as f64).min(self.x1 as f64 - u) * self.abs_scale[0] + 0.5)
+        let cov_x = ((u - self.at.x0 as f64).min(self.at.x1 as f64 - u) * self.at.abs_scale[0]
+            + 0.5)
             .clamp(0.0, 1.0);
-        let cov_y = ((v - self.y0 as f64).min(self.y1 as f64 - v) * self.abs_scale[1] + 0.5)
+        let cov_y = ((v - self.at.y0 as f64).min(self.at.y1 as f64 - v) * self.at.abs_scale[1]
+            + 0.5)
             .clamp(0.0, 1.0);
         let coverage = cov_x * cov_y;
         if coverage <= 0.0 {
@@ -291,7 +317,7 @@ impl<'a, S: Sample> Sampler<'a, S> {
         if tx == 0.0 && ty == 0.0 && coverage >= 1.0 {
             return self.texel(ix, iy);
         }
-        let premul = match self.sampling {
+        let premul = match self.at.sampling {
             Sampling::Bilinear => self.bilinear(ix, iy, tx as f32, ty as f32),
             _ => self.bicubic(ix, iy, tx as f32, ty as f32),
         };

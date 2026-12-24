@@ -1,0 +1,29 @@
+{
+  "name": "Studio",
+  "colors": {
+    "background": "#F7F7F5FF",
+    "surface": "#FFFFFFFF",
+    "text": "#16181DFF",
+    "muted": "#5A5F6BFF",
+    "accent": "#1F5EFFFF"
+  },
+  "heading": {
+    "family": "Inter",
+    "weight": 700
+  },
+  "body": {
+    "family": "Inter",
+    "weight": 400
+  },
+  "corner_radius": 14,
+  "stroke_width": 2,
+  "motion": "crisp",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#16181DFF text",
+    "outline_color": "#F7F7F5FF background",
+    "highlight_color": "#1F5EFFFF accent",
+    "font_family": "Inter"
+  }
+}

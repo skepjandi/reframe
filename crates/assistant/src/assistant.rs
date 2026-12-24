@@ -33,6 +33,7 @@ use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
 use crate::settings::{Choice, Model, Settings};
 use crate::skills::Skills;
+use crate::things;
 
 /// Words are drawn this often while they arrive, not one by one.
 const WORDS: Duration = Duration::from_millis(50);
@@ -72,6 +73,7 @@ pub const ACTIONS: &[&str] = &[
     "drop_draft",
     "edit_skill",
     "exported_file",
+    "find",
     "find_agents",
     "guess_key",
     "helper_chat",
@@ -708,8 +710,13 @@ impl Assistant {
         }
         self.start_agent()?;
         let chips = context::chips(state, self.seen);
+        let looked_at = context::text(&chips, &message.without, self.unfinished().is_some());
+        let told: Vec<String> = [looked_at, things::named(state, words)]
+            .into_iter()
+            .flatten()
+            .collect();
         let sent = Message {
-            context: context::text(&chips, &message.without, self.unfinished().is_some()),
+            context: (!told.is_empty()).then(|| told.join("\n")),
             skill,
             ..Message::new(words)
         };
@@ -739,8 +746,10 @@ impl Assistant {
     ) -> Outcome {
         self.start_outside()?;
         let chips = context::chips(state, self.seen);
-        let mut context: Vec<String> = context::text(&chips, without, self.unfinished().is_some())
+        let looked_at = context::text(&chips, without, self.unfinished().is_some());
+        let mut context: Vec<String> = [looked_at, things::named(state, words)]
             .into_iter()
+            .flatten()
             .collect();
         if let Some(skill) = skill {
             // The user's own ones are not on the server, so the text goes along.
@@ -1270,6 +1279,7 @@ impl Assistant {
                 Ok(Value::Null)
             }
             // ---- conversation
+            "find" => Ok(json!({ "things": things::find(state, text(arguments, "text")?) })),
             "send" => {
                 let message = read(arguments)?;
                 self.send(state, message)

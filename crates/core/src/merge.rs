@@ -70,10 +70,12 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
                 magnet: _,
             },
         markers: _,
+        pins: _,
         captions: Captions { cues: _, sets: _ },
         groups: _,
         teleprompter: _,
         brief: _,
+        brand: _,
         extensions: _,
         next_id: _,
     } = draft;
@@ -84,6 +86,8 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
     let prompter = [base, current, draft].map(|project| &project.teleprompter);
     out.teleprompter = merge.part("teleprompter", None, prompter[0], prompter[1], prompter[2]);
     out.brief = merge.brief([base, current, draft].map(|project| &project.brief));
+    let brands = [base, current, draft].map(|project| &project.brand);
+    out.brand = merge.part("brand", None, brands[0], brands[1], brands[2]);
     let kept = [base, current, draft].map(|project| &project.extensions);
     out.extensions = merge.part("extension", None, kept[0], kept[1], kept[2]);
 
@@ -92,6 +96,9 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
     let markers = [base, current, draft].map(|project| project.markers.as_slice());
     out.markers = merge.list("marker", markers, |marker| marker.id);
     out.markers.sort_by_key(|marker| (marker.time, marker.id));
+    // The user writes notes on the picture while a draft is made.
+    let pins = [base, current, draft].map(|project| project.pins.as_slice());
+    out.pins = merge.list("note", pins, |pin| pin.id);
     let groups = [base, current, draft].map(|project| project.groups.as_slice());
     out.groups = merge.list("group", groups, |group| group.id);
 

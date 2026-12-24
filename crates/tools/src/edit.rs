@@ -389,6 +389,13 @@ pub enum AgentEdit {
     RemoveMarkers {
         markers: Vec<Ref>,
     },
+    // ---- notes on the picture ----
+    /// Marks a note of the user as done
+    AnswerNote {
+        note: Ref,
+        /// What you did about it, or why not, in a few words for the user
+        answer: String,
+    },
     // ---- captions ----
     AddCaption {
         text: String,
@@ -469,5 +476,9 @@ pub enum AgentEdit {
         aspect: Option<String>,
         must_include: Option<Vec<String>>,
         must_avoid: Option<Vec<String>>,
+    },
+    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
+    BrandKit {
+        kit: String,
     },
 }

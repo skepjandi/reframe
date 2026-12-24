@@ -224,6 +224,7 @@ const TRC_BT709: i32 = 1;
 const TRC_SRGB: i32 = 13;
 const TRC_PQ: i32 = 16;
 const TRC_HLG: i32 = 18;
+const SPC_RGB: i32 = 0;
 const SPC_BT709: i32 = 1;
 const SPC_BT470BG: i32 = 5;
 const SPC_SMPTE170M: i32 = 6;
@@ -271,6 +272,7 @@ fn colour_info(stream: &StreamColour) -> Result<ColourInfo> {
         _ => ColourPrimaries::Other,
     };
     let matrix = match stream.matrix {
+        SPC_RGB => ColourMatrix::Rgb,
         SPC_BT709 => ColourMatrix::Bt709,
         SPC_BT470BG | SPC_SMPTE170M => ColourMatrix::Bt601,
         SPC_BT2020_NCL => ColourMatrix::Bt2020Ncl,
@@ -279,7 +281,7 @@ fn colour_info(stream: &StreamColour) -> Result<ColourInfo> {
         UNSPECIFIED => ColourMatrix::Unspecified,
         _ => ColourMatrix::Other,
     };
-    let range = if stream.range == RANGE_JPEG {
+    let range = if stream.range == RANGE_JPEG || matrix == ColourMatrix::Rgb {
         ColourRange::Full
     } else {
         ColourRange::Limited

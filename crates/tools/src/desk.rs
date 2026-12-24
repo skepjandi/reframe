@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use reframe_media::CancelToken;
+use reframe_session::downloads::Offer;
 use reframe_session::error::AppError;
 use reframe_session::state::EditorState;
 use serde_json::Value;
@@ -65,6 +66,11 @@ enum Order {
     Leave {
         seat: u64,
     },
+    /// A tool found out in the background that a model is missing.
+    Lacks {
+        call: Handed,
+        error: ToolError,
+    },
 }
 
 /// One agent at the desk, with its own permissions.
@@ -83,6 +89,8 @@ struct Seat {
 struct Handed {
     seat: u64,
     turn: String,
+    tool: String,
+    arguments: Value,
     cancel: CancelToken,
     answer: Sender<Result<Reply>>,
 }
@@ -102,7 +110,16 @@ struct Open {
 enum Waits {
     Approval(Approval),
     Question(Question),
+    Models(Lacking),
     Job(Job),
+}
+
+/// A call that works once these models are installed. It runs again then.
+struct Lacking {
+    offer: Offer,
+    /// What the call answers without them.
+    error: ToolError,
+    agreed: bool,
 }
 
 /// Something only the user can answer.
@@ -118,6 +135,8 @@ pub struct Ask {
 pub enum Asked {
     Approval(Approval),
     Question(Question),
+    /// Whether to download these. [`Decision::Once`] or [`Decision::No`].
+    Models(Offer),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,18 +333,15 @@ impl Desk {
                         self.turns.pop_front();
                     }
                 }
-                let step = place.policy.start(state, &turn, &tool, &arguments);
                 let call = Handed {
                     seat,
                     turn,
+                    tool,
+                    arguments,
                     cancel,
                     answer,
                 };
-                match step {
-                    Ok(Step::Started(started)) => self.started(started, call),
-                    Ok(Step::Ask(approval)) => self.keep(call, Waits::Approval(approval)),
-                    Err(error) => call.answer(Err(error)),
-                }
+                self.start(call, state);
             }
             Order::Join {
                 seat,
@@ -362,6 +378,7 @@ impl Desk {
             Order::Footage { answer } => {
                 let _ = answer.send(Footage::of(state));
             }
+            Order::Lacks { call, error } => self.refused(call, error, state),
             Order::EndTurn { seat, name } => {
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
@@ -392,6 +409,43 @@ impl Desk {
         }
     }
 
+    fn start(&mut self, call: Handed, state: &mut EditorState) {
+        let Some(place) = self.seats.get_mut(&call.seat) else {
+            return;
+        };
+        let step = place
+            .policy
+            .start(state, &call.turn, &call.tool, &call.arguments);
+        match step {
+            Ok(Step::Started(started)) => self.started(started, call),
+            Ok(Step::Ask(approval)) => self.keep(call, Waits::Approval(approval)),
+            Err(error) => self.refused(call, error, state),
+        }
+    }
+
+    /// Hands the error over, unless the user can do something about it.
+    fn refused(&mut self, call: Handed, error: ToolError, state: &EditorState) {
+        let models: Vec<&str> = error.models.iter().map(String::as_str).collect();
+        let offer = match models.is_empty() || !state.can_download() {
+            true => None,
+            false => state.model_offer(&models).ok().flatten(),
+        };
+        match offer {
+            Some(offer) => {
+                let agreed = false;
+                self.keep(
+                    call,
+                    Waits::Models(Lacking {
+                        offer,
+                        error,
+                        agreed,
+                    }),
+                );
+            }
+            None => call.answer(Err(error)),
+        }
+    }
+
     fn keep(&mut self, call: Handed, waits: Waits) {
         let id = draw(&self.next);
         self.open.insert(id, Open { call, waits });
@@ -403,9 +457,13 @@ impl Desk {
             Started::Ask(question) => self.keep(call, Waits::Question(question)),
             Started::Job(job) => self.keep(call, Waits::Job(job)),
             Started::Work(work) => {
-                let run = move || {
-                    let result = work(&call.cancel);
-                    call.answer(result);
+                let (back, wake) = (self.outbox.clone(), Arc::clone(&self.wake));
+                let run = move || match work(&call.cancel) {
+                    Err(error) if !error.models.is_empty() => {
+                        let _ = back.send(Order::Lacks { call, error });
+                        wake();
+                    }
+                    result => call.answer(result),
                 };
                 // Without a thread the call is dropped, which the caller is told.
                 let thread = std::thread::Builder::new().name("agent-tool".to_owned());
@@ -417,6 +475,7 @@ impl Desk {
     /// Looks after calls that are under way.
     fn follow(&mut self, state: &mut EditorState) {
         let mut over = Vec::new();
+        let mut ready = Vec::new();
         for (id, open) in &self.open {
             let call = &open.call;
             let draft = self.seats.get(&call.seat).and_then(|seat| seat.draft);
@@ -437,6 +496,17 @@ impl Desk {
                 && let Ok(result) = job.result(state)
             {
                 over.push((*id, result));
+            } else if let Waits::Models(lacking) = &open.waits {
+                match lacking.outcome(state) {
+                    Some(Ok(())) => ready.push(*id),
+                    Some(Err(error)) => over.push((*id, Err(error))),
+                    None => {}
+                }
+            }
+        }
+        for id in ready {
+            if let Some(open) = self.open.remove(&id) {
+                self.start(open.call, state);
             }
         }
         for (id, result) in over {
@@ -452,7 +522,8 @@ impl Desk {
             let what = match &open.waits {
                 Waits::Approval(approval) => Asked::Approval(approval.clone()),
                 Waits::Question(question) => Asked::Question(question.clone()),
-                Waits::Job(_) => return None,
+                Waits::Models(lacking) if !lacking.agreed => Asked::Models(lacking.offer.clone()),
+                Waits::Models(_) | Waits::Job(_) => return None,
             };
             let agent = self.seats.get(&open.call.seat)?.agent.clone();
             let id = *id;
@@ -467,7 +538,12 @@ impl Desk {
         let fits = |open: &mut Open| {
             matches!(
                 (&open.waits, &answer),
-                (Waits::Approval(_), Answer::Decision(_)) | (Waits::Question(_), Answer::Text(_))
+                (Waits::Approval(_), Answer::Decision(_))
+                    | (Waits::Question(_), Answer::Text(_))
+                    | (
+                        Waits::Models(Lacking { agreed: false, .. }),
+                        Answer::Decision(Decision::Once | Decision::No)
+                    )
             )
         };
         let std::collections::btree_map::Entry::Occupied(mut entry) = self.open.entry(id) else {
@@ -484,8 +560,22 @@ impl Desk {
                 let policy = &mut seat.policy;
                 match policy.decide(approval.id, decision, state, &call.turn) {
                     Ok(started) => self.started(started, call),
-                    Err(error) => call.answer(Err(error)),
+                    Err(error) => self.refused(call, error, state),
                 }
+            }
+            (Waits::Models(mut lacking), Answer::Decision(Decision::Once)) => {
+                match state.download_models(&lacking.offer.agreed()) {
+                    Ok(()) => {
+                        lacking.agreed = true;
+                        self.keep(call, Waits::Models(lacking));
+                    }
+                    Err(error) => call.answer(Err(error.into())),
+                }
+            }
+            (Waits::Models(lacking), Answer::Decision(_)) => {
+                let names = lacking.offer.names.join(" and ");
+                let message = format!("the user does not want to download {names} now");
+                call.answer(Err(ToolError::new(Code::Refused, message)));
             }
             (_, Answer::Text(text)) => {
                 let text: String = text.chars().take(4000).collect();
@@ -494,6 +584,28 @@ impl Desk {
             _ => {}
         }
         Ok(())
+    }
+}
+
+impl Lacking {
+    /// `Ok` when the call can run now, an error when it never will.
+    fn outcome(&self, state: &EditorState) -> Option<Result<()>> {
+        let models = &self.offer.models;
+        if models
+            .iter()
+            .all(|model| state.model_installed(model).unwrap_or(false))
+        {
+            return Some(Ok(()));
+        }
+        if !self.agreed || models.iter().any(|model| state.is_fetching(model)) {
+            return None;
+        }
+        let reason = models
+            .iter()
+            .find_map(|model| state.download_failure(model));
+        let reason = reason.unwrap_or("the user stopped it");
+        let message = format!("{}: the download failed: {reason}", self.error.message);
+        Some(Err(ToolError::new(self.error.code, message)))
     }
 }
 

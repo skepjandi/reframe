@@ -11,6 +11,7 @@ use reframe_core::clip::Clip;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::Motion;
+use reframe_core::project::{LutColors, TableColors};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::time::Ticks;
 use reframe_core::visual::{
@@ -22,6 +23,7 @@ use reframe_engine::{
     Sampling, Transform, TransitionKind,
 };
 use reframe_fx::effects::{EffectDef, ParamKind, Params};
+use reframe_fx::grade;
 use reframe_fx::lut::Lut;
 use reframe_fx::{Curve, Curves, Hsl, Look, LutLayer};
 
@@ -171,7 +173,7 @@ pub fn engine_transform(
 /// Maps the core adjustment sliders (`-100..100`, sharpen/vignette/grain `0..100`) to an fx
 /// [`Look`]: slider / 100 for everything except exposure (`/ 20`, so 100 is five stops) and HSL
 /// hue (`* 1.8`, so 100 is 180 degrees).
-pub fn look(adj: &Adjustments, lut: Option<Arc<Lut>>, grain_seed: u64) -> Look {
+pub fn look(adj: &Adjustments, lut: Option<(Arc<Lut>, LutColors)>, grain_seed: u64) -> Look {
     let mut look = Look::default();
     let a = &mut look.adjustments;
     let unit = |v: f64| (v / 100.0) as f32;
@@ -207,12 +209,24 @@ pub fn look(adj: &Adjustments, lut: Option<Arc<Lut>>, grain_seed: u64) -> Look {
         blue: curve(&adj.curves.blue),
         luma: Curve::identity(),
     };
-    look.lut = lut.map(|lut| LutLayer {
+    look.lut = lut.map(|(lut, colors)| LutLayer {
         lut,
         intensity: 1.0,
         interpolation: Default::default(),
+        colors: Some(grade::LutColors {
+            input: table_colors(colors.input),
+            output: table_colors(colors.output),
+        }),
     });
     look
+}
+
+fn table_colors(colors: TableColors) -> grade::TableColors {
+    match colors {
+        TableColors::Normal => grade::TableColors::Normal,
+        TableColors::Hlg => grade::TableColors::Hlg,
+        TableColors::Pq => grade::TableColors::Pq,
+    }
 }
 
 /// `intensity` (0..100) is the similarity: how far from the key colour still counts as
@@ -609,7 +623,11 @@ mod tests {
     #[test]
     fn a_lut_becomes_a_full_strength_layer() {
         let lut = Arc::new(Lut::identity_3d(2).unwrap());
-        let look = look(&Adjustments::default(), Some(lut), 0);
+        let look = look(
+            &Adjustments::default(),
+            Some((lut, LutColors::default())),
+            0,
+        );
         assert_eq!(look.lut.as_ref().map(|l| l.intensity), Some(1.0));
     }
 

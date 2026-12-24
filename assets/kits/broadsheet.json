@@ -1,0 +1,29 @@
+{
+  "name": "Broadsheet",
+  "colors": {
+    "background": "#F4EDE0FF",
+    "surface": "#FFFBF2FF",
+    "text": "#1C1712FF",
+    "muted": "#655A4BFF",
+    "accent": "#A3211BFF"
+  },
+  "heading": {
+    "family": "Playfair Display",
+    "weight": 800
+  },
+  "body": {
+    "family": "Inter",
+    "weight": 400
+  },
+  "corner_radius": 0,
+  "stroke_width": 1.5,
+  "motion": "calm",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#1C1712FF text",
+    "outline_color": "#F4EDE0FF background",
+    "highlight_color": "#A3211BFF accent",
+    "font_family": "Inter"
+  }
+}

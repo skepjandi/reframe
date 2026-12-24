@@ -60,6 +60,10 @@ QtObject {
         var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
         return h > 0 ? h + ":" + pad(m) + ":" + pad(s % 60) : m + ":" + pad(s % 60)
     }
+    // Sizes of files, in millions of bytes as stores and systems count them.
+    function megabytes(bytes) {
+        return bytes < 1e6 ? "less than 1 MB" : Math.round(bytes / 1e6) + " MB"
+    }
     function pad(n) {
         return n < 10 ? "0" + n : String(n)
     }
@@ -91,9 +95,10 @@ QtObject {
         var a = Math.round(c.a * 255).toString(16)
         return hex(c) + (a.length < 2 ? "0" + a : a)
     }
-    // The project's "#rrggbb[aa]" as a color. Not Qt.color(): that reads eight digits as "#aarrggbb".
+    // The project's "#rrggbb[aa]" as a color. Not Qt.color(): that reads eight digits as "#aarrggbb". A role of the brand kit
+    // may stand after it: "#rrggbbaa accent".
     function projectColor(text, fallback) {
-        var c = parseHex(text)
+        var c = parseHex(String(text).split(" ")[0])
         return c !== null ? c : fallback
     }
     // Parses "#rgb", "#rrggbb[aa]" or "rrggbb[aa]"; returns null when invalid.

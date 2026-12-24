@@ -59,6 +59,7 @@ FocusScope {
         { id: "mask", icon: "vector-square", label: "Mask" },
         { id: "chroma", icon: "droplet", label: "Chroma key" },
         { id: "canvas", icon: "ratio", label: "Canvas" },
+        { id: "brand", icon: "brush", label: "Brand" },
         { id: "color", icon: "palette", label: "Colour" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
@@ -85,6 +86,10 @@ FocusScope {
     property var markedClips: []
     signal workspacePicked(string id)
     signal agentSettingsRequested
+    signal modelSettingsRequested
+    signal checkRequested
+    signal rangeActionRequested(string action, real from, real to)
+    signal notesRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -109,7 +114,10 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var notesEntry: ({ id: "notes", label: "Notes on the picture", icon: "pencil" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
+    readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
+    readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
@@ -141,7 +149,8 @@ FocusScope {
         var media = kind === "video" || kind === "audio"
         var list = [
             { action: "split", label: "Split at playhead", icon: "scissors" },
-            { action: "duplicate", label: "Duplicate", icon: "copy" }
+            { action: "duplicate", label: "Duplicate", icon: "copy" },
+            { action: "ask_agent", label: many ? "Ask the agent about these clips" : "Ask the agent about this clip", icon: "bot" }
         ]
         if (kind === "video" && !many) {
             list.push({ action: "freeze", label: "Freeze the frame at the playhead", icon: "pause" })
@@ -247,6 +256,9 @@ FocusScope {
         else if (id === "saveas") root.saveAsRequested()
         else if (id === "licences") root.licencesRequested()
         else if (id === "agent") root.agentSettingsRequested()
+        else if (id === "models") root.modelSettingsRequested()
+        else if (id === "check") root.checkRequested()
+        else if (id === "notes") root.notesRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -256,9 +268,9 @@ FocusScope {
         else if (id === "marker") timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks))
         else if (id === "overlay" || id === "audio") root.trackAddRequested(id)
         else if (String(id).startsWith("scale:")) root.previewScalePicked(Number(id.slice(6)))
-        else if (id === "canvas") {
-            root.tool = "canvas"
-            root.toolPicked("canvas")
+        else if (id === "canvas" || id === "brand") {
+            root.tool = id
+            root.toolPicked(id)
             dockedPanel.open()
         } else if (id === "shortcuts") shortcuts.open()
         else if (id === "updates") root.updatesRequested()
@@ -440,6 +452,11 @@ FocusScope {
                 onMarkerMenuRequested: (id, x, y) => {
                     markerMenu.marker = id
                     markerMenu.popupAt(x, y)
+                }
+                onRangeMenuRequested: (from, to, x, y) => {
+                    rangeMenu.from = from
+                    rangeMenu.to = to
+                    rangeMenu.popupAt(x, y)
                 }
             }
         }
@@ -809,6 +826,15 @@ FocusScope {
         onTriggered: (index, entry) => root.markerActionRequested(entry.action, marker)
     }
     PopupMenu {
+        id: rangeMenu
+        property real from: 0
+        property real to: 0
+        name: "This part of the timeline"
+        model: [{ action: "ask", label: "Ask the agent about this part", icon: "bot" },
+                { action: "note", label: "Write a note about this part", icon: "pencil" }]
+        onTriggered: (index, entry) => root.rangeActionRequested(entry.action, from, to)
+    }
+    PopupMenu {
         id: addTrackMenu
         name: "Add a track"
         model: [{ kind: "overlay", label: "Picture and text track", icon: "layers" },
@@ -824,8 +850,11 @@ FocusScope {
         name: Theme.phone ? "Project" : "More actions"
         model: Theme.phone ? [
             { id: "canvas", label: "Canvas", icon: "ratio" },
+            { id: "brand", label: "Brand", icon: "brush" },
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
+            checkEntry,
+            notesEntry,
             { separator: true },
             { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
             { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
@@ -837,14 +866,16 @@ FocusScope {
             { id: "linked", label: "Edit linked clips together", icon: "link", checked: timelineView.linkedEditing },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
-                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
+                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: "New project", icon: "folder-plus" }
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
+            checkEntry,
+            notesEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
-                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
+                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

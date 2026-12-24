@@ -1174,6 +1174,13 @@ fn every_action_errors_typed() {
             "set_canvas",
             json!({ "width": "a", "height": 10 }).to_string(),
         ),
+        (
+            "set_color",
+            json!({ "color": { "range": "brightest" } }).to_string(),
+        ),
+        ("try_color", json!({ "color": 5 }).to_string()),
+        ("set_scopes", json!({ "on": 5 }).to_string()),
+        ("set_hdr_view", json!({ "window": 5 }).to_string()),
         ("set_aspect", json!({ "preset": "bogus" }).to_string()),
         (
             "set_background",
@@ -1239,6 +1246,10 @@ fn every_action_errors_typed() {
             "set_lut",
             json!({ "clip": 999_999, "lut": 999_999 }).to_string(),
         ),
+        (
+            "set_lut_colors",
+            json!({ "lut": 999_999, "colors": { "input": "hlg" } }).to_string(),
+        ),
         ("set_curves", json!({ "curves": { "hue": [] } }).to_string()),
         (
             "set_hsl",
@@ -1283,6 +1294,9 @@ fn every_action_errors_typed() {
         ("extract_audio", String::new()), // nothing is selected
         // markers
         ("add_marker", json!({ "time": "abc" }).to_string()),
+        ("add_pin", json!({ "text": " " }).to_string()),
+        ("set_pin", json!({ "pin": 999_999 }).to_string()),
+        ("remove_pin", json!({ "pin": 999_999 }).to_string()),
         (
             "move_marker",
             json!({ "marker": 999_999, "time": 0 }).to_string(),
@@ -1306,6 +1320,15 @@ fn every_action_errors_typed() {
         ("set_follow", json!({ "marker": 999_999 }).to_string()),
         // prompter
         ("set_brief", json!({ "aspect": "7:3" }).to_string()),
+        // brand kit
+        ("use_kit", json!({ "kit": "no such" }).to_string()),
+        ("set_brand", json!({ "brand": { "name": 1 } }).to_string()),
+        ("save_kit", String::new()), // the project has none
+        ("delete_kit", json!({ "kit": "own:../x" }).to_string()),
+        ("import_kit", json!({ "path": "/no/such" }).to_string()),
+        ("export_kit", json!({ "path": "/no/such/x" }).to_string()),
+        ("set_default_kit", json!({ "kit": "no such" }).to_string()),
+        ("suggest_palette", json!({ "asset": 999_999 }).to_string()),
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
         ("set_project_library", String::new()),
@@ -1354,9 +1377,20 @@ fn every_action_errors_typed() {
         ("apply_template", json!({}).to_string()),
         ("generate_proxies", String::new()),
         ("cancel_proxies", String::new()),
+        ("check_edit", String::new()),      // the timeline is empty
+        ("start_dictation", String::new()), // no speech model
+        ("stop_dictation", String::new()),
         ("start_voiceover", String::new()),
         ("stop_voiceover", String::new()),
         ("cancel_voiceover", String::new()),
+        // models
+        ("model_offer", json!({ "models": ["none"] }).to_string()),
+        (
+            "download_models",
+            json!({ "models": ["u2netp"], "bytes": 1, "hosts": [] }).to_string(),
+        ),
+        ("cancel_download", json!({ "model": "u2netp" }).to_string()),
+        ("delete_model", json!({ "model": "u2netp" }).to_string()),
         // export
         (
             "start_export",
@@ -1411,6 +1445,7 @@ fn every_action_errors_typed() {
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
+        "close_check",
         "versions",
         "drafts",
         "undo",
@@ -1428,6 +1463,9 @@ fn every_action_errors_typed() {
         "shortcuts",
         "reset_shortcuts",
         "set_use_proxies",
+        "close_dictation",
+        "export_colors",
+        "kits",
     ];
     for action in ACTIONS {
         assert!(
@@ -3396,6 +3434,17 @@ fn colour_and_speed_tools_round_trip() {
     must(&mut state, "set_hsl", &shift(40.0));
     let shown = inspect(&state);
     assert_eq!(shown.lut, Some(lut));
+    let colors = |state: &EditorState| {
+        let assets: serde_json::Value = serde_json::from_str(&state.assets_json()).unwrap();
+        let look = assets["assets"].as_array().unwrap().iter();
+        look.clone().find(|a| a["id"] == lut).unwrap()["lut_colors"].clone()
+    };
+    let hlg = json!({ "input": "hlg", "output": "normal" });
+    let args = json!({ "lut": lut, "colors": { "input": "hlg" } }).to_string();
+    must(&mut state, "set_lut_colors", &args);
+    assert_eq!(colors(&state), hlg);
+    must(&mut state, "undo", "");
+    assert_eq!(colors(&state)["input"], "normal");
     assert_eq!(shown.curves["red"][0]["y"], json!(0.1));
     assert_eq!(shown.hsl[0]["hue"], json!(40.0));
     must(&mut state, "set_hsl", &shift(0.0));

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use reframe_core::analysis::content_id;
 use reframe_core::{Id, Ticks};
+use reframe_frame::Audio;
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, MediaError};
 use reframe_render::file_stamp;
@@ -267,6 +268,11 @@ fn closed() -> AppError {
     AppError::state("the file is no longer in the open project")
 }
 
+/// Writes down a recording that belongs to no file. Nothing of it is kept.
+pub(crate) fn hear(index: &FootageIndex, sound: &Audio, cancel: &CancelToken) -> Result<String> {
+    speech::hear(index.engine()?.as_ref(), sound, cancel)
+}
+
 impl FootageIndex {
     /// What is known about a file at this moment.
     pub fn known(&self, media: Id) -> Known {
@@ -300,11 +306,14 @@ impl FootageIndex {
 
     /// Why nothing can be written down at the moment, such as a model that is not installed.
     pub fn speech_missing(&self) -> Option<AppError> {
-        let engine = self.shared.lock().engine.clone();
-        match engine {
-            Some(engine) => engine.missing(),
-            None => Some(closed()),
+        match self.engine() {
+            Ok(engine) => engine.missing(),
+            Err(closed) => Some(closed),
         }
+    }
+
+    fn engine(&self) -> Result<Arc<dyn SpeechEngine>> {
+        self.shared.lock().engine.clone().ok_or_else(closed)
     }
 
     /// Asks for a part of what can be known about a file. `language` is for speech; without it, it

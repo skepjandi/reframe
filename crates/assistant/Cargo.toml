@@ -22,6 +22,7 @@ reframe-acp = { path = "../acp", optional = true }
 reframe-agent = { path = "../agent", features = ["project"] }
 reframe-core = { path = "../core" }
 reframe-mcp = { path = "../mcp", optional = true }
+reframe-media = { path = "../media" }
 reframe-session = { path = "../session" }
 reframe-skills = { path = "../skills" }
 reframe-tools = { path = "../tools" }
@@ -51,7 +52,6 @@ android-native-keyring-store = "1"
 [dev-dependencies]
 reframe-agent = { path = "../agent", features = ["project", "fake"] }
 reframe-frame = { path = "../frame" }
-reframe-media = { path = "../media" }
 proptest.workspace = true
 tempfile.workspace = true
 

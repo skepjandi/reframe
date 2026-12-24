@@ -45,6 +45,26 @@ pub enum Event {
         id: u64,
         result: Result<Box<crate::smart::SmartPlan>, String>,
     },
+    /// Bytes of a model that is being downloaded. `id` names the job.
+    ModelProgress {
+        id: u64,
+        done: u64,
+    },
+    /// A model is installed, or why it is not; empty when it was stopped.
+    ModelFinished {
+        id: u64,
+        result: Result<(), String>,
+    },
+    /// The edit was looked over, or why not; empty when it was stopped.
+    CheckFinished {
+        id: u64,
+        result: Result<Box<crate::check::Report>, String>,
+    },
+    /// What was dictated, or why it could not be written down.
+    DictationFinished {
+        id: u64,
+        result: Result<String, String>,
+    },
     ProxyProgress {
         asset: u64,
         done: u64,

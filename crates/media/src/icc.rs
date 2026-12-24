@@ -5,8 +5,9 @@
 use rayon::prelude::*;
 use reframe_frame::Frame;
 
-use crate::colour::{DISPLAY_P3_TO_BT709, srgb_eotf, srgb_oetf};
 use crate::error::Result;
+use reframe_frame::hdr::DISPLAY_P3_TO_BT709;
+use reframe_frame::{linear_to_srgb, srgb_to_linear};
 
 /// Linear sRGB from XYZ under the D50 white that profiles use.
 const FROM_XYZ: [[f32; 3]; 3] = [
@@ -51,7 +52,7 @@ impl Profile {
 
     /// Display P3, for files that name it without a profile.
     pub(crate) fn display_p3() -> Option<Profile> {
-        let light = std::array::from_fn(|value| srgb_eotf(value as f32 / 255.0));
+        let light = std::array::from_fn(|value| srgb_to_linear(value as f32 / 255.0));
         Profile::new([light; 3], DISPLAY_P3_TO_BT709)
     }
 
@@ -62,7 +63,7 @@ impl Profile {
         }
         let last = (ENCODE_STEPS - 1) as f32;
         // The square root spreads the dark values, where a small step is a visible one.
-        let encoded = |step| srgb_oetf((step as f32 / last).powi(2));
+        let encoded = |step| linear_to_srgb((step as f32 / last).powi(2));
         let encode = (0..ENCODE_STEPS)
             .map(|step| (encoded(step) * 255.0).round() as u8)
             .collect();

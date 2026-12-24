@@ -557,6 +557,51 @@ fn checking_changes_nothing_and_can_be_stopped() {
 
 /// Every code can be told: it has a place in the list, a weight and a hint.
 #[test]
+fn a_person_starts_a_check_and_it_ends_with_the_project() {
+    let shown = |state: &EditorState| -> serde_json::Value {
+        serde_json::from_str(&state.check_json()).unwrap()
+    };
+    let mut bench = Bench::new();
+    assert!(
+        bench.state.start_check().is_err(),
+        "there is nothing to check"
+    );
+    assert_eq!(shown(&bench.state)["state"], "idle");
+    let media = bench.footage();
+    let main = bench.main();
+    bench.apply(Operation::SetMagnet { on: false });
+    bench.place(main, media, 1.0, 0.0, 2.0);
+    let wait = |state: &mut EditorState| {
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while shown(state)["state"] == "running" {
+            assert!(std::time::Instant::now() < limit, "the check never ends");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            state.poll();
+        }
+    };
+    // The second one takes the place of the first.
+    bench.state.start_check().unwrap();
+    bench.state.start_check().unwrap();
+    assert_eq!(shown(&bench.state)["state"], "running");
+    wait(&mut bench.state);
+    let report = shown(&bench.state)["report"].clone();
+    assert_eq!(report["findings"][0]["code"], "gap");
+    assert_eq!(report["findings"][0]["from"], 0);
+    assert_eq!(report["revision"], bench.state.revision());
+
+    bench.state.start_check().unwrap();
+    bench
+        .state
+        .new_project("Q", WIDTH, HEIGHT, FrameRate::FPS_30, None, true)
+        .unwrap();
+    assert_eq!(shown(&bench.state)["state"], "idle");
+    // What the stopped one still sends is not shown.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    bench.state.poll();
+    assert_eq!(shown(&bench.state)["state"], "idle");
+}
+
+#[test]
 fn every_code_is_listed_once() {
     let listed = BTreeSet::from(Code::ALL);
     assert_eq!(listed.len(), Code::ALL.len());

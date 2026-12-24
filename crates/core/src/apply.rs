@@ -17,7 +17,9 @@ use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::links::{self, Ties};
 use crate::motion::{edit as motions, to_keyframes};
 use crate::op::{Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch};
-use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
+use crate::project::{
+    Asset, AssetKind, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
+};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, TimeMap};
 use crate::time::Ticks;
@@ -39,6 +41,7 @@ pub fn apply_with(
     run.execute(&mut work, &op, 0, false)?;
     links::regroup(&mut work, &run.copies);
     crate::apply_captions::drop_unused(&mut work);
+    crate::brand::bind(&mut work);
     work.validate_with(registry)?;
     let (patch, changes) = diff(project, &work);
     let created = (first_id..work.next_id()).map(Id).collect();
@@ -458,6 +461,19 @@ impl Run {
             }
             O::SetFilter { clip, filter } => with_clip(p, *clip, |c| c.filter = filter.clone()),
             O::SetLut { clip, lut } => with_clip(p, *clip, |c| c.lut = *lut),
+            O::SetLutColors { asset, colors } => {
+                let found = p.assets.iter_mut().find(|a| a.id == *asset);
+                let lut = found.ok_or(OpError::MissingAsset(*asset))?;
+                if lut.kind != AssetKind::Lut {
+                    return Err(ProjectError::WrongAssetKind {
+                        owner: asset.0,
+                        asset: asset.0,
+                    }
+                    .into());
+                }
+                lut.lut_colors = *colors;
+                Ok(())
+            }
             O::SetTransition {
                 clip,
                 edge,
@@ -745,6 +761,27 @@ impl Run {
                 p.markers.sort_by_key(|m| (m.time, m.id));
                 Ok(())
             }
+            O::AddPin { pin } => {
+                let id = p.alloc_id();
+                let mut pin = (**pin).clone();
+                pin.id = id;
+                p.pins.push(pin);
+                Ok(())
+            }
+            O::SetPin { pin } => {
+                let mut pins = p.pins.iter_mut();
+                let old = pins.find(|old| old.id == pin.id);
+                *old.ok_or(OpError::MissingPin(pin.id))? = (**pin).clone();
+                Ok(())
+            }
+            O::RemovePin { pin } => {
+                let before = p.pins.len();
+                p.pins.retain(|old| old.id != *pin);
+                match p.pins.len() == before {
+                    true => Err(OpError::MissingPin(*pin)),
+                    false => Ok(()),
+                }
+            }
             O::RemoveMarker { marker } => {
                 let before = p.markers.len();
                 p.markers.retain(|m| m.id != *marker);
@@ -760,6 +797,10 @@ impl Run {
             }
             O::SetBackground { background } => {
                 p.canvas.background = *background;
+                Ok(())
+            }
+            O::SetColor { color } => {
+                p.canvas.color = *color;
                 Ok(())
             }
             O::RenameProject { name } => {
@@ -882,6 +923,10 @@ impl Run {
             }
             O::SetBrief { brief } => {
                 p.brief = (**brief).clone();
+                Ok(())
+            }
+            O::SetBrand { brand } => {
+                p.brand = brand.clone();
                 Ok(())
             }
 

@@ -126,7 +126,7 @@ tools! {
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
-        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story."
+        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "smart_edit" SmartEdit(SmartEdit) Edit
@@ -189,8 +189,12 @@ impl Call {
             Call::GetTranscript(args) => speech::transcript(state, args)?,
             Call::ListCatalog(args) => {
                 let args = args.clone();
+                let kits = match args.of {
+                    read::Catalog::BrandKits => state.kits(),
+                    _ => Value::Null,
+                };
                 // Looking for fonts reads the disk.
-                Started::Work(Box::new(move |_| read::catalog(&args)))
+                Started::Work(Box::new(move |_| read::catalog(&args, &kits)))
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
@@ -249,6 +253,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
     use Covered::{By, Left};
     const PROJECTS: &str = "which project is open is up to the user";
     const SETTINGS: &str = "settings belong to the user";
+    const MICROPHONE: &str = "only the user switches the microphone on";
     const VIEW: &str = "how the user looks at the timeline is theirs";
     const FILES: &str = "it takes a path on this computer";
     const GESTURE: &str = "for dragging with the mouse";
@@ -302,6 +307,13 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("set_canvas", By("apply_edits canvas")),
         ("set_aspect", By("apply_edits canvas")),
         ("set_background", By("apply_edits background")),
+        (
+            "set_color",
+            Left("HDR changes the look of the whole project; a person who sees it decides"),
+        ),
+        ("try_color", Left(SETTINGS)),
+        ("set_scopes", Left(SETTINGS)),
+        ("set_hdr_view", Left(SETTINGS)),
         ("set_magnet", By("apply_edits magnet")),
         (
             "bundled_assets",
@@ -352,6 +364,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("apply_filter", By("apply_edits filter")),
         ("remove_filter", By("apply_edits filter")),
         ("set_lut", By("apply_edits lut")),
+        (
+            "set_lut_colors",
+            Left("only the person who has the table knows what it was made for"),
+        ),
         ("set_curves", By("apply_edits curves")),
         ("set_hsl", By("apply_edits hsl")),
         ("add_effect", By("apply_edits add_effect")),
@@ -376,6 +392,9 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("add_marker", By("apply_edits add_marker")),
         ("move_marker", By("apply_edits move_marker")),
         ("remove_marker", By("apply_edits remove_markers")),
+        ("add_pin", Left("notes are what the user tells the agent")),
+        ("set_pin", By("apply_edits answer_note")),
+        ("remove_pin", Left("only the user deletes a note")),
         ("import_captions", By("apply_edits import_captions")),
         ("export_captions", By("get_transcript")),
         ("add_cue", By("apply_edits add_caption")),
@@ -387,6 +406,24 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("attach_captions", By("apply_edits attach_captions")),
         ("remove_all_captions", By("apply_edits remove_all_captions")),
         ("set_brief", By("apply_edits brief")),
+        ("kits", By("list_catalog")),
+        ("use_kit", By("apply_edits brand_kit")),
+        ("set_brand", Left("what a kit contains is up to the user")),
+        ("save_kit", Left("the kits of the user are theirs")),
+        ("delete_kit", Left("the kits of the user are theirs")),
+        (
+            "import_kit",
+            Left("the user chooses files outside of the project"),
+        ),
+        (
+            "export_kit",
+            Left("the user chooses files outside of the project"),
+        ),
+        ("set_default_kit", Left("a setting of the user")),
+        (
+            "suggest_palette",
+            Left("it is a start for the user's own kit"),
+        ),
         ("set_teleprompter", By("apply_edits script")),
         ("run_teleprompter", Left("the user reads from it")),
         ("start_smart", By("smart_edit")),
@@ -422,18 +459,19 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("generate_proxies", Left(SETTINGS)),
         ("cancel_proxies", Left(SETTINGS)),
         ("set_use_proxies", Left(SETTINGS)),
-        (
-            "start_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
-        (
-            "stop_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
-        (
-            "cancel_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
+        ("start_voiceover", Left(MICROPHONE)),
+        ("stop_voiceover", Left(MICROPHONE)),
+        ("cancel_voiceover", Left(MICROPHONE)),
+        ("model_offer", Left("only the user allows a download")),
+        ("download_models", Left("only the user allows a download")),
+        ("cancel_download", Left("only the user allows a download")),
+        ("delete_model", Left(SETTINGS)),
+        ("check_edit", By("check_edit")),
+        ("close_check", Left("stopping the turn stops its tools")),
+        ("start_dictation", Left(MICROPHONE)),
+        ("stop_dictation", Left(MICROPHONE)),
+        ("close_dictation", Left(MICROPHONE)),
+        ("export_colors", By("export")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

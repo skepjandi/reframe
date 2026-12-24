@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::clip::Clip;
 use crate::op::{ChangeKind, ChangeSet, Layout, OpError, Operation, Patch, TrackPatch};
-use crate::project::{Id, Project, Track};
+use crate::project::{Asset, Id, Project, Track};
 use crate::time::Ticks;
 
 fn track_ids(project: &Project) -> (Vec<Id>, Vec<Id>) {
@@ -40,10 +40,12 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
         canvas: None,
         assets: None,
         markers: None,
+        pins: None,
         captions: None,
         groups: None,
         teleprompter: None,
         brief: None,
+        brand: None,
         magnet: None,
         layout: None,
         tracks: Vec::new(),
@@ -64,10 +66,22 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     if old.assets != new.assets {
         patch.assets = Some(old.assets.clone());
         kinds.insert(ChangeKind::Assets);
+        let restated = |a: &Asset| {
+            old.asset(a.id)
+                .is_some_and(|b| a.lut_colors != b.lut_colors)
+        };
+        if new.assets.iter().any(restated) {
+            let end = old.duration().max(new.duration());
+            widen(&mut changes.time_range, Ticks::ZERO, end);
+        }
     }
     if old.markers != new.markers {
         patch.markers = Some(old.markers.clone());
         kinds.insert(ChangeKind::Markers);
+    }
+    if old.pins != new.pins {
+        patch.pins = Some(old.pins.clone());
+        kinds.insert(ChangeKind::Pins);
     }
     if old.captions != new.captions {
         patch.captions = Some(old.captions.clone());
@@ -92,6 +106,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     }
     if old.brief != new.brief {
         patch.brief = Some(old.brief.clone());
+        kinds.insert(ChangeKind::Meta);
+    }
+    if old.brand != new.brand {
+        patch.brand = Some(old.brand.clone());
         kinds.insert(ChangeKind::Meta);
     }
     if old.timeline.magnet != new.timeline.magnet {
@@ -208,6 +226,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     if let Some(markers) = &patch.markers {
         project.markers.clone_from(markers);
     }
+    if let Some(pins) = &patch.pins {
+        project.pins.clone_from(pins);
+    }
     if let Some(captions) = &patch.captions {
         project.captions = captions.clone();
     }
@@ -219,6 +240,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(brief) = &patch.brief {
         project.brief = brief.clone();
+    }
+    if let Some(brand) = &patch.brand {
+        project.brand.clone_from(brand);
     }
     if let Some(magnet) = patch.magnet {
         project.timeline.magnet = magnet;

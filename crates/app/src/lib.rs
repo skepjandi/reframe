@@ -21,6 +21,8 @@ unsafe extern "C" {
     fn reframe_register_image_providers(engine: *mut core::ffi::c_void);
     /// Defined in `cpp/frame_provider.cpp`: the Reframe icon for windows, the dock and the taskbar.
     fn reframe_set_window_icon();
+    /// Defined in `cpp/hdr_window.cpp`.
+    fn reframe_watch_hdr_windows();
 }
 
 #[cfg(target_os = "android")]
@@ -146,6 +148,8 @@ where
     // SAFETY: takes no arguments and only calls `QGuiApplication::setWindowIcon`, which needs the
     // application constructed above.
     unsafe { reframe_set_window_icon() };
+    // SAFETY: the application object exists, and this is its thread.
+    unsafe { reframe_watch_hdr_windows() };
     if let Some(app) = app.as_mut() {
         let mut font = QFont::default();
         font.set_family(&QString::from(UI_FONT_FAMILY));

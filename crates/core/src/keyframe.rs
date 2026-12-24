@@ -524,6 +524,13 @@ impl<T: Clone> KeyframeTrack<T> {
 }
 
 impl KeyframeTrack<KeyValue> {
+    pub(crate) fn colors_mut(&mut self) -> impl Iterator<Item = &mut Rgba> {
+        self.keys.iter_mut().filter_map(|key| match &mut key.value {
+            KeyValue::Color { color } => Some(color),
+            _ => None,
+        })
+    }
+
     /// Every key time is non-negative, every value is of `kind`, and every number is finite and
     /// inside `[min, max]`.
     pub fn validate(&self, kind: ValueKind, min: f64, max: f64) -> Result<(), KeyframeError> {

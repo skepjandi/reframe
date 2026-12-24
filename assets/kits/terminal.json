@@ -1,0 +1,29 @@
+{
+  "name": "Terminal",
+  "colors": {
+    "background": "#0B0F0CFF",
+    "surface": "#151C17FF",
+    "text": "#D9F5DEFF",
+    "muted": "#8FB398FF",
+    "accent": "#3DF07AFF"
+  },
+  "heading": {
+    "family": "JetBrains Mono",
+    "weight": 700
+  },
+  "body": {
+    "family": "JetBrains Mono",
+    "weight": 400
+  },
+  "corner_radius": 2,
+  "stroke_width": 1.5,
+  "motion": "crisp",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#D9F5DEFF text",
+    "outline_color": "#0B0F0CFF background",
+    "highlight_color": "#3DF07AFF accent",
+    "font_family": "JetBrains Mono"
+  }
+}

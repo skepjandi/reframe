@@ -80,7 +80,7 @@ pub(crate) fn send_within(
     if cancel.is_cancelled() {
         return Err(ModelError::Cancelled);
     }
-    let agent = agent(call.endpoint, idle);
+    let agent = agent(call.endpoint.is_encrypted(), idle);
     let closer = agent.clone();
     let closes = cancel.on_cancel(move || closer.shutdown());
 
@@ -169,15 +169,16 @@ fn trusted() -> RootCerts {
     RootCerts::Specific(Arc::clone(certificates))
 }
 
-fn agent(endpoint: &Endpoint, idle: Duration) -> ureq::Agent {
+/// Follows no redirects.
+pub(super) fn agent(encrypted: bool, idle: Duration) -> ureq::Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(trusted())
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .build();
     let mut config = ureq::Agent::config_builder()
         .tls_config(tls)
-        .https_only(endpoint.is_encrypted())
+        .https_only(encrypted)
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
@@ -185,7 +186,7 @@ fn agent(endpoint: &Endpoint, idle: Duration) -> ureq::Agent {
         .timeout_recv_response(Some(idle))
         .timeout_per_read(Some(idle))
         .user_agent(USER_AGENT);
-    if !endpoint.is_encrypted() {
+    if !encrypted {
         // A server on the user's own network is reached directly.
         config = config.proxy(None);
     }

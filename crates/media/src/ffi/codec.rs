@@ -200,6 +200,15 @@ impl Drop for Decoder {
     }
 }
 
+/// The colour labels an encoder writes into its stream.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ColorTags {
+    pub primaries: sys::AVColorPrimaries,
+    pub transfer: sys::AVColorTransferCharacteristic,
+    pub matrix: sys::AVColorSpace,
+    pub full_range: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct VideoSpec {
     pub width: u32,
@@ -209,7 +218,9 @@ pub(crate) struct VideoSpec {
     pub gop: i32,
     /// Acceptable pixel formats, best first; the first the encoder supports wins.
     pub pixel_formats: Vec<i32>,
-    pub bt709: bool,
+    /// Refuse an encoder that takes none of `pixel_formats`, instead of using one of its own.
+    pub exact_format: bool,
+    pub tags: Option<ColorTags>,
     pub max_b_frames: Option<i32>,
 }
 
@@ -347,7 +358,13 @@ impl EncoderContext {
                 .pixel_formats
                 .iter()
                 .copied()
-                .find(|f| supported.contains(f))
+                .find(|f| supported.contains(f));
+            if format.is_none() && v.exact_format {
+                return Err(MediaError::InvalidSettings(
+                    "it does not take 10 bits per colour".to_owned(),
+                ));
+            }
+            let format = format
                 .or_else(|| supported.first().copied())
                 .or_else(|| v.pixel_formats.first().copied())
                 .ok_or_else(|| MediaError::InvalidSettings("no pixel format".to_owned()))?;
@@ -375,11 +392,15 @@ impl EncoderContext {
                 if let Some(b) = v.max_b_frames {
                     (*ctx).max_b_frames = b;
                 }
-                if v.bt709 {
-                    (*ctx).colorspace = sys::AVCOL_SPC_BT709 as _;
-                    (*ctx).color_primaries = sys::AVCOL_PRI_BT709 as _;
-                    (*ctx).color_trc = sys::AVCOL_TRC_BT709 as _;
-                    (*ctx).color_range = sys::AVCOL_RANGE_MPEG as _;
+                if let Some(tags) = v.tags {
+                    (*ctx).colorspace = tags.matrix as _;
+                    (*ctx).color_primaries = tags.primaries as _;
+                    (*ctx).color_trc = tags.transfer as _;
+                    (*ctx).color_range = if tags.full_range {
+                        sys::AVCOL_RANGE_JPEG
+                    } else {
+                        sys::AVCOL_RANGE_MPEG
+                    } as _;
                 }
             }
         }

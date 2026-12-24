@@ -14,6 +14,7 @@
 
 // Defined in Rust (crates/app/src/media_picker.rs).
 extern "C" void reframe_media_picked(const char *const *paths, size_t count, int32_t failed);
+extern "C" void reframe_media_shared(int32_t count);
 
 namespace {
 
@@ -35,14 +36,20 @@ void nativePicked(JNIEnv *env, jclass, jobjectArray paths, jint failed)
     reframe_media_picked(pointers.data(), pointers.size(), failed);
 }
 
+void nativeShared(JNIEnv *, jclass, jint count)
+{
+    reframe_media_shared(count);
+}
+
 bool registerNatives()
 {
     static const bool registered = [] {
         const JNINativeMethod methods[] = {
             { "nativePicked", "([Ljava/lang/String;I)V", reinterpret_cast<void *>(nativePicked) },
+            { "nativeShared", "(I)V", reinterpret_cast<void *>(nativeShared) },
         };
         QJniEnvironment env;
-        return env.registerNativeMethods("surf/reframe/ReframeActivity", methods, 1);
+        return env.registerNativeMethods("surf/reframe/ReframeActivity", methods, 2);
     }();
     return registered;
 }
@@ -65,7 +72,15 @@ extern "C" bool reframe_android_context(void **machine, void **context)
     return *machine != nullptr && *context != nullptr;
 }
 
-// kind 0 is the gallery, 1 is files. The answer arrives through `reframe_media_picked`.
+// Tells about what was shared before the editor was there, and from now on at once.
+extern "C" void reframe_share_watch()
+{
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (registerNatives() && activity.isValid())
+        activity.callMethod<void>("tellShared");
+}
+
+// kind 0 is the gallery, 1 is files, 2 is what another app shared. The answer arrives through `reframe_media_picked`.
 extern "C" bool reframe_pick_media(int32_t kind)
 {
     if (!registerNatives())

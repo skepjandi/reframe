@@ -4,6 +4,8 @@
 //! The limits are cautious. A finding should be worth a look every time, because a list full of
 //! false alarms is not read.
 
+mod brand;
+mod job;
 mod measure;
 mod picture;
 mod sound;
@@ -20,6 +22,7 @@ use reframe_media::{CancelToken, MediaError};
 use reframe_render::CutoutResolver;
 use serde::Serialize;
 
+pub(crate) use job::CheckJob;
 pub use measure::Measures;
 
 use crate::error::{AppError, Result};
@@ -63,6 +66,7 @@ pub enum Code {
     TextTooBrief,
     TextOverlap,
     TextLowContrast,
+    OutsideBrand,
     CaptionsOverlap,
     WrongLength,
     WrongShape,
@@ -71,7 +75,7 @@ pub enum Code {
 
 impl Code {
     /// In the order they are told when they weigh the same.
-    pub const ALL: [Code; 22] = [
+    pub const ALL: [Code; 23] = [
         Code::MissingMedia,
         Code::Gap,
         Code::BlackPicture,
@@ -90,6 +94,7 @@ impl Code {
         Code::TextTooBrief,
         Code::TextOverlap,
         Code::TextLowContrast,
+        Code::OutsideBrand,
         Code::CaptionsOverlap,
         Code::WrongLength,
         Code::WrongShape,
@@ -101,7 +106,10 @@ impl Code {
             Code::MissingMedia | Code::TextCutOff | Code::ClippedAudio | Code::Gap => {
                 Severity::Error
             }
-            Code::DarkPicture | Code::BlurredPicture | Code::RepeatedFootage => Severity::Note,
+            Code::DarkPicture
+            | Code::BlurredPicture
+            | Code::RepeatedFootage
+            | Code::OutsideBrand => Severity::Note,
             _ => Severity::Warning,
         }
     }
@@ -130,6 +138,9 @@ impl Code {
             Code::TextTooBrief => "show it longer, or say it in fewer words",
             Code::TextOverlap => "move one of them, or show them one after the other",
             Code::TextLowContrast => "give it an outline or a background, or another colour",
+            Code::OutsideBrand => {
+                "take the colour or font from the brand kit, unless it is meant to differ"
+            }
             Code::CaptionsOverlap => "end the first one where the second one begins",
             Code::WrongLength => "cut or add material",
             Code::WrongShape => "change the canvas, then look at the framing of every shot",
@@ -282,6 +293,7 @@ impl Check {
         picture::look(&mut bench);
         let mix = sound::listen(&mut bench, &self.root, self.target.loudness_lufs, cancel)?;
         text::read(&mut bench, &self.root, self.cutout.as_ref(), cancel)?;
+        brand::compare(&mut bench);
         self.deliver(&mut bench);
         let measures = measure::of_timeline(&bench, mix.as_ref());
         let reference = self.reference.map(|id| {

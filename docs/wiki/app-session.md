@@ -173,6 +173,10 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `set_canvas` | `width`, `height` (u32), `fps_num?`/`fps_den?` (`fps_den` needs `fps_num`) | Keeps the background |
 | `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default: the canvas's current longer side) | "there is no aspect preset …" |
 | `set_background` | `background` (JSON object: the core `Background` — solid colour, blurred copy or image) | |
+| `set_color` | `color` (JSON object: the core `ColorSettings`: `range` `normal` or `hdr`, `precision` `standard` or `high`, `blending` `classic` or `light`; what is left out is the default) | One undo step |
+| `try_color` | `color?` (as in `set_color`; none ends it) | The player shows the project with these colours. The project does not change; `set_color` ends the trial |
+| `set_scopes` | `on?` (default true) | Measure the preview, for `image://scopes/…` |
+| `set_hdr_view` | `window?`, `marks?` (default false) | For an HDR project: keep the light of the preview, for `image://frames/hdr/…`, and draw stripes over everything brighter than white |
 | `set_magnet` | `on?` (default true) | Magnetic timeline: clips close gaps on delete/move |
 
 ### Assets
@@ -249,6 +253,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `set_camera_move` | `clip?`, `preset` (id from `camera_presets`) | Applies the preset's transform keys as one undoable `set_keyframe` batch; repeated presets replace the tracks they touch, while other transform tracks remain |
 | `remove_camera_move` | `clip?` | Removes all transform keyframes; a clip with none is unchanged |
 | `set_lut` | `clip?`, `lut?` (asset id; none removes it) | |
+| `set_lut_colors` | `lut` (asset id), `colors` (JSON object: `input` and `output`, each `normal`, `hlg` or `pq`; what is left out is `normal`) | for every clip that uses the look |
 | `set_curves` | `clip?`, `curves` (`{master, red, green, blue}`, each a list of `{x, y}`) | |
 | `set_hsl` | `clip?`, `shift` (`{range, hue, saturation, luminance}`) | One colour range at a time |
 | `follow_motion` | `overlay?` (default the primary selection) | Moves a sticker or text with what is under it |
@@ -321,7 +326,8 @@ The editor uses `start_smart`: the analysis runs on a worker, progress is in `sm
 
 | Action | Arguments | Notes |
 |--------|-----------|-------|
-| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `export_colors` | — | What this device can write: `{preset id: [colours]}`. Every encoder is opened once, then the answer is kept |
 | `cancel_export` | — | "no export is running" |
 
 ## Published JSON
@@ -341,6 +347,9 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `clip_count`, `asset_count`, `marker_count`, `cue_count` | usize | |
 | `magnet` | bool | Magnetic timeline on |
 | `background` | JSON | The canvas background as stored in the project file |
+| `color` | JSON | The core `ColorSettings` of the project |
+| `tried_color` | JSON or null | What the player shows instead while a setting is tried |
+| `hdr_video_count` | usize | Videos in the media pool with HLG or PQ highlights |
 | `brief` | object | `{purpose, audience, platform, tone, length, aspect, must_include, must_avoid, notes, by_user}`; empty parts are not known, `by_user` names those the user set |
 | `folder` | string or null | `null` for an unsaved scratch project |
 | `dirty` | bool | Edits not in `project.json` yet |
@@ -452,6 +461,7 @@ Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; e
 | `error` | string or null | Why probing a present file failed |
 | `uses` | usize | How many clips use it |
 | `poster` | string or null | `image://thumbs/asset/<id>` once the media worker made the poster |
+| `lut_colors` | JSON or null | For a look: what its table expects and gives |
 | `waveform_buckets` | usize | Peak count of the asset waveform once made (read them with `asset_waveform`) |
 
 ### `history`
@@ -495,6 +505,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 | `mask_shapes` | linear, mirror, circle, rectangle, heart, star |
 | `interpolations` | linear, hold, ease_in, ease_out, ease_in_out, cubic |
 | `caption_formats` | srt, vtt, lrc, ass |
+| `scopes` | For `normal` and `hdr`: the unit, the levels to draw as lines and the targets of the vectorscope; `skin_tone` in degrees |
 
 ## Preview pipeline
 
@@ -504,8 +515,10 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 - **Late frames.** During playback, frames that take longer than they last lower the quality in steps (70, 50, 35% of the chosen scale). The next pause brings it back. `EditorState::load` says so: `Reduced`, or `Behind` when even the lowest step is late.
 - After each frame of playback the worker reads the next one ahead (`Renderer::decode_ahead`).
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
-- The C++ side (`cpp/frame_provider.cpp`) registers two `QQuickImageProvider`s, `frames` and `thumbs`, before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
+- The C++ side (`cpp/frame_provider.cpp`) registers the `QQuickImageProvider`s `frames`, `scopes`, `thumbs` and `waveforms` before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
   - `frames/<generation>` — the preview picture.
+  - `frames/hdr/<generation>` — the PQ signal of the newest picture of an HDR project, while `set_hdr_view` has `window`. Twice as wide: Qt Quick turns every picture into 8 bits, so the high bytes are on the left and the low bytes on the right, and `shaders/hdr_view.frag` puts them together.
+  - `scopes/<waveform|vectorscope|histogram>/<generation>` — a diagram of the newest picture (`reframe_engine::Scopes`, 256 pixels square), while `set_scopes` is on. It measures the picture before it is made ready for a normal screen, so HDR projects show nits.
   - `waveforms/clip/<id>/<key>/<asset duration>/<from>/<columns>/<clip width>/<height>/<rrggbb>` — a part of a clip's waveform, one bar per column, drawn from the peaks of the whole file (100 per second, `waveform.rs`). Coarser levels above them keep a picture of an hour as cheap as one of a second. Trim, speed and direction are applied on the way.
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
   - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).

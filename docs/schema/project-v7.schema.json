@@ -246,6 +246,35 @@
         }
       ]
     },
+    "Area": {
+      "additionalProperties": false,
+      "description": "A part of the picture, as fractions of its width and height. A point has no size.",
+      "properties": {
+        "height": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "width": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
     "AspectPreset": {
       "oneOf": [
         {
@@ -321,6 +350,10 @@
         },
         "kind": {
           "$ref": "#/$defs/AssetKind"
+        },
+        "lut_colors": {
+          "$ref": "#/$defs/LutColors",
+          "description": "Only LUTs have colours of their own to state."
         },
         "path": {
           "description": "Relative, forward-slash path under `media/` inside the project folder.",
@@ -578,6 +611,63 @@
       ],
       "type": "string"
     },
+    "Brand": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Type"
+        },
+        "captions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptionStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The look of new captions."
+        },
+        "colors": {
+          "$ref": "#/$defs/Palette"
+        },
+        "corner_radius": {
+          "default": 0.0,
+          "description": "The radius of corners, in pixels of a canvas that is 1080 high.",
+          "format": "double",
+          "type": "number"
+        },
+        "heading": {
+          "$ref": "#/$defs/Type"
+        },
+        "logos": {
+          "items": {
+            "$ref": "#/$defs/Logo"
+          },
+          "type": "array"
+        },
+        "motion": {
+          "$ref": "#/$defs/Feel",
+          "default": "crisp"
+        },
+        "name": {
+          "type": "string"
+        },
+        "stroke_width": {
+          "default": 0.0,
+          "description": "The width of lines, in the same pixels.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "colors",
+        "heading",
+        "body"
+      ],
+      "type": "object"
+    },
     "Brief": {
       "additionalProperties": false,
       "description": "Every part may be empty.",
@@ -662,6 +752,9 @@
       "properties": {
         "background": {
           "$ref": "#/$defs/Background"
+        },
+        "color": {
+          "$ref": "#/$defs/ColorSettings"
         },
         "frame_rate": {
           "$ref": "#/$defs/FrameRate"
@@ -760,6 +853,17 @@
               "type": "null"
             }
           ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TypeRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Takes font and boldness from the brand kit."
         },
         "size": {
           "default": 48.0,
@@ -1179,6 +1283,17 @@
                 "null"
               ]
             },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TypeRole"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Takes font and weight from the brand kit."
+            },
             "shadow": {
               "anyOf": [
                 {
@@ -1346,6 +1461,21 @@
         }
       ]
     },
+    "ColorBlending": {
+      "description": "How pictures are averaged: in transparency, blurs and resizing.",
+      "oneOf": [
+        {
+          "const": "classic",
+          "description": "By their stored values, as most editors do.",
+          "type": "string"
+        },
+        {
+          "const": "light",
+          "description": "By their light, as a camera would see it.",
+          "type": "string"
+        }
+      ]
+    },
     "ColorFacts": {
       "additionalProperties": false,
       "description": "The colour labels of a video, as the numbers of ITU-T H.273, which every video format uses.",
@@ -1370,7 +1500,7 @@
           "type": "boolean"
         },
         "matrix": {
-          "description": "1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
+          "description": "0 is RGB, 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -1397,6 +1527,55 @@
         "matrix",
         "bit_depth"
       ],
+      "type": "object"
+    },
+    "ColorPrecision": {
+      "description": "How finely colours are calculated.",
+      "oneOf": [
+        {
+          "const": "standard",
+          "description": "256 levels per channel.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "More than 1,024 levels, for 10-bit video and strong grading. Slower, and twice the memory.",
+          "type": "string"
+        }
+      ]
+    },
+    "ColorRange": {
+      "description": "The brightness and colours a project can hold.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "What every screen shows (BT.709).",
+          "type": "string"
+        },
+        {
+          "const": "hdr",
+          "description": "Highlights brighter than white, and more saturated colours (BT.2020).",
+          "type": "string"
+        }
+      ]
+    },
+    "ColorSettings": {
+      "additionalProperties": false,
+      "description": "The colours of a project. HDR and blending by light always use [`ColorPrecision::High`]; see\n[`ColorSettings::is_high_precision`].",
+      "properties": {
+        "blending": {
+          "$ref": "#/$defs/ColorBlending",
+          "default": "classic"
+        },
+        "precision": {
+          "$ref": "#/$defs/ColorPrecision",
+          "default": "standard"
+        },
+        "range": {
+          "$ref": "#/$defs/ColorRange",
+          "default": "normal"
+        }
+      },
       "type": "object"
     },
     "CropRect": {
@@ -1646,6 +1825,15 @@
       "additionalProperties": true,
       "description": "Values by namespaced name, for example `com.example.rating`.",
       "type": "object"
+    },
+    "Feel": {
+      "description": "How things move.",
+      "enum": [
+        "calm",
+        "crisp",
+        "playful"
+      ],
+      "type": "string"
     },
     "FillRule": {
       "enum": [
@@ -2246,6 +2434,38 @@
       "required": [
         "clip"
       ],
+      "type": "object"
+    },
+    "Logo": {
+      "additionalProperties": false,
+      "description": "A version of the logo, for example one for dark backgrounds.",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "asset"
+      ],
+      "type": "object"
+    },
+    "LutColors": {
+      "additionalProperties": false,
+      "description": "What a LUT expects and what it gives.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        },
+        "output": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        }
+      },
       "type": "object"
     },
     "Mark": {
@@ -2934,6 +3154,37 @@
         }
       ]
     },
+    "Palette": {
+      "additionalProperties": false,
+      "description": "The colours by role.",
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "background": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "muted": {
+          "$ref": "#/$defs/Rgba",
+          "description": "Text that matters less."
+        },
+        "surface": {
+          "$ref": "#/$defs/Rgba",
+          "description": "Cards and boxes on the background."
+        },
+        "text": {
+          "$ref": "#/$defs/Rgba"
+        }
+      },
+      "required": [
+        "background",
+        "surface",
+        "text",
+        "muted",
+        "accent"
+      ],
+      "type": "object"
+    },
     "ParamValue": {
       "oneOf": [
         {
@@ -3077,6 +3328,59 @@
       },
       "type": "object"
     },
+    "Pin2": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "description": "What was done about it. A note without an answer is open.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Area"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`None` is the whole picture."
+        },
+        "clips": {
+          "description": "What was there when it was written. A clip that was deleted since is still named.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "It moves along with the main-track clip under it.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "text": {
+          "type": "string"
+        },
+        "to": {
+          "description": "The same as `from` for a moment.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "Place": {
       "enum": [
         "start",
@@ -3122,8 +3426,8 @@
       "type": "object"
     },
     "Rgba": {
-      "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB).",
-      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB). A role of the brand kit after it, as in `#FFCC00FF accent`, makes it follow the kit.",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
       "type": "string"
     },
     "Shadow": {
@@ -3419,6 +3723,23 @@
       ],
       "type": "object"
     },
+    "TableColors": {
+      "description": "How the numbers in a LUT are meant.",
+      "oneOf": [
+        {
+          "enum": [
+            "hlg",
+            "pq"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "The values of a normal video file. Log footage counts as one: a camera's LUT gets the log\nvalues the camera recorded.",
+          "type": "string"
+        }
+      ]
+    },
     "Teleprompter": {
       "additionalProperties": false,
       "properties": {
@@ -3611,6 +3932,17 @@
             "string",
             "null"
           ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TypeRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Takes font and weight from the brand kit."
         },
         "shadow": {
           "anyOf": [
@@ -3845,6 +4177,33 @@
       ],
       "type": "object"
     },
+    "Type": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "weight"
+      ],
+      "type": "object"
+    },
+    "TypeRole": {
+      "description": "What a text is for in a kit.",
+      "enum": [
+        "heading",
+        "body"
+      ],
+      "type": "string"
+    },
     "VocalIsolation": {
       "description": "Classical center-channel vocal processing: mid/side extraction, **not** a learned\nsource separator. It assumes the vocals sit in the middle of a stereo mix; anything\npanned off-center is treated as an instrument and survives both modes.",
       "oneOf": [
@@ -3898,6 +4257,17 @@
       },
       "type": "array"
     },
+    "brand": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Brand"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Colours, type and motion that the project holds on to (v7)."
+    },
     "brief": {
       "$ref": "#/$defs/Brief",
       "description": "What the video is for; left out while nothing is known (v7)."
@@ -3947,6 +4317,13 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "pins": {
+      "description": "Notes on the picture, in the order they were written (v7).",
+      "items": {
+        "$ref": "#/$defs/Pin2"
+      },
+      "type": "array"
     },
     "teleprompter": {
       "$ref": "#/$defs/Teleprompter",

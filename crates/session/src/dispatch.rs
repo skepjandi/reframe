@@ -19,13 +19,17 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
-use reframe_core::{Background, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
+use reframe_core::{
+    Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
+};
 use reframe_fx::effects::{self, ParamKind};
+use reframe_media::VideoColors;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
+use crate::downloads::Consent;
 use crate::error::{AppError, Result};
-use crate::export_job::ExportSettings;
+use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
@@ -85,6 +89,10 @@ pub const ACTIONS: &[&str] = &[
     "set_canvas",
     "set_aspect",
     "set_background",
+    "set_color",
+    "try_color",
+    "set_scopes",
+    "set_hdr_view",
     "set_magnet",
     // assets
     "bundled_assets",
@@ -131,6 +139,7 @@ pub const ACTIONS: &[&str] = &[
     "apply_filter",
     "remove_filter",
     "set_lut",
+    "set_lut_colors",
     "set_curves",
     "set_hsl",
     "add_effect",
@@ -157,6 +166,10 @@ pub const ACTIONS: &[&str] = &[
     "add_marker",
     "move_marker",
     "remove_marker",
+    // notes on the picture
+    "add_pin",
+    "set_pin",
+    "remove_pin",
     // captions
     "import_captions",
     "export_captions",
@@ -170,6 +183,16 @@ pub const ACTIONS: &[&str] = &[
     "remove_all_captions",
     // prompter
     "set_brief",
+    // brand kit
+    "kits",
+    "use_kit",
+    "set_brand",
+    "save_kit",
+    "delete_kit",
+    "import_kit",
+    "export_kit",
+    "set_default_kit",
+    "suggest_palette",
     "set_teleprompter",
     "run_teleprompter",
     // smart
@@ -200,8 +223,21 @@ pub const ACTIONS: &[&str] = &[
     "start_voiceover",
     "stop_voiceover",
     "cancel_voiceover",
+    // models
+    "model_offer",
+    "download_models",
+    "cancel_download",
+    "delete_model",
+    // check
+    "check_edit",
+    "close_check",
+    // dictation
+    "start_dictation",
+    "stop_dictation",
+    "close_dictation",
     // export
     "start_export",
+    "export_colors",
     "cancel_export",
 ];
 
@@ -331,6 +367,14 @@ impl Args<'_> {
                 .map(Some),
             Some(_) => Err(bad(key, "a list of ids")),
         }
+    }
+
+    fn texts(&self, key: &str) -> Result<Vec<String>> {
+        let wrong = || bad(key, "a list of texts");
+        let items = self.req(key)?.as_array().ok_or_else(wrong)?.iter();
+        items
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(wrong))
+            .collect()
     }
 
     /// Files, as paths or `file:` addresses; one may stand alone.
@@ -486,6 +530,11 @@ fn auto_cut_config(a: &Args<'_>) -> Result<AutoCutConfig> {
     Ok(config)
 }
 
+fn color_settings(value: &Value) -> Result<ColorSettings> {
+    serde_json::from_value(value.clone())
+        .map_err(|e| AppError::invalid(format!("not colour settings: {e}")))
+}
+
 impl EditorState {
     /// The background form of a smart action: the same arguments as the action named `tool`.
     fn smart_request(&self, tool: &str, a: &Args<'_>) -> Result<SmartRequest> {
@@ -538,8 +587,16 @@ impl EditorState {
             }
             Err(error) => {
                 let message = error.to_string();
-                self.set_error(Some(message.clone()));
-                ActionResult::err(message)
+                let Some(offer) = self.offer_for(&error) else {
+                    self.set_error(Some(message.clone()));
+                    return ActionResult::err(message);
+                };
+                // Not a failure yet: the interface asks whether to download it.
+                self.set_error(None);
+                ActionResult {
+                    data: json!({ "offer": offer }),
+                    ..ActionResult::err(message)
+                }
             }
         }
     }
@@ -797,6 +854,22 @@ impl EditorState {
                         .map_err(|e| AppError::invalid(format!("not a background: {e}")))?;
                 self.set_background(background)
             }
+            "set_color" => self.set_color(color_settings(a.req("color")?)?),
+            "try_color" => {
+                self.try_color(a.get("color").map(color_settings).transpose()?);
+                none
+            }
+            "set_scopes" => {
+                self.set_scopes(a.flag("on", true)?);
+                none
+            }
+            "set_hdr_view" => {
+                self.set_hdr_view(crate::state::HdrView {
+                    window: a.flag("window", false)?,
+                    marks: a.flag("marks", false)?,
+                });
+                none
+            }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),
             // ---------------- assets
             "start_import" => {
@@ -933,6 +1006,11 @@ impl EditorState {
             }
             "remove_filter" => self.remove_filter(a.opt_id("clip")?),
             "set_lut" => self.set_lut(a.opt_id("clip")?, a.opt_id("lut")?),
+            "set_lut_colors" => {
+                let colors: LutColors = serde_json::from_value(a.req("colors")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not the colours of a look: {e}")))?;
+                self.set_lut_colors(a.id("lut")?, colors)
+            }
             "set_curves" => {
                 let curves = serde_json::from_value(a.req("curves")?.clone())
                     .map_err(|e| AppError::invalid(format!("not tone curves: {e}")))?;
@@ -1001,6 +1079,28 @@ impl EditorState {
             ),
             "move_marker" => self.move_marker(a.id("marker")?, a.ticks("time")?),
             "remove_marker" => self.remove_marker(a.id("marker")?),
+            // ---------------- notes on the picture
+            "add_pin" => {
+                let area = a.get("area").filter(|area| !area.is_null());
+                let area = area.map(|area| serde_json::from_value(area.clone()));
+                let area = area
+                    .transpose()
+                    .map_err(|_| bad("area", "x, y, width and height"))?;
+                self.add_pin(
+                    a.str("text")?,
+                    a.opt_ticks("from")?,
+                    a.opt_ticks("to")?,
+                    area,
+                )
+            }
+            "set_pin" => {
+                let answer = match a.flag("open", false)? {
+                    true => Some(None),
+                    false => a.opt_str("answer")?.map(Some),
+                };
+                self.set_pin(a.id("pin")?, a.opt_str("text")?, answer)
+            }
+            "remove_pin" => self.remove_pin(a.id("pin")?),
             // ---------------- captions
             "import_captions" => {
                 let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {
@@ -1099,6 +1199,22 @@ impl EditorState {
                 self.style_cues(a.ids("cues")?.as_deref(), style)
             }
             "remove_all_captions" => self.remove_all_captions(),
+            "kits" => Ok(Outcome::data(self.kits())),
+            "use_kit" => self.use_kit(a.str("kit")?),
+            "set_brand" => {
+                let brand = a.get("brand").filter(|brand| !brand.is_null());
+                let brand = brand.map(|brand| serde_json::from_value(brand.clone()));
+                let brand = brand.transpose();
+                let brand =
+                    brand.map_err(|e| AppError::invalid(format!("not a brand kit: {e}")))?;
+                self.set_brand(brand)
+            }
+            "save_kit" => self.save_kit(),
+            "delete_kit" => self.delete_kit(a.str("kit")?),
+            "import_kit" => self.import_kit(&a.path("path")?),
+            "export_kit" => self.export_kit(&a.path("path")?),
+            "set_default_kit" => self.set_default_kit(a.opt_str("kit")?),
+            "suggest_palette" => self.suggest_palette(a.id("asset")?),
             "set_brief" => {
                 let text = |key| Ok::<_, AppError>(a.opt_str(key)?.map(str::to_owned));
                 let list = |key: &str| {
@@ -1204,6 +1320,52 @@ impl EditorState {
                 )?;
                 self.apply_template(&a.path("path")?, fills)
             }
+            "model_offer" => {
+                let models = a.texts("models")?;
+                let models: Vec<&str> = models.iter().map(String::as_str).collect();
+                let offer = self.model_offer(&models)?;
+                Ok(Outcome::data(json!(offer)))
+            }
+            "download_models" => {
+                let consent = Consent {
+                    models: a.texts("models")?,
+                    bytes: a
+                        .req("bytes")?
+                        .as_u64()
+                        .ok_or_else(|| bad("bytes", "a size"))?,
+                    hosts: a.texts("hosts")?,
+                };
+                self.download_models(&consent)?;
+                none
+            }
+            "check_edit" => {
+                self.start_check()?;
+                none
+            }
+            "close_check" => {
+                self.close_check();
+                none
+            }
+            "start_dictation" => {
+                self.start_dictation()?;
+                none
+            }
+            "stop_dictation" => {
+                self.stop_dictation()?;
+                none
+            }
+            "close_dictation" => {
+                self.close_dictation();
+                none
+            }
+            "cancel_download" => {
+                self.cancel_download(a.str("model")?)?;
+                none
+            }
+            "delete_model" => {
+                self.delete_model(a.str("model")?)?;
+                none
+            }
             "generate_proxies" => {
                 self.generate_proxies(a.opt_f64("scale")?.unwrap_or(0.5))?;
                 none
@@ -1223,6 +1385,11 @@ impl EditorState {
             "start_export" => {
                 let mut settings = ExportSettings::new(a.path("output")?);
                 settings.preset = a.opt_str("preset")?.map(str::to_owned);
+                if let Some(name) = a.opt_str("colors")? {
+                    settings.colors = VideoColors::parse(name)
+                        .ok_or_else(|| bad("colors", "normal, deep, hlg or pq"))?;
+                }
+                settings.also_normal = a.flag("also_normal", false)?;
                 settings.short_side = a.opt_u32("short_side")?;
                 settings.frame_rate = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
                     (Some(n), d) => Some((n, d.unwrap_or(1))),
@@ -1244,6 +1411,7 @@ impl EditorState {
                 self.start_export(&settings)?;
                 none
             }
+            "export_colors" => Ok(Outcome::data(json!(available_colors()))),
             "cancel_export" => {
                 self.cancel_export()?;
                 none

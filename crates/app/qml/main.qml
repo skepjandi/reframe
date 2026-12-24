@@ -18,6 +18,10 @@ ApplicationWindow {
     Editor {
         id: backend
         onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
+        onMediaShared: count => {
+            shareSheet.count = count
+            shareSheet.open()
+        }
     }
     Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
@@ -278,6 +282,11 @@ ApplicationWindow {
         fontFamilies = []
         _loadFonts()
     }
+    // For panels that offer fonts without a text being selected.
+    function needFonts() {
+        if (fontFamilies.length === 0)
+            Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
+    }
     function _loadFonts() {
         if (wantsFonts)
             Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
@@ -329,8 +338,69 @@ ApplicationWindow {
     }
     property bool cropping: false
     property bool pickingColor: false
+    // Notes on the picture. One about a moment is shown for a second.
+    property bool pinning: false
+    readonly property var pinsNow: {
+        var at = playheadData.playhead, second = Format.secondsToTicks(1), number = 0, out = []
+        for (var i = 0; i < timelineData.pins.length; i++) {
+            var pin = timelineData.pins[i]
+            if (pin.answer !== null)
+                continue
+            number++
+            if (at >= pin.from && at < Math.max(pin.to, pin.from + second))
+                out.push({ pin: pin, number: number })
+        }
+        return out
+    }
+    // Opens the chat with these words, for the user to go on.
+    function askAbout(words) {
+        pickWorkspace("chat")
+        chatStore.draft = words + " " + chatStore.draft
+    }
+    function selectedNames() {
+        var found = agent("find", { text: "" })
+        if (!found.ok)
+            return ""
+        var clips = found.result.things.filter(function (thing) { return thing.kind === "clip" })
+        return clips.slice(0, selectionData.clips.length).map(function (thing) { return thing.token }).join(" ")
+    }
+    function placeNote(on) {
+        if (on && project.clip_count === 0) {
+            shell.toasts.show("Add something to the timeline first", "info")
+            return
+        }
+        if (on)
+            act("pause", {})
+        pinning = on
+    }
     readonly property bool canCrop: inspectorData.stage !== null && ["video", "image"].indexOf(inspectorData.kind) >= 0
     onCanCropChanged: if (!canCrop) cropping = false
+    // The scopes cost time for every picture, so they are measured only while they can be seen.
+    property bool scopesWanted: false
+    function _toolShown(id) { return shell.tool === id && !shell.chatting && (!Theme.phone || shell.toolPanel.opened) }
+    readonly property bool measuring: scopesWanted && _toolShown("color")
+    onMeasuringChanged: act("set_scopes", { on: measuring })
+    readonly property bool hdrProject: !!project.color && project.color.range === "hdr"
+    property bool hdrWindowWanted: false
+    readonly property string previewGeneration: backend.previewUrl.toString().split("/").pop()
+    property bool markingHighlights: false
+    readonly property var hdrView: ({ window: hdrWindowWanted && hdrProject, marks: markingHighlights && hdrProject })
+    onHdrViewChanged: act("set_hdr_view", hdrView)
+    Loader {
+        id: hdrWindow
+        // it is made anew on another screen
+        function renew() { active = false; active = Qt.binding(() => win.hdrView.window) }
+        active: win.hdrView.window
+        sourceComponent: HdrWindow {
+            visible: true
+            generation: win.previewGeneration
+            aspect: win.project.width / win.project.height
+            onScreenMoved: Qt.callLater(hdrWindow.renew)
+            onDismissed: win.hdrWindowWanted = false
+        }
+    }
+    readonly property bool canvasShown: _toolShown("canvas")
+    onCanvasShownChanged: if (!canvasShown && project.tried_color) act("try_color", {})
     property bool windowedMaximized: false
     function setFullscreen(on) {
         if (on)
@@ -346,7 +416,41 @@ ApplicationWindow {
     property string mediaSelection: ""
 
     function act(action, args) {
-        return JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+        var result = JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+        if (!result.ok && result.data && result.data.offer) {
+            modelOffer.wanted = { action: action, args: args || ({}), folder: project.folder || "", models: result.data.offer.models }
+            modelOffer.offer = result.data.offer
+            modelOffer.open()
+        }
+        return result
+    }
+    // The result stays until the project is closed; only a changed project is checked again by itself.
+    function checkEdit() {
+        if (checkDialog.check.state !== "running" && (!checkDialog.report || checkDialog.report.revision !== project.revision)
+                && !act("check_edit", {}).ok)
+            return
+        checkDialog.open()
+    }
+    readonly property var onDeviceModels: JSON.parse(backend.models)
+    onOnDeviceModelsChanged: goOnWithModels()
+    // What waits for the models that are being downloaded: {action, args, folder, models}.
+    property var waitsForModels: null
+    function goOnWithModels() {
+        var waits = waitsForModels
+        if (waits === null)
+            return
+        var mine = onDeviceModels.models.filter(function (m) { return waits.models.indexOf(m.id) >= 0 })
+        var some = function (state) { return mine.some(function (m) { return m.state === state }) }
+        if (some("running") || some("waiting"))
+            return
+        waitsForModels = null
+        if (some("failed")) {
+            modelSettingsDialog.open()
+        } else if (mine.every(function (m) { return m.state === "installed" })) {
+            modelSettingsDialog.close()
+            if (waits.folder === (project.folder || ""))
+                act(waits.action, waits.args)
+        }
     }
     // The sequences bound to the action `id` ("Ctrl+S" style strings; empty when unbound).
     function sequencesFor(id) {
@@ -482,6 +586,7 @@ ApplicationWindow {
         if (pick !== null)
             act("select", { clips: [String(pick.id)] })
     }
+    property var exportColors: ({})
     function uniqueExportPath(extension) {
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
@@ -1045,6 +1150,19 @@ ApplicationWindow {
         markedClips: win.agentStatus.changed.map(String)
         onWorkspacePicked: id => win.pickWorkspace(id)
         onAgentSettingsRequested: agentSettingsDialog.open()
+        onModelSettingsRequested: modelSettingsDialog.open()
+        onCheckRequested: win.checkEdit()
+        onNotesRequested: notesDialog.open()
+        onRangeActionRequested: (action, from, to) => {
+            if (action === "ask") {
+                win.askAbout("From " + Format.timecode(from, project.fps_num, project.fps_den) + " to " + Format.timecode(to, project.fps_num, project.fps_den) + ":")
+            } else {
+                act("pause", {})
+                noteDialog.area = null
+                noteDialog.span = { from: String(from), to: String(to) }
+                noteDialog.open()
+            }
+        }
         detailsSlot: inspectorPanel
         stageSlot: Component {
             Item {
@@ -1066,6 +1184,12 @@ ApplicationWindow {
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     asynchronous: true
+                }
+                Badge {
+                    visible: win.hdrProject && !backend.playing && !shell.fullscreen
+                    text: win.markingHighlights ? "Stripes: brighter than white" : "HDR shown in normal colours"
+                    x: Theme.space2
+                    y: Theme.space2
                 }
                 TransformOverlay {
                     visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip
@@ -1138,6 +1262,7 @@ ApplicationWindow {
             mask: maskPanel,
             chroma: chromaPanel,
             canvas: canvasPanel,
+            brand: brandPanel,
             color: colorPanel,
             stickers: stickerPanel,
             adjust: inspectorPanel,
@@ -1155,8 +1280,11 @@ ApplicationWindow {
                 shell.toasts.show("Add something to the timeline before exporting", "info")
             else if (exportData.state === "running" && !Theme.touch)
                 shell.toasts.show("An export is already running", "info")
-            else
+            else {
+                // asked now and not at the start: it opens every encoder once
+                win.exportColors = act("export_colors", {}).data
                 Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
+            }
         }
         magnet: project.magnet
         previewScale: timelineData.preview_scale
@@ -1173,6 +1301,16 @@ ApplicationWindow {
         player.cropping: win.cropping
         player.canCrop: win.canCrop
         player.picking: win.pickingColor
+        player.pinning: win.pinning
+        player.pins: win.pinsNow
+        player.onPinningToggled: on => win.placeNote(on)
+        player.onAreaPicked: area => {
+            win.pinning = false
+            noteDialog.area = area
+            noteDialog.span = null
+            noteDialog.open()
+        }
+        player.onPinPicked: notesDialog.open()
         player.onLoopToggled: on => act("set_loop", { enabled: on })
         player.onCropToggled: on => win.cropping = on && win.canCrop
         player.onPointPicked: (x, y) => {
@@ -1195,6 +1333,7 @@ ApplicationWindow {
             else if (action === "extract_audio") act("extract_audio", {})
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
+            else if (action === "ask_agent") win.askAbout(win.selectedNames())
             else if (action === "group") act("group_clips", {})
             else if (action === "ungroup") act("ungroup_clip", {})
             else if (action === "ripple_delete") edit("delete_clips", { ripple: true })
@@ -1265,7 +1404,12 @@ ApplicationWindow {
             onMediaRequested: win.requestImport()
             onSkillsRequested: skillsDialog.open()
             onSetupRequested: agentSettingsDialog.open()
+            canDictate: win.canRecord
+            dictation: JSON.parse(backend.dictation)
+            onDictationToggled: on => act(on ? "start_dictation" : "stop_dictation", {})
+            onDictationTaken: Qt.callLater(function () { act("close_dictation", {}) })
             onChangesRequested: turn => win.showChanges(turn)
+            onCheckRequested: win.checkEdit()
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
             onHelperRequested: name => helperDialog.read(name)
@@ -1282,6 +1426,92 @@ ApplicationWindow {
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
         run: win.agent
+    }
+    CheckDialog {
+        id: checkDialog
+        check: JSON.parse(backend.check)
+        revision: project.revision
+        fpsNum: project.fps_num
+        fpsDen: project.fps_den
+        onStartRequested: act("check_edit", {})
+        onPlacePicked: finding => {
+            close()
+            if (win.workspace === "chat" && Theme.phone)
+                win.pickWorkspace("edit")
+            act("seek", { time: String(finding.from) })
+            if (finding.clips.length > 0)
+                act("select", { clips: finding.clips.map(String), mode: "replace" })
+        }
+        // Nobody waits for it any more.
+        onClosed: if (check.state === "running") act("close_check", {})
+    }
+    ModelOffer {
+        id: modelOffer
+        property var wanted: null
+        onAccepted: {
+            if (!win.act("download_models", { models: offer.models, bytes: offer.bytes, hosts: offer.hosts }).ok)
+                return
+            win.waitsForModels = wanted
+            modelSettingsDialog.open()
+        }
+    }
+    ModelSettings {
+        id: modelSettingsDialog
+        models: win.onDeviceModels
+        act: win.act
+        onLinkRequested: address => win.openLink(address)
+    }
+    NotesDialog {
+        id: notesDialog
+        pins: timelineData.pins
+        fpsNum: project.fps_num
+        fpsDen: project.fps_den
+        canAsk: win.agentStatus.ready === "ready"
+        onAddRequested: {
+            close()
+            win.placeNote(true)
+        }
+        onGoRequested: pin => {
+            close()
+            act("seek", { time: String(pin.from) })
+        }
+        // The words go into the user's own message, to read and change before it is sent.
+        onAskRequested: pin => {
+            close()
+            act("seek", { time: String(pin.from) })
+            win.askAbout("@note#" + pin.id + " " + pin.text)
+        }
+        onAnswered: (pin, answer) => act("set_pin", answer === null ? { pin: pin.id, open: true } : { pin: pin.id, answer: answer })
+        onRemoveRequested: pin => act("remove_pin", { pin: pin.id })
+    }
+    Modal {
+        id: noteDialog
+        property var area: null
+        property var span: null     // {from, to}, or null for the playhead
+        title: "Write a note"
+        acceptText: "Save"
+        acceptEnabled: noteText.text.trim() !== ""
+        onAboutToShow: {
+            noteText.text = ""
+            noteText.forceActiveFocus()
+        }
+        onAccepted: {
+            var note = { text: noteText.text }
+            if (area !== null)
+                note.area = area
+            if (span !== null) {
+                note.from = span.from
+                note.to = span.to
+            }
+            act("add_pin", note)
+        }
+        Field {
+            id: noteText
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            name: "What should change here"
+            placeholder: "What should change here"
+        }
     }
     AgentSettings {
         id: agentSettingsDialog
@@ -1326,6 +1556,7 @@ ApplicationWindow {
         InspectorPanel {
             inspector: inspectorData
             fonts: win.fontFamilies
+            kit: win.project.brand ? win.project.brand.colors : null
             focusSection: shell.tool === "speed" ? "speed" : (shell.tool === "volume" ? "audio" : "")
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
             onKeyframeToggled: path => act("toggle_keyframe", { path: path })
@@ -1492,6 +1723,40 @@ ApplicationWindow {
         }
     }
     Component {
+        id: brandPanel
+        BrandPanel {
+            id: brandView
+            property var listed: ({ kits: [], "default": null })
+            function reload() { listed = act("kits", {}).data || listed }
+            Component.onCompleted: {
+                reload()
+                win.needFonts()
+            }
+            brand: win.project.brand
+            kits: listed.kits
+            defaultKit: listed["default"] || ""
+            fonts: win.fontFamilies
+            pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
+            onKitPicked: id => act("use_kit", { kit: id })
+            onBrandEdited: brand => act("set_brand", { brand: brand })
+            onCleared: act("set_brand", { brand: null })
+            onSaveRequested: {
+                if (act("save_kit", {}).ok)
+                    shell.toasts.show("Saved. You can pick this kit in other projects", "success")
+                reload()
+            }
+            onDeleteRequested: id => { act("delete_kit", { kit: id }); reload() }
+            onDefaultPicked: id => { act("set_default_kit", id === "" ? {} : { kit: id }); reload() }
+            onImportRequested: kitImportDialog.open()
+            onExportRequested: kitExportDialog.open()
+            onPaletteRequested: asset => {
+                var result = act("suggest_palette", { asset: asset })
+                if (result.ok)
+                    act("set_brand", { brand: Object.assign({}, win.project.brand, { colors: result.data.colors }) })
+            }
+        }
+    }
+    Component {
         id: canvasPanel
         CanvasPanel {
             project: win.project
@@ -1506,6 +1771,14 @@ ApplicationWindow {
             onRatePicked: (num, den) => act("set_canvas", { width: win.project.width, height: win.project.height, fps_num: num, fps_den: den })
             onAspectPicked: id => act("set_aspect", { preset: id })
             onBackgroundPicked: background => act("set_background", { background: background })
+            onColorTried: color => act("try_color", color === null ? {} : { color: color })
+            onColorPicked: color => act("set_color", { color: color })
+            canShowHdr: ["osx", "ios", "windows"].indexOf(Qt.platform.os) >= 0
+            hdrWindow: win.hdrWindowWanted
+            hdrOnScreen: hdrWindow.item !== null && hdrWindow.item.showsHdr
+            onHdrWindowToggled: on => win.hdrWindowWanted = on
+            marking: win.markingHighlights
+            onMarkingToggled: on => win.markingHighlights = on
         }
     }
     Component {
@@ -1567,6 +1840,12 @@ ApplicationWindow {
                     act("set_lut", { lut: asset })
             })
             onLutCleared: act("set_lut", {})
+            onLutColorsEdited: (id, colors) => act("set_lut_colors", { lut: id, colors: colors })
+            scales: registriesData.scopes
+            hdr: (win.project.tried_color || win.project.color).range === "hdr"
+            generation: win.previewGeneration
+            measuring: win.scopesWanted
+            onMeasuringToggled: on => win.scopesWanted = on
             onImportRequested: win.requestImport()
             onCurvesEdited: curves => act("set_curves", { curves: curves })
             onHslEdited: shift => act("set_hsl", { shift: shift })
@@ -1703,6 +1982,8 @@ ApplicationWindow {
         canvasFps: project.fps
         playheadTicks: String(playheadData.playhead)
         ranges: win.exportRanges
+        hdrProject: win.project.color.range === "hdr"
+        available: win.exportColors
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
@@ -1727,6 +2008,8 @@ ApplicationWindow {
             canvasFps: project.fps
             playheadTicks: String(playheadData.playhead)
             ranges: win.exportRanges
+            hdrProject: project.color.range === "hdr"
+            available: win.exportColors
         }
     }
     TemplateDialog {
@@ -1776,6 +2059,18 @@ ApplicationWindow {
             win.pendingReplace = null
         }
     }
+    ShareSheet {
+        id: shareSheet
+        // the phone's project list is up while an old project is still loaded behind it
+        projectName: win.page === "editor" && win.project.folder ? win.project.name : ""
+        onNewProjectRequested: win.guardedReplace(function (discard) {
+            var made = win.act("new_project", { width: 1080, height: 1920, discard: discard })
+            win.openEditorWith(made)
+            if (made.ok)
+                backend.pickMedia("shared")
+        })
+        onAddRequested: backend.pickMedia("shared")
+    }
     ImportSheet {
         id: importSheet
         onPhotosRequested: win.importFrom("photos")
@@ -1816,6 +2111,24 @@ ApplicationWindow {
             act("export_captions", {
                 format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
             })
+        }
+    }
+    FileDialog {
+        id: kitImportDialog
+        title: "Open a brand kit"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Brand kits (*.json)"]
+        onAccepted: act("import_kit", { path: selectedFile.toString() })
+    }
+    FileDialog {
+        id: kitExportDialog
+        title: "Share the brand kit"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["Brand kits (*.json)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            act("export_kit", { path: selectedFile.toString() })
         }
     }
     FileDialog {

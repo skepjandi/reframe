@@ -25,6 +25,7 @@ Costs, stated plainly:
 |-------|-------|------|
 | QML | `crates/app/qml/` | Window, panels, gestures, theme. Reads JSON the editor publishes and calls its invokables. No project logic, no parsing beyond reading that JSON |
 | Phone import pickers | `crates/app/src/media_picker.rs`, `ios/media_picker.mm`, `android/package/src/surf/reframe/ReframeActivity.java`, `crates/app/cpp/media_picker_android.cpp` | On iOS and Android the Import action opens an `ImportSheet` (Photos & videos, Files); desktop opens the file dialog. `Editor.pickMedia(kind)` starts a native picker (iOS: `PHPickerViewController`, photos only; Android: system photo picker and document picker, through a `QtActivity` subclass that copies each content URI into the cache and answers over JNI) and returns `false` where there is none, so the shell falls back to `FileDialog`. The answer arrives as the `mediaPicked(paths, failed)` signal and goes through `import_media`. Qt's own Android `FileDialog` returns `content://` URLs that `import_media` cannot open, which is why Android Files is native too. Built and linked by `ios/CMakeLists.txt` (PhotosUI) and `build.rs` (Android only). Android was exercised on an API 37 arm64 emulator (photo picker, two items, both imported into a saved project); iOS was built and linked for the simulator but not run: the only simulator runtime that runs Qt's x86_64 iOS build is iOS 18, which is not installed, so `PHPickerViewController` is unexercised and no phone was used `[INFERENCE]` |
+| Sharing into reframe | `ShareActivity.java`, `ReframeActivity.java`, `crates/app/src/media_picker.rs`, `ShareSheet.qml` | Android only. *Share* in another app opens reframe and asks: a new project, or the open one. Then the files take the way of the pickers. iOS needs an extension of its own with a shared app group, which is not there |
 | The updater object | `crates/app/src/updater.rs`, `qml/UpdateDialog.qml` | `Updater` is a second small `QObject`: a `state` JSON property (`supported`, `phase`, `current`, `latest`, `notes`, `downloaded`, `total`, `error`, `auto_check`) and `setConfigDir`, `check`, `install`, `setAutoCheck`, `restart`. All logic is in `reframe-update` ([Update Crate](./update-crate.md)); `supported` is false on store builds and development runs, which hides the menu entry. `--selftest` never calls `setConfigDir`, so tests make no network request |
 | The editor object | `crates/app/src/editor.rs` | `Editor` is a `QObject` whose properties are the JSON snapshots the session publishes (`project`, `timeline`, `inspector`, `assets`, `history`, `registries`, `exportStatus`, `recent`, plus `previewUrl`, `playing`, `playhead` and the last error `message`). One invokable, `invoke(action, argsJson)`, runs every action; a few hot paths (`undo`, `redo`, `play`, `pause`, `togglePlay`, `seek`) have their own. Worker threads (preview, media, export) wake it through a notifier; a 16 ms ticker runs only while playing |
 | `EditorState` | `crates/session/src/state.rs` | The editor's session and actions without Qt (project store, history, selection, playhead, zoom, workers), unit-tested without a window |
@@ -66,6 +67,16 @@ The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, s
 ## Preview surface
 
 Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provider.cpp` calling into `preview.rs`): the session publishes `previewUrl` as `image://frames/<generation>`, and clip thumbnails and asset posters come from the same bridge (`image://thumbs/…`). Details in [App Session](./app-session.md#preview-pipeline); the design options considered are in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
+
+### HDR on screen
+
+`qml/HdrWindow.qml` is a window of its own for the picture of an HDR project (macOS, iOS from 16 on, and Windows). Everything else is drawn for normal screens.
+
+- It asks for scRGB with `_qt_sg_hdr_format`, a property that Qt 6.9.3 reads when it makes the window's swap chain (`QSGRhiSupport::applySwapChainFormat`). On a screen without HDR, Qt silently takes the normal format, so `cpp/hdr_window.cpp` reads what it became and sets `showsHdr`. It needs `rhi/qrhi.h`; `build.rs` finds the folder.
+- Qt Quick turns every picture into 8 bits. `image://frames/hdr/<generation>` therefore holds the high and the low bytes of the 16-bit PQ signal side by side, and `shaders/hdr_view.frag` joins them, converts to linear BT.709 and scales to the window's white: 1.0 on a Mac, 203/80 on Windows.
+- `shaders/build.sh` compiles the shader with `qsb`; the result is committed.
+- Android and Linux do not offer it: Qt Quick draws there with OpenGL, which has no HDR windows in Qt 6.9. It would need the app to be drawn with Vulkan.
+- **After a Qt update**, check that the property still works: on an HDR screen the window's title must be "HDR picture".
 
 ## Qt version and modules
 

@@ -18,6 +18,8 @@ QtObject {
         phoneToolbar()
         phoneBack()
         phoneBounds()
+        colours()
+        exportColours()
         panelEdges()
         phoneSheets()
         phoneHome()
@@ -204,6 +206,16 @@ QtObject {
         t.clear()
     }
 
+    function findByText(root, text) {
+        if (root.text === text && root.visible)
+            return root
+        for (var i = 0; i < root.children.length; i++) {
+            var found = findByText(root.children[i], text)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
     function findByName(root, name) {
         var found = null
         function walk(it) {
@@ -400,6 +412,21 @@ QtObject {
         t.eq(importSheet.chosen, "files", "the files row asks for the document picker")
         t.clear()
 
+        var share = t.make('ShareSheet { property string chosen: ""; count: 2; onNewProjectRequested: chosen = "new"; onAddRequested: chosen = "add" }')
+        share.open()
+        t.pause()
+        t.check(findByName(share.contentItem, "Add to the open project") === null, "without a project there is nothing to add to")
+        t.tap(t.at(findByName(share.contentItem, "Start a new project")))
+        t.pause()
+        t.eq(share.chosen, "new", "shared media can start a project")
+        share.projectName = "Holiday"
+        share.open()
+        t.pause()
+        t.tap(t.at(findByName(share.contentItem, "Add to the open project")))
+        t.pause()
+        t.eq(share.chosen, "add", "or go into the open one")
+        t.clear()
+
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
             + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
@@ -509,6 +536,89 @@ QtObject {
         t.same(insp.log, [["speed", 2]], "the speed tool offers preset rates")
         t.clear()
         t.setClass("desktop")
+    }
+
+    function colours() {
+        t.setClass("desktop")
+        var normal = '{ range: "normal", precision: "standard", blending: "classic" }'
+        var canvas = t.make('CanvasPanel { x: 0; y: 0; width: 360; height: 900; property var log: [];'
+            + ' project: ({ width: 1920, height: 1080, fps_num: 30, fps_den: 1, background: { solid: "#000000" }, color: ' + normal + ', tried_color: null, hdr_video_count: 2 });'
+            + ' onColorTried: c => { log.push(["try", c === null ? null : c.range]); project = Object.assign({}, project, { tried_color: c }) }'
+            + ' onColorPicked: c => { log.push(["set", c.range, c.precision, c.blending]); project = Object.assign({}, project, { color: c, tried_color: null }) } }')
+        t.settle()
+        var range = findByName(canvas, "Brightness range")
+        t.check(findByName(canvas, "Mark what is brighter than white") === null, "a normal project has no HDR helpers")
+        t.check(findByName(canvas, "Use HDR") === null, "nothing is asked before HDR is picked")
+        range.choose(1)
+        t.settle()
+        t.same(canvas.log, [["try", "hdr"]], "picking HDR only tries it")
+        t.eq(range.current, 1, "the control shows what is tried")
+        t.check(findByText(canvas, "2 HDR videos keep their full highlights.") !== null, "the card says what changes")
+        findByName(canvas, "Keep as it was").activated()
+        t.settle()
+        t.same(canvas.log[1], ["try", null], "the trial can be ended")
+        t.eq(range.current, 0, "and the control returns")
+        range.choose(1)
+        t.settle()
+        findByName(canvas, "Use HDR").activated()
+        t.settle()
+        t.same(canvas.log[3], ["set", "hdr", "standard", "classic"], "HDR is set from the card")
+        t.check(findByName(canvas, "Use HDR") === null, "the card is gone afterwards")
+        t.check(!findByName(canvas, "Finer steps, for 10-bit video").enabled, "HDR always has the finer steps")
+        canvas.project = Object.assign({}, canvas.project, { color: { range: "hdr", precision: "high", blending: "classic" }, tried_color: null })
+        t.settle()
+        t.check(findByName(canvas, "Mark what is brighter than white") !== null, "an HDR project can mark its highlights")
+        t.check(findByName(canvas, "HDR picture in its own window") === null, "without an HDR window where there is none")
+        canvas.canShowHdr = true
+        canvas.hdrWindow = true
+        t.settle()
+        t.check(findByText(canvas, "This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings.") !== null, "a normal screen is said to be one")
+        canvas.hdrOnScreen = true
+        t.settle()
+        t.check(findByText(canvas, "Drag across the picture to compare it with a normal screen.") !== null, "and an HDR screen can compare")
+        t.clear()
+
+        var scale = '{ unit: "%", levels: [{ value: 0, position: 0 }, { value: 100, position: 1 }], targets: [{ name: "R", x: 0.4, y: 0.1 }] }'
+        var nits = '{ unit: "nits", levels: [{ value: 0, position: 0 }, { value: 10000, position: 1 }], targets: [] }'
+        var grade = t.make('ColorPanel { x: 0; y: 0; width: 360; height: 900; property var log: []; inspector: ({ clip: 1, kind: "video", lut: 7, curves: {}, hsl: [] });'
+            + ' luts: [{ id: 7, name: "log.cube", lut_colors: { input: "normal", output: "normal" } }]; scales: ({ normal: ' + scale + ', hdr: ' + nits + ', skin_tone: 123 });'
+            + ' onMeasuringToggled: on => { log.push(on); measuring = on } onLutColorsEdited: (id, c) => log.push([id, c.input, c.output]) }')
+        t.settle()
+        t.check(findByName(grade, "Scope") === null, "the scopes are off at first")
+        findByName(grade, "Show scopes").toggled(true)
+        t.settle()
+        t.check(findByName(grade, "Scope") !== null, "they can be switched on")
+        t.check(findByText(grade, "Brightness in percent. What reaches 0 or 100 may be cut off") !== null, "normal projects are in percent")
+        grade.hdr = true
+        t.settle()
+        t.check(findByText(grade, "Brightness in nits. 203 is a white page") !== null, "HDR projects are in nits")
+        findByName(grade, "Look is made for").picked(1, "hlg")
+        t.same(grade.log, [true, ["7", "hlg", "normal"]], "a look says what it is made for")
+        t.clear()
+    }
+
+    function exportColours() {
+        var form = t.make('ExportForm { width: 360; canvasWidth: 1920; canvasHeight: 1080;'
+            + ' presets: [{ id: "mp4-h264", label: "MP4", kind: "video", extension: "mp4" }, { id: "webm-vp9", label: "WebM", kind: "video", extension: "webm" }, { id: "wav", label: "WAV", kind: "audio", extension: "wav" }];'
+            + ' available: ({ "mp4-h264": ["normal"], "webm-vp9": ["normal", "deep", "hlg", "pq"] }) }')
+        t.settle()
+        t.eq(form.options().colors, undefined, "a normal file is the default")
+        form.presetIndex = 1
+        t.same(form.colorOptions.map(function (c) { return c.value }), ["normal", "deep"], "HDR is not offered for a normal project")
+        form.hdrProject = true
+        t.eq(form.options().colors, "hlg", "an HDR project is exported as HLG")
+        form.alsoNormal = true
+        t.eq(form.options().also_normal, true, "with a normal version if wanted")
+        form.pickedColors = "deep"
+        t.same([form.options().colors, form.options().also_normal], ["deep", undefined], "which only HDR files have")
+        form.pickedColors = ""
+        form.presetIndex = 0
+        t.settle()
+        t.eq(form.options().colors, undefined, "a format without HDR gets a normal file")
+        t.check(findByText(form, "This format cannot keep the HDR of the project here; highlights are rolled off. HDR works with WebM.") !== null, "and the form says so and names one that works")
+        form.presetIndex = 2
+        t.eq(form.options().colors, undefined, "sound has no colours")
+        t.clear()
     }
 
     function phoneBounds() {

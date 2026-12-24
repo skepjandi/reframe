@@ -31,9 +31,9 @@ impl JsonSchema for Rgba {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB).",
+            "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB). A role of the brand kit after it, as in `#FFCC00FF accent`, makes it follow the kit.",
             "type": "string",
-            "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+            "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
         })
     }
 }

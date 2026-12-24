@@ -28,6 +28,11 @@ Item {
     readonly property int unread: skillList.filter(function (skill) { return skill.state === "untrusted" }).length
     signal setupRequested
     signal changesRequested(string turn)
+    signal checkRequested
+    property bool canDictate: false
+    property var dictation: ({ state: "idle" })
+    signal dictationToggled(bool on)
+    signal dictationTaken
     signal linkRequested(string address)
     signal fileOpened(string path)
     signal helperRequested(string name)
@@ -138,6 +143,7 @@ Item {
             looking: root.status.looking === undefined ? null : root.status.looking
             onHelperRequested: name => root.helperRequested(name)
             onChangesRequested: turn => root.changesRequested(turn)
+            onCheckRequested: root.checkRequested()
             onLinkRequested: address => root.linkRequested(address)
             onFileOpened: path => root.fileOpened(path)
         }
@@ -254,6 +260,14 @@ Item {
                 var result = root.call("send", { text: text, without: without })
                 if (!result.ok)
                     composer.text = text
+            }
+            canDictate: root.canDictate
+            dictation: root.dictation
+            onDictationToggled: on => root.dictationToggled(on)
+            onDictationTaken: root.dictationTaken()
+            find: function (typed) {
+                var got = root.call("find", { text: typed })
+                return got.ok ? got.result.things : []
             }
             onStopped: root.call("stop", {})
             onMediaRequested: root.mediaRequested()
