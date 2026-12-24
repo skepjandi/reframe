@@ -6,6 +6,7 @@ pub mod apply;
 pub(crate) mod apply_captions;
 mod apply_helpers;
 pub mod audio;
+pub mod brand;
 pub mod brief;
 pub mod camera;
 pub mod canvas;

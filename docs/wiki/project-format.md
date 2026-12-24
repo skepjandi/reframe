@@ -106,6 +106,8 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 - `path` is `{data, offset}`: the text stands on the first line of this SVG path.
 - The animation preset `count` counts the numbers in a text up to what is written, in the same form.
 
+**Brand kit:** `brand` on the project is `{name, colors{background,surface,text,muted,accent}, heading{family,weight}, body{family,weight}, corner_radius, stroke_width, motion, captions?, logos[]}`. A colour may name its role after its value, as in `#FFCC00FF accent`; a text or caption style may have a `role` of `heading` or `body`. After every operation what has a role is brought in line with the kit, so the file always says the real colour and font, drawing needs no kit, and one undo of `set_brand` restores all. Transparency stays that of the colour itself. Without a kit everything stays as it looks. A kit is also a file of its own (`assets/kits`), at most 64 KB and without logos, read as untrusted data.
+
 **Fonts** are assets of the kind `font` (`.ttf`, `.otf`, `.ttc`), copied into the project like other media unless the file says that its licence forbids it. A family that is neither in the project, bundled nor installed is reported when the project opens and drawn with Noto Sans.
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
@@ -314,6 +316,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `remove_effect` / `update_effect` / `reorder_effect` | `clip`, `uid`, … | keyframes of removed effects/params are dropped |
 | `set_keyframe` | `clip`, `path`, `time`, `value`, `interpolation?` | replaces a key at the same time |
 | `remove_keyframe` | `clip`, `path`, `time` | removing the last key removes the track |
+| `set_brand` | `brand?` | gives the project a kit, or takes it away |
 | `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
 | `add_node` | `clip`, `parent?`, `index?`, `node` | into a group or the graphic, on top or at `index` from the bottom. A graphic clip itself comes from `add_clip`. Ids in new nodes only tell them apart (for mattes) and may be left out; the project gives fresh ones, each node before its children |

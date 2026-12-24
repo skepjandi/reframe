@@ -165,6 +165,7 @@ QtObject {
         t.near(Format.parseHex("#c8f046").r, 200 / 255, 1e-6, "parseHex red")
         t.near(Format.projectColor("#10203080", "red").a, 128 / 255, 1e-6, "the project writes alpha last")
         t.near(Format.projectColor("#10203080", "red").r, 16 / 255, 1e-6, "the project writes red first")
+        t.near(Format.projectColor("#10203080 accent", "red").r, 16 / 255, 1e-6, "a role after the colour is not part of it")
         t.eq(Format.hexAlpha(Format.parseHex("#10203080")), "#10203080", "a project colour survives the picker")
         t.near(Format.parseHex("abc").g, 187 / 255, 1e-6, "short hex expands")
         t.check(Format.parseHex("#12") === null && Format.parseHex("nothex") === null, "invalid hex is null")

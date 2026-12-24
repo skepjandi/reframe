@@ -1,0 +1,29 @@
+{
+  "name": "Gallery",
+  "colors": {
+    "background": "#E9E4DAFF",
+    "surface": "#F8F5EEFF",
+    "text": "#24231FFF",
+    "muted": "#5D594FFF",
+    "accent": "#1E6B4FFF"
+  },
+  "heading": {
+    "family": "DM Serif Display",
+    "weight": 400
+  },
+  "body": {
+    "family": "Space Grotesk",
+    "weight": 400
+  },
+  "corner_radius": 4,
+  "stroke_width": 1,
+  "motion": "calm",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#24231FFF text",
+    "outline_color": "#E9E4DAFF background",
+    "highlight_color": "#1E6B4FFF accent",
+    "font_family": "Space Grotesk"
+  }
+}

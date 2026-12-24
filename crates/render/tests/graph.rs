@@ -48,12 +48,7 @@ fn caption_keywords_render_in_highlight_color_only_while_cue_is_active() {
     let mut cue = reframe_core::caption::Cue::new(Ticks::ZERO, at(10), "hello world");
     cue.id = fx.project.alloc_id();
     cue.style = Some(reframe_core::caption::CaptionStyle {
-        highlight_color: Some(Rgba {
-            r: 255,
-            g: 220,
-            b: 0,
-            a: 255,
-        }),
+        highlight_color: Some(Rgba::new(255, 220, 0, 255)),
         highlight_words: vec!["world".to_owned()],
         ..Default::default()
     });
@@ -83,12 +78,7 @@ fn bilingual_caption_lanes_render_both_texts_in_stacked_bands() {
     primary.id = fx.project.alloc_id();
     primary.style = Some(reframe_core::caption::CaptionStyle {
         size: 24.0,
-        color: Rgba {
-            r: 255,
-            g: 255,
-            b: 255,
-            a: 255,
-        },
+        color: Rgba::new(255, 255, 255, 255),
         ..Default::default()
     });
     let mut secondary = reframe_core::caption::Cue::new(Ticks::ZERO, at(10), "Second language");
@@ -96,12 +86,7 @@ fn bilingual_caption_lanes_render_both_texts_in_stacked_bands() {
     secondary.lane = 1;
     secondary.style = Some(reframe_core::caption::CaptionStyle {
         size: 24.0,
-        color: Rgba {
-            r: 160,
-            g: 210,
-            b: 255,
-            a: 255,
-        },
+        color: Rgba::new(160, 210, 255, 255),
         ..Default::default()
     });
     fx.project.captions.cues.extend([primary, secondary]);

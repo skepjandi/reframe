@@ -179,6 +179,16 @@ pub const ACTIONS: &[&str] = &[
     "remove_all_captions",
     // prompter
     "set_brief",
+    // brand kit
+    "kits",
+    "use_kit",
+    "set_brand",
+    "save_kit",
+    "delete_kit",
+    "import_kit",
+    "export_kit",
+    "set_default_kit",
+    "suggest_palette",
     "set_teleprompter",
     "run_teleprompter",
     // smart
@@ -1172,6 +1182,22 @@ impl EditorState {
                 self.style_cues(a.ids("cues")?.as_deref(), style)
             }
             "remove_all_captions" => self.remove_all_captions(),
+            "kits" => Ok(Outcome::data(self.kits())),
+            "use_kit" => self.use_kit(a.str("kit")?),
+            "set_brand" => {
+                let brand = a.get("brand").filter(|brand| !brand.is_null());
+                let brand = brand.map(|brand| serde_json::from_value(brand.clone()));
+                let brand = brand.transpose();
+                let brand =
+                    brand.map_err(|e| AppError::invalid(format!("not a brand kit: {e}")))?;
+                self.set_brand(brand)
+            }
+            "save_kit" => self.save_kit(),
+            "delete_kit" => self.delete_kit(a.str("kit")?),
+            "import_kit" => self.import_kit(&a.path("path")?),
+            "export_kit" => self.export_kit(&a.path("path")?),
+            "set_default_kit" => self.set_default_kit(a.opt_str("kit")?),
+            "suggest_palette" => self.suggest_palette(a.id("asset")?),
             "set_brief" => {
                 let text = |key| Ok::<_, AppError>(a.opt_str(key)?.map(str::to_owned));
                 let list = |key: &str| {

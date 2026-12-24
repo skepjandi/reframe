@@ -59,6 +59,7 @@ FocusScope {
         { id: "mask", icon: "vector-square", label: "Mask" },
         { id: "chroma", icon: "droplet", label: "Chroma key" },
         { id: "canvas", icon: "ratio", label: "Canvas" },
+        { id: "brand", icon: "brush", label: "Brand" },
         { id: "color", icon: "palette", label: "Colour" },
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
@@ -267,9 +268,9 @@ FocusScope {
         else if (id === "marker") timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks))
         else if (id === "overlay" || id === "audio") root.trackAddRequested(id)
         else if (String(id).startsWith("scale:")) root.previewScalePicked(Number(id.slice(6)))
-        else if (id === "canvas") {
-            root.tool = "canvas"
-            root.toolPicked("canvas")
+        else if (id === "canvas" || id === "brand") {
+            root.tool = id
+            root.toolPicked(id)
             dockedPanel.open()
         } else if (id === "shortcuts") shortcuts.open()
         else if (id === "updates") root.updatesRequested()
@@ -849,6 +850,7 @@ FocusScope {
         name: Theme.phone ? "Project" : "More actions"
         model: Theme.phone ? [
             { id: "canvas", label: "Canvas", icon: "ratio" },
+            { id: "brand", label: "Brand", icon: "brush" },
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             checkEntry,

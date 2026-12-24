@@ -611,6 +611,63 @@
       ],
       "type": "string"
     },
+    "Brand": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Type"
+        },
+        "captions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptionStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The look of new captions."
+        },
+        "colors": {
+          "$ref": "#/$defs/Palette"
+        },
+        "corner_radius": {
+          "default": 0.0,
+          "description": "The radius of corners, in pixels of a canvas that is 1080 high.",
+          "format": "double",
+          "type": "number"
+        },
+        "heading": {
+          "$ref": "#/$defs/Type"
+        },
+        "logos": {
+          "items": {
+            "$ref": "#/$defs/Logo"
+          },
+          "type": "array"
+        },
+        "motion": {
+          "$ref": "#/$defs/Feel",
+          "default": "crisp"
+        },
+        "name": {
+          "type": "string"
+        },
+        "stroke_width": {
+          "default": 0.0,
+          "description": "The width of lines, in the same pixels.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "colors",
+        "heading",
+        "body"
+      ],
+      "type": "object"
+    },
     "Brief": {
       "additionalProperties": false,
       "description": "Every part may be empty.",
@@ -796,6 +853,17 @@
               "type": "null"
             }
           ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TypeRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Takes font and boldness from the brand kit."
         },
         "size": {
           "default": 48.0,
@@ -1214,6 +1282,17 @@
                 "string",
                 "null"
               ]
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TypeRole"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Takes font and weight from the brand kit."
             },
             "shadow": {
               "anyOf": [
@@ -1746,6 +1825,15 @@
       "additionalProperties": true,
       "description": "Values by namespaced name, for example `com.example.rating`.",
       "type": "object"
+    },
+    "Feel": {
+      "description": "How things move.",
+      "enum": [
+        "calm",
+        "crisp",
+        "playful"
+      ],
+      "type": "string"
     },
     "FillRule": {
       "enum": [
@@ -2345,6 +2433,23 @@
       },
       "required": [
         "clip"
+      ],
+      "type": "object"
+    },
+    "Logo": {
+      "additionalProperties": false,
+      "description": "A version of the logo, for example one for dark backgrounds.",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "asset"
       ],
       "type": "object"
     },
@@ -3049,6 +3154,37 @@
         }
       ]
     },
+    "Palette": {
+      "additionalProperties": false,
+      "description": "The colours by role.",
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "background": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "muted": {
+          "$ref": "#/$defs/Rgba",
+          "description": "Text that matters less."
+        },
+        "surface": {
+          "$ref": "#/$defs/Rgba",
+          "description": "Cards and boxes on the background."
+        },
+        "text": {
+          "$ref": "#/$defs/Rgba"
+        }
+      },
+      "required": [
+        "background",
+        "surface",
+        "text",
+        "muted",
+        "accent"
+      ],
+      "type": "object"
+    },
     "ParamValue": {
       "oneOf": [
         {
@@ -3290,8 +3426,8 @@
       "type": "object"
     },
     "Rgba": {
-      "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB).",
-      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB). A role of the brand kit after it, as in `#FFCC00FF accent`, makes it follow the kit.",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
       "type": "string"
     },
     "Shadow": {
@@ -3797,6 +3933,17 @@
             "null"
           ]
         },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TypeRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Takes font and weight from the brand kit."
+        },
         "shadow": {
           "anyOf": [
             {
@@ -4030,6 +4177,33 @@
       ],
       "type": "object"
     },
+    "Type": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "weight"
+      ],
+      "type": "object"
+    },
+    "TypeRole": {
+      "description": "What a text is for in a kit.",
+      "enum": [
+        "heading",
+        "body"
+      ],
+      "type": "string"
+    },
     "VocalIsolation": {
       "description": "Classical center-channel vocal processing: mid/side extraction, **not** a learned\nsource separator. It assumes the vocals sit in the middle of a stereo mix; anything\npanned off-center is treated as an instrument and survives both modes.",
       "oneOf": [
@@ -4082,6 +4256,17 @@
         "$ref": "#/$defs/Asset"
       },
       "type": "array"
+    },
+    "brand": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Brand"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Colours, type and motion that the project holds on to (v7)."
     },
     "brief": {
       "$ref": "#/$defs/Brief",

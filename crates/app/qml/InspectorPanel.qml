@@ -7,7 +7,7 @@ import QtQuick.Layouts
 // tall rows and choices open an action sheet; `focusSection` opens that section first (the
 // Speed and Volume tools open Speed and Audio).
 // Properties: inspector (the inspector snapshot), focusSection, fonts (the families the font
-//   property offers). Rows are kept by position, so a snapshot arriving in the middle of a drag
+//   property offers), kit (the colours of the brand kit, or null). Rows are kept by position, so a snapshot arriving in the middle of a drag
 //   updates the control under the finger instead of replacing it. Signals: propertyEdited(path, value),
 //   keyframeToggled(path).
 ScrollArea {
@@ -16,6 +16,7 @@ ScrollArea {
     property var inspector: ({ clip: null, sections: [] })
     property string focusSection: ""
     property var fonts: []
+    property var kit: null
     readonly property var _noSection: ({ id: "", label: "", properties: [] })
     readonly property var _noProperty: ({ path: "", label: "", type: "text", value: "", default: "", options: [],
                                           min: null, max: null, step: null, unit: null, keyframable: false,
@@ -141,6 +142,7 @@ ScrollArea {
                         Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                         name: prop.label
                         follows: visible ? String(prop.value) : ""
+                        kit: prop.path.indexOf("text.") === 0 ? root.kit : null
                         onPicked: hex => root.propertyEdited(prop.path, hex)
                     }
                     Field {
@@ -274,6 +276,7 @@ ScrollArea {
                     ColorField {
                         name: prop.label
                         follows: String(prop.value)
+                        kit: prop.path.indexOf("text.") === 0 ? root.kit : null
                         onPicked: hex => root.propertyEdited(prop.path, hex)
                     }
                     KeyframeDiamond {

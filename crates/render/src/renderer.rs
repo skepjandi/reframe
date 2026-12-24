@@ -230,12 +230,9 @@ fn draw_caption<S: Draw>(
         max_width: Some((canvas.width() as f32 * 0.9).max(1.0)),
         ..TextStyle::default()
     };
-    let highlight = settings.highlight_color.unwrap_or(reframe_core::Rgba {
-        r: 255,
-        g: 220,
-        b: 0,
-        a: 255,
-    });
+    let highlight = settings
+        .highlight_color
+        .unwrap_or(reframe_core::Rgba::new(255, 220, 0, 255));
     let overlay = render_text_highlighted(
         &style,
         &cue.text,
