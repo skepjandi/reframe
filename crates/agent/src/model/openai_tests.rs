@@ -177,7 +177,10 @@ fn reasoning_comes_back_byte_for_byte_to_its_model_only() {
     let other = follow_up(&[REASONING_DONE, MESSAGE_OK_DONE, COMPLETED], "other-model");
     assert!(!other.contains("rs_1"));
     assert!(!other.contains("enc_1"));
-    assert!(other.contains(r#"{"content":"ok","role":"assistant"}"#));
+    // Whether keys are sorted depends on what else is built into the program.
+    let other: Value = serde_json::from_str(&other).unwrap();
+    let words = json!({ "role": "assistant", "content": "ok" });
+    assert!(other["input"].as_array().unwrap().contains(&words));
 }
 
 #[test]

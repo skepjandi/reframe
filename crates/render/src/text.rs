@@ -1,13 +1,20 @@
 //! Text clips: the project's [`TextContent`] as an fx [`TextStyle`] and character animation.
 
+use std::sync::Arc;
+
+use reframe_core::graphic::layout::shrink_to_fit;
+use reframe_core::graphic::path::Path;
+use reframe_core::graphic::{Paint, Place, TextFit, trace};
 use reframe_core::motion::{Motion, Parts, Pieces as MovingParts, Side};
-use reframe_core::text::{Align, TextContent};
+use reframe_core::project::AssetKind;
+use reframe_core::text::{Align, TextArea, TextBox, TextContent};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_fx::text::{
-    Background, Edge, Effect, FontSource, Piece, Pieces, RenderedText, Shadow, Stroke, TextAlign,
-    TextAnimation, TextStyle, Unit, element_state, render_text_animated_detailed,
-    render_text_detailed, render_text_in_pieces,
+    Background, Edge, Effect, FontSource, Gradient, GradientShape, Line, Piece, Pieces, Rect,
+    RenderedText, Shadow, Span, Stroke, TextAlign, TextAnimation, TextPath, TextStyle, Unit,
+    break_lines, element_state, measure_text, render_text_animated_detailed, render_text_detailed,
+    render_text_in_pieces,
 };
 
 use crate::error::Result;
@@ -24,52 +31,339 @@ pub(crate) fn rgba(c: reframe_core::Rgba) -> [u8; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
+fn font(family: &str) -> FontSource {
+    if family == GENERIC_FAMILY || family.trim().is_empty() {
+        FontSource::Bundled
+    } else {
+        FontSource::Family(family.to_owned())
+    }
+}
+
+fn gradient(paint: &Paint) -> Option<Gradient> {
+    let point = |p: &[f64; 2]| p.map(|v| v as f32);
+    let (shape, stops) = match paint {
+        Paint::Solid { .. } => return None,
+        Paint::Linear { from, to, stops } => {
+            let (from, to) = (point(from), point(to));
+            (GradientShape::Linear { from, to }, stops)
+        }
+        Paint::Radial {
+            center,
+            radius,
+            stops,
+        } => {
+            let (center, radius) = (point(center), *radius as f32);
+            (GradientShape::Radial { center, radius }, stops)
+        }
+    };
+    let stops = stops.iter().map(|s| (s.at as f32, rgba(s.color)));
+    Some(Gradient {
+        shape,
+        stops: stops.collect(),
+    })
+}
+
+/// The first line of the path; the rest of it is not for text.
+fn line(path: &reframe_core::text::TextPath, scale: f64) -> Option<TextPath> {
+    let data = Path::parse(&path.data).ok()?;
+    let line = trace::flatten(data.segments().iter().copied())
+        .into_iter()
+        .next()?;
+    let points = line.points.iter().map(|p| p.map(|v| (v * scale) as f32));
+    Some(TextPath {
+        line: Arc::new(Line::new(points.collect(), line.closed)?),
+        offset: path.offset as f32,
+    })
+}
+
+/// Where lines break in a box of this width. A little more than the width, so that rounding does not
+/// break a line that just fits; a part of it, so that lines break at the same words at every scale.
+pub(crate) fn wrap(width: f64) -> f32 {
+    (width * 1.002).clamp(1.0, 16_000.0) as f32
+}
+
 /// Converts to the fx style at canvas `scale` (the preview scale): every pixel quantity scales,
 /// so the preview is the same layout as the export. Values are clamped to fx's accepted ranges.
 ///
 /// - `font_family` `"sans-serif"` selects the bundled font; other names are looked up and fall
 ///   back to it.
-/// - `bold` is weight 700, otherwise 400. `line_spacing` multiplies the 1.2 line height.
+/// - `line_spacing` multiplies the 1.2 line height.
 /// - `letter_spacing` is in pixels and becomes `letter_spacing / size` em.
-/// - Text wraps at 90% of the canvas width.
+/// - Text wraps at the width of its area, or at 90% of the canvas width.
 pub fn style(content: &TextContent, scale: f64, canvas_width: u32) -> TextStyle {
     let size = (content.size * scale).clamp(1.0, 1024.0);
     let px = |v: f64, max: f64| (v * scale).clamp(0.0, max) as f32;
     let offset = |v: f64| (v * scale).clamp(-512.0, 512.0) as f32;
+    let spacing = |v: f64, size: f64| (v * scale / size).clamp(-0.5, 2.0) as f32;
+    let boxed = |b: &TextBox| Background {
+        color: rgba(b.color),
+        padding: px(b.padding, 512.0),
+        radius: px(b.corner_radius, 512.0),
+    };
+    let outline = |s: &reframe_core::text::Stroke| Stroke {
+        width: px(s.width, 64.0),
+        color: rgba(s.color),
+    };
+    let spans = content.spans.iter().map(|span| {
+        let own = span.scale.unwrap_or(1.0).min(2048.0 / size);
+        Span {
+            font: span.font_family.as_deref().map(font),
+            scale: own as f32,
+            weight: span.weight,
+            italic: span.italic,
+            underline: span.underline,
+            color: span.color.map(rgba),
+            letter_spacing: match (span.letter_spacing, span.scale) {
+                (None, None) => None,
+                (own_spacing, _) => {
+                    let pixels = own_spacing.unwrap_or(content.letter_spacing);
+                    Some(spacing(pixels, size * own))
+                }
+            },
+            highlight: span.highlight.as_ref().map(boxed),
+            ..Span::new(span.from, span.to)
+        }
+    });
+    let width = match &content.area {
+        Some(area) => wrap(area.width * scale),
+        None => (f64::from(canvas_width) * WRAP_FRACTION).clamp(1.0, 16_000.0) as f32,
+    };
     TextStyle {
-        font: if content.font_family == GENERIC_FAMILY || content.font_family.trim().is_empty() {
-            FontSource::Bundled
-        } else {
-            FontSource::Family(content.font_family.clone())
-        },
+        font: font(&content.font_family),
         size: size as f32,
-        weight: if content.bold { 700 } else { 400 },
+        weight: content.weight,
         italic: content.italic,
-        color: rgba(content.color),
-        stroke: content.stroke.map(|s| Stroke {
-            width: px(s.width, 64.0),
-            color: rgba(s.color),
+        color: rgba(match &content.fill {
+            Some(Paint::Solid { color }) => *color,
+            _ => content.color,
         }),
+        fill: content.fill.as_ref().and_then(gradient),
+        stroke: content.stroke.as_ref().map(outline),
+        outlines: content.outlines.iter().map(outline).collect(),
         shadow: content.shadow.map(|s| Shadow {
             dx: offset(s.dx),
             dy: offset(s.dy),
             blur: px(s.blur, 128.0),
             color: rgba(s.color),
         }),
-        background: content.background.map(|b| Background {
-            color: rgba(b.color),
-            padding: px(b.padding, 512.0),
-            radius: px(b.corner_radius, 512.0),
-        }),
+        background: content.background.as_ref().map(boxed),
         align: match content.align {
             Align::Left => TextAlign::Left,
             Align::Center => TextAlign::Center,
             Align::Right => TextAlign::Right,
         },
         line_height: (1.2 * content.line_spacing).clamp(0.5, 4.0) as f32,
-        letter_spacing: (content.letter_spacing * scale / size).clamp(-0.5, 2.0) as f32,
+        letter_spacing: spacing(content.letter_spacing, size),
         underline: content.underline,
-        max_width: Some((f64::from(canvas_width) * WRAP_FRACTION).clamp(1.0, 16_000.0) as f32),
+        spans: spans.collect(),
+        max_lines: content.max_lines.map(usize::from),
+        balance: content.balance,
+        path: content.path.as_ref().and_then(|path| line(path, scale)),
+        max_width: Some(width),
+    }
+}
+
+/// What the letters of a text clip are made smaller by so that they fit its box.
+fn shrink(content: &TextContent) -> f64 {
+    let Some(TextArea {
+        width,
+        height: Some(height),
+        fit: TextFit::Shrink,
+        ..
+    }) = content.area
+    else {
+        return 1.0;
+    };
+    let size = |scale: f64| {
+        let style = TextStyle {
+            max_width: Some(wrap(width)),
+            ..style(content, scale, 1)
+        };
+        let measured = measure_text(&style, &content.text);
+        measured.map_or([0.0, 0.0], |m| [f64::from(m.width), f64::from(m.height)])
+    };
+    shrink_to_fit(size, [width, height])
+}
+
+/// Where a text clip's letters go: its box, the box of its path, or none but that of the letters.
+enum Room {
+    Letters,
+    Area(TextArea),
+    Path([f32; 4]),
+}
+
+fn room(content: &TextContent, style: &TextStyle) -> Room {
+    match (&style.path, content.area) {
+        (Some(path), _) => Room::Path(path.line.bounds()),
+        (None, Some(area)) => Room::Area(area),
+        (None, None) => Room::Letters,
+    }
+}
+
+/// The size of a text clip in canvas pixels, by which the player puts handles around it.
+pub fn clip_size(content: &TextContent, canvas_width: u32) -> Option<(f64, f64)> {
+    let style = style(content, 1.0, canvas_width);
+    let measured = || measure_text(&style, &content.text).ok();
+    match room(content, &style) {
+        Room::Path([left, top, right, bottom]) => {
+            Some((f64::from(right - left), f64::from(bottom - top)))
+        }
+        Room::Area(TextArea { width, height, .. }) => {
+            let height = height.or_else(|| Some(f64::from(measured()?.height)));
+            Some((width, height?))
+        }
+        Room::Letters => measured().map(|m| (f64::from(m.width), f64::from(m.height))),
+    }
+}
+
+/// What is drawn in place of the clip's text and style at one moment.
+pub(crate) struct Now<'a> {
+    pub color: Option<reframe_core::Rgba>,
+    pub weight: Option<f64>,
+    /// The part of their value that numbers have reached.
+    pub count: f64,
+    pub animation: Option<(TextAnimation, f32)>,
+    pub pieces: Vec<MovingParts<'a>>,
+}
+
+/// The picture of a text clip. Its middle is that of the clip. With `whole` it also holds what is
+/// outside of the text at rest: letters on their way.
+pub(crate) fn clip_picture(
+    content: &TextContent,
+    now: &Now<'_>,
+    scale: f64,
+    canvas_width: u32,
+    whole: bool,
+) -> Result<Frame> {
+    let shrink = shrink(content);
+    let mut style = style(content, scale * shrink, canvas_width);
+    if let Some(area) = &content.area {
+        style.max_width = Some(wrap(area.width * scale));
+    }
+    if let Some(color) = now.color {
+        style.color = rgba(color);
+    }
+    if let Some(weight) = now.weight {
+        style.weight = weight.round() as u16;
+    }
+    let counted = match now.count {
+        1.0 => None,
+        part => Some(counted(content, &style, part)?),
+    };
+    let text = counted
+        .as_ref()
+        .map_or(&content.text, |content| &content.text);
+    if let Some(counted) = &counted {
+        for (span, moved) in style.spans.iter_mut().zip(&counted.spans) {
+            (span.from, span.to) = (moved.from, moved.to);
+        }
+    }
+    let drawn = draw(&style, text, now.animation, &now.pieces, scale)?;
+    let text_box = drawn.text_box;
+    let rest = match room(content, &style) {
+        Room::Path([left, top, right, bottom]) => Rect {
+            x: text_box.x + left.floor() as i32,
+            y: text_box.y + top.floor() as i32,
+            width: (right.ceil() - left.floor()).max(1.0) as u32,
+            height: (bottom.ceil() - top.floor()).max(1.0) as u32,
+        },
+        Room::Area(area) => {
+            let width = (area.width * scale).round().max(1.0);
+            let height = area.height.map(|h| (h * scale).round().max(1.0));
+            let height = height.unwrap_or(f64::from(text_box.height));
+            within(&drawn, [width, height], content.align, area.vertical)
+        }
+        // While numbers count, the text keeps the place of what is written.
+        Room::Letters if counted.is_some() => {
+            let full = measure_text(&style_of_all(&style, content), &content.text)?;
+            let size = [f64::from(full.width.ceil()), f64::from(full.height.ceil())];
+            within(&drawn, size, content.align, Place::Center)
+        }
+        Room::Letters if now.pieces.is_empty() => return Ok(drawn.frame),
+        Room::Letters => drawn.at_rest,
+    };
+    about_its_middle(&drawn.frame, rest, whole)
+}
+
+/// The text with its numbers at `part` of their value. Its lines break where those of the whole text
+/// do, so that nothing jumps while the numbers get longer.
+pub(crate) fn counted(content: &TextContent, style: &TextStyle, part: f64) -> Result<TextContent> {
+    let mut content = content.clone();
+    if content.path.is_none() {
+        content.text = break_lines(style, &content.text)?;
+    }
+    Ok(content.counted(part))
+}
+
+fn style_of_all(style: &TextStyle, content: &TextContent) -> TextStyle {
+    let mut style = style.clone();
+    for (span, whole) in style.spans.iter_mut().zip(&content.spans) {
+        (span.from, span.to) = (whole.from, whole.to);
+    }
+    style
+}
+
+/// A box of this size around drawn text that is aligned in it.
+fn within(drawn: &RenderedText, size: [f64; 2], align: Align, vertical: Place) -> Rect {
+    let across = match align {
+        Align::Left => 0.0,
+        Align::Center => 0.5,
+        Align::Right => 1.0,
+    };
+    let down = match vertical {
+        Place::Start => 0.0,
+        Place::Center => 0.5,
+        Place::End => 1.0,
+    };
+    let text = drawn.text_box;
+    let left = (size[0] - f64::from(text.width)) * across;
+    let top = (size[1] - f64::from(text.height)) * down;
+    Rect {
+        x: text.x - left.round() as i32,
+        y: text.y - top.round() as i32,
+        width: size[0] as u32,
+        height: size[1] as u32,
+    }
+}
+
+/// How far a text may paint past its box, in its own units. `blur` is how many standard deviations
+/// of a shadow are seen.
+pub(crate) fn reach(content: &TextContent, blur: f32) -> f64 {
+    let spans = content.spans.iter();
+    let largest = spans.filter_map(|span| span.scale).fold(1.0, f64::max);
+    let boxes = content.spans.iter().filter_map(|span| span.highlight);
+    let padding = boxes.chain(content.background).map(|b| b.padding);
+    let outlines = content.stroke.iter().chain(&content.outlines);
+    let shadow = content.shadow.map_or(0.0, |s| {
+        s.dx.abs().max(s.dy.abs()) + s.blur * f64::from(blur)
+    });
+    content.size * largest
+        + padding.fold(0.0, f64::max)
+        + outlines.map(|s| s.width).sum::<f64>()
+        + shadow
+}
+
+/// The families a text names, its spans included.
+pub(crate) fn families(content: &TextContent) -> impl Iterator<Item = &str> {
+    let spans = content.spans.iter();
+    let named = spans.filter_map(|span| span.font_family.as_deref());
+    std::iter::once(content.font_family.as_str()).chain(named)
+}
+
+/// Makes the fonts of a project known. Those that cannot be read are reported as missing.
+pub fn load_fonts(root: &std::path::Path, project: &reframe_core::Project) {
+    let fonts = project.assets.iter();
+    for asset in fonts.filter(|asset| asset.kind == AssetKind::Font) {
+        // A font that is not there shows as a family that is not.
+        let _ = reframe_fx::text::use_font_file(&root.join(&asset.path));
+    }
+}
+
+/// Whether text can be drawn with a family of this name.
+pub fn has_font(family: &str) -> bool {
+    match font(family) {
+        FontSource::Bundled => true,
+        FontSource::Family(name) => reframe_fx::text::has_family(&name),
     }
 }
 
@@ -195,10 +489,9 @@ pub(crate) fn draw(
     Ok(render_text_in_pieces(style, text, &layers)?)
 }
 
-/// A picture whose middle is that of the text at rest, because a clip is placed by its middle.
-/// `whole` keeps the letters that are outside of the resting text's picture.
-pub(crate) fn about_its_middle(drawn: &RenderedText, whole: bool) -> Result<Frame> {
-    let (frame, rest) = (&drawn.frame, drawn.at_rest);
+/// A picture whose middle is that of `rest`, because a clip is placed by its middle. `whole` keeps
+/// what is outside of it.
+fn about_its_middle(frame: &Frame, rest: Rect, whole: bool) -> Result<Frame> {
     let room = |before: i32, own: u32, side: u32| {
         let after = i64::from(side) - i64::from(before) - i64::from(own);
         match whole {
@@ -238,7 +531,7 @@ mod tests {
     fn style_maps_every_field_and_scales_pixels() {
         let mut t = TextContent::new("hi");
         t.size = 100.0;
-        t.bold = true;
+        t.weight = 700;
         t.italic = true;
         t.underline = true;
         t.color = Rgba::new(1, 2, 3, 4);

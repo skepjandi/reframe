@@ -40,6 +40,8 @@ pub struct State {
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
+    /// How many font files were in use when text was drawn last.
+    pub fonts: usize,
     pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
     /// The movements worked out last, for slow motion.
     pub flows: VecDeque<Movement>,
@@ -85,6 +87,7 @@ impl State {
             luts: HashMap::new(),
             probes: HashMap::new(),
             text: HashMap::new(),
+            fonts: 0,
             measured: HashMap::new(),
             flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
@@ -98,6 +101,15 @@ impl State {
             self.ears.clear();
         }
         self.ears.insert(key, ear);
+    }
+
+    /// Forgets drawn text when there are new fonts, which may be the ones it was missing.
+    pub fn use_fonts(&mut self, fonts: usize) {
+        if self.fonts != fonts {
+            self.fonts = fonts;
+            self.text.clear();
+            self.graphics = Kept::new();
+        }
     }
 
     pub fn remember_text(&mut self, key: String, frame: Arc<Frame>) {

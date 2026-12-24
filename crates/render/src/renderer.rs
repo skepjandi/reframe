@@ -40,6 +40,8 @@ use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind, SourceColor};
 use reframe_core::motion::{DEAF, Motion};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
+use reframe_core::property::PropertyPath;
+use reframe_core::text::{BOLD, REGULAR};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_core::visual::{CropRect, Transform};
 use reframe_engine::{
@@ -196,7 +198,7 @@ fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64, band_bottom: &mut u32
     let style = TextStyle {
         font,
         size: (settings.size * scale).clamp(1.0, 1024.0) as f32,
-        weight: if settings.bold { 700 } else { 400 },
+        weight: if settings.bold { BOLD } else { REGULAR },
         italic: settings.italic,
         color: [color.r, color.g, color.b, color.a],
         stroke: settings.outline_color.map(|c| Stroke {
@@ -376,6 +378,8 @@ impl Renderer {
             preview_scale: quality.scale,
             ..self.options
         };
+        text::load_fonts(&self.root, project);
+        lock(&self.state).use_fonts(reframe_fx::text::font_files());
         let (w, h) = options.scaled_size(project.canvas.width, project.canvas.height);
         Ctx {
             project,
@@ -1039,7 +1043,7 @@ impl Renderer {
             }
             AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
             AssetKind::Audio => Ok(None),
-            AssetKind::Lut => Err(RenderError::WrongAsset {
+            AssetKind::Lut | AssetKind::Font => Err(RenderError::WrongAsset {
                 clip: clip.id.0,
                 asset: asset.0,
                 expected: "a picture or video",
@@ -1199,34 +1203,34 @@ impl Renderer {
         if content.text.trim().is_empty() {
             return Ok(None);
         }
-        let mut style = text::style(content, scale, canvas_w);
-        if let Some(color) = clip
-            .key_value_at(&reframe_core::property::PropertyPath::TextColor, rel)
-            .and_then(|value| value.color())
-        {
-            style.color = text::rgba(color);
-        }
-        let animation = text::animation(clip.id.0, content, clip.duration, rel);
-        let pieces = clip.motions(rel, DEAF).pieces(None);
-        if !pieces.is_empty() {
-            let drawn = text::draw(&style, &content.text, animation, &pieces, scale)?;
-            // A mask, a crop and an anchor go by the picture of the text at rest.
-            let plain = clip.mask.is_none()
-                && convert::resolve(clip, rel).transform.crop == CropRect::default()
-                && (clip.transform.anchor_x, clip.transform.anchor_y) == (0.5, 0.5);
-            return Ok(Some(Arc::new(text::about_its_middle(&drawn, plain)?)));
-        }
-        let key = format!("{style:?}|{}|{animation:?}", content.text);
-        if let Some(hit) = lock(&self.state).text.get(&key) {
+        let now = text::Now {
+            color: clip
+                .keyframes
+                .get(&PropertyPath::TextColor)
+                .and_then(|track| track.sample(rel)?.color()),
+            weight: clip
+                .keyframes
+                .get(&PropertyPath::TextWeight)
+                .and_then(|track| track.sample(rel)?.number()),
+            count: clip.motions(rel, DEAF).of(None).count,
+            animation: text::animation(clip.id.0, content, clip.duration, rel),
+            pieces: clip.motions(rel, DEAF).pieces(None),
+        };
+        // A mask, a crop and an anchor go by the picture of the text at rest.
+        let whole = clip.mask.is_none()
+            && convert::resolve(clip, rel).transform.crop == CropRect::default()
+            && (clip.transform.anchor_x, clip.transform.anchor_y) == (0.5, 0.5);
+        let still = now.pieces.is_empty() && now.count == 1.0;
+        let look = (now.color, now.weight, &now.animation, whole);
+        let key = format!("{content:?}|{scale}|{canvas_w}|{look:?}");
+        if still && let Some(hit) = lock(&self.state).text.get(&key) {
             return Ok(Some(Arc::clone(hit)));
         }
-        let frame = match animation {
-            Some((anim, progress)) => {
-                reframe_fx::text::render_text_animated(&style, &content.text, &anim, progress)?
-            }
-            None => reframe_fx::text::render_text(&style, &content.text)?,
-        };
-        let frame = Arc::new(frame);
+        let picture = text::clip_picture(content, &now, scale, canvas_w, whole)?;
+        let frame = Arc::new(picture);
+        if !still {
+            return Ok(Some(frame));
+        }
         lock(&self.state).remember_text(key, Arc::clone(&frame));
         Ok(Some(frame))
     }

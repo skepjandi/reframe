@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -108,6 +108,8 @@ struct Shared {
     published: Mutex<Option<Published>>,
     ready: Condvar,
     stats: Mutex<PreviewStats>,
+    /// What draws the pictures, for giving back its memory.
+    renderer: Mutex<Weak<Renderer>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -252,6 +254,9 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
         }
         let started = Instant::now();
         let renderer = renderer(&mut cached, &newest);
+        if let Ok(renderer) = &renderer {
+            *lock(&shared.renderer) = Arc::downgrade(renderer);
+        }
         let quality = Quality {
             scale: pace.scale(newest.scale),
             use_proxies: newest.use_proxies,
@@ -416,6 +421,14 @@ impl FrameReader {
     pub fn latest(&self) -> Option<Published> {
         lock(&self.shared.published).clone()
     }
+
+    /// The next picture makes again what this gives back.
+    fn release_memory(&self) {
+        let renderer = lock(&self.shared.renderer).upgrade();
+        if let Some(renderer) = renderer {
+            renderer.release_memory();
+        }
+    }
 }
 
 /// What the image providers need besides the preview: the project, to cut thumbnails from.
@@ -560,6 +573,15 @@ impl ProviderHub {
         let made = Arc::new(Pyramid::new(peaks));
         cache.insert(asset, Arc::clone(&made));
         made
+    }
+
+    /// Gives back the memory of the thumbnails' pictures and decoders, and of the preview's.
+    pub fn release_memory(&self) {
+        self.frames.release_memory();
+        let known = lock(&self.thumbnails);
+        if let Some((_, renderer)) = &*known {
+            renderer.release_memory();
+        }
     }
 
     /// One renderer for all thumbnails of a project, so that a file is opened once and not for

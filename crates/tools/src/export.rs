@@ -17,6 +17,7 @@ use crate::time::Time;
 
 pub const FOLDER: &str = "exports";
 const MAX_NAME: usize = 80;
+const MAX_LISTED: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +57,22 @@ pub fn exported_file(root: &Path, exported: &str) -> Option<PathBuf> {
         .flatten()?
         .is_file()
         .then_some(path)
+}
+
+/// The newest exports, for an agent that cannot remember whether it made one.
+pub(crate) fn finished(root: &Path) -> Vec<String> {
+    let entries = fs::read_dir(root.join(FOLDER)).into_iter().flatten();
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = format!("{FOLDER}/{}", entry.file_name().to_str()?);
+            let path = exported_file(root, &name)?;
+            Some((path.metadata().ok()?.modified().ok()?, name))
+        })
+        .collect();
+    found.sort_by(|a, b| b.cmp(a));
+    found.truncate(MAX_LISTED);
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 /// A new file in the export folder. Existing ones are never replaced.
@@ -164,6 +181,7 @@ mod tests {
         fs::create_dir(folder.join("folder.mp4")).unwrap();
         let found = |exported: &str| exported_file(root.path(), exported);
         assert_eq!(found("exports/Cut.mp4"), Some(folder.join("Cut.mp4")));
+        assert_eq!(finished(root.path()), ["exports/Cut.mp4"]);
         for bad in [
             "",
             "Cut.mp4",
