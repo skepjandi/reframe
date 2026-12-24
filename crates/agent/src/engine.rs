@@ -652,7 +652,6 @@ impl Engine<'_> {
         for call in calls {
             (self.on_event)(Event::ToolCalled(call.clone()));
         }
-        let mut outputs: Vec<ToolOutput> = Vec::with_capacity(calls.len());
         let mut rest = calls;
         while let Some(first) = rest.first() {
             let reads = |call: &&ToolCall| call.name != plan::PLAN && self.tools.only_reads(call);
@@ -676,25 +675,26 @@ impl Engine<'_> {
                 });
                 tally.note(call, output);
             }
-            outputs.extend(results);
+            let blocks = now.iter().zip(results).map(|(call, output)| {
+                Block::ToolResult(ToolResult {
+                    call_id: call.id.clone(),
+                    name: call.name.clone(),
+                    content: output.content,
+                    is_error: output.is_error,
+                })
+            });
+            // At once, and not with those of the calls after it: the program can end any time. The
+            // model gets them as one message ([`Conversation::context`]).
+            let message = Turn {
+                role: Role::User,
+                blocks: blocks.collect(),
+            };
+            tally.context += estimate(std::slice::from_ref(&message));
+            conversation.add(Record::Message {
+                by: Speaker::Program,
+                message,
+            })?;
         }
-        let blocks = calls.iter().zip(outputs).map(|(call, output)| {
-            Block::ToolResult(ToolResult {
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                content: output.content,
-                is_error: output.is_error,
-            })
-        });
-        let message = Turn {
-            role: Role::User,
-            blocks: blocks.collect(),
-        };
-        tally.context += estimate(std::slice::from_ref(&message));
-        conversation.add(Record::Message {
-            by: Speaker::Program,
-            message,
-        })?;
         Ok(())
     }
 
