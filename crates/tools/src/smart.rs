@@ -200,7 +200,7 @@ pub fn transcription(state: &EditorState) -> Result<Result<Reply>, f64> {
         TranscribeState::Finished => Ok(Reply::json(&json!({
             "captions": status.cues,
             "revision": state.revision(),
-            "hint": "read them with get_transcript",
+            "hint": "read them with get_transcript and `captions`",
         }))),
         TranscribeState::Cancelled | TranscribeState::Idle => {
             Ok(Err(ToolError::new(Code::Cancelled, "cancelled")))

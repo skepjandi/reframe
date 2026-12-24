@@ -131,7 +131,8 @@ fn media_and_captions_are_found_by_what_is_in_them() {
         { "do": "add_media", "media": video },
         { "do": "add_caption", "text": "Down to the water", "from": "3", "to": "5" }
     ]));
-    let lines = bench.ok("get_transcript", json!({ "from": "4", "to": "6" }));
+    let captions = json!({ "from": "4", "to": "6", "captions": true });
+    let lines = bench.ok("get_transcript", captions);
     assert_eq!(lines["lines"][0]["text"], "Down to the water");
     // The caption stays with the clip that is heard, so it is found through the file as well.
     let found = bench.ok("find_media", json!({ "query": "water" }));

@@ -18,6 +18,8 @@ use crate::project::{Id, Project, Timeline};
 use crate::time::Ticks;
 
 pub const ANALYSIS_DIR: &str = "analysis";
+/// What is known about the media files: shots, sound and speech. It can be made again at any time.
+pub const INDEX_DIR: &str = "cache/index";
 
 const MAGIC: &[u8; 4] = b"RFAN";
 const MAX_VALUES: usize = 1_000_000;

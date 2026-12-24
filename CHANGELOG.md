@@ -37,6 +37,17 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(session): footage is read once and remembered
+
+**Area:** `feat(session)`, `feat(agent)`, `feat(ai)`
+
+- What is said in a media file, its shots and what can be measured in its sound are worked out on the device and kept in the project's cache. Captions for a file that was read before appear at once.
+- For agents: `get_transcript` reads speech without adding captions and names words that a cut goes through, `find_media` finds spoken words with times to cut at, `look` can show one picture of every shot, enlarge a part of the picture and be more or less detailed.
+- `listen` has no limit of 30 minutes any more and needs far less memory.
+- The language of a file is found out once instead of for every sentence, so a short sentence is no longer taken for another language.
+- Long work goes on where it stopped.
+
+Not verified: on a phone, and with the installed speech model on long recordings. The app does not look through footage ahead of time yet.
 
 ### feat(agent): an agent that edits by request, from the command line
 
