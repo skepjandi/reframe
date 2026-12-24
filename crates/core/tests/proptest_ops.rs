@@ -8,12 +8,13 @@ use reframe_core::effects::ParamValue;
 use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty};
 use reframe_core::history::{History, TurnSteps};
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::op::Edge;
 use reframe_core::origin::Origin;
 use reframe_core::project::{Id, Project, TrackKind};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::TextContent;
-use reframe_core::visual::{Animation, BlendMode, Transition};
+use reframe_core::visual::{BlendMode, Transition};
 use reframe_core::{ClipKind, Operation, Rgba, Ticks, apply};
 
 #[derive(Debug, Clone)]
@@ -188,7 +189,7 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
         22 => Operation::SetAnimation {
             clip,
             slot: AnimationSlot::Loop,
-            animation: Some(Animation {
+            animation: Some(AnimationPreset {
                 id: "pulse".into(),
                 duration: Ticks(SEC / 2),
             }),

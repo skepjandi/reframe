@@ -19,6 +19,7 @@ use reframe_media::{
 use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
 use crate::graphic::Kept;
+use crate::hearing::Ear;
 use crate::pool::{BUDGET, Pool};
 
 /// A LUT file larger than this is refused before reading it.
@@ -39,12 +40,16 @@ pub struct State {
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
+    /// How many font files were in use when text was drawn last.
+    pub fonts: usize,
     pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
     /// The movements worked out last, for slow motion.
     pub flows: VecDeque<Movement>,
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
     pub graphics: Kept,
+    /// Pieces of files that were listened to; `None` for those that cannot be.
+    pub ears: HashMap<(PathBuf, i64), Option<Arc<Ear>>>,
 }
 
 /// The values of a measurement, kept after the first use. A clip whose measurement is not there is
@@ -65,6 +70,8 @@ pub fn measured<T: Measured + Send + Sync + 'static>(
 
 /// Two pictures and how one becomes the other.
 pub type Movement = (Arc<Frame>, Arc<Frame>, Arc<PairFlow>);
+/// An hour of sound in three small tables.
+const MAX_EARS: usize = 180;
 /// Several frames are drawn at once, and several clips can be slowed down.
 pub const MAX_FLOWS: usize = 4;
 
@@ -80,10 +87,28 @@ impl State {
             luts: HashMap::new(),
             probes: HashMap::new(),
             text: HashMap::new(),
+            fonts: 0,
             measured: HashMap::new(),
             flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
             graphics: Kept::new(),
+            ears: HashMap::new(),
+        }
+    }
+
+    pub fn remember_ear(&mut self, key: (PathBuf, i64), ear: Option<Arc<Ear>>) {
+        if self.ears.len() >= MAX_EARS {
+            self.ears.clear();
+        }
+        self.ears.insert(key, ear);
+    }
+
+    /// Forgets drawn text when there are new fonts, which may be the ones it was missing.
+    pub fn use_fonts(&mut self, fonts: usize) {
+        if self.fonts != fonts {
+            self.fonts = fonts;
+            self.text.clear();
+            self.graphics = Kept::new();
         }
     }
 

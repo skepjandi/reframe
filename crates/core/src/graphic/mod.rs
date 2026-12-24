@@ -9,6 +9,7 @@ pub mod affine;
 pub(crate) mod edit;
 pub mod layout;
 pub mod path;
+pub mod trace;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -20,7 +21,7 @@ use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
-use crate::visual::{BlendMode, FieldResult, check, in_range, is_default};
+use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
 
 pub const MAX_NODES: usize = 2_000;
 /// How deep groups nest.
@@ -363,14 +364,6 @@ fn unset() -> Id {
     Id(0)
 }
 
-fn one() -> f64 {
-    1.0
-}
-
-fn is_one(v: &f64) -> bool {
-    *v == 1.0
-}
-
 fn half() -> f64 {
     0.5
 }
@@ -401,10 +394,11 @@ pub enum NodeProperty {
     TrimOffset,
     TextColor,
     TextSize,
+    TextWeight,
 }
 
 impl NodeProperty {
-    pub const ALL: [NodeProperty; 18] = [
+    pub const ALL: [NodeProperty; 19] = [
         NodeProperty::Position,
         NodeProperty::Width,
         NodeProperty::Height,
@@ -423,6 +417,7 @@ impl NodeProperty {
         NodeProperty::TrimOffset,
         NodeProperty::TextColor,
         NodeProperty::TextSize,
+        NodeProperty::TextWeight,
     ];
 
     pub fn name(self) -> &'static str {
@@ -445,6 +440,7 @@ impl NodeProperty {
             NodeProperty::TrimOffset => "stroke.trim_offset",
             NodeProperty::TextColor => "text.color",
             NodeProperty::TextSize => "text.size",
+            NodeProperty::TextWeight => "text.weight",
         }
     }
 
@@ -470,6 +466,7 @@ impl NodeProperty {
             NodeProperty::DashOffset => (-MAX_POSITION, MAX_POSITION),
             NodeProperty::TrimOffset => (-100.0, 100.0),
             NodeProperty::TextSize => (1.0, 4_000.0),
+            NodeProperty::TextWeight => (100.0, 900.0),
             NodeProperty::Opacity
             | NodeProperty::TrimStart
             | NodeProperty::TrimEnd
@@ -631,7 +628,7 @@ impl Paint {
         }
     }
 
-    fn validate(&self) -> FieldResult {
+    pub(crate) fn validate(&self) -> FieldResult {
         let point = |p: &[f64; 2]| p.iter().all(|v| in_range(*v, -10.0, 10.0));
         let stops = match self {
             Paint::Solid { .. } => return Ok(()),
@@ -720,7 +717,19 @@ impl Node {
         }
     }
 
-    pub fn text(content: TextContent) -> Node {
+    /// The box of the text becomes that of the node.
+    pub fn text(mut content: TextContent) -> Node {
+        if let Some(area) = content.area.take() {
+            return Node {
+                width: Some(area.width),
+                height: area.height,
+                ..Node::new(NodeKind::Text {
+                    content: Box::new(content),
+                    fit: area.fit,
+                    vertical: area.vertical,
+                })
+            };
+        }
         Node::new(NodeKind::Text {
             content: Box::new(content),
             fit: TextFit::Grow,
@@ -797,6 +806,7 @@ impl Node {
             P::TrimEnd => stroke?.trim_end,
             P::TrimOffset => stroke?.trim_offset,
             P::TextSize => text?.size,
+            P::TextWeight => f64::from(text?.weight),
         };
         Some(number.into())
     }
@@ -835,6 +845,7 @@ impl Node {
             }
             NodeKind::Text { content, fit, .. } => {
                 content.validate()?;
+                check(content.area.is_none(), "text.area")?;
                 check(*fit == TextFit::Grow || sized, "node.size")?;
                 false
             }

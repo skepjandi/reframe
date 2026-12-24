@@ -40,6 +40,7 @@ use crate::shortcuts::{self, Keymap};
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
+use crate::strain::Strain;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::turns::{ActiveTurn, ChangeLog};
 use crate::voiceover::{InputFactory, default_input_factory};
@@ -323,6 +324,7 @@ pub struct EditorState {
     speech_engine: Option<Arc<dyn SpeechEngine>>,
     /// Media files are looked through ahead of time.
     index_ahead: bool,
+    strain: Strain,
     /// See [`EditorState::alone`].
     pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
@@ -372,7 +374,7 @@ fn show_as_the_key_sees_it(project: &mut Project, clip: Id) {
             clip.mask = None;
             clip.opacity = 1.0;
             clip.blend = Default::default();
-            (clip.animation_in, clip.animation_out, clip.animation_loop) = (None, None, None);
+            clip.animations.clear();
             (clip.transition_in, clip.transition_out) = (None, None);
             clip.keyframes.retain(|path, _| {
                 !matches!(
@@ -445,6 +447,7 @@ impl EditorState {
             downloads: Downloads::default(),
             speech_engine: None,
             index_ahead: false,
+            strain: Strain::Calm,
             alone: false,
             input_factory: default_input_factory(),
             recorder: None,
@@ -767,6 +770,7 @@ impl EditorState {
         self.sync_context();
         self.remember();
         self.request_preview();
+        self.load_fonts();
         Ok(OpenSummary {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
@@ -774,6 +778,13 @@ impl EditorState {
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
         })
+    }
+
+    /// Makes the fonts in the project folder known, so that they can be listed and measured.
+    pub(crate) fn load_fonts(&self) {
+        if let Some(folder) = self.folder() {
+            reframe_render::text::load_fonts(folder, self.project());
+        }
     }
 
     /// Writes `project.json` atomically and starts a fresh autosave journal.
@@ -1698,6 +1709,14 @@ impl EditorState {
         self.pace_footage();
     }
 
+    /// How much the device can take at the moment. Work ahead of time waits until it is calm.
+    pub fn set_strain(&mut self, strain: Strain) {
+        if self.strain != strain {
+            self.strain = strain;
+            self.pace_footage();
+        }
+    }
+
     /// Writes speech down with `engine` instead of the installed models.
     pub fn set_speech_engine(&mut self, engine: Arc<dyn SpeechEngine>) {
         self.speech_engine = Some(engine);
@@ -1711,7 +1730,8 @@ impl EditorState {
     }
 
     fn pace_footage(&self) {
-        let busy = self.playing
+        let busy = self.strain != Strain::Calm
+            || self.playing
             || self.is_recording()
             || self.is_importing()
             || self.export_status.state == ExportState::Running
@@ -2179,11 +2199,12 @@ pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, Strin
         return Err(format!("{name} does not exist"));
     }
     let kind = ProjectStore::media_kind(path)
-        .ok_or_else(|| format!("{name} is not a video, sound, picture or .cube file"))?;
+        .ok_or_else(|| format!("{name} is not a video, sound, picture, font or .cube file"))?;
     let unreadable =
         || format!("{name} cannot be read; it may be damaged or in an unsupported format");
     match kind {
-        AssetKind::Lut => Ok(kind),
+        // The store looks into fonts, and at their licence.
+        AssetKind::Lut | AssetKind::Font => Ok(kind),
         AssetKind::Image => match ImageSource::open(path) {
             Ok(_) => Ok(kind),
             Err(_) => Err(unreadable()),

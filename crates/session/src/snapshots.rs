@@ -3,6 +3,7 @@
 
 use reframe_core::brief::Brief;
 use reframe_core::graphic::Fit;
+use reframe_core::motion::AnimationSlot;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
 use reframe_core::{
@@ -140,6 +141,7 @@ fn asset_kind_name(kind: AssetKind) -> &'static str {
         AssetKind::Audio => "audio",
         AssetKind::Image => "image",
         AssetKind::Lut => "lut",
+        AssetKind::Font => "font",
     }
 }
 
@@ -680,6 +682,10 @@ impl EditorState {
                 amount,
             })
         };
+        let animation = |slot| {
+            let animation = clip.animation(slot)?;
+            applied(&animation.preset, animation.duration.0 as f64)
+        };
         let keyframes = clip
             .keyframes
             .iter()
@@ -713,9 +719,7 @@ impl EditorState {
             canvas,
             source: match &clip.kind {
                 ClipKind::Text(content) => {
-                    let style = reframe_render::text::style(content, 1.0, project.canvas.width);
-                    reframe_fx::text::measure_text(&style, &content.text)
-                        .map_or(canvas, |m| (f64::from(m.width), f64::from(m.height)))
+                    reframe_render::text::clip_size(content, project.canvas.width).unwrap_or(canvas)
                 }
                 ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
                     (graphic.width, graphic.height)
@@ -764,18 +768,9 @@ impl EditorState {
                 .transition_out
                 .as_ref()
                 .and_then(|t| applied(&t.kind, t.duration.0 as f64)),
-            animation_in: clip
-                .animation_in
-                .as_ref()
-                .and_then(|a| applied(&a.id, a.duration.0 as f64)),
-            animation_out: clip
-                .animation_out
-                .as_ref()
-                .and_then(|a| applied(&a.id, a.duration.0 as f64)),
-            animation_loop: clip
-                .animation_loop
-                .as_ref()
-                .and_then(|a| applied(&a.id, a.duration.0 as f64)),
+            animation_in: animation(AnimationSlot::In),
+            animation_out: animation(AnimationSlot::Out),
+            animation_loop: animation(AnimationSlot::Loop),
             mask: clip.mask.as_ref().map(|m| {
                 let (roundness, points, inner_ratio) = match m.shape {
                     MaskShape::Rectangle { corner_radius } => (corner_radius, 0, 0.0),

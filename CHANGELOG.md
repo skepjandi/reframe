@@ -19,6 +19,16 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
@@ -47,6 +57,25 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
 
+### fix(agent): lose nothing when the app is closed in the middle of a request
+
+**Area:** `fix(agent)`, `fix(ui)`
+
+- When the agent does several things in one go, each result is saved as soon as it is there. Before, all of them were saved after the last one, so an app that was closed in between forgot what was already done.
+- The agent sees which exports are finished, so it does not make a second one when it goes on.
+- The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
+
+Not verified: on a phone that ends the app by itself.
+
+### feat(mobile): be gentle with a warm phone
+
+**Area:** `feat(mobile)`, `feat(session)`
+
+- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
+- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
+
+Not verified: on a real phone.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -73,6 +102,27 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+### feat(fx): rich text
+
+**Area:** `feat(fx)`, `feat(core)`, `feat(render)`
+
+- Parts of a text can have their own font, size, weight, colour or highlight. Text can have any weight, a gradient, several outlines, a box it shrinks to fit, evenly broken lines, or follow a path. Emoji are in colour.
+- Numbers count up in the form they are written in, such as `$4.2M` or `1,204`.
+- Twelve more fonts are included. Your own fonts can be imported into a project, unless their licence forbids a copy, and a project says which fonts are missing.
+
+The app has controls for the weight, the box and the number of lines. The other settings are in the project format for now.
+
+### build: one Qt version, and a setup that says what is missing
+
+**Area:** `build`
+
+- `cargo xtask setup` checks this computer and gives the command for everything that is missing, for the core only, for video or for the app. `cargo xtask run` starts the app.
+- The Qt version is in one file, `.qt-version`, for all scripts, workflows and platforms.
+- `cargo xtask ffmpeg` can download our FFmpeg build instead of compiling it, once builds are published. It trusts only the checksums in this repository.
+- FFmpeg is found on every Mac and on Linux without setting a variable.
+- A build without our FFmpeg stops with a clear message. Until now it could take the system's FFmpeg without a word.
+
+Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
 
 ### feat(agent): skills that teach an agent how to edit well
 
@@ -160,6 +210,17 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+### feat(core): animations that survive moving, stretching and splitting
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`
+
+- An animation is stored as what happens and when, not as keyframes. Move, resize, trim, split or speed up a clip and it still comes in and goes out in the right place.
+- New ways in and out: rise, fall, pop, blur and wipes. New loops: drift and wiggle. In the project file also: drawing an outline, typing, following a path, turning into another shape, and moving with a sound.
+- Several animations can lie on top of each other, follow one another, and move children, letters, words or lines one by one.
+- New eases: back, elastic, bounce, steps, springs and more. Any animation of a place, size, turn or opacity can become keyframes.
+- Projects with the older animations look the same.
+
+The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
 
 ### feat(render): graphics are drawn, and clips can have motion blur
 

@@ -17,7 +17,8 @@ use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
+use reframe_core::motion::AnimationSlot;
+use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::{Background, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
 use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
@@ -446,16 +447,11 @@ fn interpolation(args: &Args<'_>) -> Result<Option<Interpolation>> {
     match args.get("interpolation") {
         None => Ok(None),
         Some(v) => {
-            let value = match v {
-                Value::String(s) => json!(s),
-                other => other.clone(),
-            };
-            serde_json::from_value(value).map(Some).map_err(|_| {
-                bad(
-                    "interpolation",
-                    "linear, hold, ease_in, ease_out, ease_in_out or a cubic object",
-                )
-            })
+            let named = v.as_str().and_then(Interpolation::named);
+            let ease = named.or_else(|| serde_json::from_value(v.clone()).ok());
+            let names = Interpolation::NAMED.map(|(name, _)| name).join(", ");
+            let wanted = format!("{names} or an object such as cubic");
+            ease.map(Some).ok_or_else(|| bad("interpolation", &wanted))
         }
     }
 }
@@ -832,9 +828,11 @@ impl EditorState {
                     .map_err(|e| AppError::state(e.to_string()))?;
                 Ok(Outcome::data(json!({"text": text})))
             }
-            "fonts" => Ok(Outcome::data(
-                json!({"families": reframe_fx::text::font_families()}),
-            )),
+            "fonts" => {
+                self.load_fonts();
+                let families = reframe_fx::text::font_families();
+                Ok(Outcome::data(json!({"families": families})))
+            }
             "import_bundled" => self.import_bundled(a.str("key")?),
             "remove_asset" => self.remove_asset(a.id("asset")?),
             "asset_waveform" => self.asset_waveform(

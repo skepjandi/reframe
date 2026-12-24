@@ -387,7 +387,7 @@ pub struct AssetsJson {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssetJson {
     pub id: u64,
-    /// `"video"`, `"audio"`, `"image"` or `"lut"`.
+    /// `"video"`, `"audio"`, `"image"`, `"lut"` or `"font"`.
     pub kind: String,
     pub name: String,
     pub path: String,

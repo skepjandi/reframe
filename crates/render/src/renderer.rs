@@ -38,9 +38,12 @@ use reframe_core::Background as CoreBackground;
 use reframe_core::analysis::{Brightness, CameraPath};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind, SourceColor};
+use reframe_core::motion::{DEAF, Motion};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
+use reframe_core::property::PropertyPath;
+use reframe_core::text::{BOLD, REGULAR};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
-use reframe_core::visual::Transform;
+use reframe_core::visual::{CropRect, Transform};
 use reframe_engine::{
     Background, BlurKind, FitMode, Mask, ResizeFilter, composite, transform_frame, transition,
 };
@@ -50,9 +53,9 @@ use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
 use reframe_media::HdrToSdr;
 
-use crate::anim::{self, Delta, Slot};
 use crate::convert;
 use crate::error::{RenderError, Result};
+use crate::look;
 use crate::options::RenderOptions;
 use crate::pool::{BUDGET, Pool};
 use crate::source::{self, Picture, State, VideoReader, lock};
@@ -195,7 +198,7 @@ fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64, band_bottom: &mut u32
     let style = TextStyle {
         font,
         size: (settings.size * scale).clamp(1.0, 1024.0) as f32,
-        weight: if settings.bold { 700 } else { 400 },
+        weight: if settings.bold { BOLD } else { REGULAR },
         italic: settings.italic,
         color: [color.r, color.g, color.b, color.a],
         stroke: settings.outline_color.map(|c| Stroke {
@@ -375,6 +378,8 @@ impl Renderer {
             preview_scale: quality.scale,
             ..self.options
         };
+        text::load_fonts(&self.root, project);
+        lock(&self.state).use_fonts(reframe_fx::text::font_files());
         let (w, h) = options.scaled_size(project.canvas.width, project.canvas.height);
         Ctx {
             project,
@@ -624,6 +629,9 @@ impl Renderer {
             let mask = convert::mask_spec(m, fw, fh).render(fw, fh)?;
             frame = Arc::new(apply_alpha(&frame, &mask)?);
         }
+        if let Some(wipe) = look::wiped(&res.motion) {
+            frame = Arc::new(look::wipe(&frame, wipe, &res.transform.crop));
+        }
         let extra = if source.native {
             let (cw, ch) = match &clip.kind {
                 ClipKind::Text(_) => (ctx.w, ctx.h),
@@ -647,6 +655,7 @@ impl Renderer {
         } else {
             Arc::new(transform_frame(&frame, &transform, ctx.w, ctx.h)?)
         };
+        let layer = look::soften(layer, &res.motion)?;
         composite(
             canvas,
             &layer,
@@ -686,13 +695,16 @@ impl Renderer {
                 (f64::from(canvas.width), f64::from(canvas.height)),
             );
         }
-        let delta = self.animation_delta(clip, rel_vis, neighbour)?;
-        res.opacity = (res.opacity * delta.opacity).clamp(0.0, 1.0);
-        res.transform.position_x += delta.dx * f64::from(ctx.project.canvas.width);
-        res.transform.position_y += delta.dy * f64::from(ctx.project.canvas.height);
-        res.transform.scale_x *= delta.scale;
-        res.transform.scale_y *= delta.scale;
-        res.transform.rotation += delta.rotation;
+        let canvas = &ctx.project.canvas;
+        let motion = self.motion(ctx, clip, rel_vis, neighbour);
+        let [x, y] = motion.offset([f64::from(canvas.width), f64::from(canvas.height)]);
+        res.opacity = (res.opacity * motion.opacity).clamp(0.0, 1.0);
+        res.transform.position_x += x;
+        res.transform.position_y += y;
+        res.transform.scale_x *= motion.scale;
+        res.transform.scale_y *= motion.scale;
+        res.transform.rotation += motion.rotation;
+        res.motion = motion;
         Ok(res)
     }
 
@@ -720,27 +732,15 @@ impl Renderer {
         Ok([8, 4, 2].into_iter().find(fits).unwrap_or(1))
     }
 
-    pub(crate) fn animation_delta(
-        &self,
-        clip: &Clip,
-        rel: Ticks,
-        neighbour: bool,
-    ) -> Result<Delta> {
-        let mut delta = Delta::NEUTRAL;
-        let id = clip.id.0;
-        for (slot, animation) in [
-            (Slot::In, clip.animation_in.as_ref().filter(|_| !neighbour)),
-            (
-                Slot::Out,
-                clip.animation_out.as_ref().filter(|_| !neighbour),
-            ),
-            (Slot::Loop, clip.animation_loop.as_ref()),
-        ] {
-            if let Some(a) = animation.filter(|a| anim::is_known(slot, &a.id)) {
-                delta = delta.then(anim::delta(a, slot, id, rel, clip.duration)?);
-            }
+    /// What the animations of the whole clip do to it. One that stands in for the missing side of
+    /// a transition does not come or go.
+    pub(crate) fn motion(&self, ctx: &Ctx<'_>, clip: &Clip, rel: Ticks, neighbour: bool) -> Motion {
+        let ears = |listen: &_, rel| self.hears(ctx.project, clip, listen, rel);
+        let motions = clip.motions(rel, &ears);
+        match neighbour {
+            true => motions.without_ends().of(None),
+            false => motions.of(None),
         }
-        Ok(delta)
     }
 
     /// Filter, adjustments (with HSL, curves and LUT) and effects, in that order.
@@ -883,9 +883,7 @@ impl Renderer {
             && !clip.cutout
             && clip.transition_in.is_none()
             && clip.transition_out.is_none()
-            && clip.animation_in.is_none()
-            && clip.animation_out.is_none()
-            && clip.animation_loop.is_none()
+            && clip.animations.is_empty()
             && clip.stabilization.is_none();
         if !plain {
             return false;
@@ -925,9 +923,7 @@ impl Renderer {
             || !clip.effects.is_empty()
             || clip.transition_in.is_some()
             || clip.transition_out.is_some()
-            || clip.animation_in.is_some()
-            || clip.animation_out.is_some()
-            || clip.animation_loop.is_some();
+            || !clip.animations.is_empty();
         if moves {
             return false;
         }
@@ -1047,7 +1043,7 @@ impl Renderer {
             }
             AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
             AssetKind::Audio => Ok(None),
-            AssetKind::Lut => Err(RenderError::WrongAsset {
+            AssetKind::Lut | AssetKind::Font => Err(RenderError::WrongAsset {
                 clip: clip.id.0,
                 asset: asset.0,
                 expected: "a picture or video",
@@ -1207,25 +1203,34 @@ impl Renderer {
         if content.text.trim().is_empty() {
             return Ok(None);
         }
-        let mut style = text::style(content, scale, canvas_w);
-        if let Some(color) = clip
-            .key_value_at(&reframe_core::property::PropertyPath::TextColor, rel)
-            .and_then(|value| value.color())
-        {
-            style.color = text::rgba(color);
-        }
-        let animation = text::animation(clip.id.0, content, clip.duration, rel);
-        let key = format!("{style:?}|{}|{animation:?}", content.text);
-        if let Some(hit) = lock(&self.state).text.get(&key) {
+        let now = text::Now {
+            color: clip
+                .keyframes
+                .get(&PropertyPath::TextColor)
+                .and_then(|track| track.sample(rel)?.color()),
+            weight: clip
+                .keyframes
+                .get(&PropertyPath::TextWeight)
+                .and_then(|track| track.sample(rel)?.number()),
+            count: clip.motions(rel, DEAF).of(None).count,
+            animation: text::animation(clip.id.0, content, clip.duration, rel),
+            pieces: clip.motions(rel, DEAF).pieces(None),
+        };
+        // A mask, a crop and an anchor go by the picture of the text at rest.
+        let whole = clip.mask.is_none()
+            && convert::resolve(clip, rel).transform.crop == CropRect::default()
+            && (clip.transform.anchor_x, clip.transform.anchor_y) == (0.5, 0.5);
+        let still = now.pieces.is_empty() && now.count == 1.0;
+        let look = (now.color, now.weight, &now.animation, whole);
+        let key = format!("{content:?}|{scale}|{canvas_w}|{look:?}");
+        if still && let Some(hit) = lock(&self.state).text.get(&key) {
             return Ok(Some(Arc::clone(hit)));
         }
-        let frame = match animation {
-            Some((anim, progress)) => {
-                reframe_fx::text::render_text_animated(&style, &content.text, &anim, progress)?
-            }
-            None => reframe_fx::text::render_text(&style, &content.text)?,
-        };
-        let frame = Arc::new(frame);
+        let picture = text::clip_picture(content, &now, scale, canvas_w, whole)?;
+        let frame = Arc::new(picture);
+        if !still {
+            return Ok(Some(frame));
+        }
         lock(&self.state).remember_text(key, Arc::clone(&frame));
         Ok(Some(frame))
     }

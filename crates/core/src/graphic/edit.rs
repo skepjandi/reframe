@@ -92,6 +92,7 @@ fn tidy(clip: &mut Clip) {
     let mut keyframes = std::mem::take(&mut clip.keyframes);
     keyframes.retain(|path, _| clip.has_property(path));
     clip.keyframes = keyframes;
+    crate::motion::edit::tidy(clip);
 }
 
 pub(crate) fn add(
@@ -122,17 +123,49 @@ pub(crate) fn update(clip: &mut Clip, id: Id, changes: &Map<String, Value>) -> R
     let mut value = serde_json::to_value(&*node).map_err(bad)?;
     merge(&mut value, &Value::Object(changes.clone()));
     let mut changed: Node = serde_json::from_value(value).map_err(bad)?;
+    if !names(changes, &["kind", "content", "spans"]) {
+        keep_spans(node, &mut changed);
+    }
     match changed.children_mut() {
         Some(slot) => *slot = children,
         None if children.is_empty() => {}
         None => return refused("a group with children cannot become something else"),
     }
+    let moved = [changed.x - node.x, changed.y - node.y];
     *node = changed;
+    let position = PropertyPath::Node {
+        node: id,
+        property: NodeProperty::Position,
+    };
+    clip.shift_keys(&position, moved);
     tidy(clip);
     Ok(())
 }
 
-fn merge(target: &mut Value, patch: &Value) {
+fn names(changes: &Map<String, Value>, path: &[&str]) -> bool {
+    let Some((first, rest)) = path.split_first() else {
+        return true;
+    };
+    match changes.get(*first) {
+        Some(Value::Object(inner)) => names(inner, rest),
+        Some(_) => true,
+        None => false,
+    }
+}
+
+/// The looks of single words stay on them when only the words change.
+fn keep_spans(old: &Node, new: &mut Node) {
+    if let (NodeKind::Text { content: old, .. }, NodeKind::Text { content: new, .. }) =
+        (&old.kind, &mut new.kind)
+        && old.text != new.text
+        && !old.spans.is_empty()
+    {
+        let text = std::mem::replace(&mut new.text, old.text.clone());
+        new.set_text(&text);
+    }
+}
+
+pub(crate) fn merge(target: &mut Value, patch: &Value) {
     let Value::Object(fields) = patch else {
         *target = patch.clone();
         return;
@@ -226,12 +259,15 @@ pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
         graphic.nodes[0].id = node_id;
         clip.kind = ClipKind::Graphic(Box::new(graphic));
         (clip.trim_in, clip.speed) = (Ticks::ZERO, Speed::default());
-        if let Some(track) = clip.keyframes.remove(&PropertyPath::TextColor) {
-            let color = PropertyPath::Node {
-                node: node_id,
-                property: NodeProperty::TextColor,
-            };
-            clip.keyframes.insert(color, track);
+        for (path, property) in [
+            (PropertyPath::TextColor, NodeProperty::TextColor),
+            (PropertyPath::TextWeight, NodeProperty::TextWeight),
+        ] {
+            if let Some(track) = clip.keyframes.remove(&path) {
+                let node = node_id;
+                clip.keyframes
+                    .insert(PropertyPath::Node { node, property }, track);
+            }
         }
         Ok(())
     });

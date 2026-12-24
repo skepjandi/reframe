@@ -1,5 +1,5 @@
 //! `cargo xtask`: build tooling. `ffmpeg` builds or verifies the pinned LGPL FFmpeg,
-//! `starter-assets` regenerates the packs under `assets/packs/`, `licenses` and `release-key` serve
+//! `setup` and `run` get a newcomer to a running app, `starter-assets` regenerates the packs under `assets/packs/`, `licenses` and `release-key` serve
 //! releases, `bench` measures speed and `schema` writes the JSON Schema of the project file.
 
 pub mod bench;
@@ -9,7 +9,9 @@ pub mod fetch;
 pub mod licenses;
 pub mod manifest;
 pub mod platform;
+pub mod prebuilt;
 pub mod release_key;
+pub mod setup;
 pub mod starter;
 pub mod verify;
 
@@ -29,7 +31,22 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Build the pinned LGPL FFmpeg into vendor/ffmpeg/<target>/, or verify an existing build.
+    /// Say what is missing on this computer to work on reframe, and how to get it.
+    Setup {
+        /// How much you want to work on; each level includes the ones before it.
+        #[arg(long, value_enum, default_value = "app")]
+        level: setup::Level,
+    },
+    /// Build and start the app.
+    Run {
+        #[arg(long)]
+        release: bool,
+        /// Passed on to the app, for example a project folder.
+        #[arg(last = true)]
+        arguments: Vec<String>,
+    },
+    /// Put the pinned LGPL FFmpeg into vendor/ffmpeg/<target>/: a ready-made build where there is one,
+    /// else compiled. Or verify an existing build.
     Ffmpeg {
         /// Only check that the installed build is LGPL-clean (no GPL, no non-free); no build.
         #[arg(long)]
@@ -43,9 +60,16 @@ pub enum Command {
         /// Parallel jobs (default: CARGO_BUILD_JOBS or 3).
         #[arg(long)]
         jobs: Option<usize>,
-        /// Rebuild even when the stamp matches.
+        /// Compile even when the stamp matches.
         #[arg(long)]
         force: bool,
+        /// Compile instead of downloading a ready-made build.
+        #[arg(long)]
+        build: bool,
+        /// Pack the finished build into this .tar.gz and print its entry for
+        /// vendor/ffmpeg-prebuilt.toml (used by .github/workflows/ffmpeg.yml).
+        #[arg(long)]
+        package: Option<PathBuf>,
     },
     /// Regenerate the bundled starter-asset packs (LUTs, sounds, stickers, templates) in
     /// assets/packs/, byte-identical to the committed files.
@@ -151,7 +175,19 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
             target,
             jobs,
             force,
-        } => ffmpeg(root, verify, print_configure, target, jobs, force),
+            build,
+            package,
+        } => match package {
+            Some(out) => {
+                let target = target.map_or_else(build::host_triple, Ok)?;
+                let prefix = Layout::new(&root, &target).prefix;
+                print!("{}", prebuilt::package(&target, &prefix, &out)?);
+                Ok(())
+            }
+            None => ffmpeg(root, verify, print_configure, target, jobs, (force, build)),
+        },
+        Command::Setup { level } => setup::check(&root, level),
+        Command::Run { release, arguments } => setup::run_app(&root, release, &arguments),
         Command::StarterAssets { out } => {
             let out = out.unwrap_or_else(|| root.join("assets").join("packs"));
             starter::generate(&out)?;
@@ -233,7 +269,7 @@ fn ffmpeg(
     print_configure: bool,
     target: Option<String>,
     jobs: Option<usize>,
-    force: bool,
+    (force, compile): (bool, bool),
 ) -> Result<(), XtaskError> {
     let target = match target {
         Some(t) => t,
@@ -267,6 +303,7 @@ fn ffmpeg(
             target,
             jobs,
             force,
+            compile,
         },
     )
 }
@@ -311,6 +348,7 @@ mod tests {
             target,
             force,
             print_configure,
+            ..
         } = cli.command
         else {
             panic!("expected the ffmpeg command");

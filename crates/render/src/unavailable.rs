@@ -4,11 +4,12 @@
 
 use reframe_core::effects::EffectInstance;
 use reframe_core::graphic::NodeKind;
+use reframe_core::motion;
+use reframe_core::text::TextContent;
 use reframe_core::{Clip, ClipKind, Id, Project, Timeline};
 use reframe_fx::effects::{self, EffectDef};
 use reframe_fx::filters;
 
-use crate::anim::{self, Slot};
 use crate::{audio, convert, text};
 
 /// The newest meaning of an effect's settings this build knows ([`EffectInstance::version`]).
@@ -19,7 +20,7 @@ const EFFECT_VERSION: u32 = 1;
 pub struct Unavailable {
     /// The clip on the timeline, or the compound clip that holds the part somewhere inside.
     pub clip: Id,
-    /// `"effect"`, `"filter"`, `"transition"`, `"animation"`, `"text animation"` or `"voice"`.
+    /// `"effect"`, `"filter"`, `"transition"`, `"animation"`, `"text animation"`, `"font"` or `"voice"`.
     pub what: &'static str,
     pub id: String,
 }
@@ -74,38 +75,31 @@ fn of_clip(clip: &Clip, shown: Id, found: &mut Vec<Unavailable>) {
             convert::transition_kind(&cut.kind).is_some(),
         );
     }
-    for (slot, animation) in [
-        (Slot::In, &clip.animation_in),
-        (Slot::Out, &clip.animation_out),
-        (Slot::Loop, &clip.animation_loop),
-    ] {
-        if let Some(animation) = animation {
-            missing(
-                "animation",
-                &animation.id,
-                anim::is_known(slot, &animation.id),
-            );
-        }
+    for animation in &clip.animations {
+        let known = motion::is_known(animation.slot, &animation.preset);
+        missing("animation", &animation.preset, known);
     }
     if let Some(voice) = &clip.audio.voice_effect {
         missing("voice", voice, audio::voice(voice).is_some());
     }
     match &clip.kind {
-        ClipKind::Text(content) => {
-            if let Some(animation) = &content.char_animation {
-                let known = text::parse_animation(&animation.id).is_some();
-                missing("text animation", &animation.id, known);
-            }
-        }
+        ClipKind::Text(content) => of_text(content, &mut missing),
         ClipKind::Compound { timeline } => of_timeline(timeline, shown, found),
         ClipKind::Graphic(graphic) => graphic.visit(&mut |node| {
-            if let NodeKind::Text { content, .. } = &node.kind
-                && let Some(animation) = &content.char_animation
-            {
-                let known = text::parse_animation(&animation.id).is_some();
-                missing("text animation", &animation.id, known);
+            if let NodeKind::Text { content, .. } = &node.kind {
+                of_text(content, &mut missing);
             }
         }),
         _ => {}
+    }
+}
+
+fn of_text(content: &TextContent, missing: &mut dyn FnMut(&'static str, &str, bool)) {
+    if let Some(animation) = &content.char_animation {
+        let known = text::parse_animation(&animation.id).is_some();
+        missing("text animation", &animation.id, known);
+    }
+    for family in text::families(content) {
+        missing("font", family, text::has_font(family));
     }
 }

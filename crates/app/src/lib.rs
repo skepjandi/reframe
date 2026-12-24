@@ -2,6 +2,8 @@
 //! [`run`]; the code lives in this library so tests link the generated Qt glue.
 
 pub mod app_args;
+pub mod background;
+pub mod device;
 pub mod editor;
 pub mod media_picker;
 pub mod providers;

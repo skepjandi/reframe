@@ -72,6 +72,17 @@ cmake -S ios -B "$BUILD" -G Xcode \
   -DREFRAME_RUST_LIB="$LIB" -DREFRAME_FFMPEG_PREFIX="$FFMPEG_PREFIX" \
   -DREFRAME_VERSION="$VERSION" -DREFRAME_BUILD="$BUILD_NUMBER" \
   ${DEVELOPMENT_TEAM:+-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM}
+# Qt writes the Info.plist from its own template. Work that goes on in the background (ios/background_work.mm)
+# has to name its tasks in it.
+TASKS=surf.reframe.work.*
+PLIST="$(grep -rl --include=Info.plist surf.reframe "$BUILD" | head -n 1)"
+[ -n "$PLIST" ] || { echo "ios-build: CMake wrote no Info.plist" >&2; exit 1; }
+/usr/libexec/PlistBuddy -c 'Add :BGTaskSchedulerPermittedIdentifiers array' \
+  -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string $TASKS" "$PLIST"
+check_tasks() {
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :BGTaskSchedulerPermittedIdentifiers:0' "$1/Info.plist" 2>/dev/null)" = "$TASKS" ] \
+    || { echo "ios-build: $1 may not work in the background: its Info.plist does not name $TASKS" >&2; exit 1; }
+}
 destination="generic/platform=$([ "$TARGET" = simulator ] && echo 'iOS Simulator' || echo iOS)"
 
 if [ "${ARCHIVE:-0}" = 1 ]; then
@@ -108,6 +119,7 @@ PLIST
   codesign --verify --deep --strict "$CHECK/Payload/Reframe.app"
   scripts/check-qt-licenses.sh "$CHECK/Payload/Reframe.app"
   scripts/check-ffmpeg-bundle.sh "$CHECK/Payload/Reframe.app"
+  check_tasks "$CHECK/Payload/Reframe.app"
   echo "ios-build: PASS $IPA ($(du -h "$IPA" | cut -f1))"
   exit 0
 fi
@@ -121,4 +133,5 @@ APP="$BUILD/Debug-$SDK/Reframe.app"
 [ -d "$APP" ] || { echo "ios-build: no app at $APP" >&2; exit 1; }
 scripts/check-qt-licenses.sh "$APP"
 scripts/check-ffmpeg-bundle.sh "$APP"
+check_tasks "$APP"
 echo "ios-build: PASS $APP ($(du -sh "$APP" | cut -f1))"
