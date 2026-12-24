@@ -19,6 +19,7 @@ use crate::color::Rgba;
 use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
+use crate::pin::Pin;
 use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
@@ -88,6 +89,8 @@ pub enum OpError {
     MissingAsset(Id),
     #[error("marker {0} does not exist")]
     MissingMarker(Id),
+    #[error("note {0} does not exist")]
+    MissingPin(Id),
     #[error("caption cue {0} does not exist")]
     MissingCue(Id),
     #[error("clip {clip} has no effect {uid}")]
@@ -434,6 +437,19 @@ pub enum Operation {
         marker: Id,
     },
 
+    // ---- notes on the picture ----
+    /// Adds a note. Its id does not count; the project gives it one.
+    AddPin {
+        pin: Box<Pin>,
+    },
+    /// Puts this in the place of the note with the same id.
+    SetPin {
+        pin: Box<Pin>,
+    },
+    RemovePin {
+        pin: Id,
+    },
+
     // ---- project ----
     SetCanvas {
         canvas: Canvas,
@@ -637,6 +653,7 @@ pub enum ChangeKind {
     Clips,
     Canvas,
     Markers,
+    Pins,
     Captions,
     Meta,
     Magnet,
@@ -720,6 +737,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markers: Option<Vec<Marker>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<Vec<Pin>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Captions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
@@ -761,6 +780,7 @@ impl Patch {
             canvas,
             assets,
             markers,
+            pins,
             captions,
             groups,
             teleprompter,
@@ -774,6 +794,7 @@ impl Patch {
         keep_older(&mut self.canvas, canvas);
         keep_older(&mut self.assets, assets);
         keep_older(&mut self.markers, markers);
+        keep_older(&mut self.pins, pins);
         keep_older(&mut self.captions, captions);
         keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);

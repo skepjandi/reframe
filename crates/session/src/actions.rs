@@ -146,7 +146,7 @@ impl EditorState {
         result
     }
 
-    fn batch(&mut self, mut ops: Vec<Operation>) -> Result<Outcome> {
+    pub(crate) fn batch(&mut self, mut ops: Vec<Operation>) -> Result<Outcome> {
         let applied = if self.alone {
             self.apply(Operation::Alone { ops })?
         } else if ops.len() == 1 {

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use reframe_core::caption::{Cue, Word};
 use reframe_core::{TICKS_PER_SECOND, Ticks};
+use reframe_frame::Audio;
 use reframe_media::{AudioDecoder, CancelToken, MediaError};
 use reframe_neural::error::NeuralError;
 use reframe_neural::models::{ModelStatus, ModelStore};
@@ -247,6 +248,48 @@ pub(super) fn write_down(
     }
     known.complete = true;
     Ok(known)
+}
+
+/// What is said in a recording that belongs to no file.
+pub(super) fn hear(
+    engine: &dyn SpeechEngine,
+    sound: &Audio,
+    cancel: &CancelToken,
+) -> Result<String> {
+    let listener = engine.open()?;
+    let gate = GateConfig::default();
+    let mono = to_mono_16k(sound).map_err(failed)?;
+    let length = Ticks::from_samples(MODEL_RATE, i64::try_from(mono.len()).unwrap_or(i64::MAX))?;
+    let heard = listener.voice.speech_probabilities(&mono).map_err(failed)?;
+    let spans = spans_from_probabilities(&heard, mono.len(), &gate.vad).map_err(failed)?;
+    let mut options = TranscribeOptions::default();
+    let mut said = Vec::new();
+    for (start, end) in plan_windows(&spans, length, &gate) {
+        if cancel.is_cancelled() {
+            return Err(MediaError::Cancelled.into());
+        }
+        let start = sample_at(start, mono.len());
+        let part = &mono[start..sample_at(end, mono.len()).max(start)];
+        if part.is_empty() {
+            continue;
+        }
+        if options.language.is_none() {
+            let found = listener.transcriber.detect_language(part);
+            options.language = Some(found.map_err(failed)?);
+        }
+        let found = listener.transcriber.transcribe(part, &options);
+        said.extend(
+            found
+                .map_err(failed)?
+                .into_iter()
+                .map(|segment| segment.text),
+        );
+    }
+    let words: Vec<&str> = said
+        .iter()
+        .flat_map(|text| text.split_whitespace())
+        .collect();
+    Ok(words.join(" "))
 }
 
 pub(super) fn load(store: &Store, engine: &dyn SpeechEngine) -> Option<Transcript> {

@@ -77,6 +77,9 @@ pub struct TimelineHeaderJson {
     /// The player's picture size relative to the canvas (1 is full quality).
     pub preview_scale: f64,
     pub markers: Vec<MarkerJson>,
+    /// Notes on the picture, in the order they were written.
+    #[serde(default)]
+    pub pins: Vec<crate::pins::PinJson>,
     pub teleprompter: TeleprompterJson,
 }
 

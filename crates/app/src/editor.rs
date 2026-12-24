@@ -48,6 +48,7 @@ pub mod qobject {
         #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
         #[qproperty(QString, models)]
         #[qproperty(QString, check)]
+        #[qproperty(QString, dictation)]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -174,6 +175,7 @@ pub struct EditorRust {
     zoom: QString,
     models: QString,
     check: QString,
+    dictation: QString,
     assistant: Assistant,
     chat: QString,
     agent_status: QString,
@@ -216,6 +218,7 @@ impl Default for EditorRust {
             agent_settings: QString::from(&assistant.settings_json()),
             models: QString::from(&state.models_json()),
             check: QString::from(&state.check_json()),
+            dictation: QString::from(&state.dictation_json()),
             assistant,
             ticking: Arc::new(AtomicBool::new(false)),
             state,
@@ -343,6 +346,10 @@ impl qobject::Editor {
             let json = self.rust().state.check_json();
             self.as_mut().set_check(QString::from(&json));
         }
+        if changed.dictation {
+            let json = self.rust().state.dictation_json();
+            self.as_mut().set_dictation(QString::from(&json));
+        }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
         {
@@ -374,12 +381,13 @@ impl qobject::Editor {
         }
         // a recording is collected, and the teleprompter scrolled, on the tick that follows the playhead
         let prompting = self.rust().state.prompter_playing();
+        let dictating = self.rust().state.is_dictating();
         let writing = self.rust().assistant.is_working();
         self.as_mut().publish_assistant(
             changed.selection || changed.history || (changed.playhead && !playing),
         );
         self.rust().ticking.store(
-            playing || recording || prompting || writing,
+            playing || recording || prompting || dictating || writing,
             Ordering::Relaxed,
         );
         self.as_mut().set_playing(playing);
@@ -564,5 +572,6 @@ fn all_changed() -> Changed {
         zoom: true,
         models: true,
         check: true,
+        dictation: true,
     }
 }

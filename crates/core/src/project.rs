@@ -23,6 +23,7 @@ use crate::effects::{EffectRegistry, SyntaxOnly};
 use crate::extensions::{Extensions, MAX_EXTENSION_BYTES};
 use crate::facts::AssetFacts;
 use crate::keyframe::KeyframeError;
+use crate::pin::{MAX_PINS, Pin};
 use crate::speed::SpeedError;
 use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
@@ -362,6 +363,9 @@ pub struct Project {
     /// Sorted by `(time, id)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
+    /// Notes on the picture, in the order they were written (v7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<Pin>,
     #[serde(default, skip_serializing_if = "Captions::is_empty")]
     pub captions: Captions,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -416,6 +420,7 @@ impl Project {
             assets: Vec::new(),
             timeline: Timeline::new(Id(1)),
             markers: Vec::new(),
+            pins: Vec::new(),
             captions: Captions::default(),
             groups: Vec::new(),
             teleprompter: Teleprompter::default(),
@@ -543,6 +548,10 @@ impl Project {
         validate_timeline(&ctx, &self.timeline, 0)?;
         self.check_relations()?;
         check_markers(&self.markers)?;
+        field(Id(0), check(self.pins.len() <= MAX_PINS, "pins"))?;
+        for pin in &self.pins {
+            field(pin.id, pin.validate())?;
+        }
         field(Id(0), self.captions.validate())?;
         field(Id(0), self.teleprompter.validate())?;
         field(Id(0), self.brief.validate())
@@ -601,6 +610,7 @@ impl Project {
         let mut ids: Vec<Id> = self.assets.iter().map(|a| a.id).collect();
         self.timeline.collect_ids(&mut ids);
         ids.extend(self.markers.iter().map(|m| m.id));
+        ids.extend(self.pins.iter().map(|pin| pin.id));
         ids.extend(self.captions.cues.iter().map(|c| c.id));
         for set in &self.captions.sets {
             ids.push(set.id);

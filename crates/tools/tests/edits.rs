@@ -265,7 +265,8 @@ fn every_edit_works() {
         .iter()
         .map(|edit| edit["do"].as_str().unwrap())
         .collect();
-    // These need a picture file, a colour table, a catalogue entry or a model, and are tested below.
+    // These need a picture file, a colour table, a catalogue entry, a model or a note, and are
+    // tested below.
     let apart = [
         "add_sticker",
         "lut",
@@ -276,6 +277,7 @@ fn every_edit_works() {
         "camera_move",
         "cutout",
         "smooth_slow_motion",
+        "answer_note",
     ];
     let page = reframe_tools::reference();
     let section = page.split("`edits`, by `do`:").nth(1).unwrap();
@@ -410,4 +412,43 @@ fn the_brief_is_filled_in_and_what_the_user_set_stays() {
     assert!(bench.state.invoke("set_brief", &clear).ok);
     bench.state.save_project().unwrap();
     assert!(!saved().contains("brief"));
+}
+
+#[test]
+fn a_note_on_the_picture_is_read_and_answered() {
+    let mut bench = Bench::new();
+    let made = bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "as": "a" }]));
+    let clip = made["made"]["a"]["id"].as_u64().unwrap();
+    let corner = json!({ "x": 0.5, "y": 0.25, "width": 0.5, "height": 0.25 });
+    let second = 705_600_000_i64;
+    let add =
+        json!({ "text": "Make this bigger", "from": 2 * second, "to": 3 * second, "area": corner });
+    let note = bench.state.invoke("add_pin", &add).created[0];
+    let read = bench.ok("get_project", json!({}));
+    let told = &read["notes_on_the_picture"][0];
+    assert_eq!(
+        (&told["note"], &told["text"], &told["area"]),
+        (&json!(note), &json!("Make this bigger"), &corner)
+    );
+    assert_eq!(told["clips"], json!([clip]));
+
+    let wrong = bench.edit_fails(json!([{ "do": "answer_note", "note": 999, "answer": "x" }]));
+    assert_eq!(wrong.code, Code::NotFound);
+    assert_eq!(wrong.choices, [note.to_string()]);
+    bench.edit(json!([{ "do": "answer_note", "note": note, "answer": "Twice as large" }]));
+    let read = bench.ok("get_project", json!({}));
+    assert!(read["notes_on_the_picture"].is_null());
+
+    // The user opens it again, and the clip goes away.
+    assert!(
+        bench
+            .state
+            .invoke("set_pin", &json!({ "pin": note, "open": true }))
+            .ok
+    );
+    bench.edit(json!([{ "do": "delete", "clips": [clip] }]));
+    let shown = bench.state.timeline_header().pins;
+    assert!(shown[0].lost && shown[0].answer.is_none());
+    assert!(bench.state.invoke("remove_pin", &json!({ "pin": note })).ok);
+    assert!(bench.state.timeline_header().pins.is_empty());
 }

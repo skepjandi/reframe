@@ -321,6 +321,41 @@ ApplicationWindow {
     }
     property bool cropping: false
     property bool pickingColor: false
+    // Notes on the picture. One about a moment is shown for a second.
+    property bool pinning: false
+    readonly property var pinsNow: {
+        var at = playheadData.playhead, second = Format.secondsToTicks(1), number = 0, out = []
+        for (var i = 0; i < timelineData.pins.length; i++) {
+            var pin = timelineData.pins[i]
+            if (pin.answer !== null)
+                continue
+            number++
+            if (at >= pin.from && at < Math.max(pin.to, pin.from + second))
+                out.push({ pin: pin, number: number })
+        }
+        return out
+    }
+    // Opens the chat with these words, for the user to go on.
+    function askAbout(words) {
+        pickWorkspace("chat")
+        chatStore.draft = words + " " + chatStore.draft
+    }
+    function selectedNames() {
+        var found = agent("find", { text: "" })
+        if (!found.ok)
+            return ""
+        var clips = found.result.things.filter(function (thing) { return thing.kind === "clip" })
+        return clips.slice(0, selectionData.clips.length).map(function (thing) { return thing.token }).join(" ")
+    }
+    function placeNote(on) {
+        if (on && project.clip_count === 0) {
+            shell.toasts.show("Add something to the timeline first", "info")
+            return
+        }
+        if (on)
+            act("pause", {})
+        pinning = on
+    }
     readonly property bool canCrop: inspectorData.stage !== null && ["video", "image"].indexOf(inspectorData.kind) >= 0
     onCanCropChanged: if (!canCrop) cropping = false
     property bool windowedMaximized: false
@@ -1066,6 +1101,17 @@ ApplicationWindow {
         onAgentSettingsRequested: agentSettingsDialog.open()
         onModelSettingsRequested: modelSettingsDialog.open()
         onCheckRequested: win.checkEdit()
+        onNotesRequested: notesDialog.open()
+        onRangeActionRequested: (action, from, to) => {
+            if (action === "ask") {
+                win.askAbout("From " + Format.timecode(from, project.fps_num, project.fps_den) + " to " + Format.timecode(to, project.fps_num, project.fps_den) + ":")
+            } else {
+                act("pause", {})
+                noteDialog.area = null
+                noteDialog.span = { from: String(from), to: String(to) }
+                noteDialog.open()
+            }
+        }
         detailsSlot: inspectorPanel
         stageSlot: Component {
             Item {
@@ -1194,6 +1240,16 @@ ApplicationWindow {
         player.cropping: win.cropping
         player.canCrop: win.canCrop
         player.picking: win.pickingColor
+        player.pinning: win.pinning
+        player.pins: win.pinsNow
+        player.onPinningToggled: on => win.placeNote(on)
+        player.onAreaPicked: area => {
+            win.pinning = false
+            noteDialog.area = area
+            noteDialog.span = null
+            noteDialog.open()
+        }
+        player.onPinPicked: notesDialog.open()
         player.onLoopToggled: on => act("set_loop", { enabled: on })
         player.onCropToggled: on => win.cropping = on && win.canCrop
         player.onPointPicked: (x, y) => {
@@ -1216,6 +1272,7 @@ ApplicationWindow {
             else if (action === "extract_audio") act("extract_audio", {})
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
+            else if (action === "ask_agent") win.askAbout(win.selectedNames())
             else if (action === "group") act("group_clips", {})
             else if (action === "ungroup") act("ungroup_clip", {})
             else if (action === "ripple_delete") edit("delete_clips", { ripple: true })
@@ -1286,6 +1343,10 @@ ApplicationWindow {
             onMediaRequested: win.requestImport()
             onSkillsRequested: skillsDialog.open()
             onSetupRequested: agentSettingsDialog.open()
+            canDictate: win.canRecord
+            dictation: JSON.parse(backend.dictation)
+            onDictationToggled: on => act(on ? "start_dictation" : "stop_dictation", {})
+            onDictationTaken: Qt.callLater(function () { act("close_dictation", {}) })
             onChangesRequested: turn => win.showChanges(turn)
             onCheckRequested: win.checkEdit()
             onLinkRequested: address => win.openLink(address)
@@ -1332,6 +1393,58 @@ ApplicationWindow {
         models: win.onDeviceModels
         act: win.act
         onLinkRequested: address => win.openLink(address)
+    }
+    NotesDialog {
+        id: notesDialog
+        pins: timelineData.pins
+        fpsNum: project.fps_num
+        fpsDen: project.fps_den
+        canAsk: win.agentStatus.ready === "ready"
+        onAddRequested: {
+            close()
+            win.placeNote(true)
+        }
+        onGoRequested: pin => {
+            close()
+            act("seek", { time: String(pin.from) })
+        }
+        // The words go into the user's own message, to read and change before it is sent.
+        onAskRequested: pin => {
+            close()
+            act("seek", { time: String(pin.from) })
+            win.askAbout("@note#" + pin.id + " " + pin.text)
+        }
+        onAnswered: (pin, answer) => act("set_pin", answer === null ? { pin: pin.id, open: true } : { pin: pin.id, answer: answer })
+        onRemoveRequested: pin => act("remove_pin", { pin: pin.id })
+    }
+    Modal {
+        id: noteDialog
+        property var area: null
+        property var span: null     // {from, to}, or null for the playhead
+        title: "Write a note"
+        acceptText: "Save"
+        acceptEnabled: noteText.text.trim() !== ""
+        onAboutToShow: {
+            noteText.text = ""
+            noteText.forceActiveFocus()
+        }
+        onAccepted: {
+            var note = { text: noteText.text }
+            if (area !== null)
+                note.area = area
+            if (span !== null) {
+                note.from = span.from
+                note.to = span.to
+            }
+            act("add_pin", note)
+        }
+        Field {
+            id: noteText
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            name: "What should change here"
+            placeholder: "What should change here"
+        }
     }
     AgentSettings {
         id: agentSettingsDialog

@@ -12,6 +12,7 @@ mod provider;
 pub mod secrets;
 pub mod settings;
 mod skills;
+mod things;
 
 pub use assistant::{ACTIONS, Assistant};
 pub use chat::{ChatDelta, Item, ItemKind, StepState};

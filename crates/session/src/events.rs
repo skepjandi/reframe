@@ -60,6 +60,11 @@ pub enum Event {
         id: u64,
         result: Result<Box<crate::check::Report>, String>,
     },
+    /// What was dictated, or why it could not be written down.
+    DictationFinished {
+        id: u64,
+        result: Result<String, String>,
+    },
     ProxyProgress {
         asset: u64,
         done: u64,

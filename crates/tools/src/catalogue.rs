@@ -242,6 +242,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
     use Covered::{By, Left};
     const PROJECTS: &str = "which project is open is up to the user";
     const SETTINGS: &str = "settings belong to the user";
+    const MICROPHONE: &str = "only the user switches the microphone on";
     const VIEW: &str = "how the user looks at the timeline is theirs";
     const FILES: &str = "it takes a path on this computer";
     const GESTURE: &str = "for dragging with the mouse";
@@ -365,6 +366,9 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("add_marker", By("apply_edits add_marker")),
         ("move_marker", By("apply_edits move_marker")),
         ("remove_marker", By("apply_edits remove_markers")),
+        ("add_pin", Left("notes are what the user tells the agent")),
+        ("set_pin", By("apply_edits answer_note")),
+        ("remove_pin", Left("only the user deletes a note")),
         ("import_captions", By("apply_edits import_captions")),
         ("export_captions", By("get_transcript")),
         ("add_cue", By("apply_edits add_caption")),
@@ -411,24 +415,18 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("generate_proxies", Left(SETTINGS)),
         ("cancel_proxies", Left(SETTINGS)),
         ("set_use_proxies", Left(SETTINGS)),
-        (
-            "start_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
-        (
-            "stop_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
-        (
-            "cancel_voiceover",
-            Left("only the user switches the microphone on"),
-        ),
+        ("start_voiceover", Left(MICROPHONE)),
+        ("stop_voiceover", Left(MICROPHONE)),
+        ("cancel_voiceover", Left(MICROPHONE)),
         ("model_offer", Left("only the user allows a download")),
         ("download_models", Left("only the user allows a download")),
         ("cancel_download", Left("only the user allows a download")),
         ("delete_model", Left(SETTINGS)),
         ("check_edit", By("check_edit")),
         ("close_check", Left("stopping the turn stops its tools")),
+        ("start_dictation", Left(MICROPHONE)),
+        ("stop_dictation", Left(MICROPHONE)),
+        ("close_dictation", Left(MICROPHONE)),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

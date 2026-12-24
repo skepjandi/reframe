@@ -472,6 +472,7 @@ impl EditorState {
                     follow: m.follow,
                 })
                 .collect(),
+            pins: self.pins_snapshot(),
             teleprompter: TeleprompterJson {
                 script: project.teleprompter.script.clone(),
                 speed: project.teleprompter.speed,

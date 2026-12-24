@@ -110,6 +110,7 @@ fn overlap(a: &ChangeSet, b: &ChangeSet) -> bool {
     let whole = [
         ChangeKind::Canvas,
         ChangeKind::Markers,
+        ChangeKind::Pins,
         ChangeKind::Captions,
         ChangeKind::Meta,
         ChangeKind::Magnet,

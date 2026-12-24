@@ -169,6 +169,7 @@ Effect: edit.
 | `add_marker` | `as`?, `at`, `color`?, `label`? |  |
 | `move_marker` | `marker`, `to` |  |
 | `remove_markers` | `markers` |  |
+| `answer_note` | `answer`, `note` | Marks a note of the user as done |
 | `add_caption` | `as`?, `from`, `lane`?, `language`?, `text`, `to` |  |
 | `import_captions` | `format`, `lane`?, `language`?, `replace`?, `text` | Many captions at once, as the text of an SRT, VTT, ASS or LRC file |
 | `set_caption` | `caption`, `from`?, `text`?, `to`? |  |
@@ -299,6 +300,8 @@ Effect: file.
 | `remove_asset` | taking files out of the project is up to the user |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
+| `add_pin` | notes are what the user tells the agent |
+| `remove_pin` | only the user deletes a note |
 | `run_teleprompter` | the user reads from it |
 | `cancel_smart` | stopping the turn stops its tools |
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
@@ -317,4 +320,7 @@ Effect: file.
 | `cancel_download` | only the user allows a download |
 | `delete_model` | settings belong to the user |
 | `close_check` | stopping the turn stops its tools |
+| `start_dictation` | only the user switches the microphone on |
+| `stop_dictation` | only the user switches the microphone on |
+| `close_dictation` | only the user switches the microphone on |
 | `cancel_export` | stopping the turn stops its tools |

@@ -51,6 +51,10 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user configures with their own endpoint and key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it. This is a Phase 6 question and needs a [Security](./security.md#network) update when it lands.
 
+## Dictation
+
+The microphone in the agent's message field (`crates/session/src/dictation.rs`) records up to five minutes, writes them down with the installed speech model and puts the words at the cursor, to read and change before they are sent. Without a model it offers the download. The recording stays in memory and is dropped afterwards. An agent cannot switch the microphone on. Desktop only, because the phone builds cannot record yet.
+
 ## Model manager
 
 > **Status: Implemented.** Downloads: `crates/session/src/downloads.rs`. Network: `crates/agent/src/model/file.rs`. Screens: `ModelSettings.qml`, `ModelOffer.qml` and the card in the chat. Not tried on a phone yet. The app does not know whether a connection is metered; on phones it says that mobile data may be used.

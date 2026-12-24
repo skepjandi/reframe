@@ -389,6 +389,13 @@ pub enum AgentEdit {
     RemoveMarkers {
         markers: Vec<Ref>,
     },
+    // ---- notes on the picture ----
+    /// Marks a note of the user as done
+    AnswerNote {
+        note: Ref,
+        /// What you did about it, or why not, in a few words for the user
+        answer: String,
+    },
     // ---- captions ----
     AddCaption {
         text: String,

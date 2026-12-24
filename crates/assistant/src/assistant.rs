@@ -29,6 +29,7 @@ use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
 use crate::settings::{Model, Settings};
 use crate::skills::Skills;
+use crate::things;
 
 /// Words are drawn this often while they arrive, not one by one.
 const WORDS: Duration = Duration::from_millis(50);
@@ -54,6 +55,7 @@ pub const ACTIONS: &[&str] = &[
     "drop_draft",
     "edit_skill",
     "exported_file",
+    "find",
     "guess_key",
     "import_skill",
     "keep_for_session",
@@ -587,8 +589,13 @@ impl Assistant {
         }
         self.start_agent()?;
         let chips = context::chips(state, self.seen);
+        let looked_at = context::text(&chips, &message.without);
+        let told: Vec<String> = [looked_at, things::named(state, words)]
+            .into_iter()
+            .flatten()
+            .collect();
         let sent = Message {
-            context: context::text(&chips, &message.without),
+            context: (!told.is_empty()).then(|| told.join("\n")),
             skill,
             ..Message::new(words)
         };
@@ -895,6 +902,7 @@ impl Assistant {
                 Ok(Value::Null)
             }
             // ---- conversation
+            "find" => Ok(json!({ "things": things::find(state, text(arguments, "text")?) })),
             "send" => {
                 let message = read(arguments)?;
                 self.send(state, message)

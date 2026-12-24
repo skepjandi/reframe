@@ -153,6 +153,10 @@ pub const ACTIONS: &[&str] = &[
     "add_marker",
     "move_marker",
     "remove_marker",
+    // notes on the picture
+    "add_pin",
+    "set_pin",
+    "remove_pin",
     // captions
     "import_captions",
     "export_captions",
@@ -204,6 +208,10 @@ pub const ACTIONS: &[&str] = &[
     // check
     "check_edit",
     "close_check",
+    // dictation
+    "start_dictation",
+    "stop_dictation",
+    "close_dictation",
     // export
     "start_export",
     "cancel_export",
@@ -1011,6 +1019,28 @@ impl EditorState {
             ),
             "move_marker" => self.move_marker(a.id("marker")?, a.ticks("time")?),
             "remove_marker" => self.remove_marker(a.id("marker")?),
+            // ---------------- notes on the picture
+            "add_pin" => {
+                let area = a.get("area").filter(|area| !area.is_null());
+                let area = area.map(|area| serde_json::from_value(area.clone()));
+                let area = area
+                    .transpose()
+                    .map_err(|_| bad("area", "x, y, width and height"))?;
+                self.add_pin(
+                    a.str("text")?,
+                    a.opt_ticks("from")?,
+                    a.opt_ticks("to")?,
+                    area,
+                )
+            }
+            "set_pin" => {
+                let answer = match a.flag("open", false)? {
+                    true => Some(None),
+                    false => a.opt_str("answer")?.map(Some),
+                };
+                self.set_pin(a.id("pin")?, a.opt_str("text")?, answer)
+            }
+            "remove_pin" => self.remove_pin(a.id("pin")?),
             // ---------------- captions
             "import_captions" => {
                 let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {
@@ -1238,6 +1268,18 @@ impl EditorState {
             }
             "close_check" => {
                 self.close_check();
+                none
+            }
+            "start_dictation" => {
+                self.start_dictation()?;
+                none
+            }
+            "stop_dictation" => {
+                self.stop_dictation()?;
+                none
+            }
+            "close_dictation" => {
+                self.close_dictation();
                 none
             }
             "cancel_download" => {

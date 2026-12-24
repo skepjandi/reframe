@@ -28,6 +28,7 @@ pub mod links;
 pub mod migrate;
 pub mod op;
 pub mod origin;
+pub mod pin;
 pub mod placed;
 pub mod project;
 pub mod property;

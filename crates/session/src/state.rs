@@ -24,6 +24,7 @@ use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::check::CheckJob;
+use crate::dictation::Dictation;
 use crate::downloads::Downloads;
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
@@ -184,6 +185,8 @@ pub struct Changed {
     pub models: bool,
     /// The check of the edit began or ended.
     pub check: bool,
+    /// Dictating began, ended or was written down.
+    pub dictation: bool,
     /// The running smart tool's status changed.
     pub smart: bool,
     /// A voice-over take started or stopped.
@@ -225,6 +228,7 @@ impl Changed {
             transcribe: true,
             models: true,
             check: true,
+            dictation: true,
             smart: true,
             recording: true,
             teleprompter: true,
@@ -324,6 +328,7 @@ pub struct EditorState {
     footage: Footage,
     pub(crate) downloads: Downloads,
     pub(crate) check_job: CheckJob,
+    pub(crate) dictation: Dictation,
     /// Speech is written down by this instead of the installed models.
     speech_engine: Option<Arc<dyn SpeechEngine>>,
     /// Media files are looked through ahead of time.
@@ -449,6 +454,7 @@ impl EditorState {
             footage: Footage::new(),
             downloads: Downloads::default(),
             check_job: CheckJob::default(),
+            dictation: Dictation::default(),
             speech_engine: None,
             index_ahead: false,
             alone: false,
@@ -1720,6 +1726,7 @@ impl EditorState {
     fn pace_footage(&self) {
         let busy = self.playing
             || self.is_recording()
+            || self.dictation.is_listening()
             || self.is_importing()
             || self.export_status.state == ExportState::Running
             || self.proxy_status.state == ProxyState::Running
@@ -1817,6 +1824,7 @@ impl EditorState {
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();
         }
+        self.dictation.poll();
         self.take_changed()
     }
 
@@ -1931,6 +1939,7 @@ impl EditorState {
             Event::ModelProgress { id, done } => self.download_progress(id, done),
             Event::ModelFinished { id, result } => self.finish_download(id, result),
             Event::CheckFinished { id, result } => self.finish_check(id, result),
+            Event::DictationFinished { id, result } => self.finish_dictation(id, result),
             Event::ProxyProgress { asset, done, total } => {
                 if done == total {
                     self.proxy_status.count += 1;

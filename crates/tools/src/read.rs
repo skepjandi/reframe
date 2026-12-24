@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use reframe_core::brief::Brief;
+use reframe_core::pin::Pin;
 use reframe_core::property::PropertyPath;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
 use reframe_session::state::EditorState;
@@ -200,6 +201,10 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
             .map(|m| json!({ "marker": m.id.0, "at": show(m.time), "label": short(&m.label) }));
         out["markers"] = markers.collect();
     }
+    let open = project.pins.iter().filter(|pin| pin.is_open());
+    if skip == 0 && open.clone().count() > 0 {
+        out["notes_on_the_picture"] = open.take(100).map(note).collect();
+    }
     if let Some(next) = next {
         out["next"] = next.into();
     }
@@ -234,6 +239,27 @@ fn brief(brief: &Brief) -> Value {
     let by_user = brief.by_user.iter().map(|field| field.name());
     out.insert("by_user".into(), by_user.collect());
     Value::Object(out)
+}
+
+/// A note of the user. `area` is written as `look` takes it.
+fn note(pin: &Pin) -> Value {
+    let mut told = json!({ "note": pin.id.0, "at": show(pin.from), "text": pin.text });
+    if pin.to > pin.from {
+        told["to"] = show(pin.to).into();
+    }
+    if let Some(area) = pin.area {
+        let round = |side: f64| (side * 1000.0).round() / 1000.0;
+        told["area"] = json!({
+            "x": round(area.x),
+            "y": round(area.y),
+            "width": round(area.width),
+            "height": round(area.height),
+        });
+    }
+    if !pin.clips.is_empty() {
+        told["clips"] = pin.clips.iter().map(|clip| json!(clip.0)).collect();
+    }
+    told
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.

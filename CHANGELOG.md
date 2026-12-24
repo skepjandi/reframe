@@ -40,6 +40,22 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 
 - *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
 - Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+### feat(app): speak a message instead of typing it
+
+**Area:** `feat(app)`, `feat(session)`
+
+- The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
+
+Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+### feat(app): point at things: notes on the picture, and names in a message
+
+**Area:** `feat(app)`, `feat(core)`, `feat(agent)`
+
+- Point at a place in the video, or drag a box, and write what should change there. Notes are saved with the project, can be undone, stay with their clip and are never in the export.
+- Agents read the open notes and say what they did about each. You can open one again.
+- `@` in a message names clips, media files, tracks, markers and notes. *Ask the agent about this clip* is in the clip's menu, and dragging over the ruler with Shift picks a part to ask or write a note about.
+
+Not verified: touch on a real phone.
 
 ### feat(app): edit by chatting, with your own AI provider
 

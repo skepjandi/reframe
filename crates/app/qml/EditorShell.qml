@@ -87,6 +87,8 @@ FocusScope {
     signal agentSettingsRequested
     signal modelSettingsRequested
     signal checkRequested
+    signal rangeActionRequested(string action, real from, real to)
+    signal notesRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -111,6 +113,7 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var notesEntry: ({ id: "notes", label: "Notes on the picture", icon: "pencil" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
     readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
     readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
@@ -145,7 +148,8 @@ FocusScope {
         var media = kind === "video" || kind === "audio"
         var list = [
             { action: "split", label: "Split at playhead", icon: "scissors" },
-            { action: "duplicate", label: "Duplicate", icon: "copy" }
+            { action: "duplicate", label: "Duplicate", icon: "copy" },
+            { action: "ask_agent", label: many ? "Ask the agent about these clips" : "Ask the agent about this clip", icon: "bot" }
         ]
         if (kind === "video" && !many) {
             list.push({ action: "freeze", label: "Freeze the frame at the playhead", icon: "pause" })
@@ -253,6 +257,7 @@ FocusScope {
         else if (id === "agent") root.agentSettingsRequested()
         else if (id === "models") root.modelSettingsRequested()
         else if (id === "check") root.checkRequested()
+        else if (id === "notes") root.notesRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -446,6 +451,11 @@ FocusScope {
                 onMarkerMenuRequested: (id, x, y) => {
                     markerMenu.marker = id
                     markerMenu.popupAt(x, y)
+                }
+                onRangeMenuRequested: (from, to, x, y) => {
+                    rangeMenu.from = from
+                    rangeMenu.to = to
+                    rangeMenu.popupAt(x, y)
                 }
             }
         }
@@ -815,6 +825,15 @@ FocusScope {
         onTriggered: (index, entry) => root.markerActionRequested(entry.action, marker)
     }
     PopupMenu {
+        id: rangeMenu
+        property real from: 0
+        property real to: 0
+        name: "This part of the timeline"
+        model: [{ action: "ask", label: "Ask the agent about this part", icon: "bot" },
+                { action: "note", label: "Write a note about this part", icon: "pencil" }]
+        onTriggered: (index, entry) => root.rangeActionRequested(entry.action, from, to)
+    }
+    PopupMenu {
         id: addTrackMenu
         name: "Add a track"
         model: [{ kind: "overlay", label: "Picture and text track", icon: "layers" },
@@ -833,6 +852,7 @@ FocusScope {
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             checkEntry,
+            notesEntry,
             { separator: true },
             { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
             { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
@@ -850,6 +870,7 @@ FocusScope {
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             checkEntry,
+            notesEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
                  [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))

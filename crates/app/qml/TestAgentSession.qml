@@ -108,6 +108,58 @@ QtObject {
         drv.key(1, Qt.Key_Escape, 0, "")
         drv.wait(300)
     }
+    function keys(text) {
+        for (var i = 0; i < text.length; i++) {
+            drv.key(0, 0, 0, text[i])
+            drv.key(1, 0, 0, text[i])
+        }
+        drv.key(0, Qt.Key_Return, 0, "\r")
+        drv.key(1, Qt.Key_Return, 0, "\r")
+        drv.wait(300)
+    }
+    // A box dragged on the picture, a point tapped on it, and Enter for all of it.
+    function notes() {
+        var stage = shell.player.stageRect
+        function at(x, y) { return shell.player.mapToItem(null, stage.x + stage.width * x, stage.y + stage.height * y) }
+        function begin() {
+            win.act("seek", { time: "0" })
+            shell.player.pinningToggled(true)
+            drv.wait(50)
+            check(win.pinning, "a note cannot be placed")
+        }
+        begin()
+        var from = at(0.25, 0.25), to = at(0.75, 0.5)
+        drv.mouse(0, from.x, from.y, 1, 0)
+        for (var step = 1; step <= 8; step++)
+            drv.mouse(2, from.x + (to.x - from.x) * step / 8, from.y + (to.y - from.y) * step / 8, 1, 0)
+        drv.mouse(1, to.x, to.y, 1, 0)
+        drv.wait(300)
+        keys("Bigger")
+        var pin = win.timelineData.pins[0]
+        check(!!pin && pin.text === "Bigger", "the note was not saved: " + JSON.stringify(win.timelineData.pins))
+        check(Math.abs(pin.area.x - 0.25) < 0.05 && Math.abs(pin.area.width - 0.5) < 0.05, "the box is elsewhere: " + JSON.stringify(pin.area))
+        begin()
+        drv.mouse(0, from.x, from.y, 1, 0)
+        drv.mouse(1, from.x, from.y, 1, 0)
+        drv.wait(300)
+        keys("Here")
+        begin()
+        keys("")
+        keys("All")
+        var pins = win.timelineData.pins
+        check(pins.length === 3 && pins[1].area.width === 0 && pins[2].area === null, "a point and all of it: " + JSON.stringify(pins))
+        check(win.pinsNow.length === 3 && names().indexOf("Note 1: Bigger") >= 0, "the notes are not on the picture: " + names())
+        check(!win.playheadData.playing && win.playheadData.playhead === 0, "pointing plays the video")
+
+        shell.notesRequested()
+        drv.wait(300)
+        check(names().filter(function (name) { return name.indexOf("Mark as done") === 0 }).length === 3, "the notes are not listed: " + names())
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+        pins.forEach(function (pin) { win.act("remove_pin", { pin: pin.id }) })
+        check(win.timelineData.pins.length === 0, "the notes stay")
+    }
 
     function run() {
         var width = Number(win.e2eArg("width"))
@@ -124,6 +176,7 @@ QtObject {
         drv.wait(100)
         onDeviceModels(placed)
         checking()
+        notes()
 
         // Without a provider the project is in Edit, and the chat says what is missing.
         check(!shell.chatting, "a project without a provider did not open in Edit")
@@ -145,6 +198,13 @@ QtObject {
         until(function () { return control(shell, "/rough-cut") !== null }, "the offer of a skill")
         press("/rough-cut")
         check(store.draft === "/rough-cut ", "the skill was not completed: " + store.draft)
+        field(shell).text = ""
+        type("Cut @")
+        check(names().some(function (name) { return /^@.+#[0-9]+$/.test(name) }), "nothing is offered to name: " + names())
+        drv.key(0, Qt.Key_Tab, 0, "\t")
+        drv.key(1, Qt.Key_Tab, 0, "\t")
+        drv.settle()
+        check(/^Cut @\S+#[0-9]+ $/.test(store.draft), "the clip was not named: " + store.draft)
         store.draft = ""
         field(shell).text = ""
         type("Mark it")

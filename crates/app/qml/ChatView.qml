@@ -27,6 +27,10 @@ Item {
     signal setupRequested
     signal changesRequested(string turn)
     signal checkRequested
+    property bool canDictate: false
+    property var dictation: ({ state: "idle" })
+    signal dictationToggled(bool on)
+    signal dictationTaken
     signal linkRequested(string address)
     signal fileOpened(string path)
     Accessible.role: Accessible.Pane
@@ -205,6 +209,14 @@ Item {
                 var result = root.call("send", { text: text, without: without })
                 if (!result.ok)
                     composer.text = text
+            }
+            canDictate: root.canDictate
+            dictation: root.dictation
+            onDictationToggled: on => root.dictationToggled(on)
+            onDictationTaken: root.dictationTaken()
+            find: function (typed) {
+                var got = root.call("find", { text: typed })
+                return got.ok ? got.result.things : []
             }
             onStopped: root.call("stop", {})
             onMediaRequested: root.mediaRequested()
