@@ -287,7 +287,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|----------------|-------|
 | `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false), `lane?` (0..3, default 0), `language?` | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
-| `export_timeline` | `path` | data: `{path, lost: [{text, count, first}]}` | Writes the cut as an OpenTimelineIO file ([Timelines for Other Editors](./timeline-export.md)). The project has to have a folder. `lost` names what does not go along, `first` in ticks |
+| `export_timeline` | `path`, `draw?` (`nothing`, `graphics`, `effects`) | data: `{path, lost: [{text, count, first}], drawing}` | Writes the cut as an OpenTimelineIO file ([Timelines for Other Editors](./timeline-export.md)). The project has to have a folder. `lost` names what does not go along, `first` in ticks |
 | `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id. Inside a clip with sound the caption belongs to that clip | |
 | `update_cue` | `cue` (id), `clip?`, `text?`, `start?`/`end?` (seconds on the timeline) | | `clip` says on which clip the caption was edited, when several show it |
 | `remove_cue` | `cue` (id) | | |
@@ -327,7 +327,7 @@ The editor uses `start_smart`: the analysis runs on a worker, progress is in `sm
 
 | Action | Arguments | Notes |
 |--------|-----------|-------|
-| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `transparent?` (no canvas background; refused by formats without transparency), `clip?` (only this clip), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
 | `export_colors` | — | What this device can write: `{preset id: [colours]}`. Every encoder is opened once, then the answer is kept |
 | `cancel_export` | — | "no export is running" |
 

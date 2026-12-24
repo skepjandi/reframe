@@ -176,6 +176,8 @@ ApplicationWindow {
                 start: chosen.reduce(function (t, c) { return Math.min(t, c.start) }, chosen[0].start),
                 end: chosen.reduce(function (t, c) { return Math.max(t, c.end) }, 0)
             })
+        if (chosen.length === 1)
+            out.push({ label: "Selected clip, on its own", clip: chosen[0].id })
         return out
     }
     onExportDataChanged: {
@@ -1362,8 +1364,7 @@ ApplicationWindow {
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
         onTimelineExportRequested: withFolder(function () {
-            timelineExportDialog.selectedFile = win.suggestedFile("otio")
-            timelineExportDialog.open()
+            timelineExportOptions.open()
         })
         onSaveRequested: win.save()
         library: win.libraryFolder !== ""
@@ -2004,7 +2005,8 @@ ApplicationWindow {
     ExportSheet {
         id: exportSheet
         status: exportData
-        presets: registriesData.export_presets
+        // the gallery of a phone takes files, not folders
+        presets: registriesData.export_presets.filter(function (p) { return p.kind !== "pictures" })
         resolutions: registriesData.export_resolutions
         canvasWidth: project.width
         canvasHeight: project.height
@@ -2142,6 +2144,36 @@ ApplicationWindow {
             })
         }
     }
+    Modal {
+        id: timelineExportOptions
+        property string draw: "graphics"
+        title: "Export the cut for another editor"
+        acceptText: "Choose file"
+        onAccepted: {
+            timelineExportDialog.selectedFile = win.suggestedFile("otio")
+            timelineExportDialog.open()
+        }
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: "Other editors get the cuts, tracks and names. What they do not know can go along as finished videos without a background."
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Dropdown {
+                width: parent.width
+                name: "What goes along as finished videos"
+                model: [{ value: "graphics", label: "Text, graphics and stickers" },
+                        { value: "effects", label: "Also clips with effects (large files)" },
+                        { value: "nothing", label: "Nothing" }]
+                selection: model.findIndex(function (m) { return m.value === timelineExportOptions.draw })
+                onPicked: (index, value) => timelineExportOptions.draw = value
+            }
+        }
+    }
     FileDialog {
         id: timelineExportDialog
         title: "Export the cut for another editor"
@@ -2150,8 +2182,9 @@ ApplicationWindow {
         nameFilters: ["OpenTimelineIO (*.otio)"]
         onAccepted: {
             win.rememberFolder(selectedFile)
-            var result = act("export_timeline", { path: selectedFile.toString() })
+            var result = act("export_timeline", { path: selectedFile.toString(), draw: timelineExportOptions.draw })
             if (result.ok) {
+                timelineReport.drawing = result.data.drawing
                 timelineReport.lost = result.data.lost
                 timelineReport.open()
             }
@@ -2160,7 +2193,8 @@ ApplicationWindow {
     Modal {
         id: timelineReport
         property var lost: []
-        title: "The cut is exported"
+        property int drawing: 0
+        title: drawing > 0 ? "The cut is being exported" : "The cut is exported"
         acceptText: "Done"
         rejectText: ""
         Column {
@@ -2169,7 +2203,9 @@ ApplicationWindow {
             spacing: Theme.space2
             Txt {
                 width: parent.width
-                text: "The file points to the media in this project's folder. Keep the folder where it is."
+                text: (timelineReport.drawing > 0 ? "The file is there when " + (timelineReport.drawing === 1 ? "one clip is" : timelineReport.drawing + " clips are")
+                                                   + " finished. They are in a folder beside it. " : "")
+                      + "The file points to the media in this project's folder. Keep the folder where it is."
                       + (timelineReport.lost.length > 0 ? " The other editor does not get:" : "")
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone

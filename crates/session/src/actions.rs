@@ -16,13 +16,13 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
 use reframe_core::op::{Edge, TrackSwitch};
-use reframe_core::otio;
+use reframe_core::otio::Draw;
 use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
-    AspectPreset, Asset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate,
-    Id, LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Id,
+    LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -35,6 +35,7 @@ use crate::registries::{DEFAULT_TRANSITION_SECS, aspect_from_id};
 use crate::selection::SelectMode;
 use crate::state::EditorState;
 use crate::text::content_from_preset;
+use crate::timeline_file::TimelineFile;
 
 /// What an action reports besides success.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1619,29 +1620,23 @@ impl EditorState {
     }
 
     /// The cut as an OpenTimelineIO file for other editors. The answer lists what did not go along.
-    pub fn export_timeline(&self, path: &Path) -> Result<Outcome> {
+    /// With clips to draw, an export starts and the file is there when it ends.
+    pub fn export_timeline(&mut self, path: &Path, draw: Draw) -> Result<Outcome> {
         let folder = self.folder().ok_or_else(|| {
             AppError::state("save the project first: the other editor reads its media folder")
         })?;
-        // Other programs start in another folder.
-        let folder = std::path::absolute(folder)
-            .map_err(|e| AppError::io(folder.display().to_string(), e))?;
-        let url = |asset: &Asset| otio::file_url(&folder.join(&asset.path));
-        let written = otio::write(self.project(), &url);
-        let failed = |e| AppError::io(path.display().to_string(), e);
-        // Beside it first, so that a full disk leaves the old file as it was.
-        let part = path.with_extension("otio.part");
-        std::fs::write(&part, format!("{:#}\n", written.timeline))
-            .and_then(|()| std::fs::rename(&part, path))
-            .inspect_err(|_| drop(std::fs::remove_file(&part)))
-            .map_err(failed)?;
-        let lost = written.lost.iter().map(|lost| {
-            json!({ "text": lost.what.text(), "count": lost.count, "first": lost.first.0.to_string() })
+        let file = TimelineFile::new(self.project(), folder, path, draw)?;
+        let answer = json!({
+            "path": file.path.display().to_string(),
+            "lost": file.lost(),
+            "drawing": file.requests.len(),
         });
-        Ok(Outcome::data(json!({
-            "path": path.display().to_string(),
-            "lost": lost.collect::<Vec<_>>(),
-        })))
+        if file.requests.is_empty() {
+            file.write()?;
+        } else {
+            self.export_clips(file)?;
+        }
+        Ok(Outcome::data(answer))
     }
 
     /// Changes parts of the brief. An agent cannot replace what the user set.

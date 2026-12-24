@@ -72,6 +72,19 @@ Not verified: battery use on a real phone.
 
 Not verified: with a real model, and on a phone.
 
+### feat(render): export without a background
+
+**Area:** `feat(render)`, `feat(media)`, `feat(app)`
+
+- *No background* in the export keeps the video transparent, for WebM, GIF and the new formats ProRes 4444, PNG pictures and animated WebP. Soft edges and shadows stay clean.
+- Export one clip on its own, such as a title for a stream.
+- *Export the cut for another editor* can take text, graphics and clips with effects along as finished, transparent videos.
+- Transparent WebM files are transparent in reframe as well, instead of black.
+- GIFs in which pictures stand still are smaller.
+- A cover picture is no longer offered for MOV, where the export refused it.
+
+Not verified: opening the files in other editors and in OBS.
+
 ### feat(app): take the cut to another editor
 
 **Area:** `feat(app)`, `feat(cli)`

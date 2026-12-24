@@ -980,3 +980,155 @@ fn leaving_out_hidden_layers_changes_no_pixel() {
         assert_eq!(max_diff(&short, &long), 0, "{w}x{h}");
     }
 }
+
+/// A soft red disc over nothing, on a white canvas: where it ends, a dark or white fringe would show.
+fn disc() -> (Fixture, reframe_core::Id) {
+    let mut fx = Fixture::new();
+    fx.project.canvas.background = CanvasBackground::Solid(Rgba::new(255, 255, 255, 255));
+    let mut picture = Frame::new(32, 32).unwrap();
+    for y in 0..32 {
+        for x in 0..32 {
+            let far = (f64::from(x) - 15.5).hypot(f64::from(y) - 15.5);
+            let alpha = ((14.0 - far) / 6.0).clamp(0.0, 1.0) * 255.0;
+            if alpha > 0.0 {
+                picture.set_pixel(x, y, [230, 30, 40, alpha as u8]);
+            }
+        }
+    }
+    let image = fx.image("disc.png", &picture);
+    let behind = fx.image(
+        "behind.png",
+        &Frame::filled(W, H, [0, 90, 200, 255]).unwrap(),
+    );
+    fx.main_clip(behind, 0, 6, 0);
+    let track = fx.overlay_track();
+    let id = fx.clip(track, ClipKind::Media { asset: image }, 1, 4, 0);
+    fx.check();
+    (fx, id)
+}
+
+/// Everything that is seen has the colour of the disc, and as much of it as was drawn.
+fn is_the_disc(got: &Frame, drawn: &Frame, far: u8, what: &str) {
+    let mut soft = 0;
+    for (got, drawn) in got.data().chunks(4).zip(drawn.data().chunks(4)) {
+        assert!(
+            got[3].abs_diff(drawn[3]) <= far,
+            "{what}: {got:?} {drawn:?}"
+        );
+        if (40..=215).contains(&drawn[3]) {
+            soft += 1;
+            let near = got
+                .iter()
+                .zip([230u8, 30, 40])
+                .all(|(a, b)| a.abs_diff(b) <= 40);
+            assert!(near, "{what}: a fringe {got:?}");
+        }
+    }
+    assert!(soft > 50, "{what}: the edge is soft");
+}
+
+#[test]
+fn one_clip_without_a_background_comes_back_as_it_was() {
+    let (fx, id) = disc();
+    let options = RenderOptions {
+        no_background: true,
+        ..RenderOptions::exact()
+    };
+    let renderer = Renderer::new(fx.root(), options).unwrap();
+    let drawn = renderer.clip_layer(&fx.project, id, at(2)).unwrap();
+    for (preset, file, far) in [
+        (Preset::MovProRes, "a.mov", 3),
+        (Preset::MkvFfv1, "a.mkv", 0),
+        (Preset::WebmVp9, "a.webm", 24),
+    ] {
+        let out = fx.root().join(file);
+        let mut wanted = request(preset, &out);
+        (wanted.transparent, wanted.only) = (true, Some(id));
+        if let ExportKind::Video(video) = &mut wanted.kind {
+            video.rate_control = RateControl::Crf(8);
+        }
+        let summary = run(&fx, &wanted).unwrap();
+        assert_eq!(summary.video_frames, 4, "{file}: as long as the clip");
+        assert!(probe(&out).unwrap().video.unwrap().has_alpha, "{file}");
+        is_the_disc(&open(&out).frame_at(at(1)).unwrap(), &drawn, far, file);
+        // And as a clip of the next project, over its background.
+        let mut next = Fixture::new();
+        next.project.canvas.background = CanvasBackground::Solid(Rgba::new(230, 30, 40, 255));
+        std::fs::copy(&out, next.media(file)).unwrap();
+        let video = next.asset(reframe_core::AssetKind::Video, file);
+        next.main_clip(video, 0, 4, 0);
+        let shown = next.renderer().render_frame(&next.project, at(1)).unwrap();
+        let mut pixels = shown.data().chunks(4);
+        let red = |p: &[u8]| {
+            p.iter()
+                .zip([230u8, 30, 40])
+                .all(|(a, b)| a.abs_diff(b) <= 14)
+        };
+        assert!(pixels.all(red), "{file}: something dark at the edge");
+    }
+    let folder = fx.root().join("pictures");
+    std::fs::create_dir(&folder).unwrap();
+    let mut wanted = request(Preset::Pngs, &folder.join("disc.png"));
+    (wanted.transparent, wanted.only) = (true, Some(id));
+    let summary = run(&fx, &wanted).unwrap();
+    assert_eq!(summary.path, folder.join("disc"));
+    let names = [
+        "disc-00001.png",
+        "disc-00002.png",
+        "disc-00003.png",
+        "disc-00004.png",
+    ];
+    assert_eq!(files_in(&summary.path), names);
+    let first = ImageSource::open(summary.path.join(names[0])).unwrap();
+    is_the_disc(first.frame_at(Ticks::ZERO), &drawn, 0, "png");
+    assert_eq!(run(&fx, &wanted).unwrap().path, folder.join("disc-2"));
+
+    let out = folder.join("disc.webp");
+    wanted = request(Preset::Webp, &out);
+    (wanted.transparent, wanted.only) = (true, Some(id));
+    run(&fx, &wanted).unwrap();
+    let webp = ImageSource::open(&out).unwrap();
+    assert_eq!(
+        webp.frame_count(),
+        1,
+        "a picture that stands still is written once"
+    );
+    assert_eq!(webp.duration().as_secs_f64(), 0.4);
+    is_the_disc(webp.frame_at(Ticks::ZERO), &drawn, 0, "webp");
+}
+
+#[test]
+fn a_transparent_export_that_does_not_end_leaves_nothing() {
+    let (fx, id) = disc();
+    let folder = fx.root().join("out");
+    std::fs::create_dir(&folder).unwrap();
+    for (preset, file) in [
+        (Preset::MovProRes, "a.mov"),
+        (Preset::Pngs, "a.png"),
+        (Preset::Webp, "a.webp"),
+        (Preset::Gif, "a.gif"),
+    ] {
+        let mut wanted = request(preset, &folder.join(file));
+        wanted.transparent = true;
+        let token = CancelToken::new();
+        let stop = &mut |p: ExportProgress| {
+            if p.done == 2 {
+                token.cancel();
+            }
+        };
+        let ended = export(fx.root(), &fx.project, &wanted, stop, &token);
+        assert!(
+            matches!(ended, Err(RenderError::Cancelled)),
+            "{file}: {ended:?}"
+        );
+        assert_eq!(files_in(&folder), Vec::<String>::new(), "{file}");
+    }
+    let mut wanted = request(Preset::Mp4H264, &folder.join("a.mp4"));
+    wanted.transparent = true;
+    let refused = run(&fx, &wanted).unwrap_err().to_string();
+    assert!(refused.contains("ProRes 4444"), "{refused}");
+    wanted = request(Preset::Pngs, &folder.join("a"));
+    wanted.only = Some(reframe_core::Id(id.0 + 1000));
+    assert!(matches!(run(&fx, &wanted), Err(RenderError::NoSuchClip(_))));
+    assert_eq!(files_in(&folder), Vec::<String>::new());
+}

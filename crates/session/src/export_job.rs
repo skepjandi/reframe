@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use reframe_core::{FrameRate, Project, Ticks};
+use reframe_core::{FrameRate, Id, Project, Ticks};
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{
     CutoutResolver, ExportKind, ExportProgress, ExportRequest, Preset, export,
@@ -51,6 +51,10 @@ pub struct ExportSettings {
     /// Embed the first exported frame or `cover_time` as an attached cover picture.
     pub cover: bool,
     pub cover_time: Option<Ticks>,
+    /// No canvas background; for formats that can be transparent.
+    pub transparent: bool,
+    /// Only this clip, where it lies on the canvas and as long as it is.
+    pub clip: Option<Id>,
 }
 
 impl ExportSettings {
@@ -71,6 +75,8 @@ impl ExportSettings {
             upscale: None,
             cover: false,
             cover_time: None,
+            transparent: false,
+            clip: None,
         }
     }
 }
@@ -139,6 +145,8 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
     request.upscale = settings.upscale;
     request.cover = settings.cover;
     request.cover_time = settings.cover_time;
+    request.transparent = settings.transparent;
+    request.only = settings.clip;
     if settings.colors != VideoColors::Normal {
         let ExportKind::Video(video) = &mut request.kind else {
             return Err(AppError::invalid(format!(
@@ -254,13 +262,15 @@ impl ExportJob {
                     .unwrap_or_else(Instant::now);
                 let progress_sink = sink.clone();
                 let files = requests.len() as u64;
-                // One bar for all files: they have the same frames.
+                // One bar for all files, in frames of the first.
+                let mut length = None;
                 let mut progress = move |file: u64, p: ExportProgress| {
                     if p.done >= p.total || last.elapsed() >= PROGRESS_INTERVAL {
                         last = Instant::now();
+                        let length = *length.get_or_insert(p.total);
                         progress_sink.send(Event::ExportProgress {
-                            done: file * p.total + p.done,
-                            total: files * p.total,
+                            done: file * length + p.done * length / p.total.max(1),
+                            total: files * length,
                         });
                     }
                 };

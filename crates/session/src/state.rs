@@ -20,7 +20,7 @@ use reframe_core::{
     TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
-use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
+use reframe_render::{CutoutResolver, ExportRequest, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::check::CheckJob;
@@ -46,6 +46,7 @@ use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
 use crate::strain::Strain;
+use crate::timeline_file::TimelineFile;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::turns::{ActiveTurn, ChangeLog};
 use crate::versions::Versions;
@@ -327,6 +328,8 @@ pub struct EditorState {
     preview: FrameProvider,
     pub(crate) audio: AudioEngine,
     export: Option<ExportJob>,
+    /// Waits for the clips that `export` draws.
+    timeline_file: Option<TimelineFile>,
     pub(crate) export_status: ExportStatus,
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
@@ -465,6 +468,7 @@ impl EditorState {
             preview,
             audio: AudioEngine::new(factory),
             export: None,
+            timeline_file: None,
             export_status: ExportStatus::idle(),
             proxy: None,
             proxy_status: ProxyStatus::idle(),
@@ -1703,12 +1707,32 @@ impl EditorState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| AppError::io(parent.display().to_string(), e))?;
         }
-        self.refuse_unmeasured()?;
-        let project = self.project().clone();
         let mut requests = vec![request];
         if settings.also_normal && settings.colors.is_hdr() {
             requests.push(normal_version(&requests[0]));
         }
+        self.run_export(requests, &settings.output)
+    }
+
+    /// Draws the clips of a timeline for other editors; the timeline is written after them.
+    pub(crate) fn export_clips(&mut self, file: TimelineFile) -> Result<()> {
+        if self.export_status.state == ExportState::Running {
+            return Err(AppError::state("an export is already running"));
+        }
+        self.refuse_when_busy()?;
+        for request in &file.requests {
+            reframe_render::check_export(self.project(), request)?;
+        }
+        file.make_folder()?;
+        self.run_export(file.requests.clone(), &file.path)
+            .inspect_err(|_| file.give_up())?;
+        self.timeline_file = Some(file);
+        Ok(())
+    }
+
+    fn run_export(&mut self, requests: Vec<ExportRequest>, output: &Path) -> Result<()> {
+        self.refuse_unmeasured()?;
+        let project = self.project().clone();
         let sink = self.events.sink();
         let cutout = if uses_cutout(&project.timeline) {
             Some(self.export_cutout()?)
@@ -1721,7 +1745,7 @@ impl EditorState {
             state: ExportState::Running,
             done: 0,
             total: 0,
-            output: Some(settings.output.display().to_string()),
+            output: Some(output.display().to_string()),
             error: None,
         };
         self.changed.export = true;
@@ -2046,6 +2070,20 @@ impl EditorState {
                 if let Some(mut job) = self.export.take() {
                     job.join();
                 }
+                let result = match (self.timeline_file.take(), result) {
+                    (Some(file), Ok(_)) => match file.write() {
+                        Ok(()) => Ok(file.path.display().to_string()),
+                        Err(error) => {
+                            file.give_up();
+                            Err(error.to_string())
+                        }
+                    },
+                    (Some(file), failed) => {
+                        file.give_up();
+                        failed
+                    }
+                    (None, result) => result,
+                };
                 match result {
                     Ok(path) => {
                         self.export_status.state = ExportState::Finished;

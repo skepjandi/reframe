@@ -69,6 +69,52 @@ impl Loss {
     }
 }
 
+/// What goes along as finished, transparent clips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Draw {
+    Nothing,
+    /// Text, graphics and stickers.
+    Graphics,
+    /// Also every clip with something that other editors do not get.
+    Effects,
+}
+
+impl Draw {
+    pub const ALL: [Draw; 3] = [Draw::Nothing, Draw::Graphics, Draw::Effects];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Draw::Nothing => "nothing",
+            Draw::Graphics => "graphics",
+            Draw::Effects => "effects",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Draw> {
+        Draw::ALL.into_iter().find(|draw| draw.name() == name)
+    }
+}
+
+/// The clips of the main timeline that have to be drawn. Those with a transition are left out: a
+/// drawn clip ends where the clip does, and a transition needs what comes after.
+pub fn to_draw(project: &Project, draw: Draw) -> Vec<Id> {
+    let timeline = &project.timeline;
+    let tracks = std::iter::once(&timeline.main).chain(&timeline.overlay);
+    let clips = tracks
+        .filter(|track| !track.hidden)
+        .flat_map(|track| &track.clips);
+    let needs = |clip: &&Clip| match clip.kind {
+        ClipKind::Effect => false,
+        ClipKind::Text(_) | ClipKind::Graphic(_) | ClipKind::Sticker { .. } => true,
+        _ => draw == Draw::Effects && losses(clip, Half::Picture).next().is_some(),
+    };
+    let alone = |clip: &&Clip| clip.transition_in.is_none() && clip.transition_out.is_none();
+    clips
+        .filter(|clip| draw != Draw::Nothing && alone(clip) && needs(clip))
+        .map(|clip| clip.id)
+        .collect()
+}
+
 /// How often something was lost, and where first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lost {
@@ -108,11 +154,17 @@ pub fn file_url(path: &Path) -> String {
     url
 }
 
-/// `url` says where the file of an asset is, as an address other programs can open.
-pub fn write(project: &Project, url: &dyn Fn(&Asset) -> String) -> Written {
+/// `url` says where the file of an asset is, as an address other programs can open. `drawn` has the
+/// addresses of finished clips that are used instead of the originals (see [`to_draw`]).
+pub fn write(
+    project: &Project,
+    url: &dyn Fn(&Asset) -> String,
+    drawn: &BTreeMap<Id, String>,
+) -> Written {
     let mut writer = Writer {
         project,
         url,
+        drawn,
         rate: project.canvas.frame_rate,
         at: Ticks::ZERO,
         lost: BTreeMap::new(),
@@ -156,6 +208,7 @@ pub fn write(project: &Project, url: &dyn Fn(&Asset) -> String) -> Written {
 struct Writer<'a> {
     project: &'a Project,
     url: &'a dyn Fn(&Asset) -> String,
+    drawn: &'a BTreeMap<Id, String>,
     rate: FrameRate,
     /// Where the timeline that is being written begins in the whole one.
     at: Ticks,
@@ -328,7 +381,27 @@ impl Writer<'_> {
                 return None;
             }
         }
-        self.look_for_losses(clip, half);
+        if let Some(url) = self.drawn.get(&clip.id).filter(|_| half == Half::Picture) {
+            if clip.blend != BlendMode::Normal {
+                self.lose(Loss::Opacity, clip);
+            }
+            let name = match &clip.kind {
+                ClipKind::Text(content) => text_name(&content.text),
+                ClipKind::Media { asset } | ClipKind::Freeze { asset, .. } => {
+                    self.asset(*asset).map_or("Clip", file_name).to_owned()
+                }
+                ClipKind::Sticker { .. } => "Sticker".to_owned(),
+                _ => "Graphic".to_owned(),
+            };
+            let length = self.range(0.0, frames);
+            let mut item = external(&name, url, length.clone());
+            item["source_range"] = length;
+            item["metadata"] = json!({ "reframe": extra(clip) });
+            return Some(item);
+        }
+        for what in losses(clip, half) {
+            self.lose(what, clip);
+        }
         let source = self.source(clip, frames);
         let mut item = match &clip.kind {
             ClipKind::Effect => {
@@ -344,13 +417,7 @@ impl Writer<'_> {
             }
             ClipKind::Text(content) => {
                 self.lose(Loss::Text, clip);
-                let words: String = content
-                    .text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let words: String = words.chars().take(MAX_NAME).collect();
-                placeholder(&format!("Text: {words}"))
+                placeholder(&text_name(&content.text))
             }
             ClipKind::Graphic(_) => {
                 self.lose(Loss::Graphics, clip);
@@ -374,18 +441,10 @@ impl Writer<'_> {
 
     fn media(&self, id: Id) -> Option<Value> {
         let asset = self.asset(id)?;
-        let name = asset.path.rsplit('/').next().unwrap_or(&asset.path);
         let length = asset.facts.as_ref().map(|facts| facts.duration);
         let length = length.filter(|length| *length > Ticks::ZERO);
-        let mut item = placeholder(name);
-        item["media_references"]["DEFAULT_MEDIA"] = json!({
-            "OTIO_SCHEMA": "ExternalReference.1",
-            "name": name,
-            "target_url": (self.url)(asset),
-            "available_range": length.map(|length| self.range(0.0, self.frame(length).max(1))),
-            "available_image_bounds": null,
-            "metadata": {},
-        });
+        let length = length.map(|length| self.range(0.0, self.frame(length).max(1)));
+        let item = external(file_name(asset), &(self.url)(asset), json!(length));
         Some(item)
     }
 
@@ -424,58 +483,58 @@ impl Writer<'_> {
             if clip.speed.reverse { -rate } else { rate },
         )
     }
+}
 
-    fn look_for_losses(&mut self, clip: &Clip, half: Half) {
-        let sound = &clip.audio;
-        let levels = sound.gain_db != 0.0
-            || sound.pan != 0.0
-            || sound.fade_in > Ticks::ZERO
-            || sound.fade_out > Ticks::ZERO;
-        let plain = AudioProps {
-            gain_db: sound.gain_db,
-            pan: sound.pan,
-            mute: sound.mute,
-            fade_in: sound.fade_in,
-            fade_out: sound.fade_out,
-            extracted_from: sound.extracted_from,
-            ..AudioProps::default()
-        };
-        let found: &[(Loss, bool)] = match half {
-            Half::Sound => &[(Loss::Sound, levels), (Loss::SoundEffects, *sound != plain)],
-            Half::Picture => &[
-                (Loss::Placement, clip.transform != Transform::default()),
-                (
-                    Loss::Opacity,
-                    clip.opacity != 1.0 || clip.blend != BlendMode::Normal,
-                ),
-                (Loss::Keyframes, !clip.keyframes.is_empty()),
-                (Loss::Animations, !clip.animations.is_empty()),
-                (
-                    Loss::Looks,
-                    !clip.effects.is_empty()
-                        || clip.filter.is_some()
-                        || clip.lut.is_some()
-                        || clip.adjustments != Adjustments::default(),
-                ),
-                (
-                    Loss::Masks,
-                    clip.mask.is_some() || clip.chroma_key.is_some() || clip.cutout,
-                ),
-                (
-                    Loss::Repairs,
-                    clip.stabilization.is_some()
-                        || clip.deflicker.is_some()
-                        || clip.slowmo
-                        || clip.motion_blur != 0.0,
-                ),
-                (Loss::SpeedCurves, clip.speed.curve.is_some()),
-                (Loss::Reversed, clip.speed.reverse),
-            ],
-        };
-        for (what, _) in found.iter().filter(|(_, there)| *there) {
-            self.lose(*what, clip);
-        }
-    }
+/// What of one half of a clip other editors do not get.
+fn losses(clip: &Clip, half: Half) -> impl Iterator<Item = Loss> {
+    let sound = &clip.audio;
+    let levels = sound.gain_db != 0.0
+        || sound.pan != 0.0
+        || sound.fade_in > Ticks::ZERO
+        || sound.fade_out > Ticks::ZERO;
+    let plain = AudioProps {
+        gain_db: sound.gain_db,
+        pan: sound.pan,
+        mute: sound.mute,
+        fade_in: sound.fade_in,
+        fade_out: sound.fade_out,
+        extracted_from: sound.extracted_from,
+        ..AudioProps::default()
+    };
+    let found = match half {
+        Half::Sound => vec![(Loss::Sound, levels), (Loss::SoundEffects, *sound != plain)],
+        Half::Picture => vec![
+            (Loss::Placement, clip.transform != Transform::default()),
+            (
+                Loss::Opacity,
+                clip.opacity != 1.0 || clip.blend != BlendMode::Normal,
+            ),
+            (Loss::Keyframes, !clip.keyframes.is_empty()),
+            (Loss::Animations, !clip.animations.is_empty()),
+            (
+                Loss::Looks,
+                !clip.effects.is_empty()
+                    || clip.filter.is_some()
+                    || clip.lut.is_some()
+                    || clip.adjustments != Adjustments::default(),
+            ),
+            (
+                Loss::Masks,
+                clip.mask.is_some() || clip.chroma_key.is_some() || clip.cutout,
+            ),
+            (
+                Loss::Repairs,
+                clip.stabilization.is_some()
+                    || clip.deflicker.is_some()
+                    || clip.slowmo
+                    || clip.motion_blur != 0.0,
+            ),
+            (Loss::SpeedCurves, clip.speed.curve.is_some()),
+            (Loss::Reversed, clip.speed.reverse),
+        ],
+    };
+    let found = found.into_iter().filter(|(_, there)| *there);
+    found.map(|(what, _)| what)
 }
 
 /// What the format has no place for but another program, or a person, may still want.
@@ -491,6 +550,30 @@ fn extra(clip: &Clip) -> Value {
         "fade_in_seconds": clip.audio.fade_in.as_secs_f64(),
         "fade_out_seconds": clip.audio.fade_out.as_secs_f64(),
     })
+}
+
+fn text_name(text: &str) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words: String = words.chars().take(MAX_NAME).collect();
+    format!("Text: {words}")
+}
+
+fn file_name(asset: &Asset) -> &str {
+    asset.path.rsplit('/').next().unwrap_or(&asset.path)
+}
+
+/// A clip of a file.
+fn external(name: &str, url: &str, length: Value) -> Value {
+    let mut item = placeholder(name);
+    item["media_references"]["DEFAULT_MEDIA"] = json!({
+        "OTIO_SCHEMA": "ExternalReference.1",
+        "name": name,
+        "target_url": url,
+        "available_range": length,
+        "available_image_bounds": null,
+        "metadata": {},
+    });
+    item
 }
 
 fn placeholder(name: &str) -> Value {

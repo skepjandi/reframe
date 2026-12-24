@@ -8,10 +8,12 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use reframe_core::Project;
+use reframe_core::otio::Draw;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export};
+use reframe_session::timeline_file::TimelineFile;
 
 /// A point on the timeline as typed on the command line.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -162,6 +164,9 @@ pub struct ExportArgs {
     /// Embed an MP4 cover picture: the frame at `cover_at`, else the first frame.
     pub cover: bool,
     pub cover_at: Option<TimeArg>,
+    /// Without the canvas background.
+    pub transparent: bool,
+    pub clip: Option<reframe_core::Id>,
     pub software: bool,
     pub progress: bool,
 }
@@ -192,6 +197,8 @@ pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), St
     request.frame_rate = args.fps;
     request.loudness_target = args.loudness;
     request.upscale = args.upscale;
+    request.transparent = args.transparent;
+    request.only = args.clip;
     request.cover = args.cover || args.cover_at.is_some();
     if let Some(time) = args.cover_at {
         request.cover_time = Some(at(&project, time)?);
@@ -251,6 +258,30 @@ pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), St
         summary.audio_samples,
         summary.size_bytes
     );
+    Ok(())
+}
+
+pub fn parse_draw(text: &str) -> Result<Draw, String> {
+    Draw::parse(text).ok_or_else(|| format!("{text:?} is not nothing, graphics or effects"))
+}
+
+/// Writes the cut for another editor, after the clips that go along finished.
+pub fn timeline(folder: &Path, file: &Path, draw: Draw) -> Result<(), String> {
+    let mut project = load(folder)?;
+    reframe_session::measure::measure_all(&mut project, folder).map_err(|e| e.to_string())?;
+    let timeline = TimelineFile::new(&project, folder, file, draw).map_err(|e| e.to_string())?;
+    let drawn = (|| {
+        if !timeline.requests.is_empty() {
+            timeline.make_folder().map_err(|e| e.to_string())?;
+        }
+        for request in &timeline.requests {
+            let token = CancelToken::new();
+            export(folder, &project, request, &mut |_| {}, &token).map_err(|e| e.to_string())?;
+        }
+        timeline.write().map_err(|e| e.to_string())
+    })();
+    drawn.inspect_err(|_| timeline.give_up())?;
+    crate::say_lost(&timeline.path, &timeline.written);
     Ok(())
 }
 

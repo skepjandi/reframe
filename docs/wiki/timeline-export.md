@@ -17,13 +17,17 @@
 | Compound clip | A nested stack |
 | Hidden or muted track | A track that is switched off |
 | Marker | A marker with the nearest of the format's colours |
-| Text, graphic | An empty clip with a name, so that the place is not lost |
+| Text, graphic, sticker | A finished, transparent clip when the user wants that (*What goes along as finished videos*, `draw`). Otherwise an empty clip with a name, so that the place is not lost |
+| Clip with effects, a new position and so on | The same with *Also clips with effects*; the sound stays the original. Clips with a transition are never drawn, because a transition needs pictures after the end |
 | Position, opacity, volume, fades | Numbers below `metadata.reframe`. Editors ignore them |
 | Everything else | Left out |
 
 Whatever is left out or changed is listed after the export, with how often and where first (`Loss`).
 
+## Finished clips
+
+ProRes 4444 in MOV, transparent, at the size and rate of the canvas, in a new folder `<name> clips` beside the file. They are drawn first, and the timeline is written when all of them are there. A cancelled or failed export removes the folder and writes no timeline.
+
 ## Not there
 
-- Graphics, text and clips with effects as finished, transparent clips. They come with the export with transparency.
 - Reading timelines of other editors.

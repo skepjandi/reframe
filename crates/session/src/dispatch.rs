@@ -19,6 +19,7 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
+use reframe_core::otio::Draw;
 use reframe_core::{
     Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
 };
@@ -1166,7 +1167,12 @@ impl EditorState {
                 }
                 Ok(outcome)
             }
-            "export_timeline" => self.export_timeline(&path_from_url(a.str("path")?)),
+            "export_timeline" => {
+                let draw = a.opt_str("draw")?.unwrap_or("nothing");
+                let draw =
+                    Draw::parse(draw).ok_or_else(|| bad("draw", "nothing, graphics or effects"))?;
+                self.export_timeline(&path_from_url(a.str("path")?), draw)
+            }
             "add_cue" => {
                 let start = a
                     .opt_f64("start")?
@@ -1431,6 +1437,8 @@ impl EditorState {
                 settings.upscale = a.opt_f64("upscale")?;
                 settings.cover = a.flag("cover", false)?;
                 settings.cover_time = a.opt_ticks("cover_time")?;
+                settings.transparent = a.flag("transparent", false)?;
+                settings.clip = a.opt_id("clip")?;
                 self.start_export(&settings)?;
                 none
             }

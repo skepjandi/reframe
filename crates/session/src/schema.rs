@@ -589,8 +589,12 @@ pub struct ExportPresetEntry {
     pub id: String,
     pub label: String,
     pub extension: String,
-    /// `"video"`, `"audio"` or `"gif"`.
+    /// `"video"`, `"audio"`, `"gif"` (pictures in motion) or `"pictures"` (a folder of them).
     pub kind: String,
+    /// Whether the file can be transparent.
+    pub alpha: bool,
+    /// Whether quality can be traded for size.
+    pub lossy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

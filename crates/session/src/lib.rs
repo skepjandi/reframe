@@ -37,6 +37,7 @@ pub mod state;
 pub mod strain;
 pub mod templates;
 pub mod text;
+pub mod timeline_file;
 pub mod transcribe;
 pub mod turns;
 pub mod versions;

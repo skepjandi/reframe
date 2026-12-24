@@ -1,17 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
 use common::*;
 use reframe_core::color::Rgba;
-use reframe_core::otio::{Loss, Written, file_url, write};
+use reframe_core::otio::{Draw, Loss, Written, file_url, to_draw, write};
 use reframe_core::project::{Marker, Timeline, Track};
 use reframe_core::speed::Speed;
 use reframe_core::text::TextContent;
 use reframe_core::visual::Transition;
-use reframe_core::{Clip, ClipKind, FrameRate, Id, Project, Ticks};
+use reframe_core::{Asset, Clip, ClipKind, FrameRate, Id, Project, Ticks};
 
 fn transition(kind: &str, duration: Ticks) -> Option<Transition> {
     let ease = reframe_core::keyframe::Interpolation::Linear;
@@ -80,10 +81,12 @@ fn cut() -> Project {
     project
 }
 
+fn url(asset: &Asset) -> String {
+    file_url(&Path::new("/My cuts").join(&asset.path))
+}
+
 fn written(project: &Project) -> Written {
-    write(project, &|asset| {
-        file_url(&Path::new("/My cuts").join(&asset.path))
-    })
+    write(project, &url, &BTreeMap::new())
 }
 
 /// The numbers are read by the format's own library, so what it understands is what counts.
@@ -146,6 +149,29 @@ fn what_does_not_go_along_is_named_with_its_place() {
     let mut plain = fixture().project;
     plain.canvas.frame_rate = FrameRate::FPS_30;
     assert_eq!(written(&plain).lost, []);
+}
+
+#[test]
+fn drawn_clips_lose_nothing_but_what_needs_their_neighbours() {
+    let project = cut();
+    assert_eq!(to_draw(&project, Draw::Nothing), []);
+    assert_eq!(to_draw(&project, Draw::Graphics), [Id(903)]);
+    let mut project = project;
+    let turned = &mut project.timeline.main.clips[1];
+    (turned.transition_in, turned.speed.reverse) = (None, false);
+    let turned = turned.id;
+    let ids = to_draw(&project, Draw::Effects);
+    assert_eq!(ids, [turned, Id(903)]);
+    let drawn = ids.iter().map(|id| (*id, format!("file:///{}.mov", id.0)));
+    let written = write(&project, &url, &drawn.collect());
+    let lost: Vec<_> = written.lost.iter().map(|lost| lost.what).collect();
+    assert_eq!(lost, [Loss::Sound], "its sound is still the original");
+    let clip = &written.timeline["tracks"]["children"][2]["children"][1];
+    assert_eq!(clip["name"], "Text: Hello there");
+    let media = &clip["media_references"]["DEFAULT_MEDIA"];
+    assert_eq!(media["target_url"], "file:///903.mov");
+    assert_eq!(clip["source_range"], media["available_range"]);
+    assert_eq!(clip["source_range"]["start_time"]["value"], 0.0);
 }
 
 #[test]

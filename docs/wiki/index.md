@@ -15,6 +15,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Architecture](./architecture.md) | Crates, trust zones, threads, data flow, the "core is UI-agnostic" rule, platforms |
 | [Qt Shell](./qt-shell.md) | Why Qt, QML / `Editor` object / `EditorState` layers, desktop and touch layouts, **Qt licensing and the iOS problem**, mobile build status |
 | [App Session](./app-session.md) | The `crates/app` editor session: `EditorState` and the `Editor` object, every action, the published JSON, workers, and the current QML wiring state |
+| [Transparency and image sequences](./transparency.md) | Exports without a background, PNG sequences, animated WebP, and how soft edges stay clean |
 | [Timelines for Other Editors](./timeline-export.md) | The cut as an OpenTimelineIO file: what goes along and what does not |
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
 | [Mobile Build](./mobile-build.md) | Android and iOS build and self-test status, packaging scripts, evidence tables |
