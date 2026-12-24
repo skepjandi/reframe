@@ -2,7 +2,7 @@
 //! SVG and Lottie files on the timeline, through the actions the interface uses.
 
 use reframe_core::{ClipKind, TICKS_PER_SECOND, Ticks};
-use reframe_session::ActionResult;
+use reframe_session::schema::ActionResult;
 use reframe_session::state::EditorState;
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ const MOVING: &str = r#"{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":200,"h":100,"lay
      {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}},{"ty":"tr","p":{"k":[0,0]},"a":{"k":[0,0]},"s":{"k":[100,100]},"r":{"k":0},"o":{"k":100}}]}]}]}"#;
 
 fn call(state: &mut EditorState, name: &str, arguments: Value) -> ActionResult {
-    serde_json::from_str(&state.invoke_json(name, &arguments.to_string())).unwrap()
+    state.invoke(name, &arguments)
 }
 
 fn import(state: &mut EditorState, name: &str, text: &str) -> ActionResult {

@@ -355,4 +355,6 @@ Effect: file.
 | `start_dictation` | only the user switches the microphone on |
 | `stop_dictation` | only the user switches the microphone on |
 | `close_dictation` | only the user switches the microphone on |
+| `import_vector` | only the user picks files |
+| `save_vector` | only the user picks files |
 | `cancel_export` | stopping the turn stops its tools |

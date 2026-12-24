@@ -1570,6 +1570,16 @@
               },
               "type": "array"
             },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "type": {
               "const": "graphic",
               "type": "string"
@@ -3674,6 +3684,24 @@
         "dx",
         "dy",
         "blur"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Where a graphic was imported from.",
+      "properties": {
+        "credit": {
+          "description": "Author and licence, in the user's words.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The name of the file, without its folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
       ],
       "type": "object"
     },
