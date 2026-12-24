@@ -30,6 +30,15 @@ All notable changes to reframe are documented here.
 
 Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
+### build(deps): connections that also resist quantum computers
+
+**Area:** `update`, `agent`
+
+- Updates and AI providers are reached with `rustls` 0.23.49 over `aws-lc-rs` in place of `ring`. Where the server can do it too, recorded traffic cannot be read later with a quantum computer.
+- The signature of an update is checked by the same library. Keys and signatures stay as they are.
+
+Not verified: a real update from an older version, and the size of the packages.
+
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
 **Area:** `fix(core)`

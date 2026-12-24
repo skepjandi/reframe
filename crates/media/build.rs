@@ -5,7 +5,11 @@ use std::path::Path;
 
 fn main() {
     println!("cargo::rerun-if-env-changed=FFMPEG_PKG_CONFIG_PATH");
-    // Windows names the folders of the libraries instead.
+    // For Windows, `rusty_ffmpeg` takes the folders that FFMPEG_LIBS_DIR and FFMPEG_INCLUDE_DIR name and
+    // never asks pkg-config; `.cargo/config.toml` sets this variable there all the same.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        return;
+    }
     let Ok(folder) = std::env::var("FFMPEG_PKG_CONFIG_PATH") else {
         return;
     };

@@ -61,7 +61,7 @@ mod http {
                 .provider(TlsProvider::Rustls)
                 .root_certs(RootCerts::PlatformVerifier)
                 .unversioned_rustls_crypto_provider(Arc::new(
-                    rustls::crypto::ring::default_provider(),
+                    rustls::crypto::aws_lc_rs::default_provider(),
                 ))
                 .build();
             let agent = ureq::Agent::config_builder()
