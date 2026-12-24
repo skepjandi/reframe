@@ -18,7 +18,7 @@
 | `hyper`, `hyper-util`, `http-body-util` | 1.13.1, 0.1.22, 0.1.5 | MIT | 1.3B (all time) | 2026-12 | HTTP/1 server for the running app, in `reframe-mcp` only |
 | `getrandom` | 0.4.3 | MIT/Apache-2.0 | 3.2B (all time) | 2026-12 | The token of the local server and the secret of a sign-in; already in the tree |
 | `keyring-core` | 1.1.0 | MIT/Apache-2.0 | 13.7M (all time) | 2026-11 | The common interface of the key stores below, in `reframe-assistant`. All five are by the maintainers of `keyring` |
-| `apple-native-keyring-store`, `windows-native-keyring-store`, `zbus-secret-service-keyring-store` | 1.0.3, 1.1.0, 1.0.1 | MIT/Apache-2.0 | 7.2M, 7.4M, 7.9M (all time) | 2026-11, 2026-05, 2026-12 | Keychain, Credential Manager and Secret Service |
+| `apple-native-keyring-store`, `windows-native-keyring-store`, `zbus-secret-service-keyring-store` | 1.0.3, 1.1.0, 2.0.0 | MIT/Apache-2.0 | 7.2M, 7.4M, 7.9M (all time) | 2026-11, 2026-05, 2026-12 | Keychain, Credential Manager and Secret Service |
 | `android-native-keyring-store` | 1.0.0 | MIT/Apache-2.0 | 0.5M (all time) | 2026-11 | Android's Keystore; little used so far, but the only one that needs no Java code of ours. If it is abandoned: a small class in `android/package` behind the same trait |
 | `ndk-context` | 0.1.1 | MIT/Apache-2.0 | already in the tree | 2022-04 | How the key store gets Android's context |
 | `jsonschema` (dev) | 0.67.0 | MIT | 64M | 2026-12 | Checks the published schema against the example projects (`crates/xtask/tests/schema.rs`); no default features, so no HTTP |
