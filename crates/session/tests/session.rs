@@ -1354,6 +1354,7 @@ fn every_action_errors_typed() {
         ("apply_template", json!({}).to_string()),
         ("generate_proxies", String::new()),
         ("cancel_proxies", String::new()),
+        ("check_edit", String::new()),      // the timeline is empty
         ("start_dictation", String::new()), // no speech model
         ("stop_dictation", String::new()),
         ("start_voiceover", String::new()),
@@ -1421,7 +1422,6 @@ fn every_action_errors_typed() {
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
-        "check_edit",
         "close_check",
         "versions",
         "undo",
