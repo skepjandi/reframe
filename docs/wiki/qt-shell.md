@@ -69,11 +69,12 @@ Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provide
 
 ### HDR on screen
 
-`qml/HdrWindow.qml` is a window of its own for the picture of an HDR project (macOS and Windows). Everything else is drawn for normal screens.
+`qml/HdrWindow.qml` is a window of its own for the picture of an HDR project (macOS, iOS from 16 on, and Windows). Everything else is drawn for normal screens.
 
 - It asks for scRGB with `_qt_sg_hdr_format`, a property that Qt 6.9.3 reads when it makes the window's swap chain (`QSGRhiSupport::applySwapChainFormat`). On a screen without HDR, Qt silently takes the normal format, so `cpp/hdr_window.cpp` reads what it became and sets `showsHdr`. It needs `rhi/qrhi.h`; `build.rs` finds the folder.
 - Qt Quick turns every picture into 8 bits. `image://frames/hdr/<generation>` therefore holds the high and the low bytes of the 16-bit PQ signal side by side, and `shaders/hdr_view.frag` joins them, converts to linear BT.709 and scales to the window's white: 1.0 on a Mac, 203/80 on Windows.
 - `shaders/build.sh` compiles the shader with `qsb`; the result is committed.
+- Android and Linux do not offer it: Qt Quick draws there with OpenGL, which has no HDR windows in Qt 6.9. It would need the app to be drawn with Vulkan.
 - **After a Qt update**, check that the property still works: on an HDR screen the window's title must be "HDR picture".
 
 ## Qt version and modules

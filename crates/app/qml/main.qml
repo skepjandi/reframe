@@ -1538,7 +1538,7 @@ ApplicationWindow {
             onBackgroundPicked: background => act("set_background", { background: background })
             onColorTried: color => act("try_color", color === null ? {} : { color: color })
             onColorPicked: color => act("set_color", { color: color })
-            canShowHdr: Qt.platform.os === "osx" || Qt.platform.os === "windows"
+            canShowHdr: ["osx", "ios", "windows"].indexOf(Qt.platform.os) >= 0
             hdrWindow: win.hdrWindowWanted
             hdrOnScreen: hdrWindow.item !== null && hdrWindow.item.showsHdr
             onHdrWindowToggled: on => win.hdrWindowWanted = on

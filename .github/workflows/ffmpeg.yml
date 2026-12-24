@@ -55,9 +55,64 @@ jobs:
             entry-*.toml
           if-no-files-found: error
 
+  windows:
+    name: x86_64-pc-windows-msvc
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Build the xtask
+        run: cargo build --release --locked -p reframe-xtask
+      - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils perl tar xz curl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+      # As in release.yml
+      - name: Build and pack
+        shell: msys2 {0}
+        env:
+          CMAKE_GENERATOR: MSYS Makefiles
+        run: |
+          export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
+          echo "tools: $(command -v curl tar make gcc cmake nasm rustc)"
+          target/release/xtask.exe ffmpeg --build --target "$TARGET" --jobs "$(nproc)" || {
+            tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
+            exit 1
+          }
+          # The DLLs link the MinGW runtime (libwinpthread and friends) dynamically: ship what they need.
+          cd "vendor/ffmpeg/$TARGET/bin"
+          for dll in *.dll; do
+            ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
+          done | sort -u | xargs -r -I{} cp -v {} .
+          # Their licence texts, for scripts/package-windows.sh: one file per library, from the package that owns it.
+          mkdir -p ../share/licenses/system
+          for dll in *.dll; do
+            [ -f "/ucrt64/bin/$dll" ] || continue
+            package="$(pacman -Qqo "/ucrt64/bin/$dll")"
+            pacman -Qlq "$package" | grep "/share/licenses/.*[^/]\$" | xargs -r cat > "../share/licenses/system/$dll.txt"
+          done
+          cd "$(git rev-parse --show-toplevel 2>/dev/null || cygpath "$GITHUB_WORKSPACE")"
+          target/release/xtask.exe ffmpeg --target "$TARGET" --package "ffmpeg-$TARGET.tar.gz" | tee "entry-$TARGET.toml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-x86_64-pc-windows-msvc
+          path: |
+            ffmpeg-*.tar.gz
+            entry-*.toml
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: unix
+    needs: [unix, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
