@@ -137,7 +137,7 @@ All looks are original parameter sets (several use a generated 3D LUT); none is 
 ## Effects
 
 <!-- BEGIN GENERATED:effects -->
-47 effects.
+49 effects.
 
 | Id | Name | Category | Light | Parameters: kind min..max (default) |
 |---|---|---|---|---|
