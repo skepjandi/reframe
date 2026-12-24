@@ -13,6 +13,7 @@ ScrollArea {
     name: "Smart tools"
     property bool hasClip: false
     property bool hasPicture: false
+    property bool hasPhoto: false
     property bool hasSound: false
     property bool cutout: false
     property var measuring: ({})
@@ -23,7 +24,7 @@ ScrollArea {
     property var candidates: []
     readonly property bool busy: status.state === "running"
     readonly property var labels: ({
-        stabilize: "Stabilizing", deflicker: "Removing flicker", auto_reframe: "Reframing", color_match: "Matching colour",
+        stabilize: "Stabilizing", deflicker: "Removing flicker", auto_reframe: "Reframing", living_photo: "Taking the photo apart", color_match: "Matching colour",
         beat_markers: "Finding beats", remove_silences: "Finding silences", auto_cut: "Cutting to the music",
         find_shorts: "Looking for shorts"
     })
@@ -73,6 +74,8 @@ ScrollArea {
             onActivated: root.startRequested("deflicker") }
         Btn { Layout.fillWidth: true; text: "Follow the subject in this canvas"; name: "Auto reframe selected clip"; enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("auto_reframe") }
+        Btn { Layout.fillWidth: true; text: "Bring the photo to life"; name: "Living photo from selected clip"; enabled: root.hasPhoto && !root.busy
+            onActivated: root.startRequested("living_photo") }
         Btn { Layout.fillWidth: true; text: "Half speed"; name: "Half-speed selected clip"; enabled: root.hasClip
             onActivated: root.actionRequested("slowmo") }
         Btn { Layout.fillWidth: true; text: "Remove silences"; enabled: root.hasSound && !root.busy

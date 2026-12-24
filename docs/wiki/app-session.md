@@ -257,8 +257,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `remove_transition` | `clip?`, `edge` | |
 | `set_animation` | `clip?`, `slot` (`"in"` \| `"out"` \| `"loop"`), `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
 | `remove_animation` | `clip?`, `slot` | |
-| `set_camera_move` | `clip?`, `preset` (id from `camera_presets`) | Applies the preset's transform keys as one undoable `set_keyframe` batch; repeated presets replace the tracks they touch, while other transform tracks remain |
-| `remove_camera_move` | `clip?` | Removes all transform keyframes; a clip with none is unchanged |
+| `set_camera_move` | `clip?`, `preset` (id from `camera_presets`, or `travel`), `from?`, `to?`, `still_text?` | An animation over the whole clip in place of the one there. `travel` needs a node of a graphic in `from` or `to`. `still_text` sets the depth of the texts in a graphic to 0 |
+| `remove_camera_move` | `clip?` | In a clip without a move, as from older projects, it removes the keyframes of place, size and turn |
 | `set_lut` | `clip?`, `lut?` (asset id; none removes it) | |
 | `set_lut_colors` | `lut` (asset id), `colors` (JSON object: `input` and `output`, each `normal`, `hlg` or `pq`; what is left out is `normal`) | for every clip that uses the look |
 | `set_curves` | `clip?`, `curves` (`{master, red, green, blue}`, each a list of `{x, y}`) | |
@@ -303,7 +303,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `style_cues` | `cues?` (ids, default all), `style?` (CaptionStyle or null to clear) | | |
 | `attach_captions` | `preview?` (default false) | data: `{attached, shortened, left, clips}`. Ties timeline cues to the clip they are heard on: main track first, then sound tracks, then overlays, none that is muted. `preview` only counts | "no caption lies on a clip with sound" |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
-| `set_brief` | `purpose?`, `audience?`, `platform?`, `tone?` (500 letters), `length?` (ticks), `aspect?` (preset id), `must_include?`, `must_avoid?`, `notes?` (20 texts) | | What the video is for. An empty value clears a part; what the user sets, an agent leaves alone |
+| `set_brief` | `purpose?`, `audience?`, `platform?`, `tone?` (500 letters), `length?` (ticks), `aspect?` (preset id), `must_include?`, `must_avoid?`, `notes?` (20 texts), `reference?` (id of a video, 0 for none) | | What the video is for. An empty value clears a part; what the user sets, an agent leaves alone |
 | `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings |
 | `run_teleprompter` | `play?`, `time?` (ticks), `lines?` (how many the script takes on this screen) | | Runs the script's own clock: a script is read before there is footage and may be longer than the timeline. It stops at the end, and starting again begins anew. Recording a voice-over starts it when there is a script |
 
@@ -321,7 +321,7 @@ The editor uses `start_smart`: the analysis runs on a worker, progress is in `sm
 
 | Action | Arguments | Notes |
 |--------|-----------|-------|
-| `start_smart` | `tool` (`stabilize`, `deflicker`, `auto_reframe`, `color_match`, `beat_markers`, `remove_silences`, `auto_cut`, `find_shorts`) and that tool's arguments | One at a time |
+| `start_smart` | `tool` (`stabilize`, `deflicker`, `auto_reframe`, `living_photo`, `color_match`, `beat_markers`, `remove_silences`, `auto_cut`, `find_shorts`) and that tool's arguments | One at a time |
 | `cancel_smart` | — | |
 
 | Action | Arguments | created / data | Notes |
@@ -358,7 +358,7 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `color` | JSON | The core `ColorSettings` of the project |
 | `tried_color` | JSON or null | What the player shows instead while a setting is tried |
 | `hdr_video_count` | usize | Videos in the media pool with HLG or PQ highlights |
-| `brief` | object | `{purpose, audience, platform, tone, length, aspect, must_include, must_avoid, notes, by_user}`; empty parts are not known, `by_user` names those the user set |
+| `brief` | object | `{purpose, audience, platform, tone, length, aspect, must_include, must_avoid, reference, notes, by_user}`; empty parts are not known, `by_user` names those the user set |
 | `folder` | string or null | `null` for an unsaved scratch project |
 | `dirty` | bool | Edits not in `project.json` yet |
 | `revision` | u64 | Bumps on every change; use it as a cache key |
@@ -427,7 +427,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `sections` | array | See below |
 | `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
 | `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
-| `transition_in`, `transition_out`, `animation_in`, `animation_out`, `animation_loop` | `{id, amount}` or null | For transitions and animations `amount` is the length in ticks |
+| `transition_in`, `transition_out`, `animation_in`, `animation_out`, `animation_loop`, `animation_whole` | `{id, amount}` or null | For transitions and animations `amount` is the length in ticks |
 | `mask` | `{shape, invert, roundness, points, inner_ratio}` or null | `roundness` is the rectangle corner radius, `points` and `inner_ratio` describe a star; mask parameters are in the `mask` inspector section |
 | `chroma_key` | bool | Set (the parameters are the `chroma` section) |
 | `lut`, `curves`, `hsl`, `cutout` | id or null, objects, bool | The colour tools and the background cutout as set |

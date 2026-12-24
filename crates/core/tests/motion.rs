@@ -2,7 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use proptest::prelude::*;
+use reframe_core::camera::{self, Aim, Camera, CameraParam};
 use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::graphic::hand::{Mark as HandMark, MarkShape};
+use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{Graphic, Node, NodeKind, Outline};
 use reframe_core::keyframe::{CurveEnd, Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::motion::{
@@ -17,7 +20,7 @@ use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_core::visual::Transform;
 use reframe_core::{Canvas, OpError, Operation, Project, Rgba, apply};
 
-use AnimationSlot::{In, Loop, Once, Out};
+use AnimationSlot::{In, Loop, Once, Out, Whole};
 
 const FRAME: i64 = TICKS_PER_SECOND / 50;
 
@@ -825,7 +828,8 @@ proptest! {
         wait.delay = frames(5);
         let mut wipe = animation("wipe_up", In, 40);
         wipe.delay = frames(3);
-        add(&mut p, id, vec![first, pulse, wiggle, wait, wipe]);
+        let film = animation("ken_burns", Whole, 1);
+        add(&mut p, id, vec![first, pulse, wiggle, wait, wipe, film]);
         let before: Vec<Motion> = (0..length).map(|frame| at(clip(&p, id), frame)).collect();
         for cut in cuts {
             let time = frames(cut);
@@ -887,4 +891,225 @@ fn a_changed_word_keeps_its_animations() {
         motions.pieces(None).len()
     };
     assert!(moving(5) > 0 && moving(50) == 0);
+}
+
+#[test]
+fn a_camera_move_fits_itself_to_any_length() {
+    let (mut p, id) = title(100);
+    add(&mut p, id, vec![animation("push_in", Whole, 1)]);
+    let scale = |p: &Project, part: f64| {
+        let c = clip(p, id);
+        let time = Ticks((c.duration.0 as f64 * part) as i64);
+        c.motions(time, DEAF).of(None).scale
+    };
+    let looks = |p: &Project| {
+        assert_eq!(scale(p, 0.0), 1.0);
+        assert!((scale(p, 0.5) - 1.125).abs() < 1e-6);
+        assert!((scale(p, 1.0) - 1.25).abs() < 1e-6);
+    };
+    looks(&p);
+    let trim = |edge, delta| Operation::TrimClip {
+        clip: id,
+        edge,
+        delta: frames(delta),
+        ripple: false,
+    };
+    apply(&mut p, trim(Edge::Tail, -37)).unwrap();
+    looks(&p);
+    apply(&mut p, trim(Edge::Head, 20)).unwrap();
+    looks(&p);
+    apply(&mut p, trim(Edge::Tail, 80)).unwrap();
+    looks(&p);
+}
+
+#[test]
+fn a_camera_move_belongs_to_the_whole_clip_alone() {
+    let (mut p, id) = title(100);
+    let move_ = |change: fn(&mut Animation)| {
+        let mut animation = animation("push_in", Whole, 1);
+        change(&mut animation);
+        animation
+    };
+    assert!(refused(&mut p, id, move_(|a| a.delay = frames(3))));
+    assert!(refused(&mut p, id, move_(|a| a.node = Some(Id(1)))));
+    // Only between the nodes of a graphic that covers the canvas.
+    let travel = |a: &mut Animation| {
+        a.preset = camera::TRAVEL.into();
+        a.aim = Some(Aim {
+            from: None,
+            to: Some(Id(1)),
+        });
+    };
+    assert!(refused(&mut p, id, move_(travel)));
+    assert!(refused(
+        &mut p,
+        id,
+        move_(|a| a.preset = camera::TRAVEL.into())
+    ));
+}
+
+/// A photo behind, a mark that goes with the camera and a word that stays, on a 1000 by 500 canvas.
+fn scene() -> (Project, Id, [Id; 3]) {
+    let rect = |x, y, w, h, depth| Node {
+        depth,
+        ..Node::new(NodeKind::Rectangle { corner_radius: 0.0 }).at(x, y, w, h)
+    };
+    let word = Node {
+        depth: 0.0,
+        ..Node::text(TextContent::new("Still")).at(100.0, 50.0, 300.0, 80.0)
+    };
+    let nodes = vec![
+        rect(0.0, 0.0, 1000.0, 500.0, 0.5),
+        rect(700.0, 300.0, 100.0, 50.0, 1.0),
+        word,
+    ];
+    let graphic = Graphic {
+        nodes,
+        ..Graphic::new(1000.0, 500.0)
+    };
+    let (p, id) = project(ClipKind::Graphic(Box::new(graphic)), 100);
+    let ClipKind::Graphic(graphic) = &clip(&p, id).kind else {
+        panic!("a graphic");
+    };
+    let ids = [0, 1, 2].map(|i| graphic.nodes[i].id);
+    (p, id, ids)
+}
+
+fn seen<T>(p: &Project, id: Id, frame: i64, look: impl Fn(&[Placed<'_>]) -> T) -> T {
+    let c = clip(p, id);
+    let ClipKind::Graphic(graphic) = &c.kind else {
+        panic!("a graphic");
+    };
+    let motions = c.motions(frames(frame), DEAF);
+    let moment = Moment {
+        keyframes: &c.keyframes,
+        time: frames(frame),
+        motions: &motions,
+    };
+    look(&graphic.layout([1000.0, 500.0], moment, &|_, _, _| [300.0, 80.0]))
+}
+
+/// The left upper corner and the width of a node.
+fn spot(placed: &[Placed<'_>], node: usize) -> [f64; 3] {
+    let placed = &placed[node];
+    let [x, y] = placed.local.apply([0.0, 0.0]);
+    [x, y, placed.local.apply([placed.size[0], 0.0])[0] - x]
+}
+
+#[test]
+fn depth_zero_stays_and_depth_one_moves_with_the_camera() {
+    let (mut p, id, _) = scene();
+    let rest = [0, 1, 2].map(|node| seen(&p, id, 0, |placed| spot(placed, node)));
+    let camera = Camera {
+        x: 200.0,
+        y: 100.0,
+        zoom: 2.0,
+        rotation: 0.0,
+    };
+    apply(&mut p, Operation::SetGraphicCamera { clip: id, camera }).unwrap();
+    let now = [0, 1, 2].map(|node| seen(&p, id, 0, |placed| spot(placed, node)));
+    assert_eq!(now[2], rest[2], "the text");
+    // The camera looks at 700, 350.
+    assert_eq!(now[1], [500.0, 150.0, 200.0], "the mark");
+    let half = 2f64.sqrt();
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(close(now[0][2], 1000.0 * half) && close(now[0][0], 500.0 - half * 600.0));
+
+    // The same from keyframes.
+    apply(
+        &mut p,
+        Operation::SetGraphicCamera {
+            clip: id,
+            camera: Camera::default(),
+        },
+    )
+    .unwrap();
+    for param in CameraParam::ALL {
+        for (time, camera) in [(0, Camera::default()), (50, camera)] {
+            let key = Operation::SetKeyframe {
+                clip: id,
+                path: PropertyPath::Camera(param),
+                time: frames(time),
+                value: camera.get(param).into(),
+                interpolation: Interpolation::Linear,
+            };
+            apply(&mut p, key).unwrap();
+        }
+    }
+    let json = p.to_json().unwrap();
+    let p = Project::from_json(&json).unwrap();
+    assert_eq!(
+        [0, 1, 2].map(|node| seen(&p, id, 0, |placed| spot(placed, node))),
+        rest
+    );
+    assert_eq!(
+        [0, 1, 2].map(|node| seen(&p, id, 50, |placed| spot(placed, node))),
+        now
+    );
+}
+
+#[test]
+fn a_mark_on_a_still_text_is_still_too() {
+    let (mut p, id, [_, _, word]) = scene();
+    let mark = HandMark {
+        on: word,
+        shape: MarkShape::Underline,
+        words: None,
+        gap: 0.0,
+    };
+    let node = Node {
+        stroke: Some(Outline::new(Rgba::WHITE, 4.0)),
+        ..Node::new(NodeKind::Mark(mark))
+    };
+    let marked = Operation::AddNode {
+        clip: id,
+        parent: None,
+        index: None,
+        node: Box::new(node),
+    };
+    apply(&mut p, marked).unwrap();
+    add(&mut p, id, vec![animation("push_in", Whole, 1)]);
+    for frame in [0, 60, 100] {
+        let [text, mark] = [2, 3].map(|node| seen(&p, id, frame, |placed| spot(placed, node)));
+        assert_eq!(text, mark, "{frame}");
+    }
+}
+
+#[test]
+fn a_camera_travels_to_a_node_and_forgets_one_that_is_gone() {
+    let (mut p, id, [_, mark, _]) = scene();
+    let travel = Animation {
+        aim: Some(Aim {
+            from: None,
+            to: Some(mark),
+        }),
+        ..animation(camera::TRAVEL, Whole, 1)
+    };
+    add(&mut p, id, vec![travel]);
+    let rest = [700.0, 300.0, 100.0];
+    assert_eq!(seen(&p, id, 0, |placed| spot(placed, 1)), rest);
+    let [x, y, wide] = seen(&p, id, 100, |placed| spot(placed, 1));
+    assert!((wide - 300.0).abs() < 1e-6, "three times as large: {wide}");
+    assert!((x + wide / 2.0 - 500.0).abs() < 1e-6 && (y + 75.0 - 250.0).abs() < 1e-6);
+    // What is behind still covers the canvas.
+    let [x, y, wide] = seen(&p, id, 100, |placed| spot(placed, 0));
+    assert!(x <= 0.0 && y <= 0.0 && x + wide >= 1000.0);
+    // The clip itself does not move as well.
+    assert_eq!(at(clip(&p, id), 100), Motion::REST);
+
+    // A copy goes to its own node.
+    let copy = Operation::DuplicateClip {
+        clip: id,
+        track: None,
+        start: None,
+    };
+    let copied = apply(&mut p, copy).unwrap().created[0];
+    let aim = |p: &Project, id| clip(p, id).animations.first().and_then(|a| a.aim?.to);
+    assert!(aim(&p, copied).is_some() && aim(&p, copied) != Some(mark));
+    let gone = Operation::DeleteNode {
+        clip: id,
+        node: mark,
+    };
+    apply(&mut p, gone).unwrap();
+    assert!(clip(&p, id).animations.is_empty());
 }

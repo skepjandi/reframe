@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use reframe_core::brief::{BriefChange, Who};
+use reframe_core::camera::{Aim, TRAVEL};
 use reframe_core::canvas::Background;
 use reframe_core::caption::CaptionStyle;
 use reframe_core::keyframe::Interpolation;
@@ -13,7 +14,7 @@ use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{CurvePoint, Curves, HslQualifier};
-use reframe_core::{Clip, FrameRate, Id, Operation, Project, Rgba, Ticks, TrackKind};
+use reframe_core::{Clip, ClipKind, FrameRate, Id, Operation, Project, Rgba, Ticks, TrackKind};
 use reframe_session::actions::Outcome;
 use reframe_session::error::AppError;
 use reframe_session::registries::{self, brief_aspect};
@@ -114,6 +115,23 @@ impl Run<'_> {
         let id = self.id(given, "clip")?;
         let clip = self.project().clip(id).cloned();
         clip.ok_or_else(|| missing("clip", id, clip_ids(self.project())).at("clip"))
+    }
+
+    /// A node of a graphic, by its number or its name in the graphic.
+    fn node(&self, clip: &Clip, given: &Ref, field: &str) -> Result<Id> {
+        let mut known = Vec::new();
+        let mut named = None;
+        if let ClipKind::Graphic(graphic) = &clip.kind {
+            graphic.visit(&mut |node| {
+                known.push(node.id);
+                let same = matches!(given, Ref::Name(name) if *name == node.name);
+                named = named.or(same.then_some(node.id));
+            });
+        }
+        match named {
+            Some(id) => Ok(id),
+            None => self.known(given, field, "node", known),
+        }
     }
 
     fn clips(&self, given: &[Ref]) -> Result<Vec<Id>> {
@@ -568,15 +586,35 @@ impl Run<'_> {
                     None => state.remove_animation(Some(clip), slot),
                 })?;
             }
-            AgentEdit::CameraMove { clip, preset } => {
-                let clip = self.clip(clip)?.id;
+            AgentEdit::CameraMove {
+                clip,
+                preset,
+                from,
+                to,
+                still_text,
+            } => {
+                let clip = self.clip(clip)?;
+                let node = |given: &Option<Ref>, field| {
+                    let given = given.as_ref();
+                    given
+                        .map(|given| self.node(&clip, given, field))
+                        .transpose()
+                };
+                let aim = Aim {
+                    from: node(from, "from")?,
+                    to: node(to, "to")?,
+                };
+                let aim = (aim != Aim::default()).then_some(aim);
+                let (clip, still) = (clip.id, still_text.unwrap_or_default());
                 if let Some(preset) = preset {
                     listed("camera move", preset, "preset", |r| {
-                        r.camera_presets.clone()
+                        let mut all = r.camera_presets.clone();
+                        all.push(TRAVEL.to_owned());
+                        all
                     })?;
                 }
                 self.act(None, |state| match preset {
-                    Some(preset) => state.set_camera_move(Some(clip), preset),
+                    Some(preset) => state.set_camera_move(Some(clip), preset, aim, still),
                     None => state.remove_camera_move(Some(clip)),
                 })?;
             }
@@ -848,6 +886,7 @@ impl Run<'_> {
                 aspect,
                 must_include,
                 must_avoid,
+                reference,
             } => {
                 if let Some(aspect) = aspect.as_deref().filter(|aspect| !aspect.is_empty()) {
                     listed_aspect(aspect)?;
@@ -862,6 +901,7 @@ impl Run<'_> {
                     aspect: aspect.as_deref().map(brief_aspect).transpose()?,
                     must_include: must_include.clone(),
                     must_avoid: must_avoid.clone(),
+                    reference: reference.map(|id| (id != 0).then_some(Id(id))),
                     notes: None,
                 };
                 self.act(None, |state| state.set_brief(change, Who::Agent))?;

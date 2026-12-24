@@ -328,10 +328,15 @@ pub enum AgentEdit {
         animation: Option<String>,
         duration: Option<Time>,
     },
-    /// A slow zoom or pan; leave `preset` out to remove it
+    /// Over the whole clip; leave `preset` out to remove it. `travel` goes `from` a node of a
+    /// graphic `to` another; a missing one is the whole picture
     CameraMove {
         clip: Ref,
         preset: Option<String>,
+        from: Option<Ref>,
+        to: Option<Ref>,
+        /// Keeps the texts of a graphic still
+        still_text: Option<bool>,
     },
     /// Then set `mask.*`; leave `shape` out to remove it
     Mask {
@@ -514,6 +519,8 @@ pub enum AgentEdit {
         aspect: Option<String>,
         must_include: Option<Vec<String>>,
         must_avoid: Option<Vec<String>>,
+        /// A video of the project the user wants this one to be like, 0 for none
+        reference: Option<u64>,
     },
     /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
     BrandKit {

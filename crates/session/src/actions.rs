@@ -8,14 +8,15 @@ use std::path::Path;
 use std::str::FromStr;
 
 use reframe_core::brief::{BriefChange, Who};
-use reframe_core::camera;
+use reframe_core::camera::{self, Aim};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
+use reframe_core::graphic::NodeKind;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::motion::{AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
+use reframe_core::motion::{Animation, AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
 use reframe_core::placed::PlacedCue;
@@ -1163,6 +1164,7 @@ impl EditorState {
             AnimationSlot::In | AnimationSlot::Out => IN_OUT.contains(&animation),
             AnimationSlot::Loop => LOOPS.contains(&animation),
             AnimationSlot::Once => ONCE.contains(&animation),
+            AnimationSlot::Whole => camera::PRESETS.contains(&animation),
         };
         if !known {
             return Err(AppError::missing(format!(
@@ -1189,16 +1191,59 @@ impl EditorState {
         }])
     }
 
-    pub fn set_camera_move(&mut self, clip: Option<Id>, preset: &str) -> Result<Outcome> {
+    /// Moves the camera over the whole clip. `travel` goes from one node of a graphic to another,
+    /// where nothing stands for the whole picture; `still_text` keeps the texts in it still.
+    pub fn set_camera_move(
+        &mut self,
+        clip: Option<Id>,
+        preset: &str,
+        aim: Option<Aim>,
+        still_text: bool,
+    ) -> Result<Outcome> {
         let id = self.primary_or(clip)?;
         let c = self.clip(id)?;
-        let ops =
-            camera::expand(&c, &self.project().canvas, preset).map_err(|error| match error {
-                camera::CameraError::Unknown(name) => {
-                    AppError::missing(format!("there is no camera preset {name:?}"))
-                }
-                other => AppError::invalid(other.to_string()),
-            })?;
+        let mut ops = match (preset, aim) {
+            (camera::TRAVEL, Some(aim)) => {
+                let whole = AnimationSlot::Whole;
+                let travel = Animation {
+                    aim: Some(aim),
+                    ..Animation::new(preset, whole, c.duration)
+                };
+                let clear = Operation::SetAnimation {
+                    clip: id,
+                    slot: whole,
+                    animation: None,
+                };
+                let add = Operation::AddAnimations {
+                    clip: id,
+                    animations: vec![travel],
+                };
+                vec![clear, add]
+            }
+            (camera::TRAVEL, None) => {
+                let what = "travel needs a node of a graphic to go from or to";
+                return Err(AppError::invalid(what));
+            }
+            (_, Some(_)) => {
+                return Err(AppError::invalid("only travel goes from or to a node"));
+            }
+            _ if camera::PRESETS.contains(&preset) => vec![camera::set(&c, preset)],
+            _ => {
+                let what = format!("there is no camera preset {preset:?}");
+                return Err(AppError::missing(what));
+            }
+        };
+        if let (true, ClipKind::Graphic(graphic)) = (still_text, &c.kind) {
+            let texts = graphic
+                .nodes
+                .iter()
+                .filter(|node| matches!(node.kind, NodeKind::Text { .. }) && node.depth != 0.0);
+            ops.extend(texts.map(|node| Operation::UpdateNode {
+                clip: id,
+                node: node.id,
+                changes: serde_json::Map::from_iter([("depth".to_owned(), 0.0.into())]),
+            }));
+        }
         self.batch(ops)
     }
 
@@ -1655,6 +1700,9 @@ impl EditorState {
 
     /// Changes parts of the brief. An agent cannot replace what the user set.
     pub fn set_brief(&mut self, change: BriefChange, who: Who) -> Result<Outcome> {
+        if let Some(Some(id)) = change.reference {
+            self.is_video(id)?;
+        }
         let brief = self.project().brief.change(change, who);
         let brief = brief.map_err(|field| {
             AppError::state(format!(

@@ -8,7 +8,8 @@
 //! direct methods (`stabilize`, `auto_cut`...) plan and apply in one call.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use reframe_ai::beat::{BeatConfig, analyze_beats, beat_markers};
@@ -27,8 +28,10 @@ use reframe_core::analysis::{
     self, AnalysisKey, Brightness, CameraPath, Measured, Method, StabilizeSample, Unmeasured,
     content_id,
 };
+use reframe_core::camera;
 use reframe_core::clip::{Deflicker, Stabilization};
 use reframe_core::color::Rgba;
+use reframe_core::graphic::{Hold, ImageFit, Node, NodeKind, Pin};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
@@ -36,13 +39,16 @@ use reframe_core::time::TICKS_PER_SECOND;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Ticks, TrackKind};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{
-    CancelToken, DecodeOptions, ImageSource, MediaError, VideoDecoder, decode_audio,
+    CancelToken, DecodeOptions, ImageSource, MediaError, VideoDecoder, decode_audio, encode_png,
 };
+use reframe_render::CutoutResolver;
 use serde_json::{Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
 use crate::media::AssetInfo;
+use crate::models::CUTOUT_MODEL;
+use crate::photo;
 use crate::state::EditorState;
 
 /// Analysis runs on a mono mix at this rate.
@@ -63,6 +69,9 @@ const MARGIN_SECS: i64 = 2;
 const LUMA_SIDE: u32 = 48;
 /// Frames of motion estimated together; long clips stream through in runs of this many.
 const MOTION_RUN: usize = 48;
+
+/// How much of a photo its subject may cover for it to be taken apart.
+const SUBJECT_SHARE: std::ops::Range<f64> = 0.01..0.85;
 
 const DOWNBEAT_COLOR: Rgba = Rgba::new(255, 196, 0, 255);
 const BEAT_COLOR: Rgba = Rgba::new(150, 150, 150, 255);
@@ -108,6 +117,11 @@ pub enum SmartRequest {
     FindShorts {
         asset: Id,
     },
+    /// A photo in layers that a camera moves apart.
+    LivingPhoto {
+        clip: Id,
+        preset: String,
+    },
 }
 
 /// The edit a tool worked out. `analysed` is the clip as the analysis saw it: the plan is only
@@ -129,6 +143,7 @@ pub struct SmartContext {
     assets: HashMap<Id, AssetInfo>,
     cancel: CancelToken,
     progress: Box<dyn Fn(u64, u64) + Send>,
+    cutout: Option<Arc<dyn CutoutResolver>>,
 }
 
 impl SmartContext {
@@ -145,7 +160,13 @@ impl SmartContext {
             assets,
             cancel,
             progress,
+            cutout: None,
         }
+    }
+
+    /// What finds the subject of a picture, when it is installed.
+    pub fn with_cutout(self, cutout: Option<Arc<dyn CutoutResolver>>) -> SmartContext {
+        SmartContext { cutout, ..self }
     }
 
     pub fn plan(&self, request: &SmartRequest) -> Result<SmartPlan> {
@@ -170,6 +191,7 @@ impl SmartContext {
                 config,
             } => self.auto_cut(*music, sources.as_deref(), config),
             SmartRequest::FindShorts { asset } => self.find_shorts(*asset),
+            SmartRequest::LivingPhoto { clip, preset } => self.living_photo(*clip, preset),
         }
     }
 
@@ -485,6 +507,122 @@ impl SmartContext {
             measured: None,
             data,
         })
+    }
+
+    /// Moves the camera over a photo. When its subject can be found, that and what is behind it
+    /// become layers of their own, and what is behind moves less.
+    fn living_photo(&self, id: Id, preset: &str) -> Result<SmartPlan> {
+        if !camera::PRESETS.contains(&preset) {
+            let what = format!("there is no camera preset {preset:?}");
+            return Err(AppError::missing(what));
+        }
+        let clip = self.clip(id)?;
+        let asset = match clip.kind {
+            ClipKind::Media { asset } if self.info(asset)?.kind == AssetKind::Image => asset,
+            _ => return Err(AppError::invalid("that clip is not a photo")),
+        };
+        let plan = |ops, data| SmartPlan {
+            ops,
+            analysed: Some(clip.clone()),
+            measured: None,
+            data,
+        };
+        let simple = |why: &str| {
+            let data = json!({ "layers": 1, "why": why });
+            plan(vec![camera::set(&clip, preset)], data)
+        };
+        let Some(cutout) = &self.cutout else {
+            let mut simple = simple("the model that finds the subject is not installed");
+            simple.data["model"] = CUTOUT_MODEL.into();
+            return Ok(simple);
+        };
+        let picture = self.first_frame(asset)?;
+        (self.progress)(1, 4);
+        let alpha = cutout.matte(id.0, &picture)?;
+        self.check_cancelled()?;
+        if !SUBJECT_SHARE.contains(&photo::share(&alpha)) {
+            return Ok(simple("there is no clear subject in it"));
+        }
+        (self.progress)(2, 4);
+        let behind = self.picture_file(asset, "background", &photo::behind(&picture, &alpha)?)?;
+        self.check_cancelled()?;
+        (self.progress)(3, 4);
+        let front = self.picture_file(asset, "subject", &photo::subject(&picture, &alpha)?)?;
+
+        // The numbers that new things get are only known by doing it.
+        let mut trial = Project::clone(&self.project);
+        let mut ops = Vec::new();
+        let mut run = |op: Operation| -> Result<Option<Id>> {
+            ops.push(op.clone());
+            Ok(reframe_core::apply(&mut trial, op)?
+                .created
+                .first()
+                .copied())
+        };
+        let import = |path| Operation::ImportAsset {
+            kind: AssetKind::Image,
+            path,
+            made: None,
+        };
+        let new = || AppError::state("the layers could not be added");
+        let behind = run(import(behind))?.ok_or_else(new)?;
+        let front = run(import(front))?.ok_or_else(new)?;
+        let node = run(Operation::ConvertToGraphic { clip: id })?.ok_or_else(new)?;
+        let changes = json!({ "name": "Background", "depth": 0.5, "kind": { "asset": behind } });
+        run(Operation::UpdateNode {
+            clip: id,
+            node,
+            changes: changes.as_object().cloned().unwrap_or_default(),
+        })?;
+        let [w, h] = [self.project.canvas.width, self.project.canvas.height].map(f64::from);
+        let subject = Node {
+            name: "Subject".to_owned(),
+            pin: Pin {
+                x: Hold::Stretch,
+                y: Hold::Stretch,
+            },
+            ..Node::new(NodeKind::Image {
+                asset: front,
+                fit: ImageFit::Contain,
+                corner_radius: 0.0,
+            })
+        };
+        run(Operation::AddNode {
+            clip: id,
+            parent: None,
+            index: None,
+            node: Box::new(subject.at(0.0, 0.0, w, h)),
+        })?;
+        run(camera::set(&clip, preset))?;
+        (self.progress)(4, 4);
+        Ok(plan(ops, json!({ "layers": 2 })))
+    }
+
+    /// Writes a picture made from an asset beside it, and returns its path in the project.
+    fn picture_file(&self, asset: Id, part: &str, picture: &Frame) -> Result<String> {
+        let name = &self.info(asset)?.name;
+        let stem = Path::new(name).file_stem().unwrap_or(name.as_ref());
+        let stem: String = stem
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .take(40)
+            .collect();
+        let bytes = encode_png(picture)?;
+        let failed = |e| AppError::io(format!("{stem}-{part}.png"), e);
+        std::fs::create_dir_all(self.root.join("media")).map_err(failed)?;
+        for number in 1.. {
+            let path = format!("media/{stem}-{part}-{number}.png");
+            match std::fs::File::create_new(self.root.join(&path)) {
+                Ok(mut file) => {
+                    file.write_all(&bytes).map_err(failed)?;
+                    return Ok(path);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(failed(e)),
+            }
+        }
+        Err(AppError::state("there is no free name for the picture"))
     }
 
     /// Follows the clip's subject into a new aspect ratio with smoothed crop keyframes.
@@ -981,6 +1119,7 @@ impl EditorState {
             CancelToken::new(),
             Box::new(|_, _| ()),
         );
+        let context = context.with_cutout(self.cutout_of(request)?);
         let plan = context.plan(request)?;
         self.apply_smart(plan)
     }
@@ -1296,6 +1435,30 @@ impl EditorState {
         self.run_smart(&SmartRequest::AutoReframe { clip, aspect })
     }
 
+    /// Moves the camera over a photo, in layers when the cutout model is installed. One undo step.
+    pub fn living_photo(&mut self, clip: Option<Id>, preset: &str) -> Result<Outcome> {
+        let clip = self.smart_clip(clip)?;
+        let preset = preset.to_owned();
+        self.run_smart(&SmartRequest::LivingPhoto { clip, preset })
+    }
+
+    /// The cutout, for a tool that can use it.
+    pub(crate) fn cutout_of(
+        &self,
+        request: &SmartRequest,
+    ) -> Result<Option<Arc<dyn CutoutResolver>>> {
+        if !matches!(request, SmartRequest::LivingPhoto { .. }) {
+            return Ok(None);
+        }
+        if let Some(cutout) = &self.cutout {
+            return Ok(Some(Arc::clone(cutout)));
+        }
+        match self.model_installed(CUTOUT_MODEL).unwrap_or_default() {
+            true => self.installed_cutout(false).map(Some),
+            false => Ok(None),
+        }
+    }
+
     /// Turns the U²-Net-P cutout on (or off) for the selected clip. Turning it on needs
     /// the model installed; Reframe never downloads it, so the refusal says what to
     /// place where. One undo step.
@@ -1536,6 +1699,85 @@ mod tests {
         clip_of(state, asset)
     }
 
+    /// Finds a subject in the lower middle, or nothing.
+    struct Finds(bool);
+
+    impl CutoutResolver for Finds {
+        fn matte(
+            &self,
+            _clip: u64,
+            frame: &Frame,
+        ) -> reframe_render::error::Result<reframe_neural::matte::Alpha> {
+            let (w, h) = (frame.width(), frame.height());
+            let (_, alpha) = photo::test_photo(w, h, Rgba::WHITE, Rgba::BLACK);
+            let nothing = vec![0; (w * h) as usize];
+            Ok(match self.0 {
+                true => alpha,
+                false => reframe_neural::matte::Alpha::new(w, h, nothing).unwrap(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_photo_comes_apart_into_two_layers_and_back_in_one_step() {
+        let dir = TempDir::new().unwrap();
+        let mut state = stored_project(&dir);
+        state.set_models_dir(dir.path().join("models"));
+        let (photo, _) = photo::test_photo(300, 200, Rgba::new(90, 140, 220, 255), Rgba::BLACK);
+        let path = dir.path().join("At the sea.png");
+        std::fs::write(&path, encode_png(&photo).unwrap()).unwrap();
+        let asset = import(&mut state, &path);
+        let clip = place(&mut state, asset);
+        let before = state.project().timeline.clone();
+        let whole = |state: &EditorState| {
+            let clip = state.project().clip(clip).unwrap();
+            let slot = reframe_core::motion::AnimationSlot::Whole;
+            clip.animation(slot).map(|a| a.preset.clone())
+        };
+
+        // Without the model, and without a subject, the photo moves as one.
+        for (cutout, model) in [(None, true), (Some(Finds(false)), false)] {
+            state.cutout = cutout.map(|finds| Arc::new(finds) as Arc<dyn CutoutResolver>);
+            let outcome = state.living_photo(Some(clip), "drift").unwrap();
+            assert_eq!(outcome.data["layers"], 1);
+            assert_eq!(outcome.data["model"].is_string(), model);
+            assert_eq!(whole(&state).as_deref(), Some("drift"));
+            assert_eq!(state.project().assets.len(), 1);
+            state.undo().unwrap();
+            assert_eq!(state.project().timeline, before);
+        }
+
+        state.cutout = Some(Arc::new(Finds(true)));
+        let outcome = state.living_photo(Some(clip), "push_in").unwrap();
+        assert_eq!(outcome.data["layers"], 2);
+        assert_eq!(whole(&state).as_deref(), Some("push_in"));
+        let ClipKind::Graphic(graphic) = &state.project().clip(clip).unwrap().kind else {
+            panic!("a graphic");
+        };
+        let depths: Vec<f64> = graphic.nodes.iter().map(|node| node.depth).collect();
+        assert_eq!(depths, [0.5, 1.0]);
+        let made: Vec<Id> = state.project().assets[1..].iter().map(|a| a.id).collect();
+        assert_eq!(graphic.assets(), made);
+
+        // It begins as the photo was.
+        let options = reframe_render::RenderOptions {
+            preview_scale: 0.25,
+            ..Default::default()
+        };
+        let renderer = reframe_render::Renderer::new(dir.path(), options).unwrap();
+        let now = state.project().clone();
+        state.undo().unwrap();
+        assert_eq!(state.project().timeline, before);
+        let old = renderer.render_frame(state.project(), Ticks::ZERO).unwrap();
+        let new = renderer.render_frame(&now, Ticks::ZERO).unwrap();
+        let pairs = old.data().iter().zip(new.data());
+        let far = pairs.filter(|(a, b)| a.abs_diff(**b) > 24).count();
+        // The two ways of scaling differ along the edges.
+        assert!(far * 50 < old.data().len(), "{far} of {}", old.data().len());
+
+        assert!(state.living_photo(Some(clip), "warp").is_err());
+    }
+
     #[test]
     fn beat_markers_follow_the_clicks_of_a_generated_track() {
         let dir = TempDir::new().expect("tempdir");
@@ -1701,7 +1943,11 @@ mod tests {
         let mut run = |op| reframe_core::apply(&mut project, op).unwrap().created;
         let path = "media/a.mp4".to_owned();
         let kind = AssetKind::Video;
-        let asset = run(Operation::ImportAsset { kind, path })[0];
+        let asset = run(Operation::ImportAsset {
+            kind,
+            path,
+            made: None,
+        })[0];
         let clip = run(Operation::AddClip {
             track: Id(1),
             kind: ClipKind::Media { asset },

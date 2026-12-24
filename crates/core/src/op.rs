@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::brand::Brand;
 use crate::brief::Brief;
+use crate::camera::Camera;
 use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
@@ -24,7 +25,7 @@ use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
 use crate::pin::Pin;
 use crate::project::{
-    Asset, AssetKind, Group, Id, LutColors, Marker, ProjectError, Track, TrackKind,
+    Asset, AssetKind, Group, Id, LutColors, Made, Marker, ProjectError, Track, TrackKind,
 };
 use crate::property::PropertyPath;
 use crate::rational::Rational;
@@ -148,6 +149,9 @@ pub enum Operation {
     ImportAsset {
         kind: AssetKind,
         path: String,
+        /// Set when a service generated the file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        made: Option<Made>,
     },
     /// Says whose work a file is; without `credit` nobody knows.
     SetCredit {
@@ -449,7 +453,12 @@ pub enum Operation {
         #[serde(default)]
         fit: Option<Fit>,
     },
-    /// Turns a text or picture sticker clip into a graphic that looks the same.
+    /// Where the camera of a graphic looks. Animations move it from there.
+    SetGraphicCamera {
+        clip: Id,
+        camera: Camera,
+    },
+    /// Turns a text, picture sticker or photo clip into a graphic that looks the same.
     ConvertToGraphic {
         clip: Id,
     },

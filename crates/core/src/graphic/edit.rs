@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value};
 
 use super::{Fit, Graphic, Hold, ImageFit, Node, NodeKind, NodeProperty, Pin, refresh_nodes};
+use crate::camera::Camera;
 use crate::clip::{Clip, ClipKind};
 use crate::op::OpError;
-use crate::project::{Asset, Id, Project};
+use crate::project::{Asset, AssetKind, Id, Project};
 use crate::property::PropertyPath;
 use crate::speed::Speed;
 use crate::time::Ticks;
@@ -77,8 +78,13 @@ pub(crate) fn adopt(nodes: &mut [Node], alloc: &mut dyn FnMut() -> Id) -> Result
 
 /// Forgets what refers to nodes and properties that are gone.
 fn tidy(clip: &mut Clip) {
-    fn mattes(nodes: &mut [Node]) {
+    fn mattes(nodes: &mut Vec<Node>) {
         let beside: HashSet<Id> = nodes.iter().map(|node| node.id).collect();
+        // A mark without what it marks is nothing.
+        nodes.retain(|node| match &node.kind {
+            NodeKind::Mark(mark) => beside.contains(&mark.on),
+            _ => true,
+        });
         for node in nodes {
             node.matte = node.matte.filter(|matte| beside.contains(&matte.node));
             if let Some(children) = node.children_mut() {
@@ -224,7 +230,12 @@ pub(crate) fn resize(
     Ok(())
 }
 
-/// Turns a text or sticker clip into a graphic of one node that looks the same.
+pub(crate) fn film(clip: &mut Clip, camera: Camera) -> Result<(), OpError> {
+    graphic_of(clip)?.camera = camera;
+    Ok(())
+}
+
+/// Turns a text, sticker or photo clip into a graphic of one node that looks the same.
 pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
     let refused = |why| Err(OpError::Invalid(why));
     let node_id = p.alloc_id();
@@ -254,7 +265,29 @@ pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
                 }
             }
             ClipKind::Sticker { asset } => sticker(&assets, *asset)?,
-            _ => return refused("conversion: only text and stickers become graphics"),
+            ClipKind::Media { asset } if is_picture(&assets, *asset) => {
+                // The crop of a photo is a part of the photo, that of a graphic one of the canvas.
+                if clip.transform.crop != Default::default() {
+                    return refused("conversion: remove the crop first");
+                }
+                let whole = Pin {
+                    x: Hold::Stretch,
+                    y: Hold::Stretch,
+                };
+                let photo = Node {
+                    pin: whole,
+                    ..Node::new(NodeKind::Image {
+                        asset: *asset,
+                        fit: ImageFit::Contain,
+                        corner_radius: 0.0,
+                    })
+                };
+                Graphic {
+                    nodes: vec![photo.at(0.0, 0.0, canvas[0], canvas[1])],
+                    ..Graphic::new(canvas[0], canvas[1])
+                }
+            }
+            _ => return refused("conversion: only text, stickers and photos become graphics"),
         };
         graphic.nodes[0].id = node_id;
         clip.kind = ClipKind::Graphic(Box::new(graphic));
@@ -273,6 +306,11 @@ pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
     });
     p.assets = assets;
     result
+}
+
+fn is_picture(assets: &[Asset], id: Id) -> bool {
+    let mut assets = assets.iter();
+    assets.any(|asset| asset.id == id && asset.kind == AssetKind::Image)
 }
 
 fn sticker(assets: &[Asset], id: Id) -> Result<Graphic, OpError> {
@@ -301,6 +339,7 @@ fn sticker(assets: &[Asset], id: Id) -> Result<Graphic, OpError> {
     };
     Ok(Graphic {
         fit: Fit::Own,
+        camera: Camera::default(),
         nodes: vec![picture.at(0.0, 0.0, width, height)],
         ..Graphic::new(width, height)
     })

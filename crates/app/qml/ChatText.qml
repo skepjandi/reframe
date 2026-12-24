@@ -80,6 +80,7 @@ QtObject {
         return item.state === "done" && item.partial ? "ran out of budget" : _helpers[item.state] || ""
     }
     function question(asked) {
+        if (asked.server) return "Send this to " + asked.server + "?"
         if (asked.asks === "models") return "Download what this needs?"
         if (asked.effect === "file") return "Write a file?"
         if (asked.effect === "cost") return "This can cost money. Continue?"

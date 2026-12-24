@@ -8,6 +8,7 @@
 pub mod affine;
 pub mod chart;
 pub(crate) mod edit;
+pub mod hand;
 pub mod layout;
 pub mod path;
 pub mod trace;
@@ -19,11 +20,13 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use self::chart::Chart;
+use crate::camera::{self, Camera};
 use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
 use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
+use hand::{Hand, MAX_SCROLL, Mark, Particles};
 
 pub const MAX_NODES: usize = 2_000;
 /// How deep groups nest.
@@ -56,10 +59,30 @@ pub struct Graphic {
     pub height: f64,
     #[serde(default, skip_serializing_if = "is_default")]
     pub fit: Fit,
+    /// Moves the topmost nodes, each by its depth.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub camera: Camera,
     /// From the bottom to the top.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<Node>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
 }
+
+/// Where a graphic was imported from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    /// The name of the file, without its folder.
+    pub file: String,
+    /// Author and licence, in the user's words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub credit: String,
+}
+
+/// The most letters of each text in [`Source`].
+pub const MAX_SOURCE_CHARS: usize = 500;
 
 /// What one side of a node holds on to when its parent is wider or narrower than designed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +165,10 @@ pub struct Node {
     /// nodes that are not in a group.
     #[serde(default, skip_serializing_if = "is_default")]
     pub safe: bool,
+    /// How much it moves with the camera of the graphic: 0 stays still, 1 moves with it, and more
+    /// is in front. Only the topmost nodes have one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub depth: f64,
     /// Clockwise degrees about the pivot.
     #[serde(default, skip_serializing_if = "is_default")]
     pub rotation: f64,
@@ -170,6 +197,13 @@ pub struct Node {
     pub fill: Option<Paint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<Outline>,
+    /// Drawn as if by hand. Not for groups: each thing is drawn by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand: Option<Hand>,
+    /// Groups with a size only: what is in it runs by without an end, so many units a second to the
+    /// right and down. What leaves on one side comes in on the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -216,6 +250,9 @@ pub enum NodeKind {
         #[serde(default, skip_serializing_if = "is_default")]
         vertical: Place,
     },
+    /// Has no place of its own: it lies on what it marks. Drawn with the stroke.
+    Mark(Mark),
+    Particles(Particles),
     Image {
         asset: Id,
         #[serde(default, skip_serializing_if = "is_default")]
@@ -516,7 +553,9 @@ impl Graphic {
             width,
             height,
             fit: Fit::Canvas,
+            camera: Camera::default(),
             nodes: Vec::new(),
+            source: None,
         }
     }
 
@@ -542,6 +581,15 @@ impl Graphic {
             }
         }
         walk(&self.nodes, f);
+    }
+
+    /// The asset of every picture in it.
+    pub fn visit_images(&mut self, f: &mut dyn FnMut(&mut Id)) {
+        self.visit_mut(&mut |node| {
+            if let NodeKind::Image { asset, .. } = &mut node.kind {
+                f(asset);
+            }
+        });
     }
 
     pub(crate) fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Node)) {
@@ -577,6 +625,11 @@ impl Graphic {
     pub(crate) fn validate(&self) -> NodeResult {
         let side = |v: f64| in_range(v, 1.0, MAX_SIDE);
         check(side(self.width) && side(self.height), "graphic.size").map_err(|f| (Id(0), f))?;
+        let short = |text: &String| text.chars().count() <= MAX_SOURCE_CHARS;
+        let source = self.source.as_ref();
+        let named = source.is_none_or(|source| short(&source.file) && short(&source.credit));
+        check(named, "graphic.source").map_err(|f| (Id(0), f))?;
+        self.camera.validate().map_err(|f| (Id(0), f))?;
         let mut seen = Seen::default();
         validate_nodes(&self.nodes, 0, &mut seen)
     }
@@ -602,7 +655,7 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
         return Ok(());
     }
     let limit = |ok, field| check(ok, field).map_err(|f| (nodes[0].id, f));
-    limit(depth < MAX_DEPTH, "node.depth")?;
+    limit(depth < MAX_DEPTH, "node.nesting")?;
     seen.nodes = seen.nodes.saturating_add(nodes.len());
     limit(seen.nodes <= MAX_NODES, "graphic.nodes")?;
     let cut: HashSet<Id> = nodes
@@ -616,10 +669,17 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
         own(check(node.id.0 != 0, "node.id"))?;
         own(node.validate())?;
         own(check(depth == 0 || !node.safe, "node.safe"))?;
+        own(check(depth == 0 || node.depth == 1.0, "node.depth"))?;
         if let Some(matte) = node.matte {
             // One that is cut itself is refused, so mattes cannot go in a circle.
             let usable = beside.contains(&matte.node) && !cut.contains(&matte.node);
             own(check(usable, "node.matte"))?;
+        }
+        if let NodeKind::Mark(mark) = &node.kind {
+            // Marks do not lie on marks, so they cannot go in a circle.
+            let on = nodes.iter().find(|other| other.id == mark.on);
+            let usable = on.is_some_and(|other| !matches!(other.kind, NodeKind::Mark(_)));
+            own(check(usable, "mark.on"))?;
         }
         if let NodeKind::Path { data, .. } = &node.kind {
             seen.path_bytes = seen.path_bytes.saturating_add(data.len());
@@ -717,6 +777,7 @@ impl Node {
             height: None,
             pin: Pin::default(),
             safe: false,
+            depth: 1.0,
             rotation: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
@@ -729,6 +790,8 @@ impl Node {
             shadow: None,
             fill: None,
             stroke: None,
+            hand: None,
+            scroll: None,
         }
     }
 
@@ -839,6 +902,7 @@ impl Node {
         for side in [self.width, self.height].into_iter().flatten() {
             P::Width.accepts(side, "node.size")?;
         }
+        check(in_range(self.depth, 0.0, camera::MAX_DEPTH), "node.depth")?;
         P::Rotation.accepts(self.rotation, "node.rotation")?;
         P::ScaleX.accepts(self.scale_x, "node.scale_x")?;
         P::ScaleY.accepts(self.scale_y, "node.scale_y")?;
@@ -856,6 +920,18 @@ impl Node {
             stroke.validate()?;
         }
         let sized = self.width.is_some() && self.height.is_some();
+        let group = matches!(self.kind, NodeKind::Group { .. });
+        if let Some(hand) = &self.hand {
+            check(
+                !group && !matches!(self.kind, NodeKind::Particles(_)),
+                "node.hand",
+            )?;
+            hand.validate()?;
+        }
+        if let Some(scroll) = &self.scroll {
+            let speeds = scroll.iter().all(|v| in_range(*v, -MAX_SCROLL, MAX_SCROLL));
+            check(group && sized && speeds, "node.scroll")?;
+        }
         let shape = match &self.kind {
             NodeKind::Group { stack, .. } => {
                 let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
@@ -883,6 +959,16 @@ impl Node {
                 true
             }
             NodeKind::Ellipse {} => true,
+            NodeKind::Mark(mark) => {
+                mark.validate()?;
+                check(self.fill.is_none(), "node.fill")?;
+                return check(self.stroke.is_some(), "node.stroke");
+            }
+            NodeKind::Particles(particles) => {
+                particles.validate()?;
+                check(sized, "node.size")?;
+                false
+            }
             NodeKind::Polygon {
                 points,
                 inner_ratio,
@@ -922,6 +1008,11 @@ pub(crate) fn refresh_nodes(
             && let Some(fresh) = renames.get(&matte.node)
         {
             matte.node = *fresh;
+        }
+        if let NodeKind::Mark(mark) = &mut node.kind
+            && let Some(fresh) = renames.get(&mark.on)
+        {
+            mark.on = *fresh;
         }
     });
 }

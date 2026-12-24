@@ -135,6 +135,7 @@ fn old_and_new_clients_edit_and_the_project_is_saved() {
         let for_people = [
             "ask_user",
             "show_user",
+            "watch",
             reframe_tools::OFFER,
             reframe_tools::DRAFT,
         ];

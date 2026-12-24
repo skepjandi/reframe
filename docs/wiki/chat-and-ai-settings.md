@@ -15,7 +15,7 @@ Editing by hand never needs AI. Without a provider a project opens in *Edit*, th
 | `Assistant` | `crates/assistant`, no Qt | Lives on the project's thread. `act` runs an action of the interface, `poll` takes in what the agent reports and serves its calls |
 | `Chat` | `crates/assistant/src/chat.rs` | The conversation as a list of items |
 | `Editor` | `crates/app/src/editor.rs` | Publishes `chat`, `agentStatus` and `agentSettings`, and takes actions with `agent(action, arguments)` |
-| `ChatView`, `ChatRow`, `ChatCard`, `ChatStep`, `ChatHelper`, `HelperDialog`, `ChatComposer`, `AgentSettings` | `crates/app/qml` | Draw them |
+| `ChatView`, `ChatRow`, `ChatCard`, `ChatStep`, `ChatHelper`, `HelperDialog`, `ChatNote`, `BriefDialog`, `ChatComposer`, `AgentSettings` | `crates/app/qml` | Draw them |
 
 `chat` carries **changes**, not the conversation: `{ reset, count, items: [{ index, … }] }`. Words are published at most every 50 ms and replace one row; the project is not published again. The arguments, result and pictures of a step are fetched when it is opened.
 
@@ -32,6 +32,12 @@ While the draft of a helper waits, its row can show it in the player, use it (on
 *Model for helpers* in the settings chooses a cheaper model for the ones that read. A helper file with `model: main`, such as the drafter's, stays with the main one. `.md` files in `helpers/` of the app's settings folder are helpers of one's own.
 
 A model that reads no pictures gets no tool that makes them, and words in place of pictures that are in the conversation already, so changing the model in the middle works.
+
+## Brief and taste
+
+*Brief* above the chat holds what the video is for: purpose, audience, place, feeling, length, shape, what must and must not be in it, and style notes of this project. It is part of the [project](./project-format.md) and undone like any edit. The agent fills in what it understood and cannot replace what the user set.
+
+Below it are notes about the user's taste, for every project. They are plain text in the app's settings (`agent-notes.json`) and go with every new conversation; a running one keeps the text it began with. The agent can propose a note, as a card that shows the user's own words it comes from. Nothing is kept unless the user presses *Remember*.
 
 ## Keys
 

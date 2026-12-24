@@ -11,11 +11,18 @@ use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed, Record};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
 use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff};
-use reframe_agent::model::{Cancel, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text};
+use reframe_agent::model::{
+    Cancel, GEMINI_ENDPOINT, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text,
+};
+use reframe_agent::notes::{NoteError, Notes};
 use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
+use reframe_core::brief::{BriefChange, Who};
+use reframe_outside::{
+    Connection, Credentials, OutsideError, OutsideTool, Place, SignIn as ServerSignIn,
+};
 use reframe_session::state::EditorState;
 use reframe_session::versions::PICTURES;
 use reframe_skills::hand;
@@ -28,10 +35,12 @@ use zeroize::Zeroizing;
 
 use crate::chat::Chat;
 use crate::context;
+use crate::making::{Maker, Making, Purse};
 #[cfg(feature = "connect")]
 use crate::outside::{self, Heard, Opening, Outside};
 use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
+use crate::servers::{Kept, Reaching, Servers};
 use crate::settings::{Choice, Model, Settings};
 use crate::skills::Skills;
 use crate::things;
@@ -56,8 +65,12 @@ const MAX_SKILL: usize = 64 * 1024;
 pub const ACTIONS: &[&str] = &[
     "accept",
     "accept_draft",
+    "accept_server",
+    "add_note",
+    "add_server",
     "agree_agent",
     "answer",
+    "change_note",
     "change_waiting",
     "changes",
     "choose_agent",
@@ -68,6 +81,8 @@ pub const ACTIONS: &[&str] = &[
     "connect",
     "delete_conversation",
     "delete_key",
+    "delete_note",
+    "delete_notes",
     "delete_skill",
     "details",
     "discard_draft",
@@ -77,15 +92,19 @@ pub const ACTIONS: &[&str] = &[
     "exported_file",
     "find",
     "find_agents",
+    "forget_making_notes",
     "guess_key",
     "helper_chat",
     "import_skill",
     "keep_for_session",
+    "keep_note",
     "leave_agent",
     "look_at_draft",
+    "look_at_server",
     "new_conversation",
     "new_skill",
     "open_conversation",
+    "remove_server",
     "renew_token",
     "revoke",
     "save_skill",
@@ -95,19 +114,28 @@ pub const ACTIONS: &[&str] = &[
     "set_agent_option",
     "set_key",
     "set_limit",
+    "set_making_key",
+    "set_making_limit",
     "set_mode",
     "set_price",
+    "set_reviews",
     "set_sending",
     "set_versions",
     "show_skill",
     "sign_in",
+    "sign_in_server",
     "stop",
     "stop_helper",
+    "stop_server",
     "stop_sign_in",
+    "switch_making",
+    "switch_note",
+    "switch_server",
     "switch_skill",
     "take_back",
     "tell_helper",
     "test",
+    "trust_server_tool",
     "trust_skill",
     "undo_turn",
 ];
@@ -116,6 +144,10 @@ pub const ACTIONS: &[&str] = &[
 enum Done {
     Models(Service, Result<Vec<ModelInfo>, ModelError>),
     SignedIn(Result<Zeroizing<String>, ModelError>),
+    /// The page on which the user signs in to one of their servers.
+    Page(String, String),
+    /// What a server offers now.
+    Server(String, Result<Option<Vec<OutsideTool>>, OutsideError>),
     /// The text of a skill, or why there is none.
     Skill(Result<String, String>),
 }
@@ -156,8 +188,17 @@ pub struct Assistant {
     /// The project these belong to: [`EditorState::opened`].
     opened: u64,
     skills: Skills,
+    /// What the user likes, for every project.
+    notes: Notes,
+    /// The notes this conversation began with. New ones count from the next one on, because the
+    /// text before a conversation stays the same.
+    told: Notes,
     /// The agent goes by skills or tools that are not the current ones.
     outdated: bool,
+    servers: Servers,
+    purse: Arc<Purse>,
+    /// There is a key for the service that generates media.
+    can_make: bool,
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
@@ -229,6 +270,11 @@ fn number(arguments: &Value, name: &str) -> Result<u64, String> {
     number.ok_or_else(|| format!("`{name}` is missing"))
 }
 
+/// Of a list. No list is as long as this number can be.
+fn place(index: u64) -> usize {
+    usize::try_from(index).unwrap_or(usize::MAX)
+}
+
 fn flag(arguments: &Value, name: &str) -> Result<bool, String> {
     let flag = arguments[name].as_bool();
     flag.ok_or_else(|| format!("`{name}` is missing"))
@@ -258,7 +304,12 @@ impl Assistant {
             desk: Desk::new(wake),
             opened: 0,
             skills: Skills::default(),
+            notes: Notes::default(),
+            told: Notes::default(),
             outdated: false,
+            servers: Servers::default(),
+            purse: Arc::default(),
+            can_make: false,
             project: None,
             caller: None,
             agent: None,
@@ -295,8 +346,12 @@ impl Assistant {
     /// Reads the settings from the app's settings folder.
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
+        self.servers = Servers::load(folder);
+        self.purse = Arc::new(Purse::load(folder));
         self.folder = Some(folder.to_path_buf());
         self.skills.set_settings(folder);
+        self.notes = Notes::load(folder);
+        self.told = self.notes.clone();
         self.outdated = true;
         self.look_for_key();
         self.after_settings();
@@ -393,11 +448,14 @@ impl Assistant {
     /// The models of the agent and its helpers. One [`Paced`] provider sends for all of them, and
     /// behind it stands the [`Gate`], so what holds for the agent holds for every helper.
     fn staff(&self) -> Option<Staff> {
-        let (provider, main) = self.turn_settings()?;
+        let (provider, mut main) = self.turn_settings()?;
+        if self.settings.reviews {
+            main = main.with_reviews();
+        }
         let helper = self.settings.provider()?.1.helper.as_ref();
         Some(Staff {
             provider: Arc::new(Paced::new(provider)),
-            main,
+            main: main.with_notes(&self.told),
             helper: helper.map(|model| self.settings_for(model)),
         })
     }
@@ -406,6 +464,13 @@ impl Assistant {
         let service = self.settings.service;
         let found = service.map(|service| self.secrets.get(service.id()));
         self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
+        self.look_for_making_key();
+    }
+
+    /// Asks the key store only when generating is switched on: some systems ask the user then.
+    fn look_for_making_key(&mut self) {
+        let found = || self.secrets.get(Service::Gemini.id()).ok().flatten();
+        self.can_make = self.purse.is_on() && found().is_some();
     }
 
     /// The user's own agent, if one is chosen and this build and system can start it.
@@ -483,6 +548,7 @@ impl Assistant {
             "versions": self.settings.versions,
             "media": self.settings.media,
             "cents": self.settings.cents,
+            "reviews": self.settings.reviews,
             "ready": self.readiness(),
             "key_store": self.key.err().map(|error| match error {
                 SecretError::Unavailable => "unavailable",
@@ -494,6 +560,9 @@ impl Assistant {
             "agent": self.own_agent(),
             "skills": self.skills.json(),
             "skill_problem": self.problem,
+            "servers": self.servers.json(self.project.as_deref()),
+            "making": self.purse.json(self.project.as_deref(), self.can_make),
+            "notes": self.notes.all(),
         })
         .to_string()
     }
@@ -506,6 +575,109 @@ impl Assistant {
             let _ = done.send(work());
             wake();
         });
+    }
+
+    // ------------------------------------------------------------ generated media
+
+    fn change_making(&mut self, action: &str, arguments: &Value) -> Outcome {
+        match action {
+            "switch_making" => self.purse.switch(flag(arguments, "on")?)?,
+            "set_making_key" => {
+                let key = Zeroizing::new(text(arguments, "key")?.trim().to_owned());
+                reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
+                let kept = self.secrets.set(Service::Gemini.id(), &key);
+                kept.map_err(|error| error.to_string())?;
+            }
+            "set_making_limit" => {
+                let project = self.project.as_deref().ok_or("save the project first")?;
+                self.purse.set_limit(project, number(arguments, "cents")?)?;
+            }
+            _ => self.purse.forget_notes()?,
+        }
+        self.look_for_making_key();
+        // The agent gets or loses the tool with the next message.
+        self.outdated = true;
+        self.settings_changed = true;
+        Ok(Value::Null)
+    }
+
+    // ------------------------------------------------------------ the user's servers
+
+    fn add_server(&mut self, arguments: &Value) -> Outcome {
+        let place = match arguments["address"].as_str() {
+            Some(address) => Place::Remote {
+                address: address.trim().to_owned(),
+            },
+            None => {
+                let mut words = text(arguments, "command")?.split_whitespace();
+                Place::Program {
+                    program: words.next().ok_or("name a program")?.to_owned(),
+                    arguments: words.map(str::to_owned).collect(),
+                    environment: std::collections::BTreeMap::new(),
+                }
+            }
+        };
+        let id = self.servers.add(text(arguments, "name")?, place)?;
+        self.look_at_server(&id, false)
+    }
+
+    /// Connects to a server and lists its tools, after the user signed in there if `sign_in`.
+    fn look_at_server(&mut self, id: &str, sign_in: bool) -> Outcome {
+        let config = self.servers.config(id);
+        let config = config.ok_or("this server is not there any more")?;
+        let busy = if sign_in { "signing_in" } else { "connecting" };
+        let stop = self.servers.begin(id, busy);
+        self.settings_changed = true;
+        let keys = Arc::new(Kept(Arc::clone(&self.secrets)));
+        let (id, page, wake) = (id.to_owned(), self.done.0.clone(), Arc::clone(&self.wake));
+        self.on_thread("agent-server", move || {
+            let look = || {
+                if sign_in {
+                    let signing = ServerSignIn::begin(&config)?;
+                    let _ = page.send(Done::Page(id.clone(), signing.url.clone()));
+                    wake();
+                    signing.finish(&*keys, &stop)?;
+                }
+                Connection::open(&config, keys, &stop)?
+                    .tools(&stop)
+                    .map(Some)
+            };
+            let found = match look() {
+                Err(OutsideError::Stopped) => Ok(None),
+                other => other,
+            };
+            Done::Server(id, found)
+        });
+        Ok(Value::Null)
+    }
+
+    fn change_server(&mut self, action: &str, arguments: &Value) -> Outcome {
+        let id = text(arguments, "server")?;
+        match action {
+            "accept_server" => self.servers.accept(id)?,
+            "stop_server" => self.servers.stop(id),
+            "switch_server" => {
+                let here = arguments["here"].as_bool().unwrap_or(false);
+                let project = self.project.as_deref().filter(|_| here);
+                if here && project.is_none() {
+                    return Err("save the project first".to_owned());
+                }
+                self.servers.switch(id, flag(arguments, "on")?, project)?;
+            }
+            "trust_server_tool" => {
+                let trust = read(&arguments["trust"])?;
+                self.servers
+                    .set_trust(id, text(arguments, "tool")?, trust)?;
+            }
+            _ => {
+                self.servers.remove(id)?;
+                Kept(Arc::clone(&self.secrets)).delete(id);
+            }
+        }
+        // The agent gets other tools with the next message.
+        self.outdated = true;
+        self.settings_changed = true;
+        Ok(Value::Null)
     }
 
     fn start_test(&mut self) -> Outcome {
@@ -562,6 +734,8 @@ impl Assistant {
                 Err(error) => self.test = Test::Failed(error.code()),
             },
             Done::Models(..) => {}
+            Done::Page(server, url) => self.servers.show_page(&server, url),
+            Done::Server(server, result) => self.servers.found(&server, result),
             Done::Skill(result) => {
                 self.problem = result.as_ref().err().cloned();
                 self.skills.arrived(result.ok());
@@ -676,6 +850,7 @@ impl Assistant {
     /// Shows `conversation`, or an empty one that begins with the first message.
     fn show(&mut self, conversation: Option<Conversation>) {
         self.close_agent();
+        self.told = self.notes.clone();
         let records = conversation.as_ref().map(Conversation::records);
         let id = conversation.as_ref().map(Conversation::id);
         let helpers = id.and_then(|id| self.helpers_place(id));
@@ -864,10 +1039,12 @@ impl Assistant {
         };
         conversation.id().clone_into(&mut self.current);
         let caller = self.desk.seat("reframe", Policy::new(self.settings.mode));
-        let offered: fn(&Tool) -> bool = if staff.main.capabilities.images {
-            |_| true
-        } else {
-            |tool| tool.name != "look"
+        let can = &staff.main.capabilities;
+        let offered: fn(&Tool) -> bool = match (can.images, can.video && self.settings.media) {
+            (true, true) => |_| true,
+            (true, false) => |tool| tool.name != "watch",
+            (false, true) => |tool| tool.name != "look",
+            (false, false) => |tool| !matches!(tool.name, "look" | "watch"),
         };
         let (provider, settings) = (Arc::clone(&staff.provider), staff.main.clone());
         let place = match self.place() {
@@ -894,7 +1071,29 @@ impl Assistant {
         );
         let versions = self.settings.versions;
         let mine = move |tool: &Tool| offered(tool) && (versions || tool.name != OFFER);
-        let tools = Skilled::new(ProjectTools::with_drafts(caller.clone(), mine), library);
+        let tools = ProjectTools::with_drafts(caller.clone(), mine);
+        // What goes out or costs money is for the agent the user talks to, not for its helpers.
+        let tools = Reaching {
+            tools,
+            servers: self.servers.active(self.project.as_deref()),
+            credentials: Arc::new(Kept(Arc::clone(&self.secrets))),
+            caller: caller.clone(),
+        };
+        let maker = self
+            .project
+            .clone()
+            .filter(|_| self.can_make && self.purse.is_on());
+        let tools = Making {
+            tools,
+            maker: maker.map(|project| Maker {
+                purse: Arc::clone(&self.purse),
+                secrets: Arc::clone(&self.secrets),
+                project,
+                caller: caller.clone(),
+                address: GEMINI_ENDPOINT.to_owned(),
+            }),
+        };
+        let tools = Skilled::new(tools, library);
         let tools = Delegating::new(tools, helpers.clone());
         self.helpers = Some(helpers);
         self.outdated = false;
@@ -1183,6 +1382,20 @@ impl Assistant {
                 Ok(Value::Null)
             }
             "sign_in" => self.sign_in(),
+            "switch_making" | "set_making_key" | "set_making_limit" | "forget_making_notes" => {
+                self.change_making(action, arguments)
+            }
+            "add_server" => self.add_server(arguments),
+            "look_at_server" => {
+                let id = text(arguments, "server")?.to_owned();
+                self.look_at_server(&id, false)
+            }
+            "sign_in_server" => {
+                let id = text(arguments, "server")?.to_owned();
+                self.look_at_server(&id, true)
+            }
+            "accept_server" | "remove_server" | "switch_server" | "trust_server_tool"
+            | "stop_server" => self.change_server(action, arguments),
             "stop_sign_in" => {
                 self.stop_signing();
                 Ok(Value::Null)
@@ -1227,12 +1440,18 @@ impl Assistant {
             }
             "set_sending" => {
                 let (pictures, media) = (flag(arguments, "pictures")?, flag(arguments, "media")?);
-                let tools_change = pictures != self.settings.pictures;
+                let before = (self.settings.pictures, self.settings.media);
+                let tools_change = (pictures, media) != before;
                 self.change_settings(|settings| {
                     (settings.pictures, settings.media) = (pictures, media);
                 })?;
                 // The agent gets other tools with the next turn.
                 self.outdated |= tools_change;
+                Ok(Value::Null)
+            }
+            "set_reviews" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.reviews = on)?;
                 Ok(Value::Null)
             }
             "set_limit" => {
@@ -1484,6 +1703,48 @@ impl Assistant {
                 self.status_changed = true;
                 Ok(Value::Null)
             }
+            // ---- notes about the user's taste
+            "keep_note" => {
+                let index = usize::try_from(number(arguments, "index")?).unwrap_or(usize::MAX);
+                let keep = flag(arguments, "keep")?;
+                let proposed = self.chat.proposed(index);
+                let (note, everywhere) = proposed.ok_or("this was decided already")?;
+                let note = note.to_owned();
+                if keep && everywhere {
+                    self.change_notes(|notes| notes.add(&note))?;
+                } else if keep {
+                    let mut notes = state.project().brief.notes.clone();
+                    notes.push(note);
+                    let change = BriefChange {
+                        notes: Some(notes),
+                        ..BriefChange::default()
+                    };
+                    let kept = state.set_brief(change, Who::User);
+                    kept.map_err(|error| error.to_string())?;
+                }
+                self.chat.decided(index, keep);
+                Ok(Value::Null)
+            }
+            "add_note" => {
+                let words = text(arguments, "text")?;
+                self.change_notes(|notes| notes.add(words))
+            }
+            "change_note" => {
+                let (index, words) = (number(arguments, "index")?, text(arguments, "text")?);
+                self.change_notes(|notes| notes.change(place(index), words))
+            }
+            "switch_note" => {
+                let (index, on) = (number(arguments, "index")?, flag(arguments, "on")?);
+                self.change_notes(|notes| notes.switch(place(index), on))
+            }
+            "delete_note" => {
+                let index = number(arguments, "index")?;
+                self.change_notes(|notes| notes.delete(place(index)))
+            }
+            "delete_notes" => self.change_notes(|notes| {
+                notes.delete_all();
+                Ok(())
+            }),
             // ---- skills
             "show_skill" => self.skills.show(text(arguments, "id")?),
             "switch_skill" => {
@@ -1573,6 +1834,18 @@ impl Assistant {
             }
             other => Err(format!("there is no action {other:?}")),
         }
+    }
+
+    fn change_notes(
+        &mut self,
+        change: impl FnOnce(&mut Notes) -> Result<(), NoteError>,
+    ) -> Outcome {
+        change(&mut self.notes).map_err(|error| error.to_string())?;
+        if let Some(folder) = &self.folder {
+            self.notes.save(folder).map_err(|error| error.to_string())?;
+        }
+        self.settings_changed = true;
+        Ok(Value::Null)
     }
 
     fn after_skills(&mut self) -> Outcome {

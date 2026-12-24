@@ -22,12 +22,13 @@ reframe-engine = { path = "../engine" }
 reframe-fx = { path = "../fx" }
 reframe-ai = { path = "../ai" }
 reframe-neural = { path = "../neural" }
+reframe-vector = { path = "../vector" }
+tempfile.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 proptest.workspace = true
 
 [build-dependencies]

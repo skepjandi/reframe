@@ -222,8 +222,13 @@ ApplicationWindow {
                     stabilize: "Stabilized the clip", deflicker: "Removed the flicker",
                     auto_reframe: "The clip follows its subject", color_match: "Matched the colour",
                     beat_markers: "Added beat markers", remove_silences: "Removed the silences",
-                    auto_cut: "Cut the videos to the music"
+                    auto_cut: "Cut the videos to the music",
+                    living_photo: data.layers === 2 ? "The photo moves in two layers"
+                                : data.model ? "The photo moves"
+                                : "The photo moves. No clear subject was found in it"
                 })[tool] || "Done", "success")
+                if (data.model)
+                    offerModels([data.model], "start_smart", { tool: tool })
             }
         }
     }
@@ -426,6 +431,15 @@ ApplicationWindow {
         }
         return result
     }
+    // Something worked without a model that would make it better.
+    function offerModels(models, action, args) {
+        var offer = act("model_offer", { models: models }).data
+        if (!offer)
+            return
+        modelOffer.wanted = { action: action, args: args, folder: project.folder || "", models: offer.models }
+        modelOffer.offer = offer
+        modelOffer.open()
+    }
     // The result stays until the project is closed; only a changed project is checked again by itself.
     function checkEdit() {
         if (checkDialog.check.state !== "running" && (!checkDialog.report || checkDialog.report.revision !== project.revision)
@@ -541,6 +555,10 @@ ApplicationWindow {
     // It arrives in the background; what was dropped is placed where it was dropped once it is there.
     property var importTargets: ({})
     function importPaths(paths, drop, picked) {
+        var drawn = paths.filter(function (path) { return /\.(svg|lottie|json)$/i.test(path) })
+        if (drawn.length > 0)
+            withFolder(function () { vectorDialog.start(drawn) })
+        paths = paths.filter(function (path) { return drawn.indexOf(path) < 0 })
         if (paths.length === 0)
             return
         var targets = drop ? dropTargets(drop.x, drop.y) : null
@@ -1334,6 +1352,10 @@ ApplicationWindow {
         onClipActionRequested: action => {
             if (action === "freeze") act("freeze_frame", {})
             else if (action === "extract_audio") act("extract_audio", {})
+            else if (action === "save_vector") {
+                saveVectorDialog.clip = selectionData.clips[0]
+                saveVectorDialog.open()
+            }
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
             else if (action === "ask_agent") win.askAbout(win.selectedNames())
@@ -1423,7 +1445,17 @@ ApplicationWindow {
                 versionsDialog.ask = ask
                 versionsDialog.open()
             }
+            onBriefRequested: briefDialog.open()
         }
+    }
+    BriefDialog {
+        id: briefDialog
+        brief: win.project.brief || ({})
+        notes: win.agentSettings.notes || []
+        presets: win.registriesData.aspect_presets
+        media: win.assetData.assets
+        edit: win.edit
+        run: win.agent
     }
     VersionsDialog {
         id: versionsDialog
@@ -1442,6 +1474,28 @@ ApplicationWindow {
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
         run: win.agent
+    }
+    VectorDialog {
+        id: vectorDialog
+        run: function (action, args) {
+            var result = win.act(action, args)
+            if (!result.ok)
+                shell.toasts.show(args.path.replace(/^.*[\\/]/, "") + " was not imported: " + result.error, "error")
+            return result
+        }
+    }
+    FileDialog {
+        id: saveVectorDialog
+        property var clip: 0
+        title: "Save as SVG"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "svg"
+        nameFilters: ["SVG (*.svg)"]
+        onAccepted: {
+            var result = win.act("save_vector", { clip: clip, path: selectedFile.toString() })
+            if (result.ok)
+                shell.toasts.show(result.data.notes.length > 0 ? "Saved. " + result.data.notes.join(" ") : "Saved", "info")
+        }
     }
     CheckDialog {
         id: checkDialog
@@ -1529,8 +1583,19 @@ ApplicationWindow {
             placeholder: "What should change here"
         }
     }
+    ServersDialog {
+        id: serversDialog
+        servers: win.agentSettings.servers
+        hasProject: !!project.folder
+        run: win.agent
+        onLinkRequested: address => win.openLink(address)
+    }
     AgentSettings {
         id: agentSettingsDialog
+        onServersRequested: {
+            close()
+            serversDialog.open()
+        }
         settings: win.agentSettings
         run: win.agent
         onLinkRequested: address => win.openLink(address)
@@ -1590,6 +1655,7 @@ ApplicationWindow {
             readonly property var clip: win.allClips().filter(function (c) { return c.id === inspectorData.clip })[0]
             hasClip: inspectorData.clip !== null
             hasPicture: inspectorData.kind === "video"
+            hasPhoto: inspectorData.kind === "image"
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
             measuring: inspectorData.measuring

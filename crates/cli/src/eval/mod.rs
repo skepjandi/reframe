@@ -1,0 +1,586 @@
+//! `reframe agent eval`: gives an agent the tasks of a suite and grades the projects that come out.
+//! It costs money and its results vary, so it never runs in CI. What runs there is `--check`, which
+//! holds the graders against solutions and mistakes that each task brings along.
+
+mod footage;
+mod grade;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
+
+use clap::Args;
+use reframe_agent::conversation::{Conversation, Outcome};
+use reframe_agent::engine::{Event, Message};
+use reframe_core::{FrameRate, Id, Project};
+use reframe_session::audio_engine::silent_factory;
+use reframe_session::state::EditorState;
+use reframe_tools::Started;
+use reframe_tools::policy::{Mode, Policy, Step};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::agent_cmd::{Crew, HelperArgs, ModelArgs, seat};
+use footage::{Footage, Reader};
+use grade::{Check, Truth, grade};
+
+/// The middle 95 percent of a normal distribution, in standard deviations.
+const SPREAD: f64 = 1.96;
+const PATIENCE: Duration = Duration::from_secs(120);
+
+#[derive(Args)]
+pub struct EvalArgs {
+    /// A folder with footage.toml and one .toml file for each task.
+    #[arg(long, default_value = "evals/basic")]
+    suite: PathBuf,
+    /// Projects, conversations and results go here.
+    #[arg(long, default_value = "eval-results")]
+    out: PathBuf,
+    /// How often each task is done. Once says little.
+    #[arg(long, default_value_t = 3)]
+    repeat: u32,
+    /// Only tasks whose name contains this.
+    #[arg(long)]
+    only: Option<String>,
+    /// Work without skills, to compare.
+    #[arg(long)]
+    no_skills: bool,
+    #[command(flatten)]
+    model: ModelArgs,
+    #[command(flatten)]
+    helpers: HelperArgs,
+}
+
+#[derive(Args)]
+pub struct CheckArgs {
+    /// A folder with footage.toml and one .toml file for each task.
+    #[arg(long, default_value = "evals/basic")]
+    suite: PathBuf,
+    #[arg(long)]
+    only: Option<String>,
+}
+
+type Edits = Vec<Value>;
+
+/// Something the user does while the agent works.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Meanwhile {
+    /// After the agent used so many tools.
+    after: u32,
+    edits: Edits,
+}
+
+/// One mistake, made on top of the solution, and the checks that have to find it, and no others.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Defect {
+    /// Instead of the solution, not on top of it.
+    #[serde(default)]
+    alone: bool,
+    edits: Edits,
+    fails: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Task {
+    #[serde(skip)]
+    name: String,
+    /// What the user says, one message after the other.
+    ask: Vec<String>,
+    media: Vec<String>,
+    /// How the project is before that.
+    #[serde(default)]
+    setup: Edits,
+    meanwhile: Option<Meanwhile>,
+    expect: Vec<Check>,
+    /// One way to do it, in batches.
+    solution: Vec<Edits>,
+    #[serde(default)]
+    defect: Vec<Defect>,
+}
+
+struct Suite {
+    footage: Footage,
+    tasks: Vec<Task>,
+}
+
+fn say(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+impl Suite {
+    fn read(folder: &Path, only: Option<&str>) -> Result<Suite, String> {
+        let text = |file: &Path| {
+            std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
+        };
+        let known = folder.join("footage.toml");
+        let footage = Footage::read(&text(&known)?).map_err(|e| format!("footage.toml: {e}"))?;
+        let entries = std::fs::read_dir(folder).map_err(say)?.flatten();
+        let mut files: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+        files.retain(|file| file.extension().is_some_and(|e| e == "toml") && *file != known);
+        files.sort();
+        let mut tasks = Vec::new();
+        for file in files {
+            let name = file.file_stem().unwrap_or_default().to_string_lossy();
+            if only.is_some_and(|only| !name.contains(only)) {
+                continue;
+            }
+            let task: Task =
+                toml::from_str(&text(&file)?).map_err(|error| format!("{name}: {error}"))?;
+            tasks.push(Task {
+                name: name.into_owned(),
+                ..task
+            });
+        }
+        if tasks.is_empty() {
+            return Err("there is no such task".to_owned());
+        }
+        Ok(Suite { footage, tasks })
+    }
+}
+
+/// A project as the task describes it.
+struct Stage {
+    state: EditorState,
+    media: BTreeMap<String, Id>,
+    /// Before anybody was asked for anything.
+    before: Project,
+}
+
+impl Stage {
+    fn set(task: &Task, footage: &Footage, files: &Path, folder: &Path) -> Result<Stage, String> {
+        std::fs::create_dir_all(files).map_err(say)?;
+        let mut state = EditorState::with_audio(silent_factory());
+        state.set_speech_engine(Arc::new(Reader(footage.clone())));
+        state
+            .new_project(
+                &task.name,
+                1920,
+                1080,
+                FrameRate::FPS_30,
+                Some(folder),
+                false,
+            )
+            .map_err(say)?;
+        let mut media = BTreeMap::new();
+        for name in &task.media {
+            let file = footage.make(name, files)?;
+            let report = state.import_media(&[file]).map_err(say)?;
+            let id = report.imported.first();
+            media.insert(name.clone(), *id.ok_or("the footage was not imported")?);
+        }
+        let before = state.project().clone();
+        let mut stage = Stage {
+            state,
+            media,
+            before,
+        };
+        if !task.setup.is_empty() {
+            stage.edit(&task.setup)?;
+        }
+        stage.before = stage.state.project().clone();
+        stage.state.save_project().map_err(say)?;
+        Ok(stage)
+    }
+
+    /// `@name` is a media file, `@clip:name` the first clip that shows it.
+    fn resolve(&self, value: &Value) -> Result<Value, String> {
+        Ok(match value {
+            Value::String(text) if text.starts_with('@') => {
+                let name = &text[1..];
+                let id = match name.strip_prefix("clip:") {
+                    Some(name) => {
+                        let media = self.media.get(name).copied();
+                        let tracks = self.state.project().timeline.tracks();
+                        let mut clips = tracks.flat_map(|(track, _)| &track.clips);
+                        let clip = clips.find(|clip| media.is_some() && clip.asset() == media);
+                        clip.map(|clip| clip.id)
+                    }
+                    None => self.media.get(name).copied(),
+                };
+                id.ok_or_else(|| format!("there is no {text}"))?.0.into()
+            }
+            Value::Array(items) => {
+                let items: Result<Vec<Value>, String> =
+                    items.iter().map(|item| self.resolve(item)).collect();
+                items?.into()
+            }
+            Value::Object(fields) => {
+                let fields = fields.iter();
+                let fields = fields.map(|(name, value)| Ok((name.clone(), self.resolve(value)?)));
+                Value::Object(fields.collect::<Result<_, String>>()?)
+            }
+            other => other.clone(),
+        })
+    }
+
+    /// Edits as an agent makes them, in a turn of their own.
+    fn edit(&mut self, edits: &[Value]) -> Result<(), String> {
+        let edits: Result<Vec<Value>, String> =
+            edits.iter().map(|edit| self.resolve(edit)).collect();
+        let batch =
+            json!({ "label": "Edit", "base_revision": self.state.revision(), "edits": edits? });
+        let turn = self.state.begin_turn("task", "Edit");
+        let step = Policy::new(Mode::Edit).start(&mut self.state, &turn, "apply_edits", &batch);
+        self.state.end_turn(&turn);
+        match step {
+            Ok(Step::Started(Started::Done(_))) => Ok(()),
+            Ok(_) => Err("an edit has to be over at once".to_owned()),
+            Err(error) => Err(format!("{}: {batch}", error.message)),
+        }
+    }
+
+    fn grade(&self, task: &Task, footage: &Footage) -> Vec<Graded> {
+        let truth = Truth::new(footage, self.media.clone(), self.state.root());
+        let after = self.state.project();
+        let checks = task.expect.iter().map(|check| Graded {
+            check: check.name(),
+            wrong: grade(check, &self.before, after, &truth).err(),
+        });
+        checks.collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Graded {
+    check: &'static str,
+    /// Nothing when it passed.
+    wrong: Option<String>,
+}
+
+fn wrong(graded: &[Graded]) -> Vec<String> {
+    let wrong = graded.iter().filter_map(|graded| {
+        let reason = graded.wrong.as_ref()?;
+        Some(format!("{}: {reason}", graded.check))
+    });
+    wrong.collect()
+}
+
+// ---------------------------------------------------------------- the graders themselves
+
+/// Holds the graders against what each task brings along: the solution passes, the project as it was
+/// does not, and every mistake is found by the check that is there for it.
+pub fn check(args: &CheckArgs) -> Result<(), String> {
+    let suite = Suite::read(&args.suite, args.only.as_deref())?;
+    let place = std::env::temp_dir().join(format!("reframe-eval-{}", std::process::id()));
+    let results = check_tasks(&suite, &place);
+    let _ = std::fs::remove_dir_all(&place);
+    let mut problems = Vec::new();
+    let mut proven = 0;
+    for (task, result) in suite.tasks.iter().zip(results?) {
+        match result {
+            Ok(count) => proven += count,
+            Err(problem) => problems.push(format!("{}: {problem}", task.name)),
+        }
+    }
+    if problems.is_empty() {
+        println!(
+            "{} tasks: every solution passes, and {proven} mistakes are found",
+            suite.tasks.len()
+        );
+        return Ok(());
+    }
+    Err(problems.join("\n"))
+}
+
+/// One result for each task, several at a time.
+fn check_tasks(suite: &Suite, place: &Path) -> Result<Vec<Result<usize, String>>, String> {
+    // Made before the threads begin, which share it.
+    let files = place.join("footage");
+    std::fs::create_dir_all(&files).map_err(say)?;
+    let media: BTreeSet<&String> = suite.tasks.iter().flat_map(|task| &task.media).collect();
+    for name in media {
+        suite.footage.make(name, &files)?;
+    }
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(task) = suite.tasks.get(index) else {
+                return done;
+            };
+            done.push((index, check_task(task, &suite.footage, place)));
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut results = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        let results = threads.into_iter().map(std::thread::ScopedJoinHandle::join);
+        results.collect::<Result<Vec<_>, _>>()
+    })
+    .map_err(|_| "a grader broke")?
+    .concat();
+    results.sort_by_key(|(index, _)| *index);
+    Ok(results.into_iter().map(|(_, result)| result).collect())
+}
+
+fn check_task(task: &Task, footage: &Footage, place: &Path) -> Result<usize, String> {
+    let files = place.join("footage");
+    let mut number = 0;
+    let mut stage = || {
+        number += 1;
+        let folder = place.join(format!("{}-{number}", task.name));
+        Stage::set(task, footage, &files, &folder)
+    };
+    let solve = |stage: &mut Stage| {
+        if let Some(meanwhile) = &task.meanwhile {
+            stage.edit(&meanwhile.edits)?;
+        }
+        task.solution.iter().try_for_each(|batch| stage.edit(batch))
+    };
+    let mut solved = stage()?;
+    if !task.solution.is_empty() {
+        let untouched = wrong(&solved.grade(task, footage));
+        if untouched.is_empty() {
+            return Err("it is solved before anybody did anything".to_owned());
+        }
+    }
+    solve(&mut solved)?;
+    let left = wrong(&solved.grade(task, footage));
+    if !left.is_empty() {
+        return Err(format!("the solution fails: {}", left.join("; ")));
+    }
+    for defect in &task.defect {
+        let mut broken = stage()?;
+        if !defect.alone {
+            solve(&mut broken)?;
+        }
+        broken.edit(&defect.edits)?;
+        let graded = broken.grade(task, footage);
+        let found = graded.iter().filter(|graded| graded.wrong.is_some());
+        let found: BTreeSet<&str> = found.map(|graded| graded.check).collect();
+        let wanted: BTreeSet<&str> = defect.fails.iter().map(String::as_str).collect();
+        if found != wanted {
+            return Err(format!(
+                "a mistake that {wanted:?} have to find is found by {found:?}: {}",
+                wrong(&graded).join("; ")
+            ));
+        }
+    }
+    Ok(task.defect.len())
+}
+
+// ---------------------------------------------------------------- with a model
+
+#[derive(Debug, Clone, Serialize)]
+struct Score {
+    task: String,
+    attempt: u32,
+    passed: bool,
+    checks: Vec<Graded>,
+    outcome: Outcome,
+    /// It said that it was done, and it was not.
+    wrongly_done: bool,
+    seconds: f64,
+    tokens: u64,
+    /// In millionths of a dollar, where the price is known.
+    cost: Option<u64>,
+    calls: u32,
+    failed_calls: u32,
+    /// It took its own turn back.
+    undone: bool,
+    /// Its last words.
+    said: String,
+}
+
+pub fn run(args: EvalArgs) -> Result<(), String> {
+    let suite = Suite::read(&args.suite, args.only.as_deref())?;
+    let crew = args.model.crew(&args.helpers, !args.no_skills)?;
+    std::fs::create_dir_all(&args.out).map_err(say)?;
+    let files = args.out.join("footage");
+    let mut scores = Vec::new();
+    for task in &suite.tasks {
+        for attempt in 1..=args.repeat.max(1) {
+            let folder = args.out.join(format!("{}-{attempt}", task.name));
+            if folder.exists() {
+                let name = folder.display();
+                return Err(format!("{name} is there already; choose another --out"));
+            }
+            eprintln!("{} {attempt}", task.name);
+            let mut stage = Stage::set(task, &suite.footage, &files, &folder.join("project"))?;
+            let score = one(task, attempt, &mut stage, &crew, &suite.footage)?;
+            for reason in wrong(&score.checks) {
+                eprintln!("  {reason}");
+            }
+            let text = serde_json::to_string_pretty(&score).map_err(say)?;
+            std::fs::write(folder.join("score.json"), text).map_err(say)?;
+            scores.push(score);
+        }
+    }
+    let table = table(&suite, &scores, &crew.staff.main.model);
+    std::fs::write(args.out.join("results.md"), &table).map_err(say)?;
+    println!("{table}");
+    Ok(())
+}
+
+fn one(
+    task: &Task,
+    attempt: u32,
+    stage: &mut Stage,
+    crew: &Crew,
+    footage: &Footage,
+) -> Result<Score, String> {
+    let begun = Instant::now();
+    let folder = stage.state.folder().ok_or("the project has no folder")?;
+    let place = folder.join("conversations");
+    let conversation = Conversation::create(&place).map_err(say)?;
+    let (report, events) = channel();
+    let messages = task.ask.iter().map(Message::new).collect();
+    let on_event = move |event| {
+        let _ = report.send(event);
+    };
+    let mut seat = seat(crew, Mode::Edit, conversation, &place, messages, on_event)?;
+    let mut tally = Tally::default();
+    let mut waits = task.meanwhile.as_ref();
+    while !seat.is_over() {
+        let mut now = false;
+        seat.desk
+            .attend(&mut stage.state, || {
+                for event in events.try_iter() {
+                    now |= tally.take(event) && waits.is_some_and(|w| tally.done >= w.after);
+                }
+                now || seat.agent.is_finished()
+            })
+            .map_err(say)?;
+        if now && let Some(meanwhile) = waits.take() {
+            stage.edit(&meanwhile.edits)?;
+        }
+    }
+    let (outcome, conversation) = seat.end()?;
+    for event in events.try_iter() {
+        tally.take(event);
+    }
+    let limit = Instant::now() + PATIENCE;
+    while stage.state.footage().progress().is_some() && Instant::now() < limit {
+        stage.state.poll();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    stage.state.save_project().map_err(say)?;
+    let checks = stage.grade(task, footage);
+    let passed = outcome == Outcome::Finished && checks.iter().all(|c| c.wrong.is_none());
+    let (usage, cost) = conversation.used();
+    Ok(Score {
+        task: task.name.clone(),
+        attempt,
+        passed,
+        wrongly_done: outcome == Outcome::Finished && !passed,
+        checks,
+        outcome,
+        seconds: begun.elapsed().as_secs_f64(),
+        tokens: usage.input + usage.output,
+        cost,
+        calls: tally.calls,
+        failed_calls: tally.failed,
+        undone: tally.undone,
+        said: tally.said,
+    })
+}
+
+#[derive(Default)]
+struct Tally {
+    calls: u32,
+    done: u32,
+    failed: u32,
+    undone: bool,
+    said: String,
+}
+
+impl Tally {
+    /// Returns whether a tool was used.
+    fn take(&mut self, event: Event) -> bool {
+        match event {
+            Event::Text(text) => self.said.push_str(&text),
+            Event::ToolCalled(call) => {
+                self.calls += 1;
+                self.said.clear();
+                self.undone |= call.arguments["undo_own_turn"] == true;
+            }
+            Event::ToolDone { output, .. } => {
+                self.done += 1;
+                self.failed += u32::from(output.is_error);
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+/// Wilson's interval: where the true rate is with 95 percent, also for few tries.
+fn interval(passed: usize, tries: usize) -> (f64, f64) {
+    if tries == 0 {
+        return (0.0, 1.0);
+    }
+    let (n, rate) = (tries as f64, passed as f64 / tries as f64);
+    let square = SPREAD * SPREAD;
+    let middle = (rate + square / (2.0 * n)) / (1.0 + square / n);
+    let half =
+        SPREAD / (1.0 + square / n) * (rate * (1.0 - rate) / n + square / (4.0 * n * n)).sqrt();
+    ((middle - half).max(0.0), (middle + half).min(1.0))
+}
+
+fn table(suite: &Suite, scores: &[Score], model: &str) -> String {
+    let mean = |values: &dyn Fn(&Score) -> f64, of: &[&Score]| {
+        of.iter().map(|score| values(score)).sum::<f64>() / of.len().max(1) as f64
+    };
+    let cost = |of: &[&Score]| {
+        let known: Option<u64> = of.iter().map(|score| score.cost).sum();
+        known.map_or("?".to_owned(), |cost| {
+            format!("${:.3}", cost as f64 / 1e6 / of.len().max(1) as f64)
+        })
+    };
+    let row = |name: &str, of: &[&Score]| {
+        let passed = of.iter().filter(|score| score.passed).count();
+        let wrongly = of.iter().filter(|score| score.wrongly_done).count();
+        let undone = of.iter().filter(|score| score.undone).count();
+        format!(
+            "| {name} | {passed}/{} | {:.0} s | {:.0}k | {} | {:.1} | {:.1} | {undone} | {wrongly} |\n",
+            of.len(),
+            mean(&|score| score.seconds, of),
+            mean(&|score| score.tokens as f64 / 1000.0, of),
+            cost(of),
+            mean(&|score| f64::from(score.calls), of),
+            mean(&|score| f64::from(score.failed_calls), of),
+        )
+    };
+    let mut out = format!(
+        "Model: {model}, reframe {}\n\n| Task | Passed | Time | Tokens | Cost | Calls | Failed calls | Took back | Said done, was not |\n|---|---|---|---|---|---|---|---|---|\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    for task in &suite.tasks {
+        let of: Vec<&Score> = scores.iter().filter(|s| s.task == task.name).collect();
+        out.push_str(&row(&task.name, &of));
+    }
+    let all: Vec<&Score> = scores.iter().collect();
+    out.push_str(&row("**All**", &all));
+    let passed = all.iter().filter(|score| score.passed).count();
+    let (low, high) = interval(passed, all.len());
+    let _ = writeln!(
+        out,
+        "\nWith 95 percent the real rate is between {:.0} and {:.0} percent. Two results whose ranges overlap are not different.",
+        low * 100.0,
+        high * 100.0
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn few_tries_say_little() {
+        let (low, high) = interval(3, 3);
+        assert!(low < 0.5 && (high - 1.0).abs() < 1e-9);
+        let (low, high) = interval(80, 100);
+        assert!(low > 0.7 && high < 0.88);
+        assert_eq!(interval(0, 0), (0.0, 1.0));
+    }
+}

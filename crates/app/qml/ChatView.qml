@@ -24,6 +24,7 @@ Item {
     property bool projectEmpty: false
     signal mediaRequested
     signal skillsRequested
+    signal briefRequested
     readonly property var skillList: settings.skills ? settings.skills.list : []
     readonly property int unread: skillList.filter(function (skill) { return skill.state === "untrusted" }).length
     signal setupRequested
@@ -71,11 +72,18 @@ Item {
         }
         IconBtn {
             id: conversations
-            anchors.right: fresh.left
+            anchors.right: about.left
             icon: "list-checks"
             name: "Conversations of this project"
             enabled: !root.status.working && (root.status.conversations || []).length > 0
             onActivated: menu.openAt(conversations)
+        }
+        IconBtn {
+            id: about
+            anchors.right: fresh.left
+            icon: "target"
+            name: "Brief"
+            onActivated: root.briefRequested()
         }
         IconBtn {
             id: know

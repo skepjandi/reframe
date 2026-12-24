@@ -23,7 +23,10 @@ use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
 use crate::versions::{self, OfferVersions};
 use crate::view::{AskUser, History, ShowUser};
-use crate::{Started, check, draft, export, find, listen, look, read, schema, smart, speech, view};
+use crate::watch::Watch;
+use crate::{
+    Started, check, draft, export, find, listen, look, read, schema, smart, speech, view, watch,
+};
 
 /// The tool that lets the user choose. Only where there is a window.
 pub const OFFER: &str = "offer_versions";
@@ -126,6 +129,8 @@ tools! {
         "The exact names of what the editor has: effects with their parameters, filters, transitions, animations, text presets, fonts, properties and more. Never guess a name."
     "look" Look(Look) Read
         "See pictures of the timeline, as they will be exported, or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each. For footage you do not know, begin with `per_shot`."
+    "watch" Watch(Watch) Read
+        "Watch up to 30 seconds move, with sound, of the timeline or of a media file. For what still pictures cannot show: whether a movement is smooth, a cut falls on the beat, an animation looks right. It costs more than `look`, so find the place first."
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
@@ -141,7 +146,7 @@ tools! {
     "ask_user" AskUser(AskUser) View
         "Ask the user one question, only when the answer changes the edit and cannot be found out."
     "offer_versions" OfferVersions(OfferVersions) View
-        "Let the user choose between 2 to 4 versions of a title, a look, an opening or a whole cut. They see them side by side and pick one, which brings it into the project as one undo step; none of them is in it before. Use it where taste decides and the versions really differ, not for small edits, and look at your own versions first when you are unsure about them."
+        "Let the user compare 2 to 4 versions side by side and pick one; only that one comes into the project, as one undo step. For what is a matter of taste, such as a title, a look or an opening, when the versions really differ. Not for small edits."
     "draft" Draft(Draft) File
         "Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where."
     "export" Export(Export) File
@@ -179,6 +184,7 @@ impl Call {
             | Call::GetTranscript(_)
             | Call::ListCatalog(_)
             | Call::Look(_)
+            | Call::Watch(_)
             | Call::Listen(_)
             | Call::CheckEdit(_) => Effect::Read,
         }
@@ -202,6 +208,7 @@ impl Call {
                 Started::Work(Box::new(move |_| read::catalog(&args, &kits)))
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
+            Call::Watch(args) => Started::Work(watch::watch(state, args)?),
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
             Call::CheckEdit(args) => Started::Work(check::check(state, args)?),
             Call::ApplyEdits(args) => Started::Done(apply_edits(state, turn, args)?),
@@ -476,6 +483,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("slowmo", By("apply_edits smooth_slow_motion")),
         ("color_match", By("smart_edit match_color")),
         ("auto_reframe", By("smart_edit follow_subject")),
+        ("living_photo", By("smart_edit living_photo")),
         ("find_shorts", By("smart_edit find_shorts")),
         ("add_short", By("apply_edits add_media")),
         ("set_cutout", By("apply_edits cutout")),
@@ -502,6 +510,8 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("stop_dictation", Left(MICROPHONE)),
         ("close_dictation", Left(MICROPHONE)),
         ("export_colors", By("export")),
+        ("import_vector", Left("only the user picks files")),
+        ("save_vector", Left("only the user picks files")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

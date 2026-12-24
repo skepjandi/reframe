@@ -12,8 +12,10 @@ pub mod conversation;
 pub mod engine;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod generate;
 pub mod helpers;
 pub mod model;
+pub mod notes;
 pub mod plan;
 #[cfg(feature = "project")]
 pub mod project;

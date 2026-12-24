@@ -38,10 +38,13 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
 | [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
 | [Library](./library.md) | Icons, shapes, backgrounds, sounds and music that come with reframe, folders of the user, and whose work a file is |
+| [Agent Evaluation](./agent-evaluation.md) | Tasks for the agent, graded by the project that comes out: running them, comparing, writing one |
 | [Footage Index](./footage-index.md) | What is known about media files (speech, shots, sound): how it is made, stored and read by the agent's tools |
 | [Edit Checks](./edit-checks.md) | Mistakes in an edit that can be measured, and numbers about its pace: `check_edit` and `reframe check` |
 | [Pointing at Things](./pointing-at-things.md) | Notes on the picture: how the user shows an agent what they mean |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
+| [Importing Graphics](./import-graphics.md) | SVG and Lottie files as graphics that can be edited, and what is refused |
+| [Servers for the Agent](./servers-for-the-agent.md) | Tools the user adds for the built-in agent, over the Model Context Protocol, and what has to be allowed |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
 | [Agents You Already Have](./outside-agents.md) | Claude Code, Codex, Gemini CLI, opencode and others in reframe's own chat, over the Agent Client Protocol |
 | [Work in the Background](./background-work.md) | How an export or the agent goes on when a phone's user leaves the app |

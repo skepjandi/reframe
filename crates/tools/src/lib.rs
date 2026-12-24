@@ -28,6 +28,7 @@ mod speech;
 pub mod time;
 mod versions;
 mod view;
+mod watch;
 
 pub use apply::MAX_EDITS;
 pub use catalogue::{Call, Covered, DRAFT, Effect, OFFER, Tool, catalogue, coverage, reference};

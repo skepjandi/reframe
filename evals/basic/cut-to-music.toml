@@ -1,0 +1,33 @@
+ask = ["Make a 12 second montage from my three clips, cut to the beat of the music."]
+media = ["beach", "street", "garden", "music"]
+expect = [
+  { check = "on_beat", music = "music", share = 0.9, least = 2 },
+  { check = "length", min = 11, max = 13 },
+  { check = "no_gaps" },
+]
+solution = [[
+  { do = "add_media", media = "@beach", to = "4" },
+  { do = "add_media", media = "@street", to = "4" },
+  { do = "add_media", media = "@garden", to = "4" },
+  { do = "add_media", media = "@music", to = "12" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_media", media = "@beach", to = "3.75" },
+  { do = "add_media", media = "@street", to = "4" },
+  { do = "add_media", media = "@garden", to = "4.25" },
+  { do = "add_media", media = "@music", to = "12" },
+]
+fails = ["on_beat"]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_media", media = "@beach", to = "4" },
+  { do = "add_media", media = "@street", to = "4" },
+  { do = "add_media", media = "@garden", to = "4" },
+  { do = "add_media", media = "@music" },
+]
+fails = ["length"]

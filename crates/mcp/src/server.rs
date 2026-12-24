@@ -95,7 +95,7 @@ impl Server {
 
     fn with(caller: Caller, chat: Option<RunningTurn>, offered: impl Fn(&Tool) -> bool) -> Server {
         let tools = catalogue().into_iter();
-        let tools = tools.filter(|tool| tool.name != DRAFT && offered(tool));
+        let tools = tools.filter(|tool| ![DRAFT, "watch"].contains(&tool.name) && offered(tool));
         let mut tools: Vec<McpTool> = tools.map(|tool| described(&tool, chat.is_none())).collect();
         tools.push(wait_for_job());
         let skills = Library::built_in();
@@ -259,6 +259,8 @@ fn shown(outcome: Outcome) -> CallToolResult {
             let parts = reply.parts.into_iter().map(|part| match part {
                 Part::Text(text) => ContentBlock::text(text),
                 Part::Jpeg(bytes) => ContentBlock::image(STANDARD.encode(bytes), "image/jpeg"),
+                // The protocol has no video, so `watch` is not offered.
+                Part::Mp4(_) => ContentBlock::text("[a video]"),
             });
             CallToolResult::success(parts.collect())
         }

@@ -30,6 +30,8 @@ pub struct Measures {
     pub speech: Option<f64>,
     /// The share of time in which nothing is heard.
     pub silence: Option<f64>,
+    /// Over the whole length, in LUFS.
+    pub loudness: Option<f64>,
     pub beats_per_minute: Option<f64>,
     /// The share of cuts that fall on a beat.
     pub on_the_beat: Option<f64>,
@@ -151,6 +153,7 @@ fn about(duration: Ticks, cuts: &[Ticks], sound: Option<&Sound>, words: Option<T
         first_words: words.or(heard),
         speech: sound.map(|sound| share(spoken(sound), duration)),
         silence: None,
+        loudness: sound.and_then(|sound| sound.loudness_lufs),
         beats_per_minute: sound.and_then(|sound| sound.beats_per_minute),
         on_the_beat: (!beats.is_empty() && !cuts.is_empty())
             .then(|| hits as f64 / cuts.len() as f64),

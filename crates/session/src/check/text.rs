@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use reframe_core::caption::{CaptionStyle, Cue};
+use reframe_core::motion::{AnimationSlot, DEAF};
 use reframe_core::{Clip, ClipKind, Id, Project, Rgba, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_fx::text::{FontSource, TextStyle, measure_text};
@@ -28,6 +29,8 @@ const DENSE: f64 = 2.4;
 const NOTICED: f64 = 0.6;
 /// Two texts may touch, so much of the smaller one may be hidden.
 const HIDDEN: f64 = 0.15;
+/// Less of a text than this is left in the picture when a camera has moved on from it.
+const GONE: f64 = 0.25;
 /// The contrast that large letters need, less something, because a picture is never even.
 const CONTRAST: f64 = 2.0;
 /// The longer side of the pictures that contrast is judged on.
@@ -56,6 +59,15 @@ impl Area {
             top: self.top.max(other.top),
             right: self.right.min(other.right),
             bottom: self.bottom.min(other.bottom),
+        }
+    }
+
+    fn union(&self, other: &Area) -> Area {
+        Area {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
         }
     }
 }
@@ -91,8 +103,12 @@ pub fn read(
     cancel: &CancelToken,
 ) -> Result<()> {
     let project = bench.project;
-    let titles: Vec<Shown> = visible(project)
+    let mut titles: Vec<Shown> = visible(project)
         .filter_map(|clip| title(project, clip))
+        .collect();
+    // What is behind them is the graphic itself, so their contrast cannot be judged.
+    let inside: Vec<Shown> = visible(project)
+        .flat_map(|clip| in_graphic(project, clip))
         .collect();
     let mut cues: Vec<Cue> = project
         .placed_cues()
@@ -104,24 +120,83 @@ pub fn read(
         .iter()
         .filter_map(|cue| caption(project, cue))
         .collect();
-    titles.iter().for_each(|shown| place(bench, shown));
-    for shown in titles.iter().chain(&captions) {
+    titles
+        .iter()
+        .chain(&inside)
+        .for_each(|shown| place(bench, shown));
+    for shown in titles.iter().chain(&inside).chain(&captions) {
         size(bench, shown);
         time(bench, shown);
     }
     captions_at_once(bench, &cues);
+    let judged = titles.len();
+    titles.extend(inside);
     let all: Vec<&Shown> = titles.iter().chain(&captions).collect();
     for (index, shown) in titles.iter().enumerate() {
         all[index + 1..]
             .iter()
             .for_each(|other| overlap(bench, shown, other));
     }
+    titles.truncate(judged);
     contrast(bench, root, cutout, &titles, false, cancel)?;
     contrast(bench, root, cutout, &captions, true, cancel)?;
     if visible(project).any(|clip| matches!(clip.kind, ClipKind::Graphic(_))) {
-        bench.unchecked.push("texts inside of graphics".to_owned());
+        let what = "the contrast of texts inside of graphics";
+        bench.unchecked.push(what.to_owned());
     }
     Ok(())
+}
+
+/// When to look at a clip: where a camera move begins and ends, else where everything rests.
+fn looks(clip: &Clip) -> Vec<Ticks> {
+    match clip.animation(AnimationSlot::Whole) {
+        Some(_) => vec![Ticks::ZERO, Ticks(clip.duration.0 - 1)],
+        None => vec![Ticks(clip.duration.0 / 2)],
+    }
+}
+
+/// The texts of a graphic clip, each as far out as a camera takes it. One that has left the
+/// picture is not counted: a camera that travels leaves things behind.
+fn in_graphic(project: &Project, clip: &Clip) -> Vec<Shown> {
+    let canvas = &project.canvas;
+    let whole = Area {
+        left: 0.0,
+        top: 0.0,
+        right: f64::from(canvas.width),
+        bottom: f64::from(canvas.height),
+    };
+    let mut found: Vec<Shown> = Vec::new();
+    for at in looks(clip) {
+        for words in reframe_render::graphic::words(canvas, clip, at) {
+            let [left, top, right, bottom] = words.area;
+            let area = Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            if area.common(&whole).size() < area.size() * GONE {
+                continue;
+            }
+            match found.iter_mut().find(|shown| shown.text == words.text) {
+                Some(shown) => {
+                    shown.area = shown.area.union(&area);
+                    shown.size = shown.size.max(words.size);
+                }
+                None => found.push(Shown {
+                    clip: Some(clip.id),
+                    text: words.text,
+                    from: clip.start,
+                    to: end(clip),
+                    area,
+                    size: words.size,
+                    color: words.color,
+                    backing: None,
+                }),
+            }
+        }
+    }
+    found
 }
 
 fn title(project: &Project, clip: &Clip) -> Option<Shown> {
@@ -133,6 +208,13 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
     }
     // Where it rests, not where it flies in.
     let shown = text_box(project, clip, Ticks(clip.duration.0 / 2))?;
+    // As far out as a camera takes it.
+    let canvas = [project.canvas.width, project.canvas.height].map(f64::from);
+    let filmed = looks(clip).into_iter().map(|at| {
+        let motion = clip.motions(at, DEAF).camera_only();
+        (motion.offset(canvas), motion.scale)
+    });
+    let filmed: Vec<([f64; 2], f64)> = filmed.collect();
     let (sin, cos) = shown.rotation.to_radians().sin_cos();
     let wide = (shown.width * cos).abs() + (shown.height * sin).abs();
     let high = (shown.width * sin).abs() + (shown.height * cos).abs();
@@ -153,11 +235,14 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
         text: content.text.clone(),
         from: clip.start,
         to: end(clip),
-        area: Area {
-            left: shown.x - wide / 2.0,
-            top: shown.y - high / 2.0,
-            right: shown.x + wide / 2.0,
-            bottom: shown.y + high / 2.0,
+        area: {
+            let areas = filmed.iter().map(|([x, y], by)| Area {
+                left: shown.x + x - wide * by / 2.0,
+                top: shown.y + y - high * by / 2.0,
+                right: shown.x + x + wide * by / 2.0,
+                bottom: shown.y + y + high * by / 2.0,
+            });
+            areas.reduce(|all, area| all.union(&area))?
         },
         size: content.size * scale,
         color: content.color,

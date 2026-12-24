@@ -169,6 +169,31 @@ pub(super) static DEFS: &[EffectDef] = &[
         ],
         runs!(film_grain),
     ),
+    EffectDef::new(
+        "paper",
+        "Paper",
+        Category::Stylize,
+        Light::Encoded,
+        &[
+            ParamSpec::float("amount", 0.0, 1.0, 0.5),
+            ParamSpec::float("size", 0.5, 8.0, 1.0),
+            ParamSpec::float("warmth", 0.0, 1.0, 0.4),
+            SEED,
+        ],
+        runs!(paper),
+    ),
+    EffectDef::new(
+        "print",
+        "Print",
+        Category::Stylize,
+        Light::Encoded,
+        &[
+            ParamSpec::float("amount", 0.0, 1.0, 0.5),
+            ParamSpec::float("shift", 0.0, 16.0, 2.0),
+            SEED,
+        ],
+        runs!(print),
+    ),
 ];
 
 fn vignette<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
@@ -350,6 +375,55 @@ fn film_grain<S: Sample>(f: &Raster<S>, r: &Resolved, c: &Context) -> Result<Ras
         let n = noise(seed, x / size, y / size, frame_index) * amount * 0.3;
         let apply = |v: S| S::from_unit(v.unit() + n);
         [apply(p[0]), apply(p[1]), apply(p[2]), p[3]]
+    })
+}
+
+/// Smooth noise from -1 to 1 with a feature about every `size` pixels.
+fn cloth(seed: u64, x: f32, y: f32, size: f32, layer: u32) -> f32 {
+    let (x, y) = (x / size, y / size);
+    let (left, top) = (x.floor(), y.floor());
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (tx, ty) = (ease(x - left), ease(y - top));
+    let at = |dx: u32, dy: u32| noise(seed, left as u32 + dx, top as u32 + dy, layer);
+    let above = lerp(at(0, 0), at(1, 0), tx);
+    let below = lerp(at(0, 1), at(1, 1), tx);
+    lerp(above, below, ty)
+}
+
+/// A sheet under light from the side: fine tooth, fibres that lie across, and soft unevenness. It
+/// stands still, because paper does.
+fn paper<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
+    let (amount, size, warmth) = (r.f("amount"), r.f("size"), r.f("warmth"));
+    let seed = r.seed("seed");
+    // Half way to the colour of paper at most.
+    let tint = [1.0, 0.965, 0.89].map(|c| lerp(1.0, c, warmth * amount));
+    map_rgb(f, |x, y, rgb| {
+        let (x, y) = (x as f32, y as f32);
+        let height = |x: f32, y: f32| {
+            cloth(seed, x, y, 1.6 * size, 1) * 0.5 + cloth(seed, x * 0.22, y, 2.4 * size, 2) * 0.5
+        };
+        let slope = height(x, y) - height(x + size, y + size);
+        let clouds = cloth(seed, x, y, 90.0 * size, 3);
+        let light = 1.0 + amount * (slope * 0.13 + clouds * 0.03);
+        std::array::from_fn(|i| clamp01(rgb[i] * light * tint[i]))
+    })
+}
+
+/// Two inks that do not quite meet, and that the paper takes unevenly.
+fn print<S: Sample>(f: &Raster<S>, r: &Resolved, _: &Context) -> Result<Raster<S>, FxError> {
+    let (amount, shift, seed) = (r.f("amount"), r.f("shift"), r.seed("seed"));
+    map_pixels(f, |x, y, p| {
+        if p[3] == S::default() {
+            return p;
+        }
+        let (at_x, at_y) = (x as f32, y as f32);
+        let moved = |by: f32| unpremultiply::<S>(sample(f, at_x + by, at_y + by * 0.4));
+        let (one, other) = (moved(shift), moved(-shift));
+        let speck = cloth(seed, at_x, at_y, 2.0, 1) * 0.6 + cloth(seed, at_x, at_y, 9.0, 2) * 0.4;
+        // Where the ink is missing, the paper shows.
+        let bare = smoothstep(0.45, 0.8, speck) * amount * 0.55;
+        let ink = |v: S| S::from_unit(lerp(v.unit(), 0.96, bare));
+        [ink(one[0]), ink(p[1]), ink(other[2]), p[3]]
     })
 }
 
@@ -631,6 +705,32 @@ mod tests {
         // Cell centre is fully covered when bright; the cell corner is black.
         assert!(light.pixel(4, 4).unwrap()[0] > 200);
         assert_eq!(dark.pixel(0, 0).unwrap()[0], 0);
+    }
+
+    #[test]
+    fn paper_and_print_leave_a_picture_recognisable_and_stand_still() {
+        let f = test_frame(64, 48);
+        for id in ["paper", "print"] {
+            let mut nothing = Params::new().with("amount", 0.0);
+            if id == "print" {
+                nothing = nothing.with("shift", 0.0);
+            }
+            let none = run(id, &f, nothing);
+            let off = |a: &Frame, b: &Frame| {
+                let pairs = a.data().iter().zip(b.data());
+                let sum: u32 = pairs.map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+                f64::from(sum) / a.data().len() as f64
+            };
+            assert!(off(&none, &f) < 1.0, "{id} at zero");
+            let usual = run(id, &f, Params::new());
+            assert!(
+                (0.3..25.0).contains(&off(&usual, &f)),
+                "{id}: {}",
+                off(&usual, &f)
+            );
+            let later = apply(id, &f, &Params::new(), &Context::at(3.0)).unwrap();
+            assert_eq!(usual, later, "{id} does not flicker");
+        }
     }
 
     #[test]

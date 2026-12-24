@@ -238,6 +238,7 @@ fn brief_json(brief: &Brief) -> BriefJson {
         aspect: brief.aspect.map(aspect_id).unwrap_or_default(),
         must_include: brief.must_include.clone(),
         must_avoid: brief.must_avoid.clone(),
+        reference: brief.reference.map_or(0, |id| id.0),
         notes: brief.notes.clone(),
         by_user: by_user.collect(),
     }
@@ -666,6 +667,7 @@ impl EditorState {
             animation_in: None,
             animation_out: None,
             animation_loop: None,
+            animation_whole: None,
             mask: None,
             chroma_key: false,
             lut: None,
@@ -781,6 +783,7 @@ impl EditorState {
             animation_in: animation(AnimationSlot::In),
             animation_out: animation(AnimationSlot::Out),
             animation_loop: animation(AnimationSlot::Loop),
+            animation_whole: animation(AnimationSlot::Whole),
             mask: clip.mask.as_ref().map(|m| {
                 let (roundness, points, inner_ratio) = match m.shape {
                     MaskShape::Rectangle { corner_radius } => (corner_radius, 0, 0.0),
@@ -854,6 +857,7 @@ impl EditorState {
                         has_audio: info.is_some_and(|i| i.has_audio),
                         missing: info.is_some_and(|i| i.missing),
                         error: info.and_then(|i| i.error.clone()),
+                        made_by: asset.made.as_ref().map(|made| made.by.clone()),
                         uses: uses(asset.id),
                         poster: analysis
                             .as_ref()

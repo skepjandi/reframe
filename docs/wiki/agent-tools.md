@@ -81,6 +81,18 @@ Effect: read.
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
 
+## `watch`
+
+Watch up to 30 seconds move, with sound, of the timeline or of a media file. For what still pictures cannot show: whether a movement is smooth, a cut falls on the beat, an animation looks right. It costs more than `look`, so find the place first.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string |  |
+| `media` | number or text, optional | Watch this file in its own time. Without it, the timeline |
+| `to` | string | At most 30 seconds later |
+
 ## `listen`
 
 Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music.
@@ -106,7 +118,7 @@ Effect: read.
 | `duration` | string, optional | How long it should be. The brief of the project is used without it |
 | `fps` | number, optional |  |
 | `loudness` | number, optional | The loudness it should have in LUFS, such as -14 |
-| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with |
+| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with. The one of the brief is used without it |
 
 ## `apply_edits`
 
@@ -150,7 +162,7 @@ Effect: edit.
 | `move_effect` | `clip`, `effect`, `index` | Effects apply in order, 0 first |
 | `transition` | `clip`, `duration`?, `side`, `transition`? | Between a clip and its neighbour; leave `transition` out to remove it |
 | `animation` | `animation`?, `clip`, `duration`?, `slot` | Leave `animation` out to remove it |
-| `camera_move` | `clip`, `preset`? | A slow zoom or pan; leave `preset` out to remove it |
+| `camera_move` | `clip`, `from`?, `preset`?, `still_text`?, `to`? | Over the whole clip; leave `preset` out to remove it. `travel` goes `from` a node of a graphic `to` another; a missing one is the whole picture |
 | `mask` | `clip`, `shape`? | Then set `mask.*`; leave `shape` out to remove it |
 | `chroma_key` | `clip`, `color`?, `intensity`?, `shadow`? | Make a colour see-through; leave `color` out to remove it |
 | `cutout` | `clip`, `on` | Cut out the person |
@@ -186,7 +198,7 @@ Effect: edit.
 | `background` | `blur`?, `color`?, `media`? | Behind everything: a colour, an image file, or the main track enlarged and blurred (0 to 100) |
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
-| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 | `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
 
 ## `smart_edit`
@@ -213,6 +225,7 @@ Effect: edit.
 | `stabilize` | `clip` | Hold a shaking picture still |
 | `deflicker` | `clip` | Even out flickering light |
 | `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
+| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart from what is behind it |
 | `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
 | `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
 
@@ -252,7 +265,7 @@ Effect: view.
 
 ## `offer_versions`
 
-Let the user choose between 2 to 4 versions of a title, a look, an opening or a whole cut. They see them side by side and pick one, which brings it into the project as one undo step; none of them is in it before. Use it where taste decides and the versions really differ, not for small edits, and look at your own versions first when you are unsure about them.
+Let the user compare 2 to 4 versions side by side and pick one; only that one comes into the project, as one undo step. For what is a matter of taste, such as a title, a look or an opening, when the versions really differ. Not for small edits.
 
 Effect: view.
 
@@ -377,4 +390,6 @@ Effect: file.
 | `start_dictation` | only the user switches the microphone on |
 | `stop_dictation` | only the user switches the microphone on |
 | `close_dictation` | only the user switches the microphone on |
+| `import_vector` | only the user picks files |
+| `save_vector` | only the user picks files |
 | `cancel_export` | stopping the turn stops its tools |

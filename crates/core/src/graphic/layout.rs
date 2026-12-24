@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use super::affine::Affine;
 use super::{Direction, Fit, Graphic, Hold, Node, NodeKind, NodeProperty, Place, Stack, TextFit};
+use crate::camera::{Camera, CameraParam, View};
 use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::motion::{Motion, Motions, Pieces};
 use crate::project::Id;
@@ -64,6 +65,8 @@ pub struct Placed<'a> {
     /// Those that move the parts of a text.
     pub pieces: Vec<Pieces<'a>>,
     pub children: Vec<Placed<'a>>,
+    /// Whether the camera has moved it. `local` has that already.
+    pub filmed: bool,
 }
 
 impl Graphic {
@@ -85,18 +88,98 @@ impl Graphic {
         moment: Moment<'a>,
         measure: Measure<'_>,
     ) -> Vec<Placed<'a>> {
-        let (frame, _) = self.frame(canvas);
+        let frame = self.frame(canvas).0;
+        let mut placed = self.place(frame, moment, measure);
+        let view = self.view(frame, moment, measure);
+        if view != View::REST {
+            for node in &mut placed {
+                let depth = self.depth_of(node.node);
+                if depth != 0.0 {
+                    node.local = view.at(depth, frame).after(node.local);
+                    node.filmed = true;
+                }
+            }
+        }
+        placed
+    }
+
+    /// A mark is as far away as what it lies on.
+    fn depth_of(&self, node: &Node) -> f64 {
+        let on = match &node.kind {
+            NodeKind::Mark(mark) => self.nodes.iter().find(|other| other.id == mark.on),
+            _ => None,
+        };
+        on.unwrap_or(node).depth
+    }
+
+    /// Where the camera looks: where it was put, and where animations move it from there.
+    fn view(&self, frame: [f64; 2], moment: Moment<'_>, measure: Measure<'_>) -> View {
+        let value = |param| {
+            let track = moment.keyframes.get(&PropertyPath::Camera(param));
+            let now = track.and_then(|track| track.sample(moment.time)?.number());
+            now.unwrap_or_else(|| self.camera.get(param))
+        };
+        let own = View::of(Camera {
+            x: value(CameraParam::X),
+            y: value(CameraParam::Y),
+            zoom: value(CameraParam::Zoom),
+            rotation: value(CameraParam::Rotation),
+        });
+        // Animations of the nodes themselves would make the camera tremble.
+        let rest = Motions::rest();
+        let still = moment.motions.travels().then(|| {
+            let moment = Moment {
+                motions: &rest,
+                ..moment
+            };
+            self.place(frame, moment, measure)
+        });
+        let onto = |id: Id| {
+            let (top, node, place) = still.as_ref()?.iter().find_map(|top| {
+                let (node, place) = find(top, id, Affine::IDENTITY)?;
+                Some((top, node, place))
+            })?;
+            let [w, h] = node.size;
+            let size = [
+                (place.a * w).abs() + (place.c * h).abs(),
+                (place.b * w).abs() + (place.d * h).abs(),
+            ];
+            let middle = place.apply([w / 2.0, h / 2.0]);
+            Some(View::onto(middle, size, self.depth_of(top.node), frame))
+        };
+        own.then(moment.motions.camera(frame, &onto))
+    }
+
+    fn place<'a>(
+        &'a self,
+        frame: [f64; 2],
+        moment: Moment<'a>,
+        measure: Measure<'_>,
+    ) -> Vec<Placed<'a>> {
         let room = Room {
             designed: Some([Some(self.width), Some(self.height)]),
             actual: frame,
             top: true,
             frame,
         };
-        place_all(&self.nodes, None, &room, moment, measure)
-            .into_iter()
-            .map(Loose::placed)
-            .collect()
+        let mut nodes = place_all(&self.nodes, None, &room, moment, measure);
+        put_marks(&mut nodes);
+        nodes.into_iter().map(Loose::placed).collect()
     }
+}
+
+/// The node with this id in `placed`, and its place in the graphic.
+fn find<'p, 'a>(
+    placed: &'p Placed<'a>,
+    id: Id,
+    parent: Affine,
+) -> Option<(&'p Placed<'a>, Affine)> {
+    let place = parent.after(placed.local);
+    if placed.node.id == id {
+        return Some((placed, place));
+    }
+    let mut children = placed.children.iter();
+    children.find_map(|child| find(child, id, place))
 }
 
 /// The parent as its child sees it.
@@ -242,6 +325,7 @@ fn place<'a>(
             if let Some(stack) = stack {
                 line_up(&mut loose, stack, [width, height]);
             }
+            put_marks(&mut loose);
             let reach = |i: usize| {
                 let ends = loose.iter().map(|child| child.corner[i] + child.size()[i]);
                 ends.fold(0.0, f64::max)
@@ -311,7 +395,29 @@ fn place<'a>(
             motion,
             pieces: moment.motions.pieces(Some(node.id)),
             children,
+            filmed: false,
         },
+    }
+}
+
+/// Marks lie exactly on what they mark, wherever it is and however it turns.
+fn put_marks(nodes: &mut [Loose<'_>]) {
+    for index in 0..nodes.len() {
+        let NodeKind::Mark(mark) = &nodes[index].placed.node.kind else {
+            continue;
+        };
+        let marked = nodes.iter().find(|other| other.placed.node.id == mark.on);
+        let Some(marked) = marked else {
+            continue;
+        };
+        let (corner, shrink) = (marked.corner, marked.shrink);
+        let (turn, offset, size) = (marked.turn, marked.offset, marked.placed.size);
+        let text = (marked.placed.text_scale, marked.placed.wrap);
+        let own = &mut nodes[index];
+        // With these the words of the text can be found again.
+        (own.placed.text_scale, own.placed.wrap) = text;
+        (own.corner, own.shrink, own.turn, own.offset) = (corner, shrink, turn, offset);
+        own.placed.size = size;
     }
 }
 
@@ -338,6 +444,10 @@ pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
 }
 
 fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {
+    let children: Vec<&mut Loose<'_>> = children
+        .iter_mut()
+        .filter(|child| !matches!(child.placed.node.kind, NodeKind::Mark(_)))
+        .collect();
     let (along, across) = match stack.direction {
         Direction::Row => (0, 1),
         Direction::Column => (1, 0),

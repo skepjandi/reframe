@@ -28,7 +28,7 @@ pub use cancel::{CancelToken, Progress};
 pub use encode::*;
 pub use error::{MediaError, Result};
 pub use gif::{GifEncoder, GifRepeat, GifSettings};
-pub use picture::{ImageFrame, ImageSource, encode_jpeg};
+pub use picture::{ImageFrame, ImageSource, encode_jpeg, encode_png};
 pub use probe::probe;
 pub use proxy::generate_proxy;
 pub use sequence::PictureSequence;

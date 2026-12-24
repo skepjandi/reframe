@@ -1,6 +1,6 @@
 //! Turning animations into keyframes, for full control by hand.
 
-use super::{Animation, DEAF, Motion, Motions, Parts, SOUND, edit};
+use super::{Animation, AnimationSlot, DEAF, Motion, Motions, Parts, SOUND, edit};
 use crate::canvas::Canvas;
 use crate::clip::{Clip, ClipKind};
 use crate::graphic::NodeProperty;
@@ -29,7 +29,9 @@ fn has_keys(animation: &Animation, clip: &Clip) -> bool {
     let lost = SOUND.contains(&preset)
         || preset.starts_with("wipe_")
         || matches!(preset, "morph" | "highlight" | "count");
+    let scene = animation.slot == AnimationSlot::Whole && super::is_scene(&clip.kind);
     known
+        && !scene
         && !letters
         && !lost
         && match preset {

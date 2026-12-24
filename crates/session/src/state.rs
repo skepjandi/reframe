@@ -16,8 +16,8 @@ use reframe_core::history::{GestureId, History, HistoryLimits, Step};
 use reframe_core::origin::{Entered, Origin};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
-    Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Operation, Project,
-    TICKS_PER_SECOND, Ticks, Timeline,
+    Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Made, Operation,
+    Project, TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, ExportRequest, RenderOptions, Renderer, SoundCache};
@@ -1155,6 +1155,22 @@ impl EditorState {
         Ok(report)
     }
 
+    /// Imports a file that a service generated, marked as such. One undoable step.
+    ///
+    /// # Errors
+    /// When it is no media file, or the project was never saved.
+    pub fn import_made(&mut self, path: &Path, made: Made) -> Result<Id> {
+        let kind = inspect_media(path).map_err(AppError::invalid)?;
+        let Doc::Stored(store) = &mut self.doc else {
+            return Err(AppError::state(
+                "save the project to a folder before importing media",
+            ));
+        };
+        let id = store.import_made(path, kind, made)?;
+        self.after_project_replaced();
+        Ok(id)
+    }
+
     /// Runs after anything replaced or edited the project: new revision, pruned selection,
     /// probed assets, published snapshots, a new preview picture and fresh audio if playing.
     pub(crate) fn after_project_replaced(&mut self) {
@@ -2236,6 +2252,7 @@ impl EditorState {
             cancel.clone(),
             progress_events(id, sink.clone()),
         );
+        let context = context.with_cutout(self.cutout_of(&request)?);
         SmartJob::start(id, context, cancel, request, sink)
     }
 
@@ -2612,6 +2629,7 @@ mod tests {
             .apply(Operation::ImportAsset {
                 kind: AssetKind::Image,
                 path: "media/gone.png".to_owned(),
+                made: None,
             })
             .unwrap()
             .created[0];

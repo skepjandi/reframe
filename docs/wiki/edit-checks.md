@@ -17,7 +17,7 @@ Each has a stable code, a weight, a place on the timeline, the clips it is about
 | `missing_media` | error | A file is gone or cannot be read, also inside of compound clips |
 | `gap` | error | No picture for a frame or longer, or the sound goes on after the picture |
 | `clipped_audio` | error | The clips together are more than 1 dB above full scale, before the limiter of the mix rounds them off |
-| `text_cut_off` | error | A title runs over the edge of the canvas |
+| `text_cut_off` | error | A title runs over the edge of the canvas, also a text inside of a graphic, and also where a camera move takes it |
 | `black_picture` | warning | 0.2 s of black footage or more |
 | `frozen_picture` | warning | Footage that stands still for a second or more. Freeze frames are wanted and do not count |
 | `flash_frame` | warning | A clip shorter than 0.1 s that stands alone, or a clip that begins or ends with less than 0.1 s of another shot |
@@ -48,6 +48,6 @@ Under each turn the chat says what was recorded, not what the agent claims (`Fac
 
 ## What is not checked
 
-The report says so itself (`not_checked`): the inside of compound clips, texts inside of graphics, words when the speech model is not installed, files that could not be read, and the contrast of some titles when there are more than 24.
+The report says so itself (`not_checked`): the inside of compound clips, the contrast of texts inside of graphics, words when the speech model is not installed, files that could not be read, and the contrast of some titles when there are more than 24.
 
 The first check of a project reads all footage that is used ([Footage Index](./footage-index.md)); later ones are quick, apart from the mix, which is always listened to as a whole.

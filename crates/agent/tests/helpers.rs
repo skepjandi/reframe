@@ -760,3 +760,31 @@ fn an_older_state_never_comes_after_a_newer_one() {
         (&json!("done"), &json!("at 0:50"))
     );
 }
+
+#[test]
+fn a_critic_is_not_asked_without_end() {
+    let stage = Stage::new(Cast::new(vec![], vec![]), Room::DESKTOP, None);
+    let critic = SCOUT.replace("tools: read\n", "tools: read\nat-most: 2\n");
+    let mut critic = Definition::parse(&critic, None).unwrap();
+    critic.name = "critic".to_owned();
+    let scout = Definition::parse(SCOUT, None).unwrap();
+    let helpers = Helpers::new(
+        Staff {
+            provider: Arc::new(Paced::new(Arc::new(stage.cast.clone()))),
+            main: stage.settings.clone(),
+            helper: None,
+        },
+        Roster::new(vec![critic, scout]).unwrap(),
+        stage.hands.clone(),
+        Room::DESKTOP,
+        None,
+        |_: &Helper| {},
+    );
+    let start = |turn: &str, agent: &str| helpers.start(turn, agent, "Look at it.");
+    assert!(start("one", "critic").is_ok() && start("one", "critic").is_ok());
+    let error = start("one", "critic").unwrap_err();
+    assert!(error.contains("at most 2 times"), "{error}");
+    // Others, and the next request, are not held back by that.
+    assert!(start("one", "scout").is_ok() && start("two", "critic").is_ok());
+    helpers.stop_all();
+}

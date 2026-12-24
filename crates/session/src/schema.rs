@@ -64,6 +64,8 @@ pub struct BriefJson {
     pub aspect: String,
     pub must_include: Vec<String>,
     pub must_avoid: Vec<String>,
+    /// The media file it takes after; 0 without one.
+    pub reference: u64,
     pub notes: Vec<String>,
     /// The parts the user set, which an agent leaves alone.
     pub by_user: Vec<String>,
@@ -272,6 +274,8 @@ pub struct InspectorJson {
     pub animation_in: Option<AppliedJson>,
     pub animation_out: Option<AppliedJson>,
     pub animation_loop: Option<AppliedJson>,
+    /// The move of the camera over the whole clip.
+    pub animation_whole: Option<AppliedJson>,
     pub mask: Option<MaskJson>,
     pub chroma_key: bool,
     /// The LUT asset applied to the clip.
@@ -410,6 +414,8 @@ pub struct AssetJson {
     pub has_audio: bool,
     pub missing: bool,
     pub error: Option<String>,
+    /// The service that generated it, if one did.
+    pub made_by: Option<String>,
     /// How many clips use it.
     pub uses: usize,
     /// `image://thumbs/asset/<id>` once the background worker made the poster.

@@ -80,7 +80,7 @@ fn choose(
 fn text(reply: &Reply) -> String {
     let texts = reply.parts.iter().filter_map(|part| match part {
         Part::Text(text) => Some(text.as_str()),
-        Part::Jpeg(_) => None,
+        Part::Jpeg(_) | Part::Mp4(_) => None,
     });
     texts.collect()
 }

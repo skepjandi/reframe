@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::AspectPreset;
+use crate::project::Id;
 use crate::time::{TICKS_PER_SECOND, Ticks};
 use crate::visual::{FieldResult, check};
 
@@ -28,6 +29,7 @@ pub enum BriefField {
     Aspect,
     MustInclude,
     MustAvoid,
+    Reference,
     Notes,
 }
 
@@ -43,6 +45,7 @@ impl BriefField {
             BriefField::Aspect => "aspect",
             BriefField::MustInclude => "must_include",
             BriefField::MustAvoid => "must_avoid",
+            BriefField::Reference => "reference",
             BriefField::Notes => "notes",
         }
     }
@@ -71,6 +74,10 @@ pub struct Brief {
     pub must_include: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub must_avoid: Vec<String>,
+    /// A video of the project that the user likes: an example of its pace, not footage. Without the
+    /// file it counts as none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Id>,
     /// Style notes for this project. Only the user adds one, or accepts one an agent proposes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -91,6 +98,8 @@ pub struct BriefChange {
     pub aspect: Option<Option<AspectPreset>>,
     pub must_include: Option<Vec<String>>,
     pub must_avoid: Option<Vec<String>>,
+    /// `Some(None)` clears it.
+    pub reference: Option<Option<Id>>,
     pub notes: Option<Vec<String>>,
 }
 
@@ -162,6 +171,12 @@ impl Brief {
             BriefField::Aspect,
             &mut new.aspect,
             change.aspect,
+            Option::is_none,
+        )?;
+        change_of.set(
+            BriefField::Reference,
+            &mut new.reference,
+            change.reference,
             Option::is_none,
         )?;
         let lists = [

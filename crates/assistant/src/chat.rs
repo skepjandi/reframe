@@ -7,6 +7,7 @@ use reframe_agent::conversation::{Outcome, Record, Speaker};
 use reframe_agent::engine::{Event, Shown};
 use reframe_agent::helpers::{DELEGATE, Helper, State};
 use reframe_agent::model::{Block as Part, ToolCall};
+use reframe_agent::notes::{Proposal, REMEMBER};
 use reframe_agent::plan::{self, PLAN, PlanStep};
 use reframe_tools::desk::{Ask, Asked};
 use reframe_tools::{Call, Effect};
@@ -60,6 +61,16 @@ pub enum ItemKind {
         steps: Vec<PlanStep>,
     },
     Helper(HelperRow),
+    /// Something about the user's taste that the agent would like to keep.
+    Proposal {
+        note: String,
+        /// For every project, or only for this one.
+        everywhere: bool,
+        /// The words of the user it comes from.
+        quote: String,
+        /// `None` while the user has not decided.
+        kept: Option<bool>,
+    },
     /// Waits for the user, or has been answered.
     Ask {
         ask: u64,
@@ -103,14 +114,21 @@ impl HelperRow {
     fn new(helper: &Helper) -> HelperRow {
         let short = |text: &str| text.trim().chars().take(MAX_TOLD).collect::<String>();
         let fields = helper.result.as_ref().and_then(Value::as_object);
-        let told = fields.into_iter().flatten().filter_map(|(name, value)| {
-            let words = match value {
-                Value::String(text) => short(text),
-                Value::Array(items) => format!("{} {}", items.len(), name.replace('_', " ")),
-                _ => return None,
-            };
-            (!words.is_empty()).then_some(words)
-        });
+        let mut told = Vec::new();
+        for (name, value) in fields.into_iter().flatten() {
+            match value {
+                Value::String(text) => told.push(short(text)),
+                Value::Array(items) if items.iter().any(|item| remark(item).is_some()) => {
+                    told.extend(items.iter().filter_map(remark).map(|text| short(&text)));
+                }
+                Value::Array(items) if !items.is_empty() => {
+                    told.push(format!("{} {}", items.len(), name.replace('_', " ")));
+                }
+                _ => {}
+            }
+        }
+        told.retain(|words| !words.is_empty());
+        told.truncate(8);
         HelperRow {
             name: helper.name.clone(),
             agent: helper.agent.clone(),
@@ -125,12 +143,20 @@ impl HelperRow {
             state: helper.state,
             partial: helper.partial,
             reason: helper.reason.clone(),
-            told: told.take(4).collect(),
+            told,
             tokens: helper.usage.input + helper.usage.output,
             cost: helper.cost,
             draft: helper.draft,
         }
     }
+}
+
+/// A reviewer's note about a place on the timeline, in one line.
+fn remark(item: &Value) -> Option<String> {
+    let place = &item["timeline"];
+    let (from, to) = (place["from"].as_str()?, place["to"].as_str()?);
+    let (problem, change) = (item["problem"].as_str()?, item["change"].as_str()?);
+    Some(format!("{from}–{to} s: {problem} → {change}"))
 }
 
 /// What a turn did, going by what was recorded and not by what the agent says.
@@ -192,6 +218,9 @@ pub enum Question {
         tool: String,
         effect: Effect,
         arguments: Vec<(String, String)>,
+        /// The server of the user that gets them.
+        server: Option<String>,
+        may_repeat: bool,
     },
     Choice {
         question: String,
@@ -345,7 +374,7 @@ impl Chat {
     }
 
     fn writing(&mut self, id: String, name: String) {
-        if name == PLAN {
+        if matches!(name.as_str(), PLAN | REMEMBER) {
             return;
         }
         let entry = self.push(ItemKind::Step {
@@ -364,7 +393,7 @@ impl Chat {
     }
 
     fn called(&mut self, call: ToolCall) {
-        if call.name == PLAN {
+        if matches!(call.name.as_str(), PLAN | REMEMBER) {
             return;
         }
         // Some servers count their calls anew in every answer: the id of a step that is over is free.
@@ -540,6 +569,19 @@ impl Chat {
             Event::ToolDone { id, output } => self.done(&id, output),
             Event::Plan(steps) => self.plan(steps),
             Event::Shortened => self.note("shortened"),
+            Event::Proposal(proposal) => {
+                let Proposal {
+                    note,
+                    everywhere,
+                    quote,
+                } = proposal;
+                self.push(ItemKind::Proposal {
+                    note,
+                    everywhere,
+                    quote,
+                    kept: None,
+                });
+            }
             Event::TurnStarted { .. }
             | Event::Delivered { .. }
             | Event::Used { .. }
@@ -572,6 +614,8 @@ impl Chat {
                     tool: approval.tool.clone(),
                     effect: approval.effect,
                     arguments: approval.arguments.clone(),
+                    server: approval.server.clone(),
+                    may_repeat: approval.may_repeat,
                 },
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),
@@ -631,6 +675,28 @@ impl Chat {
             "result": cut(nice.as_deref().unwrap_or(text)),
             "pictures": pictures,
         }))
+    }
+
+    /// The proposal at `index` that waits, and whether it is for every project.
+    pub fn proposed(&self, index: usize) -> Option<(&str, bool)> {
+        match &self.entries.get(index)?.what {
+            ItemKind::Proposal {
+                note,
+                everywhere,
+                kept: None,
+                ..
+            } => Some((note, *everywhere)),
+            _ => None,
+        }
+    }
+
+    pub fn decided(&mut self, index: usize, keep: bool) {
+        if let Some(entry) = self.entries.get_mut(index)
+            && let ItemKind::Proposal { kept, .. } = &mut entry.what
+        {
+            *kept = Some(keep);
+            entry.changed = true;
+        }
     }
 
     /// The file the step at `index` says it exported.
