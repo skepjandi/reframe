@@ -36,8 +36,10 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
 | [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
 | [Footage Index](./footage-index.md) | What is known about media files (speech, shots, sound): how it is made, stored and read by the agent's tools |
+| [Edit Checks](./edit-checks.md) | Mistakes in an edit that can be measured, and numbers about its pace: `check_edit` and `reframe check` |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
+| [Work in the Background](./background-work.md) | How an export or the agent goes on when a phone's user leaves the app |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |

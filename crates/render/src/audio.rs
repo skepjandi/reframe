@@ -26,7 +26,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use reframe_audio::fade::{Fade, FadeCurve, Interp};
-use reframe_audio::mixer::{AudioSource, MixConfig, Mixer, SampleProvider};
+use reframe_audio::mixer::{AudioSource, Limit, MixConfig, Mixer, SampleProvider};
 use reframe_audio::units::db_to_lin;
 use reframe_audio::voice::VoicePreset;
 use reframe_core::clip::{Clip, ClipKind};
@@ -91,6 +91,13 @@ impl AudioPlan {
             Some(error) => Err(error),
             None => Ok(mixed),
         }
+    }
+
+    /// The same mix before the limiter of the master, which hides how far the sum is above full
+    /// scale. `config().limit` applied to every sample gives [`AudioPlan::mix`] again.
+    pub fn without_limiter(mut self) -> AudioPlan {
+        self.config.limit = Limit::Off;
+        self
     }
 
     /// The mix for a player: exactly `duration` long, with silence where nothing plays.

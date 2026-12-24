@@ -1,0 +1,48 @@
+# Edit Checks
+
+> **Status: Implemented (checks, numbers, tool and command).** `crates/session/src/check/`. There is no panel in the app yet, and no reviewer ([#100](https://github.com/skepjandi/reframe/issues/100)). The limits were chosen by reasoning and generated test videos, not measured on real edits.
+
+Agents say that an edit is good when it is not, and people miss a black frame at 0:47. The checks look for what can be measured. They run on the device, cost nothing, need no provider and change nothing.
+
+- An agent: the tool `check_edit`.
+- A script or a person: `reframe check <folder>`, with `--json`, `--duration`, `--shape` and `--loudness`. It fails when it found an error.
+
+## Findings
+
+Each has a stable code, a weight, a place on the timeline, the clips it is about, and a hint what usually helps.
+
+| Code | Weight | When |
+|---|---|---|
+| `missing_media` | error | A file is gone or cannot be read, also inside of compound clips |
+| `gap` | error | No picture for a frame or longer, or the sound goes on after the picture |
+| `clipped_audio` | error | The clips together are more than 1 dB above full scale, before the limiter of the mix rounds them off |
+| `text_cut_off` | error | A title runs over the edge of the canvas |
+| `black_picture` | warning | 0.2 s of black footage or more |
+| `frozen_picture` | warning | Footage that stands still for a second or more. Freeze frames are wanted and do not count |
+| `flash_frame` | warning | A clip shorter than 0.1 s that stands alone, or a clip that begins or ends with less than 0.1 s of another shot |
+| `cut_word` | warning | A cut takes 60 ms or more of a word. Where the next clip goes on with the same recording, nothing is lost |
+| `music_over_speech` | warning | Music without ducking is less than 10 LU quieter than the voice it plays with |
+| `loudness_off_target` | warning | More than 1.5 LU from the loudness that was asked for |
+| `text_outside_safe_area` | warning | A title is closer to the edge than 5% |
+| `text_too_small` | warning | Letters below 2.2% of the shorter side (24 pixels in 1080p) |
+| `text_too_brief` | warning | Shorter than it takes to read once at 24 letters a second; a title at least 0.6 s |
+| `text_overlap` | warning | A title and another text cover one another |
+| `text_low_contrast` | warning | More than half of what is behind the letters has a contrast below 2:1, and there is no outline, box or shadow |
+| `captions_overlap` | warning | Two captions of one lane show at once |
+| `wrong_length`, `wrong_shape`, `wrong_frame_rate` | warning | Not what was asked for. Length and shape come from the project's brief when nothing else was said |
+| `dark_picture`, `blurred_picture` | note | A second or more |
+| `repeated_footage` | note | Half a second or more of the same recording is shown twice, one after the other |
+
+A list full of false alarms is not read, so the limits are cautious, and at most 20 findings of a kind are told.
+
+## Numbers
+
+Cuts and cuts per minute, also over time; the longest and the middle time without a cut; the first cut and the first words; the share of speech and of silence; the share of cuts on a beat, going by the music clips themselves, because a voice hides the beats of a mix; how many files and shots are seen. Cuts inside of the footage count like those of the timeline, and what a clip on top hides does not.
+
+They are no verdict. What is right depends on the video, so they are given beside those of a `reference` video when there is one.
+
+## What is not checked
+
+The report says so itself (`not_checked`): the inside of compound clips, texts inside of graphics, words when the speech model is not installed, files that could not be read, and the contrast of some titles when there are more than 24.
+
+The first check of a project reads all footage that is used ([Footage Index](./footage-index.md)); later ones are quick, apart from the mix, which is always listened to as a whole.
