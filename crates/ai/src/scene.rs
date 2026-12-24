@@ -16,6 +16,8 @@ use reframe_frame::Frame;
 const BINS: usize = 16;
 const THUMB: usize = 16;
 const EDGE_LEVEL: f32 = 20.0;
+/// A dissolve changes the picture at least this much. Light that changes slowly does not.
+const DISSOLVED: f32 = 0.04;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CutKind {
@@ -99,8 +101,13 @@ fn features(frame: &Frame, cfg: &SceneConfig) -> Features {
     let step = (pixels / 16384).max(1);
     let mut counted = 0.0f32;
     for p in frame.data().chunks_exact(4).step_by(step) {
+        // Shared between the two closest bins, so that a slow change of light moves the histogram
+        // slowly and not by a whole bin at once.
         for c in 0..3 {
-            hist[c * BINS + usize::from(p[c]) * BINS / 256] += 1.0;
+            let at = f32::from(p[c]) * (BINS - 1) as f32 / 255.0;
+            let (bin, share) = (at as usize, at.fract());
+            hist[c * BINS + bin] += 1.0 - share;
+            hist[c * BINS + (bin + 1).min(BINS - 1)] += share;
         }
         counted += 1.0;
     }
@@ -167,6 +174,12 @@ fn edge_change(a: &Features, b: &Features) -> f32 {
     entering.max(leaving)
 }
 
+/// How much the brightness of an average place of the picture differs, in 0..1.
+fn thumb_distance(a: &Features, b: &Features) -> f32 {
+    let differences = a.thumb.iter().zip(&b.thumb).map(|(x, y)| (x - y).abs());
+    differences.sum::<f32>() / (a.thumb.len() as f32 * 255.0)
+}
+
 /// Distance between two frames in 0..1.
 fn distance(a: &Features, b: &Features) -> f32 {
     let h = 0.5
@@ -176,13 +189,7 @@ fn distance(a: &Features, b: &Features) -> f32 {
             .map(|(x, y)| (x - y).abs())
             .sum::<f32>()
         / 3.0;
-    let t = a
-        .thumb
-        .iter()
-        .zip(&b.thumb)
-        .map(|(x, y)| (x - y).abs())
-        .sum::<f32>()
-        / (a.thumb.len() as f32 * 255.0);
+    let t = thumb_distance(a, b);
     let e = edge_change(a, b);
     (0.45 * (2.0 * h).min(1.0) + 0.35 * (3.0 * t).min(1.0) + 0.2 * e).clamp(0.0, 1.0)
 }
@@ -253,7 +260,8 @@ fn gradual_cuts(
         let s = span(c - l, c + l);
         let before = span(c.saturating_sub(2 * l), c - l);
         let after = span(c + l, (c + 2 * l).min(n - 1));
-        if s >= cfg.gradual_min && s >= 3.0 * before.max(after) {
+        let other_picture = thumb_distance(&feats[c - l], &feats[c + l]) >= DISSOLVED;
+        if other_picture && s >= cfg.gradual_min && s >= 3.0 * before.max(after) {
             candidate[c] = s;
         }
     }
@@ -293,6 +301,29 @@ pub fn detect_scenes(
     }
     common_size(frames)?;
     let feats: Vec<Features> = frames.par_iter().map(|f| features(f, cfg)).collect();
+    cuts_between(&feats, cfg)
+        .into_iter()
+        .map(|cut| {
+            Ok(SceneCut {
+                frame: cut.frame,
+                time: rate.frame_start(cut.frame as i64)?,
+                confidence: cut.confidence,
+                kind: cut.kind,
+            })
+        })
+        .collect()
+}
+
+/// A shot change, before it has a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Change {
+    /// Index of the first picture of the new shot.
+    pub frame: usize,
+    pub confidence: f32,
+    pub kind: CutKind,
+}
+
+fn cuts_between(feats: &[Features], cfg: &SceneConfig) -> Vec<Change> {
     let mut scores = vec![0.0f32; feats.len()];
     for i in 1..feats.len() {
         scores[i] = distance(&feats[i - 1], &feats[i]);
@@ -303,7 +334,7 @@ pub fn detect_scenes(
         .map(|&(i, s, t)| (i, confidence(s, t), CutKind::Hard))
         .collect();
     if cfg.detect_gradual {
-        for (c, s) in gradual_cuts(&feats, cfg, &hard) {
+        for (c, s) in gradual_cuts(feats, cfg, &hard) {
             let conf = confidence(s, cfg.gradual_min);
             cuts.push((c, conf, CutKind::Gradual));
         }
@@ -322,15 +353,92 @@ pub fn detect_scenes(
         }
     }
     kept.into_iter()
-        .map(|(frame, confidence, kind)| {
-            Ok(SceneCut {
-                frame,
-                time: rate.frame_start(frame as i64)?,
-                confidence,
-                kind,
-            })
+        .map(|(frame, confidence, kind)| Change {
+            frame,
+            confidence,
+            kind,
         })
         .collect()
+}
+
+/// Finds the shot changes of a video of any length, picture by picture, in little memory: the same
+/// ones that [`detect_scenes`] finds with all pictures at hand.
+pub struct SceneFinder {
+    cfg: SceneConfig,
+    feats: Vec<Features>,
+    /// The number of the first picture in `feats`.
+    first: usize,
+    /// Changes before this picture were reported.
+    settled: usize,
+    size: Option<(u32, u32)>,
+}
+
+/// Pictures looked at together.
+const RUN: usize = 512;
+
+impl SceneFinder {
+    pub fn new(cfg: SceneConfig) -> Result<SceneFinder, AiError> {
+        cfg.validate()?;
+        Ok(SceneFinder {
+            cfg,
+            feats: Vec::new(),
+            first: 0,
+            settled: 0,
+            size: None,
+        })
+    }
+
+    /// How far a picture's neighbours have a say in whether it starts a shot.
+    fn reach(&self) -> usize {
+        2 * (self.cfg.window + 2 * self.cfg.gradual_half + self.cfg.min_scene_frames)
+    }
+
+    /// Takes the next picture. Returns the changes that no later picture can alter any more.
+    pub fn push(&mut self, frame: &Frame) -> Result<Vec<Change>, AiError> {
+        let size = (frame.width(), frame.height());
+        let (want_w, want_h) = *self.size.get_or_insert(size);
+        if size != (want_w, want_h) {
+            return Err(AiError::SizeMismatch {
+                index: self.first + self.feats.len(),
+                want_w,
+                want_h,
+                got_w: size.0,
+                got_h: size.1,
+            });
+        }
+        self.feats.push(features(frame, &self.cfg));
+        if self.feats.len() < RUN + 2 * self.reach() {
+            return Ok(Vec::new());
+        }
+        let until = self.first + self.feats.len() - self.reach();
+        let found = self.changes(until);
+        let done = until - self.reach() - self.first;
+        self.feats.drain(..done);
+        self.first += done;
+        Ok(found)
+    }
+
+    /// The changes that are left once the last picture was seen.
+    pub fn finish(mut self) -> Vec<Change> {
+        self.changes(usize::MAX)
+    }
+
+    /// Everything before this picture is settled.
+    pub fn settled(&self) -> usize {
+        self.settled
+    }
+
+    fn changes(&mut self, until: usize) -> Vec<Change> {
+        let found = cuts_between(&self.feats, &self.cfg).into_iter();
+        let found = found.map(|cut| Change {
+            frame: cut.frame + self.first,
+            ..cut
+        });
+        let fresh = self.settled..until;
+        let found = found.filter(|cut| fresh.contains(&cut.frame)).collect();
+        self.settled = until;
+        found
+    }
 }
 
 /// Mean luma of each frame (helper for callers that also need a brightness curve).
@@ -417,6 +525,18 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_picture_that_gets_brighter_is_one_shot() {
+        let frames: Vec<Frame> = (0..300)
+            .map(|i| {
+                let shade = (i * 250 / 300) as u8;
+                Frame::filled(64, 36, [shade, shade, shade, 255]).unwrap()
+            })
+            .collect();
+        let cuts = detect_scenes(&frames, RATE, &SceneConfig::default()).unwrap();
+        assert!(cuts.is_empty(), "{cuts:?}");
+    }
+
+    #[test]
     fn finds_a_dissolve_near_its_centre() {
         let a = shots(2, 1);
         let mut frames = vec![a[0].clone(); 20];
@@ -453,6 +573,29 @@ mod tests {
             cuts.iter().all(|c| (14..=26).contains(&c.frame)),
             "{cuts:?}"
         );
+    }
+
+    #[test]
+    fn a_long_video_has_the_same_cuts_picture_by_picture() {
+        // Cuts all over the place, also where one run of the finder ends and the next begins.
+        let mut frames = Vec::new();
+        let lengths = [500, 37, 60, 30, 90, 411, 29, 200];
+        for (shot, length) in shots(lengths.len(), 1).into_iter().zip(lengths) {
+            frames.extend(vec![shot; length]);
+        }
+        let cfg = SceneConfig::default();
+        let whole = detect_scenes(&frames, RATE, &cfg).unwrap();
+        let whole: Vec<usize> = whole.iter().map(|cut| cut.frame).collect();
+        let mut finder = SceneFinder::new(cfg).unwrap();
+        let mut found = Vec::new();
+        for (index, frame) in frames.iter().enumerate() {
+            found.extend(finder.push(frame).unwrap());
+            assert!(finder.settled() <= index + 1);
+        }
+        found.extend(finder.finish());
+        let found: Vec<usize> = found.iter().map(|cut| cut.frame).collect();
+        assert_eq!(found, whole);
+        assert_eq!(whole, [500, 537, 597, 627, 717, 1128, 1157]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ metadata:
 Get the whole story on the timeline first, then make it good. A polished opening of an unfinished video is worth nothing.
 
 1. **What is asked.** Note the length, the format, who watches it and what they should remember. What is missing and cannot be found out, decide yourself and say so at the end.
-2. **What there is.** `find_media`, then for each file: `get_transcript` when it has speech, else `look` with 12 moments. For speech without a transcript, place the file and run `smart_edit` `transcribe`. Write down for each file in one line what it shows, and which moments are strong.
+2. **What there is.** `find_media`, then for each file: `get_transcript` when it has speech, and `look` with `per_shot`, which also names black, frozen and blurred shots. Write down for each file in one line what it shows, and which moments are strong.
 3. **Choose.** Pick moments, not files. Each one needs a reason: it says something new, shows what was said, or carries a feeling. Leave out what says the same thing twice; keep the better take.
 4. **Order.** Start with the moment that makes people want the rest, not with a greeting. Then what they need to understand it, then the development, then an ending that answers the start.
 5. **Assemble.** One batch of `add_media` with `media`, `from` and `to` in the order of the story. Begin a moment just before it starts and leave as soon as it is over.

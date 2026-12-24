@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use reframe_ai::planner::AutoCutConfig;
+use reframe_core::brief::{BriefChange, Who};
 use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
@@ -27,6 +28,7 @@ use serde_json::{Map, Value, json};
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
+use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
@@ -169,6 +171,7 @@ pub const ACTIONS: &[&str] = &[
     "attach_captions",
     "remove_all_captions",
     // prompter
+    "set_brief",
     "set_teleprompter",
     "run_teleprompter",
     // smart
@@ -1108,6 +1111,25 @@ impl EditorState {
                 self.style_cues(a.ids("cues")?.as_deref(), style)
             }
             "remove_all_captions" => self.remove_all_captions(),
+            "set_brief" => {
+                let text = |key| Ok::<_, AppError>(a.opt_str(key)?.map(str::to_owned));
+                let list = |key: &str| {
+                    let list = a.get(key).map(|list| serde_json::from_value(list.clone()));
+                    list.transpose().map_err(|_| bad(key, "a list of texts"))
+                };
+                let change = BriefChange {
+                    purpose: text("purpose")?,
+                    audience: text("audience")?,
+                    platform: text("platform")?,
+                    tone: text("tone")?,
+                    length: a.opt_ticks("length")?,
+                    aspect: a.opt_str("aspect")?.map(brief_aspect).transpose()?,
+                    must_include: list("must_include")?,
+                    must_avoid: list("must_avoid")?,
+                    notes: list("notes")?,
+                };
+                self.set_brief(change, Who::User)
+            }
             "set_teleprompter" => {
                 let countdown = match a.opt_u32("countdown_seconds")? {
                     Some(seconds) => Some(Ticks(i64::from(seconds) * TICKS_PER_SECOND)),

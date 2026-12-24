@@ -8,7 +8,8 @@ Crate: `reframe-ai` (`reframe_ai`). Modules are grouped by feature:
 
 | Module | Entry points and output |
 |---|---|
-| `scene` | `detect_scenes`: hard cuts and gradual transitions with frame index, tick time, confidence and kind. Histogram, edge and adaptive threshold; gradual transition window. |
+| `quality` | `QualityMeter`: whether a picture is black, very dark, very blurred, or the same as the one before. Cautious limits. |
+| `scene` | `SceneFinder`: the same cuts for a video of any length, picture by picture, in little memory. `detect_scenes`: hard cuts and gradual transitions with frame index, tick time, confidence and kind. Histogram, edge and adaptive threshold; gradual transition window. |
 | `beat` | `analyze_beats`, `beat_markers`, `local_tempo`: spectral-flux onsets, autocorrelation tempo and beat grid. The crate has its own radix-2 FFT/STFT in `fft`; no rustfft dependency. |
 | `vad` | `detect_speech`, `detect_silences`: energy/spectral features and hysteresis return typed tick ranges. |
 | `motion`, `lk`, `track` | `estimate_motion`, `estimate_path`, `track_point`, `track_region`: feature-point Lucas–Kanade tracking, robust similarity estimates, NCC re-detection and loss status. |

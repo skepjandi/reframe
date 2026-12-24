@@ -13,6 +13,7 @@ pub mod desk;
 pub mod edit;
 pub mod error;
 pub mod export;
+mod find;
 mod listen;
 mod look;
 pub mod policy;
@@ -20,6 +21,7 @@ mod read;
 mod reply;
 mod schema;
 mod smart;
+mod speech;
 pub mod time;
 mod view;
 

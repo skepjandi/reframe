@@ -92,21 +92,28 @@ impl Agent {
         let thread = thread.spawn(move || {
             let mut conversation = conversation;
             while let Some(turn) = next(&theirs) {
+                // Taken before the end is told: whoever hears of it may say something at once.
+                let mut known = 0;
+                let mut tell = |event: Event| {
+                    if matches!(event, Event::TurnEnded { .. }) {
+                        let mut state = theirs.state();
+                        state.running = None;
+                        known = state.next;
+                    }
+                    on_event(event);
+                };
                 let mut engine = Engine {
                     provider: &*turn.provider,
                     tools: &*tools,
                     settings: &turn.settings,
                     mailbox: &*theirs,
                     cancel: &turn.cancel,
-                    on_event: &mut on_event,
+                    on_event: &mut tell,
                 };
                 let outcome = engine.run(&mut conversation, turn.message);
-                let mut state = theirs.state();
-                state.running = None;
-                drop(state);
                 if outcome != Outcome::Finished {
                     // The user decides whether what waits still makes sense.
-                    pause(&theirs);
+                    pause(&theirs, known);
                 }
             }
             conversation
@@ -228,10 +235,9 @@ fn next(shared: &Shared) -> Option<Next> {
     }
 }
 
-/// After a turn that did not finish: waits until the user sends something new.
-fn pause(shared: &Shared) {
+/// After a turn that did not finish: waits until the user sends something newer than `known`.
+fn pause(shared: &Shared, known: u64) {
     let mut state = shared.state();
-    let known = state.next;
     while !state.closing && state.next == known && !state.queue.is_empty() {
         state = shared
             .changed

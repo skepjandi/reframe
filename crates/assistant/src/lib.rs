@@ -10,6 +10,7 @@ pub mod markdown;
 mod provider;
 pub mod secrets;
 pub mod settings;
+mod skills;
 
 pub use assistant::{ACTIONS, Assistant};
 pub use chat::{ChatDelta, Item, ItemKind, StepState};

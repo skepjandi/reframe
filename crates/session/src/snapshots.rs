@@ -1,6 +1,7 @@
 //! The JSON snapshots QML binds to, built from the session. Each has a typed form (the structs
 //! in `schema.rs`) and a `*_json` string form; the QObject publishes the strings.
 
+use reframe_core::brief::Brief;
 use reframe_core::graphic::Fit;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
@@ -203,6 +204,22 @@ fn is_hdr(asset: &Asset) -> bool {
     color.is_some_and(|color| color.is_hdr())
 }
 
+fn brief_json(brief: &Brief) -> BriefJson {
+    let by_user = brief.by_user.iter().map(|field| field.name().to_owned());
+    BriefJson {
+        purpose: brief.purpose.clone(),
+        audience: brief.audience.clone(),
+        platform: brief.platform.clone(),
+        tone: brief.tone.clone(),
+        length: brief.length.map_or(0, |length| length.0),
+        aspect: brief.aspect.map(aspect_id).unwrap_or_default(),
+        must_include: brief.must_include.clone(),
+        must_avoid: brief.must_avoid.clone(),
+        notes: brief.notes.clone(),
+        by_user: by_user.collect(),
+    }
+}
+
 impl EditorState {
     pub fn project_snapshot(&self) -> ProjectJson {
         let project = self.project();
@@ -229,6 +246,7 @@ impl EditorState {
             color: canvas.color,
             tried_color: self.tried_color(),
             hdr_video_count: project.assets.iter().filter(|asset| is_hdr(asset)).count(),
+            brief: brief_json(&project.brief),
             folder: self.folder().map(|f| f.display().to_string()),
             dirty: self.is_dirty(),
             revision: self.revision(),

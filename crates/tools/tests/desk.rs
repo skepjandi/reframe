@@ -11,7 +11,7 @@ use reframe_media::CancelToken;
 use reframe_session::state::EditorState;
 use reframe_tools::desk::{Answer, Asked, Caller, Desk, Turn};
 use reframe_tools::policy::{Decision, Mode, Policy};
-use reframe_tools::{Code, Part, Reply, Result};
+use reframe_tools::{Code, Effect, Part, Reply, Result};
 use serde_json::{Value, json};
 
 fn desk() -> Desk {
@@ -243,4 +243,66 @@ fn an_agent_that_leaves_takes_its_questions_along() {
     drop(caller);
     desk.serve(&mut state);
     assert!(desk.questions().is_empty() && !desk.is_busy());
+}
+
+#[test]
+fn a_helper_sits_beside_its_agent_and_never_above_it() {
+    let bench = Bench::new();
+    let mut state = bench.state;
+    let mut desk = desk();
+    let main = desk.seat("Reframe", Policy::new(Mode::Edit));
+    let tools = ["get_project", "apply_edits", "export"].map(str::to_owned);
+    let reads = main.helper("scout-1", &tools, Effect::View);
+    let writes = main.helper("draft-1", &tools, Effect::File);
+    let revision = state.revision();
+    let mut asked = Vec::new();
+    let helpers = (reads.clone(), writes.clone());
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            let (reads, writes) = helpers;
+            let export = json!({ "name": "x" });
+            [
+                code(call(&reads, "a", "get_project", json!({}))),
+                code(call(&reads, "a", "apply_edits", mark(revision))),
+                code(call(&reads, "a", "look", json!({}))),
+                code(call(&writes, "a", "apply_edits", mark(revision))),
+                code(call(&writes, "a", "export", export)),
+            ]
+        },
+        |desk, state| {
+            for ask in desk.questions() {
+                asked.push(ask.agent.clone());
+                desk.answer(ask.id, Answer::Decision(Decision::No), state)
+                    .unwrap();
+            }
+        },
+    );
+    let refused = Some(Code::Refused);
+    assert_eq!(results, [None, refused, refused, None, refused]);
+    // The user reads who asks.
+    assert_eq!(asked, ["draft-1"]);
+
+    // The user wants a plan only, while the helper is at work.
+    desk.policy_mut(&main).unwrap().set_mode(Mode::Plan);
+    let revision = state.revision();
+    let helper = writes.clone();
+    let planned = during(
+        &mut state,
+        &mut desk,
+        move || call(&helper, "b", "apply_edits", mark(revision)),
+        |_, _| {},
+    );
+    assert_eq!(code(planned), refused);
+
+    // Without its agent it has no business here.
+    drop(main);
+    let gone = during(
+        &mut state,
+        &mut desk,
+        move || call(&writes, "c", "get_project", json!({})),
+        |_, _| {},
+    );
+    assert_eq!(code(gone), Some(Code::Failed));
 }

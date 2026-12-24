@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{AnalysisKey, Method};
+use crate::brief::Brief;
 use crate::canvas::Canvas;
 use crate::caption::Captions;
 use crate::clip::{Clip, ClipKind};
@@ -400,6 +401,9 @@ pub struct Project {
     /// The presenter's script and scroll settings; skipped when all settings are the defaults (v4).
     #[serde(default, skip_serializing_if = "Teleprompter::is_default")]
     pub teleprompter: Teleprompter,
+    /// What the video is for; left out while nothing is known (v7).
+    #[serde(default, skip_serializing_if = "Brief::is_empty")]
+    pub brief: Brief,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -447,6 +451,7 @@ impl Project {
             captions: Captions::default(),
             groups: Vec::new(),
             teleprompter: Teleprompter::default(),
+            brief: Brief::default(),
             extensions: Extensions::default(),
             next_id: 2,
         }
@@ -571,7 +576,8 @@ impl Project {
         self.check_relations()?;
         check_markers(&self.markers)?;
         field(Id(0), self.captions.validate())?;
-        field(Id(0), self.teleprompter.validate())
+        field(Id(0), self.teleprompter.validate())?;
+        field(Id(0), self.brief.validate())
     }
 
     /// Extensions count together, those inside compound clips included, so that many small ones

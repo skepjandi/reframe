@@ -220,6 +220,26 @@ impl Conversation {
         Ok(conversation)
     }
 
+    /// The same conversation in memory only, for reading it on another thread.
+    pub fn copy(&self) -> Conversation {
+        Conversation {
+            id: self.id.clone(),
+            file: None,
+            bytes: self.bytes,
+            records: self.records.clone(),
+        }
+    }
+
+    /// Everything a saved conversation holds, without touching it: somebody may be writing.
+    pub fn peek(folder: &Path, id: &str) -> Result<Vec<Record>> {
+        Ok(read(&path(folder, id)?)?.0)
+    }
+
+    /// Where the helpers of the conversation `id` are kept.
+    pub fn helpers_folder(folder: &Path, id: &str) -> Result<PathBuf> {
+        Ok(path(folder, id)?.with_extension("helpers"))
+    }
+
     /// The conversations in `folder`, newest first.
     pub fn list(folder: &Path) -> Vec<Listed> {
         let Ok(entries) = fs::read_dir(folder) else {
@@ -251,7 +271,11 @@ impl Conversation {
     }
 
     pub fn delete(folder: &Path, id: &str) -> Result<()> {
-        Ok(fs::remove_file(path(folder, id)?)?)
+        fs::remove_file(path(folder, id)?)?;
+        match fs::remove_dir_all(Conversation::helpers_folder(folder, id)?) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     pub fn id(&self) -> &str {

@@ -10,7 +10,7 @@ metadata:
 
 The words decide the cut. Work from the transcript, then check picture and sound where you cut.
 
-1. **Transcript with word times.** `get_transcript` with `words`. If there is none: `smart_edit` `transcribe`.
+1. **Transcript with word times.** `get_transcript` with `words`. After cutting it also names every word that a cut goes through.
 2. **Takes.** When a sentence is said twice, the last complete one is usually meant. Keep one. Remove false starts completely, up to the breath before the good one.
 3. **Pauses.** `smart_edit` `remove_silences` does a whole clip; run it before you change `speed`. By hand, cut a pause that carries nothing down to 0.2 to 0.4 s. Leave a pause that lets a thought land, or that comes before an answer.
 4. **Filler words.** Cut "um" and repeated words only where a gap surrounds them. If the cut would clip a neighbour, leave the word in: a clean "um" sounds better than a broken word.

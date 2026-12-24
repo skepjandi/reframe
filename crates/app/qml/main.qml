@@ -1259,11 +1259,19 @@ ApplicationWindow {
             run: win.agent
             projectEmpty: assetData.assets.length === 0
             onMediaRequested: win.requestImport()
+            onSkillsRequested: skillsDialog.open()
             onSetupRequested: agentSettingsDialog.open()
             onChangesRequested: turn => win.showChanges(turn)
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
         }
+    }
+    SkillsDialog {
+        id: skillsDialog
+        skills: win.agentSettings.skills
+        problem: win.agentSettings.skill_problem
+        canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
+        run: win.agent
     }
     AgentSettings {
         id: agentSettingsDialog

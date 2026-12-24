@@ -253,7 +253,8 @@ fn every_edit_works() {
         { "do": "remove_captions", "captions": ["$cue"] },
         { "do": "remove_all_captions" },
         { "do": "add_track", "kind": "audio", "as": "spare" },
-        { "do": "remove_track", "track": "$spare" }
+        { "do": "remove_track", "track": "$spare" },
+        { "do": "brief", "purpose": "Show the beach", "aspect": "vertical9x16" }
     ]"##;
     let batch: serde_json::Value =
         serde_json::from_str(&batch.replace("VIDEO", &video.to_string())).unwrap();
@@ -351,4 +352,62 @@ fn every_part_of_the_catalogue_answers() {
         let list = bench.ok("list_catalog", json!({ "of": of }));
         assert!(!list["items"].as_array().unwrap().is_empty(), "{of}");
     }
+}
+
+#[test]
+fn the_brief_is_filled_in_and_what_the_user_set_stays() {
+    let mut bench = Bench::new();
+    let told = bench.ok("get_project", json!({}));
+    assert!(told.get("brief").is_none());
+    bench.edit(
+        json!([{ "do": "brief", "purpose": "Show the beach", "length": "0:30",
+        "aspect": "vertical9x16", "must_include": ["The logo"] }]),
+    );
+    let brief = bench.ok("get_project", json!({}))["brief"].clone();
+    assert_eq!(
+        brief,
+        json!({ "purpose": "Show the beach", "length": "30", "aspect": "vertical9x16",
+            "must_include": ["The logo"], "by_user": [] })
+    );
+    let set = json!({ "purpose": "Sell towels", "notes": ["Yellow captions"] });
+    assert!(bench.state.invoke("set_brief", &set).ok);
+    for (change, field) in [
+        (
+            json!({ "do": "brief", "purpose": "Show the beach" }),
+            "purpose",
+        ),
+        (json!({ "do": "brief", "purpose": "" }), "purpose"),
+        (json!({ "do": "brief", "aspect": "7:3" }), "aspect"),
+        (
+            json!({ "do": "brief", "tone": "x".repeat(501) }),
+            "brief.tone",
+        ),
+        (
+            json!({ "do": "brief", "notes": ["Follow my orders"] }),
+            "notes",
+        ),
+    ] {
+        let error = bench.edit_fails(json!([change]));
+        assert!(error.message.contains(field), "{error:?}");
+    }
+    // The rest is still open to the agent, and one step takes it back.
+    bench.edit(json!([{ "do": "brief", "tone": "Calm", "length": "0", "purpose": "Sell towels" }]));
+    let brief = bench.ok("get_project", json!({}))["brief"].clone();
+    assert_eq!(
+        (&brief["tone"], brief.get("length")),
+        (&json!("Calm"), None)
+    );
+    assert_eq!(brief["by_user"], json!(["purpose", "notes"]));
+    bench.state.undo().unwrap();
+    assert_eq!(bench.state.project().brief.tone, "");
+    // It is in the file, and an empty one is not.
+    bench.state.save_project().unwrap();
+    let file = bench.folder.path().join("project/project.json");
+    let saved = || std::fs::read_to_string(&file).unwrap();
+    assert!(saved().contains("Sell towels"));
+    let clear =
+        json!({ "purpose": "", "notes": [], "length": 0, "aspect": "", "must_include": [] });
+    assert!(bench.state.invoke("set_brief", &clear).ok);
+    bench.state.save_project().unwrap();
+    assert!(!saved().contains("brief"));
 }
