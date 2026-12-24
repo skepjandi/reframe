@@ -98,6 +98,8 @@ pub const ACTIONS: &[&str] = &[
     "import_bundled",
     "import_media",
     "start_import",
+    "import_vector",
+    "save_vector",
     "cancel_import",
     "remove_asset",
     "asset_waveform",
@@ -849,6 +851,12 @@ impl EditorState {
                 let batch = self.start_import(a.paths("paths")?, a.flag("picked", false)?)?;
                 Ok(Outcome::data(json!({ "batch": batch })))
             }
+            "import_vector" => self.import_vector(
+                &a.path("path")?,
+                a.opt_str("credit")?.unwrap_or_default(),
+                a.opt_ticks("start")?,
+            ),
+            "save_vector" => self.save_vector(a.id("clip")?, &a.path("path")?),
             "cancel_import" => {
                 self.cancel_import()?;
                 none

@@ -157,6 +157,8 @@ FocusScope {
         }
         if (media && !many)
             list.push({ action: "reverse", label: "Play backwards", icon: "rewind", checked: selectedClip.reversed === true })
+        if (kind === "graphic" && !many)
+            list.push({ action: "save_vector", label: "Save as SVG", icon: "download" })
         if ((kind === "text" || kind === "sticker") && !many)
             list.push({ action: "follow_motion", label: "Track the motion under it", icon: "crosshair" })
         if (kind === "compound" && !many)

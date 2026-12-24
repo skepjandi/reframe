@@ -57,7 +57,24 @@ pub struct Graphic {
     /// From the bottom to the top.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<Node>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
 }
+
+/// Where a graphic was imported from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    /// The name of the file, without its folder.
+    pub file: String,
+    /// Author and licence, in the user's words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub credit: String,
+}
+
+/// The most letters of each text in [`Source`].
+pub const MAX_SOURCE_CHARS: usize = 500;
 
 /// What one side of a node holds on to when its parent is wider or narrower than designed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +523,7 @@ impl Graphic {
             height,
             fit: Fit::Canvas,
             nodes: Vec::new(),
+            source: None,
         }
     }
 
@@ -531,6 +549,15 @@ impl Graphic {
             }
         }
         walk(&self.nodes, f);
+    }
+
+    /// The asset of every picture in it.
+    pub fn visit_images(&mut self, f: &mut dyn FnMut(&mut Id)) {
+        self.visit_mut(&mut |node| {
+            if let NodeKind::Image { asset, .. } = &mut node.kind {
+                f(asset);
+            }
+        });
     }
 
     pub(crate) fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Node)) {
@@ -562,6 +589,10 @@ impl Graphic {
     pub(crate) fn validate(&self) -> NodeResult {
         let side = |v: f64| in_range(v, 1.0, MAX_SIDE);
         check(side(self.width) && side(self.height), "graphic.size").map_err(|f| (Id(0), f))?;
+        let short = |text: &String| text.chars().count() <= MAX_SOURCE_CHARS;
+        let source = self.source.as_ref();
+        let named = source.is_none_or(|source| short(&source.file) && short(&source.credit));
+        check(named, "graphic.source").map_err(|f| (Id(0), f))?;
         let mut seen = Seen::default();
         validate_nodes(&self.nodes, 0, &mut seen)
     }

@@ -439,6 +439,8 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("stop_dictation", Left(MICROPHONE)),
         ("close_dictation", Left(MICROPHONE)),
         ("export_colors", By("export")),
+        ("import_vector", Left("only the user picks files")),
+        ("save_vector", Left("only the user picks files")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

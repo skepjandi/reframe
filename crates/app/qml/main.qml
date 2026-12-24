@@ -530,6 +530,10 @@ ApplicationWindow {
     // It arrives in the background; what was dropped is placed where it was dropped once it is there.
     property var importTargets: ({})
     function importPaths(paths, drop, picked) {
+        var drawn = paths.filter(function (path) { return /\.(svgz?|lottie|json)$/i.test(path) })
+        if (drawn.length > 0)
+            withFolder(function () { vectorDialog.start(drawn) })
+        paths = paths.filter(function (path) { return drawn.indexOf(path) < 0 })
         if (paths.length === 0)
             return
         var targets = drop ? dropTargets(drop.x, drop.y) : null
@@ -1321,6 +1325,10 @@ ApplicationWindow {
         onClipActionRequested: action => {
             if (action === "freeze") act("freeze_frame", {})
             else if (action === "extract_audio") act("extract_audio", {})
+            else if (action === "save_vector") {
+                saveVectorDialog.clip = selectionData.clips[0]
+                saveVectorDialog.open()
+            }
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
             else if (action === "ask_agent") win.askAbout(win.selectedNames())
@@ -1410,6 +1418,28 @@ ApplicationWindow {
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
         run: win.agent
+    }
+    VectorDialog {
+        id: vectorDialog
+        run: function (action, args) {
+            var result = win.act(action, args)
+            if (!result.ok)
+                shell.toasts.show(args.path.replace(/^.*[\\/]/, "") + " was not imported: " + result.error, "error")
+            return result
+        }
+    }
+    FileDialog {
+        id: saveVectorDialog
+        property var clip: 0
+        title: "Save as SVG"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "svg"
+        nameFilters: ["SVG (*.svg)"]
+        onAccepted: {
+            var result = win.act("save_vector", { clip: clip, path: selectedFile.toString() })
+            if (result.ok)
+                shell.toasts.show(result.data.notes.length > 0 ? "Saved. " + result.data.notes.join(" ") : "Saved", "info")
+        }
     }
     CheckDialog {
         id: checkDialog
