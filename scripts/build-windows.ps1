@@ -6,7 +6,7 @@
 # QT_QPA_PLATFORM=offscreen, and a WiX/MSIX installer plus Authenticode signing.
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
-$qt = if ($env:QT_PREFIX) { $env:QT_PREFIX } else { "$HOME\Qt\6.9.3\msvc2022_64" }
+$qt = if ($env:QT_PREFIX) { $env:QT_PREFIX } else { "$HOME\Qt\$((Get-Content .qt-version).Trim())\msvc2022_64" }
 $env:QMAKE = "$qt\bin\qmake.exe"
 cargo build --release --locked -p reframe-app
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
