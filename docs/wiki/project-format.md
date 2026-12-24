@@ -17,7 +17,8 @@ my-video.reframe/
 ├── cache/              # thumbnails, waveforms, proxies, and what is known about the media in index/ (disposable)
 ├── autosave/
 │   ├── journal.log     # append-only operation log with checksums (see Autosave)
-│   └── checkpoints/    # the project before each of the agent's turns (see Autosave)
+│   ├── checkpoints/    # the project before each of the agent's turns (see Autosave)
+│   └── drafts/         # copies that helpers work in, until they are applied (see Autosave)
 └── .reframe.lock       # advisory lock so two processes cannot edit one project
 ```
 
@@ -377,6 +378,7 @@ Compound clips' inner clips are edited by ungrouping first.
 - `apply/undo/redo` append every applied operation (undo and redo as their `Restore`) to `autosave/journal.log`: one record per line, `<crc32 hex> <json>`, fsynced. The first record carries the CRC-32 of the `project.json` the log builds on, so a journal that outlived a successful save is recognised as stale and ignored.
 - A record of the agent also names its turn. Records of the user look as they always did, so older journals replay unchanged.
 - `checkpoint(turn, label)` writes the project to `autosave/checkpoints/<id>.json`: a line that describes the version, then the project. `Project::change_into(earlier)` makes the operation that goes back to it, which is an edit like any other. The newest 30 are kept, 64 MB at most, and never any media. Deleting the folder loses only the way back.
+- `draft::save` writes a copy of the project that somebody else works in to `autosave/drafts/<number>.json`: a line that says whose it is, the project it began with, and the draft, one line each. `merge(base, current, draft)` brings it back. Things are matched by id: what only one side changed is taken over, and what both changed is a conflict that stops everything. The main track counts as one thing, because every cut on it moves what follows. A draft numbers its new things in a range of its own (`Project::set_apart`). There are 8 at most.
 - After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
 - Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
 - `import_media(path)` brings a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; the name is reserved with `create_new`, so races cannot overwrite). It is split so the copy can run without the store: `plan_import(source, kind)` checks the file, the size limit (default 64 GiB, `StoreLimits`), the kind and the `media/` containment and returns a `Send` `ImportPlan`; `ImportPlan::run(progress)` clones the file where the platform allows it (`clonefile` on macOS, `FICLONE` on Linux) and otherwise copies it after a free-space check (unix), reports progress and can be cancelled; `finish_import` applies `import_asset`. Nothing is published until the final check passes, and a leftover `.import-*.part` is removed on open. The source is never modified and undo never deletes user media.

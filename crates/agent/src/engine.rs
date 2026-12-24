@@ -253,6 +253,16 @@ impl Shown {
     }
 }
 
+fn without_pictures(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Image(_) => *block = Block::Text(prompt::UNSEEN.to_owned()),
+            Block::ToolResult(result) => without_pictures(&mut result.content),
+            _ => {}
+        }
+    }
+}
+
 /// Messages of the user that arrive while a turn runs.
 pub trait Mailbox {
     /// What is to reach the model now, oldest first.
@@ -588,13 +598,25 @@ impl Engine<'_> {
         specs
     }
 
+    /// The conversation as this model can take it. A provider refuses a picture for a model without
+    /// eyes, and then every request after it; the user can change to one in the middle.
+    fn context(&self, conversation: &Conversation) -> Vec<Turn> {
+        let mut turns = conversation.context();
+        if !self.settings.capabilities.images {
+            for turn in &mut turns {
+                without_pictures(&mut turn.blocks);
+            }
+        }
+        turns
+    }
+
     /// Sends the conversation and returns the answer.
     fn ask(&mut self, conversation: &mut Conversation, tally: &mut Tally) -> Result<Answer, Halt> {
         let request = Request {
             model: self.settings.model.clone(),
             capabilities: self.settings.capabilities.clone(),
             system: self.settings.system.clone(),
-            turns: conversation.context(),
+            turns: self.context(conversation),
             tools: self.specs(),
             effort: self.settings.effort,
             max_output: self.settings.output(),
@@ -738,7 +760,7 @@ impl Engine<'_> {
     /// Lets the model write down what matters and goes on from there. The messages before stay in
     /// the file, for the user to read.
     fn shorten(&mut self, conversation: &mut Conversation, tally: &mut Tally) -> Result<(), Halt> {
-        let mut turns = conversation.context();
+        let mut turns = self.context(conversation);
         let ask = Block::Text(prompt::SUMMARIZE.to_owned());
         match turns.last_mut() {
             Some(last) if last.role == Role::User => last.blocks.push(ask),
@@ -838,7 +860,7 @@ fn last_words(conversation: &Conversation) -> String {
 }
 
 /// The conversation as plain words, for a model that did not take part in it. Long results are cut.
-pub(crate) fn retell(turns: &[Turn]) -> String {
+pub fn retell(turns: &[Turn]) -> String {
     const LONGEST: usize = 1_500;
     const WHOLE: usize = 60_000;
     let mut lines = Vec::new();

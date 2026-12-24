@@ -1136,6 +1136,9 @@ fn every_action_errors_typed() {
             "restore_version",
             json!({ "version": "../project" }).to_string(),
         ),
+        ("look_at_draft", json!({ "draft": 5 }).to_string()), // there are no drafts
+        ("accept_draft", json!({ "draft": 5 }).to_string()),
+        ("discard_draft", json!({ "draft": 5 }).to_string()),
         ("recover_project", String::new()),  // nothing to recover
         ("discard_recovery", String::new()), // nothing to discard
         (
@@ -1447,6 +1450,7 @@ fn every_action_errors_typed() {
     let never_fails = [
         "close_check",
         "versions",
+        "drafts",
         "undo",
         "redo",
         "begin_gesture",

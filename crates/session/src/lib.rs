@@ -10,6 +10,7 @@ pub mod check;
 mod dictation;
 pub mod dispatch;
 pub mod downloads;
+pub mod drafts;
 pub mod error;
 pub mod events;
 pub mod export_job;

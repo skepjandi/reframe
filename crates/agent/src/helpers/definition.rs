@@ -7,6 +7,7 @@
 //! description: 'Finds moments in long footage'
 //! tools: get_transcript look
 //! model: helper
+//! drafts: no
 //! limits:
 //!   rounds: 20
 //! result: |
@@ -80,7 +81,11 @@ pub struct Definition {
     pub tools: Vec<String>,
     pub skills: Vec<String>,
     pub model: Which,
+    /// It edits, in a draft of its own.
+    pub drafts: bool,
     pub budget: Budget,
+    /// Minutes of footage below which the main agent is faster on its own.
+    pub least_footage: u32,
     /// The JSON Schema of what it brings back.
     pub result: Value,
     #[serde(skip)]
@@ -113,6 +118,13 @@ impl Definition {
             Some("main") => Which::Main,
             Some(_) => return Err("`model` is main or helper".to_owned()),
         };
+        let drafts = match word("drafts") {
+            None | Some("no" | "false") => false,
+            Some("yes" | "true") => true,
+            Some(_) => return Err("`drafts` is yes or no".to_owned()),
+        };
+        let least = word("least-footage").unwrap_or("0").parse();
+        let least_footage = least.map_err(|_| "`least-footage` is a number of minutes")?;
         let result = word("result").ok_or("`result` is missing: the JSON Schema of the answer")?;
         let result: Value = serde_json::from_str(result)
             .map_err(|error| format!("`result` is not JSON: {error}"))?;
@@ -126,7 +138,9 @@ impl Definition {
             tools: list("tools"),
             skills: list("skills"),
             model,
+            drafts,
             budget: budget(fields.get("limits"))?,
+            least_footage,
             result,
             instructions: pack.document.body,
         })
@@ -174,6 +188,22 @@ pub struct Roster {
 }
 
 impl Roster {
+    /// Those that are part of reframe.
+    pub fn built_in() -> Roster {
+        let mut roster = Roster::default();
+        for (name, text) in super::built_in::ALL {
+            match Definition::parse(text, Some(name)) {
+                Ok(definition) => roster.all.push(definition),
+                Err(reason) => roster.left.push(Left {
+                    file: name.to_owned(),
+                    reason,
+                    digest: None,
+                }),
+            }
+        }
+        roster
+    }
+
     /// # Errors
     /// When a name is there twice.
     pub fn new(all: Vec<Definition>) -> Result<Roster, String> {
@@ -326,6 +356,7 @@ Look for it.";
         for (from, to, reason) in [
             ("rounds: 9", "rounds: none", "limits.rounds"),
             ("tools:", "model: best\ntools:", "main or helper"),
+            ("tools:", "drafts: 3\ntools:", "yes or no"),
             ("\"object\"", "\"text\"", "result"),
             ("result:", "answer:", "missing"),
             ("Look for it.", "", "instructions"),
@@ -334,6 +365,17 @@ Look for it.";
             let error = Definition::parse(&SCOUT.replace(from, to), None).unwrap_err();
             assert!(error.contains(reason), "{to}: {error}");
         }
+    }
+
+    #[test]
+    fn the_built_in_ones_are_whole() {
+        let roster = Roster::built_in();
+        assert_eq!(roster.left(), []);
+        assert_eq!(roster.all().len(), super::super::built_in::ALL.len());
+        let drafting = |name: &str| roster.get(name).unwrap().drafts;
+        assert_eq!((drafting("scout"), drafting("drafter")), (false, true));
+        let scout = roster.get("scout").unwrap();
+        assert_eq!((scout.least_footage, scout.budget.rounds), (10, 24));
     }
 
     #[test]

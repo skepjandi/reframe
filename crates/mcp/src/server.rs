@@ -12,7 +12,7 @@ use reframe_media::CancelToken;
 use reframe_skills::Library;
 use reframe_skills::hand::{self, USE_SKILL};
 use reframe_tools::desk::{Caller, Turn};
-use reframe_tools::{Code, Effect, Part, Reply, Tool, ToolError, catalogue};
+use reframe_tools::{Code, DRAFT, Effect, Part, Reply, Tool, ToolError, catalogue};
 use rmcp::ErrorData;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
@@ -82,7 +82,8 @@ pub struct Server {
 }
 
 impl Server {
-    /// Offers the tools that `offered` lets through.
+    /// Offers the tools that `offered` lets through. Helpers, and with them drafts, are the client's
+    /// own business.
     pub fn new(caller: Caller, offered: impl Fn(&Tool) -> bool) -> Server {
         Server::with(caller, None, offered)
     }
@@ -93,7 +94,8 @@ impl Server {
     }
 
     fn with(caller: Caller, chat: Option<RunningTurn>, offered: impl Fn(&Tool) -> bool) -> Server {
-        let tools = catalogue().into_iter().filter(|tool| offered(tool));
+        let tools = catalogue().into_iter();
+        let tools = tools.filter(|tool| tool.name != DRAFT && offered(tool));
         let mut tools: Vec<McpTool> = tools.map(|tool| described(&tool, chat.is_none())).collect();
         tools.push(wait_for_job());
         let skills = Library::built_in();

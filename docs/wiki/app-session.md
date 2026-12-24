@@ -131,6 +131,10 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `undo_turn` | `turn` | data: `{steps}` | Takes a whole turn of the agent back; refused when something was edited after it |
 | `versions` | — | data: `{versions: [{id, turn, label, made_at}]}` | The project before each turn, newest first; still there after a restart |
 | `restore_version` | `version` | — | Goes back to one of them, as one undoable step |
+| `drafts` | — | data: `{drafts: [{number, agent, label, made_at, finished}]}` | Copies of the project that others work in ([project format](project-format.md)); still there after a restart |
+| `look_at_draft` | `draft`? | — | Shows a draft in the player, or the project again; changes nothing |
+| `accept_draft` | `draft` | — | Brings a draft into the project as one undoable step. Refused, with what clashes, when both changed the same thing |
+| `discard_draft` | `draft` | — | Throws a draft away |
 | `begin_gesture` | — | data: `{gesture: id}` | Every edit until `end_gesture` merges into one undo step |
 | `end_gesture` | — | — | |
 
