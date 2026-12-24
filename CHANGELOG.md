@@ -64,6 +64,18 @@ No helper is part of reframe yet.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
 
+### build: one Qt version, and a setup that says what is missing
+
+**Area:** `build`
+
+- `cargo xtask setup` checks this computer and gives the command for everything that is missing, for the core only, for video or for the app. `cargo xtask run` starts the app.
+- The Qt version is in one file, `.qt-version`, for all scripts, workflows and platforms.
+- `cargo xtask ffmpeg` can download our FFmpeg build instead of compiling it, once builds are published. It trusts only the checksums in this repository.
+- FFmpeg is found on every Mac and on Linux without setting a variable.
+- A build without our FFmpeg stops with a clear message. Until now it could take the system's FFmpeg without a word.
+
+Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
