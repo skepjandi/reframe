@@ -8,6 +8,23 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
+
+**Area:** `fix(build)`, `fix(audio)`
+
+- The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
+- The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
+- The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
+- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
+- The wiki sync says when the GitHub wiki is switched off instead of failing.
+- The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
+### fix(core): a speed curve no longer pulls sound and picture apart
+
+**Area:** `fix(core)`
+
+- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
 ### feat(app): skills in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
@@ -35,6 +52,7 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -43,6 +61,7 @@ Not verified: with a real provider or a paid key, on a real phone, and with the 
 - All requests to one provider now share a pace, so that agents do not run into its limits for each other.
 
 No helper is part of reframe yet.
+
 ### feat(core): a brief says what the video is for
 
 **Area:** `feat(core)`, `feat(agent)`
@@ -139,6 +158,7 @@ Nothing uses this in the app yet.
 - Path data is read by the parser from OpenDesigner.
 
 Not drawn yet: that is #108.
+
 ### feat(engine): effects, filters and blending on high-precision and HDR pictures
 
 **Area:** `feat(engine)`, `feat(fx)`
@@ -146,6 +166,7 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+
 ### feat(render): graphics are drawn, and clips can have motion blur
 
 **Area:** `feat(render)`
@@ -264,6 +285,7 @@ Not verified: the frame rate on a phone.
 - Subtitle files match what is on screen.
 
 Not verified: a real transcription, which needs the speech models.
+
 ### perf(render): smooth playback of two clips from one recording, and less memory
 
 **Area:** `perf(render)`, `perf(media)`
