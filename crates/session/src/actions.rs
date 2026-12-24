@@ -12,6 +12,7 @@ use reframe_core::camera;
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
+use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
@@ -219,16 +220,29 @@ impl EditorState {
         self.batch(vec![Operation::RemoveAsset { asset }])
     }
 
+    /// Says whose work a file is. Empty parts are left out; an empty credit removes it.
+    pub fn set_credit(&mut self, asset: Id, credit: Credit) -> Result<Outcome> {
+        let credit = Some(credit);
+        self.batch(vec![Operation::SetCredit { asset, credit }])
+    }
+
+    /// The files the video uses, what their licences ask for, and the text for beside the video.
+    pub fn credits(&self) -> Outcome {
+        let used = credit::used(self.project());
+        let entries = used.iter().map(|used| {
+            json!({ "asset": used.asset.0.to_string(), "name": used.name, "terms": used.terms,
+                "credit": used.credit })
+        });
+        Outcome::data(json!({
+            "used": entries.collect::<Vec<_>>(),
+            "text": credit::text(self.project()),
+        }))
+    }
+
     /// Imports one generated starter-pack file through the same validated, undoable path as
     /// ordinary media. Templates are data files, not media imports.
     pub fn import_bundled(&mut self, key: &str) -> Result<Outcome> {
-        let (path, kind) = crate::bundled::asset_path(key)
-            .ok_or_else(|| AppError::missing(format!("there is no bundled asset {key:?}")))?;
-        if kind == "template" {
-            return Err(AppError::invalid(
-                "a template is project data, not a media asset",
-            ));
-        }
+        let (path, _) = crate::stock::file(key)?;
         let report = self.import_media(&[path])?;
         if let Some((_, message)) = report.failed.first() {
             return Err(AppError::state(message.clone()));

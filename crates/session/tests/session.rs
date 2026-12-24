@@ -1306,6 +1306,20 @@ fn every_action_errors_typed() {
         ("import_captions", json!({}).to_string()), // neither text nor path
         ("export_captions", json!({ "format": "bogus" }).to_string()),
         ("export_timeline", String::new()), // no path
+        // library
+        ("search_library", json!({ "kind": 5 }).to_string()),
+        (
+            "add_from_library",
+            json!({ "key": "sfx/bogus" }).to_string(),
+        ),
+        (
+            "listen_to_library",
+            json!({ "key": "sfx/bogus" }).to_string(),
+        ),
+        ("set_favourite", String::new()),
+        ("set_library_folder", String::new()),
+        ("suggest_sounds", String::new()), // nothing happens anywhere
+        ("set_credit", json!({ "asset": 999_999 }).to_string()),
         ("add_cue", json!({ "text": "x", "lane": 999 }).to_string()), // lane out of range
         (
             "update_cue",
@@ -1470,6 +1484,7 @@ fn every_action_errors_typed() {
         "close_dictation",
         "export_colors",
         "kits",
+        "credits",
     ];
     for action in ACTIONS {
         assert!(
@@ -1492,7 +1507,7 @@ fn bundled_assets_import_through_the_validated_undoable_path() {
 
     let catalog = must(&mut state, "bundled_assets", "");
     assert_eq!(catalog.data["installed"], true);
-    assert_eq!(catalog.data["packs"].as_array().unwrap().len(), 5);
+    assert_eq!(catalog.data["packs"].as_array().unwrap().len(), 3);
 
     for (key, kind) in [
         ("luts/warm-gold", reframe_core::AssetKind::Lut),

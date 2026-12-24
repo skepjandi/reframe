@@ -859,6 +859,7 @@ impl EditorState {
                             .as_ref()
                             .and_then(|a| a.poster.as_ref())
                             .map(|_| format!("image://thumbs/asset/{}", asset.id.0)),
+                        credit: asset.credit.clone(),
                         lut_colors: (asset.kind == AssetKind::Lut).then_some(asset.lut_colors),
                         waveform_buckets: analysis.and_then(|a| a.peaks).map_or(0, |p| p.len()),
                     }

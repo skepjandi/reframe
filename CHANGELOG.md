@@ -72,6 +72,18 @@ Not verified: battery use on a real phone.
 
 Not verified: with a real model, and on a phone.
 
+### feat(app): a library with icons, backgrounds, sounds and music
+
+**Area:** `feat(app)`, `feat(audio)`, `feat(core)`
+
+- *Library* has over 2,100 icons and shapes, 11 moving backgrounds, 43 sound effects, 12 music loops and the stickers, with a search and favourites, all without a download. Sounds can be heard before they are added, and music goes on until the end of your video.
+- Choose folders of your own to have their files in the same search.
+- *Suggest sounds* puts quiet effects on cuts, transitions and entrances. One undo takes them away.
+- Keep source and licence with every file. The export warns about licences that do not allow commercial use or changes, and can write a file with the credits beside the video.
+- The sounds are made on your device now, so the app is 1.8 MB smaller although there are six times as many.
+
+Not verified: how the sounds are liked, and the panel on a real phone.
+
 ### feat(render): export without a background
 
 **Area:** `feat(render)`, `feat(media)`, `feat(app)`

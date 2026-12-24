@@ -15,6 +15,7 @@ use reframe_ai::planner::AutoCutConfig;
 use reframe_core::brief::{BriefChange, Who};
 use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
+use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
@@ -101,6 +102,14 @@ pub const ACTIONS: &[&str] = &[
     "licences",
     "licence_text",
     "import_bundled",
+    "search_library",
+    "add_from_library",
+    "listen_to_library",
+    "set_favourite",
+    "set_library_folder",
+    "suggest_sounds",
+    "set_credit",
+    "credits",
     "import_media",
     "start_import",
     "cancel_import",
@@ -916,6 +925,35 @@ impl EditorState {
                 Ok(Outcome::data(json!({"families": families})))
             }
             "import_bundled" => self.import_bundled(a.str("key")?),
+            "search_library" => Ok(
+                self.search_library(a.opt_str("kind")?, a.opt_str("query")?.unwrap_or_default())
+            ),
+            "add_from_library" => {
+                let colors = a.opt_str("colors")?.unwrap_or_default().split_whitespace();
+                let colors =
+                    colors.map(|color| color.parse().map_err(|_| bad("colors", "#rrggbb")));
+                let colors: Vec<reframe_core::Rgba> = colors.collect::<Result<_>>()?;
+                self.add_from_library(a.str("key")?, a.opt_ticks("at")?, &colors)
+            }
+            "listen_to_library" => self.listen_to_library(a.opt_str("key")?.unwrap_or_default()),
+            "set_favourite" => self.set_favourite(a.str("key")?, a.flag("on", true)?),
+            "set_library_folder" => {
+                self.set_library_folder(&path_from_url(a.str("folder")?), a.flag("on", true)?)
+            }
+            "suggest_sounds" => self.suggest_sounds(),
+            "set_credit" => {
+                let part = |name| -> Result<String> {
+                    Ok(a.opt_str(name)?.unwrap_or_default().trim().to_owned())
+                };
+                let credit = Credit {
+                    title: part("title")?,
+                    author: part("author")?,
+                    licence: part("licence")?,
+                    source: part("source")?,
+                };
+                self.set_credit(a.id("asset")?, credit)
+            }
+            "credits" => Ok(self.credits()),
             "remove_asset" => self.remove_asset(a.id("asset")?),
             "asset_waveform" => self.asset_waveform(
                 a.id("asset")?,
@@ -1439,7 +1477,9 @@ impl EditorState {
                 settings.cover_time = a.opt_ticks("cover_time")?;
                 settings.transparent = a.flag("transparent", false)?;
                 settings.clip = a.opt_id("clip")?;
+                let credits = a.flag("credits", false)?;
                 self.start_export(&settings)?;
+                self.credits_beside = credits.then(|| credit::text(self.project())).flatten();
                 none
             }
             "export_colors" => Ok(Outcome::data(json!(available_colors()))),

@@ -14,6 +14,7 @@ BottomSheet {
     property alias canvasFps: form.canvasFps
     property alias playheadTicks: form.playheadTicks
     property alias ranges: form.ranges
+    property alias credits: form.credits
     property alias hdrProject: form.hdrProject
     property alias available: form.available
     property alias form: form

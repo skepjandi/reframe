@@ -347,31 +347,27 @@ QtObject {
         t.check(picker !== null && picker.opened && picker.y + picker.height >= t.height - 1, "a dropdown opens as a sheet at the bottom")
         t.key(Qt.Key_Escape)
         t.clear()
-        var included = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; included: [{key: "sfx/ding", name: "Ding", pack: "sfx", packName: "Sound effects", icon: "audio-lines"}]; property var log: []; onIncludedImported: key => log.push(key) }')
+        var pool = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; property int asked: 0; onLibraryRequested: asked++ }')
         t.pause()
-        var browse = findByName(included, "Browse assets included with Reframe")
-        t.check(browse !== null, "the included library is available with no project media")
-        t.tap(t.at(browse))
+        t.tap(t.at(findByName(pool, "Browse the library that comes with Reframe")))
+        t.eq(pool.asked, 1, "the library is one tap away from an empty project")
+        t.clear()
+        var shelf = t.make('LibraryPanel { x: 0; y: 0; width: 360; height: 600; property var log: [];'
+            + ' run: (action, args) => { if (action !== "search_library") log.push([action, args]); return ({ ok: true, data: { folders: [], items: ['
+            + ' { key: "icon/heart", name: "Heart", kind: "icon", group: "Icons", path: "M2 9.5", favourite: false },'
+            + ' { key: "sfx/ding", name: "Ding", kind: "sound", group: "Bells", path: null, favourite: true }] } }) } }')
         t.pause()
-        var includedMenu = null
-        for (var j = 0; j < included.data.length; j++)
-            if (included.data[j].sheet !== undefined && included.data[j].name === "Included with Reframe")
-                includedMenu = included.data[j]
-        t.check(includedMenu !== null && includedMenu.opened, "included asset packs open as an action sheet")
-        var soundPack = findByAccessibleName(includedMenu.contentItem, "Sound effects")
-        t.check(soundPack !== null, "the action sheet lists the sound pack")
-        t.tap(t.at(soundPack))
+        t.tap(t.at(findByAccessibleName(shelf, "Listen to Ding")))
         t.pause()
-        var assetsMenu = null
-        for (var k = 0; k < included.data.length; k++)
-            if (included.data[k].sheet !== undefined && included.data[k].name === "Sound effects")
-                assetsMenu = included.data[k]
-        t.check(assetsMenu !== null && assetsMenu.opened, "choosing a pack lists its contents")
-        var ding = findByAccessibleName(assetsMenu.contentItem, "Ding")
-        t.check(ding !== null, "the pack lists a bundled sound")
-        t.tap(t.at(ding))
+        t.check(findByAccessibleName(shelf, "Listen to Heart") === null, "a picture cannot be heard")
+        t.tap(t.at(findByAccessibleName(shelf, "Stop Ding")))
+        t.tap(t.at(findByAccessibleName(shelf, "Keep Heart as a favourite")))
         t.pause()
-        t.same(included.log, ["sfx/ding"], "choosing an included row reports its import key")
+        t.tap(t.at(findByAccessibleName(shelf, "Add Heart")))
+        t.pause()
+        t.same(shelf.log, [["listen_to_library", { key: "sfx/ding" }], ["listen_to_library", {}],
+                           ["set_favourite", { key: "icon/heart", on: true }], ["add_from_library", { key: "icon/heart" }]],
+               "the library listens, keeps and adds")
         t.clear()
 
         var md = t.make('Modal { title: "Rename"; acceptText: "Save"; property var log: []; onAccepted: log.push("ok"); onRejected: log.push("no") }')
@@ -447,7 +443,7 @@ QtObject {
 
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
             + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
-            + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
+            + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
         ex.open()
         t.pause()
         // the button is reachable whatever the height: the sheet scrolls to it

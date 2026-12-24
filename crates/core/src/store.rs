@@ -809,6 +809,18 @@ impl ProjectStore {
         }
     }
 
+    /// The operation that records a finished import, for whoever does more in the same step. `None`: the
+    /// project has the file already.
+    pub fn registration(imported: &Imported) -> Option<Operation> {
+        match imported {
+            Imported::Existing(_) => None,
+            Imported::New { kind, name, .. } => Some(Operation::ImportAsset {
+                kind: *kind,
+                path: format!("{MEDIA_DIR}/{name}"),
+            }),
+        }
+    }
+
     /// Deletes the file of an import that was given up after it was done.
     pub fn forget_import(&self, imported: &Imported) {
         if let Imported::New { name, .. } = imported {

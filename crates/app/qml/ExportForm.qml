@@ -48,6 +48,10 @@ Column {
     property bool includeCover: false
     property bool coverAtPlayhead: false
     property bool transparent: false
+    // what the video uses and what has to be said about it
+    property var credits: ({ used: [], text: null })
+    property bool writeCredits: true
+    readonly property var restricted: credits.used.filter(function (one) { return one.terms === "non_commercial" || one.terms === "no_changes" })
 
     readonly property var preset: presets.length > presetIndex ? presets[presetIndex] : ({ id: "", kind: "video", extension: "mp4", label: "" })
     readonly property string extension: preset.extension
@@ -113,6 +117,8 @@ Column {
             if (coverAtPlayhead)
                 o.cover_time = playheadTicks
         }
+        if (credits.text && writeCredits)
+            o.credits = true
         return o
     }
 
@@ -262,5 +268,22 @@ Column {
         selection: root.coverAtPlayhead ? 1 : 0
         model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
         onPicked: index => root.coverAtPlayhead = index === 1
+    }
+    Check {
+        visible: !!root.credits.text
+        text: "Write a file with the credits beside it"
+        follows: root.writeCredits
+        onToggled: on => root.writeCredits = on
+    }
+    Txt {
+        visible: root.restricted.length > 0
+        width: parent.width
+        color: Theme.danger
+        text: "Check the licence before you publish: " + root.restricted.map(function (one) {
+            return one.name + (one.terms === "non_commercial" ? " (not for commercial use)" : " (no changes allowed)")
+        }).join(", ")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
 }

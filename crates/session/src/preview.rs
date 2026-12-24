@@ -517,6 +517,8 @@ pub enum ImageId {
         draft: u32,
         picture: usize,
     },
+    /// A background of the library.
+    Stock(String),
     Waveform {
         clip: Id,
         asset_duration: Ticks,
@@ -527,7 +529,7 @@ pub enum ImageId {
 }
 
 /// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
-/// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]` and
+/// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]`, `thumbs/stock/<name of a background>` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
@@ -559,6 +561,7 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             draft: u32::try_from(number(draft)?).map_err(|_| bad())?,
             picture: usize::try_from(number(picture)?).map_err(|_| bad())?,
         }),
+        ["thumbs", "stock", name] => Ok(ImageId::Stock((*name).to_owned())),
         ["thumbs", "asset", asset, ..] => Ok(ImageId::AssetPoster(Id(number(asset)?))),
         [
             "waveforms",
@@ -716,6 +719,7 @@ impl ProviderHub {
                 let picture = versions.picture(draft, picture);
                 picture.ok_or_else(|| AppError::missing("this version is not drawn yet"))
             }
+            ImageId::Stock(name) => Ok(Arc::new(crate::stock::picture(&name)?)),
             ImageId::AssetPoster(asset) => {
                 let analyses = Arc::clone(&lock(&self.context).analyses);
                 let poster = lock(&analyses).get(&asset).and_then(|a| a.poster.clone());

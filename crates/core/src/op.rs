@@ -17,6 +17,7 @@ use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
 use crate::clip::{ClipKind, SourceColor};
 use crate::color::Rgba;
+use crate::credit::Credit;
 use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
@@ -147,6 +148,12 @@ pub enum Operation {
     ImportAsset {
         kind: AssetKind,
         path: String,
+    },
+    /// Says whose work a file is; without `credit` nobody knows.
+    SetCredit {
+        asset: Id,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credit: Option<Credit>,
     },
     /// Fails while any clip, LUT slot or background still uses the asset.
     RemoveAsset {

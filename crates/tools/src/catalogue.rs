@@ -332,6 +332,23 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "import_bundled",
             Left("the media of the project are what the user chose"),
         ),
+        (
+            "search_library",
+            Left("icons, backgrounds and sounds are the user's to choose for now"),
+        ),
+        (
+            "add_from_library",
+            Left("icons, backgrounds and sounds are the user's to choose for now"),
+        ),
+        ("listen_to_library", Left("for the user's ears")),
+        ("set_favourite", Left("the user's own list")),
+        ("set_library_folder", Left("the user's own folders")),
+        ("suggest_sounds", Left("one tap for the user")),
+        (
+            "set_credit",
+            Left("whose work a file is, only the user knows"),
+        ),
+        ("credits", Left("for publishing the video")),
         ("import_media", Left(FILES)),
         ("start_import", Left(FILES)),
         ("cancel_import", Left("imports are started by the user")),

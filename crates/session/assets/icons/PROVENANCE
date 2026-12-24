@@ -1,0 +1,7 @@
+Lucide icons, ISC licence (plus MIT for the Feather-derived icons; see LICENSE).
+Source:  https://github.com/lucide-icons/lucide
+Tag:     1.82.0
+Commit:  9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f
+Files:   lucide.json, made from icons/*.svg and icons/*.json of that commit: name, tags, categories and the
+         drawing as one line of path data. LICENSE is copied byte for byte.
+Tool:    crates/app/scripts/vendor_icon_paths.py

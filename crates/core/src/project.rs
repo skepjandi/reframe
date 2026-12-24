@@ -20,6 +20,7 @@ use crate::canvas::Canvas;
 use crate::caption::Captions;
 use crate::clip::{Clip, ClipKind};
 use crate::color::Rgba;
+use crate::credit::Credit;
 use crate::effects::{EffectRegistry, SyntaxOnly};
 use crate::extensions::{Extensions, MAX_EXTENSION_BYTES};
 use crate::facts::AssetFacts;
@@ -163,6 +164,9 @@ pub struct Asset {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<AssetFacts>,
+    /// Whose work it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
     /// Only LUTs have colours of their own to state.
     #[serde(default, skip_serializing_if = "LutColors::is_default")]
     pub lut_colors: LutColors,
@@ -178,6 +182,7 @@ impl Asset {
             kind,
             path,
             facts: None,
+            credit: None,
             lut_colors: LutColors::default(),
             extensions: Extensions::default(),
         }
@@ -574,6 +579,9 @@ impl Project {
             field(asset.id, asset.extensions.validate())?;
             if let Some(facts) = &asset.facts {
                 field(asset.id, facts.validate())?;
+            }
+            if let Some(credit) = &asset.credit {
+                field(asset.id, credit.validate())?;
             }
         }
         field(Id(0), self.extensions.validate())?;

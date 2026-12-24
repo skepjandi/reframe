@@ -38,7 +38,7 @@ Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, m
 Canvas    { width, height, frame_rate: {num, den}, background, color? { range: normal|hdr, precision: standard|high, blending: classic|light } }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
-Asset     { id, kind: video|audio|image|lut, path: "media/…", facts?: Facts, lut_colors?: { input, output }, extensions? }
+Asset     { id, kind: video|audio|image|lut, path: "media/…", facts?: Facts, credit?: { title, author, licence, source }, lut_colors?: { input, output }, extensions? }
 Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes }   // what the file said at import
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
@@ -292,6 +292,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | Operation | Fields | Notes |
 |-----------|--------|-------|
 | `import_asset` | `kind`, `path` | registers a file already under `media/`; duplicate path is an error |
+| `set_credit` | `asset`, `credit?` `{title?, author?, licence?, source?}` | whose work a file is; at most 300 letters each |
 | `remove_asset` | `asset` | fails while anything still uses it |
 | `add_track` | `kind` (overlay/audio), `index?` | overlays default to the top, audio to the end |
 | `remove_track` | `track` | not the main track |

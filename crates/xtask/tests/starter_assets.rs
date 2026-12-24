@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::GenericImageView;
-use reframe_xtask::starter::{self, AUDIO_BUDGET_BYTES, TOTAL_BUDGET_BYTES};
+use reframe_xtask::starter::{self, TOTAL_BUDGET_BYTES};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -110,14 +110,6 @@ fn every_listed_asset_validates_with_its_real_format_parser() {
                         .validate()
                         .unwrap_or_else(|e| panic!("{}: {e}", entry.key));
                 }
-                "audio" => {
-                    // The decode itself uses the real FFmpeg-backed AudioDecoder in
-                    // crates/media/tests/bundled_packs.rs; here pin the PCM container header.
-                    let bytes = fs::read(path).unwrap();
-                    assert_eq!(&bytes[..4], b"RIFF", "{}", entry.key);
-                    assert_eq!(&bytes[8..12], b"WAVE", "{}", entry.key);
-                    assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 16);
-                }
                 "image" => {
                     let image = image::open(path).unwrap_or_else(|e| panic!("{}: {e}", entry.key));
                     assert_eq!(image.dimensions(), (512, 512), "{}", entry.key);
@@ -126,14 +118,14 @@ fn every_listed_asset_validates_with_its_real_format_parser() {
             }
         }
     }
-    assert_eq!(count, 26);
+    assert_eq!(count, 17);
 }
 
 #[test]
 fn provenance_is_present_per_pack_and_sizes_stay_in_budget() {
     let root = committed_packs();
     let manifest = manifest(&root);
-    assert_eq!(manifest.packs.len(), 5);
+    assert_eq!(manifest.packs.len(), 3);
     for pack in &manifest.packs {
         assert_eq!(pack.provenance.version, starter::VERSION, "{}", pack.id);
         assert!(pack.provenance.source.contains("crates/xtask/src/starter"));
@@ -141,18 +133,7 @@ fn provenance_is_present_per_pack_and_sizes_stay_in_budget() {
         assert_eq!(pack.provenance.date, starter::DATE);
         assert!(pack.provenance.deterministic);
     }
-    let audio_bytes: u64 = manifest
-        .packs
-        .iter()
-        .filter(|p| p.kind == "audio")
-        .flat_map(|p| &p.assets)
-        .map(|a| fs::metadata(root.join(&a.file)).unwrap().len())
-        .sum();
     let total_bytes: u64 = files(&root).values().map(|b| b.len() as u64).sum();
-    assert!(
-        audio_bytes <= AUDIO_BUDGET_BYTES,
-        "audio pack is {audio_bytes} bytes"
-    );
     assert!(
         total_bytes <= TOTAL_BUDGET_BYTES,
         "all packs are {total_bytes} bytes"

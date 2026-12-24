@@ -570,9 +570,6 @@ ApplicationWindow {
         var paths = urls.map(function (url) { return url.toString() })
         importPaths(paths, { x: x, y: y })
     }
-    function importIncluded(key) {
-        withFolder(function () { includedAsset(key) })
-    }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
     function ensureClipSelected() {
@@ -589,6 +586,7 @@ ApplicationWindow {
             act("select", { clips: [String(pick.id)] })
     }
     property var exportColors: ({})
+    property var exportCredits: ({ used: [], text: null })
     function uniqueExportPath(extension) {
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
@@ -1266,6 +1264,7 @@ ApplicationWindow {
             canvas: canvasPanel,
             brand: brandPanel,
             color: colorPanel,
+            library: libraryPanel,
             stickers: stickerPanel,
             charts: chartPanel,
             adjust: inspectorPanel,
@@ -1286,6 +1285,7 @@ ApplicationWindow {
             else {
                 // asked now and not at the start: it opens every encoder once
                 win.exportColors = act("export_colors", {}).data
+                win.exportCredits = act("credits", {}).data
                 Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
             }
         }
@@ -1539,7 +1539,6 @@ ApplicationWindow {
         id: mediaPanel
         MediaPanel {
             assets: assetData.assets
-            included: win.includedEntries
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
@@ -1548,7 +1547,7 @@ ApplicationWindow {
             onImportCancelRequested: act("cancel_import", {})
             library: win.libraryFolder !== ""
             onSaveAsRequested: win.saveAs()
-            onIncludedImported: key => win.importIncluded(key)
+            onLibraryRequested: win.openLibrary("")
             onAssetSelected: id => win.mediaSelection = id
             onAssetAdded: id => {
                 win.mediaSelection = id
@@ -1561,6 +1560,13 @@ ApplicationWindow {
                 if (action === "sticker") act("add_sticker", { asset: id })
                 else if (action === "look") { win.ensureClipSelected(); act("set_lut", { lut: id }) }
                 else if (action === "captions") win.transcribe({ asset: id })
+                else if (action === "credit") {
+                    var asset = assetData.assets.filter(function (a) { return String(a.id) === id })[0]
+                    creditDialog.assetId = id
+                    creditDialog.fileName = asset ? asset.name : ""
+                    creditDialog.credit = asset && asset.credit ? asset.credit : null
+                    creditDialog.open()
+                }
             }
             onRecentForgotten: path => act("forget_recent", { folder: path })
             onRecentOpened: path => win.openProject(path)
@@ -1829,11 +1835,55 @@ ApplicationWindow {
             hasClip: inspectorData.clip !== null
             onImportRequested: win.requestImport()
             onExtractRequested: act("extract_audio", {})
+            onLibraryRequested: win.openLibrary("sound")
+            onSuggestRequested: win.withFolder(function () {
+                var made = act("suggest_sounds", {})
+                if (made.ok)
+                    shell.toasts.show(made.created.length === 1 ? "1 sound added. Undo takes it away" : made.created.length + " sounds added. Undo takes all of them away", "info")
+            })
             recording: backend.recording
             canRecord: win.canRecord
             onRecordRequested: win.record(true)
             onRecordStopRequested: win.record(false)
             onRecordCancelRequested: { act("pause", {}); act("cancel_voiceover", {}) }
+        }
+    }
+    property string libraryKind: ""
+    function openLibrary(kind) {
+        libraryKind = kind
+        shell.pickPhoneTool("library")
+    }
+    CreditDialog {
+        id: creditDialog
+        onSaved: credit => act("set_credit", Object.assign({ asset: assetId }, credit))
+    }
+    FolderDialog {
+        id: libraryFolderDialog
+        title: "Choose a folder for the library"
+        property var panel: null
+        onAccepted: {
+            act("set_library_folder", { folder: selectedFolder.toString() })
+            if (panel)
+                panel.look()
+        }
+    }
+    Component {
+        id: libraryPanel
+        LibraryPanel {
+            id: libraryView
+            kind: win.libraryKind
+            canFolder: !Theme.touch
+            // files are copied into the project's folder, so there has to be one
+            run: function (action, args) {
+                if (action !== "add_from_library" || project.folder)
+                    return act(action, args)
+                win.withFolder(function () { act(action, args) })
+                return ({ ok: false })
+            }
+            onFolderRequested: {
+                libraryFolderDialog.panel = libraryView
+                libraryFolderDialog.open()
+            }
         }
     }
     Component {
@@ -2015,6 +2065,7 @@ ApplicationWindow {
         ranges: win.exportRanges
         hdrProject: win.project.color.range === "hdr"
         available: win.exportColors
+        credits: win.exportCredits
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
@@ -2041,6 +2092,7 @@ ApplicationWindow {
             ranges: win.exportRanges
             hdrProject: project.color.range === "hdr"
             available: win.exportColors
+            credits: win.exportCredits
         }
     }
     TemplateDialog {

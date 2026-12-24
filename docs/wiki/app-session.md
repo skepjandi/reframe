@@ -192,7 +192,14 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `bundled_assets` | none | data: `{installed, packs}` | Lists the local generated starter packs and their asset keys; `installed` is false when the pack directory is unavailable |
 | `licences` | none | data: `{installed, error, target, components}` | Lists the licence texts in the `licenses/` folder beside the app (`components` sorted by kind then name, each with `name, version, license, kind, source, files, libraries`); without a usable folder it lists the built-in reframe licence with `installed` false, and `error` is set when the index itself is broken |
 | `licence_text` | `file` (a path listed in the catalogue) | data: `{text}` | Reads one licence file as UTF-8; a path not listed in the index is refused, so the dialog cannot read arbitrary files |
-| `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT, WAV or PNG into `media/` through `import_media`; templates are data files and are not imported as media |
+| `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT or PNG, or a sound of the library, into `media/` through `import_media`; templates are data files and are not imported as media |
+| `search_library` | `kind?` (`icon`, `shape`, `background`, `sound`, `music`, `sticker`, `favourite`, `own`), `query?` | data: `{items: [{key, name, kind, group, path, favourite}], folders}` | At most 240, names that begin with the words first ([Library](./library.md)) |
+| `add_from_library` | `key`, `at?` (ticks, default playhead), `colors?` (`#rrggbb`, with spaces between) | created: clips | One undo step, its file included |
+| `listen_to_library` | `key?` | — | Plays a sound once without changing the project; without `key` it stops |
+| `set_favourite`, `set_library_folder` | `key` or `folder`, `on?` | — | Kept in `library.json` of the app's settings folder |
+| `suggest_sounds` | — | created: clips | Quiet effects on transitions, cuts and entrances |
+| `set_credit` | `asset`, `title?`, `author?`, `licence?`, `source?` | — | Whose work a file is; all empty removes it |
+| `credits` | — | data: `{used: [{asset, name, terms, credit}], text}` | For the files the video uses. `start_export` with `credits: true` writes `text` beside the video |
 | `clip_waveform` | `clip` (id), `buckets?` (default 200) | data: `{peaks: …}` | The span the clip plays (trim, speed, reverse applied). "that clip makes no sound" |
 
 ### Tracks

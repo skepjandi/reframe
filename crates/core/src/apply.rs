@@ -301,6 +301,12 @@ impl Run {
                 p.assets.push(Asset::new(id, *kind, path.clone()));
                 Ok(())
             }
+            O::SetCredit { asset, credit } => {
+                let known = p.assets.iter_mut().find(|known| known.id == *asset);
+                let known = known.ok_or(OpError::MissingAsset(*asset))?;
+                known.credit = credit.clone().filter(|credit| !credit.is_empty());
+                Ok(())
+            }
             O::RemoveAsset { asset } => {
                 let before = p.assets.len();
                 p.assets.retain(|a| a.id != *asset);

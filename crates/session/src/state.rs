@@ -330,6 +330,8 @@ pub struct EditorState {
     export: Option<ExportJob>,
     /// Waits for the clips that `export` draws.
     timeline_file: Option<TimelineFile>,
+    /// Written beside the video when the export is done.
+    pub(crate) credits_beside: Option<String>,
     pub(crate) export_status: ExportStatus,
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
@@ -469,6 +471,7 @@ impl EditorState {
             audio: AudioEngine::new(factory),
             export: None,
             timeline_file: None,
+            credits_beside: None,
             export_status: ExportStatus::idle(),
             proxy: None,
             proxy_status: ProxyStatus::idle(),
@@ -1731,6 +1734,8 @@ impl EditorState {
     }
 
     fn run_export(&mut self, requests: Vec<ExportRequest>, output: &Path) -> Result<()> {
+        // Those of an export that failed belong to nothing.
+        self.credits_beside = None;
         self.refuse_unmeasured()?;
         let project = self.project().clone();
         let sink = self.events.sink();
@@ -2086,6 +2091,14 @@ impl EditorState {
                 };
                 match result {
                     Ok(path) => {
+                        if let Some(text) = self.credits_beside.take() {
+                            let video = Path::new(&path);
+                            let name = video.file_stem().unwrap_or_default().to_string_lossy();
+                            let file = video.with_file_name(format!("{name}-credits.txt"));
+                            if let Err(error) = std::fs::write(&file, text) {
+                                self.set_error(Some(format!("{}: {error}", file.display())));
+                            }
+                        }
                         self.export_status.state = ExportState::Finished;
                         self.export_status.output = Some(path);
                         self.export_status.done = self.export_status.total;

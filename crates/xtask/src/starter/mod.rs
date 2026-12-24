@@ -1,4 +1,4 @@
-//! The bundled starter-asset packs: colour LUTs, sounds, stickers and templates, all generated
+//! The bundled starter-asset packs: colour LUTs, stickers and templates, all generated
 //! here (AGENTS.md invariant 10) by deterministic code — no third-party content, no network,
 //! no clock. `cargo xtask starter-assets` writes the committed files under `assets/packs/`;
 //! the tests byte-compare a fresh run against the committed tree, so the outputs are
@@ -11,7 +11,6 @@ pub mod luts;
 pub mod manifest;
 pub mod shapes;
 pub mod templates;
-pub mod wav;
 
 use std::fs;
 use std::path::Path;
@@ -27,10 +26,8 @@ pub const SOURCE: &str = "crates/xtask/src/starter (`cargo xtask starter-assets`
 /// Licence line recorded per pack: our own work, nothing derived from another product.
 pub const LICENSE: &str = "Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content";
 
-/// The audio packs (SFX plus music beds) may not grow past this; the WAVs are uncompressed.
-pub const AUDIO_BUDGET_BYTES: u64 = 2 * 1024 * 1024;
 /// All packs together may not grow past this.
-pub const TOTAL_BUDGET_BYTES: u64 = 4 * 1024 * 1024;
+pub const TOTAL_BUDGET_BYTES: u64 = 1536 * 1024;
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> XtaskError + '_ {
     move |source| XtaskError::Io {
@@ -71,30 +68,6 @@ pub fn generate(out: &Path) -> Result<(), XtaskError> {
         });
     }
     packs.push(pack("luts", "Colour looks", "lut", lut_files));
-
-    let mut sfx_files = Vec::new();
-    for sound in wav::sfx() {
-        let file = format!("audio/sfx/{}.wav", sound.key);
-        write(&out.join(&file), &wav::wav_bytes(&(sound.render)()))?;
-        sfx_files.push(manifest::AssetEntry {
-            key: format!("sfx/{}", sound.key),
-            name: sound.name.to_owned(),
-            file,
-        });
-    }
-    packs.push(pack("sfx", "Sound effects", "audio", sfx_files));
-
-    let mut bed_files = Vec::new();
-    for bed in wav::beds() {
-        let file = format!("audio/beds/{}.wav", bed.key);
-        write(&out.join(&file), &wav::wav_bytes(&(bed.render)()))?;
-        bed_files.push(manifest::AssetEntry {
-            key: format!("beds/{}", bed.key),
-            name: bed.name.to_owned(),
-            file,
-        });
-    }
-    packs.push(pack("beds", "Music beds", "audio", bed_files));
 
     let mut sticker_files = Vec::new();
     for shape in shapes::shapes() {
@@ -149,7 +122,7 @@ mod tests {
         generate(out.path()).unwrap();
         let text = fs::read_to_string(out.path().join("manifest.json")).unwrap();
         let manifest: manifest::Manifest = serde_json::from_str(&text).unwrap();
-        assert_eq!(manifest.packs.len(), 5, "pack count changed");
+        assert_eq!(manifest.packs.len(), 3, "pack count changed");
         for pack in &manifest.packs {
             assert_eq!(pack.provenance.version, VERSION, "{}", pack.id);
             for asset in &pack.assets {
@@ -162,7 +135,7 @@ mod tests {
         }
         assert_eq!(
             manifest.packs.iter().map(|p| p.assets.len()).sum::<usize>(),
-            8 + 6 + 3 + 6 + 3,
+            8 + 6 + 3,
             "pack sizes changed"
         );
     }

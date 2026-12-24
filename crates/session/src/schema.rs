@@ -414,6 +414,9 @@ pub struct AssetJson {
     pub uses: usize,
     /// `image://thumbs/asset/<id>` once the background worker made the poster.
     pub poster: Option<String>,
+    /// Whose work it is, as the user said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<reframe_core::credit::Credit>,
     /// What a look expects and gives; `None` for everything else.
     pub lut_colors: Option<LutColors>,
     /// Peak count of the asset waveform once made (read them with `asset_waveform`).

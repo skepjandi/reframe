@@ -51,6 +51,7 @@ FocusScope {
         { id: "media", icon: "folder", label: "Media" },
         { id: "audio", icon: "audio-lines", label: "Audio" },
         { id: "text", icon: "type", label: "Text" },
+        { id: "library", icon: "package", label: "Library" },
         { id: "stickers", icon: "sticker", label: "Stickers" },
         { id: "charts", icon: "chart-spline", label: "Charts" },
         { id: "effects", icon: "sparkles", label: "Effects" },

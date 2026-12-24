@@ -26,6 +26,7 @@ Modal {
         note.text = ""
         playing = !Theme.reducedMotion
         picture = 0
+        tiles.positionViewAtBeginning()
     }
     onAccepted: if (ask >= 0) reply("None of these")
     // offered again while it was open, or thrown away

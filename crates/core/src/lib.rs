@@ -16,6 +16,7 @@ pub mod checkpoint;
 pub mod clip;
 pub(crate) mod clipedit;
 pub mod color;
+pub mod credit;
 pub(crate) mod diff;
 pub mod draft;
 mod ease;

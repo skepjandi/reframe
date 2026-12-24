@@ -331,6 +331,17 @@
     "Asset": {
       "additionalProperties": false,
       "properties": {
+        "credit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Credit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whose work it is."
+        },
         "extensions": {
           "$ref": "#/$defs/Extensions",
           "description": "Kept and written back unchanged ([`Extensions`])."
@@ -1702,6 +1713,27 @@
         "range": {
           "$ref": "#/$defs/ColorRange",
           "default": "normal"
+        }
+      },
+      "type": "object"
+    },
+    "Credit": {
+      "additionalProperties": false,
+      "description": "What the user, or whoever brought the file, said about it. Nobody checked it.",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "licence": {
+          "description": "Its name or short form: `CC BY 4.0`, `Bought at …`, `My own`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where it comes from, an address for example. Shown and never opened by itself.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
         }
       },
       "type": "object"

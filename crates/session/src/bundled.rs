@@ -92,6 +92,19 @@ pub fn catalog_json() -> Value {
     json!({"installed": true, "packs": packs})
 }
 
+/// Key and name of everything in the packs of `kind`.
+pub fn entries(kind: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let packs = catalog()
+        .into_iter()
+        .flat_map(|(_, catalog)| &catalog.packs);
+    let packs = packs.filter(move |pack| pack.kind == kind);
+    packs.flat_map(|pack| {
+        pack.assets
+            .iter()
+            .map(|entry| (entry.key.as_str(), entry.name.as_str()))
+    })
+}
+
 /// The files of every pack of `kind`, in catalog order.
 pub fn files_of_kind(kind: &str) -> Vec<PathBuf> {
     let Some((_, catalog)) = catalog() else {
@@ -156,13 +169,8 @@ mod tests {
     fn catalog_lists_all_importable_packs_and_resolves_only_pack_paths() {
         let value = catalog_json();
         assert_eq!(value["installed"], true);
-        assert_eq!(value["packs"].as_array().map(Vec::len), Some(5));
-        for key in [
-            "luts/warm-gold",
-            "sfx/ding",
-            "beds/calm-bed",
-            "stickers/star",
-        ] {
+        assert_eq!(value["packs"].as_array().map(Vec::len), Some(3));
+        for key in ["luts/warm-gold", "stickers/star"] {
             let (path, _) = asset_path(key).unwrap();
             assert!(path.is_file());
         }

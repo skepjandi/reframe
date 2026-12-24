@@ -289,6 +289,7 @@ Effect: file.
 | `preset` | string, optional | From `list_catalog` export_presets; `mp4-h264` without it |
 | `short_side` | integer, optional | The shorter side in pixels, such as 1080 |
 | `to` | string, optional |  |
+| `transparent` | boolean, optional | No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp` |
 
 ## What no tool does
 
@@ -330,6 +331,14 @@ Effect: file.
 | `licences` | a page for people |
 | `licence_text` | a page for people |
 | `import_bundled` | the media of the project are what the user chose |
+| `search_library` | icons, backgrounds and sounds are the user's to choose for now |
+| `add_from_library` | icons, backgrounds and sounds are the user's to choose for now |
+| `listen_to_library` | for the user's ears |
+| `set_favourite` | the user's own list |
+| `set_library_folder` | the user's own folders |
+| `suggest_sounds` | one tap for the user |
+| `set_credit` | whose work a file is, only the user knows |
+| `credits` | for publishing the video |
 | `import_media` | it takes a path on this computer |
 | `start_import` | it takes a path on this computer |
 | `cancel_import` | imports are started by the user |

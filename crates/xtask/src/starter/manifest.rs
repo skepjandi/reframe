@@ -85,7 +85,7 @@ impl Manifest {
         }
         out.push_str(
             "\nRegenerate with `cargo xtask starter-assets` (it writes this folder). Sizes are \
-             budgeted: the audio pack stays under 2 MB, all packs together under 4 MB, checked by \
+             budgeted: all packs together stay under 1.5 MB, checked by \
              the same test. The SVG files under `stickers/svg/` are the vector masters of the \
              shipped PNGs; the image path loads the PNG today.\n",
         );
