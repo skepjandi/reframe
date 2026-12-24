@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: One job alone
+        type: choice
+        options: [all, windows-qt, macos-qt, android, proptest-long]
 
 permissions:
   contents: read
@@ -22,6 +27,7 @@ env:
 jobs:
   windows-qt:
     name: Windows, Qt app and media tests
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'windows-qt'
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -87,6 +93,7 @@ jobs:
 
   macos-qt:
     name: macOS, Qt app and media tests
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'macos-qt'
     runs-on: macos-latest
     timeout-minutes: 180
     steps:
@@ -126,6 +133,7 @@ jobs:
 
   android:
     name: Android arm64 build (no APK published)
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'android'
     # Not on macOS: GitHub often has no machine free, and then the job ends without a single step.
     runs-on: ubuntu-22.04
     timeout-minutes: 180
@@ -173,6 +181,7 @@ jobs:
 
   proptest-long:
     name: Property and hostile-input tests, many more cases
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'proptest-long'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:

@@ -6,6 +6,9 @@ xtask = "run --package reframe-xtask --bin xtask --"
 # another target.
 [env]
 FFMPEG_PKG_CONFIG_PATH = { value = "vendor/ffmpeg/host/lib/pkgconfig", relative = true }
+# An optimised Windows build of `aws-lc-sys` (TLS) needs the NASM assembler. Where it is not installed, the
+# objects that come with the crate are used.
+AWS_LC_SYS_PREBUILT_NASM = "1"
 
 # Cross-compilation linkers for the mobile targets. The names resolve through PATH: scripts/android-env.sh
 # puts the NDK's toolchain directory on PATH (API level 28 is Qt 6.9's minimum for Android).
