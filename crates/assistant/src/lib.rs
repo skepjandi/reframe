@@ -5,16 +5,15 @@ mod assistant;
 mod chat;
 #[cfg(test)]
 #[path = "../../tools/tests/common/mod.rs"]
-#[allow(dead_code, clippy::unwrap_used, clippy::panic)]
 mod common;
 #[cfg(feature = "connect")]
 mod connect;
 mod context;
 mod download;
+mod making;
 pub mod markdown;
 mod provider;
 pub mod secrets;
-mod making;
 mod servers;
 pub mod settings;
 mod skills;

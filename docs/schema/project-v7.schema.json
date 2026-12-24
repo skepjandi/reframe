@@ -351,6 +351,17 @@
         "kind": {
           "$ref": "#/$defs/AssetKind"
         },
+        "made": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Made"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when a service generated it."
+        },
         "path": {
           "description": "Relative, forward-slash path under `media/` inside the project folder.",
           "type": "string"
@@ -2274,6 +2285,41 @@
       },
       "required": [
         "clip"
+      ],
+      "type": "object"
+    },
+    "Made": {
+      "additionalProperties": false,
+      "description": "That a file was generated, and by whom.",
+      "properties": {
+        "at": {
+          "description": "Seconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by": {
+          "description": "The service.",
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "description": "What was asked for.",
+          "type": "string"
+        },
+        "terms": {
+          "description": "The address of the terms it was made under.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "model",
+        "prompt",
+        "at",
+        "terms"
       ],
       "type": "object"
     },

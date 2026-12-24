@@ -244,7 +244,11 @@ impl Policy {
                 "this is too much for the user to read; send at most {MAX_SENT} letters"
             )));
         }
-        if call.may_repeat && self.outside.contains(&(call.server.clone(), call.tool.clone())) {
+        if call.may_repeat
+            && self
+                .outside
+                .contains(&(call.server.clone(), call.tool.clone()))
+        {
             return Ok(None);
         }
         Ok(Some(Approval {
@@ -259,7 +263,8 @@ impl Policy {
 
     pub(crate) fn allow_outside(&mut self, call: &Outside) {
         if call.may_repeat {
-            self.outside.insert((call.server.clone(), call.tool.clone()));
+            self.outside
+                .insert((call.server.clone(), call.tool.clone()));
         }
     }
 

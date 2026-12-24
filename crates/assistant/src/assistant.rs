@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
-use reframe_agent::model::{GEMINI_ENDPOINT, Cancel, ModelError, ModelInfo, Provider, Usage, fetch_text};
+use reframe_agent::model::{
+    Cancel, GEMINI_ENDPOINT, ModelError, ModelInfo, Provider, Usage, fetch_text,
+};
 use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
-use reframe_outside::{Connection, Credentials, OutsideError, OutsideTool, Place, SignIn as ServerSignIn};
+use reframe_outside::{
+    Connection, Credentials, OutsideError, OutsideTool, Place, SignIn as ServerSignIn,
+};
 use reframe_session::state::EditorState;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
@@ -26,12 +30,12 @@ use zeroize::Zeroizing;
 
 use crate::chat::Chat;
 use crate::context;
+use crate::making::{Maker, Making, Purse};
 use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
+use crate::servers::{Kept, Reaching, Servers};
 use crate::settings::{Model, Settings};
 use crate::skills::Skills;
-use crate::making::{Maker, Making, Purse};
-use crate::servers::{Kept, Reaching, Servers};
 use crate::things;
 
 /// Words are drawn this often while they arrive, not one by one.
@@ -508,7 +512,9 @@ impl Assistant {
                     wake();
                     signing.finish(&*keys, &stop)?;
                 }
-                Connection::open(&config, keys, &stop)?.tools(&stop).map(Some)
+                Connection::open(&config, keys, &stop)?
+                    .tools(&stop)
+                    .map(Some)
             };
             let found = match look() {
                 Err(OutsideError::Stopped) => Ok(None),
@@ -534,7 +540,8 @@ impl Assistant {
             }
             "trust_server_tool" => {
                 let trust = read(&arguments["trust"])?;
-                self.servers.set_trust(id, text(arguments, "tool")?, trust)?;
+                self.servers
+                    .set_trust(id, text(arguments, "tool")?, trust)?;
             }
             _ => {
                 self.servers.remove(id)?;
@@ -773,7 +780,10 @@ impl Assistant {
             credentials: Arc::new(Kept(Arc::clone(&self.secrets))),
             caller: caller.clone(),
         };
-        let maker = self.project.clone().filter(|_| self.can_make && self.purse.is_on());
+        let maker = self
+            .project
+            .clone()
+            .filter(|_| self.can_make && self.purse.is_on());
         let tools = Making {
             tools,
             maker: maker.map(|project| Maker {

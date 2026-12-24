@@ -688,13 +688,8 @@ impl Caller {
     ///
     /// # Errors
     /// [`Code::Refused`] when it may not, by the mode or by the user's word.
-    pub fn may_call_outside(
-        &self,
-        turn: &Turn,
-        call: Outside,
-        cancel: &CancelToken,
-    ) -> Result<()> {
-        let asked = self.from_outside(turn, FromOutside::Call(call), cancel);
+    pub fn may_call_outside(&self, turn: &Turn, call: Outside, cancel: &CancelToken) -> Result<()> {
+        let asked = self.send_outside(turn, FromOutside::Call(call), cancel);
         asked.map(|_| ())
     }
 
@@ -707,15 +702,10 @@ impl Caller {
         made: Option<Made>,
         cancel: &CancelToken,
     ) -> Result<Reply> {
-        self.from_outside(turn, FromOutside::File(file, made), cancel)
+        self.send_outside(turn, FromOutside::File(file, made), cancel)
     }
 
-    fn from_outside(
-        &self,
-        turn: &Turn,
-        what: FromOutside,
-        cancel: &CancelToken,
-    ) -> Result<Reply> {
+    fn send_outside(&self, turn: &Turn, what: FromOutside, cancel: &CancelToken) -> Result<Reply> {
         self.ask(cancel, |answer| Order::Outside {
             seat: self.seat.seat,
             turn: turn.clone(),

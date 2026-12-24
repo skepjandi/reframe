@@ -120,7 +120,9 @@ impl Wish {
     pub fn check(&self) -> Result<(), String> {
         let letters = self.prompt.chars().count();
         if self.prompt.trim().is_empty() || letters > MAX_PROMPT {
-            return Err(format!("`prompt` needs 1 to {MAX_PROMPT} letters; it has {letters}"));
+            return Err(format!(
+                "`prompt` needs 1 to {MAX_PROMPT} letters; it has {letters}"
+            ));
         }
         let speaks = self.kind == Kind::VoiceOver;
         if !speaks && (self.voice.is_some() || self.style.is_some()) {
@@ -131,7 +133,11 @@ impl Wish {
         {
             return Err(format!("there is no voice {voice:?}"));
         }
-        if self.style.as_ref().is_some_and(|style| style.chars().count() > MAX_STYLE) {
+        if self
+            .style
+            .as_ref()
+            .is_some_and(|style| style.chars().count() > MAX_STYLE)
+        {
             return Err(format!("`style` has more than {MAX_STYLE} letters"));
         }
         if self.shape.is_some() && !matches!(self.kind, Kind::Picture | Kind::Video) {
@@ -272,14 +278,19 @@ pub fn make(
         body: Some(wish.body().to_string().into_bytes()),
     };
     let answer = send(call, cancel, explain)?.json()?;
-    if answer["status"].as_str().is_some_and(|status| status != "completed") {
+    if answer["status"]
+        .as_str()
+        .is_some_and(|status| status != "completed")
+    {
         let code = answer["errors"][0]["code"].as_str().unwrap_or_default();
         return Err(refusal(code).unwrap_or(ModelError::Interrupted));
     }
     let steps = answer["steps"].as_array();
     let steps = steps.ok_or(ModelError::Protocol("it has no steps"))?;
     let outputs = steps.iter().filter(|step| step["type"] == "model_output");
-    let blocks = outputs.filter_map(|step| step["content"].as_array()).flatten();
+    let blocks = outputs
+        .filter_map(|step| step["content"].as_array())
+        .flatten();
     let file = blocks
         .filter(|block| block["type"] == wish.kind.block())
         .filter_map(|block| block["data"].as_str())
@@ -337,8 +348,10 @@ mod tests {
 
     #[test]
     fn what_is_shown_is_what_is_sent() {
-        let wish = wish(json!({ "kind": "voice_over", "prompt": "Hello there", "voice": "Puck",
-            "style": "calm" }));
+        let wish = wish(
+            json!({ "kind": "voice_over", "prompt": "Hello there", "voice": "Puck",
+            "style": "calm" }),
+        );
         wish.check().unwrap();
         let answer = json!({ "status": "completed", "steps": [
             { "type": "thought", "content": [{ "type": "audio", "data": "bm8=" }] },
@@ -353,7 +366,10 @@ mod tests {
         let text = &sent["input"][0]["content"][0];
         assert_eq!(text["text"], told["prompt"]);
         assert_eq!(text["annotations"][0]["style"], told["style"]);
-        assert_eq!(sent["generation_config"]["speech_config"][0]["voice"], told["voice"]);
+        assert_eq!(
+            sent["generation_config"]["speech_config"][0]["voice"],
+            told["voice"]
+        );
     }
 
     #[test]
@@ -365,7 +381,11 @@ mod tests {
             (Script::json(400, blocked), ModelError::Refused, true),
             (Script::json(503, "{}"), ModelError::Overloaded, false),
             (Script::json(200, failed), ModelError::Interrupted, false),
-            (Script::json(200, r#"{"steps":[]}"#), ModelError::Empty, false),
+            (
+                Script::json(200, r#"{"steps":[]}"#),
+                ModelError::Empty,
+                false,
+            ),
         ];
         for (script, expected, free) in cases {
             let (made, sent) = ask(vec![script.clone(), script], &wish);
@@ -379,10 +399,22 @@ mod tests {
     fn a_wish_that_cannot_be_is_not_sent() {
         for (value, word) in [
             (json!({ "kind": "music", "prompt": " " }), "prompt"),
-            (json!({ "kind": "music", "prompt": "x", "voice": "Kore" }), "voice"),
-            (json!({ "kind": "voice_over", "prompt": "x", "voice": "My boss" }), "voice"),
-            (json!({ "kind": "video", "prompt": "x", "seconds": 60 }), "seconds"),
-            (json!({ "kind": "video", "prompt": "x", "shape": "1:1" }), "video"),
+            (
+                json!({ "kind": "music", "prompt": "x", "voice": "Kore" }),
+                "voice",
+            ),
+            (
+                json!({ "kind": "voice_over", "prompt": "x", "voice": "My boss" }),
+                "voice",
+            ),
+            (
+                json!({ "kind": "video", "prompt": "x", "seconds": 60 }),
+                "seconds",
+            ),
+            (
+                json!({ "kind": "video", "prompt": "x", "shape": "1:1" }),
+                "video",
+            ),
         ] {
             let error = wish(value).check().unwrap_err();
             assert!(error.contains(word), "{error}");
@@ -393,7 +425,10 @@ mod tests {
     fn the_price_is_rather_too_high() {
         let cents = |value| wish(value).cents();
         assert_eq!(cents(json!({ "kind": "picture", "prompt": "x" })), 6);
-        assert_eq!(cents(json!({ "kind": "video", "prompt": "x", "seconds": 10 })), 71);
+        assert_eq!(
+            cents(json!({ "kind": "video", "prompt": "x", "seconds": 10 })),
+            71
+        );
         // Four minutes at a usual pace; the list says 0.45 cents for ten seconds.
         let speech = json!({ "kind": "voice_over", "prompt": "a".repeat(4_000) });
         assert!((11..=20).contains(&cents(speech)));
