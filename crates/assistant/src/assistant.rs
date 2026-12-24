@@ -14,7 +14,7 @@ use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
-use reframe_outside::{Connection, Credentials, OutsideError, OutsideTool, Place, SignIn};
+use reframe_outside::{Connection, Credentials, OutsideError, OutsideTool, Place, SignIn as ServerSignIn};
 use reframe_session::state::EditorState;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
@@ -460,7 +460,7 @@ impl Assistant {
         self.on_thread("agent-server", move || {
             let look = || {
                 if sign_in {
-                    let signing = SignIn::begin(&config)?;
+                    let signing = ServerSignIn::begin(&config)?;
                     let _ = page.send(Done::Page(id.clone(), signing.url.clone()));
                     wake();
                     signing.finish(&*keys, &stop)?;
