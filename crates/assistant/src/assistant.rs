@@ -640,7 +640,9 @@ impl Assistant {
             }
             self.events = Some(events);
         }
-        self.chat.ask(&self.desk.questions());
+        if self.chat.ask(&self.desk.questions()) {
+            self.status_changed = true;
+        }
     }
 
     /// Whether the interface should look again soon, without being woken.

@@ -127,6 +127,8 @@ struct App {
     assistant: Assistant,
     /// The chat as the interface would hold it.
     chat: BTreeMap<usize, Value>,
+    /// The status as it was last published, by the rules of `crates/app/src/editor.rs`.
+    published: Value,
     config: tempfile::TempDir,
     folder: tempfile::TempDir,
     video: u64,
@@ -146,6 +148,7 @@ impl App {
             state: bench.state,
             assistant,
             chat: BTreeMap::new(),
+            published: Value::Null,
             config,
             folder: bench.folder,
             video: bench.video.0,
@@ -177,8 +180,13 @@ impl App {
     }
 
     fn poll(&mut self) {
-        self.state.poll();
         self.assistant.poll(&mut self.state);
+        let changed = self.state.poll();
+        let elsewhere = changed.selection || changed.history || changed.playhead;
+        if self.assistant.status_changed() || elsewhere || self.published.is_null() {
+            let status = self.assistant.status_json(&self.state);
+            self.published = serde_json::from_str(&status).unwrap();
+        }
         if let Some(delta) = self.assistant.chat_json() {
             let delta: Value = serde_json::from_str(&delta).unwrap();
             if delta["reset"] == true {
@@ -207,7 +215,7 @@ impl App {
     }
 
     fn status(&self) -> Value {
-        serde_json::from_str(&self.assistant.status_json(&self.state)).unwrap()
+        self.published.clone()
     }
 
     fn say(&mut self, text: &str) {
@@ -560,6 +568,7 @@ fn a_message_brings_what_the_user_looks_at_and_did() {
 
     let set = json!({ "clip": clip, "path": "opacity", "value": 0.5 });
     assert!(app.state.invoke("set_property", &set).ok);
+    app.poll();
     assert_eq!(kinds(&app), ["selection", "playhead", "changes"]);
     app.say("Go on");
     app.until(|app| app.ended(2));

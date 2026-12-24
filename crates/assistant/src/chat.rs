@@ -339,8 +339,10 @@ impl Chat {
         }
     }
 
-    /// Shows new questions of the desk, and marks those that are over.
-    pub fn ask(&mut self, open: &[Ask]) {
+    /// Shows new questions of the desk, and marks those that are over. Returns whether there were
+    /// any of either.
+    pub fn ask(&mut self, open: &[Ask]) -> bool {
+        let mut changed = false;
         for entry in &mut self.entries {
             if let ItemKind::Ask { ask, answer, .. } = &mut entry.what
                 && answer.is_none()
@@ -348,6 +350,7 @@ impl Chat {
             {
                 *answer = Some("over".to_owned());
                 entry.changed = true;
+                changed = true;
             }
         }
         for new in open {
@@ -373,7 +376,9 @@ impl Chat {
                 question,
                 answer: None,
             });
+            changed = true;
         }
+        changed
     }
 
     pub fn answered(&mut self, id: u64, given: &str) {
@@ -512,6 +517,25 @@ mod tests {
         let details = chat.details(0).unwrap();
         assert_eq!(details["result"], "{\n  \"revision\": 3\n}");
         assert!(chat.details(9).is_none());
+    }
+
+    /// The status of the interface goes by this: a question can come when nothing else changes.
+    #[test]
+    fn a_question_that_comes_or_goes_is_told_once() {
+        let ask = Ask {
+            id: 7,
+            agent: "reframe".into(),
+            what: Asked::Question(reframe_tools::Question {
+                question: "Which one?".into(),
+                options: vec!["A".into()],
+            }),
+        };
+        let mut chat = Chat::default();
+        assert!(!chat.ask(&[]));
+        assert!(chat.ask(std::slice::from_ref(&ask)));
+        assert!(!chat.ask(&[ask]));
+        assert!(chat.ask(&[]));
+        assert!(!chat.ask(&[]));
     }
 
     #[test]
