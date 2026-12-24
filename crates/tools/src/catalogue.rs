@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::apply::{self, MAX_EDITS};
 use crate::check::CheckEdit;
+use crate::draft::Draft;
 use crate::edit::AgentEdit;
 use crate::error::{Code, Result, ToolError};
 use crate::export::Export;
@@ -22,8 +23,12 @@ use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
 use crate::view::{AskUser, History, ShowUser};
 use crate::watch::Watch;
-use crate::{Started, check, export, find, listen, look, read, schema, smart, speech, view, watch};
+use crate::{
+    Started, check, draft, export, find, listen, look, read, schema, smart, speech, view, watch,
+};
 
+/// Only for an agent whose helpers make drafts; for others there is nothing to decide.
+pub const DRAFT: &str = "draft";
 /// A request that is longer than this is a mistake or an attack.
 const MAX_ARGUMENTS: usize = 1 << 20;
 const MAX_LABEL: usize = 120;
@@ -137,6 +142,8 @@ tools! {
         "Show the user a moment or some clips in the editor."
     "ask_user" AskUser(AskUser) View
         "Ask the user one question, only when the answer changes the edit and cannot be found out."
+    "draft" Draft(Draft) File
+        "Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where."
     "export" Export(Export) File
         "Write the finished video into the `exports` folder of the project."
 }
@@ -164,6 +171,7 @@ impl Call {
             Call::History(args) if args.undo_own_turn != Some(true) => Effect::Read,
             Call::ApplyEdits(_) | Call::SmartEdit(_) | Call::History(_) => Effect::Edit,
             Call::ShowUser(_) | Call::AskUser(_) => Effect::View,
+            Call::Draft(args) => args.effect(),
             Call::Export(_) => Effect::File,
             Call::GetProject(_)
             | Call::GetClips(_)
@@ -206,6 +214,7 @@ impl Call {
             Call::History(args) => Started::Done(view::history(state, turn, args)?),
             Call::ShowUser(args) => Started::Done(view::show_user(state, args)?),
             Call::AskUser(args) => Started::Ask(view::ask(args)?),
+            Call::Draft(args) => draft::start(state, turn, args)?,
             Call::Export(args) => Started::Job(export::start(state, args)?),
         })
     }
@@ -278,6 +287,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "restore_version",
             Left("going back past a turn is up to the user"),
         ),
+        ("drafts", Left("its helpers tell it which drafts there are")),
+        ("look_at_draft", Left(VIEW)),
+        ("accept_draft", Left("the user's own decision")),
+        ("discard_draft", Left("the user's own decision")),
         ("begin_gesture", Left(GESTURE)),
         ("end_gesture", Left(GESTURE)),
         ("select", By("show_user")),
@@ -335,6 +348,9 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("set_track_switch", By("apply_edits set_track")),
         ("add_to_timeline", By("apply_edits add_media")),
         ("add_text", By("apply_edits add_text")),
+        ("add_chart", By("apply_edits add_chart")),
+        ("set_chart", By("apply_edits set_chart")),
+        ("chart", By("get_clips")),
         ("add_sticker", By("apply_edits add_sticker")),
         ("split_at_playhead", By("apply_edits split")),
         ("delete_clips", By("apply_edits delete")),

@@ -366,23 +366,47 @@ fn a_helper_reads_the_open_project_and_cannot_change_it() {
         Step::Say("I wait.".into()),
         Step::Say("Thanks.".into()),
     ]);
+    let mut waited = false;
+    let helpers = with_helpers(&mut state, mine, theirs, scout, |desk, state, helpers| {
+        let asks = desk.questions();
+        let names: Vec<String> = asks.iter().map(|ask| ask.agent.clone()).collect();
+        helpers.waiting_for_user(&names);
+        for ask in asks {
+            assert_eq!(ask.agent, "scout-1");
+            waited |= helpers.list()[0].state == State::Waiting;
+            desk.answer(ask.id, Answer::Text("North".into()), state)
+                .unwrap();
+        }
+    });
+    assert!(waited);
+    assert_eq!(helpers.list()[0].result, Some(json!({ "answer": "North" })));
+    assert_eq!(state.project(), &before);
+}
+
+/// One request to a main agent that has the helper `definition`.
+fn with_helpers(
+    state: &mut EditorState,
+    mine: Fake,
+    theirs: Fake,
+    definition: &str,
+    mut user: impl FnMut(&mut Desk, &mut EditorState, &Helpers),
+) -> Helpers {
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::new(Mode::Edit));
-    let settings = Settings::new("fake", Capabilities::default());
+    let sees = Capabilities {
+        images: true,
+        ..Capabilities::default()
+    };
+    let settings = Settings::new("fake", sees);
     let staff = Staff {
-        provider: Arc::new(theirs.clone()),
+        provider: Arc::new(theirs),
         main: settings.clone(),
         helper: None,
     };
-    let roster = Roster::new(vec![Definition::parse(scout, None).unwrap()]).unwrap();
-    let workshop = ProjectWorkshop {
-        caller: caller.clone(),
-        skills: Library::built_in(),
-        pictures: true,
-        video: false,
-    };
+    let roster = Roster::new(vec![Definition::parse(definition, None).unwrap()]).unwrap();
+    let workshop = ProjectWorkshop::new(caller.clone(), Library::built_in(), |_| true);
     let helpers = Helpers::new(staff, roster, workshop, Room::DESKTOP, None, |_| ());
-    let tools = Delegating::new(ProjectTools::new(caller, |_| true), helpers.clone());
+    let tools = Delegating::new(ProjectTools::with_drafts(caller, |_| true), helpers.clone());
     let agent = std::thread::spawn(move || {
         Engine {
             provider: &mine,
@@ -395,22 +419,175 @@ fn a_helper_reads_the_open_project_and_cannot_change_it() {
         .run(&mut Conversation::unsaved(), Message::new("Go"))
     });
     let limit = Instant::now() + Duration::from_secs(60);
-    let mut waited = false;
     while !agent.is_finished() {
-        desk.wait(&mut state, Duration::from_millis(5));
-        let asks = desk.questions();
-        let names: Vec<String> = asks.iter().map(|ask| ask.agent.clone()).collect();
-        helpers.waiting_for_user(&names);
-        for ask in asks {
-            assert_eq!(ask.agent, "scout-1");
-            waited |= helpers.list()[0].state == State::Waiting;
-            desk.answer(ask.id, Answer::Text("North".into()), &mut state)
-                .unwrap();
-        }
+        desk.wait(state, Duration::from_millis(5));
+        user(&mut desk, state, &helpers);
         assert!(Instant::now() < limit, "{:?}", helpers.list());
     }
     assert_eq!(agent.join().unwrap(), Outcome::Finished);
-    assert!(waited);
-    assert_eq!(helpers.list()[0].result, Some(json!({ "answer": "North" })));
+    helpers
+}
+
+const SCOUT: &str = include_str!("../helpers/scout.md");
+
+fn send_scout() -> Step {
+    let task = json!({ "agent": "scout", "task": "Find the sea" });
+    Step::call("delegate", json!({ "tasks": [task] }))
+}
+
+#[test]
+fn a_scout_is_not_sent_for_little_footage() {
+    let mut state = Bench::new().state;
+    let mine = Fake::new([
+        send_scout(),
+        Step::decide(|request| {
+            assert!(answer(request).contains("shorter than 10 minutes"));
+            Step::Say("I look myself.".into())
+        }),
+    ]);
+    let theirs = Fake::new([]);
+    let helpers = with_helpers(&mut state, mine, theirs.clone(), SCOUT, |_, _, _| {});
+    assert_eq!((helpers.list().len(), theirs.requests().len()), (0, 0));
+}
+
+#[test]
+fn a_scout_cannot_cite_what_is_not_there() {
+    let bench = Bench::new();
+    let (mut state, video) = (bench.state, bench.video.0);
+    let found = move |media: u64, from: &str, to: &str| {
+        let moment = json!({ "media": media, "from": from, "to": to, "why": "Waves" });
+        Step::call("report", json!({ "moments": [moment] }))
+    };
+    let theirs = Fake::new([
+        Step::decide(move |request| {
+            let tools: Vec<&str> = request
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            let known = [
+                "find_media",
+                "get_transcript",
+                "look",
+                "listen",
+                "report",
+                "plan",
+            ];
+            assert_eq!(tools, known);
+            found(video, "8", "12")
+        }),
+        Step::decide(move |request| {
+            assert!(
+                answer(request).contains("is only 10 long"),
+                "{}",
+                answer(request)
+            );
+            found(999, "1", "2")
+        }),
+        Step::decide(move |request| {
+            assert!(answer(request).contains("there is no media 999"));
+            found(video, "8", "9.5")
+        }),
+    ]);
+    let mine = Fake::new([
+        send_scout(),
+        Step::Say("I wait.".into()),
+        Step::decide(|request| {
+            let told = format!("{:?}", request.turns);
+            assert!(told.contains("9.5") && !told.contains("999"));
+            Step::Say("Thanks.".into())
+        }),
+    ]);
+    // The file of the test is only ten seconds long.
+    let scout = SCOUT.replace("least-footage: 10", "least-footage: 0");
+    let helpers = with_helpers(&mut state, mine, theirs, &scout, |_, _, _| {});
+    let result = helpers.list()[0].result.clone().unwrap();
+    assert_eq!(result["moments"][0]["to"], "9.5");
+}
+
+#[test]
+fn a_tool_that_was_not_offered_is_not_called() {
+    let mut state = Bench::new().state;
+    let mut desk = Desk::new(Arc::new(|| {}));
+    let caller = desk.seat("Reframe", Policy::new(Mode::Edit));
+    // As on the command line, where a question would wait for ever.
+    let tools = ProjectTools::new(caller, |tool| tool.name != "ask_user");
+    let question = json!({ "question": "Which?", "options": ["A", "B"] });
+    let fake = Fake::new([
+        Step::call("ask_user", question),
+        Step::decide(|request| {
+            assert!(answer(request).contains("was not given to you"));
+            Step::Say("Then I choose.".into())
+        }),
+    ]);
+    let agent = std::thread::spawn(move || {
+        Engine {
+            provider: &fake,
+            tools: &tools,
+            settings: &Settings::new("fake", Capabilities::default()),
+            mailbox: &(),
+            cancel: &Cancel::new(),
+            on_event: &mut |_| (),
+        }
+        .run(&mut Conversation::unsaved(), Message::new("Go"))
+    });
+    let limit = Instant::now() + Duration::from_secs(30);
+    while !agent.is_finished() {
+        desk.wait(&mut state, Duration::from_millis(5));
+        assert!(Instant::now() < limit, "it waits for nobody");
+    }
+    assert_eq!(agent.join().unwrap(), Outcome::Finished);
+}
+
+const DRAFTER: &str = include_str!("../helpers/drafter.md");
+
+#[test]
+fn a_drafter_makes_a_version_beside_the_project_that_the_agent_takes_over() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0 }]));
+    let mut state = bench.state;
+    let before = state.project().clone();
+    let theirs = Fake::new([
+        Step::decide(|request| {
+            assert!(request.system.contains("You work in a copy of the project"));
+            assert!(!request.system.contains("You cannot change the video"));
+            let has = |name: &str| request.tools.iter().any(|tool| tool.name == name);
+            assert!(has("apply_edits") && has("use_skill"));
+            assert!(!has("export") && !has("draft") && !has("delegate"));
+            Step::call("get_project", json!({}))
+        }),
+        edits(
+            "Keep the end",
+            |_| json!([{ "do": "remove_range", "from": "0", "to": "6" }]),
+        ),
+        Step::call(
+            "report",
+            json!({ "made": "Only the last four seconds", "length": "4", "open": "" }),
+        ),
+    ]);
+    let mine = Fake::new([
+        Step::call(
+            "delegate",
+            json!({ "tasks": [{ "agent": "drafter", "task": "Keep the end" }] }),
+        ),
+        Step::Say("I wait.".into()),
+        Step::decide(|request| {
+            let told = format!("{:?}", request.turns.last().unwrap());
+            assert!(told.contains("in draft 1 and not in the project"), "{told}");
+            Step::call("draft", json!({ "draft": 1, "do": "changes" }))
+        }),
+        Step::decide(|request| {
+            assert_eq!(data(request)["duration"], "4");
+            Step::call("draft", json!({ "draft": 1, "do": "apply" }))
+        }),
+        Step::Say("It is four seconds long now.".into()),
+    ]);
+    let helpers = with_helpers(&mut state, mine, theirs.clone(), DRAFTER, |_, _, _| {});
+    assert_eq!((helpers.list()[0].draft, theirs.left()), (Some(1), 0));
+    assert_eq!(state.project().duration().as_secs_f64(), 4.0);
+    assert!(state.drafts().is_empty());
+    let turn = state.history_snapshot().turn.unwrap();
+    assert_eq!(turn.steps, 1);
+    state.undo_turn(&turn.id).unwrap();
     assert_eq!(state.project(), &before);
 }

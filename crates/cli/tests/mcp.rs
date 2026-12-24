@@ -132,7 +132,8 @@ fn old_and_new_clients_edit_and_the_project_is_saved() {
             .iter()
             .map(|tool| tool.name)
             .collect();
-        known.retain(|name| !["ask_user", "show_user", "watch"].contains(name));
+        let left = ["ask_user", "show_user", "watch", reframe_tools::DRAFT];
+        known.retain(|name| !left.contains(name));
         known.extend(["wait_for_job", "use_skill"]);
         assert_eq!(names, known);
 

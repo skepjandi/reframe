@@ -8,6 +8,7 @@ use reframe_core::effects::ParamValue;
 use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty};
 use reframe_core::history::{History, TurnSteps};
 use reframe_core::keyframe::Interpolation;
+use reframe_core::merge::merge;
 use reframe_core::motion::{AnimationPreset, AnimationSlot};
 use reframe_core::op::Edge;
 use reframe_core::origin::Origin;
@@ -599,6 +600,62 @@ fn invariants(p: &Project) {
         for c in main {
             assert_eq!(c.start, t, "the magnet leaves no gap");
             t = c.end().unwrap();
+        }
+    }
+}
+
+/// Without the counter for new ids, which nobody sees.
+fn content(project: &Project) -> serde_json::Value {
+    let mut content = serde_json::to_value(project).unwrap();
+    content["next_id"] = 0.into();
+    content
+}
+
+fn changed(from: &Project, steps: &[Step]) -> Project {
+    let (mut project, mut history) = (from.clone(), History::default());
+    for step in steps {
+        if let Some(op) = materialize(&project, step) {
+            let _ = history.apply(&mut project, op, None);
+        }
+    }
+    project
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200 * std::env::var("PROPTEST_FACTOR").map_or(1, |f| f.parse().unwrap())))]
+
+    #[test]
+    fn a_draft_comes_back_exactly_or_not_at_all(
+        mine in proptest::collection::vec(step(), 0..8),
+        theirs in proptest::collection::vec(step(), 1..12),
+    ) {
+        let base = base().project;
+        let mut draft = base.clone();
+        prop_assert!(draft.set_apart(0));
+        let draft = changed(&draft, &theirs);
+        // Nobody touched the project meanwhile: it becomes the draft, and one undo restores it.
+        let merged = merge(&base, &base, &draft).unwrap();
+        prop_assert_eq!(content(&merged), content(&draft));
+        let (mut project, mut history) = (base.clone(), History::default());
+        history.apply(&mut project, base.change_into(&merged), None).unwrap();
+        prop_assert_eq!(content(&project), content(&draft));
+        history.undo(&mut project).unwrap();
+        prop_assert_eq!(project.to_json().unwrap(), base.to_json().unwrap());
+
+        // Both sides changed: the result is valid and holds both, or there is a reason.
+        let current = changed(&base, &mine);
+        match merge(&base, &current, &draft) {
+            Ok(merged) => {
+                invariants(&merged);
+                let (theirs, ours) = (base.changes_to(&draft), base.changes_to(&current));
+                for id in theirs.clips.iter().filter(|id| !ours.clips.contains(id)) {
+                    prop_assert_eq!(merged.clip(*id), draft.clip(*id));
+                }
+                for id in ours.clips.iter().filter(|id| !theirs.clips.contains(id)) {
+                    prop_assert_eq!(merged.clip(*id), current.clip(*id));
+                }
+            }
+            Err(conflicts) => prop_assert!(!conflicts.is_empty()),
         }
     }
 }

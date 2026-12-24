@@ -80,6 +80,67 @@ Not verified: with a real key.
 - Pictures, sound and video that come back are added to the project's media.
 
 Not verified: servers that need signing in, and phones.
+### feat(app): know the footage before you ask, and see the data used
+
+**Area:** `feat(app)`, `feat(mobile)`
+
+- Once an agent is set up, reframe looks through your media files on this device while the editor rests, so the first question about them is answered sooner. Nothing is sent for this. It waits while you play, record or export, and while a phone is warm or saves power.
+- On phones and tablets the chat shows how much data went to and from the provider since the app started.
+
+Not verified: battery use on a real phone.
+
+### feat(app): continue a request that was cut off
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- If the app was closed, the connection broke or you pressed *Stop*, the chat says what was not finished and offers *Continue*, also after a restart. The agent then looks at what is there already before it goes on.
+
+Not verified: on a phone whose system ended the app.
+
+### feat(app): use an agent you already have in the chat
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- On a computer, Claude Code, Codex, Gemini CLI, opencode or another agent that speaks the Agent Client Protocol can work in reframe's chat. It uses the account you have there, so reframe needs no key.
+- It edits only through reframe's own tools: you see every step, and one undo takes back everything it did for a message. After *Stop* it cannot change anything more.
+- It is a program of its own with your access to the computer. reframe says so before it starts one, and never starts anything named in a project.
+
+Not verified: a full turn with a real, signed-in agent.
+
+### feat(app): helpers in the chat
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- The agent can send helpers: scouts that go through long footage, and drafters that make a version of their own. Each has a row with its task, what it does and what it reported. You can read every step, ask it something more, or stop it.
+- A version waits as a draft. Look at it in the player, then use it with one undo step or discard it.
+- *AI settings* has a second model for helpers. A cheaper one is often enough for reading.
+- **Fixed:** changing to a model that reads no pictures in the middle of a conversation made every further request fail.
+
+### feat(agent): helpers that make versions
+
+**Area:** `feat(agent)`, `feat(tools)`
+
+- The agent can send *drafters* that each make one version while it goes on: shorts from a long video, captions in other languages, another opening.
+- A version waits as a draft. The agent looks at it, then applies it, keeps it as a project of its own, or throws it away. Applying is one undo step, and is refused where you changed the same thing meanwhile.
+- `reframe agent run` uses them.
+
+### feat(agent): a scout for long footage
+
+**Area:** `feat(agent)`, `feat(cli)`
+
+- For projects with ten minutes of footage or more, the agent can send scouts through the files. They bring back moments with exact times, and a time that does not exist in the file is sent back to them.
+- `reframe agent run --helper-model <id>` gives them a cheaper model, `--helpers <folder>` adds helpers of your own.
+- Fixed: a model that called a tool it was not offered, such as a question where nobody sits at the screen, could wait for ever.
+
+Not measured yet: how much a scout saves.
+
+### feat(core): drafts beside the project
+
+**Area:** `feat(core)`, `feat(session)`
+
+- A draft is a copy of the project that somebody else works in while you go on editing. It comes into the project as one undo step, together with what you did meanwhile.
+- When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
+- Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
 
 ### feat(app): skills in the chat
 
@@ -351,6 +412,14 @@ Not drawn yet: that is #108.
 - Projects with the older animations look the same.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
+
+### feat(app): charts
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`, `feat(app)`
+
+- The new Charts tool turns a table into a chart: bars, lines, areas, a donut, progress, a big number, a table, points or a race. Type the numbers, or paste them from a spreadsheet or a CSV file.
+- A chart keeps its numbers. Change one and the chart follows. It grows when it appears, and it can move from one set of numbers to another.
+- Bars begin at zero, an axis that does not says so, and labels never overlap.
 
 ### feat(render): graphics are drawn, and clips can have motion blur
 

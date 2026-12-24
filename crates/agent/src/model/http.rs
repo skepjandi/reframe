@@ -2,6 +2,7 @@
 
 use std::io::Read as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -16,6 +17,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// providers send keep-alives meanwhile.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_ERROR_BYTES: u64 = 64 * 1024;
+
+/// What went to providers and came back since the program started, in bytes, helpers and repeated
+/// attempts included.
+static TRAFFIC: AtomicU64 = AtomicU64::new(0);
+
+pub fn traffic() -> u64 {
+    TRAFFIC.load(Ordering::Relaxed)
+}
 
 /// Bytes that arrive over time.
 pub(crate) trait Source {
@@ -77,7 +86,10 @@ pub(crate) fn send_within(
 
     let request = build(&call)?;
     let response = match call.body {
-        Some(body) => agent.run(request.map(|()| body)),
+        Some(body) => {
+            TRAFFIC.fetch_add(body.len() as u64, Ordering::Relaxed);
+            agent.run(request.map(|()| body))
+        }
         None => agent.run(request),
     };
     let response = response.map_err(|_| stopped_or(cancel, ModelError::Network))?;
@@ -241,6 +253,7 @@ impl Source for Reply {
         if self.cancel.is_cancelled() {
             return Err(ModelError::Cancelled);
         }
+        TRAFFIC.fetch_add(n as u64, Ordering::Relaxed);
         self.left = self
             .left
             .checked_sub(n as u64)

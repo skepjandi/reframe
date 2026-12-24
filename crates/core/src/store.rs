@@ -220,6 +220,56 @@ fn acquire_lock(folder: &Path) -> Result<File, StoreError> {
     }
 }
 
+/// Saves working the copy's media out again; what cannot be copied is made when it is needed.
+fn copy_made(root: &Path, name: &str, folder: &Path) {
+    let Ok(entries) = fs::read_dir(root.join(name)) else {
+        return;
+    };
+    let to = folder.join(name);
+    if fs::create_dir_all(&to).is_err() {
+        return;
+    }
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = fs::copy(entry.path(), to.join(entry.file_name()));
+        }
+    }
+}
+
+fn media_file(root: &Path, relative: &str) -> Result<Option<PathBuf>, StoreError> {
+    let escape = || StoreError::PathEscape(relative.to_owned());
+    crate::project::validate_asset_path(relative).map_err(|_| escape())?;
+    let media_root = root.join(MEDIA_DIR);
+    let media_canon = match fs::canonicalize(&media_root) {
+        Ok(path) => path,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error(media_root.display().to_string())(e)),
+    };
+    if !media_canon.starts_with(root) {
+        return Err(escape());
+    }
+    let mut target = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        match component {
+            Component::Normal(part) => target.push(part),
+            _ => return Err(escape()),
+        }
+    }
+    match fs::canonicalize(&target) {
+        Ok(real) if real.starts_with(&media_canon) => Ok(Some(real)),
+        Ok(_) => Err(escape()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // A dangling symlink is not "missing": it points somewhere we did not choose.
+            if fs::symlink_metadata(&target).is_ok() {
+                Err(escape())
+            } else {
+                Ok(None)
+            }
+        }
+        Err(e) => Err(io_error(target.display().to_string())(e)),
+    }
+}
+
 impl ProjectStore {
     /// Lists immediate child directories containing a regular `project.json`, sorted by path.
     pub fn list_projects(directory: &Path) -> Result<Vec<PathBuf>, StoreError> {
@@ -268,14 +318,28 @@ impl ProjectStore {
     /// or without a project) together with its present media. This store and its files stay as they
     /// are; a failure leaves none of the copied files behind.
     pub fn copy_to(&self, folder: &Path) -> Result<ProjectStore, StoreError> {
+        let mut copy = Self::copy_of(&self.root, &self.project, folder)?;
+        copy.history = self.history.clone();
+        Ok(copy)
+    }
+
+    /// Makes a project of its own from `project`, whose media are in the folder `root`, and copies
+    /// those media. It needs no open project, so it can run beside one.
+    pub fn copy_of(
+        root: &Path,
+        project: &Project,
+        folder: &Path,
+    ) -> Result<ProjectStore, StoreError> {
+        // The paths of media are compared with it, and those have no links in them.
+        let root = &fs::canonicalize(root).map_err(io_error(root.display().to_string()))?;
         if folder.join(PROJECT_FILE).exists() {
             return Err(StoreError::AlreadyExists(folder.to_path_buf()));
         }
         let existed = folder.exists();
         let mut copied = Vec::new();
         let mut copy = || {
-            for asset in &self.project.assets {
-                let Some(source) = self.resolve_media(&asset.path)? else {
+            for asset in &project.assets {
+                let Some(source) = media_file(root, &asset.path)? else {
                     continue;
                 };
                 let destination = folder.join(&asset.path);
@@ -289,16 +353,13 @@ impl ProjectStore {
                 fs::copy(&source, &destination)
                     .map_err(io_error(destination.display().to_string()))?;
             }
-            let copy = Self::create(folder, self.project.clone())?;
-            self.copy_made(ANALYSIS_DIR, folder);
-            self.copy_made(INDEX_DIR, folder);
+            let copy = Self::create(folder, project.clone())?;
+            copy_made(root, ANALYSIS_DIR, folder);
+            copy_made(root, INDEX_DIR, folder);
             Ok(copy)
         };
         match copy() {
-            Ok(mut store) => {
-                store.history = self.history.clone();
-                Ok(store)
-            }
+            Ok(store) => Ok(store),
             Err(error) => {
                 if existed {
                     for file in copied {
@@ -308,22 +369,6 @@ impl ProjectStore {
                     let _ = fs::remove_dir_all(folder);
                 }
                 Err(error)
-            }
-        }
-    }
-
-    /// Saves working the copy's media out again; what cannot be copied is made when it is needed.
-    fn copy_made(&self, name: &str, folder: &Path) {
-        let Ok(entries) = fs::read_dir(self.root.join(name)) else {
-            return;
-        };
-        let to = folder.join(name);
-        if fs::create_dir_all(&to).is_err() {
-            return;
-        }
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                let _ = fs::copy(entry.path(), to.join(entry.file_name()));
             }
         }
     }
@@ -462,37 +507,7 @@ impl ProjectStore {
     /// file is absent. Syntax errors and any route outside the folder (including through
     /// symlinks) are [`StoreError::PathEscape`].
     pub fn resolve_media(&self, relative: &str) -> Result<Option<PathBuf>, StoreError> {
-        let escape = || StoreError::PathEscape(relative.to_owned());
-        crate::project::validate_asset_path(relative).map_err(|_| escape())?;
-        let media_root = self.root.join(MEDIA_DIR);
-        let media_canon = match fs::canonicalize(&media_root) {
-            Ok(path) => path,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(io_error(media_root.display().to_string())(e)),
-        };
-        if !media_canon.starts_with(&self.root) {
-            return Err(escape());
-        }
-        let mut target = self.root.clone();
-        for component in Path::new(relative).components() {
-            match component {
-                Component::Normal(part) => target.push(part),
-                _ => return Err(escape()),
-            }
-        }
-        match fs::canonicalize(&target) {
-            Ok(real) if real.starts_with(&media_canon) => Ok(Some(real)),
-            Ok(_) => Err(escape()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                // A dangling symlink is not "missing": it points somewhere we did not choose.
-                if fs::symlink_metadata(&target).is_ok() {
-                    Err(escape())
-                } else {
-                    Ok(None)
-                }
-            }
-            Err(e) => Err(io_error(target.display().to_string())(e)),
-        }
+        media_file(&self.root, relative)
     }
 
     /// Adopts the undo history of a scratch project that has just gained a folder: saving the

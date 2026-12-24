@@ -1,6 +1,6 @@
 # Footage Index
 
-> **Status: Implemented (index and tools).** `crates/session/src/footage/`. The app does not switch the background work on yet, and there is no view of the index for people. Not measured on a phone.
+> **Status: Implemented (index and tools).** `crates/session/src/footage/`. The app works ahead of time as soon as an agent is set up and allowed to send. There is no view of the index for people. Not measured on a phone.
 
 What is known about the media files of a project: what is said in them, their shots, and what can be measured in their sound. An agent needs this before it can choose footage, and working it out again in every conversation is slow and costs the user money. So it is worked out once, on the device, and stored with the project.
 
@@ -34,7 +34,7 @@ One thread (`reframe-footage`) works on one part of one file at a time:
 
 1. Read what is stored.
 2. What somebody waits for. `FootageIndex::ask` gives an `Ask`; `Ask::wait` blocks a worker thread, never the interface. Dropping it takes the wish back.
-3. With `set_index_ahead(true)`: everything else, sound first, then pictures, then speech when its model is installed. This rests while the editor plays, records, imports, exports or runs another tool, and while a phone is warm or saves power (`EditorState::set_strain`). A phone leaves speech out here: writing it down takes by far the most power, so it happens when something asks for it.
+3. With `set_index_ahead(true)`, which the assistant sets once an agent is ready: everything else, sound first, then pictures, then speech when its model is installed. This rests while the editor plays, records, imports, exports or runs another tool, and while a phone is warm or saves power (`EditorState::set_strain`). A phone leaves speech out here: writing it down takes by far the most power, so it happens when something asks for it.
 
 Work that is stopped goes on where it was: a transcript is stored after every ten minutes of sound, shots after every five minutes of footage. A file is held in memory only in pieces: a minute of sound for speech and beats, ten for the transcript, about 600 small pictures' features for shots.
 

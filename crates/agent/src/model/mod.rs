@@ -38,6 +38,7 @@ pub use endpoint::Endpoint;
 pub use error::ModelError;
 pub use file::{File, fetch_file};
 pub use gemini::{GEMINI_ENDPOINT, Gemini};
+pub use http::traffic;
 pub use key::ApiKey;
 pub use openai::{OPENAI_ENDPOINT, OpenAi};
 pub use pace::Paced;

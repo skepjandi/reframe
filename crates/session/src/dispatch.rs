@@ -59,6 +59,10 @@ pub const ACTIONS: &[&str] = &[
     "undo_turn",
     "versions",
     "restore_version",
+    "drafts",
+    "look_at_draft",
+    "accept_draft",
+    "discard_draft",
     "begin_gesture",
     "end_gesture",
     // selection
@@ -110,6 +114,9 @@ pub const ACTIONS: &[&str] = &[
     // clips
     "add_to_timeline",
     "add_text",
+    "add_chart",
+    "chart",
+    "set_chart",
     "add_sticker",
     "split_at_playhead",
     "delete_clips",
@@ -347,6 +354,15 @@ impl Args<'_> {
 
     fn id(&self, key: &str) -> Result<Id> {
         id_of(key, self.req(key)?)
+    }
+
+    /// An object; empty when it is not given.
+    fn fields(&self, key: &str) -> Result<serde_json::Map<String, Value>> {
+        match self.get(key) {
+            None => Ok(serde_json::Map::new()),
+            Some(Value::Object(fields)) => Ok(fields.clone()),
+            Some(_) => Err(bad(key, "an object")),
+        }
     }
 
     fn opt_id(&self, key: &str) -> Result<Option<Id>> {
@@ -733,6 +749,19 @@ impl EditorState {
                 self.restore_version(a.str("version")?)?;
                 none
             }
+            "drafts" => Ok(Outcome::data(json!({ "drafts": self.drafts() }))),
+            "look_at_draft" => {
+                self.look_at_draft(a.opt_u32("draft")?)?;
+                none
+            }
+            "accept_draft" => {
+                self.accept_draft(a.u32("draft")?)?;
+                none
+            }
+            "discard_draft" => {
+                self.discard_draft(a.u32("draft")?)?;
+                none
+            }
             "begin_gesture" => Ok(Outcome::data(json!({ "gesture": self.begin_gesture() }))),
             "end_gesture" => {
                 self.end_gesture();
@@ -930,6 +959,15 @@ impl EditorState {
                 a.opt_ticks("start")?,
                 a.opt_ticks("duration")?,
             ),
+            "add_chart" => self.add_chart(
+                a.str("data")?,
+                &a.fields("set")?,
+                a.opt_id("track")?,
+                a.opt_ticks("start")?,
+                a.opt_ticks("duration")?,
+            ),
+            "chart" => self.chart(a.opt_id("clip")?),
+            "set_chart" => self.set_chart(a.opt_id("clip")?, a.opt_str("data")?, &a.fields("set")?),
             "add_sticker" => self.add_sticker(
                 a.id("asset")?,
                 a.opt_id("track")?,

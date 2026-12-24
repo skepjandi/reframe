@@ -41,6 +41,23 @@ pub struct Provider {
     pub agreed: Option<String>,
 }
 
+/// In [`Choice`]: a command the user typed.
+pub const OTHER: &str = "other";
+
+/// Which agent the user chose instead of a provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    /// One that reframe knows, or [`OTHER`].
+    pub id: String,
+    /// What the user typed, for [`OTHER`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The user has read that it is a program of its own with their rights. Another choice asks
+    /// again.
+    #[serde(default)]
+    pub agreed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -56,6 +73,9 @@ pub struct Settings {
     pub mode: Mode,
     /// Other programs may connect to the open project.
     pub connect: bool,
+    /// Works in the chat instead of a provider. Only on a desktop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Choice>,
 }
 
 impl Default for Settings {
@@ -69,6 +89,7 @@ impl Default for Settings {
             cents: Some(100),
             mode: Mode::Edit,
             connect: false,
+            outside: None,
         }
     }
 }

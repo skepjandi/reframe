@@ -12,6 +12,8 @@ mod context;
 mod download;
 mod making;
 pub mod markdown;
+#[cfg(feature = "connect")]
+mod outside;
 mod provider;
 pub mod secrets;
 mod servers;

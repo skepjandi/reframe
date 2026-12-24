@@ -1,12 +1,13 @@
 //! The tools around helpers: what the main agent starts them with, and how a helper reports.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::runtime::Helpers;
+use super::definition::Definition;
+use super::runtime::{Helpers, Workshop};
 use super::schema;
 use crate::engine::{Note, ToolOutput, Tools, TurnTag};
 use crate::model::{Cancel, ToolCall, ToolSpec, Usage};
@@ -197,14 +198,20 @@ impl<T: Tools> Tools for Delegating<T> {
 pub(super) struct Reporting {
     tools: Option<Box<dyn Tools>>,
     schema: Value,
+    workshop: Arc<dyn Workshop>,
     result: Mutex<Option<Value>>,
 }
 
 impl Reporting {
-    pub fn new(tools: Box<dyn Tools>, schema: Value) -> Reporting {
+    pub fn new(
+        tools: Box<dyn Tools>,
+        definition: &Definition,
+        workshop: Arc<dyn Workshop>,
+    ) -> Reporting {
         Reporting {
             tools: Some(tools),
-            schema,
+            schema: definition.result.clone(),
+            workshop,
             result: Mutex::default(),
         }
     }
@@ -231,6 +238,9 @@ impl Reporting {
     fn report(&self, result: &Value) -> ToolOutput {
         if let Err(reason) = schema::check(&self.schema, result) {
             return ToolOutput::error(format!("{reason}. Report again in the right shape"));
+        }
+        if let Err(reason) = self.workshop.check(result) {
+            return ToolOutput::error(format!("{reason}. Look again and report what is there"));
         }
         let length = result.to_string().len();
         if length > MAX_RESULT {

@@ -1136,6 +1136,9 @@ fn every_action_errors_typed() {
             "restore_version",
             json!({ "version": "../project" }).to_string(),
         ),
+        ("look_at_draft", json!({ "draft": 5 }).to_string()), // there are no drafts
+        ("accept_draft", json!({ "draft": 5 }).to_string()),
+        ("discard_draft", json!({ "draft": 5 }).to_string()),
         ("recover_project", String::new()),  // nothing to recover
         ("discard_recovery", String::new()), // nothing to discard
         (
@@ -1326,6 +1329,9 @@ fn every_action_errors_typed() {
         ("export_kit", json!({ "path": "/no/such/x" }).to_string()),
         ("set_default_kit", json!({ "kit": "no such" }).to_string()),
         ("suggest_palette", json!({ "asset": 999_999 }).to_string()),
+        ("add_chart", json!({ "data": "no numbers" }).to_string()),
+        ("chart", String::new()), // nothing is selected
+        ("set_chart", json!({ "set": { "colour": 1 } }).to_string()),
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
         ("set_project_library", String::new()),
@@ -1444,6 +1450,7 @@ fn every_action_errors_typed() {
     let never_fails = [
         "close_check",
         "versions",
+        "drafts",
         "undo",
         "redo",
         "begin_gesture",

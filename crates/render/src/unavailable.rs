@@ -85,10 +85,10 @@ fn of_clip(clip: &Clip, shown: Id, found: &mut Vec<Unavailable>) {
     match &clip.kind {
         ClipKind::Text(content) => of_text(content, &mut missing),
         ClipKind::Compound { timeline } => of_timeline(timeline, shown, found),
-        ClipKind::Graphic(graphic) => graphic.visit(&mut |node| {
-            if let NodeKind::Text { content, .. } = &node.kind {
-                of_text(content, &mut missing);
-            }
+        ClipKind::Graphic(graphic) => graphic.visit(&mut |node| match &node.kind {
+            NodeKind::Text { content, .. } => of_text(content, &mut missing),
+            NodeKind::Chart { chart } => of_text(&chart.style, &mut missing),
+            _ => {}
         }),
         _ => {}
     }
