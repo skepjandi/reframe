@@ -17,13 +17,14 @@ use reframe_core::canvas::Background as CanvasBackground;
 use reframe_core::clip::ClipKind;
 use reframe_core::effects::EffectInstance;
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
+use reframe_core::motion::{Animation, AnimationSlot};
 use reframe_core::project::{AssetKind, Timeline};
 use reframe_core::property::PropertyPath;
 use reframe_core::rational::Rational;
 use reframe_core::speed::Speed;
 use reframe_core::text::TextContent;
 use reframe_core::time::Ticks;
-use reframe_core::visual::{Animation, BlendMode, ChromaKey, Filter, Mask, MaskShape, Transition};
+use reframe_core::visual::{BlendMode, ChromaKey, Filter, Mask, MaskShape, Transition};
 use reframe_media::{DecodeOptions, HdrToSdr, HwPolicy, VideoDecoder};
 use reframe_render::{RenderError, RenderOptions, Renderer};
 
@@ -1284,14 +1285,16 @@ fn every_engine_transition_resolves_by_name() {
 #[test]
 fn in_and_out_animations_move_and_fade() {
     let (mut fx, c) = still(4, 10);
-    fx.clip_mut(c).animation_in = Some(Animation {
-        id: "fade".to_owned(),
-        duration: at(4),
-    });
-    fx.clip_mut(c).animation_out = Some(Animation {
-        id: "slide_left".to_owned(),
-        duration: at(2),
-    });
+    let slot = AnimationSlot::In;
+    let animation = Animation::new("fade", slot, at(4));
+    let id = fx.project.alloc_id();
+    let animation = Animation { id, ..animation };
+    fx.clip_mut(c).animations.push(animation);
+    let slot = AnimationSlot::Out;
+    let animation = Animation::new("slide_left", slot, at(2));
+    let id = fx.project.alloc_id();
+    let animation = Animation { id, ..animation };
+    fx.clip_mut(c).animations.push(animation);
     fx.check();
     let r = fx.renderer();
     let p = palette(4);
@@ -1328,10 +1331,11 @@ fn loop_animation_repeats() {
     let mut fx = Fixture::new();
     let img = fx.image("m.png", &marked_frame(W, H, 2));
     let c = fx.main_clip(img, 0, 10, 0);
-    fx.clip_mut(c).animation_loop = Some(Animation {
-        id: "float".to_owned(),
-        duration: at(4),
-    });
+    let slot = AnimationSlot::Loop;
+    let animation = Animation::new("float", slot, at(4));
+    let id = fx.project.alloc_id();
+    let animation = Animation { id, ..animation };
+    fx.clip_mut(c).animations.push(animation);
     let r = fx.renderer();
     let f0 = r.render_frame(&fx.project, at(0)).unwrap();
     let f4 = r.render_frame(&fx.project, at(4)).unwrap();

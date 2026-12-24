@@ -69,7 +69,8 @@ Clip {
   filter       { id, intensity 0..1 }?
   lut          asset id (kind lut)?
   transition_in / transition_out   { kind, duration, ease }?
-  animation_in / animation_out / animation_loop   { id, duration }?
+  animations   Animation[]                              // see Animations
+  animation_cut { head, tail }?                         // what a split cut off the animated length
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
                  enhance_voice, vocal_isolation: off|isolate|remove, loudness_normalize,
                  voice_effect?, duck?: {amount_db 1..60, attack, release}, extracted_from? }
@@ -99,7 +100,7 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 
 **Speed.** `rate` is a constant; `curve` is a list of control points `{time, speed, handle_in?, handle_out?}` (1 to 64 points, cubic Hermite segments whose optional `handle_in`/`handle_out` are exact rational tangents). `TimeMap::new(&speed, trim_in, duration)` integrates it: `source_time(t)`, `consumed(t)`, `source_span()`, `timeline_duration(source_span)`. Linear segments and constant rates integrate in exact integer/rational arithmetic (`i128`, floor); eased segments use an `f64` polynomial within a segment whose total is exact. `reverse` plays the same source range backwards; head trims of a curved clip move `curve_offset` rather than the points. Presets (`SpeedPreset`: montage, hero, bullet, jump_cut, flash_in, flash_out) generate curves over a duration.
 
-**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation: `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `cubic{x1,y1,x2,y2}` (x in 0..1). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. The only points are the positions of nodes in [graphic clips](#graphic-clips). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
+**Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation ([Eases](#animations)). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. The only points are the positions of nodes in [graphic clips](#graphic-clips). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
 
 **Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
 
@@ -131,6 +132,42 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 **Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`.
 
 **Limits:** 2,000 nodes, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
+
+### Animations
+
+`crates/core/src/motion/`. `animations` on a clip says what moves and when. What that comes to at a moment (`Motion`) is computed from the time alone and is an **offset from where the thing rests**, so moving, resizing, trimming and retiming never break it. There are no baked keyframes.
+
+```
+Animation {
+  id, preset, slot: in | out | loop | once,
+  node?                          // of the graphic; absent: the whole clip
+  delay?, duration,              // of one part, or of one round of a loop
+  ease?, strength?, seed?, hold? // hold: each pose stays this long, as in drawings made for every second frame
+  spread { over: children | letters | words | lines, time, from: first | last | center | edges | random }?
+  after { animation, at: start | end }?
+  path?, turn?                   // for path and morph: SVG path data
+  listen { clip, to: loudness | bass | beats }?
+}
+```
+
+- **Anchors.** `in` and `once` are counted from the start of the clip, `out` back from its end, `loop` goes on until the end. Stretch the clip and the entrance and exit keep their speed; what is between them holds.
+- **Too short.** When a clip is shorter than its entrance and exit together, both get shorter in proportion while it is that short. The stored values stay.
+- **By relation.** `after` counts from the start or end of an animation before it in the list, with a delay that may be negative. Retiming one moves the others. Exits only go by exits.
+- **Spread.** `time` is from the start of the first part to the start of the last one, however many there are. A word can be added to a text without changing how long it takes.
+- **Split.** `animation_cut {head, tail}` says how much of the animated length was cut away, so both halves show the frames they showed before. A trim of an edge that no split made moves the entrance or exit with the edge.
+- **Several** on one thing add up: a float on top of an entrance.
+
+| Slot | Presets |
+|---|---|
+| `in`, `out` | `fade`, `slide_left` `_right` `_up` `_down`, `zoom`, `grow`, `spin`, `rise`, `fall`, `pop`, `blur`, `wipe_left` `_right` `_up` `_down`, `type`, `draw`, `path`, `morph` |
+| `once` | `pulse`, `shake`, `highlight`, `spin`, `path`, `morph` |
+| `loop` | `pulse`, `sway`, `float`, `spin`, `shake`, `blink`, `drift`, `wiggle` (steady noise), `sound_size`, `sound_glow`, `sound_move`, `sound_opacity`, `path`, `morph` |
+
+An unknown preset is kept and does nothing. At most 2,000 animations per clip.
+
+**Eases** (`Interpolation`, the same for keyframes and transitions): `linear`, `hold`, `ease_in`, `ease_out`, `ease_in_out`, `anticipate`, `cubic {x1,y1,x2,y2}`, `power {exponent}`, `sine`, `expo`, `circ`, `back {overshoot}`, `elastic {amplitude, period}`, `bounce` (each with `end: in | out | in_out`), `steps {count}` and `spring {duration, bounce}`. A spring has a length of its own; what is left of it at the end of a shorter stretch is spread over it, so it always ends exactly on its key.
+
+**To keyframes.** `animations_to_keyframes` replaces animations by the fewest keyframes that stay within a quarter of a pixel, for full control by hand; one undo step. Letters, wipes, morphs, glows and what follows a sound cannot be said with keyframes and stay animations. Keyframes of a position move with the clip or node when it is moved.
 
 ### Captions
 
@@ -181,7 +218,7 @@ A property test checks after random edits that linked clips play the same source
 | Clip duration positive; start and `trim_in` not negative; times do not overflow | `EmptyClip`, `NegativeTime`, `Time` |
 | Clips on a track sorted and non-overlapping (touching is fine) | `Overlap` |
 | Speed valid (rate range, curve points and range); speed only on media/sticker/compound | `Speed`, `InvalidField` |
-| Transition, animation and fade lengths fit the clip; every value finite and in range | `InvalidField` |
+| Transition and fade lengths fit the clip; every value finite and in range | `InvalidField` |
 | Keyframe paths exist on the clip; keys sorted, non-negative, in range | `BadKeyframePath`, `Keyframes` |
 | At most 32 effects per clip; compound nesting at most 4 deep | `TooManyEffects`, `NestingTooDeep` |
 | Markers sorted and at most 10,000; cues sorted | `InvalidField` |
@@ -224,7 +261,7 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 `migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v7 and checked for idempotence; files newer than this build are refused, never guessed.
 
-**v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)).
+**v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
 
 ## Operations
 
@@ -246,14 +283,18 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `set_magnet` | `on` | |
 | `add_clip` | `track`, `kind`, `start`, `duration`, `trim_in?` | any clip kind |
 | `move_clip` | `clip`, `track`, `start` | across tracks; magnet rules apply |
-| `trim_clip` | `clip`, `edge` (head/tail), `delta`, `ripple?` | keeps source alignment through the time map (rate, reverse, curve offset), re-bases keyframes, clamps fades/transitions/animations to the new length |
+| `trim_clip` | `clip`, `edge` (head/tail), `delta`, `ripple?` | keeps source alignment through the time map (rate, reverse, curve offset), re-bases keyframes, clamps fades and transitions to the new length |
 | `split_clip` | `clip`, `at` | `at` strictly inside; right half gets fresh ids (effects too); edge decorations stay on their side |
 | `delete_clip` | `clip`, `ripple?` | |
 | `duplicate_clip` | `clip`, `track?`, `start?` | fresh ids; default: right after the original |
 | `set_transform` / `set_opacity` / `set_blend` / `set_crop` | `clip`, value | |
 | `set_mask` / `set_chroma_key` / `set_adjustment` / `set_filter` / `set_lut` | `clip`, value or `null` | removing a mask drops its keyframes |
 | `set_transition` | `clip`, `edge`, `transition?` | head = in, tail = out |
-| `set_animation` | `clip`, `slot` (in/out/loop), `animation?` | |
+| `set_animation` | `clip`, `slot` (in, out, loop, once), `animation {id, duration}?` | one preset for the whole clip, in place of what it has in this slot |
+| `add_animations` | `clip`, `animations[]` | adds to what is there; ids in the list only tell its members apart, for `after` |
+| `update_animation` | `clip`, `animation`, `changes` | a merge patch, like `update_node` |
+| `remove_animation` | `clip`, `animation` | what came after it keeps its time |
+| `animations_to_keyframes` | `clip`, `animation?` | one, or all that can be |
 | `set_speed` | `clip`, `rate` | keeps the source range; timeline length follows |
 | `set_speed_curve` | `clip`, `curve?` | `null` returns to constant 1x over the same source range |
 | `reverse` | `clip`, `reverse` | |
@@ -352,14 +393,13 @@ Errors exit with code 2 and a message on stderr.
 
 ```
 Project   + color
-Clip      + animations[]
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
 ```
 
 **Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020.
 
-**Motion (#109).** `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. The section is completed by that issue. Brand colours (#113) and the values a graphic exposes (#114) also join this version.
+Brand colours (#113) and the values a graphic exposes (#114) also join this version.
 
 ## Not built yet
 

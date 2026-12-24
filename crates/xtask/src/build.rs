@@ -14,6 +14,8 @@ pub struct BuildOptions {
     pub target: String,
     pub jobs: usize,
     pub force: bool,
+    /// Compile, even when there is a ready-made build.
+    pub compile: bool,
 }
 
 pub struct Layout {
@@ -568,7 +570,7 @@ pub fn framework_info_plist(base: &str, version: &str, platform_name: &str) -> S
     )
 }
 
-fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> XtaskError + '_ {
+pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> XtaskError + '_ {
     move |source| XtaskError::Io {
         path: path.to_path_buf(),
         source,
@@ -645,6 +647,20 @@ fn package_ffmpeg_frameworks(prefix: &Path, platform_name: &str) -> Result<(), X
     assemble_frameworks(prefix, &dylibs, platform_name)
 }
 
+/// `vendor/ffmpeg/host` leads to the build for this computer, so that `.cargo/config.toml` can name it
+/// on every one. Windows does not read it: there the scripts name the folders.
+fn link_host(prefix: &Path, target: &str) -> Result<(), XtaskError> {
+    #[cfg(unix)]
+    if target == host_triple()? {
+        let link = prefix.with_file_name("host");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(target, &link).map_err(io_error(&link))?;
+    }
+    #[cfg(not(unix))]
+    let _ = (prefix, target);
+    Ok(())
+}
+
 /// Builds every pinned library, then FFmpeg, then verifies the result is LGPL-clean. The host
 /// target and the cross-buildable iOS targets (see `platform::CROSS_TARGETS`) are allowed.
 pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskError> {
@@ -658,7 +674,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         toolchain.cross.as_ref(),
     )?;
     let want = stamp(manifest_text, &args, &layout.prefix)?;
-    let stamp_path = layout.prefix.join(".reframe-stamp");
+    let stamp_path = layout.prefix.join(crate::prebuilt::STAMP);
     if !options.force && std::fs::read_to_string(&stamp_path).is_ok_and(|s| s.trim() == want) {
         println!(
             "FFmpeg {} already built at {}",
@@ -672,7 +688,26 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
             )?;
         }
         normalize_ffmpeg_pkg_config(&layout.prefix)?;
+        link_host(&layout.prefix, &options.target)?;
         return crate::verify::verify_prefix(&layout.prefix).map(|_| ());
+    }
+    let shared = options.repo_root.join("vendor/ffmpeg");
+    if !options.force && shared.is_symlink() {
+        // Another checkout's folder: replacing the build would break every checkout that uses it.
+        return Err(XtaskError::SharedBuild(shared));
+    }
+    if !options.compile && !options.force {
+        let path = options.repo_root.join(crate::prebuilt::LIST);
+        let list = std::fs::read_to_string(&path).map_err(io_error(&path))?;
+        if let Some(ready) = crate::prebuilt::find(&list, &options.target, &want)? {
+            crate::prebuilt::install(&ready, &layout)?;
+            link_host(&layout.prefix, &options.target)?;
+            return crate::verify::verify_prefix(&layout.prefix).map(|_| ());
+        }
+        println!(
+            "no ready-made build for {}: compiling, which takes a while",
+            options.target
+        );
     }
     let _ = std::fs::remove_dir_all(&layout.prefix);
     let _ = std::fs::remove_dir_all(&layout.work);
@@ -732,6 +767,7 @@ pub fn build(manifest_text: &str, options: &BuildOptions) -> Result<(), XtaskErr
         )?;
     }
     normalize_ffmpeg_pkg_config(&layout.prefix)?;
+    link_host(&layout.prefix, &options.target)?;
     crate::verify::verify_prefix(&layout.prefix)?;
     std::fs::write(&stamp_path, want).map_err(|source| XtaskError::Io {
         path: stamp_path,
@@ -1027,6 +1063,33 @@ mod tests {
         assert_eq!(frameworks.len(), 1, "only FFmpeg libraries are packaged");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_build_of_another_checkout_is_never_replaced_by_accident() {
+        let dir = tempfile::tempdir().unwrap();
+        let (owner, linked) = (dir.path().join("owner"), dir.path().join("linked"));
+        let target = host_triple().unwrap();
+        let library = owner.join("vendor/ffmpeg").join(&target).join("lib/kept");
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, "built").unwrap();
+        std::fs::create_dir_all(linked.join("vendor")).unwrap();
+        std::os::unix::fs::symlink(owner.join("vendor/ffmpeg"), linked.join("vendor/ffmpeg"))
+            .unwrap();
+        let options = BuildOptions {
+            repo_root: linked,
+            target,
+            jobs: 1,
+            force: false,
+            compile: false,
+        };
+        let text = include_str!("../../../vendor/ffmpeg.toml");
+        assert!(matches!(
+            build(text, &options),
+            Err(XtaskError::SharedBuild(_))
+        ));
+        assert!(library.exists());
+    }
+
     #[test]
     fn unsupported_cross_builds_are_refused_before_any_download() {
         let dir = tempfile::tempdir().unwrap();
@@ -1036,6 +1099,7 @@ mod tests {
             target: "x86_64-pc-windows-gnu".to_owned(),
             jobs: 1,
             force: false,
+            compile: true,
         };
         let text = include_str!("../../../vendor/ffmpeg.toml");
         assert!(matches!(

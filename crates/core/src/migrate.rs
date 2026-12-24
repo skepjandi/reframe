@@ -16,6 +16,7 @@
 //! * v6 -> v7: a clip's `stabilization` and `deflicker` held one measured value per clip frame,
 //!   which a split, trim or re-time made wrong. Only the setting stays; the app measures the video
 //!   again and keeps the values beside the project ([`crate::analysis`]).
+//!   `animation_in`, `animation_out` and `animation_loop` become the list `animations`.
 
 use serde_json::{Value, json};
 
@@ -55,6 +56,8 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     if version <= 6 {
         v6_to_v7(value);
     }
+    // Also for files of version 7 that builds between two releases have written.
+    list_animations(value);
     Ok(())
 }
 
@@ -123,33 +126,72 @@ fn v5_to_v6(value: &mut Value) {
 
 fn v6_to_v7(value: &mut Value) {
     if let Some(timeline) = value.get_mut("timeline") {
-        drop_measured(timeline);
+        each_clip(timeline, &mut drop_measured);
     }
     value["format_version"] = json!(7);
 }
 
-fn drop_measured(timeline: &mut Value) {
+/// Every clip of a timeline, with those in compound clips.
+fn each_clip(timeline: &mut Value, change: &mut dyn FnMut(&mut Value)) {
     for list in ["main", "overlay", "audio"] {
-        let clips = match timeline.get_mut(list) {
+        let tracks = match timeline.get_mut(list) {
             Some(Value::Array(tracks)) => tracks.iter_mut().collect(),
             Some(track) => vec![track],
             None => Vec::new(),
         };
-        for clip in clips
+        let clips = tracks
             .into_iter()
-            .filter_map(|track| track.get_mut("clips")?.as_array_mut())
-            .flatten()
-        {
-            for kind in ["stabilization", "deflicker"] {
-                if let Some(setting) = clip.get_mut(kind).filter(|setting| setting.is_object()) {
-                    *setting = json!({});
-                }
-            }
+            .filter_map(|track| track.get_mut("clips")?.as_array_mut());
+        for clip in clips.flatten() {
+            change(clip);
             if let Some(nested) = clip.get_mut("kind").and_then(|k| k.get_mut("timeline")) {
-                drop_measured(nested);
+                each_clip(nested, change);
             }
         }
     }
+}
+
+fn drop_measured(clip: &mut Value) {
+    for kind in ["stabilization", "deflicker"] {
+        if let Some(setting) = clip.get_mut(kind).filter(|setting| setting.is_object()) {
+            *setting = json!({});
+        }
+    }
+}
+
+/// The three fields for animations become one list, whose members have ids.
+fn list_animations(value: &mut Value) {
+    let Some(mut next) = value.get("next_id").and_then(Value::as_u64) else {
+        return;
+    };
+    let Some(timeline) = value.get_mut("timeline") else {
+        return;
+    };
+    each_clip(timeline, &mut |clip| {
+        let Some(clip) = clip.as_object_mut() else {
+            return;
+        };
+        let mut animations = Vec::new();
+        for slot in ["in", "out", "loop"] {
+            let Some(old) = clip.remove(&format!("animation_{slot}")) else {
+                continue;
+            };
+            if old.is_null() {
+                continue;
+            }
+            animations.push(json!({
+                "id": next,
+                "preset": old.get("id"),
+                "slot": slot,
+                "duration": old.get("duration"),
+            }));
+            next += 1;
+        }
+        if !animations.is_empty() {
+            clip.insert("animations".into(), Value::Array(animations));
+        }
+    });
+    value["next_id"] = json!(next);
 }
 
 fn upgrade_track(track: &mut Value) {
@@ -170,6 +212,7 @@ fn upgrade_track(track: &mut Value) {
 mod tests {
     use super::*;
     use crate::clip::{Deflicker, Stabilization};
+    use crate::motion::{Animation, AnimationSlot};
     use crate::project::{Id, Project};
     use crate::time::Ticks;
 
@@ -311,6 +354,28 @@ mod tests {
         let json = project.to_json().unwrap();
         assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
         assert_eq!(Project::from_json(&json).unwrap(), project);
+    }
+
+    #[test]
+    fn three_animation_fields_become_one_list() {
+        let mut value: Value = serde_json::from_str(V6).unwrap();
+        let next = value["next_id"].as_u64().unwrap();
+        let clip = &mut value["timeline"]["main"]["clips"][0];
+        clip["animation_in"] = json!({"id": "fade", "duration": 100});
+        clip["animation_loop"] = json!({"id": "float", "duration": 200});
+        let project = Project::from_json(&value.to_string()).unwrap();
+        let clip = &project.timeline.main.clips[0];
+        for (i, id, slot, preset, ticks) in [
+            (0, next, AnimationSlot::In, "fade", 100),
+            (1, next + 1, AnimationSlot::Loop, "float", 200),
+        ] {
+            let expected = Animation {
+                id: Id(id),
+                ..Animation::new(preset, slot, Ticks(ticks))
+            };
+            assert_eq!(clip.animations[i], expected);
+        }
+        assert_eq!(project.next_id(), next + 2);
     }
 
     #[test]

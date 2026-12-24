@@ -3,6 +3,7 @@
 
 use crate::clip::{Clip, ClipKind};
 use crate::keyframe::{KeyValue, KeyframeTrack};
+use crate::motion;
 use crate::op::OpError;
 use crate::project::{Id, Timeline, Track, TrackKind};
 use crate::speed::TimeMap;
@@ -35,38 +36,26 @@ pub(crate) fn fit_to_duration(clip: &mut Clip) {
     if let (Some(a), Some(b)) = (&mut clip.transition_in, &mut clip.transition_out) {
         clamp_pair(&mut a.duration, &mut b.duration);
     }
-    if let (Some(a), Some(b)) = (&mut clip.animation_in, &mut clip.animation_out) {
-        clamp_pair(&mut a.duration, &mut b.duration);
-    }
     for t in [&mut clip.transition_in, &mut clip.transition_out]
         .into_iter()
         .flatten()
     {
         t.duration = t.duration.min(d);
     }
-    for a in [
-        &mut clip.animation_in,
-        &mut clip.animation_out,
-        &mut clip.animation_loop,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        a.duration = a.duration.min(d);
-    }
     for slot in [&mut clip.transition_in, &mut clip.transition_out] {
         if slot.as_ref().is_some_and(|t| t.duration <= Ticks::ZERO) {
             *slot = None;
         }
     }
-    for slot in [
-        &mut clip.animation_in,
-        &mut clip.animation_out,
-        &mut clip.animation_loop,
-    ] {
-        if slot.as_ref().is_some_and(|a| a.duration <= Ticks::ZERO) {
-            *slot = None;
-        }
+}
+
+/// What an edge that a split made lies away from the true end of the animated length once `more` is
+/// cut off. A true end stays one, so entrances and exits move with it.
+fn still_cut(cut: Ticks, more: Ticks) -> Ticks {
+    if cut > Ticks::ZERO {
+        Ticks(cut.0.saturating_add(more.0).max(0))
+    } else {
+        cut
     }
 }
 
@@ -102,6 +91,7 @@ pub(crate) fn trim_head(clip: &mut Clip, delta: Ticks) -> Result<(), OpError> {
     }
     clip.start = clip.start.checked_add(delta)?;
     clip.duration = new_duration;
+    clip.animation_cut.head = still_cut(clip.animation_cut.head, delta);
     let keyframes = std::mem::take(&mut clip.keyframes);
     for (path, track) in keyframes {
         let moved = if delta >= Ticks::ZERO {
@@ -133,6 +123,7 @@ pub(crate) fn trim_tail(clip: &mut Clip, delta: Ticks) -> Result<(), OpError> {
         clip.trim_in = trim_in;
     }
     clip.duration = new_duration;
+    clip.animation_cut.tail = still_cut(clip.animation_cut.tail, Ticks(-delta.0));
     fit_to_duration(clip);
     Ok(())
 }
@@ -146,17 +137,19 @@ pub(crate) fn split(clip: &Clip, at: Ticks) -> Result<(Clip, Clip), OpError> {
     }
     let mut left = clip.clone();
     left.transition_out = None;
-    left.animation_out = None;
     left.audio.fade_out = Ticks::ZERO;
     let mut right = clip.clone();
     right.transition_in = None;
-    right.animation_in = None;
     right.audio.fade_in = Ticks::ZERO;
     for track in left.keyframes.values_mut() {
         *track = track.slice(Ticks::ZERO, offset);
     }
     trim_tail(&mut left, Ticks(offset.0 - clip.duration.0))?;
     trim_head(&mut right, offset)?;
+    let halves = motion::split(clip, offset);
+    for (half, (animations, cut)) in [&mut left, &mut right].into_iter().zip(halves) {
+        (half.animations, half.animation_cut) = (animations, cut);
+    }
     Ok((left, right))
 }
 

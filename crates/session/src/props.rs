@@ -14,7 +14,8 @@ use reframe_core::clip::{Deflicker, SourceColor, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::{KeyValue, ValueKind};
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::op::Edge;
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::rational::Rational;
 use reframe_core::speed::{SpeedCurve, SpeedPreset};
@@ -246,10 +247,7 @@ fn timed(clip: &Clip, path: &str) -> Option<Ticks> {
     match path {
         "transition_in.duration" => clip.transition_in.as_ref().map(|t| t.duration),
         "transition_out.duration" => clip.transition_out.as_ref().map(|t| t.duration),
-        "animation_in.duration" => clip.animation_in.as_ref().map(|t| t.duration),
-        "animation_out.duration" => clip.animation_out.as_ref().map(|t| t.duration),
-        "animation_loop.duration" => clip.animation_loop.as_ref().map(|t| t.duration),
-        _ => None,
+        _ => clip.animation(animation_slot(path)?).map(|a| a.duration),
     }
 }
 
@@ -597,18 +595,14 @@ pub fn set_operation(
                 }),
             }
         }
-        "animation_in.duration" | "animation_out.duration" | "animation_loop.duration" => {
-            let (slot, current) = match path {
-                "animation_in.duration" => (AnimationSlot::In, clip.animation_in.as_ref()),
-                "animation_out.duration" => (AnimationSlot::Out, clip.animation_out.as_ref()),
-                _ => (AnimationSlot::Loop, clip.animation_loop.as_ref()),
-            };
-            let current = current.ok_or_else(|| unknown(path))?;
+        path if animation_slot(path).is_some() => {
+            let slot = animation_slot(path).ok_or_else(|| unknown(path))?;
+            let current = clip.animation(slot).ok_or_else(|| unknown(path))?;
             Operation::SetAnimation {
                 clip: c,
                 slot,
-                animation: Some(reframe_core::visual::Animation {
-                    id: current.id.clone(),
+                animation: Some(AnimationPreset {
+                    id: current.preset.clone(),
                     duration: secs_to_ticks(number(path, value)?)?,
                 }),
             }
@@ -616,6 +610,15 @@ pub fn set_operation(
         p if p.starts_with("effect.") => set_effect(clip, p, value)?,
         p if p.starts_with("text.") => set_text(clip, p, value)?,
         _ => return Err(unknown(path)),
+    })
+}
+
+fn animation_slot(path: &str) -> Option<AnimationSlot> {
+    Some(match path {
+        "animation_in.duration" => AnimationSlot::In,
+        "animation_out.duration" => AnimationSlot::Out,
+        "animation_loop.duration" => AnimationSlot::Loop,
+        _ => return None,
     })
 }
 

@@ -92,6 +92,18 @@ No helper is part of reframe yet.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
 
+### build: one Qt version, and a setup that says what is missing
+
+**Area:** `build`
+
+- `cargo xtask setup` checks this computer and gives the command for everything that is missing, for the core only, for video or for the app. `cargo xtask run` starts the app.
+- The Qt version is in one file, `.qt-version`, for all scripts, workflows and platforms.
+- `cargo xtask ffmpeg` can download our FFmpeg build instead of compiling it, once builds are published. It trusts only the checksums in this repository.
+- FFmpeg is found on every Mac and on Linux without setting a variable.
+- A build without our FFmpeg stops with a clear message. Until now it could take the system's FFmpeg without a word.
+
+Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
@@ -178,6 +190,17 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+### feat(core): animations that survive moving, stretching and splitting
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`
+
+- An animation is stored as what happens and when, not as keyframes. Move, resize, trim, split or speed up a clip and it still comes in and goes out in the right place.
+- New ways in and out: rise, fall, pop, blur and wipes. New loops: drift and wiggle. In the project file also: drawing an outline, typing, following a path, turning into another shape, and moving with a sound.
+- Several animations can lie on top of each other, follow one another, and move children, letters, words or lines one by one.
+- New eases: back, elastic, bounce, steps, springs and more. Any animation of a place, size, turn or opacity can become keyframes.
+- Projects with the older animations look the same.
+
+The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
 
 ### feat(render): graphics are drawn, and clips can have motion blur
 
