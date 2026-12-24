@@ -130,10 +130,14 @@ Node {
   rotation?, scale_x?, scale_y?, pivot_x?, pivot_y?, opacity?, blend?, blur?, shadow?
   matte { node, by: alpha | brightness, invert }?   // cut to the shape of a node beside it, which is not drawn itself
   fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset }?   // shapes only
+  hand { tool: pen | marker | pencil | chalk, rough, shading: solid | hachure | cross | scribble, seed, boil }?   // not for groups
+  scroll [x, y]?                         // groups with a size: units a second
 }
 kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle { corner_radius } | ellipse
         | polygon { points, inner_ratio? } | path { data, view?, rule } | text { content: TextContent, fit: grow | shrink, vertical }
         | image { asset, fit: contain | cover | stretch, corner_radius }
+        | mark { on, shape: underline | circle | box | cross_out | highlight | arrow, words?, gap }
+        | particles { look: snow | rain | dust | confetti | sparks | bubbles, count, speed, size, wind, colors[]?, seed }
 Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] }   // points are fractions of the node's box
 ```
 
@@ -141,11 +145,15 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 
 **Charts:** a node of the type `chart` keeps its data in `chart`: `{kind, labels[], series[]{name, color?, values[], x?}, states[]{name, values[][]}, first_state?, state, horizontal, stacked, number{decimals?, prefix, suffix, compact, decimal_comma}, range?, highlight?, title?, source?, values, style}`. The kinds are `bar`, `line`, `area`, `donut`, `progress`, `number`, `table`, `scatter` and `race`. `null` is a missing value: a line breaks there. `states` are other numbers for the same labels; keyframes of `node.<id>.chart.state` move from one to the next. The animation preset `draw` makes a chart grow. `style` is a `TextContent` for everything written in it. Bars and areas begin at zero unless `range` says otherwise, and then the axis gets a mark. At most 200 labels, 20 series, 200 states and 20,000 numbers.
 
+**Drawn by hand** (`graphic/hand.rs`, #123). `hand` makes the lines of a shape stray, puts its fill on in lines, and shakes the edges of letters and pictures. The same `seed` gives the same drawing; `boil` shows one of five drawings after the other, each for that time. A `mark` has no place of its own: it lies on the node beside it that it names, or on some words of it, moves and turns with it, and is deleted with it. `draw` and the trims draw it on. It cannot lie on another mark.
+
+**Many small things.** `particles` is one node with a few settings. Where each one is follows from the seed and the time alone (`Particles::at`), so any frame can be drawn without those before it. A group with `scroll` runs by without an end: what leaves on one side comes in on the other. Draw it as wide as its box, or it repeats with gaps.
+
 **Text** breaks at the node's width, or at 90% of its parent's without one. `grow` makes the box as high as the text; `shrink` makes the letters smaller until they fit. Only the font knows how big text is, so `Graphic::layout(canvas, moment, measure)` takes that as a function. All other arithmetic is in the core, the same for player, export and editor.
 
 **Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`.
 
-**Limits:** 2,000 nodes, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
+**Limits:** 2,000 nodes, 1,000 particles in a node, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
 
 ### Animations
 

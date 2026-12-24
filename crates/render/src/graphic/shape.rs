@@ -48,7 +48,9 @@ pub fn outline(node: &Node, [w, h]: [f64; 2], corner_radius: f64) -> Option<Path
         NodeKind::Group { .. }
         | NodeKind::Text { .. }
         | NodeKind::Image { .. }
-        | NodeKind::Chart { .. } => None,
+        | NodeKind::Chart { .. }
+        | NodeKind::Mark(_)
+        | NodeKind::Particles(_) => None,
     }
 }
 

@@ -175,6 +175,8 @@ All looks are original parameter sets (several use a generated 3D LUT); none is 
 | `halftone` | Halftone | Stylize | Encoded | `size` int 2..64 (8)<br>`angle` angle 0..360 (45) |
 | `scanlines` | Scanlines | Stylize | Encoded | `strength` float 0..1 (0.4)<br>`spacing` int 2..16 (3) |
 | `film_grain` | Film grain | Stylize | Encoded | `amount` float 0..1 (0.3)<br>`size` int 1..8 (1)<br>`animated` bool 0..1 (1)<br>`seed` seed 0..1000000 (1) |
+| `paper` | Paper | Stylize | Encoded | `amount` float 0..1 (0.5)<br>`size` float 0.5..8 (1)<br>`warmth` float 0..1 (0.4)<br>`seed` seed 0..1000000 (1) |
+| `print` | Print | Stylize | Encoded | `amount` float 0..1 (0.5)<br>`shift` float 0..16 (2)<br>`seed` seed 0..1000000 (1) |
 | `glitch` | Digital glitch | Glitch | Encoded | `amount` float 0..1 (0.5)<br>`slices` int 1..32 (8)<br>`rgb_split` int 0..64 (6)<br>`scanlines` float 0..1 (0.3)<br>`rate` int 1..60 (12)<br>`seed` seed 0..1000000 (1) |
 | `rgb_shift` | RGB shift | Glitch | Encoded | `dx` int -128..128 (6)<br>`dy` int -128..128 (0) |
 | `chromatic_aberration` | Chromatic aberration | Glitch | Linear | `strength` float 0..1 (0.3)<br>`center_x` float 0..1 (0.5)<br>`center_y` float 0..1 (0.5) |

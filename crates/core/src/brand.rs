@@ -295,6 +295,10 @@ fn of_node(node: &mut Node, brand: &Brand) {
             let own = chart.series.iter_mut().filter_map(|s| s.color.as_mut());
             own.for_each(|own| color(own, brand));
         }
+        NodeKind::Particles(particles) => {
+            let own = particles.colors.iter_mut();
+            own.for_each(|own| color(own, brand));
+        }
         _ => {}
     }
     if let Some(shadow) = &mut node.shadow {
