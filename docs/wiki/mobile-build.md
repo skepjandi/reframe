@@ -26,8 +26,10 @@ Why no Android x86_64 / emulator ABI: the development machine is Apple silicon, 
 
 ## Commands
 
+The Android scripts run on macOS and on Linux x86_64 (the nightly workflow uses Linux); iOS needs macOS.
+
 ```sh
-scripts/install-qt.sh                 # ~6 min for all three kits (iOS alone took 332 s)
+scripts/install-qt.sh                 # ~6 min for all three kits (iOS alone took 332 s); `android` leaves iOS out
 scripts/android-build.sh              # cargo -> libreframe_mobile.so -> androiddeployqt/Gradle -> debug APK
 scripts/android-run-selftest.sh       # install, launch with --selftest, assert from logcat
 scripts/ios-build.sh                  # cargo staticlib -> CMake (Xcode generator) -> xcodebuild -> Reframe.app
