@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod audio_engine;
+pub mod brand;
 pub mod bundled;
 pub mod check;
 mod dictation;

@@ -133,6 +133,14 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+### feat(app): brand kits
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`
+
+- The new Brand tool gives a project its colours, fonts and shapes. Titles and captions that use them change together, and one undo brings the old look back.
+- Eight kits to start from. Save your own, share it as a file, use it for every new project, or take colours from a picture. That happens on your device.
+- The check of an edit notes colours and fonts that are not in the kit. An agent sees the kit and changes it only when you ask.
+
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`

@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::brand::TypeRole;
 use crate::color::Rgba;
 use crate::project::Id;
 use crate::text::Align;
@@ -29,6 +30,9 @@ pub struct Word {
 #[serde(default, deny_unknown_fields)]
 pub struct CaptionStyle {
     pub font_family: String,
+    /// Takes font and boldness from the brand kit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<TypeRole>,
     pub size: f64,
     pub color: Rgba,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,6 +51,7 @@ impl Default for CaptionStyle {
     fn default() -> Self {
         CaptionStyle {
             font_family: "sans-serif".to_owned(),
+            role: None,
             size: 48.0,
             color: Rgba::WHITE,
             outline_color: None,

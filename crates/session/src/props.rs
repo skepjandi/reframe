@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use reframe_core::audio::{Duck, VocalIsolation};
+use reframe_core::brand::TypeRole;
 use reframe_core::clip::{Deflicker, SourceColor, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
@@ -340,6 +341,11 @@ fn get_text(clip: &Clip, path: &str, name: &str) -> Result<Value> {
     };
     Ok(match name {
         "text" => json!(text.text),
+        "role" => json!(match text.role {
+            None => NONE,
+            Some(TypeRole::Heading) => "heading",
+            Some(TypeRole::Body) => "body",
+        }),
         "font_family" => json!(text.font_family),
         "animation" => json!(text.char_animation.as_ref().map_or(NONE, |a| a.id.as_str())),
         "size" => json!(text.size),
@@ -757,7 +763,23 @@ fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
     });
     match name {
         "text" => t.set_text(string(path, value)?),
-        "font_family" => t.font_family = string(path, value)?.to_owned(),
+        "role" => {
+            t.role = match string(path, value)? {
+                NONE => None,
+                "heading" => Some(TypeRole::Heading),
+                "body" => Some(TypeRole::Body),
+                other => {
+                    return Err(AppError::missing(format!(
+                        "there is no brand style {other:?}"
+                    )));
+                }
+            };
+        }
+        // A font or weight of its own takes the text out of the kit, which would set it back.
+        "font_family" => {
+            t.font_family = string(path, value)?.to_owned();
+            t.role = None;
+        }
         "animation" => {
             t.char_animation = match string(path, value)? {
                 NONE => None,
@@ -774,8 +796,14 @@ fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
         }
         "size" => t.size = number(path, value)?,
         "color" => t.color = color(path, value)?,
-        "bold" => t.weight = if boolean(path, value)? { BOLD } else { REGULAR },
-        "weight" => t.weight = number(path, value)?.round().clamp(100.0, 900.0) as u16,
+        "bold" => {
+            t.weight = if boolean(path, value)? { BOLD } else { REGULAR };
+            t.role = None;
+        }
+        "weight" => {
+            t.weight = number(path, value)?.round().clamp(100.0, 900.0) as u16;
+            t.role = None;
+        }
         "max_lines" => {
             let lines = number(path, value)?.round().clamp(0.0, 1000.0) as u16;
             t.max_lines = (lines > 0).then_some(lines);
@@ -1237,6 +1265,12 @@ fn text_defs() -> Vec<Def> {
     vec![
         def("text.text", "Text", "text", json!("")),
         def("text.font_family", "Font", "font", json!("sans-serif")),
+        choice(
+            "text.role",
+            "Brand style",
+            [NONE, "heading", "body"].map(str::to_owned).to_vec(),
+            NONE,
+        ),
         num("text.size", "Size", (1.0, 4000.0), 1.0, 64.0, Some("px")),
         def("text.color", "Color", "color", json!("#FFFFFFFF")),
         flag("text.bold", "Bold", false),

@@ -1381,12 +1381,7 @@ impl EditorState {
             if lane > 0 && cue.style.is_none() {
                 cue.style = Some(CaptionStyle {
                     size: 32.0,
-                    color: Rgba {
-                        r: 185,
-                        g: 220,
-                        b: 255,
-                        a: 255,
-                    },
+                    color: Rgba::new(185, 220, 255, 255),
                     ..CaptionStyle::default()
                 });
             }
@@ -1418,12 +1413,7 @@ impl EditorState {
         if lane > 0 {
             cue.style = Some(CaptionStyle {
                 size: 32.0,
-                color: Rgba {
-                    r: 185,
-                    g: 220,
-                    b: 255,
-                    a: 255,
-                },
+                color: Rgba::new(185, 220, 255, 255),
                 ..CaptionStyle::default()
             });
         }

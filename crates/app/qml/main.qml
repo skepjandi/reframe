@@ -278,6 +278,11 @@ ApplicationWindow {
         fontFamilies = []
         _loadFonts()
     }
+    // For panels that offer fonts without a text being selected.
+    function needFonts() {
+        if (fontFamilies.length === 0)
+            Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
+    }
     function _loadFonts() {
         if (wantsFonts)
             Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
@@ -1253,6 +1258,7 @@ ApplicationWindow {
             mask: maskPanel,
             chroma: chromaPanel,
             canvas: canvasPanel,
+            brand: brandPanel,
             color: colorPanel,
             stickers: stickerPanel,
             adjust: inspectorPanel,
@@ -1540,6 +1546,7 @@ ApplicationWindow {
         InspectorPanel {
             inspector: inspectorData
             fonts: win.fontFamilies
+            kit: win.project.brand ? win.project.brand.colors : null
             focusSection: shell.tool === "speed" ? "speed" : (shell.tool === "volume" ? "audio" : "")
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
             onKeyframeToggled: path => act("toggle_keyframe", { path: path })
@@ -1703,6 +1710,40 @@ ApplicationWindow {
             }
             onToggleRequested: enabled => act(enabled ? "set_chroma_key" : "remove_chroma_key", {})
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
+        }
+    }
+    Component {
+        id: brandPanel
+        BrandPanel {
+            id: brandView
+            property var listed: ({ kits: [], "default": null })
+            function reload() { listed = act("kits", {}).data || listed }
+            Component.onCompleted: {
+                reload()
+                win.needFonts()
+            }
+            brand: win.project.brand
+            kits: listed.kits
+            defaultKit: listed["default"] || ""
+            fonts: win.fontFamilies
+            pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
+            onKitPicked: id => act("use_kit", { kit: id })
+            onBrandEdited: brand => act("set_brand", { brand: brand })
+            onCleared: act("set_brand", { brand: null })
+            onSaveRequested: {
+                if (act("save_kit", {}).ok)
+                    shell.toasts.show("Saved. You can pick this kit in other projects", "success")
+                reload()
+            }
+            onDeleteRequested: id => { act("delete_kit", { kit: id }); reload() }
+            onDefaultPicked: id => { act("set_default_kit", id === "" ? {} : { kit: id }); reload() }
+            onImportRequested: kitImportDialog.open()
+            onExportRequested: kitExportDialog.open()
+            onPaletteRequested: asset => {
+                var result = act("suggest_palette", { asset: asset })
+                if (result.ok)
+                    act("set_brand", { brand: Object.assign({}, win.project.brand, { colors: result.data.colors }) })
+            }
         }
     }
     Component {
@@ -2048,6 +2089,24 @@ ApplicationWindow {
             act("export_captions", {
                 format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
             })
+        }
+    }
+    FileDialog {
+        id: kitImportDialog
+        title: "Open a brand kit"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Brand kits (*.json)"]
+        onAccepted: act("import_kit", { path: selectedFile.toString() })
+    }
+    FileDialog {
+        id: kitExportDialog
+        title: "Share the brand kit"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["Brand kits (*.json)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            act("export_kit", { path: selectedFile.toString() })
         }
     }
     FileDialog {

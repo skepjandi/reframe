@@ -825,6 +825,9 @@ impl Run<'_> {
                 };
                 self.act(None, |state| state.set_brief(change, Who::Agent))?;
             }
+            AgentEdit::BrandKit { kit } => {
+                self.act(None, |state| state.use_kit(kit))?;
+            }
         }
         Ok(())
     }

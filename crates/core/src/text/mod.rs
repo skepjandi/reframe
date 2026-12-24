@@ -4,6 +4,7 @@ mod count;
 
 use serde::{Deserialize, Serialize};
 
+use crate::brand::TypeRole;
 use crate::color::Rgba;
 use crate::effects::valid_identifier;
 use crate::graphic::path::Path;
@@ -146,6 +147,9 @@ pub struct TextContent {
     pub text: String,
     #[serde(default = "default_family")]
     pub font_family: String,
+    /// Takes font and weight from the brand kit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<TypeRole>,
     /// Height in canvas pixels.
     #[serde(default = "default_size")]
     pub size: f64,
@@ -225,6 +229,7 @@ impl TextContent {
         TextContent {
             text: text.to_owned(),
             font_family: default_family(),
+            role: None,
             size: default_size(),
             color: Rgba::WHITE,
             fill: None,

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::brand::Brand;
 use crate::brief::Brief;
 use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
@@ -612,6 +613,12 @@ pub enum Operation {
     SetBrief {
         brief: Box<Brief>,
     },
+    /// Gives the project a brand kit, or takes it away. Everything with a role follows; without a
+    /// kit it stays as it looks.
+    SetBrand {
+        #[serde(default)]
+        brand: Option<Box<Brand>>,
+    },
 
     // ---- composition ----
     ApplyTemplate {
@@ -778,6 +785,13 @@ pub struct Patch {
     pub teleprompter: Option<Teleprompter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<Brief>,
+    /// `null` is a project without a kit; absent, the kit did not change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub brand: Option<Option<Box<Brand>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -785,6 +799,13 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<TrackPatch>,
     pub next_id: u64,
+}
+
+/// Reads a value that may be `null` and is there.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(from).map(Some)
 }
 
 impl Patch {
@@ -817,6 +838,7 @@ impl Patch {
             groups,
             teleprompter,
             brief,
+            brand,
             magnet,
             layout,
             tracks,
@@ -831,6 +853,7 @@ impl Patch {
         keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);
         keep_older(&mut self.brief, brief);
+        keep_older(&mut self.brand, brand);
         keep_older(&mut self.magnet, magnet);
         keep_older(&mut self.layout, layout);
         for entry in tracks {

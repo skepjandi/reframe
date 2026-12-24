@@ -1,0 +1,29 @@
+{
+  "name": "Chalkboard",
+  "colors": {
+    "background": "#1F3A32FF",
+    "surface": "#29493FFF",
+    "text": "#F6F3E7FF",
+    "muted": "#BFD0C4FF",
+    "accent": "#FFD166FF"
+  },
+  "heading": {
+    "family": "Caveat",
+    "weight": 700
+  },
+  "body": {
+    "family": "Inter",
+    "weight": 400
+  },
+  "corner_radius": 20,
+  "stroke_width": 3,
+  "motion": "playful",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#F6F3E7FF text",
+    "outline_color": "#1F3A32FF background",
+    "highlight_color": "#FFD166FF accent",
+    "font_family": "Inter"
+  }
+}

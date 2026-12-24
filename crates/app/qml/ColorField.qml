@@ -2,12 +2,16 @@ import QtQuick
 import QtQuick.Controls
 
 // A colour property: a swatch that opens the colour picker beside it.
-// Properties: name, follows (the host's "#rrggbb[aa]"), alphaEnabled. Signal: picked(string hex).
+// Properties: name, follows (the host's "#rrggbb[aa]", with a role of the brand kit after it or not),
+// alphaEnabled, kit (the colours of the brand kit by role, or null). Signal: picked(string hex); one of
+// the kit comes with its role, and then follows the kit.
 Item {
     id: root
     property string name: "Colour"
     property string follows: Format.hex(Theme.text)
     property bool alphaEnabled: true
+    property var kit: null
+    readonly property string _role: String(follows).split(" ")[1] || ""
     signal picked(string hex)
     readonly property color _shown: Format.projectColor(follows, Theme.text)
 
@@ -40,10 +44,29 @@ Item {
             border.width: Theme.borderWidth
             border.color: Theme.border
         }
-        contentItem: ColorPicker {
-            follows: root._shown
-            alphaEnabled: root.alphaEnabled
-            onPicked: color => root.picked(root.alphaEnabled ? Format.hexAlpha(color) : Format.hex(color))
+        contentItem: Column {
+            spacing: Theme.space2
+            Flow {
+                visible: root.kit !== null
+                width: parent.width
+                spacing: Theme.space1
+                Repeater {
+                    model: root.kit !== null ? Object.keys(root.kit) : []
+                    delegate: ColorSwatch {
+                        required property string modelData
+                        value: Format.projectColor(root.kit[modelData], Theme.text)
+                        name: "Brand " + modelData
+                        selected: root._role === modelData
+                        onActivated: root.picked(root.kit[modelData] + " " + modelData)
+                    }
+                }
+            }
+            ColorPicker {
+                width: parent.width
+                follows: root._shown
+                alphaEnabled: root.alphaEnabled
+                onPicked: color => root.picked(root.alphaEnabled ? Format.hexAlpha(color) : Format.hex(color))
+            }
         }
     }
 }

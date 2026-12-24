@@ -45,6 +45,7 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
         groups: None,
         teleprompter: None,
         brief: None,
+        brand: None,
         magnet: None,
         layout: None,
         tracks: Vec::new(),
@@ -105,6 +106,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     }
     if old.brief != new.brief {
         patch.brief = Some(old.brief.clone());
+        kinds.insert(ChangeKind::Meta);
+    }
+    if old.brand != new.brand {
+        patch.brand = Some(old.brand.clone());
         kinds.insert(ChangeKind::Meta);
     }
     if old.timeline.magnet != new.timeline.magnet {
@@ -235,6 +240,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(brief) = &patch.brief {
         project.brief = brief.clone();
+    }
+    if let Some(brand) = &patch.brand {
+        project.brand.clone_from(brand);
     }
     if let Some(magnet) = patch.magnet {
         project.timeline.magnet = magnet;
