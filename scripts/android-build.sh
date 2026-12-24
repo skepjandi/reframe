@@ -11,8 +11,8 @@ source scripts/qt-env.sh
 ABI=arm64-v8a
 RUST_TARGET=aarch64-linux-android
 KIT="$REFRAME_QT_KITS/android_arm64_v8a"
-HOST_KIT="$REFRAME_QT_KITS/macos"
-NDK_HOST=darwin-x86_64
+HOST_KIT="$REFRAME_QT_HOST_KIT"
+NDK_HOST="$ANDROID_NDK_HOST"
 NDK_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/$NDK_HOST/bin"
 PROFILE="${PROFILE:-dev}"
 for need in "$KIT/bin/qmake" "$HOST_KIT/bin/androiddeployqt" "$NDK_BIN/aarch64-linux-android${ANDROID_API_LEVEL}-clang"; do

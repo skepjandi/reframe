@@ -8,6 +8,23 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
+
+**Area:** `fix(build)`, `fix(audio)`
+
+- The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
+- The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
+- The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
+- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
+- The wiki sync says when the GitHub wiki is switched off instead of failing.
+- The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
+### fix(core): a speed curve no longer pulls sound and picture apart
+
+**Area:** `fix(core)`
+
+- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
 ### feat(app): skills in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`

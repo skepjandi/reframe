@@ -85,9 +85,10 @@ pub fn platform_flags(triple: &str) -> Result<Vec<String>, XtaskError> {
     Ok(out)
 }
 
-/// Targets `cargo xtask ffmpeg --target <t>` can cross-build from a macOS host: the iOS triples
+/// Targets `cargo xtask ffmpeg --target <t>` can cross-build: from a macOS host the iOS triples
 /// with Xcode (`x86_64-apple-ios` is the required one, the Qt 6.9 iOS kit has no arm64 simulator
-/// slice; the arm64 ones cost nothing extra to configure) and Android arm64 with the NDK.
+/// slice; the arm64 ones cost nothing extra to configure), and from macOS or Linux Android arm64
+/// with the NDK.
 pub const CROSS_TARGETS: &[&str] = &[
     "x86_64-apple-ios",
     "aarch64-apple-ios-sim",
