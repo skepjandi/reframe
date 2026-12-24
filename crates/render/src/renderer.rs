@@ -42,9 +42,9 @@ use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_core::visual::Transform;
 use reframe_engine::{
-    Background, BlurKind, FitMode, Mask, ResizeFilter, composite, transform_frame, transition,
+    Background, BlurKind, FitMode, Mask, ResizeFilter, composite_in, transform_frame, transition,
 };
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Light, Picture as AnyPicture, PictureSample, Raster, Sample};
 use reframe_fx::effects::Context;
 use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
@@ -53,6 +53,7 @@ use reframe_media::HdrToSdr;
 use crate::anim::{self, Delta, Slot};
 use crate::convert;
 use crate::error::{RenderError, Result};
+use crate::kind::{Draw, kind_of, light_of, with_kind};
 use crate::options::RenderOptions;
 use crate::pool::{BUDGET, Pool};
 use crate::source::{self, Picture, State, VideoReader, lock};
@@ -114,6 +115,7 @@ pub(crate) struct Ctx<'a> {
     /// Output pixels per canvas pixel; `w` and `h` include it.
     pub scale: f64,
     pub use_proxies: bool,
+    pub light: Light,
     /// The number of this render. Decoder reads carry it so the pool can tell old reads from new.
     pub frame: u64,
 }
@@ -127,8 +129,8 @@ pub struct Quality {
 }
 
 /// A clip's picture before the effect chain, and whether it is placed at its pixel size.
-struct Source {
-    frame: Arc<Frame>,
+struct Source<S> {
+    frame: Arc<Raster<S>>,
     native: bool,
     /// Pixels of `frame` per pixel of the original: below 1 for a picture that was decoded smaller,
     /// a proxy, or a layer drawn at the preview's scale. Sizes given in pixels must shrink with it.
@@ -139,6 +141,10 @@ struct Source {
 /// file and read to a picture between two key frames.
 const DECODE_AHEAD: Ticks = Ticks(TICKS_PER_SECOND / 2);
 
+fn black<S: Sample>() -> [S; 4] {
+    [S::default(), S::default(), S::default(), S::FULL]
+}
+
 fn active(track: &Track, t: Ticks) -> Option<usize> {
     let after = track.clips.partition_point(|c| c.start <= t);
     let idx = after.checked_sub(1)?;
@@ -147,16 +153,21 @@ fn active(track: &Track, t: Ticks) -> Option<usize> {
     (t < end).then_some(idx)
 }
 
-fn apply_alpha(frame: &Frame, mask: &Mask) -> Result<Frame> {
+fn apply_alpha<S: Draw>(frame: &Raster<S>, mask: &[u8]) -> Result<Raster<S>> {
     let mut data = frame.data().to_vec();
-    for (px, &m) in data.chunks_exact_mut(4).zip(mask.data()) {
-        px[3] = ((u32::from(px[3]) * u32::from(m) + 127) / 255) as u8;
+    for (px, &m) in data.chunks_exact_mut(4).zip(mask) {
+        px[3] = S::alpha_from_unit(px[3].unit() * m.unit());
     }
-    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+    Ok(Raster::from_rgba(frame.width(), frame.height(), data)?)
 }
 
 /// `a + (b - a) * opacity * mask` per channel: replaces `a` with `b` by weight.
-fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result<Frame> {
+fn mix_frames<S: Draw>(
+    a: &Raster<S>,
+    b: &Raster<S>,
+    opacity: f32,
+    mask: Option<&Mask>,
+) -> Result<Raster<S>> {
     let mut out = a.clone();
     let masks = mask.map(Mask::data);
     for (i, (o, s)) in out
@@ -170,14 +181,19 @@ fn mix_frames(a: &Frame, b: &Frame, opacity: f32, mask: Option<&Mask>) -> Result
             o.copy_from_slice(s);
         } else if weight > 0.0 {
             for (d, &v) in o.iter_mut().zip(s) {
-                *d = (f32::from(*d) + (f32::from(v) - f32::from(*d)) * weight).round() as u8;
+                *d = S::from_level(d.level() + (v.level() - d.level()) * weight);
             }
         }
     }
 
     Ok(out)
 }
-fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64, band_bottom: &mut u32) -> Result<()> {
+fn draw_caption<S: Draw>(
+    canvas: &mut Raster<S>,
+    cue: &Cue,
+    scale: f64,
+    band_bottom: &mut u32,
+) -> Result<()> {
     let default_style;
     let settings = match cue.style.as_ref() {
         Some(style) => style,
@@ -236,35 +252,39 @@ fn draw_caption(canvas: &mut Frame, cue: &Cue, scale: f64, band_bottom: &mut u32
             }
             let dst_start = ((y + y0) * canvas.width() + x + x0) as usize * 4;
             let dst = &mut canvas.data_mut()[dst_start..dst_start + 4];
-            let sa = u32::from(src[3]);
-            let da = u32::from(dst[3]);
-            let out_a = sa + (da * (255 - sa) + 127) / 255;
-            for c in 0..3 {
-                let premultiplied =
-                    u32::from(src[c]) * sa + (u32::from(dst[c]) * da * (255 - sa) + 127) / 255;
-                dst[c] = (premultiplied + out_a / 2)
-                    .checked_div(out_a)
-                    .map_or(0, |v| v.min(255) as u8);
-            }
-            dst[3] = out_a.min(255) as u8;
+            let below = [dst[0], dst[1], dst[2], dst[3]];
+            let text = [src[0], src[1], src[2], src[3]];
+            dst.copy_from_slice(&S::caption(below, text));
         }
     }
     Ok(())
 }
 
-fn gain_frame(frame: &Frame, gain: f64) -> Result<Frame> {
+fn gain_frame<S: Draw>(frame: &Raster<S>, gain: f64) -> Result<Raster<S>> {
     let mut data = frame.data().to_vec();
     for pixel in data.chunks_exact_mut(4) {
         for channel in &mut pixel[..3] {
-            *channel = (f64::from(*channel) * gain).round().clamp(0.0, 255.0) as u8;
+            let level = f64::from(channel.level()) * gain;
+            // Rounded here, bytes come out the same as when they were calculated in f64.
+            let level = if channel.byte().is_some() {
+                level.round()
+            } else {
+                level
+            };
+            *channel = S::from_level(level as f32);
         }
     }
-    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+    Ok(Raster::from_rgba(frame.width(), frame.height(), data)?)
 }
 
 #[cfg(feature = "neural")]
-fn cutout_frame(resolver: &dyn CutoutResolver, clip: u64, frame: &Frame) -> Result<Frame> {
-    let alpha = resolver.matte(clip, frame)?;
+fn cutout_frame<S: Draw>(
+    resolver: &dyn CutoutResolver,
+    clip: u64,
+    frame: &Raster<S>,
+) -> Result<Raster<S>> {
+    // The model knows normal pictures only.
+    let alpha = resolver.matte(clip, &S::leave(frame.clone())?)?;
     if (alpha.width(), alpha.height()) != (frame.width(), frame.height()) {
         return Err(RenderError::CutoutSize {
             clip,
@@ -274,11 +294,7 @@ fn cutout_frame(resolver: &dyn CutoutResolver, clip: u64, frame: &Frame) -> Resu
             mask_height: alpha.height(),
         });
     }
-    let mut data = frame.data().to_vec();
-    for (pixel, mask) in data.chunks_exact_mut(4).zip(alpha.data()) {
-        pixel[3] = ((u16::from(pixel[3]) * u16::from(*mask) + 127) / 255) as u8;
-    }
-    Ok(Frame::from_rgba(frame.width(), frame.height(), data)?)
+    apply_alpha(frame, alpha.data())
 }
 
 /// The tracks with pictures, in the order they are drawn.
@@ -354,7 +370,10 @@ impl Renderer {
     /// Closes the idle decoders and drops the cached pictures. Images, LUTs, probes, text bitmaps
     /// and the counters stay. Decoders that are reading now stay open and return to the pool.
     pub fn release_memory(&self) {
-        lock(&self.state).frames.clear();
+        let mut state = lock(&self.state);
+        state.frames.clear();
+        state.entered.clear();
+        drop(state);
         self.pool.close_idle();
     }
 
@@ -382,6 +401,7 @@ impl Renderer {
             h,
             scale: quality.scale,
             use_proxies: quality.use_proxies,
+            light: light_of(&project.canvas.color),
             frame,
         }
     }
@@ -393,6 +413,20 @@ impl Renderer {
         t: Ticks,
         quality: Quality,
     ) -> Result<Frame> {
+        with_kind!(kind_of(&project.canvas.color), S => {
+            Ok(S::leave(self.draw::<S>(project, t, quality)?)?)
+        })
+    }
+
+    /// [`Renderer::render_frame`] in the precision and range the project is calculated in, for HDR
+    /// screens and files.
+    pub fn render_picture(&self, project: &Project, t: Ticks) -> Result<AnyPicture> {
+        with_kind!(kind_of(&project.canvas.color), S => {
+            Ok(S::picture(Arc::new(self.draw::<S>(project, t, self.quality())?)))
+        })
+    }
+
+    fn draw<S: Draw>(&self, project: &Project, t: Ticks, quality: Quality) -> Result<Raster<S>> {
         if t < Ticks::ZERO {
             return Err(RenderError::NegativeTime(t.0));
         }
@@ -402,9 +436,9 @@ impl Renderer {
         };
         options.validate()?;
         let ctx = self.ctx(project, quality, self.next_render());
-        self.decode_together(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
+        self.decode_together::<S>(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
         let canvas = if self.covering(&ctx, &project.timeline, t) > 0 {
-            Frame::filled(ctx.w, ctx.h, [0, 0, 0, 255])?
+            Raster::filled(ctx.w, ctx.h, black())?
         } else {
             self.background(&ctx, t)?
         };
@@ -432,10 +466,14 @@ impl Renderer {
         })
     }
 
-    fn background(&self, ctx: &Ctx<'_>, t: Ticks) -> Result<Frame> {
+    fn background<S: Draw>(&self, ctx: &Ctx<'_>, t: Ticks) -> Result<Raster<S>> {
         let (w, h) = (ctx.w, ctx.h);
         match &ctx.project.canvas.background {
-            CoreBackground::Solid(c) => Ok(Background::Solid([c.r, c.g, c.b, c.a]).render(w, h)?),
+            CoreBackground::Solid(c) => {
+                let colour = S::enter(Arc::new(Frame::filled(1, 1, [c.r, c.g, c.b, c.a])?))?;
+                let colour = colour.pixel(0, 0).unwrap_or(black());
+                Ok(Background::Solid(colour).render(w, h)?)
+            }
             CoreBackground::BlurMain { radius } => {
                 let main = &ctx.project.timeline.main;
                 let picture = match active(main, t) {
@@ -446,7 +484,8 @@ impl Renderer {
                             ClipKind::Media { .. } | ClipKind::Freeze { .. } => {
                                 let shown = self.shown(ctx, clip, rel, rel, false)?;
                                 let shrink = self.shrink_for(ctx, clip, &shown.transform)?;
-                                self.source(ctx, clip, rel, 0, shrink)?.map(|s| s.frame)
+                                self.source::<S>(ctx, clip, rel, 0, shrink)?
+                                    .map(|s| s.frame)
                             }
                             _ => None,
                         }
@@ -454,13 +493,15 @@ impl Renderer {
                     None => None,
                 };
                 match picture {
-                    Some(frame) => Ok(Background::Blurred {
-                        source: &frame,
-                        sigma: (radius / 100.0 * f64::from(w)) as f32,
-                        kind: BlurKind::Gaussian,
-                    }
-                    .render(w, h)?),
-                    None => Ok(Background::Solid([0, 0, 0, 255]).render(w, h)?),
+                    Some(frame) => S::in_light(ctx.light, &[&*frame], |pictures| {
+                        Ok(Background::Blurred {
+                            source: pictures[0],
+                            sigma: (radius / 100.0 * f64::from(w)) as f32,
+                            kind: BlurKind::Gaussian,
+                        }
+                        .render(w, h)?)
+                    }),
+                    None => Ok(Background::Solid(black()).render(w, h)?),
                 }
             }
             CoreBackground::Image { asset } => {
@@ -473,23 +514,26 @@ impl Renderer {
                     });
                 }
                 let image = source::image_frame(&self.state, &a, Ticks::ZERO)?;
-                Ok(Background::Image {
-                    image: &image,
-                    fit: FitMode::Fill,
-                }
-                .render(w, h)?)
+                let image = source::entered::<S>(&self.state, image)?;
+                S::in_light(ctx.light, &[&*image], |pictures| {
+                    Ok(Background::Image {
+                        image: pictures[0],
+                        fit: FitMode::Fill,
+                    }
+                    .render(w, h)?)
+                })
             }
         }
     }
 
-    pub(crate) fn render_timeline(
+    pub(crate) fn render_timeline<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         timeline: &Timeline,
         t: Ticks,
-        mut canvas: Frame,
+        mut canvas: Raster<S>,
         depth: usize,
-    ) -> Result<Frame> {
+    ) -> Result<Raster<S>> {
         if depth > MAX_NESTING {
             return Err(RenderError::bad_clip(0, "compound clips nest too deep"));
         }
@@ -503,15 +547,15 @@ impl Renderer {
         Ok(canvas)
     }
 
-    fn apply_clip(
+    fn apply_clip<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         track: &Track,
         idx: usize,
         t: Ticks,
-        canvas: Frame,
+        canvas: Raster<S>,
         depth: usize,
-    ) -> Result<Frame> {
+    ) -> Result<Raster<S>> {
         let clip = &track.clips[idx];
         let rel = Ticks(t.0 - clip.start.0);
         if let Some(tr) = &clip.transition_in
@@ -529,7 +573,15 @@ impl Renderer {
                 self.draw_clip(ctx, prev, vis, src, &mut from, depth, true)?;
             }
             let p = convert::eased_progress(tr.ease, rel.0 as f64 / tr.duration.0 as f64);
-            return Ok(transition(&from, &to, kind, p, convert::linear_ease())?);
+            return S::in_light(ctx.light, &[&from, &to], |pictures| {
+                Ok(transition(
+                    pictures[0],
+                    pictures[1],
+                    kind,
+                    p,
+                    convert::linear_ease(),
+                )?)
+            });
         }
         if let Some(tr) = &clip.transition_out {
             let start = clip.duration.0 - tr.duration.0;
@@ -547,7 +599,15 @@ impl Renderer {
                 }
                 let fraction = (rel.0 - start) as f64 / tr.duration.0 as f64;
                 let p = convert::eased_progress(tr.ease, fraction);
-                return Ok(transition(&from, &to, kind, p, convert::linear_ease())?);
+                return S::in_light(ctx.light, &[&from, &to], |pictures| {
+                    Ok(transition(
+                        pictures[0],
+                        pictures[1],
+                        kind,
+                        p,
+                        convert::linear_ease(),
+                    )?)
+                });
             }
         }
         let mut canvas = canvas;
@@ -559,13 +619,13 @@ impl Renderer {
     /// animations, `rel_src` the one for the source (they differ only for the neighbour that
     /// stands in during a transition, which skips in/out animations).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_clip(
+    pub(crate) fn draw_clip<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
         rel_vis: Ticks,
         rel_src: Ticks,
-        canvas: &mut Frame,
+        canvas: &mut Raster<S>,
         depth: usize,
         neighbour: bool,
     ) -> Result<()> {
@@ -622,7 +682,7 @@ impl Renderer {
         let (fw, fh) = (frame.width(), frame.height());
         if let Some(m) = &res.mask {
             let mask = convert::mask_spec(m, fw, fh).render(fw, fh)?;
-            frame = Arc::new(apply_alpha(&frame, &mask)?);
+            frame = Arc::new(apply_alpha(&frame, mask.data())?);
         }
         let extra = if source.native {
             let (cw, ch) = match &clip.kind {
@@ -645,9 +705,12 @@ impl Renderer {
         let layer = if transform.keeps((fw, fh), (ctx.w, ctx.h)) {
             frame
         } else {
-            Arc::new(transform_frame(&frame, &transform, ctx.w, ctx.h)?)
+            Arc::new(S::in_light(ctx.light, &[&*frame], |pictures| {
+                Ok::<_, RenderError>(transform_frame(pictures[0], &transform, ctx.w, ctx.h)?)
+            })?)
         };
-        composite(
+        composite_in(
+            ctx.light,
             canvas,
             &layer,
             convert::blend_mode(clip.blend),
@@ -744,14 +807,14 @@ impl Renderer {
     }
 
     /// Filter, adjustments (with HSL, curves and LUT) and effects, in that order.
-    fn grade(
+    fn grade<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
         res: &convert::Resolved,
         rel: Ticks,
-        source: &Source,
-    ) -> Result<Arc<Frame>> {
+        source: &Source<S>,
+    ) -> Result<Arc<Raster<S>>> {
         let mut frame = Arc::clone(&source.frame);
         if let Some(f) = &clip.filter
             && let Some(def) = filters::get(&f.id)
@@ -791,7 +854,11 @@ impl Renderer {
                 )
             });
             convert::scale_pixel_effect_params(def, &mut params, source.density);
-            frame = Arc::new(def.apply(&frame, &params, &Context::at(rel.as_secs_f64()))?);
+            frame = Arc::new(def.apply(
+                &frame,
+                &params,
+                &Context::at(rel.as_secs_f64()).in_light(ctx.light),
+            )?);
         }
         Ok(frame)
     }
@@ -949,7 +1016,10 @@ impl Renderer {
     /// Decodes what the frame at `t` shows, so that drawing it later finds it.
     pub(crate) fn decode_for(&self, project: &Project, t: Ticks) {
         let ctx = self.ctx(project, self.quality(), self.next_render());
-        self.decode_together(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
+        let wanted = self.pictures_at(&ctx, t);
+        with_kind!(kind_of(&project.canvas.color), S => {
+            self.decode_together::<S>(&wanted, ctx.frame, ctx.use_proxies)
+        });
     }
 
     /// The video picture that a media clip shows at `rel`.
@@ -979,15 +1049,15 @@ impl Renderer {
 
     /// Decodes pictures at the same time, so that layers do not wait for each other. They go to the
     /// picture cache, where drawing finds them; the output does not depend on this step.
-    fn decode_together(&self, wanted: &[Picture], frame: u64, use_proxies: bool) {
+    fn decode_together<S: Draw>(&self, wanted: &[Picture], frame: u64, use_proxies: bool) {
         let reader = self.reader(frame, use_proxies);
-        let missing = |p: &&Picture| !reader.is_cached(p);
+        let missing = |p: &&Picture| !reader.is_cached(p, S::KIND);
         let wanted: Vec<&Picture> = wanted.iter().filter(missing).collect();
         let next = AtomicUsize::new(0);
         let work = || {
             while let Some(p) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) {
                 // Drawing reads it again and reports any error.
-                let _ = reader.frame(p);
+                let _ = reader.frame::<S>(p);
             }
         };
         // Ordinary threads, not rayon: see `Pool::read`. One that does not start leaves its work to
@@ -1003,13 +1073,19 @@ impl Renderer {
     /// Decodes ahead of the playback position `t`: the pictures of the next frame, and the first
     /// ones of clips that begin soon, so that a cut does not wait for a file to open.
     pub fn decode_ahead(&self, project: &Project, t: Ticks, quality: Quality) {
+        with_kind!(kind_of(&project.canvas.color), S => {
+            self.decode_ahead_as::<S>(project, t, quality)
+        });
+    }
+
+    fn decode_ahead_as<S: Draw>(&self, project: &Project, t: Ticks, quality: Quality) {
         // The number of the frame on screen: its decoders are still needed for the next one, so a
         // clip about to begin gets one of its own.
         let shown = self.render_seq.load(Ordering::Relaxed);
         let ctx = self.ctx(project, quality, shown);
         let step = project.canvas.frame_rate.ticks_per_frame();
         let mut wanted = self.pictures_at(&ctx, Ticks(t.0.saturating_add(step.0)));
-        self.decode_together(&wanted, self.next_render(), ctx.use_proxies);
+        self.decode_together::<S>(&wanted, self.next_render(), ctx.use_proxies);
         let soon = t.0.saturating_add(DECODE_AHEAD.0);
         wanted.clear();
         let tracks = project.timeline.tracks().filter(|(track, _)| !track.hidden);
@@ -1023,17 +1099,17 @@ impl Renderer {
         }
         wanted.truncate(BUDGET.decoders / 2);
         let now = self.render_seq.load(Ordering::Relaxed);
-        self.decode_together(&wanted, now, ctx.use_proxies);
+        self.decode_together::<S>(&wanted, now, ctx.use_proxies);
     }
 
-    fn decode(
+    fn decode<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
         asset: reframe_core::project::Id,
         t: Ticks,
         shrink: u32,
-    ) -> Result<Option<Arc<Frame>>> {
+    ) -> Result<Option<Arc<Raster<S>>>> {
         let a = source::resolve(&self.root, &self.state, ctx.project, clip.id.0, asset)?;
         match a.kind {
             AssetKind::Video => {
@@ -1045,7 +1121,10 @@ impl Renderer {
                     hdr_to_sdr: self.hdr_to_sdr(clip),
                 })?))
             }
-            AssetKind::Image => Ok(Some(source::image_frame(&self.state, &a, t)?)),
+            AssetKind::Image => {
+                let image = source::image_frame(&self.state, &a, t)?;
+                Ok(Some(source::entered(&self.state, image)?))
+            }
             AssetKind::Audio => Ok(None),
             AssetKind::Lut => Err(RenderError::WrongAsset {
                 clip: clip.id.0,
@@ -1072,14 +1151,14 @@ impl Renderer {
             .map(|v| (f64::from(v.width), f64::from(v.height))))
     }
 
-    fn slowmo_frame(
+    fn slowmo_frame<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
         asset: reframe_core::project::Id,
         rel: Ticks,
         shrink: u32,
-    ) -> Result<Option<Arc<Frame>>> {
+    ) -> Result<Option<Arc<Raster<S>>>> {
         if !clip.slowmo || clip.speed.reverse {
             return Ok(None);
         }
@@ -1111,36 +1190,45 @@ impl Renderer {
 
     /// The movement between two pictures. Slow motion asks for it again for every picture between
     /// them, so the last few are kept.
-    fn flow_between(
+    fn flow_between<S: Draw>(
         &self,
-        first: &Arc<Frame>,
-        second: &Arc<Frame>,
+        first: &Arc<Raster<S>>,
+        second: &Arc<Raster<S>>,
         config: &InterpConfig,
     ) -> Result<Arc<PairFlow>> {
-        let same = |(a, b, _): &&source::Movement| Arc::ptr_eq(a, first) && Arc::ptr_eq(b, second);
+        let is =
+            |kept: &AnyPicture, picture| S::of(kept).is_some_and(|kept| Arc::ptr_eq(kept, picture));
+        let same = |(a, b, _): &&source::Movement| is(a, first) && is(b, second);
         if let Some((_, _, flow)) = lock(&self.state).flows.iter().find(same) {
             return Ok(Arc::clone(flow));
         }
-        let flow = Arc::new(pair_flow(first, second, config)?);
+        // The movement is measured on normal pictures, whatever the project is drawn in.
+        let (from, to) = (
+            S::leave(first.as_ref().clone())?,
+            S::leave(second.as_ref().clone())?,
+        );
+        let flow = Arc::new(pair_flow(&from, &to, config)?);
         let mut state = lock(&self.state);
         if state.flows.len() >= source::MAX_FLOWS {
             state.flows.pop_front();
         }
-        let movement = (Arc::clone(first), Arc::clone(second), Arc::clone(&flow));
+        let pictures = [first, second].map(|picture| S::picture(Arc::clone(picture)));
+        let [from, to] = pictures;
+        let movement = (from, to, Arc::clone(&flow));
         state.flows.push_back(movement);
         Ok(flow)
     }
 
     /// The raw picture of a clip at `rel_src`, `None` when the clip has nothing to draw. A video
     /// picture comes `shrink` times smaller than its file.
-    fn source(
+    fn source<S: Draw>(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
         rel_src: Ticks,
         depth: usize,
         shrink: u32,
-    ) -> Result<Option<Source>> {
+    ) -> Result<Option<Source<S>>> {
         let (frame, native) = match &clip.kind {
             ClipKind::Media { asset } => {
                 let t = self.query_time(clip, rel_src)?;
@@ -1160,11 +1248,12 @@ impl Renderer {
             }
             ClipKind::Text(content) => {
                 let frame = self.text_picture(clip, content, ctx.scale, ctx.w, rel_src)?;
-                (frame, true)
+                let entered = frame.map(|frame| source::entered(&self.state, frame));
+                (entered.transpose()?, true)
             }
             ClipKind::Compound { timeline } => {
                 let t = self.query_time(clip, rel_src)?;
-                let transparent = Frame::new(ctx.w, ctx.h)?;
+                let transparent = Raster::new(ctx.w, ctx.h)?;
                 let inner = self.render_timeline(ctx, timeline, t, transparent, depth + 1)?;
                 (Some(Arc::new(inner)), false)
             }
@@ -1173,7 +1262,7 @@ impl Renderer {
                 let zoom = placed.scale_x.abs().max(placed.scale_y.abs());
                 let (frame, density) = self.graphic_picture(ctx, clip, graphic, rel_src, zoom)?;
                 return Ok(Some(Source {
-                    frame,
+                    frame: source::entered(&self.state, frame)?,
                     native: true,
                     density,
                 }));
@@ -1260,12 +1349,14 @@ impl Renderer {
             .timeline
             .clip(clip)
             .ok_or(RenderError::NoSuchClip(clip.0))?;
-        let mut canvas = Frame::new(ctx.w, ctx.h)?;
         let rel = Ticks(t.0 - clip.start.0);
-        if rel >= Ticks::ZERO && rel < clip.duration {
-            self.draw_clip(&ctx, clip, rel, rel, &mut canvas, 0, false)?;
-        }
-        Ok(canvas)
+        with_kind!(kind_of(&project.canvas.color), S => {
+            let mut canvas = Raster::<S>::new(ctx.w, ctx.h)?;
+            if rel >= Ticks::ZERO && rel < clip.duration {
+                self.draw_clip(&ctx, clip, rel, rel, &mut canvas, 0, false)?;
+            }
+            Ok(S::leave(canvas)?)
+        })
     }
 
     /// A clip's own picture (no effects, transform or neighbours) at clip-relative `rel`, at least
@@ -1284,6 +1375,8 @@ impl Renderer {
             let fits = |by: &u32| full / f64::from(*by) >= enough;
             [8, 4, 2].into_iter().find(fits).unwrap_or(1)
         });
-        Ok(self.source(&ctx, clip, rel, 0, shrink)?.map(|s| s.frame))
+        Ok(self
+            .source::<u8>(&ctx, clip, rel, 0, shrink)?
+            .map(|s| s.frame))
     }
 }

@@ -52,6 +52,21 @@ Active project caption cues are drawn above the frame at their timeline times. `
 
 `decode_ahead(project, t, quality)` reads the pictures of the next frame and the first ones of clips that begin within half a second. Those clips get decoders of their own, so a jump cut inside one recording does not move the decoder that is playing.
 
+### Colours of a project
+
+`canvas.color` ([Project Format](./project-format.md)) decides what everything is calculated in (`kind.rs`, `kind_of`). The graph is written once, generic over the sample.
+
+| Project | Picture | |
+|---|---|---|
+| `range: normal`, the default | `Frame` | As before the setting existed, byte for byte |
+| `precision: high` or `blending: light` | `DeepFrame` | Same look with finer steps; 10-bit video keeps its 1,024 levels |
+| `range: hdr` | `HdrFrame` | BT.2020 with highlights; HLG and PQ video is not tone mapped |
+
+- **One way in.** Video is converted by its decoder (`VideoDecoder::picture_at`). Text, graphics, stickers and photos are drawn as `Frame` and pass `source::entered`, where their white becomes the 203 nits of BT.2408. The last ones are kept, up to half of the picture budget, because titles stay on screen for many frames.
+- **One way out.** `render_picture` returns the picture as it was calculated. `render_frame` and everything built on it (player, exports, thumbnails) gets the normal version: highlights up to 1,000 nits roll off (`HdrFrame::to_normal`).
+- **By light.** With `blending: light`, placing, transparency, transitions and the effects made for it average linear light.
+- **Measuring** (slow motion, cutout) always looks at normal pictures. HDR projects do not use proxies of HDR video, which have lost the highlights.
+
 Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decoders` open decoders (8 on desktop, 4 on iOS and Android). A read takes the idle decoder of its file that stands closest to the wanted time. A decoder that already served the current frame belongs to another layer and is left alone, so two layers of one file open two decoders, as two files do, and each reads forward. When the pool is full, decoders this frame does not use are closed first, then its own are moved. The lock covers these choices only. Before the layers are drawn, `render_frame` decodes the video layers at the same time on ordinary threads and puts the pictures in the cache; drawing finds them there, so the result does not depend on it. These must not be rayon threads: colour conversion uses rayon, and a rayon worker that waits takes another job, which could then wait for a decoder while its thread holds one. The one picture cache (`BUDGET.picture_bytes`: 256 MiB, 96 MiB on phones) is keyed by file, source tick and HDR conversion and drops the least recently used. Parsed LUTs, decoded images and rendered text are cached too. `release_memory()` drops pictures and idle decoders; `clear_caches()` drops everything and restarts the counters.
 
 ## Audio

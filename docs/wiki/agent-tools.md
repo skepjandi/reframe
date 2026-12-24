@@ -270,6 +270,7 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_color` | HDR changes the look of the whole project; a person who sees it decides |
 | `bundled_assets` | the media of the project are what the user chose |
 | `licences` | a page for people |
 | `licence_text` | a page for people |

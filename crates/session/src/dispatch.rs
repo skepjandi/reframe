@@ -17,7 +17,7 @@ use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
-use reframe_core::{Background, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
+use reframe_core::{Background, ColorSettings, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
 use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
 
@@ -78,6 +78,7 @@ pub const ACTIONS: &[&str] = &[
     "set_canvas",
     "set_aspect",
     "set_background",
+    "set_color",
     "set_magnet",
     // assets
     "bundled_assets",
@@ -780,6 +781,11 @@ impl EditorState {
                     serde_json::from_value(a.req("background")?.clone())
                         .map_err(|e| AppError::invalid(format!("not a background: {e}")))?;
                 self.set_background(background)
+            }
+            "set_color" => {
+                let color: ColorSettings = serde_json::from_value(a.req("color")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not colour settings: {e}")))?;
+                self.set_color(color)
             }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),
             // ---------------- assets

@@ -1171,6 +1171,10 @@ fn every_action_errors_typed() {
             "set_canvas",
             json!({ "width": "a", "height": 10 }).to_string(),
         ),
+        (
+            "set_color",
+            json!({ "color": { "range": "brightest" } }).to_string(),
+        ),
         ("set_aspect", json!({ "preset": "bogus" }).to_string()),
         (
             "set_background",

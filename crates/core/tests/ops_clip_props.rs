@@ -17,7 +17,8 @@ use reframe_core::visual::{
     Transition,
 };
 use reframe_core::{
-    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, Ticks, apply_with,
+    ClipKind, ColorBlending, ColorRange, ColorSettings, Deflicker, OpError, Operation, Rgba,
+    Stabilization, Ticks, apply_with,
 };
 
 #[test]
@@ -1654,4 +1655,28 @@ fn audio_asset_clips_on_audio_tracks() {
         },
     );
     assert_eq!(starts(&f.project, audio_track), vec![(0, 5), (5, 15)]);
+}
+
+#[test]
+fn colour_is_one_undoable_step_that_changes_no_clip() {
+    let mut f = fixture();
+    let before = f.project.clone();
+    let color = ColorSettings {
+        range: ColorRange::Hdr,
+        blending: ColorBlending::Light,
+        ..ColorSettings::default()
+    };
+    let applied = ok(&mut f.project, Operation::SetColor { color });
+    assert_eq!(f.project.canvas.color, color);
+    assert_eq!(f.project.timeline, before.timeline);
+    // Every frame looks different, so everything that was drawn is out of date.
+    assert_eq!(
+        applied.changes.kinds,
+        vec![reframe_core::ChangeKind::Canvas]
+    );
+    assert_eq!(applied.changes.time_range, Some((Ticks::ZERO, secs(20))));
+    let json = f.project.to_json().unwrap();
+    assert_eq!(reframe_core::Project::from_json(&json).unwrap(), f.project);
+    ok(&mut f.project, applied.inverse);
+    assert_eq!(f.project.to_json().unwrap(), before.to_json().unwrap());
 }

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use reframe_core::time::Ticks;
+use reframe_frame::{Bright, Fine, Sample};
 use reframe_media::*;
 use std::path::PathBuf;
 
@@ -235,4 +236,73 @@ fn hardware_decoding_gives_the_same_colours() {
         Err(MediaError::HardwareUnavailable { .. }) => eprintln!("no hardware decoder here"),
         Err(error) => panic!("{error}"),
     }
+}
+
+fn picture<S: DecodeSample>(name: &str) -> reframe_frame::Raster<S> {
+    let mut decoder = decoder(name, HdrToSdr::Automatic);
+    decoder.picture_at(Ticks::ZERO).unwrap()
+}
+
+/// The nits of the middle of each band in an HDR project.
+fn nits(name: &str) -> Vec<[f32; 3]> {
+    let picture = picture::<Bright>(name);
+    let band = |&x: &u32| {
+        let [r, g, b, _] = picture.pixel(x, 30).unwrap();
+        [r, g, b].map(|sample| sample.to_linear() * reframe_frame::hdr::HDR_WHITE_NITS)
+    };
+    BAND_CENTRES.iter().map(band).collect()
+}
+
+fn assert_nits(actual: [f32; 3], expected: f32, what: &str) {
+    for value in actual {
+        assert!(
+            (value - expected).abs() <= expected * 0.02,
+            "{what}: {actual:?} nits, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn deep_pictures_show_the_same_as_bytes() {
+    for name in [SDR, HLG, PQ, P3, LABELLED] {
+        let normal = first_frame(name, HdrToSdr::Automatic);
+        let deep = picture::<Fine>(name);
+        for &x in &BAND_CENTRES {
+            let (normal, deep) = (normal.pixel(x, 30).unwrap(), deep.pixel(x, 30).unwrap());
+            for (byte, fine) in normal.iter().zip(deep) {
+                let difference = (byte.level() - fine.level()).abs();
+                // HDR shown as normal reaches both through the same coarse table.
+                let limit = if name == SDR { 0.6 } else { 1.0 };
+                assert!(difference <= limit, "{name} at {x}: {normal:?}, {deep:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn hdr_projects_get_the_brightness_the_standards_give() {
+    // BT.2408: on a 1,000-nit screen 75% HLG is the 203 nits of a white sheet, 100% the peak.
+    let hlg = nits(HLG);
+    assert_nits(hlg[4], 203.0, "HLG 75%");
+    assert_nits(hlg[5], 1000.0, "HLG 100%");
+    // ST 2084: half the signal is 92 nits, three quarters 983.
+    let pq = nits(PQ);
+    assert_nits(pq[3], 92.2, "PQ 50%");
+    assert_nits(pq[4], 983.0, "PQ 75%");
+}
+
+#[test]
+fn normal_video_has_the_white_of_text_in_hdr_projects() {
+    for name in [SDR, P3] {
+        assert_nits(nits(name)[5], 203.0, name);
+    }
+}
+
+#[test]
+fn a_held_picture_is_not_given_out_as_another_kind() {
+    let mut decoder = decoder(HLG, HdrToSdr::Automatic);
+    let normal = decoder.frame_at(Ticks::ZERO).unwrap();
+    let hdr = decoder.picture_at::<Bright>(Ticks::ZERO).unwrap();
+    assert!(hdr.pixel(55, 30).unwrap()[0].unit() > 1.5);
+    assert_eq!(decoder.frame_at(Ticks::ZERO).unwrap(), normal);
 }

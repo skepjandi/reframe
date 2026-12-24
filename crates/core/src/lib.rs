@@ -43,7 +43,9 @@ pub mod time;
 pub mod visual;
 
 pub use apply::{apply, apply_with};
-pub use canvas::{AspectPreset, Background, Canvas};
+pub use canvas::{
+    AspectPreset, Background, Canvas, ColorBlending, ColorPrecision, ColorRange, ColorSettings,
+};
 pub use clip::{Clip, ClipKind, Deflicker, Link, SourceColor, Stabilization};
 pub use color::Rgba;
 pub use facts::{AssetFacts, ColorFacts};

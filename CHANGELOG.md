@@ -17,6 +17,14 @@ All notable changes to reframe are documented here.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(core): choose how the colours of a project are calculated
+
+**Area:** `feat(core)`, `feat(render)`, `feat(media)`
+
+- A project can calculate in more than 8 bits, blend by light instead of by stored values, or be an HDR project that keeps the highlights of HLG and PQ video. It is one step to undo, and no clip changes.
+- A 10-bit gradient keeps its 1,024 levels. Text and photos in HDR projects have the 203 nits of a white sheet.
+- Existing projects look the same. HDR files and HDR on screen follow in #144 and #146; until then HDR projects are shown and exported in normal colours.
+- The setting is in the project file and the `set_color` action. The app has no control for it yet.
 
 ### feat(agent): an agent that edits by request, from the command line
 
@@ -65,6 +73,7 @@ Nothing uses this in the app yet.
 - Path data is read by the parser from OpenDesigner.
 
 Not drawn yet: that is #108.
+
 ### feat(engine): effects, filters and blending on high-precision and HDR pictures
 
 **Area:** `feat(engine)`, `feat(fx)`
@@ -81,6 +90,7 @@ Not drawn yet: that is #108.
 - `set_motion_blur` blurs a clip along its movement, as a camera does. The app has no control for it yet.
 
 Not verified: the speed on a phone.
+- Nothing changes in existing projects: 844 test pictures are the same, byte for byte.
 
 ### perf(render): exports are about three times as fast
 
@@ -437,7 +447,6 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 - The Media panel's Included with Reframe menu imports WAV, PNG and LUT files through the normal undoable media import path. Templates remain plain operation files.
 - `cargo test -p reframe-xtask --test starter_assets`, `cargo test -p reframe-media --test bundled_packs` and the app session/UI tests verify generated files, real loader decode, import and picker behavior.
 
-
 ### feat(app): update from GitHub Releases
 
 **Area:** `feat(app)`, `feat(build)`, `docs(wiki)`
@@ -626,7 +635,6 @@ Not verified here: Windows, Linux, real phones and tablets, a physical microphon
 
 - Fit the player transport and timeline actions to phone widths; make the tool rail horizontally scrollable.
 - Cover 320–430 px portrait layouts, landscape, and the complete editing session at 393 px.
-
 
 ### feat(ui): one component family, elevation scale and intentional empty states
 

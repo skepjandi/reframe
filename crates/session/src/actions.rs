@@ -17,8 +17,8 @@ use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{Animation, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
-    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
-    TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Id,
+    Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -180,6 +180,7 @@ impl EditorState {
             height,
             frame_rate: fps.unwrap_or(old.frame_rate),
             background: old.background,
+            color: old.color,
         };
         self.batch(vec![Operation::SetCanvas { canvas }])
     }
@@ -197,6 +198,10 @@ impl EditorState {
 
     pub fn set_background(&mut self, background: Background) -> Result<Outcome> {
         self.batch(vec![Operation::SetBackground { background }])
+    }
+
+    pub fn set_color(&mut self, color: ColorSettings) -> Result<Outcome> {
+        self.batch(vec![Operation::SetColor { color }])
     }
 
     pub fn set_magnet(&mut self, on: bool) -> Result<Outcome> {

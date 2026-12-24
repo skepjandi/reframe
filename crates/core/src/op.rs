@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::canvas::{Background, Canvas};
+use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
 use crate::clip::{ClipKind, SourceColor};
@@ -439,6 +439,11 @@ pub enum Operation {
     },
     SetBackground {
         background: Background,
+    },
+    /// Changes how the colours of the whole project are calculated. No clip is touched, so undo and
+    /// a second change bring back the look exactly.
+    SetColor {
+        color: ColorSettings,
     },
     RenameProject {
         name: String,

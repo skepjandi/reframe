@@ -1630,8 +1630,9 @@ fn proxies_are_used_only_when_asked_and_present() {
         8,
         "proxies on: the proxy's picture",
     );
-    std::fs::remove_file(&proxy).unwrap();
+    // First the caches: Windows does not delete a file that a decoder has open.
     with.clear_caches();
+    std::fs::remove_file(&proxy).unwrap();
     let missing = with.render_frame(&fx.project, at(2)).unwrap();
     assert_eq!(
         px(&missing, 5, 5),

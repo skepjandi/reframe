@@ -1,7 +1,7 @@
 //! A single-plane `f32` image (luma 0..255) and the small kernels every vision module shares.
 
 use crate::error::AiError;
-use reframe_frame::Frame;
+use reframe_frame::{Frame, Raster, Sample};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gray {
@@ -210,7 +210,7 @@ impl Gray {
 }
 
 /// Bilinear RGBA sample with border clamping (pixel centres at integer coordinates).
-pub(crate) fn sample_rgba(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
+pub(crate) fn sample_rgba<S: Sample>(frame: &Raster<S>, x: f32, y: f32) -> [f32; 4] {
     let (w, h) = (frame.width() as usize, frame.height() as usize);
     if !(x.is_finite() && y.is_finite()) {
         return [0.0; 4];
@@ -221,7 +221,7 @@ pub(crate) fn sample_rgba(frame: &Frame, x: f32, y: f32) -> [f32; 4] {
     let (xj, yj) = ((xi + 1).min(w - 1), (yi + 1).min(h - 1));
     let (fx, fy) = (x - xi as f32, y - yi as f32);
     let d = frame.data();
-    let px = |xx: usize, yy: usize, c: usize| f32::from(d[(yy * w + xx) * 4 + c]);
+    let px = |xx: usize, yy: usize, c: usize| d[(yy * w + xx) * 4 + c].level();
     let mut out = [0.0; 4];
     for c in 0..4 {
         let top = px(xi, yi, c) * (1.0 - fx) + px(xj, yi, c) * fx;

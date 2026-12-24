@@ -23,7 +23,9 @@ use reframe_core::property::PropertyPath;
 use reframe_core::text::{Align, CharAnimation, Shadow, TextContent};
 use reframe_core::time::Ticks;
 use reframe_core::visual::{Animation, BlendMode};
-use reframe_core::{Operation, Rgba, apply};
+use reframe_core::{
+    ColorBlending, ColorPrecision, ColorRange, ColorSettings, Operation, Rgba, apply,
+};
 use reframe_engine::testing::{assert_frames_close, max_abs_diff, mean_abs_error};
 use reframe_engine::{BlurKind, blur};
 use reframe_frame::Frame;
@@ -853,6 +855,41 @@ fn motion_blur_spreads_what_moves_and_leaves_the_rest() {
     let later = scene.frame(1.0, 8);
     scene.clip_mut().motion_blur = 0.0;
     assert_eq!(later, scene.frame(1.0, 8));
+}
+
+#[test]
+fn motion_blur_follows_the_colours_of_the_project() {
+    let mut scene = scene(vec![rect(0.0, 40.0, 20.0, 20.0)]);
+    let path = [(0, point(0.0, 40.0)), (4, point(64.0, 40.0))];
+    scene.key(0, NodeProperty::Position, &path);
+    scene.clip_mut().motion_blur = 1.0;
+    let mut row = |color| {
+        scene.fx.project.canvas.color = color;
+        let frame = scene.frame(1.0, 2);
+        let row: Vec<[u8; 4]> = (0..100).map(|x| frame.pixel(x, 50).unwrap()).collect();
+        row
+    };
+    let normal = row(ColorSettings::default());
+    let high = row(ColorSettings {
+        precision: ColorPrecision::High,
+        ..ColorSettings::default()
+    });
+    for (x, (a, b)) in normal.iter().zip(&high).enumerate() {
+        let close = a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
+        assert!(close, "{x}: {a:?} {b:?}");
+    }
+    // The same share of the time covered lets the same share of light through, which is brighter.
+    let light = row(ColorSettings {
+        blending: ColorBlending::Light,
+        ..ColorSettings::default()
+    });
+    assert_eq!(light[42], normal[42]);
+    assert!(light[32][0] > normal[32][0] + 30, "{:?}", light[32]);
+    let hdr = row(ColorSettings {
+        range: ColorRange::Hdr,
+        ..ColorSettings::default()
+    });
+    assert!(hdr[32][0] > 0 && hdr[32][0] < hdr[42][0]);
 }
 
 #[test]

@@ -725,6 +725,10 @@ impl Run {
                 p.canvas.background = *background;
                 Ok(())
             }
+            O::SetColor { color } => {
+                p.canvas.color = *color;
+                Ok(())
+            }
             O::RenameProject { name } => {
                 p.name.clone_from(name);
                 Ok(())

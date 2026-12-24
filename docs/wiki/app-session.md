@@ -169,6 +169,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `set_canvas` | `width`, `height` (u32), `fps_num?`/`fps_den?` (`fps_den` needs `fps_num`) | Keeps the background |
 | `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default: the canvas's current longer side) | "there is no aspect preset …" |
 | `set_background` | `background` (JSON object: the core `Background` — solid colour, blurred copy or image) | |
+| `set_color` | `color` (JSON object: the core `ColorSettings`: `range` `normal` or `hdr`, `precision` `standard` or `high`, `blending` `classic` or `light`; what is left out is the default) | One undo step |
 | `set_magnet` | `on?` (default true) | Magnetic timeline: clips close gaps on delete/move |
 
 ### Assets

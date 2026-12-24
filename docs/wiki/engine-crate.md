@@ -12,7 +12,7 @@ Pictures are `reframe_frame::Raster<S>`: four samples per pixel, straight alpha,
 | `DeepFrame` | `Fine`, a half float | BT.709 | 0 to 1, ends at white like bytes | 10-bit video and strong grading in normal projects: the same look, finer |
 | `HdrFrame` | `Bright`, a half float | BT.2020 | 0 to 64 (`MAX_SIGNAL`), white of text and graphics at 1.0 | HDR projects |
 
-Every operation here and in [`fx`](./fx-crate.md) is one function, generic over `Sample`. For bytes it calculates exactly what it did before the other kinds existed. **The render graph still draws on `Frame` only**; choosing another kind for a project is the next step of [#143](https://github.com/skepjandi/reframe/issues/143).
+Every operation here and in [`fx`](./fx-crate.md) is one function, generic over `Sample`. For bytes it calculates exactly what it did before the other kinds existed. The render graph draws in the kind the project asks for ([Render Crate](./render-crate.md#colours-of-a-project)).
 
 - **Blend modes and alpha compositing** follow the W3C Compositing and Blending Level 1 formulas evaluated on the sRGB-encoded values (what browsers and the GPU path do), straight alpha in and out.
 - **Transform resampling** interpolates premultiplied sRGB-encoded values, so transparent texels never bleed colour.
@@ -64,4 +64,4 @@ The 25 ms target for 1080p was not met on the loaded machine; it was not re-meas
 ## Known limitations
 
 - CPU only; the GPU path does not exist yet, and speed is below real-time headroom at 4K.
-- The render graph blends sRGB-encoded values (W3C default). Linear light exists (`composite_in`) but no project can choose it yet.
+- Blending uses sRGB-encoded values (W3C default) unless the project blends by light.

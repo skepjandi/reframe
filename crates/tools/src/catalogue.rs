@@ -284,6 +284,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("set_canvas", By("apply_edits canvas")),
         ("set_aspect", By("apply_edits canvas")),
         ("set_background", By("apply_edits background")),
+        (
+            "set_color",
+            Left("HDR changes the look of the whole project; a person who sees it decides"),
+        ),
         ("set_magnet", By("apply_edits magnet")),
         (
             "bundled_assets",

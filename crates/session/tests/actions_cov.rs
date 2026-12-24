@@ -483,6 +483,11 @@ fn timeline_edit_actions_keep_their_state_on_undo_and_redo() {
         "set_background",
         json!({"background": {"solid": "#123456"}}),
     );
+    round_trip(
+        &mut state,
+        "set_color",
+        json!({"color": {"range": "hdr", "blending": "light"}}),
+    );
     must(&mut state, "set_zoom", json!({"pps": 125.0}));
     must(&mut state, "zoom_by", json!({"factor": 1.5}));
     must(&mut state, "zoom_to_fit", json!({"width": 900.0}));
