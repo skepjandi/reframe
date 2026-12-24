@@ -1,0 +1,238 @@
+import QtQuick
+import QtQuick.Controls
+
+// The conversation with the agent: messages, steps and cards over the composer, or what is missing
+// before the agent can work. Properties: store (ChatStore), status and settings (the published
+// JSON), run (the assistant's action). Signals: setupRequested(), changesRequested(turn),
+// linkRequested(address). It stays at the end while the user is there, and leaves the user alone
+// who scrolled up.
+Item {
+    id: root
+    property var store: null
+    property var status: ({ ready: "no_provider", working: false, waiting: [], chips: [], conversations: [] })
+    property var settings: ({})
+    property var run: function (action, args) { return ({ ok: false }) }
+    property bool atEnd: true
+    property string compared: ""
+    readonly property bool ready: status.ready === "ready"
+    readonly property var missing: ChatText.setup[status.ready] || null
+    readonly property alias composer: composer
+    readonly property alias list: list
+    readonly property bool empty: list.count === 0
+    property bool projectEmpty: false
+    signal mediaRequested
+    signal setupRequested
+    signal changesRequested(string turn)
+    signal linkRequested(string address)
+    signal fileOpened(string path)
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Chat"
+
+    function call(action, args) {
+        var result = run(action, args)
+        if (action === "compare" && result.ok)
+            compared = args.turn || ""
+        return result
+    }
+    function follow() {
+        if (atEnd)
+            list.positionViewAtEnd()
+    }
+
+    Item {
+        id: head
+        width: parent.width
+        height: Theme.controlHeight
+        Txt {
+            anchors.left: parent.left
+            anchors.right: conversations.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: {
+                var all = root.status.conversations || []
+                for (var i = 0; i < all.length; i++)
+                    if (all[i].id === root.status.conversation)
+                        return all[i].title
+                return "New conversation"
+            }
+            textFormat: Text.PlainText
+            muted: true
+        }
+        IconBtn {
+            id: conversations
+            anchors.right: fresh.left
+            icon: "list-checks"
+            name: "Conversations of this project"
+            enabled: !root.status.working && (root.status.conversations || []).length > 0
+            onActivated: menu.openAt(conversations)
+        }
+        IconBtn {
+            id: fresh
+            anchors.right: options.left
+            icon: "plus"
+            name: "New conversation"
+            enabled: !root.status.working && !root.empty
+            onActivated: root.call("new_conversation", {})
+        }
+        IconBtn {
+            id: options
+            anchors.right: parent.right
+            icon: "settings"
+            name: "AI settings"
+            onActivated: root.setupRequested()
+        }
+    }
+    PopupMenu {
+        id: menu
+        name: "Conversations"
+        model: {
+            var out = []
+            var all = root.status.conversations || []
+            for (var i = 0; i < all.length; i++)
+                out.push({ label: all[i].title || "Without a title", icon: "", id: all[i].id, checked: all[i].id === root.status.conversation ? true : undefined })
+            if (root.status.conversation && !root.empty)
+                out.push({ separator: true }, { label: "Delete this conversation", icon: "trash", danger: true, remove: true })
+            return out
+        }
+        onTriggered: (index, entry) => entry.remove ? root.call("delete_conversation", { id: root.status.conversation })
+                                                    : root.call("open_conversation", { id: entry.id })
+    }
+    ListView {
+        id: list
+        anchors.top: head.bottom
+        anchors.bottom: below.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: Theme.space1
+        anchors.bottomMargin: Theme.space2
+        clip: true
+        visible: !root.empty
+        model: root.store ? root.store.rows : null
+        spacing: Theme.space2
+        boundsBehavior: Flickable.StopAtBounds
+        reuseItems: false
+        cacheBuffer: Theme.rowTall * 4
+        activeFocusOnTab: true
+        keyNavigationEnabled: false
+        Accessible.role: Accessible.List
+        Accessible.name: "Messages"
+        ScrollBar.vertical: ThemedScrollBar {}
+        delegate: ChatRow {
+            width: list.width - Theme.space2
+            run: root.call
+            comparing: root.status.comparing ? root.compared : ""
+            working: root.status.working
+            onChangesRequested: turn => root.changesRequested(turn)
+            onLinkRequested: address => root.linkRequested(address)
+            onFileOpened: path => root.fileOpened(path)
+        }
+        onMovementEnded: root.atEnd = atYEnd
+        onContentHeightChanged: Qt.callLater(root.follow)
+        onHeightChanged: Qt.callLater(root.follow)
+        Keys.onPressed: event => {
+            var step = event.key === Qt.Key_PageDown ? height : event.key === Qt.Key_PageUp ? -height
+                     : event.key === Qt.Key_Down ? Theme.rowTall : event.key === Qt.Key_Up ? -Theme.rowTall : 0
+            if (event.key === Qt.Key_End) positionViewAtEnd()
+            else if (event.key === Qt.Key_Home) positionViewAtBeginning()
+            else if (step !== 0) contentY = Format.clamp(contentY + step, originY, originY + Math.max(0, contentHeight - height))
+            else return
+            root.atEnd = atYEnd
+            event.accepted = true
+        }
+        FocusRing { visible: list.activeFocus; inset: -1 }
+    }
+    EmptyState {
+        anchors.fill: list
+        visible: root.empty
+        icon: "bot"
+        title: root.missing ? root.missing.title : (root.projectEmpty ? "What do you want to make?" : "What do you want to change?")
+        hint: root.missing ? root.missing.hint : root.projectEmpty ? "Add your videos, then say what they should become." : "Try “cut the pauses”, “add captions” or “make a 30 second version”. Every turn can be undone."
+        Btn {
+            visible: root.missing !== null
+            text: root.missing ? root.missing.action : ""
+            variant: "primary"
+            onActivated: root.setupRequested()
+        }
+        Btn {
+            visible: root.missing === null && root.projectEmpty
+            text: "Add media"
+            icon: "folder-plus"
+            variant: "primary"
+            onActivated: root.mediaRequested()
+        }
+    }
+    Column {
+        id: below
+        anchors.bottom: parent.bottom
+        width: parent.width
+        spacing: Theme.space1
+        Btn {
+            visible: root.missing !== null && !root.empty
+            width: parent.width
+            text: root.missing ? root.missing.title : ""
+            onActivated: root.setupRequested()
+        }
+        ChatComposer {
+            id: composer
+            width: parent.width
+            working: root.status.working === true
+            ready: root.ready
+            chips: root.status.chips || []
+            waiting: root.status.waiting || []
+            text: root.store ? root.store.draft : ""
+            onTextChanged: if (root.store) root.store.draft = text
+            onSent: (text, without) => {
+                root.atEnd = true
+                var result = root.call("send", { text: text, without: without })
+                if (!result.ok)
+                    composer.text = text
+            }
+            onStopped: root.call("stop", {})
+            onMediaRequested: root.mediaRequested()
+            onTakenBack: (id, text) => {
+                if (root.call("take_back", { id: id }).result.taken)
+                    composer.text = text
+            }
+        }
+        Item {
+            width: parent.width
+            height: Theme.controlHeight
+            Segmented {
+                id: mode
+                anchors.left: parent.left
+                name: "What the agent may do"
+                model: [{ value: "plan", label: "Plan" }, { value: "edit", label: "Edit" }, { value: "ask", label: "Ask first" }]
+                selection: ["plan", "edit", "ask"].indexOf(root.status.mode)
+                onPicked: (index, value) => root.call("set_mode", { mode: value })
+            }
+            Dropdown {
+                id: picker
+                // the provider's list is fetched when somebody wants to choose
+                readonly property var known: root.settings.models || []
+                readonly property var chosen: root.settings.model || null
+                visible: root.ready
+                anchors.left: mode.right
+                anchors.leftMargin: Theme.space2
+                anchors.right: parent.right
+                name: "Model"
+                placeholder: chosen ? chosen.name : "Choose a model"
+                model: known.map(function (m) { return { value: m.id, label: m.name } })
+                selection: known.findIndex(function (m) { return picker.chosen !== null && m.id === picker.chosen.id })
+                onActivated: if (known.length === 0) root.call("test", {})
+                onPicked: (index, value) => root.call("choose_model", { model: value })
+            }
+        }
+        Item {
+            visible: root.status.tokens > 0
+            width: parent.width
+            height: Theme.space4
+            Txt {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.status.tokens > 0 ? Math.max(1, Math.round(root.status.tokens / 1000)) + "k tokens"
+                      + (ChatText.cost(root.status.cost) !== "" ? " · " + ChatText.cost(root.status.cost) : "") : ""
+                muted: true
+                small: true
+            }
+        }
+    }
+}

@@ -1,0 +1,56 @@
+[package]
+name = "reframe-assistant"
+description = "The agent as the app shows it: settings, keys, consent and the chat. No Qt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_assistant"
+
+[features]
+# Other programs of this computer in the open project (`reframe-mcp`).
+connect = ["dep:reframe-mcp"]
+
+[dependencies]
+reframe-agent = { path = "../agent", features = ["project"] }
+reframe-core = { path = "../core" }
+reframe-mcp = { path = "../mcp", optional = true }
+reframe-session = { path = "../session" }
+reframe-tools = { path = "../tools" }
+base64 = "0.22"
+# The system's own store for keys, one crate for each system.
+keyring-core = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "1"
+
+[dev-dependencies]
+reframe-agent = { path = "../agent", features = ["project", "fake"] }
+reframe-frame = { path = "../frame" }
+reframe-media = { path = "../media" }
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -57,7 +57,7 @@ Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17,
 2. Writes `deployment-settings.json` with the version name and code and the seven `lib*-reframe.so` FFmpeg libraries as `android-extra-libs`; Android resolves them by their unversioned SONAME next to the app library.
 3. Runs `androiddeployqt --aab --release --sign <keystore> <alias>`, then `scripts/check-qt-licenses.sh` on the bundle.
 
-Checked on the result: the bundle verifies with `jarsigner`, the package is `surf.reframe`, the seven FFmpeg libraries are in `base/lib/arm64-v8a`, and the merged manifest declares **no** INTERNET, ACCESS_NETWORK_STATE or WRITE_EXTERNAL_STORAGE permission. `androiddeployqt` adds those for the Qt modules it deploys unless the permissions marker is missing from `android/package/AndroidManifest.xml`, so the marker is left out on purpose.
+Checked on the result: the bundle verifies with `jarsigner`, the package is `surf.reframe`, the seven FFmpeg libraries are in `base/lib/arm64-v8a`, and the merged manifest declares **no** ACCESS_NETWORK_STATE or WRITE_EXTERNAL_STORAGE permission. INTERNET is there for the AI provider a user sets up; `scripts/check-android-permissions.sh` fails the build if anything else is asked for. `androiddeployqt` adds those for the Qt modules it deploys unless the permissions marker is missing from `android/package/AndroidManifest.xml`, so the marker is left out on purpose.
 
 The upload key is created once and kept outside the repository:
 
@@ -168,7 +168,7 @@ None of them removes the SmartScreen warning at once: [Microsoft](https://learn.
 
 ## Store listing checklist
 
-- **Privacy**: both stores ask for a privacy declaration. reframe collects nothing; the one network use, a user-confirmed model download, is described in [Security](./security.md#network). The Android build declares no network permission, so that download cannot work there until the permission is added deliberately.
+- **Privacy**: both stores ask for a privacy declaration. reframe collects nothing. The network uses, a model download the user confirms and the AI provider the user sets up with their own key, are described in [Security](./security.md#network). Both stores must be told that with a provider set up the user's text, project structure and pictures go to that provider, after the app asked for it (App Review 5.1.2(i)). The Android build declares INTERNET since then; the listing text has to change with it.
 - **Export compliance (Apple)**: answer the encryption question yourself; the app implements no encryption of its own.
 - **Play Data safety form**: "no data collected, no data shared".
 - **Content rating, target audience, screenshots** are the owner's, and screenshots are never used as test evidence.

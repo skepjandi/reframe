@@ -49,6 +49,22 @@ bool registerNatives()
 
 } // namespace
 
+// The Java machine and the application's context, for the key store. The reference lives as long as the
+// process.
+extern "C" bool reframe_android_context(void **machine, void **context)
+{
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (!activity.isValid())
+        return false;
+    const QJniObject application = activity.callObjectMethod("getApplicationContext", "()Landroid/content/Context;");
+    if (!application.isValid())
+        return false;
+    QJniEnvironment env;
+    *machine = QJniEnvironment::javaVM();
+    *context = env->NewGlobalRef(application.object());
+    return *machine != nullptr && *context != nullptr;
+}
+
 // kind 0 is the gallery, 1 is files. The answer arrives through `reframe_media_picked`.
 extern "C" bool reframe_pick_media(int32_t kind)
 {

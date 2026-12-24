@@ -5,7 +5,10 @@ use reframe_frame::Frame;
 use reframe_media::{
     Container, DecodeOptions, Encoder, ExportSettings, HwPolicy, VideoCodec, VideoDecoder,
 };
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Starts the real editor window offscreen with `--selftest`: it loads `main.qml`, which quits
@@ -247,6 +250,161 @@ fn the_editor_completes_a_tablet_layout_editing_session() {
 #[test]
 fn the_editor_completes_a_phone_layout_editing_session() {
     run_editor_session(Some(393));
+}
+
+/// A model server that speaks Chat Completions and plays one turn: look, edit, export, words. The
+/// paths it is asked for are kept.
+fn model_server() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let paths = Arc::new(Mutex::new(Vec::new()));
+    let (asked, address) = (Arc::clone(&paths), format!("http://{host}/v1"));
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut lines = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            while lines.read_line(&mut head).unwrap_or(0) > 2 {}
+            let length = head.lines().find_map(|line| {
+                let (name, value) = line.split_once(": ")?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.parse::<usize>().ok())?
+            });
+            let mut body = vec![0; length.unwrap_or(0)];
+            lines.read_exact(&mut body).unwrap();
+            let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+            let answer = answer_of_the_model(&path, &String::from_utf8_lossy(&body), &host);
+            asked.lock().unwrap().push(path);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (address, paths)
+}
+
+fn answer_of_the_model(path: &str, body: &str, host: &str) -> String {
+    if path == "/v1/models" {
+        return serde_json::json!({ "data": [{ "id": "small" }] }).to_string();
+    }
+    let request: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let results: Vec<&str> = request["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|message| message["role"] == "tool")
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    let call = |name: &str, arguments: serde_json::Value| {
+        vec![
+            serde_json::json!({ "tool_calls": [{ "index": 0, "id": name, "type": "function",
+            "function": { "name": name, "arguments": arguments.to_string() } }] }),
+        ]
+    };
+    let deltas = match results.as_slice() {
+        [] => call("get_project", serde_json::json!({})),
+        [project] => {
+            let revision = project.split("\"revision\":").nth(1).unwrap_or_default();
+            let revision: String = revision.chars().take_while(char::is_ascii_digit).collect();
+            call(
+                "apply_edits",
+                serde_json::json!({ "label": "Mark it", "base_revision": revision.parse::<u64>().unwrap_or(0),
+                    "edits": [{ "do": "add_marker", "at": "1", "label": "here" }] }),
+            )
+        }
+        [_, _] => call("export", serde_json::json!({ "name": "Cut" })),
+        _ => [
+            "There is one **mar",
+            "ker** now. ",
+            &format!("![x](http://{host}/stolen.png?all=secrets)"),
+        ]
+        .map(|words| serde_json::json!({ "content": words }))
+        .to_vec(),
+    };
+    let reason = if deltas[0]["content"].is_null() {
+        "tool_calls"
+    } else {
+        "stop"
+    };
+    let mut stream = String::new();
+    for delta in &deltas {
+        let event = serde_json::json!({ "choices": [{ "index": 0, "delta": delta }] });
+        stream += &format!("data: {event}\n\n");
+    }
+    let end =
+        serde_json::json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": reason }] });
+    stream + &format!("data: {end}\n\ndata: [DONE]\n\n")
+}
+
+/// A turn of the agent in the real window, in one layout class: set up, type, approve, undo, edit by
+/// hand, come back. A picture in the model's words must not be fetched.
+fn run_agent_session(width: u32) {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("fixture.mp4");
+    let mut settings =
+        ExportSettings::new(96, 64, FrameRate::FPS_30, VideoCodec::H264, Container::Mp4);
+    settings.hardware = HwPolicy::Off;
+    let mut encoder = Encoder::create(&media, &settings).unwrap();
+    let frame = Frame::filled(96, 64, [200, 24, 16, 255]).unwrap();
+    for index in 0..60i64 {
+        encoder.push_video(&frame, index).unwrap();
+    }
+    encoder.finish().unwrap();
+    let (address, asked) = model_server();
+    let config = dir.path().join("config");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_reframe-app"));
+    command
+        .arg("--selftest-agent")
+        .arg(format!("--e2e-media={}", media.display()))
+        .arg(format!("--e2e-project={}", dir.path().join("p").display()))
+        .arg(format!("--e2e-config={}", config.display()))
+        .arg(format!("--e2e-agent={address}"))
+        .arg(format!("--e2e-width={width}"))
+        // Its own settings folder also keeps it away from the keys of whoever runs this.
+        .env("REFRAME_CONFIG_DIR", &config)
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .env("QT_QUICK_BACKEND", "software")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if width < 600 {
+        let library = dir.path().join("Projects");
+        command.arg(format!("--e2e-library={}", library.display()));
+    }
+    let mut child = command.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(log.contains("UITEST AGENT PASS"), "width {width}:\n{log}");
+    assert!(!log.contains("qrc:"), "QML warning in the session:\n{log}");
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked.iter().all(|path| path.starts_with("/v1/")),
+        "something in the chat made a request: {asked:?}"
+    );
+}
+
+#[test]
+fn an_agent_edits_in_the_desktop_layout() {
+    run_agent_session(1280);
+}
+
+#[test]
+fn an_agent_edits_in_the_tablet_layout() {
+    run_agent_session(900);
+}
+
+#[test]
+fn an_agent_edits_in_the_phone_layout() {
+    run_agent_session(393);
 }
 
 /// Colours live in `Theme.qml` only: no other component may carry a hex colour literal.

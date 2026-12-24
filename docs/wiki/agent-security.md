@@ -1,6 +1,6 @@
 # Agent Security
 
-> **Status: Implemented** in `crates/tools/src/policy.rs` for everything the agent can do in a project. The parts about the chat, keys and providers are added with those features. General rules: [Security](./security.md). The tools themselves: [Agent Tools](./agent-tools.md).
+> **Status: Implemented** in `crates/tools/src/policy.rs` for everything the agent can do in a project. The chat, keys and consent: [Chat and AI Settings](./chat-and-ai-settings.md). General rules: [Security](./security.md). The tools themselves: [Agent Tools](./agent-tools.md).
 
 ## The threat
 
@@ -36,6 +36,10 @@ The [Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) 
 - The question shows the arguments that will be used, not the model's words about them. Saying yes runs exactly the call that was shown.
 - A helper gets some of the tools of the agent that started it, up to a given effect. It inherits no approvals, and a helper of a helper gets no more.
 - Where nobody can be asked (`reframe mcp`), what would be asked is refused, unless it was allowed when the program was started.
+
+## What the chat shows
+
+A model's words are untrusted too. A renderer for all of Markdown loads pictures from the web, so one line of text could send project data out without any tool. `crates/assistant/src/markdown.rs` reads only the forms that help in a chat and writes its own markup: no pictures, no HTML, and a link shows the host it leads to and opens only when it is clicked. Everything else is plain text. The window test serves an answer with a picture address and checks that nobody asks for it.
 
 ## Marks around untrusted text
 
