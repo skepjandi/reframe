@@ -432,6 +432,7 @@ impl Run {
             O::SetSourceColor { clip, source_color } => {
                 with_clip(p, *clip, |c| c.source_color = *source_color)
             }
+            O::SetMotionBlur { clip, shutter } => with_clip(p, *clip, |c| c.motion_blur = *shutter),
             O::SetAdjustment { clip, adjustments } => {
                 with_clip(p, *clip, |c| c.adjustments = adjustments.clone())
             }

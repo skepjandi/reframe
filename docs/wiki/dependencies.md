@@ -42,6 +42,7 @@
 | `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
 | `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |
 | `cosmic-text` | 0.19.0 | MIT/Apache-2.0 | 5.8M | 2026-04 | Text shaping and layout (System76) |
+| `tiny-skia` | 0.12.0 | BSD-3-Clause | 49M | 2026-02 | Paths, gradients, strokes and blend modes of graphic clips in `reframe-render`; `std` and `simd` only, so no PNG code. Runs on every platform without a GPU and gives the same picture everywhere, which `vello` (needs a GPU) does not. Numbers read from crates.io after this table's snapshot date |
 | `image` | 0.25.10 | MIT/Apache-2.0 | 91M | 2026-03 | Still-image decode and encode (in use by `media`: png, jpeg, gif, webp only) |
 | `gif` | 0.14.2 | MIT/Apache-2.0 | 65M | 2026-04 | GIF writing in `media` (already a dependency of `image`) |
 | `glam` | 0.34.3 | MIT/Apache-2.0 | 72M | 2026-11 | Vector and matrix math |

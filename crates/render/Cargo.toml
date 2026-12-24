@@ -23,11 +23,12 @@ reframe-fx = { path = "../fx" }
 reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }
 reframe-media = { path = "../media" }
+rayon.workspace = true
 thiserror.workspace = true
+tiny-skia.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-rayon.workspace = true
 tempfile.workspace = true
 png = "0.18"
 
