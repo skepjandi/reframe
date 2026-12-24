@@ -136,6 +136,7 @@ use reframe_assistant::secrets::{SecretStore, SessionStore, System};
 use reframe_core::{FrameRate, Ticks};
 
 use crate::background::{self, Background, Running, Stop};
+use crate::device;
 use crate::media_picker::{self, PickerKind};
 use crate::providers;
 use reframe_session::state::{Changed, EditorState};
@@ -247,6 +248,10 @@ impl cxx_qt::Initialize for qobject::Editor {
         let stopped = self.qt_thread();
         background::on_stop(move || {
             let _ = stopped.queue(|editor| editor.poll());
+        });
+        let changed = self.qt_thread();
+        device::watch(move || {
+            let _ = changed.queue(|editor| editor.poll());
         });
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if config.is_none()
@@ -395,6 +400,10 @@ impl qobject::Editor {
         } = &mut *rust;
         let result = f(state);
         assistant.poll(state);
+        state.set_strain(device::strain());
+        if device::take_memory_low() {
+            providers::release_memory();
+        }
         let stop = background::take_stop();
         if let Some(stop) = stop {
             // Nothing to stop is fine: it ended in the same moment.

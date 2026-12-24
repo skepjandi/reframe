@@ -20,6 +20,14 @@ pub fn set_active_hub(hub: Option<ProviderHub>) {
     *slot().lock().unwrap_or_else(|e| e.into_inner()) = hub;
 }
 
+/// Gives back the memory of pictures and decoders that can be made again.
+pub fn release_memory() {
+    let hub = slot().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(hub) = hub {
+        hub.release_memory();
+    }
+}
+
 /// The pixels for an image id from the active hub.
 pub fn fetch(id: &str) -> Result<Arc<Frame>> {
     let hub = slot()

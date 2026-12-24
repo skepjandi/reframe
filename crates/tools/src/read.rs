@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::edit::Ref;
 use crate::error::{Result, ToolError};
+use crate::export;
 use crate::reply::{Reply, page};
 use crate::time::{Time, show};
 
@@ -200,6 +201,10 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
         let markers = markers
             .map(|m| json!({ "marker": m.id.0, "at": show(m.time), "label": short(&m.label) }));
         out["markers"] = markers.collect();
+    }
+    let exports = state.folder().filter(|_| skip == 0).map(export::finished);
+    if let Some(exports) = exports.filter(|exports| !exports.is_empty()) {
+        out["exports"] = json!(exports);
     }
     if let Some(next) = next {
         out["next"] = next.into();

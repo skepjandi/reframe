@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates
 import org.reframe.app
 
 // The editor chrome across the three layout classes: arrangement, resizing between classes, slots,
@@ -726,6 +727,13 @@ QtObject {
         t.key(Qt.Key_Return)
         t.settle()
         t.same(s.log, [["rename", "Holiday cut2"]], "renaming reaches the host with the typed name")
+        t.click(t.at(affordance))
+        t.pause()
+        t.key(Qt.Key_End, 0, "")
+        t.key(Qt.Key_3, 0, "3")
+        t.click(t.at(findByAccessibleName(s.Overlay.overlay, "Rename")))
+        t.settle()
+        t.eq(s.log.length, 2, "the button renames as well as Enter does")
         t.clear()
     }
 

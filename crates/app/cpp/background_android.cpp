@@ -1,6 +1,7 @@
-// JNI side of the work that goes on without the app in front (crates/app/src/background.rs). The
-// service is WorkService (android/package/src/surf/reframe/WorkService.java). Its `native` method is
-// registered explicitly, like the picker's (media_picker_android.cpp).
+// JNI side of the work that goes on without the app in front (crates/app/src/background.rs) and of what
+// the phone reports about itself (crates/app/src/device.rs). The Java classes are WorkService and Device
+// (android/package/src/surf/reframe/). Their `native` methods are registered explicitly, like the
+// picker's (media_picker_android.cpp).
 #include <QCoreApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -8,16 +9,29 @@
 
 #include <cstdint>
 
-// Defined in Rust (crates/app/src/background.rs).
+// Defined in Rust (crates/app/src/background.rs and device.rs).
 extern "C" void reframe_background_stopped(bool bySystem);
+extern "C" void reframe_device_strain(int32_t level);
+extern "C" void reframe_device_memory_low();
 
 namespace {
 
 constexpr char Service[] = "surf/reframe/WorkService";
+constexpr char Device[] = "surf/reframe/Device";
 
 void nativeStopped(JNIEnv *, jclass, jboolean bySystem)
 {
     reframe_background_stopped(bySystem == JNI_TRUE);
+}
+
+void nativeStrain(JNIEnv *, jclass, jint level)
+{
+    reframe_device_strain(level);
+}
+
+void nativeMemoryLow(JNIEnv *, jclass)
+{
+    reframe_device_memory_low();
 }
 
 bool registerNatives()
@@ -60,4 +74,18 @@ extern "C" void reframe_background_end()
     const QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (context.isValid())
         QJniObject::callStaticMethod<void>(Service, "end", "(Landroid/content/Context;)V", context.object());
+}
+
+extern "C" void reframe_device_watch()
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    const JNINativeMethod methods[] = {
+        { "nativeStrain", "(I)V", reinterpret_cast<void *>(nativeStrain) },
+        { "nativeMemoryLow", "()V", reinterpret_cast<void *>(nativeMemoryLow) },
+    };
+    QJniEnvironment env;
+    if (env.registerNativeMethods(Device, methods, 2))
+        QJniObject::callStaticMethod<void>(Device, "watch", "(Landroid/content/Context;)V", context.object());
 }

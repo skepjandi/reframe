@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use reframe_mcp::{Live, Server, Token};
+use reframe_mcp::{Live, RunningTurn, Server, Token};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
-use reframe_tools::desk::{Answer, Desk};
+use reframe_tools::desk::{Answer, Caller, Desk, Turn};
 use reframe_tools::policy::{Mode, Policy};
 use serde_json::{Value, json};
 
@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 struct Ended {
     markers: usize,
     turn: Option<String>,
+    /// After the last turn was taken back.
+    markers_before: usize,
 }
 
 /// The app: a project, a desk that is served, and the port.
@@ -33,11 +35,15 @@ struct App {
 
 impl App {
     fn new() -> App {
+        App::with(|caller, token| Live::start(caller, token).unwrap())
+    }
+
+    fn with(live: impl FnOnce(&Caller, &Token) -> Live) -> App {
         let config = tempfile::tempdir().unwrap();
         let token = Token::load(config.path()).unwrap();
         let mut desk = Desk::new(Arc::new(|| {}));
         let caller = desk.seat("Connected agent", Policy::new(Mode::Edit));
-        let live = Live::start(&caller, &token).unwrap();
+        let live = live(&caller, &token);
         let over = Arc::new(AtomicBool::new(false));
         let ended = Arc::clone(&over);
         let thread = std::thread::spawn(move || {
@@ -46,9 +52,15 @@ impl App {
                 desk.wait(&mut state, Duration::from_millis(5));
                 state.poll();
             }
+            let markers = state.project().markers.len();
+            let turn = state.history_snapshot().turn;
+            if let Some(turn) = &turn {
+                state.undo_turn(&turn.id).unwrap();
+            }
             Ended {
-                markers: state.project().markers.len(),
-                turn: state.history_snapshot().turn.map(|turn| turn.label),
+                markers,
+                turn: turn.map(|turn| turn.label),
+                markers_before: state.project().markers.len(),
             }
         });
         App {
@@ -190,6 +202,47 @@ fn a_new_client_edits_the_open_project() {
     );
     let ended = app.close();
     assert_eq!((ended.markers, ended.turn.as_deref()), (1, Some("Mark")));
+}
+
+#[test]
+fn an_agent_in_the_chat_works_only_while_a_turn_runs() {
+    let turn = RunningTurn::default();
+    let app = App::with(|caller, token| Live::for_chat(caller, token, &turn).unwrap());
+    let edit = |label: &str| {
+        let project = json!({ "name": "get_project", "arguments": {} });
+        let project = ask(&app, "tools/call", project);
+        let text = project["content"][0]["text"].as_str().unwrap().to_owned();
+        let known = text.split("\"revision\":").nth(1).unwrap_or("0");
+        let known: String = known.chars().take_while(char::is_ascii_digit).collect();
+        let edits = json!([{ "do": "add_marker", "at": "1", "label": label }]);
+        let arguments = json!({ "label": label, "base_revision": known.parse::<u64>().unwrap_or(0),
+            "edits": edits });
+        let call = json!({ "name": "apply_edits", "arguments": arguments });
+        ask(&app, "tools/call", call)
+    };
+    let tools = ask(&app, "tools/list", json!({}));
+    assert!(!tools.to_string().contains("serve one request"));
+    // It may start before the user said anything, and go on after it was stopped.
+    let early = edit("early");
+    assert_eq!(early["isError"], true);
+    assert!(early.to_string().contains("not_now"), "{early}");
+
+    turn.set(Some(Turn {
+        name: "t1".into(),
+        label: "Mark two things".into(),
+    }));
+    for label in ["one", "two"] {
+        let done = edit(label);
+        assert_ne!(done["isError"], true, "{done}");
+    }
+    turn.set(None);
+    assert_eq!(edit("late")["isError"], true);
+    let ended = app.close();
+    assert_eq!(
+        (ended.markers, ended.markers_before),
+        (2, 0),
+        "one turn for both"
+    );
 }
 
 #[test]

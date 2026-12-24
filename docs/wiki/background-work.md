@@ -35,3 +35,17 @@ Google Play asks for a declaration, with a video, for each type. That is part of
 `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` and `FOREGROUND_SERVICE_MEDIA_PROCESSING` are granted at installation and show no question. `POST_NOTIFICATIONS` is the user's choice from Android 13 on. `scripts/check-android-permissions.sh` fails on any other.
 
 On iOS, `scripts/ios-build.sh` names the task in the `Info.plist` and checks the finished app for it.
+
+## Heat, power and memory
+
+What a phone reports about itself reaches the app through `crates/app/src/device.rs`. Desktops report nothing.
+
+| Reported | Android | iOS | What the app does |
+|---|---|---|---|
+| Warm, or saving power | Thermal status *moderate*; battery saver | `thermalState` *fair*; low power mode | Looking through footage ahead of time waits |
+| Hot | *Severe* and above | *Serious* and above | the same |
+| Memory runs short, or the app is out of sight | `onTrimMemory` | Memory warning; entering the background | Cached pictures and idle decoders of the preview and the thumbnails are given back |
+
+Nothing the user asked for is left out because of heat, and no edit is dropped. An export draws with at most two threads on a phone at any time.
+
+The network is not looked at. Whether it is mobile data needs one more permission on Android, and nothing large is sent: pictures for the agent are made small on every device, and video and sound never leave it.

@@ -1,0 +1,34 @@
+[package]
+name = "reframe-acp"
+description = "Talks to an agent the user already has, over the Agent Client Protocol. Desktop only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_acp"
+
+# An agent that follows a script, for the tests. It writes the protocol by hand.
+[[bin]]
+name = "mock-agent"
+path = "mock/agent.rs"
+test = false
+
+[dependencies]
+reframe-agent = { path = "../agent" }
+# The official SDK. It starts and ends the program too, with everything that one started.
+agent-client-protocol = { version = "5.10", features = ["process"] }
+async-io = "2"
+base64 = "0.22"
+futures = "0.3"
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

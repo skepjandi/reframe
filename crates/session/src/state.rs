@@ -41,6 +41,7 @@ use crate::shortcuts::{self, Keymap};
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
+use crate::strain::Strain;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::turns::{ActiveTurn, ChangeLog};
 use crate::voiceover::{InputFactory, default_input_factory};
@@ -329,6 +330,7 @@ pub struct EditorState {
     speech_engine: Option<Arc<dyn SpeechEngine>>,
     /// Media files are looked through ahead of time.
     index_ahead: bool,
+    strain: Strain,
     /// See [`EditorState::alone`].
     pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
@@ -456,6 +458,7 @@ impl EditorState {
             footage: Footage::new(),
             speech_engine: None,
             index_ahead: false,
+            strain: Strain::Calm,
             alone: false,
             input_factory: default_input_factory(),
             recorder: None,
@@ -1762,6 +1765,14 @@ impl EditorState {
         self.pace_footage();
     }
 
+    /// How much the device can take at the moment. Work ahead of time waits until it is calm.
+    pub fn set_strain(&mut self, strain: Strain) {
+        if self.strain != strain {
+            self.strain = strain;
+            self.pace_footage();
+        }
+    }
+
     /// Writes speech down with `engine` instead of the installed models.
     pub fn set_speech_engine(&mut self, engine: Arc<dyn SpeechEngine>) {
         self.speech_engine = Some(engine);
@@ -1775,7 +1786,8 @@ impl EditorState {
     }
 
     fn pace_footage(&self) {
-        let busy = self.playing
+        let busy = self.strain != Strain::Calm
+            || self.playing
             || self.is_recording()
             || self.is_importing()
             || self.export_status.state == ExportState::Running

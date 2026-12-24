@@ -16,6 +16,8 @@ pub fn of<T: JsonSchema>() -> Value {
         fields.remove("description");
         fields.entry("properties").or_insert_with(|| json!({}));
     }
+    // The same text on every platform, whatever else is built in.
+    schema.sort_all_objects();
     schema
 }
 
