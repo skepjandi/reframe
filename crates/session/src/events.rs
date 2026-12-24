@@ -14,6 +14,18 @@ pub enum Event {
     /// Poster, waveform and similar background work for an asset finished.
     MediaReady(Id),
     MediaFailed(Id, String),
+    /// A file of the open project was read; its details were taken from the project until then.
+    AssetProbed(Box<crate::media::AssetInfo>),
+    /// Bytes of a file that is being imported. `id` names the job.
+    ImportProgress {
+        id: u64,
+        done: u64,
+        total: u64,
+    },
+    ImportFinished {
+        id: u64,
+        result: Result<Box<crate::import_job::ImportedFile>, String>,
+    },
     ExportProgress {
         done: u64,
         total: u64,

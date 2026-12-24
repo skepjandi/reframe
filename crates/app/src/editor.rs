@@ -31,6 +31,7 @@ pub mod qobject {
         #[qproperty(QString, history)]
         #[qproperty(QString, registries)]
         #[qproperty(QString, proxy_status, cxx_name = "proxyStatus")]
+        #[qproperty(QString, import_status, cxx_name = "importStatus")]
         #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
         #[qproperty(QString, smart_status, cxx_name = "smartStatus")]
         #[qproperty(bool, recording)]
@@ -146,6 +147,7 @@ pub struct EditorRust {
     registries: QString,
     export_status: QString,
     proxy_status: QString,
+    import_status: QString,
     transcribe_status: QString,
     smart_status: QString,
     recording: bool,
@@ -176,6 +178,7 @@ impl Default for EditorRust {
             registries: QString::from(state.registries_json()),
             export_status: QString::from(&state.export_json()),
             proxy_status: QString::from(&state.proxy_json()),
+            import_status: QString::from(&state.import_json()),
             transcribe_status: QString::from(&state.transcribe_json()),
             smart_status: QString::from(&state.smart_json()),
             recording: false,
@@ -270,6 +273,10 @@ impl qobject::Editor {
         if changed.proxy {
             let json = self.rust().state.proxy_json();
             self.as_mut().set_proxy_status(QString::from(&json));
+        }
+        if changed.import {
+            let json = self.rust().state.import_json();
+            self.as_mut().set_import_status(QString::from(&json));
         }
         if changed.transcribe {
             let json = self.rust().state.transcribe_json();
@@ -441,6 +448,7 @@ fn all_changed() -> Changed {
         playhead: true,
         shortcuts: true,
         proxy: true,
+        import: true,
         transcribe: true,
         smart: true,
         recording: true,

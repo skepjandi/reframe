@@ -72,7 +72,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `edit-during-playback` | Milliseconds per `apply` while a 10-minute timeline plays. |
 | `timeline-json-50`, `timeline-json-500` | Milliseconds per `timeline_json()` call on 50 and 500 clips, with the JSON size. This measures publishing, not timeline scroll or frame rate. |
 | `apply-2000-clips` | Median milliseconds per `apply(AddClip)` over the last 100 insertions into 2,000 clips. Matches the apply budget. |
-| `import-4k-file` | Milliseconds per import of one 4K, 4-second file into a saved project (copy, probe and index). Poster and waveform jobs run in the background and are not included. |
+| `import-4k-file` | Milliseconds per import of one 4K, 4-second file into a saved project (clone or copy, probe and index). Poster and waveform jobs run in the background and are not included. |
 | `memory-20-files` | Resident memory in MiB after importing 20 one-second 1080p files and placing each on the main track. Layers are not stacked, so this measures the project index, not decoding. |
 
 ## Budgets

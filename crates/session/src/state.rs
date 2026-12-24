@@ -25,6 +25,7 @@ use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::import_job::Imports;
 use crate::library;
 use crate::measure::Measuring;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
@@ -43,6 +44,12 @@ use crate::voiceover::{InputFactory, default_input_factory};
 pub const MIN_PPS: f64 = 1.0;
 pub const MAX_PPS: f64 = 4000.0;
 pub const DEFAULT_PPS: f64 = 80.0;
+/// Heavy jobs at the same time. A phone has the memory and the cooling for one.
+const JOB_LIMIT: usize = if cfg!(any(target_os = "ios", target_os = "android")) {
+    1
+} else {
+    4
+};
 /// A drag snaps to an edge this many screen pixels away.
 pub const SNAP_PIXELS: f64 = 8.0;
 pub const DEFAULT_PREVIEW_SCALE: f64 = 0.5;
@@ -164,6 +171,8 @@ pub struct Changed {
     pub shortcuts: bool,
     /// Proxy-generation status changed.
     pub proxy: bool,
+    /// What is being imported changed.
+    pub import: bool,
     /// Transcription status changed.
     pub transcribe: bool,
     /// The running smart tool's status changed.
@@ -203,6 +212,7 @@ impl Changed {
             zoom: true,
             shortcuts: true,
             proxy: true,
+            import: true,
             transcribe: true,
             smart: true,
             recording: true,
@@ -273,7 +283,7 @@ pub struct EditorState {
     gestures: Gestures,
     pub(crate) assets: AssetCache,
     pub(crate) worker: MediaWorker,
-    events: Events,
+    pub(crate) events: Events,
     preview: FrameProvider,
     pub(crate) audio: AudioEngine,
     export: Option<ExportJob>,
@@ -282,9 +292,11 @@ pub struct EditorState {
     pub(crate) proxy_status: ProxyStatus,
     smart: Option<SmartJob>,
     pub(crate) measuring: Measuring,
+    pub(crate) imports: Imports,
+    job_limit: usize,
     pub(crate) smart_status: SmartStatus,
     /// The last worker job number given out; a late event of an older job is ignored.
-    jobs: u64,
+    pub(crate) jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
     /// See [`EditorState::alone`].
@@ -389,6 +401,8 @@ impl EditorState {
             proxy_status: ProxyStatus::idle(),
             smart: None,
             measuring: Measuring::default(),
+            imports: Imports::default(),
+            job_limit: JOB_LIMIT,
             smart_status: SmartStatus::default(),
             jobs: 0,
             transcribe: None,
@@ -594,6 +608,7 @@ impl EditorState {
         self.changed.teleprompter = true;
         self.smart = None;
         self.stop_measuring();
+        self.stop_importing();
         self.smart_status = SmartStatus::default();
         self.transcribe = None;
         self.transcribe_status = TranscribeStatus::idle();
@@ -978,7 +993,7 @@ impl EditorState {
                     .map_err(|e| e.to_string())
             });
             match imported {
-                Ok(applied) => report.imported.extend(applied.created),
+                Ok(id) => report.imported.push(id),
                 Err(error) => report.failed.push((path.clone(), error)),
             }
         }
@@ -1021,10 +1036,22 @@ impl EditorState {
         }
     }
 
+    /// After an asset joined the project. Nothing on the timeline changed, so playback goes on.
+    pub(crate) fn after_asset_added(&mut self) {
+        self.revision += 1;
+        self.refresh_assets();
+        self.sync_context();
+        self.changed.project = true;
+        self.changed.assets = true;
+        self.changed.history = true;
+    }
+
     fn refresh_assets(&mut self) {
         let root = self.root();
         let assets: Vec<Asset> = self.doc.project().assets.clone();
-        self.assets.sync(&root, &assets);
+        for unread in self.assets.sync(&root, &assets) {
+            self.worker.read(&root, unread);
+        }
         // A file that appeared since (relinked media) clears its missing flag on re-probe.
         let stale: Vec<Id> = assets
             .iter()
@@ -1429,12 +1456,48 @@ impl EditorState {
         }
     }
 
+    /// Allows `count` heavy jobs at once: exports, proxies, transcriptions and smart tools.
+    pub fn set_job_limit(&mut self, count: usize) {
+        self.job_limit = count;
+    }
+
+    /// Refuses another heavy job where the device already has enough to do.
+    pub(crate) fn refuse_when_busy(&self) -> Result<()> {
+        let running = [
+            (
+                self.export_status.state == ExportState::Running,
+                "an export",
+            ),
+            (
+                self.proxy_status.state == ProxyState::Running,
+                "making proxies",
+            ),
+            (
+                self.transcribe_status.state == TranscribeState::Running,
+                "a transcription",
+            ),
+            (
+                self.smart_status.state == SmartState::Running,
+                "a smart tool",
+            ),
+        ];
+        let mut running = running.iter().filter(|(on, _)| *on).map(|(_, name)| name);
+        match running.clone().count() < self.job_limit {
+            true => Ok(()),
+            false => Err(AppError::state(format!(
+                "wait until {} is done, or cancel it",
+                running.next().unwrap_or(&"the other job")
+            ))),
+        }
+    }
+
     // ------------------------------------------------------------ export
 
     pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
         if self.export_status.state == ExportState::Running {
             return Err(AppError::state("an export is already running"));
         }
+        self.refuse_when_busy()?;
         if let Some(parent) = settings
             .output
             .parent()
@@ -1479,6 +1542,7 @@ impl EditorState {
         if self.proxy_status.state == ProxyState::Running {
             return Err(AppError::state("proxy generation is already running"));
         }
+        self.refuse_when_busy()?;
         let assets: Vec<_> = self
             .project()
             .assets
@@ -1543,6 +1607,7 @@ impl EditorState {
         if self.transcribe_status.state == TranscribeState::Running {
             return Err(AppError::state("a transcription is already running"));
         }
+        self.refuse_when_busy()?;
         let models_dir = self.models_dir()?;
         let store = self.model_store()?;
         for id in [crate::models::TRANSCRIBE_MODEL, crate::models::VAD_MODEL] {
@@ -1605,6 +1670,7 @@ impl EditorState {
             }
         }
         self.measure_missing();
+        self.continue_importing();
         // The device writes into a small ring; what is not collected in time is lost.
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();
@@ -1677,6 +1743,22 @@ impl EditorState {
                 self.changed.assets = true;
                 self.set_error(Some(format!("asset {}: {message}", id.0)));
             }
+            Event::AssetProbed(info) => {
+                if self
+                    .assets
+                    .get(info.id)
+                    .is_some_and(|known| *known != *info)
+                {
+                    self.assets.insert(*info);
+                    self.refresh_assets();
+                    self.sync_context();
+                    self.changed.timeline = true;
+                    self.changed.inspector = true;
+                    self.changed.assets = true;
+                }
+            }
+            Event::ImportProgress { id, done, total } => self.import_progress(id, done, total),
+            Event::ImportFinished { id, result } => self.finish_import(id, result),
             Event::ExportProgress { done, total } => {
                 if self.export_status.state == ExportState::Running {
                     self.export_status.done = done;
@@ -1800,6 +1882,7 @@ impl EditorState {
         if self.smart_status.state == SmartState::Running {
             return Err(AppError::state("a smart tool is already running"));
         }
+        self.refuse_when_busy()?;
         self.smart = Some(self.spawn_smart(request)?);
         self.smart_status = SmartStatus {
             state: SmartState::Running,
@@ -1925,7 +2008,7 @@ pub struct ImportReport {
 
 /// What kind of media the file at `path` really is, or why it cannot be used. Looking before
 /// importing keeps files nothing can read out of the project.
-fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
+pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),

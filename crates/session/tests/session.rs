@@ -1318,6 +1318,8 @@ fn every_action_errors_typed() {
         ("mark_scenes", json!({ "clip": 999_999 }).to_string()),
         ("attach_track", json!({}).to_string()),
         ("stabilize", json!({ "clip": 999_999 }).to_string()),
+        ("start_import", json!({ "paths": [] }).to_string()),
+        ("cancel_import", "{}".to_owned()),
         ("deflicker", json!({ "clip": 999_999 }).to_string()),
         ("slowmo", json!({ "clip": 999_999 }).to_string()),
         (
@@ -3801,4 +3803,153 @@ fn hdr_videos_offer_their_conversion_and_heic_photos_open() {
     assert_ne!(light(&state), converted);
     must(&mut state, "undo", "");
     assert_eq!(light(&state), converted);
+}
+
+/// Files arrive in the background: several in one batch, the bad one named, the same one twice
+/// only once, edits and undo in between, and stopping leaves nothing half done.
+#[test]
+fn files_are_imported_in_the_background() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let mut state = new_state();
+    let status =
+        |state: &EditorState| -> Value { serde_json::from_str(&state.import_json()).unwrap() };
+    let walk = write_test_video(tmp.path(), "walk.mp4", 12);
+    let start =
+        |paths: &[&PathBuf], picked: bool| json!({ "paths": paths, "picked": picked }).to_string();
+    let refused = call(&mut state, "start_import", &start(&[&walk], false));
+    assert!(refused.error.unwrap().contains("folder"));
+
+    stored_project(&mut state, "Import", &folder);
+    let swim = write_test_video(tmp.path(), "swim.mp4", 6);
+    let notes = tmp.path().join("notes.mp4");
+    fs::write(&notes, "not a video").unwrap();
+    let batch = must(
+        &mut state,
+        "start_import",
+        &start(&[&walk, &notes, &swim], false),
+    );
+    assert_eq!(status(&state)["state"], "running");
+    must(&mut state, "add_marker", "{}");
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    let done = status(&state);
+    assert_eq!(done["batch"], batch.data["batch"]);
+    assert_eq!(done["created"].as_array().unwrap().len(), 2);
+    assert!(
+        done["failed"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("notes.mp4")
+    );
+    let assets = |state: &EditorState| state.project().assets.len();
+    assert_eq!((assets(&state), state.project().markers.len()), (2, 1));
+    let shown: Value = serde_json::from_str(&state.assets_json()).unwrap();
+    assert!(
+        shown["assets"][0]["duration"].as_i64().unwrap() > 0,
+        "{shown}"
+    );
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    assert_eq!(assets(&state), 0, "each file is one step");
+    must(&mut state, "redo", "");
+    must(&mut state, "redo", "");
+
+    // What a phone's picker copied for us is moved, and what the project has already is used again.
+    let staged = tmp.path().join("reframe-imports/1/again.mp4");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::copy(&walk, &staged).unwrap();
+    must(&mut state, "start_import", &start(&[&staged], true));
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    assert_eq!(status(&state)["created"][0], state.project().assets[0].id.0);
+    assert!(!staged.exists() && walk.exists());
+    assert_eq!(assets(&state), 2);
+    must(&mut state, "start_import", &start(&[&swim], true));
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    assert!(swim.exists(), "a file of the user's is never moved");
+
+    let third = write_test_video(tmp.path(), "third.mp4", 9);
+    let fourth = write_test_video(tmp.path(), "fourth.mp4", 8);
+    must(&mut state, "start_import", &start(&[&third], false));
+    must(&mut state, "start_import", &start(&[&fourth], false));
+    must(&mut state, "cancel_import", "");
+    state.poll();
+    assert_eq!(status(&state)["state"], "cancelled");
+    let files = fs::read_dir(folder.join("media")).unwrap().count();
+    assert_eq!(
+        (assets(&state), files),
+        (2, 2),
+        "nothing is left of what was stopped"
+    );
+    assert!(!call(&mut state, "cancel_import", "").ok);
+}
+
+/// The window goes on while a clip is stabilized: seeking, editing, trimming the very clip. Its
+/// result is one undo step, and there is none for a clip or a project that is gone.
+#[test]
+fn work_goes_on_while_a_clip_is_stabilized() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Busy", &tmp.path().join("project"));
+    let (asset, clip) = import_video_clip(&mut state, tmp.path(), 30);
+    let status =
+        |state: &EditorState| -> Value { serde_json::from_str(&state.smart_json()).unwrap() };
+    let stabilized = |state: &EditorState| {
+        let clip = state.project().timeline.clip(clip);
+        clip.is_some_and(|clip| clip.stabilization.is_some())
+    };
+    let start = |state: &mut EditorState, clip: Id| {
+        let args = json!({ "tool": "stabilize", "clip": clip.0 }).to_string();
+        must(state, "start_smart", &args);
+        assert_eq!(status(state)["state"], "running");
+    };
+    state.set_job_limit(1);
+    start(&mut state, clip);
+    let refused = call(&mut state, "generate_proxies", "{}").error.unwrap();
+    assert!(refused.contains("a smart tool"), "{refused}");
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": 5 * FRAME }).to_string(),
+    );
+    assert_eq!(state.playhead(), Ticks(5 * FRAME));
+    must(&mut state, "add_marker", "{}");
+    let trim = json!({ "clip": clip.0, "edge": "tail", "delta": -10 * FRAME }).to_string();
+    must(&mut state, "trim_clip", &trim);
+    poll_until(&mut state, |s| status(s)["state"] != "running");
+    assert_eq!(status(&state)["state"], "finished");
+    assert!(stabilized(&state));
+    must(&mut state, "undo", "");
+    assert!(!stabilized(&state));
+    let duration = |state: &EditorState| state.project().timeline.clip(clip).unwrap().duration;
+    assert_eq!(
+        duration(&state),
+        Ticks(20 * FRAME),
+        "the trim is a step of its own"
+    );
+
+    start(&mut state, clip);
+    must(
+        &mut state,
+        "delete_clips",
+        &json!({ "clips": [clip.0] }).to_string(),
+    );
+    poll_until(&mut state, |s| status(s)["state"] != "running");
+    assert_eq!(status(&state)["state"], "failed");
+    assert!(
+        status(&state)["error"]
+            .as_str()
+            .unwrap()
+            .contains("removed")
+    );
+
+    let place = json!({ "asset": asset.0 }).to_string();
+    let again = Id(must(&mut state, "add_to_timeline", &place).created[0]);
+    start(&mut state, again);
+    must(&mut state, "save_project", "");
+    stored_project(&mut state, "Next", &tmp.path().join("next"));
+    assert_eq!(status(&state)["state"], "idle");
+    std::thread::sleep(Duration::from_millis(300));
+    state.poll();
+    assert!(state.project().timeline.main.clips.is_empty());
+    assert!(!state.is_dirty(), "a late result reaches no other project");
 }

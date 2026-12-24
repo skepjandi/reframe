@@ -515,15 +515,11 @@ fn info(folder: &Path) -> Result<(), String> {
 
 fn import(folder: &Path, file: &Path) -> Result<(), String> {
     let mut store = open(folder)?;
-    let applied = store
+    let id = store
         .import_media(file)
         .map_err(|e| store_error(folder, e))?;
     store.save().map_err(|e| store_error(folder, e))?;
-    println!(
-        "imported {} as asset {}",
-        file.display(),
-        ids(&applied.created)
-    );
+    println!("imported {} as asset {}", file.display(), id.0);
     Ok(())
 }
 

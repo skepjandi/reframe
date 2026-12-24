@@ -17,7 +17,7 @@ my-video.reframe/
 └── .reframe.lock       # advisory lock so two processes cannot edit one project
 ```
 
-Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *copies* into `media/`.
+Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *clones or copies* into `media/` (copy-on-write where the file system allows it), and a file whose bytes already match an asset of the same kind reuses that asset.
 
 CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `smart`, `recover` (see [CLI](#cli)).
 
@@ -264,7 +264,7 @@ Compound clips' inner clips are edited by ungrouping first.
 - `apply/undo/redo` append every applied operation (undo and redo as their `Restore`) to `autosave/journal.log`: one record per line, `<crc32 hex> <json>`, fsynced. The first record carries the CRC-32 of the `project.json` the log builds on, so a journal that outlived a successful save is recognised as stale and ignored.
 - After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
 - Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
-- `import_media(path)` copies a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; created with `create_new`, so races cannot overwrite), caps its size (default 64 GiB, `StoreLimits`), infers the asset kind from the extension and applies `import_asset`. The source is never modified and undo never deletes user media.
+- `import_media(path)` brings a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; the name is reserved with `create_new`, so races cannot overwrite). It is split so the copy can run without the store: `plan_import(source, kind)` checks the file, the size limit (default 64 GiB, `StoreLimits`), the kind and the `media/` containment and returns a `Send` `ImportPlan`; `ImportPlan::run(progress)` clones the file where the platform allows it (`clonefile` on macOS, `FICLONE` on Linux) and otherwise copies it after a free-space check (unix), reports progress and can be cancelled; `finish_import` applies `import_asset`. Nothing is published until the final check passes, and a leftover `.import-*.part` is removed on open. The source is never modified and undo never deletes user media.
 - `ProjectStore::list_projects(directory)` returns immediate valid project folders; `duplicate_project(source, target)` validates and copies present media through a sibling staging folder before atomic rename; `delete_project(folder)` validates and acquires the project lock before removal.
 
 ## CLI
@@ -273,7 +273,7 @@ Compound clips' inner clips are edited by ungrouping first.
 |---------|------|
 | `reframe new <folder> [--name --size WxH --fps N[/D]]` | create a project |
 | `reframe info <folder>` | validate and summarize (format, canvas, duration, tracks, clips, assets, markers, captions, magnet, migration, missing media, recoverable edits) |
-| `reframe import <folder> <file>` | copy media in and register it |
+| `reframe import <folder> <file>` | clone or copy media in and register it |
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |

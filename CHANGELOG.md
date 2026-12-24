@@ -8,6 +8,20 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### perf(core): importing no longer freezes the window
+
+**Area:** `perf(core)`, `feat(app)`
+
+- Files are imported in the background, with progress and Cancel in the media panel. Editing and playback go on.
+- On APFS, Btrfs and XFS a file is cloned instead of copied: a 10 GB recording is there at once and takes no extra space.
+- Importing a file that the project already has uses the one that is there.
+- An import that does not fit on the disk is refused before it starts, and a cancelled one leaves nothing behind.
+- On phones the picked file is moved into the project instead of being copied a second time.
+- Opening a project reads its files in the background.
+- A phone does one heavy job at a time (export, proxies, captions from speech, smart tools) and says which one is running.
+
+Not verified: phones, Btrfs and XFS, and free space on Windows, where a full disk is noticed only while copying.
+
 ### fix(core): stabilization no longer fills the project file
 
 **Area:** `fix(core)`, `feat(app)`

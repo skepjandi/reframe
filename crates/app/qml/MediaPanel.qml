@@ -4,10 +4,11 @@ import QtQuick.Layouts
 // The media pool: import, the project's assets and (off the phone) the recent projects.
 // Desktop and tablet: tap selects, double tap or "Add selected" adds, dragging onto the timeline
 // drops. Phone: a tap adds the clip at the playhead, and the pool is a three-column grid.
-// Properties: assets, selectedId, recent, exportStatus.
+// Properties: assets, selectedId, recent, exportStatus, importStatus.
 // Signals: importRequested(), saveAsRequested(), assetSelected(id), assetAdded(id),
 //   assetDropped(id, x, y), assetRemoveRequested(id), assetActionRequested(id, action) ("sticker" |
-//   "look" | "captions"), recentOpened(path), recentForgotten(path), exportCancelRequested().
+//   "look" | "captions"), recentOpened(path), recentForgotten(path), exportCancelRequested(),
+//   importCancelRequested().
 ColumnLayout {
     id: root
     property var assets: []
@@ -62,6 +63,8 @@ ColumnLayout {
                 { action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
     }
     signal exportCancelRequested
+    property var importStatus: ({ state: "idle", fraction: 0, name: "", file: 0, files: 0 })
+    signal importCancelRequested
 
     spacing: Theme.space2
 
@@ -107,6 +110,16 @@ ColumnLayout {
             return { label: item.name, icon: item.icon, key: item.key }
         })
         onTriggered: (index, entry) => root.includedImported(entry.key)
+    }
+    Progress {
+        objectName: "importProgress"
+        visible: root.importStatus.state === "running"
+        Layout.fillWidth: true
+        value: root.importStatus.fraction
+        label: root.importStatus.files > 1 ? "Importing " + root.importStatus.file + " of " + root.importStatus.files
+                                           : "Importing " + root.importStatus.name
+        cancellable: true
+        onCanceled: root.importCancelRequested()
     }
     Progress {
         visible: root.exportStatus.state === "running"

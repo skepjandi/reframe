@@ -30,6 +30,7 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `project` | string (JSON) | Any project change: edits, undo/redo, open/save/rename, recovery |
 | `timeline` | string (JSON) | Timeline edits, waveforms and thumbnails that got ready. Not the timeline but [what changed in it](#timeline); `TimelineStore.qml` puts it together |
 | `inspector` | string (JSON) | When its content changed: another selection, an edit of the selected clip, or a keyframed value at the playhead |
+| `importStatus` | string (JSON) | Progress and result of `start_import` |
 | `assets` | string (JSON) | Import/remove, media-worker results (probe, posters, waveforms, failures) |
 | `history` | string (JSON) | Every undoable change or undo/redo |
 | `registries` | string (JSON) | Never after startup (static tables); published by `refresh()` |
@@ -169,6 +170,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 
 | Action | Arguments | created / data | Notes |
 |--------|-----------|----------------|-------|
+| `start_import` | `paths`, `picked?` (bool) | data: `{batch}` | The same as `import_media` on a worker (`import_job.rs`), one file at a time; batches wait for each other. The `importStatus` property reports `{state, batch, name, files, file, fraction, created, failed}`. Each file becomes one undo step when it is there. `picked` moves a file out of the folder `reframe-imports`, where a phone's picker put a copy for us |
+| `cancel_import` | none | none | Stops within one 4 MB block and drops what waits. Files that arrived stay; nothing half copied is left |
 | `import_media` | `paths` (array of paths, or one string) | created: the new asset ids; data: `{failed: [{path, error}]}` | Copies into `media/` and registers the asset; one bad file never stops the others. Scratch project: "save the project to a folder before importing media". Probing, posters and waveforms happen on the media worker |
 | `fonts` | none | data: `{families}` | The bundled families and the ones installed on the device (looked up once, on the first call) |
 | `remove_asset` | `asset` (id) | created: none | Core refuses when clips still use it |

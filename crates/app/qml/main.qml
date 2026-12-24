@@ -40,6 +40,8 @@ ApplicationWindow {
     readonly property var registriesData: JSON.parse(backend.registries)
     readonly property var exportData: JSON.parse(backend.exportStatus)
     readonly property var proxyData: JSON.parse(backend.proxyStatus)
+    readonly property var importData: JSON.parse(backend.importStatus)
+    onImportDataChanged: if (importData.state === "finished") finishImport(importData)
     readonly property var transcribeData: JSON.parse(backend.transcribeStatus)
     readonly property var recentData: JSON.parse(backend.recent)
     readonly property var smartData: JSON.parse(backend.smartStatus)
@@ -317,13 +319,27 @@ ApplicationWindow {
             }
         return fallback
     }
-    function addMediaAtDrop(assets, x, y) {
+    // Where something dropped at a point of the window lands on the timeline, for each kind of
+    // media; null outside the timeline.
+    function dropTargets(x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
         if (point.x < 0 || point.y < 0
                 || point.x > shell.timeline.width || point.y > shell.timeline.height)
+            return null
+        var targets = {}
+        var kinds = ["video", "audio", "image", "lut", ""]
+        for (var i = 0; i < kinds.length; i++)
+            targets[kinds[i]] = shell.timeline.dropAt(point.x, point.y, kinds[i])
+        return targets
+    }
+    function addMediaAtDrop(assets, x, y) {
+        addMediaTo(assets, dropTargets(x, y))
+    }
+    function addMediaTo(assets, targets) {
+        if (!targets)
             return
         var entry = assetData.assets.filter(function (item) { return String(item.id) === String(assets[0]) })[0]
-        var target = shell.timeline.dropAt(point.x, point.y, entry ? entry.kind : "")
+        var target = targets[entry ? entry.kind : ""]
         var args = { assets: assets }
         if (target) {
             args.start = String(target.start)
@@ -346,27 +362,37 @@ ApplicationWindow {
     function mediaPicked(paths, failed) {
         if (failed > 0)
             shell.toasts.show(failed === 1 ? "1 item could not be loaded" : failed + " items could not be loaded", "error")
-        importPaths(paths)
+        importPaths(paths, null, true)
     }
     // Media is copied into the project folder, so an unsaved project is saved first and the
     // chosen files wait for it.
-    function importPaths(paths, drop) {
+    // It arrives in the background; what was dropped is placed where it was dropped once it is there.
+    property var importTargets: ({})
+    function importPaths(paths, drop, picked) {
         if (paths.length === 0)
             return
+        var targets = drop ? dropTargets(drop.x, drop.y) : null
         withFolder(function () {
-            var result = act("import_media", { paths: paths })
-            var refused = result.ok ? (result.data.failed || []) : []
-            if (refused.length > 0)
-                shell.toasts.show(refused.length === 1 ? refused[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + refused[0].error
-                        : refused.length + " files were not imported. First: " + refused[0].error, "error")
-            // a phone has no media pool in view to drag from: what was picked goes on the timeline
-            if (result.ok && result.created.length > 0) {
-                if (drop)
-                    win.addMediaAtDrop(result.created, drop.x, drop.y)
-                else if (Theme.phone)
-                    act("add_to_timeline", { assets: result.created })
-            }
+            var result = act("start_import", { paths: paths, picked: picked === true })
+            if (result.ok)
+                importTargets[result.data.batch] = targets
         })
+    }
+    function finishImport(done) {
+        if (!(done.batch in importTargets))
+            return
+        var targets = importTargets[done.batch]
+        delete importTargets[done.batch]
+        if (done.failed.length > 0)
+            shell.toasts.show(done.failed.length === 1 ? done.failed[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + done.failed[0].error
+                    : done.failed.length + " files were not imported. First: " + done.failed[0].error, "error")
+        if (done.created.length === 0)
+            return
+        // a phone has no media pool in view to drag from: what was picked goes on the timeline
+        if (targets)
+            addMediaTo(done.created, targets)
+        else if (Theme.phone)
+            act("add_to_timeline", { assets: done.created })
     }
     function dropFiles(urls, x, y) {
         var paths = urls.map(function (url) { return url.toString() })
@@ -1143,7 +1169,9 @@ ApplicationWindow {
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
+            importStatus: importData
             onImportRequested: win.requestImport()
+            onImportCancelRequested: act("cancel_import", {})
             library: win.libraryFolder !== ""
             onSaveAsRequested: win.saveAs()
             onIncludedImported: key => win.importIncluded(key)

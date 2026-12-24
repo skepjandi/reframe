@@ -51,6 +51,25 @@ pub struct AssetInfo {
 
 impl AssetInfo {
     /// Fills in what the project remembers of a file that is missing.
+    /// An asset about whose file nothing is known.
+    fn unread(asset: &Asset) -> AssetInfo {
+        AssetInfo {
+            id: asset.id,
+            kind: asset.kind,
+            path: asset.path.clone(),
+            name: file_name(&asset.path),
+            missing: false,
+            duration: Ticks::ZERO,
+            width: 0,
+            height: 0,
+            fps: None,
+            has_video: false,
+            has_audio: false,
+            error: None,
+            facts: None,
+        }
+    }
+
     fn take_facts(&mut self, facts: &AssetFacts) {
         self.duration = facts.duration;
         (self.width, self.height) = (facts.width, facts.height);
@@ -79,21 +98,7 @@ fn file_name(path: &str) -> String {
 
 /// Probes `asset`'s file under `root`. Never fails: problems are recorded in the result.
 pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
-    let mut info = AssetInfo {
-        id: asset.id,
-        kind: asset.kind,
-        path: asset.path.clone(),
-        name: file_name(&asset.path),
-        missing: false,
-        duration: Ticks::ZERO,
-        width: 0,
-        height: 0,
-        fps: None,
-        has_video: false,
-        has_audio: false,
-        error: None,
-        facts: None,
-    };
+    let mut info = AssetInfo::unread(asset);
     let file = root.join(&asset.path);
     let Ok(bytes) = std::fs::metadata(&file).and_then(|meta| {
         if meta.is_file() {
@@ -183,21 +188,37 @@ impl AssetCache {
         self.infos.clear();
     }
 
-    /// Probes every asset that is not known yet and forgets assets that left the project.
-    pub fn sync(&mut self, root: &Path, assets: &[Asset]) {
+    /// Learns about every asset that is not known yet and forgets assets that left the project.
+    /// What the project noted about a file is used at once; those assets are returned, to be read
+    /// on a worker. A file without notes is read here.
+    pub fn sync(&mut self, root: &Path, assets: &[Asset]) -> Vec<Asset> {
         self.infos
             .retain(|id, _| assets.iter().any(|a| a.id == *id));
+        let mut unread = Vec::new();
         for asset in assets {
-            if !self.infos.contains_key(&asset.id) {
-                self.insert(probe_asset(root, asset));
+            if self.infos.contains_key(&asset.id) {
+                continue;
+            }
+            match asset.facts.clone() {
+                Some(facts) if root.join(&asset.path).is_file() => {
+                    let mut info = AssetInfo::unread(asset);
+                    info.take_facts(&facts);
+                    info.facts = Some(facts);
+                    self.insert(info);
+                    unread.push(asset.clone());
+                }
+                _ => self.insert(probe_asset(root, asset)),
             }
         }
+        unread
     }
 
     /// Probes everything again (after missing media was relinked or a project was opened).
     pub fn refresh(&mut self, root: &Path, assets: &[Asset]) {
         self.infos.clear();
-        self.sync(root, assets);
+        for asset in assets {
+            self.insert(probe_asset(root, asset));
+        }
     }
 }
 
@@ -217,6 +238,17 @@ struct Job {
     file: PathBuf,
 }
 
+enum Task {
+    /// Reads what is in a file.
+    Read {
+        epoch: u64,
+        root: PathBuf,
+        asset: Box<Asset>,
+    },
+    /// Makes its poster and waveform.
+    Analyse(Job),
+}
+
 /// Peaks for `duration` of sound.
 fn waveform_buckets(duration: Ticks) -> usize {
     ((duration.as_secs_f64() * PEAKS_PER_SECOND) as usize)
@@ -225,7 +257,7 @@ fn waveform_buckets(duration: Ticks) -> usize {
 
 /// One background thread that makes posters and waveforms, one asset at a time.
 pub struct MediaWorker {
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Sender<Task>>,
     results: Results,
     /// Bumped by [`MediaWorker::clear`]; a job from an older epoch belongs to a closed project.
     epoch: Arc<AtomicU64>,
@@ -277,7 +309,7 @@ fn analyse(job: &Job) -> Result<Analysis, String> {
 
 impl MediaWorker {
     pub fn start(sink: EventSink) -> MediaWorker {
-        let (tx, rx) = channel::<Job>();
+        let (tx, rx) = channel::<Task>();
         let results: Results = Results::default();
         let store = Arc::clone(&results);
         let epoch = Arc::new(AtomicU64::new(0));
@@ -285,7 +317,17 @@ impl MediaWorker {
         let handle = std::thread::Builder::new()
             .name("reframe-media".into())
             .spawn(move || {
-                for job in rx {
+                for task in rx {
+                    let job = match task {
+                        Task::Analyse(job) => job,
+                        Task::Read { epoch, root, asset } => {
+                            if current.load(Ordering::Acquire) == epoch {
+                                let info = Box::new(probe_asset(&root, &asset));
+                                sink.send(Event::AssetProbed(info));
+                            }
+                            continue;
+                        }
+                    };
                     let stale = || current.load(Ordering::Acquire) != job.epoch;
                     if stale() {
                         continue;
@@ -327,13 +369,24 @@ impl MediaWorker {
         let epoch = self.epoch.load(Ordering::Acquire);
         lock(&self.queued).insert(asset)
             && jobs
-                .send(Job {
+                .send(Task::Analyse(Job {
                     epoch,
                     asset,
                     kind,
                     file,
-                })
+                }))
                 .is_ok()
+    }
+
+    /// Reads the file of `asset`; the result comes as [`Event::AssetProbed`].
+    pub fn read(&self, root: &Path, asset: Asset) {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Task::Read {
+                epoch: self.epoch.load(Ordering::Acquire),
+                root: root.to_path_buf(),
+                asset: Box::new(asset),
+            });
+        }
     }
 
     /// The shared result map the image providers read posters from.

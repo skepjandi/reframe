@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::error::{AppError, Result};
 use crate::media::probe_asset;
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
-use crate::smart_job::{SmartJob, SmartState};
+use crate::smart_job::SmartJob;
 use crate::state::{Doc, EditorState};
 
 /// What is missing, and the worker that measures it.
@@ -40,7 +40,7 @@ impl EditorState {
 
     /// Starts measuring the next missing thing when no analysis is running.
     pub(crate) fn measure_missing(&mut self) {
-        if self.measuring.job.is_some() || self.smart_status.state == SmartState::Running {
+        if self.measuring.job.is_some() || self.refuse_when_busy().is_err() {
             return;
         }
         let ready = |one: &&Unmeasured| {

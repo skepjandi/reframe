@@ -18,6 +18,7 @@ pub mod effects;
 pub mod extensions;
 pub mod facts;
 pub mod history;
+pub mod import;
 pub mod journal;
 pub mod keyframe;
 pub mod links;

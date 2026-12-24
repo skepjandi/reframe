@@ -25,7 +25,7 @@ import java.util.UUID;
  * The Qt activity plus the Import pickers (crates/app/src/media_picker.rs): the system photo picker
  * for the gallery and the document picker for files. Neither needs a permission. A picked item is a
  * content URI, not a file, so each one is copied into the cache directory and reported by path;
- * the editor's {@code import_media} action then validates and copies it into the project.
+ * the editor's {@code start_import} action then validates it and moves it into the project.
  */
 public class ReframeActivity extends QtActivity {
     private static final int REQUEST_PICK = 0x5246;

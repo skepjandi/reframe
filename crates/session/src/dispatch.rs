@@ -83,6 +83,8 @@ pub const ACTIONS: &[&str] = &[
     "licence_text",
     "import_bundled",
     "import_media",
+    "start_import",
+    "cancel_import",
     "remove_asset",
     "asset_waveform",
     "clip_waveform",
@@ -317,6 +319,19 @@ impl Args<'_> {
                 .collect::<Result<Vec<_>>>()
                 .map(Some),
             Some(_) => Err(bad(key, "a list of ids")),
+        }
+    }
+
+    /// Files, as paths or `file:` addresses; one may stand alone.
+    fn paths(&self, key: &str) -> Result<Vec<PathBuf>> {
+        let wrong = || bad(key, "a list of paths");
+        match self.req(key)? {
+            Value::Array(items) => items
+                .iter()
+                .map(|v| v.as_str().map(path_from_url).ok_or_else(wrong))
+                .collect(),
+            Value::String(one) => Ok(vec![path_from_url(one)]),
+            _ => Err(wrong()),
         }
     }
 
@@ -755,20 +770,16 @@ impl EditorState {
             }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),
             // ---------------- assets
+            "start_import" => {
+                let batch = self.start_import(a.paths("paths")?, a.flag("picked", false)?)?;
+                Ok(Outcome::data(json!({ "batch": batch })))
+            }
+            "cancel_import" => {
+                self.cancel_import()?;
+                none
+            }
             "import_media" => {
-                let paths: Vec<PathBuf> = match a.req("paths")? {
-                    Value::Array(items) => items
-                        .iter()
-                        .map(|v| {
-                            v.as_str()
-                                .map(path_from_url)
-                                .ok_or_else(|| bad("paths", "a list of paths"))
-                        })
-                        .collect::<Result<_>>()?,
-                    Value::String(one) => vec![path_from_url(one)],
-                    _ => return Err(bad("paths", "a list of paths")),
-                };
-                let report = self.import_media(&paths)?;
+                let report = self.import_media(&a.paths("paths")?)?;
                 Ok(Outcome {
                     created: report.imported.iter().map(|i| i.0).collect(),
                     data: json!({
