@@ -6,7 +6,7 @@ use reframe_core::graphic::Fit;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
 use reframe_core::{
-    AspectPreset, AssetKind, Clip, ClipKind, Id, TICKS_PER_SECOND, Ticks, TrackKind,
+    AspectPreset, AssetKind, Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks, TrackKind,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -25,6 +25,27 @@ struct Stage<'a> {
     /// Text and stickers are drawn at their own pixel size, everything else fits the canvas.
     natural_size: bool,
     transform: &'a reframe_core::visual::Transform,
+}
+
+/// Where the text of a text clip is on the canvas at the clip-relative time `at`, as the renderer
+/// draws it: its middle, size and turn.
+pub(crate) fn text_box(project: &Project, clip: &Clip, at: Ticks) -> Option<StageBoxJson> {
+    let ClipKind::Text(content) = &clip.kind else {
+        return None;
+    };
+    let style = reframe_render::text::style(content, 1.0, project.canvas.width);
+    let size = reframe_fx::text::measure_text(&style, &content.text).ok()?;
+    let shown = reframe_render::convert::resolve(clip, at);
+    let stage = Stage {
+        canvas: (
+            f64::from(project.canvas.width),
+            f64::from(project.canvas.height),
+        ),
+        source: (f64::from(size.width), f64::from(size.height)),
+        natural_size: true,
+        transform: &shown.transform,
+    };
+    Some(stage.picture())
 }
 
 impl Stage<'_> {

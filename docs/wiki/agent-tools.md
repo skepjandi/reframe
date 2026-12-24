@@ -94,6 +94,20 @@ Effect: read.
 | `silence` | number, optional | Shortest silence worth telling, in seconds; 0.5 without it |
 | `to` | string, optional |  |
 
+## `check_edit`
+
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `aspect` | string, optional | The shape it should have, such as `9:16`, if not the one of the brief |
+| `duration` | string, optional | How long it should be. The brief of the project is used without it |
+| `fps` | number, optional |  |
+| `loudness` | number, optional | The loudness it should have in LUFS, such as -14 |
+| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with |
+
 ## `apply_edits`
 
 Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start.

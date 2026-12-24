@@ -54,6 +54,16 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(session): look an edit over for mistakes
+
+**Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
+
+- `reframe check <folder>` finds gaps, black and frozen pictures, flashes, words that a cut goes through, distorted sound, music that drowns a voice, and text that is too small, too short, cut off or hard to see. With `--duration`, `--shape` and `--loudness` it compares the project with what was asked for.
+- It also tells numbers about pace and rhythm, which are no verdict.
+- Agents have the same as the tool `check_edit`.
+
+Not verified: how often it is right on real edits. The app does not show it yet.
+
 ### feat(session): footage is read once and remembered
 
 **Area:** `feat(session)`, `feat(agent)`, `feat(ai)`
