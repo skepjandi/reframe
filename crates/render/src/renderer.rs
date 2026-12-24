@@ -559,7 +559,7 @@ impl Renderer {
     /// animations, `rel_src` the one for the source (they differ only for the neighbour that
     /// stands in during a transition, which skips in/out animations).
     #[allow(clippy::too_many_arguments)]
-    fn draw_clip(
+    pub(crate) fn draw_clip(
         &self,
         ctx: &Ctx<'_>,
         clip: &Clip,
@@ -569,6 +569,11 @@ impl Renderer {
         depth: usize,
         neighbour: bool,
     ) -> Result<()> {
+        if clip.motion_blur > 0.0
+            && self.draw_moving(ctx, clip, rel_vis, rel_src, canvas, depth, neighbour)?
+        {
+            return Ok(());
+        }
         let res = self.shown(ctx, clip, rel_vis, rel_src, neighbour)?;
         if let ClipKind::Effect = clip.kind {
             let below = Source {
@@ -715,7 +720,12 @@ impl Renderer {
         Ok([8, 4, 2].into_iter().find(fits).unwrap_or(1))
     }
 
-    fn animation_delta(&self, clip: &Clip, rel: Ticks, neighbour: bool) -> Result<Delta> {
+    pub(crate) fn animation_delta(
+        &self,
+        clip: &Clip,
+        rel: Ticks,
+        neighbour: bool,
+    ) -> Result<Delta> {
         let mut delta = Delta::NEUTRAL;
         let id = clip.id.0;
         for (slot, animation) in [
@@ -931,7 +941,8 @@ impl Renderer {
                         && source::is_still_image(&self.state, &asset)
                 })
             }
-            ClipKind::Effect | ClipKind::Compound { .. } | ClipKind::Graphic(_) => false,
+            ClipKind::Graphic(graphic) => self.graphic_holds_still(project, clip, graphic),
+            ClipKind::Effect | ClipKind::Compound { .. } => false,
         }
     }
 
@@ -1157,7 +1168,17 @@ impl Renderer {
                 let inner = self.render_timeline(ctx, timeline, t, transparent, depth + 1)?;
                 (Some(Arc::new(inner)), false)
             }
-            ClipKind::Effect | ClipKind::Graphic(_) => (None, false),
+            ClipKind::Graphic(graphic) => {
+                let placed = self.shown(ctx, clip, rel_src, rel_src, false)?.transform;
+                let zoom = placed.scale_x.abs().max(placed.scale_y.abs());
+                let (frame, density) = self.graphic_picture(ctx, clip, graphic, rel_src, zoom)?;
+                return Ok(Some(Source {
+                    frame,
+                    native: true,
+                    density,
+                }));
+            }
+            ClipKind::Effect => (None, false),
         };
         let Some(frame) = frame else {
             return Ok(None);

@@ -3,6 +3,7 @@
 //! without them.
 
 use reframe_core::effects::EffectInstance;
+use reframe_core::graphic::NodeKind;
 use reframe_core::{Clip, ClipKind, Id, Project, Timeline};
 use reframe_fx::effects::{self, EffectDef};
 use reframe_fx::filters;
@@ -97,6 +98,14 @@ fn of_clip(clip: &Clip, shown: Id, found: &mut Vec<Unavailable>) {
             }
         }
         ClipKind::Compound { timeline } => of_timeline(timeline, shown, found),
+        ClipKind::Graphic(graphic) => graphic.visit(&mut |node| {
+            if let NodeKind::Text { content, .. } = &node.kind
+                && let Some(animation) = &content.char_animation
+            {
+                let known = text::parse_animation(&animation.id).is_some();
+                missing("text animation", &animation.id, known);
+            }
+        }),
         _ => {}
     }
 }

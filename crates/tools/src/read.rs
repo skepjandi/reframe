@@ -234,7 +234,7 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 55] = [
+const PROPERTIES: [&str; 56] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -244,6 +244,7 @@ const PROPERTIES: [&str; 55] = [
     "stabilization",
     "deflicker",
     "source_color",
+    "motion_blur",
     "audio.mute",
     "audio.fade_in",
     "audio.fade_out",

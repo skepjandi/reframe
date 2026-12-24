@@ -1,6 +1,7 @@
 //! The JSON snapshots QML binds to, built from the session. Each has a typed form (the structs
 //! in `schema.rs`) and a `*_json` string form; the QObject publishes the strings.
 
+use reframe_core::graphic::Fit;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
 use reframe_core::{
@@ -677,13 +678,20 @@ impl EditorState {
                     reframe_fx::text::measure_text(&style, &content.text)
                         .map_or(canvas, |m| (f64::from(m.width), f64::from(m.height)))
                 }
+                ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
+                    (graphic.width, graphic.height)
+                }
                 _ => clip
                     .asset()
                     .and_then(|id| self.assets.get(id))
                     .filter(|info| info.width > 0 && info.height > 0)
                     .map_or(canvas, |i| (f64::from(i.width), f64::from(i.height))),
             },
-            natural_size: matches!(clip.kind, ClipKind::Text(_) | ClipKind::Sticker { .. }),
+            natural_size: match &clip.kind {
+                ClipKind::Text(_) | ClipKind::Sticker { .. } => true,
+                ClipKind::Graphic(graphic) => graphic.fit == Fit::Own,
+                _ => false,
+            },
             transform: &shown.transform,
         };
         let (across, down) = geometry.scale();
