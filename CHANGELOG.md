@@ -197,6 +197,17 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
 - Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
 
+### feat(core): hand-drawn looks, marks, weather and running layers
+
+**Area:** `feat(core)`, `feat(render)`, `feat(fx)`
+
+- Any shape, text or picture of a graphic can look drawn by hand, with pen, marker, pencil or chalk, and shapes can be hatched. The lines can tremble.
+- Underline, circle, box, highlight, cross out or point at a text or at single words of it. The mark goes along when the text moves or changes.
+- Snow, rain, dust, confetti, sparks and bubbles, and layers that run by without a seam.
+- Two effects: *Paper* and *Print*.
+
+There are no buttons for the graphics yet: the hand editing of graphics (#112) brings them, and the agent can use them (#110). Not measured: how fast it is on a phone.
+
 ### feat(app): speak a message instead of typing it
 
 **Area:** `feat(app)`, `feat(session)`
@@ -457,6 +468,14 @@ Not drawn yet: that is #108.
 - Projects with the older animations look the same.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
+
+### feat(app): charts
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`, `feat(app)`
+
+- The new Charts tool turns a table into a chart: bars, lines, areas, a donut, progress, a big number, a table, points or a race. Type the numbers, or paste them from a spreadsheet or a CSV file.
+- A chart keeps its numbers. Change one and the chart follows. It grows when it appears, and it can move from one set of numbers to another.
+- Bars begin at zero, an axis that does not says so, and labels never overlap.
 
 ### feat(render): graphics are drawn, and clips can have motion blur
 

@@ -928,6 +928,134 @@
       ],
       "type": "object"
     },
+    "Chart": {
+      "additionalProperties": false,
+      "properties": {
+        "first_state": {
+          "description": "What the numbers of the series are called, when there are other states.",
+          "type": "string"
+        },
+        "highlight": {
+          "description": "The series that stands out, or the label when there is one series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "horizontal": {
+          "description": "Bars from left to right.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ChartKind"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "$ref": "#/$defs/NumberFormat"
+        },
+        "range": {
+          "description": "The ends of the axis. Absent: round numbers around the values, and zero for bars and areas.\nBars that do not begin at zero get a mark that says so.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "series": {
+          "items": {
+            "$ref": "#/$defs/Series"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "Where the numbers are from.",
+          "type": "string"
+        },
+        "stacked": {
+          "description": "Bars and areas on top of each other.",
+          "type": "boolean"
+        },
+        "state": {
+          "description": "Which state is shown: 0 for the series, 1 for the first of `states`, 0.5 half way there.",
+          "format": "double",
+          "type": "number"
+        },
+        "states": {
+          "description": "What comes after the numbers of the series.",
+          "items": {
+            "$ref": "#/$defs/State"
+          },
+          "type": "array"
+        },
+        "style": {
+          "$ref": "#/$defs/TextContent",
+          "description": "The look of everything written in it. Its own text is not used."
+        },
+        "title": {
+          "type": "string"
+        },
+        "values": {
+          "description": "Writes the values beside what they belong to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "series",
+        "style"
+      ],
+      "type": "object"
+    },
+    "ChartKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "table"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "donut",
+          "description": "Parts of a whole, from the first series.",
+          "type": "string"
+        },
+        {
+          "const": "progress",
+          "description": "The first number as a part of 100, or of the end of `range`.",
+          "type": "string"
+        },
+        {
+          "const": "number",
+          "description": "The last number of the first series, large, with how it changed from the one before.",
+          "type": "string"
+        },
+        {
+          "const": "scatter",
+          "description": "Points at `x` and the values of a series.",
+          "type": "string"
+        },
+        {
+          "const": "race",
+          "description": "Bars in order of size, which overtake each other from state to state.",
+          "type": "string"
+        }
+      ]
+    },
     "ChromaKey": {
       "additionalProperties": false,
       "properties": {
@@ -1454,6 +1582,16 @@
               },
               "type": "array"
             },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "type": {
               "const": "graphic",
               "type": "string"
@@ -1934,6 +2072,36 @@
       "required": [
         "id"
       ],
+      "type": "object"
+    },
+    "Hand": {
+      "additionalProperties": false,
+      "description": "Draws a node as if by hand. Shapes get lines that stray, letters and pictures a shaky edge.",
+      "properties": {
+        "boil": {
+          "description": "Draws it anew after this time, so that the lines tremble. 0: it stands still.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "rough": {
+          "description": "How far lines stray; 1 is the usual amount.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "description": "Another number gives another drawing of the same thing.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shading": {
+          "$ref": "#/$defs/Shading",
+          "description": "How the fill is put on."
+        },
+        "tool": {
+          "$ref": "#/$defs/Tool"
+        }
+      },
       "type": "object"
     },
     "Heard": {
@@ -2488,6 +2656,29 @@
       ],
       "type": "string"
     },
+    "MarkShape": {
+      "oneOf": [
+        {
+          "enum": [
+            "underline",
+            "circle",
+            "box",
+            "cross_out"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "highlight",
+          "description": "As broad as the text is high. Put it below the text.",
+          "type": "string"
+        },
+        {
+          "const": "arrow",
+          "description": "Points at it from the lower left.",
+          "type": "string"
+        }
+      ]
+    },
     "Marker": {
       "additionalProperties": false,
       "properties": {
@@ -2716,6 +2907,17 @@
           ],
           "description": "Shapes only; text has its own colours."
         },
+        "hand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Drawn as if by hand. Not for groups: each thing is drawn by itself."
+        },
         "height": {
           "format": "double",
           "type": [
@@ -2783,6 +2985,19 @@
         "scale_y": {
           "format": "double",
           "type": "number"
+        },
+        "scroll": {
+          "description": "Groups with a size only: what is in it runs by without an end, so many units a second to the\nright and down. What leaves on one side comes in on the other.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "shadow": {
           "anyOf": [
@@ -2984,6 +3199,101 @@
         },
         {
           "additionalProperties": false,
+          "description": "Has no place of its own: it lies on what it marks. Drawn with the stroke.",
+          "properties": {
+            "gap": {
+              "description": "Between the mark and what it marks.",
+              "format": "double",
+              "type": "number"
+            },
+            "on": {
+              "$ref": "#/$defs/Id",
+              "description": "The node beside it that is marked."
+            },
+            "shape": {
+              "$ref": "#/$defs/MarkShape"
+            },
+            "type": {
+              "const": "mark",
+              "type": "string"
+            },
+            "words": {
+              "description": "The first and the last word of a text, counted from 0. Absent: all of the node.",
+              "items": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "on",
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Many small things that fall, rise or float in the box of the node.",
+          "properties": {
+            "colors": {
+              "description": "Without any: what suits the look.",
+              "items": {
+                "$ref": "#/$defs/Rgba"
+              },
+              "type": "array"
+            },
+            "count": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "look": {
+              "$ref": "#/$defs/Weather"
+            },
+            "seed": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "size": {
+              "description": "1 is the usual size.",
+              "format": "double",
+              "type": "number"
+            },
+            "speed": {
+              "description": "1 is the usual speed.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "particles",
+              "type": "string"
+            },
+            "wind": {
+              "description": "How far they are carried to the right on their way, in widths of the box.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "look",
+            "count"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "asset": {
               "$ref": "#/$defs/Id"
@@ -3005,8 +3315,56 @@
             "asset"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Numbers, drawn as a chart.",
+          "properties": {
+            "chart": {
+              "$ref": "#/$defs/Chart"
+            },
+            "type": {
+              "const": "chart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "chart"
+          ],
+          "type": "object"
         }
       ]
+    },
+    "NumberFormat": {
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "description": "1.2K, 3.4M and 5.6B instead of all digits.",
+          "type": "boolean"
+        },
+        "decimal_comma": {
+          "description": "1.234,5 instead of 1,234.5.",
+          "type": "boolean"
+        },
+        "decimals": {
+          "description": "Digits after the point. Absent: as many as the number needs, up to two.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "Order": {
       "description": "Which part goes first.",
@@ -3442,6 +3800,75 @@
       "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
       "type": "string"
     },
+    "Series": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "values": {
+          "description": "One for every label; `null` is a missing one.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "For points only.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "type": "object"
+    },
+    "Shading": {
+      "oneOf": [
+        {
+          "enum": [
+            "solid"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "hachure",
+          "description": "Lines side by side.",
+          "type": "string"
+        },
+        {
+          "const": "cross",
+          "description": "The same twice, across each other.",
+          "type": "string"
+        },
+        {
+          "const": "scribble",
+          "description": "One line back and forth.",
+          "type": "string"
+        }
+      ]
+    },
     "Shadow": {
       "additionalProperties": false,
       "properties": {
@@ -3466,6 +3893,24 @@
         "dx",
         "dy",
         "blur"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Where a graphic was imported from.",
+      "properties": {
+        "credit": {
+          "description": "Author and licence, in the user's words.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The name of the file, without its folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
       ],
       "type": "object"
     },
@@ -3697,6 +4142,33 @@
       },
       "required": [
         "direction"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "additionalProperties": false,
+      "description": "Other numbers for the same labels and series, to move on to.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "values": {
+          "description": "The values of every series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "values"
       ],
       "type": "object"
     },
@@ -4071,6 +4543,30 @@
       ],
       "type": "object"
     },
+    "Tool": {
+      "oneOf": [
+        {
+          "const": "pen",
+          "description": "Two quick lines that do not quite meet.",
+          "type": "string"
+        },
+        {
+          "const": "marker",
+          "description": "One broad line that lets a little through.",
+          "type": "string"
+        },
+        {
+          "const": "pencil",
+          "description": "Two thin lines with grain.",
+          "type": "string"
+        },
+        {
+          "const": "chalk",
+          "description": "One dry line that breaks up.",
+          "type": "string"
+        }
+      ]
+    },
     "Track": {
       "additionalProperties": false,
       "properties": {
@@ -4236,6 +4732,17 @@
           "type": "string"
         }
       ]
+    },
+    "Weather": {
+      "enum": [
+        "snow",
+        "rain",
+        "dust",
+        "confetti",
+        "sparks",
+        "bubbles"
+      ],
+      "type": "string"
     },
     "Word": {
       "additionalProperties": false,

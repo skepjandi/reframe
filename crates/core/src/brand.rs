@@ -288,8 +288,18 @@ fn of_text(text: &mut TextContent, brand: &Brand) {
 }
 
 fn of_node(node: &mut Node, brand: &Brand) {
-    if let NodeKind::Text { content, .. } = &mut node.kind {
-        of_text(content, brand);
+    match &mut node.kind {
+        NodeKind::Text { content, .. } => of_text(content, brand),
+        NodeKind::Chart { chart } => {
+            of_text(&mut chart.style, brand);
+            let own = chart.series.iter_mut().filter_map(|s| s.color.as_mut());
+            own.for_each(|own| color(own, brand));
+        }
+        NodeKind::Particles(particles) => {
+            let own = particles.colors.iter_mut();
+            own.for_each(|own| color(own, brand));
+        }
+        _ => {}
     }
     if let Some(shadow) = &mut node.shadow {
         color(&mut shadow.color, brand);

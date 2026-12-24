@@ -1265,6 +1265,7 @@ ApplicationWindow {
             brand: brandPanel,
             color: colorPanel,
             stickers: stickerPanel,
+            charts: chartPanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
             volume: inspectorPanel,
@@ -1789,6 +1790,20 @@ ApplicationWindow {
             onHdrWindowToggled: on => win.hdrWindowWanted = on
             marking: win.markingHighlights
             onMarkingToggled: on => win.markingHighlights = on
+        }
+    }
+    Component {
+        id: chartPanel
+        ChartPanel {
+            id: chartView
+            readonly property string subject: String(inspectorData.clip) + ":" + win.project.revision
+            function reload() {
+                chart = inspectorData.kind === "graphic" ? (act("chart", {}).data || null) : null
+            }
+            onSubjectChanged: reload()
+            Component.onCompleted: reload()
+            onAddRequested: (data, set) => act("add_chart", { data: data, set: set })
+            onChangeRequested: (data, set) => act("set_chart", { data: data, set: set })
         }
     }
     Component {

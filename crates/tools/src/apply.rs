@@ -19,7 +19,7 @@ use reframe_session::error::AppError;
 use reframe_session::registries::{self, brief_aspect};
 use reframe_session::state::EditorState;
 use reframe_session::{dispatch, props};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::edit::{AgentEdit, Change, Ease, Key, Layer, NewTrack, Point, Ref, Setting, Side, Slot};
 use crate::error::{Code, Result, ToolError};
@@ -250,6 +250,47 @@ impl Run<'_> {
                     self.set(clip, changes)?;
                 }
                 self.name(r#as.as_ref(), clip)?;
+            }
+            AgentEdit::AddChart {
+                data,
+                kind,
+                title,
+                source,
+                at,
+                duration,
+                r#as,
+            } => {
+                let at = self.time(at, "at")?;
+                let duration = self.opt_time(duration.as_ref(), "duration")?;
+                let set = given(json!({ "kind": kind, "title": title, "source": source }));
+                let made = self.act(None, |state| {
+                    state.add_chart(data, &set, None, Some(at), duration)
+                })?;
+                let clip = self.new_clip(&made);
+                self.name(r#as.as_ref(), clip)?;
+            }
+            AgentEdit::SetChart {
+                clip,
+                data,
+                kind,
+                title,
+                source,
+                values,
+                stacked,
+                horizontal,
+            } => {
+                let clip = self.clip(clip)?.id;
+                let set = given(json!({
+                    "kind": kind,
+                    "title": title,
+                    "source": source,
+                    "values": values,
+                    "stacked": stacked,
+                    "horizontal": horizontal,
+                }));
+                self.act(None, |state| {
+                    state.set_chart(Some(clip), data.as_deref(), &set)
+                })?;
             }
             AgentEdit::AddSticker {
                 media,
@@ -1190,4 +1231,12 @@ fn changed_style(style: &CaptionStyle, changes: &[Change]) -> Result<CaptionStyl
         ToolError::invalid(format!("not a caption style: {error}")).at("changes")
     })?;
     Ok(style)
+}
+
+/// The fields that are there.
+fn given(all: Value) -> Map<String, Value> {
+    match all {
+        Value::Object(all) => all.into_iter().filter(|(_, v)| !v.is_null()).collect(),
+        _ => Map::new(),
+    }
 }

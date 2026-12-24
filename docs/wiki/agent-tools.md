@@ -127,6 +127,8 @@ Effect: edit.
 |---|---|---|
 | `add_media` | `as`?, `at`?, `from`?, `layer`?, `media`, `to`?, `track`? | Place a media file. Without `at` it goes to the end of the main track, sounds to the start |
 | `add_text` | `as`?, `at`, `changes`?, `duration`?, `preset`?, `text`, `track`? | Text on top of the picture |
+| `add_chart` | `as`?, `at`, `data`, `duration`?, `kind`, `source`?, `title`? | A chart that keeps its numbers. `data` is a table as CSV: names of the series in the first row, labels in the first column |
+| `set_chart` | `clip`, `data`?, `horizontal`?, `kind`?, `source`?, `stacked`?, `title`?, `values`? | Other numbers, another kind or other words for a chart |
 | `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
 | `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
 | `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |

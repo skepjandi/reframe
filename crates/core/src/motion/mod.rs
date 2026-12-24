@@ -357,7 +357,9 @@ impl Kinds {
                 let thing = match node.kind {
                     NodeKind::Group { .. } => Thing::Group,
                     NodeKind::Text { .. } => Thing::Text,
-                    NodeKind::Image { .. } => Thing::Other,
+                    NodeKind::Image { .. } | NodeKind::Chart { .. } | NodeKind::Particles(_) => {
+                        Thing::Other
+                    }
                     _ => Thing::Shape,
                 };
                 nodes.insert(node.id, thing);
@@ -599,8 +601,8 @@ impl Clip {
 }
 
 impl<'a> Motions<'a> {
-    #[cfg(test)]
-    pub(crate) fn rest() -> Motions<'static> {
+    /// Nothing moves.
+    pub fn rest() -> Motions<'static> {
         Motions {
             animations: &[],
             spans: Vec::new(),
@@ -803,7 +805,7 @@ fn rank(animation: &Animation, index: usize, count: usize) -> f64 {
 }
 
 /// SplitMix64's output step.
-fn hash(seed: u64) -> u64 {
+pub(crate) fn hash(seed: u64) -> u64 {
     let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
