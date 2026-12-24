@@ -7,13 +7,14 @@ use std::sync::OnceLock;
 use reframe_audio::voice::VoicePreset;
 use reframe_core::camera::PRESETS as CAMERA_PRESETS;
 use reframe_core::caption_io::CaptionFormat;
+use reframe_core::keyframe::Interpolation;
+use reframe_core::motion::{IN_OUT, LOOPS};
 use reframe_core::visual::{AdjustmentParam, BlendMode};
 use reframe_core::{AspectPreset, TICKS_PER_SECOND};
 use reframe_engine::TransitionKind;
 use reframe_fx::effects::{self, ParamKind};
 use reframe_fx::filters;
 use reframe_fx::text::{Effect as TextEffect, Unit, presets};
-use reframe_render::anim::{IN_OUT, LOOPS};
 use reframe_render::{ExportKind, Preset};
 
 use crate::error::{AppError, Result};
@@ -257,17 +258,12 @@ pub fn build() -> RegistriesJson {
             .into_iter()
             .map(str::to_owned)
             .collect(),
-        interpolations: [
-            "linear",
-            "hold",
-            "ease_in",
-            "ease_out",
-            "ease_in_out",
-            "cubic",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect(),
+        interpolations: Interpolation::NAMED
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(["cubic"])
+            .map(str::to_owned)
+            .collect(),
         caption_formats: [
             CaptionFormat::Srt,
             CaptionFormat::Vtt,
@@ -318,8 +314,8 @@ mod tests {
         assert_eq!(r.adjustments.len(), 12);
         assert!(r.text_presets.iter().any(|p| p.animation.is_some()));
         assert_eq!(r.text_animations.effects.len(), 7);
-        assert_eq!(r.animations_in_out.len(), 8);
-        assert_eq!(r.animations_loop.len(), 6);
+        assert_eq!(r.animations_in_out.len(), IN_OUT.len());
+        assert_eq!(r.animations_loop.len(), LOOPS.len());
         assert_eq!(r.camera_presets.len(), CAMERA_PRESETS.len());
         assert!(r.camera_presets.contains(&"ken_burns".to_owned()));
         assert_eq!(r.caption_formats, ["srt", "vtt", "lrc", "ass"]);
