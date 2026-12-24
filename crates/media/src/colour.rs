@@ -68,6 +68,7 @@ impl Conversion {
             ColourMatrix::Bt709 => sys::AVCOL_SPC_BT709 as i32,
             ColourMatrix::Bt601 => sys::AVCOL_SPC_SMPTE170M as i32,
             ColourMatrix::Bt2020Ncl => sys::AVCOL_SPC_BT2020_NCL as i32,
+            ColourMatrix::Rgb => sys::AVCOL_SPC_RGB as i32,
             ColourMatrix::Unspecified | ColourMatrix::Other => return None,
         };
         Some(Conversion {

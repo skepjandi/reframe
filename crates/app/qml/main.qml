@@ -481,6 +481,7 @@ ApplicationWindow {
         if (pick !== null)
             act("select", { clips: [String(pick.id)] })
     }
+    property var exportColors: ({})
     function uniqueExportPath(extension) {
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
@@ -1147,8 +1148,11 @@ ApplicationWindow {
                 shell.toasts.show("Add something to the timeline before exporting", "info")
             else if (exportData.state === "running" && !Theme.touch)
                 shell.toasts.show("An export is already running", "info")
-            else
+            else {
+                // asked now and not at the start: it opens every encoder once
+                win.exportColors = act("export_colors", {}).data
                 Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
+            }
         }
         magnet: project.magnet
         previewScale: timelineData.preview_scale
@@ -1689,6 +1693,8 @@ ApplicationWindow {
         canvasFps: project.fps
         playheadTicks: String(playheadData.playhead)
         ranges: win.exportRanges
+        hdrProject: win.project.color.range === "hdr"
+        available: win.exportColors
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
@@ -1713,6 +1719,8 @@ ApplicationWindow {
             canvasFps: project.fps
             playheadTicks: String(playheadData.playhead)
             ranges: win.exportRanges
+            hdrProject: project.color.range === "hdr"
+            available: win.exportColors
         }
     }
     TemplateDialog {

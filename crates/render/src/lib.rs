@@ -34,7 +34,8 @@ pub use error::{RenderError, Result};
 #[cfg(feature = "neural")]
 pub use export::export_with_cutout_resolver;
 pub use export::{
-    AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport, export,
+    AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport,
+    check_export, export,
 };
 pub use kind::kind_of;
 pub use options::RenderOptions;

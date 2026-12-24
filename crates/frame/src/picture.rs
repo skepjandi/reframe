@@ -32,6 +32,14 @@ impl Picture {
         }
     }
 
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Picture::Normal(picture) => (picture.width(), picture.height()),
+            Picture::Deep(picture) => (picture.width(), picture.height()),
+            Picture::Hdr(picture) => (picture.width(), picture.height()),
+        }
+    }
+
     /// The picture for a normal screen.
     pub fn to_normal(&self) -> Result<Arc<Frame>, FrameError> {
         match self {

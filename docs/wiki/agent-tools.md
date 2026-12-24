@@ -235,6 +235,7 @@ Effect: file.
 
 | Argument | Kind | About |
 |---|---|---|
+| `colors` | string, optional | `normal` without it. `deep` has 10 bits; `hlg` and `pq` are HDR, for HDR projects. Not for H.264 |
 | `from` | string, optional |  |
 | `loudness` | number, optional | Bring the sound to this loudness, such as -14 |
 | `name` | string | Name of the new file, without folder and ending |

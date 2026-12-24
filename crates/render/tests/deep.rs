@@ -11,9 +11,12 @@ use reframe_core::clip::ClipKind;
 use reframe_core::project::{AssetKind, LutColors, TableColors};
 use reframe_core::text::TextContent;
 use reframe_core::{ColorBlending, ColorPrecision, ColorRange, ColorSettings, Operation, apply};
-use reframe_frame::hdr::HDR_WHITE_NITS;
+use reframe_frame::hdr::{HDR_WHITE_NITS, hlg_from_light};
 use reframe_frame::{Bright, Frame, HalfSample, Picture, PictureKind, PictureSample, Sample};
-use reframe_render::kind_of;
+use reframe_media::{
+    CancelToken, ColourTransfer, DecodeOptions, RateControl, VideoColors, VideoDecoder,
+};
+use reframe_render::{ExportKind, ExportRequest, Preset, export, kind_of};
 
 const HIGH: ColorSettings = ColorSettings {
     range: ColorRange::Normal,
@@ -197,4 +200,50 @@ fn a_lut_is_used_in_the_colours_it_states() {
     assert!((hlg - without).abs() < 0.02 * without, "{without} {hlg}");
     let normal = state(TableColors::Hlg, TableColors::Normal);
     assert!((normal - HDR_WHITE_NITS).abs() < 4.0, "{normal}");
+}
+
+#[test]
+fn an_hlg_clip_goes_through_an_export_as_it_was() {
+    let mut fx = Fixture::new();
+    let video = hdr_fixture(&mut fx, "hlg-bt2020-10bit.mkv");
+    fx.main_clip(video, 0, 2, 0);
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("out.webm");
+    let mut request = ExportRequest::from_preset(Preset::WebmVp9, &file);
+    let ExportKind::Video(settings) = &mut request.kind else {
+        panic!("a video preset");
+    };
+    settings.colors = VideoColors::Hlg;
+    settings.rate_control = RateControl::Crf(4);
+    let run = |fx: &Fixture| {
+        let cancel = CancelToken::new();
+        export(fx.root(), &fx.project, &request, &mut |_| {}, &cancel)
+    };
+    assert!(run(&fx).is_err(), "a normal project has no HDR to write");
+    assert!(!file.exists());
+    fx.project.canvas.color.range = ColorRange::Hdr;
+    run(&fx).unwrap();
+    let info = reframe_media::probe(&file).unwrap().video.unwrap();
+    assert_eq!(info.bit_depth, 10);
+    assert_eq!(info.colour.transfer, ColourTransfer::Hlg);
+    let read = |path: &std::path::Path| {
+        let mut decoder = VideoDecoder::open(path, DecodeOptions::default()).unwrap();
+        decoder.picture_at::<Bright>(at(0)).unwrap()
+    };
+    let (source, exported) = (read(&fx.media("hlg-bt2020-10bit.mkv")), read(&file));
+    // The clip has 60 pixels a side; the canvas is larger and shows it in the middle.
+    let scale = f64::from(exported.height()) / f64::from(source.height());
+    let left = (f64::from(exported.width()) - 60.0 * scale) / 2.0;
+    for x in [25u32, 35, 45, 55] {
+        let to = (left + (f64::from(x) + 0.5) * scale) as u32;
+        let a = source.pixel(x, 30).unwrap().map(Sample::to_linear);
+        let b = exported
+            .pixel(to, exported.height() / 2)
+            .unwrap()
+            .map(Sample::to_linear);
+        let signal = |px: [f32; 4]| hlg_from_light([px[0], px[1], px[2]]);
+        for (a, b) in signal(a).into_iter().zip(signal(b)) {
+            assert!((a - b).abs() < 0.02, "at {x}: {a} {b}");
+        }
+    }
 }

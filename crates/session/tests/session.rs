@@ -1433,6 +1433,7 @@ fn every_action_errors_typed() {
         "shortcuts",
         "reset_shortcuts",
         "set_use_proxies",
+        "export_colors",
     ];
     for action in ACTIONS {
         assert!(

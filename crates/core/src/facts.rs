@@ -43,7 +43,7 @@ pub struct ColorFacts {
     pub primaries: u8,
     /// 1 is BT.709, 13 is sRGB, 16 is PQ, 18 is HLG, 2 is not known.
     pub transfer: u8,
-    /// 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.
+    /// 0 is RGB, 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.
     pub matrix: u8,
     #[serde(default, skip_serializing_if = "is_default")]
     pub full_range: bool,

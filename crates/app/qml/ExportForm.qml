@@ -4,7 +4,8 @@ import QtQuick
 // cover picture. Settings that do not apply to the chosen format are hidden and not sent.
 // Properties: presets (the registry's export presets), resolutions (short sides), frameRates
 //   ([{num, den, label}]), canvasWidth / canvasHeight / canvasFps (the project), playheadTicks,
-//   duration, ranges ([{label, start, end}], ticks as strings; the first is the whole timeline).
+//   duration, ranges ([{label, start, end}], ticks as strings; the first is the whole timeline),
+//   hdrProject, available (what this device can write: preset id -> colour names, from `export_colors`).
 // `options()` returns the arguments of `start_export` without the output path; `extension` is
 // the chosen format's.
 Column {
@@ -20,11 +21,21 @@ Column {
     property string playheadTicks: "0"
     property real duration: 0
     property var ranges: []
+    property bool hdrProject: false
+    property var available: ({})
+    readonly property var colorChoices: [
+        { value: "normal", label: "Normal", hint: "Plays everywhere." },
+        { value: "deep", label: "Normal, 10-bit", hint: "Smoother skies and gradients. Not every older player shows it." },
+        { value: "hlg", label: "HDR (HLG)", hint: "For phones, televisions and YouTube. Normal screens show it well too." },
+        { value: "pq", label: "HDR10 (PQ)", hint: "For televisions and YouTube. It needs an HDR screen to look right." }]
     readonly property var qualities: [{ value: 18, label: "High" }, { value: 23, label: "Balanced" }, { value: 28, label: "Smaller" }]
     readonly property var upscales: [{ value: 1, label: "Off" }, { value: 1.5, label: "1.5x" }, { value: 2, label: "2x" },
                                      { value: 3, label: "3x" }, { value: 4, label: "4x" }]
 
     property int presetIndex: 0
+    // "" until the user chooses: HDR projects start with HLG where the device can write it
+    property string pickedColors: ""
+    property bool alsoNormal: false
     // -1: the canvas's own size or rate
     property int resolutionIndex: -1
     property int rateIndex: -1
@@ -43,12 +54,31 @@ Column {
     readonly property bool sound: preset.kind !== "gif"
     readonly property bool lossy: preset.kind === "video" && extension !== "mkv"
     readonly property bool canCover: preset.kind === "video" && (extension === "mp4" || extension === "mov")
+    readonly property var colorOptions: {
+        var names = available[preset.id] || ["normal"]
+        return colorChoices.filter(function (c) { return names.indexOf(c.value) >= 0 && (hdrProject || c.value === "normal" || c.value === "deep") })
+    }
+    readonly property int colorIndex: {
+        var wanted = pickedColors !== "" ? pickedColors : hdrProject ? "hlg" : "normal"
+        return Math.max(0, colorOptions.findIndex(function (c) { return c.value === wanted }))
+    }
+    readonly property var colorChoice: colorOptions[colorIndex]
+    readonly property bool hdrFile: preset.kind === "video" && ["hlg", "pq"].indexOf(colorChoice.value) >= 0
+    // the format cannot hold the project's highlights, or this device has no encoder that writes them
+    readonly property bool losesHdr: hdrProject && preset.kind === "video"
+            && !colorOptions.some(function (c) { return c.value === "hlg" })
+    readonly property string hdrFormats: presets.filter(function (p) { return (available[p.id] || []).indexOf("hlg") >= 0 })
+            .map(function (p) { return p.label }).join(", ")
     readonly property var _range: ranges.length > rangeIndex ? ranges[rangeIndex] : null
 
     function options() {
         var o = {}
         if (preset.id !== "")
             o.preset = preset.id
+        if (preset.kind === "video" && colorChoice.value !== "normal")
+            o.colors = colorChoice.value
+        if (hdrFile && alsoNormal)
+            o.also_normal = true
         if (rangeIndex > 0 && _range !== null) {
             o.start = String(_range.start)
             o.end = String(_range.end)
@@ -92,6 +122,33 @@ Column {
         selection: root.presetIndex
         model: root.presets.map(function (p) { return { value: p.id, label: p.label } })
         onPicked: index => root.presetIndex = index
+    }
+    Caption { visible: root.colorOptions.length > 1 && root.preset.kind === "video"; text: "Colours" }
+    Dropdown {
+        visible: root.colorOptions.length > 1 && root.preset.kind === "video"
+        width: parent.width
+        name: "Colours of the file"
+        selection: root.colorIndex
+        model: root.colorOptions.map(function (c) { return { value: c.value, label: c.label } })
+        onPicked: (index, value) => root.pickedColors = value
+    }
+    Txt {
+        visible: text !== ""
+        width: parent.width
+        text: root.preset.kind !== "video" ? ""
+            : root.losesHdr ? "This format cannot keep the HDR of the project here; highlights are rolled off."
+                              + (root.hdrFormats !== "" ? " HDR works with " + root.hdrFormats + "." : "")
+            : root.colorOptions.length > 1 ? root.colorChoice.hint : ""
+        small: true
+        muted: true
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+    }
+    Check {
+        visible: root.hdrFile
+        text: "Also write a normal version"
+        follows: root.alsoNormal
+        onToggled: on => root.alsoNormal = on
     }
     Caption { visible: root.picture; text: root.upscale > 1 ? "Size (the upscale sets it)" : "Size" }
     Dropdown {

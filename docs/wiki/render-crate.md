@@ -63,7 +63,7 @@ Active project caption cues are drawn above the frame at their timeline times. `
 | `range: hdr` | `HdrFrame` | BT.2020 with highlights; HLG and PQ video is not tone mapped |
 
 - **One way in.** Video is converted by its decoder (`VideoDecoder::picture_at`). Text, graphics, stickers and photos are drawn as `Frame` and pass `source::entered`, where their white becomes the 203 nits of BT.2408. The last ones are kept, up to half of the picture budget, because titles stay on screen for many frames.
-- **One way out.** `render_picture` returns the picture as it was calculated. `render_frame` and everything built on it (player, exports, thumbnails) gets the normal version: highlights up to 1,000 nits roll off (`HdrFrame::to_normal`).
+- **One way out.** `render_picture` returns the picture as it was calculated. `render_frame` and everything built on it (player, normal exports, thumbnails) gets the normal version; exports with more than 8 bits take `render_picture`: highlights up to 1,000 nits roll off (`HdrFrame::to_normal`).
 - **By light.** With `blending: light`, placing, transparency, transitions and the effects made for it average linear light.
 - **Measuring** (slow motion, cutout) always looks at normal pictures. HDR projects do not use proxies of HDR video, which have lost the highlights.
 
@@ -103,7 +103,7 @@ Slow motion keeps the movement between two pictures for all the pictures it puts
 | Command | Does |
 |---------|------|
 | `reframe render <folder> --time <secs\|Nf> --out frame.png [--scale 0.5]` | one frame as PNG (`1.5` and `1.5s` are seconds, `42f` is frame 42) |
-| `reframe export <folder> --out file.mp4 [--preset p] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--crf 0..51 | --bitrate BPS] [--upscale 1..4] [--cover [--cover-at t]] [--software] [--progress]` | export; extension picks the preset unless `--preset` is given; classical upscale, rate control and MP4 cover metadata are optional |
+| `reframe export <folder> --out file.mp4 [--preset p] [--colors normal|deep|hlg|pq] [--size WxH] [--fps N] [--start t] [--end t] [--loudness LUFS] [--crf 0..51 | --bitrate BPS] [--upscale 1..4] [--cover [--cover-at t]] [--software] [--progress]` | export; extension picks the preset unless `--preset` is given; classical upscale, rate control and MP4 cover metadata are optional |
 | `reframe smart <folder> <analysis> …` | offline audio/video analysis and validated, undoable project edits; see [AI crate](./ai-crate.md) |
 
 `render`, `export` and `smart` read `project.json` or apply validated edits and are compiled only with `--features render` (`cargo build -p reframe-cli --features render`) because they need vendored FFmpeg. CLI undo/redo is not available: `ProjectStore` history is session-local and the autosave journal is discarded after a successful save.

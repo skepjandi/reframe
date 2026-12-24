@@ -21,11 +21,12 @@ use reframe_core::{
     Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
 };
 use reframe_fx::effects::{self, ParamKind};
+use reframe_media::VideoColors;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
-use crate::export_job::ExportSettings;
+use crate::export_job::{ExportSettings, available_colors};
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
@@ -200,6 +201,7 @@ pub const ACTIONS: &[&str] = &[
     "cancel_voiceover",
     // export
     "start_export",
+    "export_colors",
     "cancel_export",
 ];
 
@@ -1211,6 +1213,11 @@ impl EditorState {
             "start_export" => {
                 let mut settings = ExportSettings::new(a.path("output")?);
                 settings.preset = a.opt_str("preset")?.map(str::to_owned);
+                if let Some(name) = a.opt_str("colors")? {
+                    settings.colors = VideoColors::parse(name)
+                        .ok_or_else(|| bad("colors", "normal, deep, hlg or pq"))?;
+                }
+                settings.also_normal = a.flag("also_normal", false)?;
                 settings.short_side = a.opt_u32("short_side")?;
                 settings.frame_rate = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
                     (Some(n), d) => Some((n, d.unwrap_or(1))),
@@ -1232,6 +1239,7 @@ impl EditorState {
                 self.start_export(&settings)?;
                 none
             }
+            "export_colors" => Ok(Outcome::data(json!(available_colors()))),
             "cancel_export" => {
                 self.cancel_export()?;
                 none

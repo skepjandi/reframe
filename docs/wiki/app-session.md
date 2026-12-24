@@ -320,7 +320,8 @@ The editor uses `start_smart`: the analysis runs on a worker, progress is in `sm
 
 | Action | Arguments | Notes |
 |--------|-----------|-------|
-| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `export_colors` | — | What this device can write: `{preset id: [colours]}`. Every encoder is opened once, then the answer is kept |
 | `cancel_export` | — | "no export is running" |
 
 ## Published JSON

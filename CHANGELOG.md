@@ -37,6 +37,17 @@ Not measured yet: how much each skill helps. The app has no settings for skills 
 
 Not verified: on a phone or a tablet, and by eye on real HDR footage.
 
+### feat(app): export in 10 bits and in HDR
+
+**Area:** `feat(app)`, `feat(media)`, `feat(cli)`
+
+- An HDR project can be written as HLG or HDR10, and any project with 10 bits, which keeps skies and gradients smooth. *Export > Colours* offers what this device can write in the chosen format, and can add a normal version beside the HDR file.
+- HEVC (on Apple devices), VP9, AV1 and lossless MKV hold them. H.264 stays at 8 bits.
+- On the command line: `reframe export --colors deep|hlg|pq`.
+- Lossless HDR files that store red, green and blue directly are read with the right colours.
+
+Not verified: on YouTube, a phone, a television or in other editors.
+
 ### feat(core): a LUT states which colours it is made for
 
 **Area:** `feat(core)`, `feat(render)`

@@ -425,6 +425,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "cancel_voiceover",
             Left("only the user switches the microphone on"),
         ),
+        ("export_colors", By("export")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

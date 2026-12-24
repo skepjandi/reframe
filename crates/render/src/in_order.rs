@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use reframe_core::project::Project;
 use reframe_core::time::Ticks;
-use reframe_frame::Frame;
 
 use crate::error::{RenderError, Result};
 use crate::renderer::Renderer;
@@ -32,19 +31,20 @@ pub(crate) fn default_workers() -> usize {
     (cores / 2).clamp(1, most)
 }
 
-/// What to draw: `count` frames of `project`, frame `i` at `time(i)`, each passed to `finish` on
-/// the thread that drew it.
-pub(crate) struct Frames<'a> {
+/// What to draw: `count` frames of `project`, frame `i` as `draw` makes it for `time(i)`.
+pub(crate) struct Frames<'a, T> {
     pub renderer: &'a Renderer,
     pub project: &'a Project,
     pub count: u64,
     pub time: &'a (dyn Fn(u64) -> Result<Ticks> + Sync),
-    pub finish: &'a (dyn Fn(Frame) -> Result<Frame> + Sync),
+    pub draw: &'a (dyn Fn(Ticks) -> Result<T> + Sync),
+    /// The size of one drawn frame.
+    pub bytes: usize,
     pub workers: usize,
 }
 
-enum Drawn {
-    New(Result<Arc<Frame>>),
+enum Drawn<T> {
+    New(Result<Arc<T>>),
     /// Nothing moved since the frame before.
     Same,
 }
@@ -58,19 +58,17 @@ impl Drop for Stop<'_> {
     }
 }
 
-impl Frames<'_> {
+impl<T: Send + Sync> Frames<'_, T> {
     /// Calls `each` with every frame in order, on this thread. Stops at the first error, which is
     /// the one of the earliest frame.
-    pub fn for_each(&self, mut each: impl FnMut(u64, &Frame) -> Result<()>) -> Result<()> {
-        let canvas = &self.project.canvas;
-        let bytes = canvas.width as usize * canvas.height as usize * 4;
-        let room = (WAITING_BYTES / bytes.max(1)).clamp(1, self.workers * 2 + 1);
+    pub fn for_each(&self, mut each: impl FnMut(u64, &T) -> Result<()>) -> Result<()> {
+        let room = (WAITING_BYTES / self.bytes.max(1)).clamp(1, self.workers * 2 + 1);
         let stop = AtomicBool::new(false);
         // A frame takes a place before it is decoded and gives it back when it is encoded.
         let (free, places) = sync_channel::<()>(room);
         let (todo, work) = channel::<(u64, Ticks)>();
         let work = Mutex::new(work);
-        let (done, results) = channel::<(u64, Drawn)>();
+        let (done, results) = channel::<(u64, Drawn<T>)>();
         for _ in 0..room {
             let _ = free.send(());
         }
@@ -120,8 +118,7 @@ impl Frames<'_> {
                         if stopped() {
                             return;
                         }
-                        let frame = self.renderer.render_frame(self.project, time);
-                        let frame = frame.and_then(|frame| (self.finish)(frame)).map(Arc::new);
+                        let frame = (self.draw)(time).map(Arc::new);
                         if done.send((index, Drawn::New(frame))).is_err() {
                             return;
                         }
@@ -133,7 +130,7 @@ impl Frames<'_> {
             }
             drop(done);
             let mut waiting = BTreeMap::new();
-            let mut last: Option<Arc<Frame>> = None;
+            let mut last: Option<Arc<T>> = None;
             for index in 0..self.count {
                 let drawn = loop {
                     if let Some(drawn) = waiting.remove(&index) {

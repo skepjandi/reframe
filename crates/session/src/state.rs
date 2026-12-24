@@ -25,7 +25,9 @@ use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
-use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::export_job::{
+    ExportJob, ExportSettings, ExportState, ExportStatus, build_request, normal_version,
+};
 use crate::import_job::Imports;
 use crate::library;
 use crate::measure::Measuring;
@@ -1600,6 +1602,9 @@ impl EditorState {
             return Err(AppError::state("an export is already running"));
         }
         self.refuse_when_busy()?;
+        // What the device cannot do is said before anything is written, folders included.
+        let request = build_request(settings, self.project())?;
+        reframe_render::check_export(self.project(), &request)?;
         if let Some(parent) = settings
             .output
             .parent()
@@ -1610,14 +1615,17 @@ impl EditorState {
         }
         self.refuse_unmeasured()?;
         let project = self.project().clone();
-        let request = build_request(settings, &project)?;
+        let mut requests = vec![request];
+        if settings.also_normal && settings.colors.is_hdr() {
+            requests.push(normal_version(&requests[0]));
+        }
         let sink = self.events.sink();
         let cutout = if uses_cutout(&project.timeline) {
             Some(self.export_cutout()?)
         } else {
             None
         };
-        let job = ExportJob::start(self.root(), project, request, sink, cutout)?;
+        let job = ExportJob::start(self.root(), project, requests, sink, cutout)?;
         self.export = Some(job);
         self.export_status = ExportStatus {
             state: ExportState::Running,

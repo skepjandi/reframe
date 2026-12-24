@@ -26,17 +26,22 @@ impl Gray {
         Ok(Gray { w, h, data })
     }
 
-    /// Rec. 709 luma of the sRGB-encoded values; alpha is ignored.
+    /// Rec. 709 luma of the sRGB-encoded values; alpha is ignored. Everything that measures
+    /// pictures starts here, so it always sees normal ones.
     pub fn from_frame(frame: &Frame) -> Gray {
-        let data = frame
-            .data()
-            .chunks_exact(4)
-            .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
-            .collect();
+        Gray::edges_of(frame)
+    }
+
+    /// [`Gray::from_frame`] for a picture of any kind. Good enough to find edges, not to compare
+    /// brightness: the weights are those of normal pictures.
+    pub(crate) fn edges_of<S: Sample>(frame: &Raster<S>) -> Gray {
+        let pixels = frame.data().as_chunks::<4>().0.iter();
+        let luma =
+            |p: &[S; 4]| 0.2126 * p[0].level() + 0.7152 * p[1].level() + 0.0722 * p[2].level();
         Gray {
             w: frame.width() as usize,
             h: frame.height() as usize,
-            data,
+            data: pixels.map(luma).collect(),
         }
     }
 

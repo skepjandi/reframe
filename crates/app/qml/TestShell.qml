@@ -18,6 +18,7 @@ QtObject {
         phoneBack()
         phoneBounds()
         colours()
+        exportColours()
         panelEdges()
         phoneSheets()
         phoneHome()
@@ -565,6 +566,30 @@ QtObject {
         t.check(findByText(grade, "Brightness in nits. 203 is a white page") !== null, "HDR projects are in nits")
         findByName(grade, "Look is made for").picked(1, "hlg")
         t.same(grade.log, [true, ["7", "hlg", "normal"]], "a look says what it is made for")
+        t.clear()
+    }
+
+    function exportColours() {
+        var form = t.make('ExportForm { width: 360; canvasWidth: 1920; canvasHeight: 1080;'
+            + ' presets: [{ id: "mp4-h264", label: "MP4", kind: "video", extension: "mp4" }, { id: "webm-vp9", label: "WebM", kind: "video", extension: "webm" }, { id: "wav", label: "WAV", kind: "audio", extension: "wav" }];'
+            + ' available: ({ "mp4-h264": ["normal"], "webm-vp9": ["normal", "deep", "hlg", "pq"] }) }')
+        t.settle()
+        t.eq(form.options().colors, undefined, "a normal file is the default")
+        form.presetIndex = 1
+        t.same(form.colorOptions.map(function (c) { return c.value }), ["normal", "deep"], "HDR is not offered for a normal project")
+        form.hdrProject = true
+        t.eq(form.options().colors, "hlg", "an HDR project is exported as HLG")
+        form.alsoNormal = true
+        t.eq(form.options().also_normal, true, "with a normal version if wanted")
+        form.pickedColors = "deep"
+        t.same([form.options().colors, form.options().also_normal], ["deep", undefined], "which only HDR files have")
+        form.pickedColors = ""
+        form.presetIndex = 0
+        t.settle()
+        t.eq(form.options().colors, undefined, "a format without HDR gets a normal file")
+        t.check(findByText(form, "This format cannot keep the HDR of the project here; highlights are rolled off. HDR works with WebM.") !== null, "and the form says so and names one that works")
+        form.presetIndex = 2
+        t.eq(form.options().colors, undefined, "sound has no colours")
         t.clear()
     }
 

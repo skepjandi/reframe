@@ -39,7 +39,7 @@ ScrollArea {
                 : "There is no HDR video in this project yet. Nothing gets brighter.",
                 "Titles, photos and normal video keep the brightness of a white page.",
                 "Playback needs more power and memory.",
-                "The player and exports still show normal colours. HDR export is not ready yet."]
+                "The player still shows normal colours. The export can keep the HDR."]
     }
     function _with(key, value) {
         var next = Object.assign({}, colors)
