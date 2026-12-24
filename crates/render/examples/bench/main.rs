@@ -17,9 +17,13 @@ use std::time::Instant;
 
 use reframe_core::Canvas;
 use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty, Paint};
+use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::project::{Asset, AssetKind, Id, Project, Track};
-use reframe_core::text::TextContent;
+use reframe_core::property::PropertyPath;
+use reframe_core::text::{Shadow, TextContent};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
+use reframe_core::{Operation, Rgba, apply};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, Container, Encoder, ExportSettings, HwPolicy, VideoCodec};
 use reframe_render::{ExportRequest, Preset, RenderCounters, RenderOptions, Renderer, export};
@@ -37,6 +41,9 @@ const CASES: &[&str] = &[
     "layers-3",
     "layers-2-same-file",
     "layers-3-text",
+    "graphic-title",
+    "graphic-chart-500",
+    "graphic-blurred-background",
     "preview-100",
     "preview-50",
     "preview-25",
@@ -112,6 +119,9 @@ fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
         "layers-3" => layers(name, dir, 3, false, false, quick),
         "layers-2-same-file" => layers(name, dir, 2, true, false, quick),
         "layers-3-text" => layers(name, dir, 3, false, true, quick),
+        "graphic-title" => graphic(name, dir, title(), quick),
+        "graphic-chart-500" => graphic(name, dir, chart(), quick),
+        "graphic-blurred-background" => graphic(name, dir, blurred_background(), quick),
         "preview-100" => sequential(name, dir, FHD, 1.0, quick),
         "preview-50" => sequential(name, dir, FHD, 0.5, quick),
         "preview-25" => sequential(name, dir, FHD, 0.25, quick),
@@ -208,6 +218,116 @@ fn place_text(project: &mut Project, layer: usize, duration: Ticks) {
         layer,
         Clip::new(id, ClipKind::Text(content), Ticks(0), duration, Ticks(0)),
     );
+}
+
+fn white(kind: NodeKind) -> Node {
+    Node {
+        fill: Some(Paint::solid(Rgba::WHITE)),
+        ..Node::new(kind)
+    }
+}
+
+fn words(text: &str, size: f64) -> Node {
+    let mut content = TextContent::new(text);
+    content.size = size;
+    Node::text(content)
+}
+
+/// Two lines over a bar, moving in together.
+fn title() -> Vec<Node> {
+    let bar = NodeKind::Rectangle {
+        corner_radius: 24.0,
+    };
+    let bar = Node {
+        shadow: Some(Shadow {
+            color: Rgba::BLACK,
+            dx: 0.0,
+            dy: 12.0,
+            blur: 24.0,
+        }),
+        fill: Some(Paint::solid(Rgba::new(20, 30, 60, 255))),
+        ..Node::new(bar)
+    };
+    let lines = [
+        ("A title of a video", 96.0, 40.0),
+        ("and its second line", 48.0, 180.0),
+    ];
+    let lines = lines.map(|(text, size, y)| words(text, size).at(0.0, y, 1200.0, 100.0));
+    let children = [bar.at(0.0, 0.0, 1200.0, 300.0)].into_iter().chain(lines);
+    vec![Node::group(children.collect()).at(360.0, 700.0, 1200.0, 300.0)]
+}
+
+/// 480 bars and 19 labels that stand still, and one line that moves over them.
+fn chart() -> Vec<Node> {
+    let line = NodeKind::Rectangle { corner_radius: 0.0 };
+    let mut nodes: Vec<Node> = (0..480u32)
+        .map(|i| {
+            let height = 100.0 + f64::from(i * 37 % 700);
+            let kind = NodeKind::Rectangle { corner_radius: 1.0 };
+            white(kind).at(f64::from(i) * 4.0, 1000.0 - height, 3.0, height)
+        })
+        .collect();
+    nodes.extend(
+        (0..19u32)
+            .map(|i| words(&format!("{i}0"), 24.0).at(f64::from(i) * 100.0, 1020.0, 100.0, 40.0)),
+    );
+    nodes.insert(0, white(line).at(0.0, 0.0, 4.0, 1080.0));
+    nodes
+}
+
+/// Large soft shapes, one of them moving: the slowest scene of OpenDesigner.
+fn blurred_background() -> Vec<Node> {
+    (0..4u32)
+        .map(|i| {
+            let at = f64::from(i) * 400.0;
+            Node {
+                blur: 120.0,
+                ..white(NodeKind::Ellipse {}).at(at, at / 2.0, 900.0, 700.0)
+            }
+        })
+        .collect()
+}
+
+/// Playback-order frames of a graphic whose first node moves over a video-less canvas.
+fn graphic(name: &'static str, dir: &Path, nodes: Vec<Node>, quick: bool) -> BenchResult<Case> {
+    let mut project = new_project(FHD.0, FHD.1, FPS)?;
+    let track = project.alloc_id();
+    project.timeline.overlay.push(Track::new(track));
+    let graphic = Graphic {
+        nodes,
+        ..Graphic::new(f64::from(FHD.0), f64::from(FHD.1))
+    };
+    let clip = Operation::AddClip {
+        track,
+        kind: ClipKind::Graphic(Box::new(graphic)),
+        start: Ticks(0),
+        duration: span(10),
+        trim_in: Ticks(0),
+    };
+    let node = apply(&mut project, clip)?.created[1];
+    let key = |time, x| Keyframe {
+        time,
+        value: KeyValue::Point { point: [x, 100.0] },
+        interpolation: Interpolation::EaseInOut,
+    };
+    let track = KeyframeTrack::new(vec![key(Ticks(0), 0.0), key(span(10), 900.0)])?;
+    let path = PropertyPath::Node {
+        node,
+        property: NodeProperty::Position,
+    };
+    let clips = &mut project.timeline.overlay[0].clips;
+    clips[0].keyframes.insert(path, track);
+    let renderer = open_renderer(dir, 1.0)?;
+    let step = step()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let frames = pick(quick, 120, 10);
+    let times: Vec<Ticks> = (1..=frames).map(|k| Ticks(i64::from(k) * step)).collect();
+    Ok(Case {
+        name,
+        unit: "ms",
+        samples: time_frames(&renderer, &project, &times)?,
+        extra: Vec::new(),
+    })
 }
 
 fn place_clip(project: &mut Project, layer: usize, clip: Clip) {

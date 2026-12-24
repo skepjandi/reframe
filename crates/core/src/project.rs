@@ -890,6 +890,13 @@ fn validate_visual_props(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError>
         id,
         check(crate::visual::in_range(clip.opacity, 0.0, 1.0), "opacity"),
     )?;
+    field(
+        id,
+        check(
+            crate::visual::in_range(clip.motion_blur, 0.0, 1.0),
+            "motion_blur",
+        ),
+    )?;
     if let Some(mask) = &clip.mask {
         field(id, mask.validate())?;
     }

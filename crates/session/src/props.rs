@@ -166,6 +166,7 @@ pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
         "speed" => json!(clip.speed.rate.to_f64()),
         "reverse" => json!(clip.speed.reverse),
         "source_color" => json!(clip.source_color == SourceColor::Automatic),
+        "motion_blur" => json!(clip.motion_blur),
         "stabilization" => json!(clip.stabilization.map_or(0.0, |s| s.strength * 100.0)),
         "deflicker" => json!(clip.deflicker.is_some()),
         "speed.curve" => json!(speed_curve_name(clip)),
@@ -485,6 +486,10 @@ pub fn set_operation(
             } else {
                 SourceColor::Off
             },
+        },
+        "motion_blur" => Operation::SetMotionBlur {
+            clip: c,
+            shutter: number(path, value)?,
         },
         "reverse" => Operation::Reverse {
             clip: c,
@@ -951,7 +956,10 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
         out.push(section(
             "opacity",
             "Opacity",
-            vec![num("opacity", "Opacity", (0.0, 1.0), 0.01, 1.0, None)],
+            vec![
+                num("opacity", "Opacity", (0.0, 1.0), 0.01, 1.0, None),
+                num("motion_blur", "Motion blur", (0.0, 1.0), 0.05, 0.0, None),
+            ],
         ));
         out.push(section(
             "blend",

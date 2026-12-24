@@ -81,6 +81,7 @@ Clip {
   group         group id?
   follow        bool                     // hold on to the main-track clip under it
   source_color  "automatic" | "off"      // off: ignore the colour labels of the video, which can be wrong
+  motion_blur   number 0..1               // part of a frame the shutter is open; 0 (left out): sharp
   extensions    { <vendor.feature>: any JSON }?
 }
 
@@ -268,6 +269,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `convert_to_graphic` | `clip` | a text clip or picture sticker becomes a graphic of one node that looks the same. Refused for text with a crop, a mask or a moved anchor, and for pictures of unknown size |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
+| `set_motion_blur` | `clip`, `shutter` | 0 is sharp, 0.5 looks like a film camera, 1 is the longest blur |
 | `set_canvas` / `set_background` / `rename_project` | | |
 | `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
 | `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |

@@ -54,6 +54,8 @@ pub struct Placed<'a> {
     pub local: Affine,
     /// What the letters of a text are scaled by, from an animated size and from shrinking.
     pub text_scale: f64,
+    /// Where the lines of a text break, in the units of its box.
+    pub wrap: f64,
     pub children: Vec<Placed<'a>>,
 }
 
@@ -164,9 +166,9 @@ fn place<'a>(node: &'a Node, room: &Room, moment: Moment<'_>, measure: Measure<'
 
     let safe = node.safe && room.top;
     let free = room.actual.map(|side| side * (1.0 - 2.0 * SAFE_MARGIN));
+    let mut wrap = width.unwrap_or(room.actual[0] * TEXT_WRAP);
     let (size, text_scale, children) = match &node.kind {
         NodeKind::Text { content, fit, .. } => {
-            let mut wrap = width.unwrap_or(room.actual[0] * TEXT_WRAP);
             let mut width = width;
             if safe {
                 wrap = wrap.min(free[0]);
@@ -268,6 +270,7 @@ fn place<'a>(node: &'a Node, room: &Room, moment: Moment<'_>, measure: Measure<'
             size,
             local: Affine::IDENTITY,
             text_scale,
+            wrap,
             children,
         },
     }

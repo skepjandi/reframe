@@ -726,6 +726,11 @@
             }
           ]
         },
+        "motion_blur": {
+          "description": "How long the shutter is open, as a part of a frame: 0 is sharp, 0.5 looks like film. Blurs\nwhat keyframes and animations move, not what moves in a video.",
+          "format": "double",
+          "type": "number"
+        },
         "opacity": {
           "format": "double",
           "type": "number"

@@ -247,6 +247,11 @@ pub enum Operation {
         clip: Id,
         source_color: SourceColor,
     },
+    /// How long the shutter is open, 0 to 1 frame.
+    SetMotionBlur {
+        clip: Id,
+        shutter: f64,
+    },
     SetAdjustment {
         clip: Id,
         adjustments: Adjustments,

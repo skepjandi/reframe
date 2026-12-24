@@ -152,6 +152,10 @@ pub struct Clip {
     pub follow: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub source_color: SourceColor,
+    /// How long the shutter is open, as a part of a frame: 0 is sharp, 0.5 looks like film. Blurs
+    /// what keyframes and animations move, not what moves in a video.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub motion_blur: f64,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -220,6 +224,7 @@ impl Clip {
             group: None,
             follow: false,
             source_color: SourceColor::Automatic,
+            motion_blur: 0.0,
             extensions: Extensions::default(),
         }
     }

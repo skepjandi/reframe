@@ -828,7 +828,15 @@ pub fn render_text_animated(
     animation: &TextAnimation,
     progress: f32,
 ) -> Result<Frame, FxError> {
-    Ok(shared()
-        .render_animated(style, text, animation, progress)?
-        .frame)
+    Ok(render_text_animated_detailed(style, text, animation, progress)?.frame)
+}
+
+/// Like [`render_text_animated`] but also reports layout and text box.
+pub fn render_text_animated_detailed(
+    style: &TextStyle,
+    text: &str,
+    animation: &TextAnimation,
+    progress: f32,
+) -> Result<RenderedText, FxError> {
+    shared().render_animated(style, text, animation, progress)
 }

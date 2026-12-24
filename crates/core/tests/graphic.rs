@@ -659,3 +659,17 @@ fn an_operation_on_500_nodes_stays_within_the_budget() {
     println!("median {:?}, slowest {:?}", times[50], times[100]);
     assert!(times[50].as_micros() < 5_000, "{:?}", times[50]);
 }
+
+#[test]
+fn motion_blur_is_a_part_of_one_frame() {
+    let mut s = scene();
+    let clip = s.clip;
+    round_trip(
+        &mut s.project,
+        Operation::SetMotionBlur { clip, shutter: 0.5 },
+    );
+    assert_eq!(s.project.clip(clip).unwrap().motion_blur, 0.5);
+    for shutter in [-0.1, 1.1, f64::NAN] {
+        fails(&mut s.project, Operation::SetMotionBlur { clip, shutter });
+    }
+}

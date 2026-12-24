@@ -4,7 +4,7 @@
 
 The harness runs the benchmark examples in release mode and prints one Markdown report. It lives in two places:
 
-- `crates/render/examples/bench/main.rs` (16 cases): frame decode, seek, layers, preview, export, open.
+- `crates/render/examples/bench/main.rs` (24 cases): frame decode, seek, layers, graphics, preview, export, open.
 - `crates/session/examples/bench/main.rs` (9 cases): playback start, edit latency, timeline JSON, apply, import, memory.
 - `crates/xtask/src/bench.rs`: runs both, parses their JSON, compares budgets, prints the report.
 
@@ -57,6 +57,9 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `layers-3` | Three layers, each from its own file. |
 | `layers-2-same-file` | Two layers that show one file, 4 seconds apart: two cuts of one recording. |
 | `layers-3-text` | Three video layers plus one title layer. The title is not decoded: its decoder and frame counts match `layers-3`. This case times render calls only; it does not measure dropped frames or playback rate. |
+| `graphic-title` | A graphic at 1080p: a bar with a shadow and two lines of text that move together. |
+| `graphic-chart-500` | A graphic at 1080p: 480 bars and 19 labels that stand still, and one line that moves. |
+| `graphic-blurred-background` | A graphic at 1080p: four soft shapes across the whole frame, one of them moving. |
 | `preview-100`, `preview-50`, `preview-25` | Playback-order frames at preview scale 100%, 50% and 25%. |
 | `preview-50-4k` | The same at 50% with a 4K file: 27 ms, against 73 ms at full size. |
 | `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
@@ -110,6 +113,9 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `layers-3` | ms | 58.7 | 57.8 |  |
 | `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames; about 25 ms since #134 |
 | `layers-3-text` | ms | 59.9 | 60.2 |  |
+| `graphic-title` | ms | 17.0 | - | added with #108, one run at a load of 7 |
+| `graphic-chart-500` | ms | 14.1 | - | the same |
+| `graphic-blurred-background` | ms | 34.7 | - | the same |
 | `preview-100` | ms | 20.8 | 20.7 |  |
 | `preview-50` | ms | 19.9 | 19.8 | 7.6 ms since #135 |
 | `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time; 5.1 ms since #135 |
