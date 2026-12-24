@@ -8,24 +8,6 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
-### fix(agent): lose nothing when the app is closed in the middle of a request
-
-**Area:** `fix(agent)`, `fix(ui)`
-
-- When the agent does several things in one go, each result is saved as soon as it is there. Before, all of them were saved after the last one, so an app that was closed in between forgot what was already done.
-- The agent sees which exports are finished, so it does not make a second one when it goes on.
-- The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
-
-Not verified: on a phone that ends the app by itself.
-### feat(mobile): be gentle with a warm phone
-
-**Area:** `feat(mobile)`, `feat(session)`
-
-- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
-- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
-
-Not verified: on a real phone.
-
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
@@ -74,6 +56,25 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+
+### fix(agent): lose nothing when the app is closed in the middle of a request
+
+**Area:** `fix(agent)`, `fix(ui)`
+
+- When the agent does several things in one go, each result is saved as soon as it is there. Before, all of them were saved after the last one, so an app that was closed in between forgot what was already done.
+- The agent sees which exports are finished, so it does not make a second one when it goes on.
+- The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
+
+Not verified: on a phone that ends the app by itself.
+
+### feat(mobile): be gentle with a warm phone
+
+**Area:** `feat(mobile)`, `feat(session)`
+
+- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
+- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
+
+Not verified: on a real phone.
 
 ### feat(agent): a runtime for helpers
 
