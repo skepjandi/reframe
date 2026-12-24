@@ -15,6 +15,7 @@ use reframe_media::{
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::footage::{Flaw, Known, Part, Picture, Sound};
 use reframe_session::state::EditorState;
+use reframe_session::strain::Strain;
 
 const SECOND: i64 = TICKS_PER_SECOND;
 
@@ -279,7 +280,13 @@ fn the_background_waits_for_the_editor_and_gives_way() {
         index.progress().is_none(),
         "nothing runs unless it is wanted"
     );
+    // A warm phone rests.
+    bench.state.set_strain(Strain::Warm);
     bench.state.set_index_ahead(true);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(index.progress().is_none());
+    assert!(index.known(video).sound.is_none());
+    bench.state.set_strain(Strain::Calm);
     let limit = Instant::now() + Duration::from_secs(60);
     loop {
         bench.state.poll();

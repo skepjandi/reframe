@@ -18,7 +18,8 @@ impl std::fmt::Debug for Token {
 }
 
 impl Token {
-    fn random() -> io::Result<Token> {
+    /// One that is kept nowhere.
+    pub fn random() -> io::Result<Token> {
         let mut bytes = [0; BYTES];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
         Ok(Token(bytes.iter().map(|b| format!("{b:02x}")).collect()))

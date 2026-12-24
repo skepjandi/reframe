@@ -32,6 +32,8 @@ use store::Store;
 
 /// Somebody who waits looks this often whether to go on.
 const LOOK: Duration = Duration::from_millis(50);
+/// Writing speech down takes by far the most power, so a phone does it only when something asks.
+const SPEECH_AHEAD: bool = !cfg!(any(target_os = "ios", target_os = "android"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
@@ -190,7 +192,7 @@ impl Inner {
             .as_ref()
             .is_some_and(|engine| engine.missing().is_none());
         let parts = [Part::Sound, Part::Picture, Part::Speech].into_iter();
-        for part in parts.filter(|part| *part != Part::Speech || speaks) {
+        for part in parts.filter(|part| *part != Part::Speech || (speaks && SPEECH_AHEAD)) {
             let wanted = |source: &&Source| source.has(part) && open(source.id, part, None);
             if let Some(source) = self.sources.iter().find(wanted) {
                 return Some((source.clone(), Task::Make(part, None), true));

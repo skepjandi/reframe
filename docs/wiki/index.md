@@ -41,6 +41,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
 | [Servers for the Agent](./servers-for-the-agent.md) | Tools the user adds for the built-in agent, over the Model Context Protocol, and what has to be allowed |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
+| [Agents You Already Have](./outside-agents.md) | Claude Code, Codex, Gemini CLI, opencode and others in reframe's own chat, over the Agent Client Protocol |
 | [Work in the Background](./background-work.md) | How an export or the agent goes on when a phone's user leaves the app |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |

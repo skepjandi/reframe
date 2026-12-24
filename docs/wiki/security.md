@@ -48,6 +48,7 @@ Local-first ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1). 
 | An address the user pasted to import a skill | The user pastes it and presses import | One HTTPS GET of at most 64 KB, no redirects, nothing is sent but the request. A page of a file on `github.com` is read from `raw.githubusercontent.com`. The text is shown whole before it is saved ([Agent Skills](./agent-skills.md)). |
 | Sources the user chose (optional asset libraries, an optional generative provider) | User action, destination shown first | Phase 6; needs this page updated first |
 | Nothing: `reframe mcp` and the app's local server | A program on this computer connects to reframe, after the user set it up | Incoming, `127.0.0.1` only, token, no web pages ([Connect an Agent](./connect-an-agent.md)). What that program sends to its own provider is up to that program |
+| Nothing from reframe itself: an agent the user already has | The user chose it for the chat and sends a message | reframe starts that program and hands it the message and a way to its tools. The program sends them, and what the tools answer, to its own provider ([Agents You Already Have](./outside-agents.md)) |
 | Nothing: signing in to OpenRouter | While the user signs in in the browser | Incoming, `127.0.0.1` only, for one answer with the right secret, 15 minutes at most |
 | The OS share sheet / file manager | User action | Not a network call by us |
 

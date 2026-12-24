@@ -28,7 +28,7 @@ fn has_keys(animation: &Animation, clip: &Clip) -> bool {
     let known = super::is_known(animation.slot, preset);
     let lost = SOUND.contains(&preset)
         || preset.starts_with("wipe_")
-        || matches!(preset, "morph" | "highlight");
+        || matches!(preset, "morph" | "highlight" | "count");
     known
         && !letters
         && !lost
