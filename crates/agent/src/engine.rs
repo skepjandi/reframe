@@ -194,6 +194,13 @@ impl Settings {
         self
     }
 
+    /// Has first full cuts reviewed without being asked each time.
+    #[must_use]
+    pub fn with_reviews(mut self) -> Settings {
+        self.system.push_str(prompt::REVIEWS);
+        self
+    }
+
     fn context(&self) -> u64 {
         self.capabilities.context.map_or(USUAL_CONTEXT, u64::from)
     }

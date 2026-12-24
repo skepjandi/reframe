@@ -102,6 +102,7 @@ pub const ACTIONS: &[&str] = &[
     "set_limit",
     "set_mode",
     "set_price",
+    "set_reviews",
     "set_sending",
     "show_skill",
     "sign_in",
@@ -409,7 +410,10 @@ impl Assistant {
     /// The models of the agent and its helpers. One [`Paced`] provider sends for all of them, and
     /// behind it stands the [`Gate`], so what holds for the agent holds for every helper.
     fn staff(&self) -> Option<Staff> {
-        let (provider, main) = self.turn_settings()?;
+        let (provider, mut main) = self.turn_settings()?;
+        if self.settings.reviews {
+            main = main.with_reviews();
+        }
         let helper = self.settings.provider()?.1.helper.as_ref();
         Some(Staff {
             provider: Arc::new(Paced::new(provider)),
@@ -498,6 +502,7 @@ impl Assistant {
             "pictures": self.settings.pictures,
             "media": self.settings.media,
             "cents": self.settings.cents,
+            "reviews": self.settings.reviews,
             "ready": self.readiness(),
             "key_store": self.key.err().map(|error| match error {
                 SecretError::Unavailable => "unavailable",
@@ -1231,6 +1236,11 @@ impl Assistant {
                 })?;
                 // The agent gets other tools with the next turn.
                 self.outdated |= tools_change;
+                Ok(Value::Null)
+            }
+            "set_reviews" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.reviews = on)?;
                 Ok(Value::Null)
             }
             "set_limit" => {

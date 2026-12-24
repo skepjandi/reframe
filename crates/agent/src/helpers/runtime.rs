@@ -271,6 +271,14 @@ impl Helpers {
                 "{most} helpers are the most for one request; do the rest yourself"
             ));
         }
+        let same = inner.entries.values().filter(of_turn);
+        let same = same.filter(|entry| entry.helper.agent == agent).count();
+        let most = usize::try_from(definition.at_most).unwrap_or(usize::MAX);
+        if most > 0 && same >= most {
+            return Err(format!(
+                "{agent} is called at most {most} times for one request; finish with what you know"
+            ));
+        }
         // Numbers go on over all kinds, so that the user never mixes two up.
         let last = inner
             .entries

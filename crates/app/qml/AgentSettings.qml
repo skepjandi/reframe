@@ -174,6 +174,17 @@ Modal {
             small: true
             text: "Helpers read long footage and make drafts beside the agent. A cheaper model is often enough for reading."
         }
+        Toggle {
+            visible: root.usable
+            text: "Have every first cut reviewed"
+            follows: root.settings.reviews === true
+            onToggled: on => root.run("set_reviews", { on: on })
+        }
+        Hint {
+            visible: root.usable
+            small: true
+            text: "A second agent that did not make the edit watches it and notes what to improve. This costs more. You can also ask for one review under any answer."
+        }
         Hint {
             visible: root.settings.test.state === "failed" || root.settings.test.state === "ok"
             text: root.settings.test.state === "ok" ? "The connection works." : ChatText.failure(root.settings.test.code)

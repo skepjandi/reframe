@@ -242,6 +242,12 @@ Item {
                     name: "Check the edit for mistakes"
                     onActivated: root.checkRequested()
                 }
+                IconBtn {
+                    icon: "users"
+                    name: "Have the video reviewed with fresh eyes"
+                    enabled: !root.working
+                    onActivated: root.run("send", { text: "Have the video reviewed with fresh eyes, then improve what convinces you.", without: [] })
+                }
             }
         }
     }

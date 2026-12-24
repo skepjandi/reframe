@@ -1,6 +1,6 @@
 # Agent Helpers
 
-> **Status: Implemented** in `crates/agent/src/helpers/`, with two built-in helpers, the scout and the drafter. The [chat](./chat-and-ai-settings.md#helpers) and `reframe agent run` use them. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100).
+> **Status: Implemented** in `crates/agent/src/helpers/`, with three built-in helpers: the scout, the drafter and the reviewer. The [chat](./chat-and-ai-settings.md#helpers) and `reframe agent run` use them.
 
 A helper is an agent that the main agent starts for a part of its work: reading three hours of footage, for example. It runs the same loop with a conversation of its own and brings back a short result of a fixed shape. The main conversation grows by the results only.
 
@@ -24,6 +24,16 @@ The idea and many of the rules come from [oh-my-pi](https://github.com/can1357/o
 - Asked for more, it goes on in the same draft. One that changed nothing leaves none behind.
 - It cannot export, and there are 8 drafts at most. On a phone helpers work one after the other, so drafts are made one by one.
 - Whether several drafters are faster than one agent, and as good, is for [#94](https://github.com/skepjandi/reframe/issues/94) to measure.
+
+## The reviewer
+
+`reviewer` ([#99](https://github.com/skepjandi/reframe/issues/99)) watches the finished edit without knowing how it was made, and brings back at most five notes, each with a place on the timeline and one change, or says that it is ready.
+
+- **Every place is held against the timeline**, like the files a scout cites: `timeline` with `from` and `to` in a result is checked by `Footage::check`.
+- **Nobody is sent without being asked for**, unless the user switched on *Have every first cut reviewed* (`Settings::with_reviews`). It works with the main model and costs up to 250,000 tokens, and what it is worth is not known.
+- **At most two for one request** (`at-most: 2`), so that an agent and its critic do not go round in circles.
+- It cannot change anything. The main agent decides what to follow, and says what it did not.
+- Whether a video gets better by it, and what it costs, is not measured; that is for [#94](https://github.com/skepjandi/reframe/issues/94).
 
 There is no "director", "colourist" or "sound designer". Their decisions depend on each other, so the main agent makes them, with [skills](./agent-skills.md).
 
@@ -96,7 +106,8 @@ What to do, and how to know that it is done.
 | `drafts` | `yes`: it edits, in a draft of its own. Its `tools` have to include `apply_edits` or `smart_edit` for that |
 | `limits` | At most 40 rounds, 15 minutes and 500,000 tokens |
 | `least-footage` | Minutes of footage in the project below which it is not started |
-| `result` | JSON Schema of an object, in the part all providers read. Where an object has `media`, `from` and `to`, they are checked against the files |
+| `at-most` | How many of it one request may start; without it only the general limit counts |
+| `result` | JSON Schema of an object, in the part all providers read. Where an object has `media`, `from` and `to`, they are checked against the files, and in an object named `timeline` against the length of the edit |
 
 A file that came with a project does nothing until the user read and trusts its exact text, as with skills.
 

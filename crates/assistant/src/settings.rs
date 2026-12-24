@@ -76,6 +76,8 @@ pub struct Settings {
     /// Works in the chat instead of a provider. Only on a desktop.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside: Option<Choice>,
+    /// The agent has first cuts reviewed without being asked.
+    pub reviews: bool,
 }
 
 impl Default for Settings {
@@ -90,6 +92,7 @@ impl Default for Settings {
             mode: Mode::Edit,
             connect: false,
             outside: None,
+            reviews: false,
         }
     }
 }

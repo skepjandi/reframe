@@ -114,14 +114,21 @@ impl HelperRow {
     fn new(helper: &Helper) -> HelperRow {
         let short = |text: &str| text.trim().chars().take(MAX_TOLD).collect::<String>();
         let fields = helper.result.as_ref().and_then(Value::as_object);
-        let told = fields.into_iter().flatten().filter_map(|(name, value)| {
-            let words = match value {
-                Value::String(text) => short(text),
-                Value::Array(items) => format!("{} {}", items.len(), name.replace('_', " ")),
-                _ => return None,
-            };
-            (!words.is_empty()).then_some(words)
-        });
+        let mut told = Vec::new();
+        for (name, value) in fields.into_iter().flatten() {
+            match value {
+                Value::String(text) => told.push(short(text)),
+                Value::Array(items) if items.iter().any(|item| remark(item).is_some()) => {
+                    told.extend(items.iter().filter_map(remark).map(|text| short(&text)));
+                }
+                Value::Array(items) if !items.is_empty() => {
+                    told.push(format!("{} {}", items.len(), name.replace('_', " ")));
+                }
+                _ => {}
+            }
+        }
+        told.retain(|words| !words.is_empty());
+        told.truncate(8);
         HelperRow {
             name: helper.name.clone(),
             agent: helper.agent.clone(),
@@ -136,12 +143,20 @@ impl HelperRow {
             state: helper.state,
             partial: helper.partial,
             reason: helper.reason.clone(),
-            told: told.take(4).collect(),
+            told,
             tokens: helper.usage.input + helper.usage.output,
             cost: helper.cost,
             draft: helper.draft,
         }
     }
+}
+
+/// A reviewer's note about a place on the timeline, in one line.
+fn remark(item: &Value) -> Option<String> {
+    let place = &item["timeline"];
+    let (from, to) = (place["from"].as_str()?, place["to"].as_str()?);
+    let (problem, change) = (item["problem"].as_str()?, item["change"].as_str()?);
+    Some(format!("{from}–{to} s: {problem} → {change}"))
 }
 
 /// What a turn did, going by what was recorded and not by what the agent says.

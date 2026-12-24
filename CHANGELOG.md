@@ -80,6 +80,45 @@ Not verified: on a phone whose system ended the app.
 
 Not verified: a full turn with a real, signed-in agent.
 
+### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
+
+**Area:** `fix(build)`, `fix(audio)`
+
+- The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
+- The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
+- The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
+- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
+- The wiki sync says when the GitHub wiki is switched off instead of failing.
+- The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
+
+### fix(core): a speed curve no longer pulls sound and picture apart
+
+**Area:** `fix(core)`
+
+- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+
+### feat(agent): a reviewer that watches the edit with fresh eyes
+
+**Area:** `feat(agent)`
+
+- *Have the video reviewed with fresh eyes* under an answer, or asking for a review, sends a reviewer that did not make the edit. It brings back at most five notes, each with its place and one change, or says that the video is ready. The notes stand in the chat.
+- *Have every first cut reviewed* in the AI settings does so without being asked. It is off, because it costs more and nobody has measured what it is worth.
+- It is asked at most twice for one request, and it cannot change anything.
+
+Not measured: whether videos get better by it.
+
 ### feat(app): helpers in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
