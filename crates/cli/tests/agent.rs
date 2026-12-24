@@ -120,6 +120,7 @@ fn a_request_in_words_edits_the_project() {
     assert!(String::from_utf8_lossy(&run.stdout).contains("There is a marker"));
     let asked = thread.join().unwrap();
     assert!(asked[1].contains("revision"), "{}", asked[1]);
+    assert!(asked[0].contains("- scout: Watches"), "{}", asked[0]);
 
     let (store, _) = ProjectStore::open(&folder).unwrap();
     assert_eq!(store.project().markers[0].label, "start");

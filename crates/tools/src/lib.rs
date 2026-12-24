@@ -8,6 +8,7 @@
 
 mod apply;
 mod catalogue;
+mod cited;
 mod contact;
 pub mod desk;
 pub mod edit;
@@ -25,6 +26,7 @@ mod view;
 
 pub use apply::MAX_EDITS;
 pub use catalogue::{Call, Covered, Effect, Tool, catalogue, coverage, reference};
+pub use cited::Footage;
 pub use error::{Code, Result, ToolError};
 pub use reply::{Part, Reply};
 pub use view::Question;
