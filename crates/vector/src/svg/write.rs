@@ -306,6 +306,8 @@ impl Writer {
             }
             NodeKind::Text { content, .. } => self.text(&head, content, placed),
             NodeKind::Image { .. } => self.note("Pictures are left out."),
+            // Charts, marks, particles, and what is still to come.
+            _ => self.note("Charts and other things that are made of many parts are left out."),
         }
     }
 

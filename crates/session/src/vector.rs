@@ -3,7 +3,7 @@
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use reframe_core::graphic::{Graphic, NodeKind, Source};
+use reframe_core::graphic::{Graphic, Source};
 use reframe_core::property::PropertyPath;
 use reframe_core::{ClipKind, Id, Operation, Ticks};
 use reframe_vector::{Imported, MAX_BYTES, lottie, svg};

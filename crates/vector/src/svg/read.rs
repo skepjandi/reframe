@@ -828,5 +828,5 @@ fn det(t: Transform) -> f64 {
 fn rgba(r: u8, g: u8, b: u8, alpha: f64) -> Rgba {
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Rgba { r, g, b, a }
+    Rgba::new(r, g, b, a)
 }
