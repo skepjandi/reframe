@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Fails unless an Android package (.apk or .aab) asks for INTERNET and no other permission of the system.
+# Fails unless an Android package (.apk or .aab) asks for exactly the permissions of the system listed below.
 #   scripts/check-android-permissions.sh <package>
 # Android's own aapt2 reads the manifest. Names alone do not tell: a library also names a permission to say
 # who may call it, for example android.permission.DUMP, which only the system has.
 set -euo pipefail
+# INTERNET is for the AI provider the user sets up and for models they confirm. The rest lets an export or the
+# agent go on while another app is open, and shows it (docs/wiki/background-work.md).
+allowed="$(printf 'android.permission.%s\n' FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC \
+  FOREGROUND_SERVICE_MEDIA_PROCESSING INTERNET POST_NOTIFICATIONS)"
 package="${1:?package}"
 source "$(dirname "$0")/qt-env.sh"
 aapt2="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)"
@@ -16,6 +20,6 @@ if [[ "$package" == *.aab ]]; then
   package="$tmp/base.apk"
 fi
 asked="$("$aapt2" dump permissions "$package")"
-found="$(sed -nE "s/^uses-permission[^:]*: name='(android\.[^']*)'.*/\1/p" <<<"$asked" | sort -u)"
-[ "$found" = "android.permission.INTERNET" ] || { echo "check-android-permissions: $1 asks for: ${found:-nothing}" >&2; exit 1; }
+found="$(sed -nE "s/^uses-permission[^:]*: name='(android\.[^']*)'.*/\1/p" <<<"$asked" | LC_ALL=C sort -u)"
+[ "$found" = "$allowed" ] || { echo "check-android-permissions: $1 asks for: ${found:-nothing}" >&2; exit 1; }
 echo "check-android-permissions: PASS $1"

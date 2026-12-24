@@ -19,6 +19,16 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
