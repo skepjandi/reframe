@@ -146,7 +146,7 @@ Not verified: on a phone or a tablet, and by eye on real HDR footage.
 
 **Area:** `app`, `session`
 
-- On a Mac and on Windows, *Canvas > HDR picture in its own window* shows the player's picture with its real highlights on an HDR screen. Drag across it to compare with what a normal screen shows. The app says so when the screen is a normal one.
+- On a Mac, an iPhone, an iPad and on Windows, *Canvas > HDR picture in its own window* shows the player's picture with its real highlights on an HDR screen. Drag across it to compare with what a normal screen shows. The app says so when the screen is a normal one.
 - *Mark what is brighter than white* draws stripes where a normal screen cannot show how bright the picture is.
 - The player says that it shows an HDR project in normal colours.
 
