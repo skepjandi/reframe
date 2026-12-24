@@ -19,6 +19,7 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
 ### feat(mobile): exports and the agent go on when you leave the app
 
 **Area:** `feat(mobile)`
@@ -35,6 +36,7 @@ Not verified: on a real phone. iOS before version 26 allows only about half a mi
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+
 ### feat(app): helpers in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
@@ -65,6 +67,7 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+
 ### feat(agent): helpers that make versions
 
 **Area:** `feat(agent)`, `feat(tools)`
@@ -82,6 +85,7 @@ Not verified: with a real provider or a paid key, on a real phone, and with the 
 - Fixed: a model that called a tool it was not offered, such as a question where nobody sits at the screen, could wait for ever.
 
 Not measured yet: how much a scout saves.
+
 ### feat(core): drafts beside the project
 
 **Area:** `feat(core)`, `feat(session)`
@@ -89,7 +93,6 @@ Not measured yet: how much a scout saves.
 - A draft is a copy of the project that somebody else works in while you go on editing. It comes into the project as one undo step, together with what you did meanwhile.
 - When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
 - Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
-- Nothing makes drafts yet: the helpers that work in them come next (#126).
 
 ### feat(agent): a runtime for helpers
 
@@ -129,6 +132,7 @@ Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(session): look an edit over for mistakes
 
 **Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
@@ -206,6 +210,7 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+
 ### feat(core): animations that survive moving, stretching and splitting
 
 **Area:** `feat(core)`, `feat(render)`, `feat(session)`
