@@ -31,6 +31,11 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [ "$(gh api "repos/$REPO" --jq .has_wiki)" != true ]; then
+            echo "::notice::The GitHub wiki is switched off (Settings > General > Features); nothing to sync"
+            exit 0
+          fi
+
           # Configure git identity (required for the wiki commit)
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"

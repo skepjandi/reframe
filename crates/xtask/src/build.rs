@@ -442,7 +442,12 @@ impl Toolchain {
         let ndk = std::env::var("ANDROID_NDK_ROOT").map_err(|_| {
             XtaskError::CrossBuild("ANDROID_NDK_ROOT is not set (see scripts/qt-env.sh)".to_owned())
         })?;
-        let bin = format!("{ndk}/toolchains/llvm/prebuilt/darwin-x86_64/bin");
+        let host = if cfg!(target_os = "macos") {
+            "darwin-x86_64" // also on Apple silicon
+        } else {
+            "linux-x86_64"
+        };
+        let bin = format!("{ndk}/toolchains/llvm/prebuilt/{host}/bin");
         let clang = format!(
             "{bin}/aarch64-linux-android{}-clang",
             platform::ANDROID_API_LEVEL

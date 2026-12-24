@@ -3,7 +3,6 @@ name: Nightly
 # Checks too slow or too dependent on Qt, the Android SDK or FFmpeg builds for every pull request (ci.yml):
 # the Qt app on Windows and macOS, the Android build, and property tests with many more cases than the
 # default (PROPTEST_FACTOR). Runs every night on main and by hand (Actions > Nightly > Run workflow). It never publishes anything.
-# Not verified yet: this file has not run on GitHub's runners. The first run is the verification.
 
 on:
   schedule:
@@ -115,11 +114,14 @@ jobs:
       - name: Tests (hardware-encoder tests are #[ignore]d and stay on the owner's list)
         run: |
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          # Qt 6.9.3's qyieldcpu.h needs this header with the clang of Xcode 26, as in scripts/package-macos.sh.
+          export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
           cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   android:
     name: Android arm64 build (no APK published)
-    runs-on: macos-latest
+    # Not on macOS: GitHub often has no machine free, and then the job ends without a single step.
+    runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,15 +138,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config nasm yasm cmake curl file jq \
+            xz-utils libclang-dev libglib2.0-0 libgl1 libegl1 libxkbcommon0 libdbus-1-3
       - name: Qt kits (aqtinstall; scripts/qt-env.sh pins the version)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qt-cache
         with:
           path: ~/Qt
-          key: qt-kits-${{ hashFiles('scripts/install-qt.sh', 'scripts/qt-env.sh') }}
+          key: qt-kits-linux-${{ hashFiles('scripts/install-qt.sh', 'scripts/qt-env.sh') }}
       - name: Install Qt kits
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        run: scripts/install-qt.sh
+        run: scripts/install-qt.sh android
       - name: FFmpeg cache
         id: ffmpeg-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -154,8 +161,7 @@ jobs:
       - name: Build the pinned LGPL FFmpeg for Android
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
-          brew install nasm pkgconf cmake
-          cargo xtask ffmpeg --target aarch64-linux-android --jobs "$(sysctl -n hw.ncpu)"
+          cargo xtask ffmpeg --target aarch64-linux-android --jobs "$(nproc)"
       - name: Android build
         run: scripts/android-build.sh
 
