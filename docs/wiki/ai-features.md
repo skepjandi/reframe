@@ -53,4 +53,17 @@ AI stickers, script-to-video, avatars, AI video and images are generative cloud 
 
 ## Model manager
 
-A panel listing each model: what uses it, size, licence, source, installed or not, and a delete button. Downloads show progress and are cancelable; a failed checksum deletes the file and says so. The manifest is a plain file in the repository (`crates/neural/models.toml`, implemented by `ModelStore` in [`reframe-neural`](./neural-crate.md#model-store); the store verifies size and SHA-256 and never touches the network, so the downloader belongs in the app shell) with name, URL, SHA-256, size, licence and the feature it serves, reviewed in PRs.
+> **Status: Implemented.** Downloads: `crates/session/src/downloads.rs`. Network: `crates/agent/src/model/file.rs`. Screens: `ModelSettings.qml`, `ModelOffer.qml` and the card in the chat. Not tried on a phone yet. The app does not know whether a connection is metered; on phones it says that mobile data may be used.
+
+*On-device models* in the project menu lists each model: what it is for, size, licence, server, whether it is installed, and buttons to download, stop and delete. The manifest is a plain file in the repository (`crates/neural/models.toml`) with name, URL, SHA-256, size, licence and the feature it serves, reviewed in PRs.
+
+How a download works:
+
+1. `model_offer` says what is missing for a feature: which models, how large they are together, and from which servers. That is what the user is shown.
+   A button that needs a missing model asks this first. After a yes and the download, what the user wanted runs by itself, if the same project is still open.
+2. `download_models` wants the same facts back. When they are not what would happen now, it refuses and nothing is requested. No tool of the agent does this; only the user can. In the chat the tool call waits behind the same question (`Asked::Models` in `crates/tools/src/desk.rs`) and runs again after the install. `reframe mcp` on a folder has no network and says that the model is missing.
+3. The session asks through a `Transport` that the app brings. It never follows a redirect by itself: every address, also the next one, has to be on the list of servers in the code ([Security](./security.md#network)).
+4. The bytes are collected in `<file>.download.part` beside the models. A broken connection is taken up where it was, three times without progress at most. A stopped download keeps what it has, also over a restart.
+5. Size and SHA-256 are checked before the file is renamed. What does not match is deleted, and an installed model stays as it was.
+
+Captions use *Whisper base* when it is installed, else *Whisper tiny*, which is the one that is offered. One model is downloaded at a time. There has to be room for the rest of the file and 64 MB more (on Windows the free space is not asked for; a full disk ends the download).

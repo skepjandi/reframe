@@ -1,9 +1,10 @@
 # reframe model manifest. Plain data: every entry was licence-checked in docs/wiki/model-research.md.
-# The app never downloads anything: the user (or scripts/fetch-models.sh at dev time) places the
-# file, and `ModelStore::install_from_file` verifies size and SHA-256 before it enters the store.
+# The app downloads a file only after the user agreed to its size and host (`crates/session/src/
+# downloads.rs`); the user can also place it by hand. Size and SHA-256 are checked either way.
 
 [[model]]
 id = "whisper-tiny-q5_1"
+name = "Whisper tiny"
 feature = "transcribe"
 file = "ggml-tiny-q5_1.bin"
 size = 32152673
@@ -16,6 +17,7 @@ runtime = "whisper.cpp"
 
 [[model]]
 id = "whisper-base-q5_1"
+name = "Whisper base"
 feature = "transcribe"
 file = "ggml-base-q5_1.bin"
 size = 59707625
@@ -28,6 +30,7 @@ runtime = "whisper.cpp"
 
 [[model]]
 id = "silero-vad-ggml"
+name = "Silero voice detection"
 feature = "voice-activity"
 file = "ggml-silero-v6.2.0.bin"
 size = 885098
@@ -40,6 +43,7 @@ runtime = "whisper.cpp"
 
 [[model]]
 id = "u2netp"
+name = "U²-Net-P"
 feature = "matte"
 file = "u2netp.onnx"
 size = 4574861

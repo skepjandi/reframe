@@ -27,7 +27,7 @@ pub enum AppError {
     /// The work was done and did not succeed; trying again changes nothing.
     #[error("{0}")]
     Failed(String),
-    /// A locally installed model is required; Reframe does not download models.
+    /// A locally installed model is required.
     #[error("model {model:?} is not installed; place {file} in {directory}")]
     ModelMissing {
         model: String,

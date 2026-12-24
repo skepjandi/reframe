@@ -312,4 +312,8 @@ Effect: file.
 | `start_voiceover` | only the user switches the microphone on |
 | `stop_voiceover` | only the user switches the microphone on |
 | `cancel_voiceover` | only the user switches the microphone on |
+| `model_offer` | only the user allows a download |
+| `download_models` | only the user allows a download |
+| `cancel_download` | only the user allows a download |
+| `delete_model` | settings belong to the user |
 | `cancel_export` | stopping the turn stops its tools |

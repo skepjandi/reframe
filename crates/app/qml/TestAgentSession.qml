@@ -78,6 +78,26 @@ QtObject {
     }
     function names() { return JSON.parse(drv.a11yScan()).map(function (entry) { return entry.name }) }
 
+    // What needs a model asks first; "Not now" downloads nothing.
+    function onDeviceModels(clip) {
+        check(!win.act("set_cutout", { clip: clip, on: true }).ok, "a cutout works without its model")
+        drv.wait(300)
+        var shown = names()
+        check(shown.indexOf("Download") >= 0 && shown.indexOf("Not now") >= 0, "nothing asks for the download: " + shown)
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+        check(names().indexOf("Not now") < 0, "the question stays open")
+        check(win.onDeviceModels.models.every(function (m) { return m.state === "missing" }), "something is downloaded without a yes")
+        shell.modelSettingsRequested()
+        drv.wait(300)
+        shown = names()
+        check(shown.indexOf("Download Whisper tiny") >= 0 && shown.indexOf("Licence of Whisper tiny") >= 0, "the models are not listed: " + shown)
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+    }
+
     function run() {
         var width = Number(win.e2eArg("width"))
         if (width > 0) {
@@ -89,8 +109,9 @@ QtObject {
             win.e2eAction("save_project_as", { folder: win.e2eArg("project") })
         win.e2eAction("import_media", { paths: [win.e2eArg("media")] })
         until(function () { return win.assetData.assets.length > 0 && win.assetData.assets[0].has_video }, "the import")
-        win.e2eAction("add_to_timeline", { asset: win.assetData.assets[0].id })
+        var placed = win.e2eAction("add_to_timeline", { asset: win.assetData.assets[0].id }).created[0]
         drv.wait(100)
+        onDeviceModels(placed)
 
         // Without a provider the project is in Edit, and the chat says what is missing.
         check(!shell.chatting, "a project without a provider did not open in Edit")

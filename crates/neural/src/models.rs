@@ -1,8 +1,9 @@
 //! Model manifest and the on-disk model store.
 //!
-//! The manifest is plain data (`models.toml`). The store never touches the network: a model enters
-//! it only through [`ModelStore::install_from_file`], which verifies size and SHA-256 while copying
-//! into a `.part` file and renames atomically. Manifest file names are validated so a hostile
+//! The manifest is plain data (`models.toml`). The store never touches the network. A model enters
+//! it through [`ModelStore::install_from_file`], which copies a file, or through
+//! [`ModelStore::install_part`], which takes over what the app downloaded. Both verify size and
+//! SHA-256 before they rename. Manifest file names are validated so a hostile
 //! manifest cannot escape the store directory.
 
 use std::fs::{self, File, OpenOptions};
@@ -27,6 +28,8 @@ const BUILTIN: &str = include_str!("../models.toml");
 #[serde(deny_unknown_fields)]
 pub struct ModelEntry {
     pub id: String,
+    /// What a person calls it.
+    pub name: String,
     /// Product feature this model serves (`transcribe`, `voice-activity`, `matte`, ...).
     pub feature: String,
     /// File name inside the store directory (no path separators).
@@ -125,6 +128,7 @@ impl ModelEntry {
                 self.id
             )));
         }
+        check_text("name", &self.name, 64)?;
         check_text("feature", &self.feature, 64)?;
         check_text("license", &self.license, 100)?;
         check_text("attribution", &self.attribution, 2000)?;
@@ -272,21 +276,42 @@ impl ModelStore {
         if self.status(id)? != ModelStatus::Installed {
             return Err(NeuralError::NotInstalled(id.to_owned()));
         }
-        let path = self.final_path(entry);
-        let mut file = File::open(&path)
-            .map_err(|e| NeuralError::io(format!("open {}", path.display()), e))?;
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0_u8; 1 << 16];
-        loop {
-            let n = file
-                .read(&mut buf)
-                .map_err(|e| NeuralError::io(format!("read {}", path.display()), e))?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
+        check_file(entry, &self.final_path(entry))
+    }
+
+    /// Where a download of this model is collected, inside of the store, so that it can go on after
+    /// a restart. No model can have this name.
+    pub fn part_path(&self, id: &str) -> Result<PathBuf> {
+        let entry = self.entry(id)?;
+        Ok(self.dir.join(format!("{}.download.part", entry.file)))
+    }
+
+    /// Makes the finished download at [`ModelStore::part_path`] the installed model. One with
+    /// another size or hash is deleted, and an existing installation stays.
+    pub fn install_part(&self, id: &str) -> Result<PathBuf> {
+        let entry = self.entry(id)?;
+        let part = self.part_path(id)?;
+        let at = |context: &str| format!("{context} {}", part.display());
+        let meta = fs::symlink_metadata(&part).map_err(|e| NeuralError::io(at("stat"), e))?;
+        let checked = match (meta.is_file(), meta.len()) {
+            (false, _) => Err(NeuralError::NotRegularFile(part.clone())),
+            (true, size) if size != entry.size => Err(NeuralError::SizeMismatch {
+                expected: entry.size,
+                actual: size,
+            }),
+            _ => check_file(entry, &part),
+        };
+        if let Err(error) = checked {
+            let _ = fs::remove_file(&part);
+            return Err(error);
         }
-        check_hash(entry, hasher.finalize().as_slice())
+        let dest = self.final_path(entry);
+        let synced = OpenOptions::new().append(true).open(&part);
+        synced
+            .and_then(|file| file.sync_all())
+            .and_then(|()| fs::rename(&part, &dest))
+            .map_err(|e| NeuralError::io(at("install"), e))?;
+        Ok(dest)
     }
 
     /// Path of an installed model.
@@ -396,6 +421,21 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+fn check_file(entry: &ModelEntry, path: &Path) -> Result<()> {
+    let reading = |e| NeuralError::io(format!("read {}", path.display()), e);
+    let mut file = File::open(path).map_err(reading)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0_u8; 1 << 16];
+    loop {
+        let n = file.read(&mut buf).map_err(reading)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    check_hash(entry, hasher.finalize().as_slice())
+}
+
 fn check_hash(entry: &ModelEntry, digest: &[u8]) -> Result<()> {
     let actual = hex(digest);
     if actual == entry.sha256 {
@@ -454,6 +494,7 @@ mod tests {
     fn entry(id: &str, file: &str, bytes: &[u8]) -> ModelEntry {
         ModelEntry {
             id: id.into(),
+            name: id.into(),
             feature: "test".into(),
             file: file.into(),
             size: bytes.len() as u64,

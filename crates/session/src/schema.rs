@@ -593,7 +593,8 @@ pub struct ActionResult {
     pub error: Option<String>,
     /// Ids the action created (clips, tracks, assets, markers, effects).
     pub created: Vec<u64>,
-    /// Anything else an action reports (a count, a path, a list).
+    /// Anything else an action reports (a count, a path, a list). With an error: `offer`, the
+    /// models to download so that it works.
     pub data: Value,
 }
 

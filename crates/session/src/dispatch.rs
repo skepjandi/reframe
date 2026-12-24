@@ -23,6 +23,7 @@ use reframe_fx::effects::{self, ParamKind};
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
+use crate::downloads::Consent;
 use crate::error::{AppError, Result};
 use crate::export_job::ExportSettings;
 use crate::registries::brief_aspect;
@@ -195,6 +196,11 @@ pub const ACTIONS: &[&str] = &[
     "start_voiceover",
     "stop_voiceover",
     "cancel_voiceover",
+    // models
+    "model_offer",
+    "download_models",
+    "cancel_download",
+    "delete_model",
     // export
     "start_export",
     "cancel_export",
@@ -326,6 +332,14 @@ impl Args<'_> {
                 .map(Some),
             Some(_) => Err(bad(key, "a list of ids")),
         }
+    }
+
+    fn texts(&self, key: &str) -> Result<Vec<String>> {
+        let wrong = || bad(key, "a list of texts");
+        let items = self.req(key)?.as_array().ok_or_else(wrong)?.iter();
+        items
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(wrong))
+            .collect()
     }
 
     /// Files, as paths or `file:` addresses; one may stand alone.
@@ -538,8 +552,16 @@ impl EditorState {
             }
             Err(error) => {
                 let message = error.to_string();
-                self.set_error(Some(message.clone()));
-                ActionResult::err(message)
+                let Some(offer) = self.offer_for(&error) else {
+                    self.set_error(Some(message.clone()));
+                    return ActionResult::err(message);
+                };
+                // Not a failure yet: the interface asks whether to download it.
+                self.set_error(None);
+                ActionResult {
+                    data: json!({ "offer": offer }),
+                    ..ActionResult::err(message)
+                }
             }
         }
     }
@@ -1188,6 +1210,32 @@ impl EditorState {
                     a.get("fills").unwrap_or(&Value::Object(Map::new())),
                 )?;
                 self.apply_template(&a.path("path")?, fills)
+            }
+            "model_offer" => {
+                let models = a.texts("models")?;
+                let models: Vec<&str> = models.iter().map(String::as_str).collect();
+                let offer = self.model_offer(&models)?;
+                Ok(Outcome::data(json!(offer)))
+            }
+            "download_models" => {
+                let consent = Consent {
+                    models: a.texts("models")?,
+                    bytes: a
+                        .req("bytes")?
+                        .as_u64()
+                        .ok_or_else(|| bad("bytes", "a size"))?,
+                    hosts: a.texts("hosts")?,
+                };
+                self.download_models(&consent)?;
+                none
+            }
+            "cancel_download" => {
+                self.cancel_download(a.str("model")?)?;
+                none
+            }
+            "delete_model" => {
+                self.delete_model(a.str("model")?)?;
+                none
             }
             "generate_proxies" => {
                 self.generate_proxies(a.opt_f64("scale")?.unwrap_or(0.5))?;

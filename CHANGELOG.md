@@ -44,6 +44,16 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(app): download on-device models instead of copying files by hand
+
+**Area:** `feat(app)`, `feat(session)`, `feat(agent)`
+
+- Captions and cutouts ask to download the model they need, with its size and server. After a yes the download runs and what you wanted goes on by itself. Nothing is requested before.
+- *On-device models* in the project menu lists every model, with its licence, and downloads, stops and deletes them. Whisper base, which makes fewer mistakes, is used when it is installed.
+- When an agent needs a model, the chat shows the same question and the agent goes on after the install. The agent cannot answer it.
+- A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
+
+Not verified: phones.
 
 ### feat(agent): skills that teach an agent how to edit well
 

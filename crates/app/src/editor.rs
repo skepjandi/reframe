@@ -46,6 +46,7 @@ pub mod qobject {
         #[qproperty(QString, chat)]
         #[qproperty(QString, agent_status, cxx_name = "agentStatus")]
         #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
+        #[qproperty(QString, models)]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -170,6 +171,7 @@ pub struct EditorRust {
     playhead: QString,
     selection: QString,
     zoom: QString,
+    models: QString,
     assistant: Assistant,
     chat: QString,
     agent_status: QString,
@@ -210,6 +212,7 @@ impl Default for EditorRust {
             chat: QString::from(EMPTY_CHAT),
             agent_status: QString::from(&assistant.status_json(&state)),
             agent_settings: QString::from(&assistant.settings_json()),
+            models: QString::from(&state.models_json()),
             assistant,
             ticking: Arc::new(AtomicBool::new(false)),
             state,
@@ -225,6 +228,7 @@ impl cxx_qt::Initialize for qobject::Editor {
             state.set_notifier(Some(Arc::new(move || {
                 let _ = notify.queue(|editor| editor.poll());
             })));
+            state.set_transport(Arc::new(reframe_assistant::Web));
             providers::set_active_hub(Some(state.provider_hub()));
         }
         let config = std::env::var_os("REFRAME_CONFIG_DIR").map(std::path::PathBuf::from);
@@ -327,6 +331,10 @@ impl qobject::Editor {
         if changed.smart {
             let json = self.rust().state.smart_json();
             self.as_mut().set_smart_status(QString::from(&json));
+        }
+        if changed.models {
+            let json = self.rust().state.models_json();
+            self.as_mut().set_models(QString::from(&json));
         }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
@@ -547,5 +555,6 @@ fn all_changed() -> Changed {
         teleprompter: true,
         selection: true,
         zoom: true,
+        models: true,
     }
 }

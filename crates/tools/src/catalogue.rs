@@ -423,6 +423,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "cancel_voiceover",
             Left("only the user switches the microphone on"),
         ),
+        ("model_offer", Left("only the user allows a download")),
+        ("download_models", Left("only the user allows a download")),
+        ("cancel_download", Left("only the user allows a download")),
+        ("delete_model", Left(SETTINGS)),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

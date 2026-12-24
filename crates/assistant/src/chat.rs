@@ -85,6 +85,12 @@ pub enum Question {
         question: String,
         options: Vec<String>,
     },
+    /// Whether to download on-device models.
+    Models {
+        names: Vec<String>,
+        bytes: u64,
+        hosts: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -368,6 +374,11 @@ impl Chat {
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),
                     options: question.options.clone(),
+                },
+                Asked::Models(offer) => Question::Models {
+                    names: offer.names.clone(),
+                    bytes: offer.bytes,
+                    hosts: offer.hosts.clone(),
                 },
             };
             self.push(ItemKind::Ask {

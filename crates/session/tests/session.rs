@@ -1354,6 +1354,14 @@ fn every_action_errors_typed() {
         ("start_voiceover", String::new()),
         ("stop_voiceover", String::new()),
         ("cancel_voiceover", String::new()),
+        // models
+        ("model_offer", json!({ "models": ["none"] }).to_string()),
+        (
+            "download_models",
+            json!({ "models": ["u2netp"], "bytes": 1, "hosts": [] }).to_string(),
+        ),
+        ("cancel_download", json!({ "model": "u2netp" }).to_string()),
+        ("delete_model", json!({ "model": "u2netp" }).to_string()),
         // export
         (
             "start_export",

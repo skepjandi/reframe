@@ -85,6 +85,7 @@ FocusScope {
     property var markedClips: []
     signal workspacePicked(string id)
     signal agentSettingsRequested
+    signal modelSettingsRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -110,6 +111,7 @@ FocusScope {
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
+    readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
@@ -247,6 +249,7 @@ FocusScope {
         else if (id === "saveas") root.saveAsRequested()
         else if (id === "licences") root.licencesRequested()
         else if (id === "agent") root.agentSettingsRequested()
+        else if (id === "models") root.modelSettingsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -837,14 +840,14 @@ FocusScope {
             { id: "linked", label: "Edit linked clips together", icon: "link", checked: timelineView.linkedEditing },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
-                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
+                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: "New project", icon: "folder-plus" }
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
-                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
+                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

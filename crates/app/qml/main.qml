@@ -338,7 +338,34 @@ ApplicationWindow {
     property string mediaSelection: ""
 
     function act(action, args) {
-        return JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+        var result = JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+        if (!result.ok && result.data && result.data.offer) {
+            modelOffer.wanted = { action: action, args: args || ({}), folder: project.folder || "", models: result.data.offer.models }
+            modelOffer.offer = result.data.offer
+            modelOffer.open()
+        }
+        return result
+    }
+    readonly property var onDeviceModels: JSON.parse(backend.models)
+    onOnDeviceModelsChanged: goOnWithModels()
+    // What waits for the models that are being downloaded: {action, args, folder, models}.
+    property var waitsForModels: null
+    function goOnWithModels() {
+        var waits = waitsForModels
+        if (waits === null)
+            return
+        var mine = onDeviceModels.models.filter(function (m) { return waits.models.indexOf(m.id) >= 0 })
+        var some = function (state) { return mine.some(function (m) { return m.state === state }) }
+        if (some("running") || some("waiting"))
+            return
+        waitsForModels = null
+        if (some("failed")) {
+            modelSettingsDialog.open()
+        } else if (mine.every(function (m) { return m.state === "installed" })) {
+            modelSettingsDialog.close()
+            if (waits.folder === (project.folder || ""))
+                act(waits.action, waits.args)
+        }
     }
     // The sequences bound to the action `id` ("Ctrl+S" style strings; empty when unbound).
     function sequencesFor(id) {
@@ -1030,6 +1057,7 @@ ApplicationWindow {
         markedClips: win.agentStatus.changed.map(String)
         onWorkspacePicked: id => win.pickWorkspace(id)
         onAgentSettingsRequested: agentSettingsDialog.open()
+        onModelSettingsRequested: modelSettingsDialog.open()
         detailsSlot: inspectorPanel
         stageSlot: Component {
             Item {
@@ -1261,6 +1289,22 @@ ApplicationWindow {
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
         run: win.agent
+    }
+    ModelOffer {
+        id: modelOffer
+        property var wanted: null
+        onAccepted: {
+            if (!win.act("download_models", { models: offer.models, bytes: offer.bytes, hosts: offer.hosts }).ok)
+                return
+            win.waitsForModels = wanted
+            modelSettingsDialog.open()
+        }
+    }
+    ModelSettings {
+        id: modelSettingsDialog
+        models: win.onDeviceModels
+        act: win.act
+        onLinkRequested: address => win.openLink(address)
     }
     AgentSettings {
         id: agentSettingsDialog

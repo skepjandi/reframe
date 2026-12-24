@@ -60,6 +60,10 @@ QtObject {
         var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
         return h > 0 ? h + ":" + pad(m) + ":" + pad(s % 60) : m + ":" + pad(s % 60)
     }
+    // Sizes of files, in millions of bytes as stores and systems count them.
+    function megabytes(bytes) {
+        return bytes < 1e6 ? "less than 1 MB" : Math.round(bytes / 1e6) + " MB"
+    }
     function pad(n) {
         return n < 10 ? "0" + n : String(n)
     }

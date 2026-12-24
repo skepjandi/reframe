@@ -23,6 +23,7 @@ use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
+use crate::downloads::Downloads;
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
@@ -178,6 +179,8 @@ pub struct Changed {
     pub import: bool,
     /// Transcription status changed.
     pub transcribe: bool,
+    /// Models were installed or deleted, or are on their way.
+    pub models: bool,
     /// The running smart tool's status changed.
     pub smart: bool,
     /// A voice-over take started or stopped.
@@ -217,6 +220,7 @@ impl Changed {
             proxy: true,
             import: true,
             transcribe: true,
+            models: true,
             smart: true,
             recording: true,
             teleprompter: true,
@@ -314,6 +318,7 @@ pub struct EditorState {
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
     footage: Footage,
+    pub(crate) downloads: Downloads,
     /// Speech is written down by this instead of the installed models.
     speech_engine: Option<Arc<dyn SpeechEngine>>,
     /// Media files are looked through ahead of time.
@@ -437,6 +442,7 @@ impl EditorState {
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
             footage: Footage::new(),
+            downloads: Downloads::default(),
             speech_engine: None,
             index_ahead: false,
             alone: false,
@@ -1529,7 +1535,7 @@ impl EditorState {
 
     /// A project saved with a cutout needs the model in every later session, not only in the one
     /// that switched the cutout on. Without it the picture's own error says so.
-    fn load_cutout_if_used(&mut self) {
+    pub(crate) fn load_cutout_if_used(&mut self) {
         if self.cutout.is_none()
             && uses_cutout(&self.project().timeline)
             && let Ok(resolver) = self.installed_cutout(false)
@@ -1915,6 +1921,8 @@ impl EditorState {
                 }
                 self.changed.export = true;
             }
+            Event::ModelProgress { id, done } => self.download_progress(id, done),
+            Event::ModelFinished { id, result } => self.finish_download(id, result),
             Event::ProxyProgress { asset, done, total } => {
                 if done == total {
                     self.proxy_status.count += 1;

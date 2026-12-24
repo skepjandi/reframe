@@ -303,8 +303,9 @@ fn try_clone(_source: &Path, _part: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Refuses with [`ImportError::NoSpace`] when `dir` has less than `needed` bytes free.
 #[cfg(unix)]
-fn ensure_space(dir: &Path, needed: u64) -> Result<(), ImportError> {
+pub fn ensure_space(dir: &Path, needed: u64) -> Result<(), ImportError> {
     let stat = rustix::fs::statvfs(dir)
         .map_err(io::Error::from)
         .map_err(io_at(dir))?;
@@ -317,7 +318,7 @@ fn ensure_space(dir: &Path, needed: u64) -> Result<(), ImportError> {
 
 /// Free space is not queried off Unix yet; the copy then fails with the OS error if the disk fills.
 #[cfg(not(unix))]
-fn ensure_space(_dir: &Path, _needed: u64) -> Result<(), ImportError> {
+pub fn ensure_space(_dir: &Path, _needed: u64) -> Result<(), ImportError> {
     Ok(())
 }
 

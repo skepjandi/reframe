@@ -4,10 +4,12 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::Bench;
 use reframe_media::CancelToken;
+use reframe_session::downloads::{Answer as Served, Transport};
 use reframe_session::state::EditorState;
 use reframe_tools::desk::{Answer, Asked, Caller, Desk, Turn};
 use reframe_tools::policy::{Decision, Mode, Policy};
@@ -148,6 +150,7 @@ fn the_user_answers_and_the_call_goes_on() {
                         Answer::Decision(Decision::No)
                     }
                     Asked::Approval(_) => Answer::Decision(Decision::Once),
+                    Asked::Models(_) => panic!("no model is needed"),
                 };
                 desk.answer(ask.id, answer, state).unwrap();
                 assert!(
@@ -163,6 +166,98 @@ fn the_user_answers_and_the_call_goes_on() {
     assert!(matches!(&results.2.parts[0], Part::Text(text) if text.contains("Yes.mp4")));
     assert_eq!(seen.len(), 3);
     assert!(!desk.is_busy());
+}
+
+/// A network without a connection, which counts what is asked of it.
+#[derive(Default)]
+struct Down(AtomicUsize);
+
+impl Transport for Down {
+    fn get(&self, _: &str, _: u64, _: &CancelToken) -> std::result::Result<Served, String> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Err("there is no connection".to_owned())
+    }
+}
+
+#[test]
+fn a_call_that_lacks_a_model_asks_the_user_and_goes_on() {
+    // One finds out at once that a model is missing, the other in the background.
+    let cut_out = |clip: u64, revision: u64| {
+        let edits = json!([{ "do": "cutout", "clip": clip, "on": true }]);
+        (
+            "apply_edits",
+            json!({ "label": "Cut out", "base_revision": revision, "edits": edits }),
+        )
+    };
+    let listen = |_, _| ("get_transcript", json!({}));
+    let calls: [&dyn Fn(u64, u64) -> (&'static str, Value); 2] = [&cut_out, &listen];
+    for make in calls {
+        let mut bench = Bench::new();
+        let made = bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "as": "a" }]));
+        let clip = made["made"]["a"]["id"].as_u64().unwrap();
+        let (tool, arguments) = make(clip, bench.state.revision());
+        let mut state = bench.state;
+        let models = bench.folder.path().join("models");
+        state.set_models_dir(models.clone());
+        let mut desk = desk();
+        let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+        let mut run = |state: &mut EditorState,
+                       user: &mut dyn FnMut(&mut Desk, &mut EditorState)| {
+            let (caller, arguments) = (caller.clone(), arguments.clone());
+            let calling = move || call(&caller, "x", tool, arguments);
+            during(state, &mut desk, calling, |desk, state| user(desk, state)).unwrap_err()
+        };
+        // A program without a network cannot offer anything.
+        let error = run(&mut state, &mut |desk, _| {
+            assert!(desk.questions().is_empty())
+        });
+        assert_eq!(error.code, Code::Missing, "{tool}");
+
+        let network = Arc::new(Down::default());
+        state.set_transport(Arc::clone(&network) as Arc<dyn Transport>);
+        let say = |decision: Decision| {
+            move |desk: &mut Desk, state: &mut EditorState| {
+                for ask in desk.questions() {
+                    assert!(matches!(&ask.what, Asked::Models(offer) if offer.bytes > 1_000_000));
+                    let always = Answer::Decision(Decision::Conversation);
+                    assert!(desk.answer(ask.id, always, state).is_err());
+                    desk.answer(ask.id, Answer::Decision(decision), state)
+                        .unwrap();
+                }
+            }
+        };
+        let error = run(&mut state, &mut say(Decision::No));
+        assert_eq!(
+            (error.code, network.0.load(Ordering::Relaxed)),
+            (Code::Refused, 0)
+        );
+        let error = run(&mut state, &mut say(Decision::Once));
+        assert_eq!(error.code, Code::Missing);
+        assert!(error.message.contains("there is no connection"), "{error}");
+        assert!(network.0.load(Ordering::Relaxed) > 0);
+
+        // The files come from elsewhere while it asks. They are none, so the call runs again and
+        // fails for another reason.
+        let error = run(&mut state, &mut |desk, state| {
+            for ask in desk.questions() {
+                let Asked::Models(offer) = ask.what else {
+                    panic!("another question");
+                };
+                let store = state.model_store().unwrap();
+                std::fs::create_dir_all(&models).unwrap();
+                for id in offer.models {
+                    let entry = store.manifest().get(&id).unwrap();
+                    let file = std::fs::File::create(models.join(&entry.file)).unwrap();
+                    file.set_len(entry.size).unwrap();
+                }
+            }
+        });
+        assert!(
+            !matches!(error.code, Code::Missing | Code::Refused),
+            "{tool}: {error:?}"
+        );
+        assert!(!desk.is_busy());
+    }
 }
 
 #[test]
