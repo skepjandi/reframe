@@ -119,6 +119,8 @@ pub enum AssetKind {
     Image,
     /// A `.cube` or Hald LUT used by color-grade clips.
     Lut,
+    /// A font of the user, kept in the project so that it looks the same elsewhere.
+    Font,
 }
 
 /// How the numbers in a LUT are meant.
@@ -788,7 +790,7 @@ fn allowed_on_track(ctx: &Ctx<'_>, clip: &Clip, kind: TrackKind) -> Result<bool,
             match ctx.asset_of(clip.id, *asset)?.kind {
                 AssetKind::Audio => true,
                 AssetKind::Video => clip.audio.extracted_from.is_some(),
-                AssetKind::Image | AssetKind::Lut => false,
+                AssetKind::Image | AssetKind::Lut | AssetKind::Font => false,
             }
         }
         (ClipKind::Freeze { asset, .. }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,

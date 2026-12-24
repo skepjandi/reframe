@@ -373,6 +373,9 @@ impl EditorState {
             AssetKind::Lut => Err(AppError::invalid(
                 "a LUT is applied to a clip's color settings, it is not placed on the timeline",
             )),
+            AssetKind::Font => Err(AppError::invalid(
+                "a font is chosen in the settings of a text, it is not placed on the timeline",
+            )),
             AssetKind::Video | AssetKind::Image => {
                 let track = track.unwrap_or(self.project().timeline.main.id);
                 let start = self.place_on(track, start, duration);
@@ -435,7 +438,7 @@ impl EditorState {
         let mut failure = None;
         for &asset in assets {
             let kind = self.assets.get(asset).map(|i| i.kind);
-            if kind == Some(AssetKind::Lut) {
+            if matches!(kind, Some(AssetKind::Lut | AssetKind::Font)) {
                 continue;
             }
             let sound = kind == Some(AssetKind::Audio);

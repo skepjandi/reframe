@@ -34,7 +34,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `kind` | `video`, `image`, `audio`, `lut`, optional |  |
+| `kind` | `video`, `image`, `audio`, `lut`, `font`, optional |  |
 | `query` | string, optional | Words in the file name or spoken in it, in this order |
 | `skip` | integer, optional |  |
 

@@ -43,7 +43,7 @@ pub fn content_from_preset(text: &str, preset: Option<&str>, size: f64) -> Resul
         .ok_or_else(|| AppError::missing(format!("there is no text preset {id:?}")))?;
     let style = &preset.style;
     content.preset = Some(preset.id.to_owned());
-    content.bold = style.weight >= 700;
+    content.weight = style.weight;
     content.italic = style.italic;
     content.underline = style.underline;
     content.color = rgba(style.color);
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn a_bold_preset_is_bold_and_animation_ids_are_prefixed() {
         let c = content_from_preset("Hi", Some("bold"), 64.0).unwrap();
-        assert!(c.bold);
+        assert!(c.is_bold());
         assert_eq!(char_animation_id(Unit::Word, Effect::Pop), "word_pop");
         let animated = presets::all()
             .iter()

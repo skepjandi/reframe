@@ -768,6 +768,7 @@ impl EditorState {
         self.sync_context();
         self.remember();
         self.request_preview();
+        self.load_fonts();
         Ok(OpenSummary {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
@@ -775,6 +776,13 @@ impl EditorState {
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
         })
+    }
+
+    /// Makes the fonts in the project folder known, so that they can be listed and measured.
+    pub(crate) fn load_fonts(&self) {
+        if let Some(folder) = self.folder() {
+            reframe_render::text::load_fonts(folder, self.project());
+        }
     }
 
     /// Writes `project.json` atomically and starts a fresh autosave journal.
@@ -2203,11 +2211,12 @@ pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, Strin
         return Err(format!("{name} does not exist"));
     }
     let kind = ProjectStore::media_kind(path)
-        .ok_or_else(|| format!("{name} is not a video, sound, picture or .cube file"))?;
+        .ok_or_else(|| format!("{name} is not a video, sound, picture, font or .cube file"))?;
     let unreadable =
         || format!("{name} cannot be read; it may be damaged or in an unsupported format");
     match kind {
-        AssetKind::Lut => Ok(kind),
+        // The store looks into fonts, and at their licence.
+        AssetKind::Lut | AssetKind::Font => Ok(kind),
         AssetKind::Image => match ImageSource::open(path) {
             Ok(_) => Ok(kind),
             Err(_) => Err(unreadable()),

@@ -73,6 +73,15 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(fx): rich text
+
+**Area:** `feat(fx)`, `feat(core)`, `feat(render)`
+
+- Parts of a text can have their own font, size, weight, colour or highlight. Text can have any weight, a gradient, several outlines, a box it shrinks to fit, evenly broken lines, or follow a path. Emoji are in colour.
+- Numbers count up in the form they are written in, such as `$4.2M` or `1,204`.
+- Twelve more fonts are included. Your own fonts can be imported into a project, unless their licence forbids a copy, and a project says which fonts are missing.
+
+The app has controls for the weight, the box and the number of lines. The other settings are in the project format for now.
 
 ### build: one Qt version, and a setup that says what is missing
 
