@@ -54,6 +54,7 @@ Not verified: a real update from an older version, and the size of the packages.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+
 ### feat(app): know the footage before you ask, and see the data used
 
 **Area:** `feat(app)`, `feat(mobile)`
