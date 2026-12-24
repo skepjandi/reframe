@@ -1,6 +1,6 @@
 # Agent Helpers
 
-> **Status: Implemented** in `crates/agent/src/helpers/`, with one built-in helper, the scout. `reframe agent run` uses it; the app does not show helpers yet. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100), helpers that edit are [#126](https://github.com/skepjandi/reframe/issues/126).
+> **Status: Implemented** in `crates/agent/src/helpers/`, with two built-in helpers, the scout and the drafter. `reframe agent run` uses them; the app does not show helpers yet. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100).
 
 A helper is an agent that the main agent starts for a part of its work: reading three hours of footage, for example. It runs the same loop with a conversation of its own and brings back a short result of a fixed shape. The main conversation grows by the results only.
 
@@ -13,6 +13,17 @@ The idea and many of the rules come from [oh-my-pi](https://github.com/can1357/o
 - **Every range it cites is held against the files** before the main agent sees it (`Footage::check`). A file that does not exist, or a time past its end, goes back to the scout with the reason.
 - **It is refused for little footage:** below ten minutes in the whole project the main agent reads faster itself. Ten is a guess until [#94](https://github.com/skepjandi/reframe/issues/94) measured it.
 - Whether a quote was really said is not checked.
+
+## The drafter
+
+`drafter` makes one whole version of the video while the main agent and the user go on: one short out of a long recording, the captions in another language, another opening.
+
+- **It works in a draft**, a copy of the project with an editor of its own ([project format](./project-format.md)). Nothing of it is in the project when it reports.
+- **The main agent decides with `draft`:** `changes` and `look` show it, `apply` brings it in as one undo step, `keep` makes a project of its own beside this one, `discard` throws it away. The user has the same choices (`accept_draft`, `discard_draft`).
+- **Where the project was changed in the same place meanwhile, `apply` is refused** and names the place. The main track counts as one place.
+- Asked for more, it goes on in the same draft. One that changed nothing leaves none behind.
+- It cannot export, and there are 8 drafts at most. On a phone helpers work one after the other, so drafts are made one by one.
+- Whether several drafters are faster than one agent, and as good, is for [#94](https://github.com/skepjandi/reframe/issues/94) to measure.
 
 There is no "director", "colourist" or "sound designer". Their decisions depend on each other, so the main agent makes them, with [skills](./agent-skills.md).
 
@@ -47,7 +58,8 @@ sequenceDiagram
 
 A helper never has more rights than the agent it works for, and that is not up to its instructions:
 
-- `Caller::helper` gives it a seat of its own at the [desk](./agent-security.md#permissions), with some of the tools and no approvals. `ProjectWorkshop` stops at *View*: helpers look, listen and ask. One timeline has one writer.
+- `Caller::helper` gives it a seat of its own at the [desk](./agent-security.md#permissions), with some of the tools and no approvals. `ProjectWorkshop` stops at *View* in the project: helpers look, listen and ask. One timeline has one writer.
+- One with `drafts: yes` gets *Edit*, in a draft of its own (`Caller::draft_helper`). Nobody is asked before each of its steps, because nothing of the user's changes; with *Plan* it may not edit there either. Applying the draft is judged like any edit, and keeping it like an export.
 - It goes by the mode of its agent, also when the user changes that meanwhile, and its seat is worth nothing once the agent is gone.
 - When it asks the user something, the question carries its name.
 - It cannot start helpers.
@@ -81,6 +93,7 @@ What to do, and how to know that it is done.
 | `tools` | Names from [Agent Tools](./agent-tools.md). One that does not exist is an error; one that changes something is not given |
 | `skills` | The only [skills](./agent-skills.md) it sees |
 | `model` | `helper` (usual): the model the user chose for helpers, or the main one without a choice. `main`: always the main one |
+| `drafts` | `yes`: it edits, in a draft of its own. Its `tools` have to include `apply_edits` or `smart_edit` for that |
 | `limits` | At most 40 rounds, 15 minutes and 500,000 tokens |
 | `least-footage` | Minutes of footage in the project below which it is not started |
 | `result` | JSON Schema of an object, in the part all providers read. Where an object has `media`, `from` and `to`, they are checked against the files |

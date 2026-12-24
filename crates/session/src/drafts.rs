@@ -126,6 +126,15 @@ impl EditorState {
 
     /// The editor of a draft, to work in it. One that was finished is open again.
     pub fn draft_editor(&mut self, number: u32) -> Result<&mut EditorState> {
+        let kept = self.drafts.all.get_mut(&number).ok_or_else(gone)?;
+        if std::mem::take(&mut kept.draft.note.finished) {
+            kept.saved = None;
+        }
+        self.draft_view(number)
+    }
+
+    /// The same editor, for somebody who only looks.
+    pub fn draft_view(&mut self, number: u32) -> Result<&mut EditorState> {
         let kept = self.drafts.all.get(&number).ok_or_else(gone)?;
         let fresh = kept
             .editor
@@ -133,9 +142,6 @@ impl EditorState {
             .then(|| Box::new(self.editor_of(&kept.draft.project)));
         let root = self.root();
         let kept = self.drafts.all.get_mut(&number).ok_or_else(gone)?;
-        if std::mem::take(&mut kept.draft.note.finished) {
-            kept.saved = None;
-        }
         let editor = match (&mut kept.editor, fresh) {
             (Some(editor), _) => editor,
             (none, Some(fresh)) => none.insert(fresh),
@@ -160,7 +166,8 @@ impl EditorState {
         editor
     }
 
-    /// Whoever worked in the draft is done. It waits for a decision, and its editor goes.
+    /// Whoever worked in the draft is done. It waits for a decision, and its editor goes. One in
+    /// which nothing was changed is thrown away.
     pub fn finish_draft(&mut self, number: u32) -> Result<()> {
         let kept = self.drafts.all.get_mut(&number).ok_or_else(gone)?;
         if let Some(editor) = kept.editor.take() {
@@ -168,6 +175,10 @@ impl EditorState {
         }
         kept.draft.note.finished = true;
         kept.saved = None;
+        let (base, made) = (&kept.draft.base, &kept.draft.project);
+        if base.changes_to(made).is_empty() {
+            return self.discard_draft(number);
+        }
         self.changed.project = true;
         Ok(())
     }

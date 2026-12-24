@@ -400,13 +400,9 @@ fn with_helpers(
         helper: None,
     };
     let roster = Roster::new(vec![Definition::parse(definition, None).unwrap()]).unwrap();
-    let workshop = ProjectWorkshop {
-        caller: caller.clone(),
-        skills: Library::built_in(),
-        offered: |_| true,
-    };
+    let workshop = ProjectWorkshop::new(caller.clone(), Library::built_in(), |_| true);
     let helpers = Helpers::new(staff, roster, workshop, Room::DESKTOP, None, |_| ());
-    let tools = Delegating::new(ProjectTools::new(caller, |_| true), helpers.clone());
+    let tools = Delegating::new(ProjectTools::with_drafts(caller, |_| true), helpers.clone());
     let agent = std::thread::spawn(move || {
         Engine {
             provider: &mine,
@@ -537,4 +533,57 @@ fn a_tool_that_was_not_offered_is_not_called() {
         assert!(Instant::now() < limit, "it waits for nobody");
     }
     assert_eq!(agent.join().unwrap(), Outcome::Finished);
+}
+
+const DRAFTER: &str = include_str!("../helpers/drafter.md");
+
+#[test]
+fn a_drafter_makes_a_version_beside_the_project_that_the_agent_takes_over() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0 }]));
+    let mut state = bench.state;
+    let before = state.project().clone();
+    let theirs = Fake::new([
+        Step::decide(|request| {
+            assert!(request.system.contains("You work in a copy of the project"));
+            assert!(!request.system.contains("You cannot change the video"));
+            let has = |name: &str| request.tools.iter().any(|tool| tool.name == name);
+            assert!(has("apply_edits") && has("use_skill"));
+            assert!(!has("export") && !has("draft") && !has("delegate"));
+            Step::call("get_project", json!({}))
+        }),
+        edits(
+            "Keep the end",
+            |_| json!([{ "do": "remove_range", "from": "0", "to": "6" }]),
+        ),
+        Step::call(
+            "report",
+            json!({ "made": "Only the last four seconds", "length": "4", "open": "" }),
+        ),
+    ]);
+    let mine = Fake::new([
+        Step::call(
+            "delegate",
+            json!({ "tasks": [{ "agent": "drafter", "task": "Keep the end" }] }),
+        ),
+        Step::Say("I wait.".into()),
+        Step::decide(|request| {
+            let told = format!("{:?}", request.turns.last().unwrap());
+            assert!(told.contains("in draft 1 and not in the project"), "{told}");
+            Step::call("draft", json!({ "draft": 1, "do": "changes" }))
+        }),
+        Step::decide(|request| {
+            assert_eq!(data(request)["duration"], "4");
+            Step::call("draft", json!({ "draft": 1, "do": "apply" }))
+        }),
+        Step::Say("It is four seconds long now.".into()),
+    ]);
+    let helpers = with_helpers(&mut state, mine, theirs.clone(), DRAFTER, |_, _, _| {});
+    assert_eq!((helpers.list()[0].draft, theirs.left()), (Some(1), 0));
+    assert_eq!(state.project().duration().as_secs_f64(), 4.0);
+    assert!(state.drafts().is_empty());
+    let turn = state.history_snapshot().turn.unwrap();
+    assert_eq!(turn.steps, 1);
+    state.undo_turn(&turn.id).unwrap();
+    assert_eq!(state.project(), &before);
 }

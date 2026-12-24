@@ -15,9 +15,9 @@ use reframe_agent::skills::Skilled;
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
 use reframe_skills::Library;
-use reframe_tools::Tool;
 use reframe_tools::desk::Desk;
 use reframe_tools::policy::{Mode, Policy};
+use reframe_tools::{DRAFT, Tool};
 
 #[derive(Subcommand)]
 pub enum AgentCommand {
@@ -219,18 +219,15 @@ pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<O
         return Err("this project holds unsaved edits; run `reframe recover` first".to_owned());
     }
     let mut desk = Desk::new(Arc::new(|| {}));
-    let caller = desk.seat("Reframe", Policy::alone(mode, ["export"]));
+    let caller = desk.seat("Reframe", Policy::alone(mode, ["export", DRAFT]));
     // Nobody sits at a screen.
     let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user");
     let place = folder.join("conversations");
     let mut conversation = Conversation::create(&place).map_err(|error| error.to_string())?;
     let kept = Conversation::helpers_folder(&place, conversation.id());
     let kept = kept.map_err(|error| error.to_string())?;
-    let workshop = ProjectWorkshop {
-        caller: caller.clone(),
-        skills: crew.skills.clone(),
-        offered,
-    };
+    let workshop = ProjectWorkshop::new(caller.clone(), crew.skills.clone(), offered);
+    let drafts = crew.roster.all().iter().any(|helper| helper.drafts);
     let Staff {
         provider,
         main: settings,
@@ -244,7 +241,10 @@ pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<O
         Some(kept),
         report,
     );
-    let tools = Skilled::new(ProjectTools::new(caller, offered), crew.skills);
+    let tools = ProjectTools::with_drafts(caller, |tool| {
+        offered(tool) && (drafts || tool.name != DRAFT)
+    });
+    let tools = Skilled::new(tools, crew.skills);
     let tools = Delegating::new(tools, helpers);
     let agent = std::thread::Builder::new().name("agent".to_owned());
     let agent = agent.spawn(move || {

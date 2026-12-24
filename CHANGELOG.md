@@ -56,6 +56,14 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+### feat(agent): helpers that make versions
+
+**Area:** `feat(agent)`, `feat(tools)`
+
+- The agent can send *drafters* that each make one version while it goes on: shorts from a long video, captions in other languages, another opening.
+- A version waits as a draft. The agent looks at it, then applies it, keeps it as a project of its own, or throws it away. Applying is one undo step, and is refused where you changed the same thing meanwhile.
+- `reframe agent run` uses them. The app shows them with one of the next changes.
+
 ### feat(agent): a scout for long footage
 
 **Area:** `feat(agent)`, `feat(cli)`

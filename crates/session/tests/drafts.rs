@@ -110,6 +110,9 @@ fn drafts_outlive_a_crash_and_leave_no_files_behind() {
     let done = state.open_draft("scout", "Done").unwrap();
     mark(state.draft_editor(done).unwrap(), 3, "b");
     state.finish_draft(done).unwrap();
+    let empty = state.open_draft("scout", "Nothing").unwrap();
+    state.draft_editor(empty).unwrap();
+    state.finish_draft(empty).unwrap();
     state.poll();
     drop(state);
 
@@ -118,6 +121,9 @@ fn drafts_outlive_a_crash_and_leave_no_files_behind() {
     let finished: Vec<bool> = state.drafts().iter().map(|draft| draft.finished).collect();
     assert_eq!(finished, [false, true]);
     assert_eq!(labels(state.draft_project(kept).unwrap()), ["a"]);
+    // Looking at one does not open it again.
+    state.draft_view(done).unwrap();
+    assert!(state.drafts()[1].finished);
     state.accept_draft(done).unwrap();
     mark(state.draft_editor(kept).unwrap(), 4, "c");
     state.poll();

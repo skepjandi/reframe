@@ -57,12 +57,17 @@ pub struct Staff {
 
 /// Gives a helper its tools.
 pub trait Workshop: Send + Sync {
-    /// `name` is what the user reads when the helper asks for something. What the definition wants
-    /// is only a wish: a helper never gets more than the agent it works for.
+    /// The name of `helper` is what the user reads when it asks for something. What the definition
+    /// wants is only a wish: a helper never gets more than the agent it works for.
     ///
     /// # Errors
     /// In words for the main agent.
-    fn tools(&self, name: &str, definition: &Definition) -> Result<Box<dyn Tools>, String>;
+    fn tools(&self, helper: &Helper, definition: &Definition) -> Result<Box<dyn Tools>, String>;
+
+    /// The draft that the helper called `name` was given.
+    fn draft(&self, _name: &str) -> Option<u32> {
+        None
+    }
 
     /// Whether there is enough to do for it. A helper that is started for little costs more than it
     /// saves.
@@ -278,6 +283,7 @@ impl Helpers {
             partial: false,
             usage: Usage::default(),
             cost: None,
+            draft: None,
             conversation: None,
         };
         let entry = Entry {
@@ -532,6 +538,7 @@ impl Helpers {
         helper.reason = end.reason;
         helper.result = end.result;
         helper.partial = end.partial;
+        helper.draft = end.draft.or(helper.draft);
         self.tell_everybody(&helper);
 
         let mut inner = self.inner();
@@ -597,7 +604,7 @@ impl Helpers {
         self.tell_everybody(&helper);
         drop(changes);
 
-        let tools = match self.shared.workshop.tools(name, definition) {
+        let tools = match self.shared.workshop.tools(&helper, definition) {
             Ok(tools) => Reporting::new(tools, definition, Arc::clone(&self.shared.workshop)),
             Err(reason) => return End::failed(&reason),
         };
@@ -610,6 +617,7 @@ impl Helpers {
             cancel: &cancel,
         };
         let mut end = run.carry_out(&mut conversation, tools, task);
+        end.draft = self.shared.workshop.draft(name);
         if place.is_none() {
             end.kept = Some(conversation);
         }
@@ -674,7 +682,12 @@ fn settings(staff: &Staff, definition: &Definition) -> Settings {
         Which::Main => None,
     };
     let mut settings = chosen.unwrap_or(&staff.main).clone();
-    settings.system = format!("{}\n\n{}", prompt::HELPER, definition.instructions);
+    let rights = if definition.drafts {
+        prompt::HELPER_DRAFTS
+    } else {
+        prompt::HELPER_READS
+    };
+    settings.system = format!("{}{rights}\n\n{}", prompt::HELPER, definition.instructions);
     settings.limits.rounds = definition.budget.rounds;
     settings.limits.time = definition.budget.time();
     settings.limits.tokens = definition.budget.tokens;
@@ -705,6 +718,11 @@ fn told(helper: &Helper) -> String {
             "\n<from_the_project>\n{inside}\n</from_the_project>"
         ));
     }
+    if let Some(draft) = helper.draft {
+        text.push_str(&format!(
+            "\nIf it changed something, that is in draft {draft} and not in the project. Look at it with `draft`, then apply, keep or discard it."
+        ));
+    }
     text.push_str("\n</helper>");
     text
 }
@@ -715,6 +733,7 @@ struct End {
     result: Option<Value>,
     partial: bool,
     kept: Option<Conversation>,
+    draft: Option<u32>,
 }
 
 impl End {
@@ -725,6 +744,7 @@ impl End {
             result: None,
             partial: false,
             kept: None,
+            draft: None,
         }
     }
 

@@ -52,6 +52,9 @@ pub struct Helper {
     pub usage: Usage,
     /// In millionths of a dollar.
     pub cost: Option<u64>,
+    /// The draft of the project it works in, for one that edits. It may be decided about already.
+    #[serde(default)]
+    pub draft: Option<u32>,
     /// Its conversation, in the same folder.
     pub conversation: Option<String>,
 }
