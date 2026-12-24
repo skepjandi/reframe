@@ -18,6 +18,8 @@ Modal {
     readonly property bool usable: service !== null && !!settings.address && (settings.has_key || !service.needs_key)
     signal linkRequested(string address)
     signal serversRequested
+    readonly property var making: settings.making || ({ on: false, has_key: false, provider: "", cents: 0, limit: 200, notes: [] })
+    readonly property var makingLimits: [100, 200, 500, 1000, 2500]
 
     title: "AI settings"
     acceptText: "Done"
@@ -205,6 +207,45 @@ Modal {
             text: "Servers for the agent"
             icon: "external-link"
             onActivated: root.serversRequested()
+        }
+
+        Heading { visible: root.usable; text: "Generated media"; topPadding: Theme.space2 }
+        Hint { visible: root.usable; text: "Voice-overs, pictures, music and short videos from your own account with " + root.making.provider + ". You see the words and the price before each one, and what comes back is marked as generated." }
+        Toggle {
+            visible: root.usable
+            text: "Let the agent ask for generated media"
+            follows: root.making.on
+            onToggled: on => root.run("switch_making", { on: on })
+        }
+        Field {
+            visible: root.usable && root.making.on && !root.making.has_key
+            width: parent.width
+            name: "Key for " + root.making.provider
+            placeholder: "Key for " + root.making.provider
+            password: true
+            onAccepted: {
+                if (root.run("set_making_key", { key: text }).ok)
+                    text = ""
+            }
+        }
+        Dropdown {
+            visible: root.usable && root.making.on
+            width: parent.width
+            name: "Cost limit for generated media in this project"
+            model: root.makingLimits.map(function (cents) { return { value: cents, label: "Up to $" + (cents / 100).toFixed(2) + " in this project" } })
+            selection: root.makingLimits.indexOf(root.making.limit)
+            onPicked: (index, value) => root.run("set_making_limit", { cents: value })
+        }
+        Hint { visible: root.usable && root.making.on; small: true; text: "Used here so far: about $" + (root.making.cents / 100).toFixed(2) + ". These are estimates; your account shows what was charged." }
+        Repeater {
+            model: root.usable ? root.making.notes : []
+            Hint { required property string modelData; text: modelData; color: Theme.danger }
+        }
+        Btn {
+            visible: root.usable && root.making.notes.length > 0
+            variant: "ghost"
+            text: "I have read this"
+            onActivated: root.run("forget_making_notes", {})
         }
 
         Heading { visible: root.settings.connect.available; text: "Other programs"; topPadding: Theme.space2 }

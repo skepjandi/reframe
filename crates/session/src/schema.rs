@@ -402,6 +402,8 @@ pub struct AssetJson {
     pub has_audio: bool,
     pub missing: bool,
     pub error: Option<String>,
+    /// The service that generated it, if one did.
+    pub made_by: Option<String>,
     /// How many clips use it.
     pub uses: usize,
     /// `image://thumbs/asset/<id>` once the background worker made the poster.

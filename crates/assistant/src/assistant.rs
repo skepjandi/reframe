@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
-use reframe_agent::model::{Cancel, ModelError, ModelInfo, Provider, Usage, fetch_text};
+use reframe_agent::model::{GEMINI_ENDPOINT, Cancel, ModelError, ModelInfo, Provider, Usage, fetch_text};
 use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
@@ -30,6 +30,7 @@ use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
 use crate::settings::{Model, Settings};
 use crate::skills::Skills;
+use crate::making::{Maker, Making, Purse};
 use crate::servers::{Kept, Reaching, Servers};
 use crate::things;
 
@@ -60,6 +61,7 @@ pub const ACTIONS: &[&str] = &[
     "edit_skill",
     "exported_file",
     "find",
+    "forget_making_notes",
     "guess_key",
     "import_skill",
     "keep_for_session",
@@ -76,6 +78,8 @@ pub const ACTIONS: &[&str] = &[
     "set_address",
     "set_key",
     "set_limit",
+    "set_making_key",
+    "set_making_limit",
     "set_mode",
     "set_price",
     "set_sending",
@@ -85,6 +89,7 @@ pub const ACTIONS: &[&str] = &[
     "stop",
     "stop_server",
     "stop_sign_in",
+    "switch_making",
     "switch_server",
     "switch_skill",
     "take_back",
@@ -139,6 +144,9 @@ pub struct Assistant {
     /// The agent goes by skills or tools that are not the current ones.
     outdated: bool,
     servers: Servers,
+    purse: Arc<Purse>,
+    /// There is a key for the service that generates media.
+    can_make: bool,
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
@@ -224,6 +232,8 @@ impl Assistant {
             skills: Skills::default(),
             outdated: false,
             servers: Servers::default(),
+            purse: Arc::default(),
+            can_make: false,
             project: None,
             caller: None,
             agent: None,
@@ -251,6 +261,7 @@ impl Assistant {
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
         self.servers = Servers::load(folder);
+        self.purse = Arc::new(Purse::load(folder));
         self.folder = Some(folder.to_path_buf());
         self.skills.set_settings(folder);
         self.outdated = true;
@@ -343,6 +354,13 @@ impl Assistant {
         let service = self.settings.service;
         let found = service.map(|service| self.secrets.get(service.id()));
         self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
+        self.look_for_making_key();
+    }
+
+    /// Asks the key store only when generating is switched on: some systems ask the user then.
+    fn look_for_making_key(&mut self) {
+        let found = || self.secrets.get(Service::Gemini.id()).ok().flatten();
+        self.can_make = self.purse.is_on() && found().is_some();
     }
 
     /// Why the agent cannot work yet: `no_provider`, `no_key`, `no_model`, `no_consent`, or `ready`.
@@ -414,6 +432,7 @@ impl Assistant {
             "skills": self.skills.json(),
             "skill_problem": self.problem,
             "servers": self.servers.json(self.project.as_deref()),
+            "making": self.purse.json(self.project.as_deref(), self.can_make),
         })
         .to_string()
     }
@@ -426,6 +445,30 @@ impl Assistant {
             let _ = done.send(work());
             wake();
         });
+    }
+
+    // ------------------------------------------------------------ generated media
+
+    fn change_making(&mut self, action: &str, arguments: &Value) -> Outcome {
+        match action {
+            "switch_making" => self.purse.switch(flag(arguments, "on")?)?,
+            "set_making_key" => {
+                let key = Zeroizing::new(text(arguments, "key")?.trim().to_owned());
+                reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
+                let kept = self.secrets.set(Service::Gemini.id(), &key);
+                kept.map_err(|error| error.to_string())?;
+            }
+            "set_making_limit" => {
+                let project = self.project.as_deref().ok_or("save the project first")?;
+                self.purse.set_limit(project, number(arguments, "cents")?)?;
+            }
+            _ => self.purse.forget_notes()?,
+        }
+        self.look_for_making_key();
+        // The agent gets or loses the tool with the next message.
+        self.outdated = true;
+        self.settings_changed = true;
+        Ok(Value::Null)
     }
 
     // ------------------------------------------------------------ the user's servers
@@ -730,6 +773,17 @@ impl Assistant {
             credentials: Arc::new(Kept(Arc::clone(&self.secrets))),
             caller: caller.clone(),
         };
+        let maker = self.project.clone().filter(|_| self.can_make && self.purse.is_on());
+        let tools = Making {
+            tools,
+            maker: maker.map(|project| Maker {
+                purse: Arc::clone(&self.purse),
+                secrets: Arc::clone(&self.secrets),
+                project,
+                caller: caller.clone(),
+                address: GEMINI_ENDPOINT.to_owned(),
+            }),
+        };
         let tools = Skilled::new(tools, self.skills.library().clone());
         self.outdated = false;
         self.caller = Some(caller);
@@ -922,6 +976,9 @@ impl Assistant {
                 Ok(Value::Null)
             }
             "sign_in" => self.sign_in(),
+            "switch_making" | "set_making_key" | "set_making_limit" | "forget_making_notes" => {
+                self.change_making(action, arguments)
+            }
             "add_server" => self.add_server(arguments),
             "look_at_server" => {
                 let id = text(arguments, "server")?.to_owned();

@@ -354,6 +354,7 @@ fn path_escapes_through_symlinks_are_refused() {
             Operation::ImportAsset {
                 kind: AssetKind::Video,
                 path: "media/link.mp4".into(),
+                made: None,
             },
             None,
         )

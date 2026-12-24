@@ -524,7 +524,7 @@ impl<T: Tools> Reaching<T> {
             Ok(file) => file,
             Err(_) => return "[a file could not be written]".to_owned(),
         };
-        match self.caller.bring_in(turn, file.to_path_buf(), cancel) {
+        match self.caller.bring_in(turn, file.to_path_buf(), None, cancel) {
             Ok(reply) => match reply.parts.first() {
                 Some(reframe_tools::Part::Text(id)) => {
                     format!("[a file came with it: media {id} of the project]")
@@ -537,7 +537,7 @@ impl<T: Tools> Reaching<T> {
 }
 
 /// The ending for a media file, going by its first bytes.
-fn kind(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn kind(bytes: &[u8]) -> Option<&'static str> {
     let at = |from: usize, mark: &[u8]| bytes.get(from..from + mark.len()) == Some(mark);
     Some(match () {
         () if at(0, b"\xff\xd8\xff") => ".jpg",

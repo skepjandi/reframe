@@ -1701,7 +1701,7 @@ mod tests {
         let mut run = |op| reframe_core::apply(&mut project, op).unwrap().created;
         let path = "media/a.mp4".to_owned();
         let kind = AssetKind::Video;
-        let asset = run(Operation::ImportAsset { kind, path })[0];
+        let asset = run(Operation::ImportAsset { kind, path, made: None })[0];
         let clip = run(Operation::AddClip {
             track: Id(1),
             kind: ClipKind::Media { asset },

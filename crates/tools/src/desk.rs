@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use reframe_core::Made;
 use reframe_media::CancelToken;
 use reframe_session::downloads::Offer;
 use reframe_session::error::AppError;
@@ -77,7 +78,7 @@ enum Order {
 
 enum FromOutside {
     Call(Outside),
-    File(PathBuf),
+    File(PathBuf, Option<Made>),
 }
 
 /// One agent at the desk, with its own permissions.
@@ -362,7 +363,7 @@ impl Desk {
                         Ok(Some(approval)) => self.keep(call, Waits::Outside(approval, outside)),
                         Err(error) => call.answer(Err(error)),
                     },
-                    FromOutside::File(path) => call.answer(bring_in(state, path)),
+                    FromOutside::File(path, made) => call.answer(bring_in(state, path, made)),
                 }
             }
             Order::EndTurn { seat, name } => {
@@ -567,7 +568,10 @@ impl Desk {
 }
 
 /// Takes a file into the project the way every other one comes in.
-fn bring_in(state: &mut EditorState, path: PathBuf) -> Result<Reply> {
+fn bring_in(state: &mut EditorState, path: PathBuf, made: Option<Made>) -> Result<Reply> {
+    if let Some(made) = made {
+        return Ok(Reply::text(state.import_made(&path, made)?.to_string()));
+    }
     let report = state.import_media(&[path])?;
     let made = report.imported.first();
     let made = made.ok_or_else(|| ToolError::invalid("this is no picture, sound or video"))?;
@@ -695,8 +699,15 @@ impl Caller {
     }
 
     /// Takes a file that a tool from outside brought into the project, and returns its number.
-    pub fn bring_in(&self, turn: &Turn, file: PathBuf, cancel: &CancelToken) -> Result<Reply> {
-        self.from_outside(turn, FromOutside::File(file), cancel)
+    /// `made` says who generated it.
+    pub fn bring_in(
+        &self,
+        turn: &Turn,
+        file: PathBuf,
+        made: Option<Made>,
+        cancel: &CancelToken,
+    ) -> Result<Reply> {
+        self.from_outside(turn, FromOutside::File(file, made), cancel)
     }
 
     fn from_outside(

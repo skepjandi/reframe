@@ -55,6 +55,7 @@ pub fn import(project: &mut Project, kind: AssetKind, path: &str) -> Id {
         Operation::ImportAsset {
             kind,
             path: path.into(),
+            made: None,
         },
     )
     .created[0]

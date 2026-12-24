@@ -20,7 +20,7 @@ use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::pin::Pin;
-use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
+use crate::project::{Asset, AssetKind, Group, Id, Made, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
@@ -147,6 +147,9 @@ pub enum Operation {
     ImportAsset {
         kind: AssetKind,
         path: String,
+        /// Set when a service generated the file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        made: Option<Made>,
     },
     /// Fails while any clip, LUT slot or background still uses the asset.
     RemoveAsset {

@@ -122,6 +122,33 @@ pub enum AssetKind {
     Lut,
 }
 
+/// That a file was generated, and by whom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Made {
+    /// The service.
+    pub by: String,
+    pub model: String,
+    /// What was asked for.
+    pub prompt: String,
+    /// Seconds since 1970.
+    pub at: u64,
+    /// The address of the terms it was made under.
+    pub terms: String,
+}
+
+/// The most letters of one text in [`Made`].
+pub const MAX_MADE_CHARS: usize = 8_000;
+
+impl Made {
+    fn validate(&self) -> FieldResult {
+        let texts = [&self.by, &self.model, &self.prompt, &self.terms];
+        let fits = |text: &&String| text.chars().count() <= MAX_MADE_CHARS;
+        check(texts.iter().all(fits), "asset.made")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -132,6 +159,9 @@ pub struct Asset {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<AssetFacts>,
+    /// Set when a service generated it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Made>,
     /// Kept and written back unchanged ([`Extensions`]).
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -144,6 +174,7 @@ impl Asset {
             kind,
             path,
             facts: None,
+            made: None,
             extensions: Extensions::default(),
         }
     }
@@ -535,6 +566,9 @@ impl Project {
             field(asset.id, asset.extensions.validate())?;
             if let Some(facts) = &asset.facts {
                 field(asset.id, facts.validate())?;
+            }
+            if let Some(made) = &asset.made {
+                field(asset.id, made.validate())?;
             }
         }
         field(Id(0), self.extensions.validate())?;

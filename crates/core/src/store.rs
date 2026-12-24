@@ -18,7 +18,7 @@ use crate::journal::{self, Journal, Logged, crc32};
 use crate::op::{Applied, OpError, Operation};
 use crate::origin::{Entered, Origin};
 use crate::project::{
-    AssetKind, FORMAT_VERSION, Id, MAX_PROJECT_JSON_BYTES, Project, ProjectError,
+    AssetKind, FORMAT_VERSION, Id, Made, MAX_PROJECT_JSON_BYTES, Project, ProjectError,
 };
 
 pub const PROJECT_FILE: &str = "project.json";
@@ -754,12 +754,16 @@ impl ProjectStore {
     /// nothing. A new file becomes an asset in one undoable operation; if the project refuses it,
     /// the file is removed again.
     pub fn finish_import(&mut self, imported: Imported) -> Result<Id, StoreError> {
+        self.finish(imported, None)
+    }
+
+    fn finish(&mut self, imported: Imported, made: Option<Made>) -> Result<Id, StoreError> {
         let (kind, name) = match imported {
             Imported::Existing(id) => return Ok(id),
             Imported::New { kind, name, .. } => (kind, name),
         };
         let path = format!("{MEDIA_DIR}/{name}");
-        match self.apply(Operation::ImportAsset { kind, path }, None) {
+        match self.apply(Operation::ImportAsset { kind, path, made }, None) {
             Ok(applied) => {
                 applied
                     .created
@@ -796,5 +800,17 @@ impl ProjectStore {
         let plan = self.plan_import(source, kind)?;
         let imported = plan.run(&mut |_, _| import::Step::Continue)?;
         self.finish_import(imported)
+    }
+
+    /// Imports a file that a service generated, with that noted.
+    pub fn import_made(
+        &mut self,
+        source: &Path,
+        kind: AssetKind,
+        made: Made,
+    ) -> Result<Id, StoreError> {
+        let plan = self.plan_import(source, Some(kind))?;
+        let imported = plan.run(&mut |_, _| import::Step::Continue)?;
+        self.finish(imported, Some(made))
     }
 }

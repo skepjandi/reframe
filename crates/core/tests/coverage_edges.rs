@@ -173,6 +173,7 @@ fn every_operation_is_undone_by_its_inverse() {
         Operation::ImportAsset {
             kind: AssetKind::Image,
             path: "media/new.png".into(),
+            made: None,
         },
         Operation::SetAudioProps {
             clip: f.a,

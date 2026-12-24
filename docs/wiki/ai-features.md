@@ -49,7 +49,18 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 ## Generative<a id="generative"></a>
 
-AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user configures with their own endpoint and key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it. This is a Phase 6 question and needs a [Security](./security.md#network) update when it lands.
+AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user sets up with their own key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it.
+
+The agent's tool `generate_media` ([#105](https://github.com/skepjandi/reframe/issues/105)) makes a voice-over, a picture, music or a video of 3 to 10 seconds through Google's Gemini API (`crates/agent/src/generate.rs`, `crates/assistant/src/making.rs`). *AI settings*, *Generated media* switches it on.
+
+- **Asked for one by one.** The question shows the service, the model, all the words that are sent and the estimated price. There is no *allow for this conversation*. Project media is never sent.
+- **A limit for each project**, $2.00 until the user sets another. Prices are estimates from Google's list of 2026-12-24, rounded up.
+- **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the settings say so, and it is not repeated. The API is asked to store nothing, so a lost result cannot be fetched later.
+- **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. The project notes the service, the model, the words, the time and the terms (`Asset.made`), and the media panel says *Generated*. The file is copied unchanged, so its content credentials and watermark stay. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
+- **Google and not another service**, because one key and one request format cover all four, and OpenAI's speech models end on 2027-01-06. Pictures of real people and imitated voices are refused by the provider, not by us; voices of one's own are not offered.
+- **Speech on this device** was looked at first and is still the better end: Kokoro is Apache-2.0, but turning text into its phonemes is usually done with espeak-ng, which is GPL. It needs a permissive replacement before it can ship.
+
+Not tried: a real request. The tests use a fake provider. Content credentials are not written on export.
 
 ## Dictation
 
