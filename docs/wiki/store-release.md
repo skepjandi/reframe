@@ -57,7 +57,7 @@ Prerequisites: [Mobile Build](./mobile-build.md#versions) (Qt kits, NDK, JDK 17,
 2. Writes `deployment-settings.json` with the version name and code and the seven `lib*-reframe.so` FFmpeg libraries as `android-extra-libs`; Android resolves them by their unversioned SONAME next to the app library.
 3. Runs `androiddeployqt --aab --release --sign <keystore> <alias>`, then `scripts/check-qt-licenses.sh` on the bundle.
 
-Checked on the result: the bundle verifies with `jarsigner`, the package is `surf.reframe`, the seven FFmpeg libraries are in `base/lib/arm64-v8a`, and the merged manifest declares **no** ACCESS_NETWORK_STATE or WRITE_EXTERNAL_STORAGE permission. INTERNET is there for the AI provider a user sets up; `scripts/check-android-permissions.sh` fails the build if anything else is asked for. `androiddeployqt` adds those for the Qt modules it deploys unless the permissions marker is missing from `android/package/AndroidManifest.xml`, so the marker is left out on purpose.
+Checked on the result: the bundle verifies with `jarsigner`, the package is `surf.reframe`, the seven FFmpeg libraries are in `base/lib/arm64-v8a`, and the merged manifest declares **no** ACCESS_NETWORK_STATE or WRITE_EXTERNAL_STORAGE permission. INTERNET is there for the AI provider a user sets up, and FOREGROUND_SERVICE with two types and POST_NOTIFICATIONS for [work in the background](./background-work.md), which Google Play wants declared; `scripts/check-android-permissions.sh` fails the build if anything else is asked for. `androiddeployqt` adds those for the Qt modules it deploys unless the permissions marker is missing from `android/package/AndroidManifest.xml`, so the marker is left out on purpose.
 
 The upload key is created once and kept outside the repository:
 

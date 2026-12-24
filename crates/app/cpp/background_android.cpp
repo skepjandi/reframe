@@ -1,0 +1,63 @@
+// JNI side of the work that goes on without the app in front (crates/app/src/background.rs). The
+// service is WorkService (android/package/src/surf/reframe/WorkService.java). Its `native` method is
+// registered explicitly, like the picker's (media_picker_android.cpp).
+#include <QCoreApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QString>
+
+#include <cstdint>
+
+// Defined in Rust (crates/app/src/background.rs).
+extern "C" void reframe_background_stopped(bool bySystem);
+
+namespace {
+
+constexpr char Service[] = "surf/reframe/WorkService";
+
+void nativeStopped(JNIEnv *, jclass, jboolean bySystem)
+{
+    reframe_background_stopped(bySystem == JNI_TRUE);
+}
+
+bool registerNatives()
+{
+    static const bool registered = [] {
+        const JNINativeMethod methods[] = {
+            { "nativeStopped", "(Z)V", reinterpret_cast<void *>(nativeStopped) },
+        };
+        QJniEnvironment env;
+        return env.registerNativeMethods(Service, methods, 1);
+    }();
+    return registered;
+}
+
+} // namespace
+
+extern "C" void reframe_background_show(const char *title, int32_t kinds, int32_t percent)
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!registerNatives() || !context.isValid())
+        return;
+    const QJniObject text = QJniObject::fromString(QString::fromUtf8(title));
+    QJniObject::callStaticMethod<void>(Service, "show", "(Landroid/content/Context;Ljava/lang/String;II)V",
+                                       context.object(), text.object<jstring>(),
+                                       static_cast<jint>(kinds), static_cast<jint>(percent));
+}
+
+extern "C" void reframe_background_tell(const char *words)
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    const QJniObject text = QJniObject::fromString(QString::fromUtf8(words));
+    QJniObject::callStaticMethod<void>(Service, "tell", "(Landroid/content/Context;Ljava/lang/String;)V",
+                                       context.object(), text.object<jstring>());
+}
+
+extern "C" void reframe_background_end()
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (context.isValid())
+        QJniObject::callStaticMethod<void>(Service, "end", "(Landroid/content/Context;)V", context.object());
+}

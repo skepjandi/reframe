@@ -92,6 +92,7 @@ fn tidy(clip: &mut Clip) {
     let mut keyframes = std::mem::take(&mut clip.keyframes);
     keyframes.retain(|path, _| clip.has_property(path));
     clip.keyframes = keyframes;
+    crate::motion::edit::tidy(clip);
 }
 
 pub(crate) fn add(
@@ -127,12 +128,18 @@ pub(crate) fn update(clip: &mut Clip, id: Id, changes: &Map<String, Value>) -> R
         None if children.is_empty() => {}
         None => return refused("a group with children cannot become something else"),
     }
+    let moved = [changed.x - node.x, changed.y - node.y];
     *node = changed;
+    let position = PropertyPath::Node {
+        node: id,
+        property: NodeProperty::Position,
+    };
+    clip.shift_keys(&position, moved);
     tidy(clip);
     Ok(())
 }
 
-fn merge(target: &mut Value, patch: &Value) {
+pub(crate) fn merge(target: &mut Value, patch: &Value) {
     let Value::Object(fields) = patch else {
         *target = patch.clone();
         return;

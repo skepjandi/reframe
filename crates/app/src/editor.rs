@@ -138,6 +138,7 @@ use reframe_assistant::Assistant;
 use reframe_assistant::secrets::{SecretStore, SessionStore, System};
 use reframe_core::{FrameRate, Ticks};
 
+use crate::background::{self, Background, Running, Stop};
 use crate::media_picker::{self, PickerKind};
 use crate::providers;
 use reframe_session::state::{Changed, EditorState};
@@ -177,6 +178,8 @@ pub struct EditorRust {
     check: QString,
     dictation: QString,
     assistant: Assistant,
+    /// Asks the phone to let work go on when the user leaves the app.
+    background: Background<background::System>,
     chat: QString,
     agent_status: QString,
     agent_settings: QString,
@@ -220,6 +223,7 @@ impl Default for EditorRust {
             check: QString::from(&state.check_json()),
             dictation: QString::from(&state.dictation_json()),
             assistant,
+            background: Background::new(background::System),
             ticking: Arc::new(AtomicBool::new(false)),
             state,
         }
@@ -250,6 +254,10 @@ impl cxx_qt::Initialize for qobject::Editor {
                 let _ = wake.queue(|editor| editor.poll());
             }),
         );
+        let stopped = self.qt_thread();
+        background::on_stop(move || {
+            let _ = stopped.queue(|editor| editor.poll());
+        });
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if config.is_none()
             && let Some(home) = std::env::home_dir()
@@ -403,11 +411,28 @@ impl qobject::Editor {
     fn run_state<R>(mut self: Pin<&mut Self>, f: impl FnOnce(&mut EditorState) -> R) -> R {
         let mut rust = self.as_mut().rust_mut();
         let EditorRust {
-            state, assistant, ..
+            state,
+            assistant,
+            background,
+            ..
         } = &mut *rust;
         let result = f(state);
         assistant.poll(state);
+        let stop = background::take_stop();
+        if let Some(stop) = stop {
+            // Nothing to stop is fine: it ended in the same moment.
+            let _ = assistant.act(state, "stop", &serde_json::json!({}));
+            let _ = state.cancel_export();
+            if stop == Stop::System {
+                background.paused();
+            }
+        }
         let changed = state.poll();
+        // How many steps the agent has is not known.
+        let agent = assistant.is_working().then_some((0, 0));
+        let export = state.export_status();
+        let now = Running::new(export, agent, assistant.wants_attention());
+        background.update(now, export.state);
         self.publish(changed);
         result
     }

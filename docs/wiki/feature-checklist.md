@@ -106,7 +106,8 @@
 | Relight | R | 4 | Normal/shading estimation model; only if a permissive model exists | **Blocked** — no permissive on-device relight model has been found; nothing built |
 | Retouch (face smoothing and more) | M | 4 | Landmarks plus filters; face-model licence check | **Blocked** — needs a vetted permissive face-landmark model and a licence decision; nothing built |
 | Transitions (categories: MG, blur, split, slide, mask …) | R | 3 | Two-input shaders with duration and ease; our own set | **Implemented** — 33 kinds (`crates/engine/src/transition.rs`), op `set_transition`; `LookPanel` supports both transition-in and transition-out; app session test checks tail transition undo; `crates/engine/tests/pipeline.rs`, `crates/render/tests/graph.rs` |
-| Animations in, out and loop for clips and text | R | 3 | Preset keyframe tracks | **Implemented** — 8 in/out + 6 loop presets (`crates/render/src/anim.rs`), op `set_animation`; `AnimationPanel.qml` selects in/out/loop presets; app session test checks animation undo; text effects in `crates/fx/src/text/anim.rs`; `crates/render/tests/graph.rs` |
+| Animations in, out and loop for clips and text | R | 3 | Offsets computed from data ([Project Format](./project-format.md#animations)) | **Implemented** — 16 in/out and 8 loop presets for clips in `AnimationPanel.qml`, op `set_animation`; text effects in `crates/fx/src/text/anim.rs`; `crates/render/tests/graph.rs` |
+| Motion system: stacked animations, order by relation, spread over children and letters, paths, morphs, sound, conversion to keyframes | R | 3 | One list per clip, for clips, nodes and text | **Partial** — `crates/core/src/motion/`, ops `add_animations`, `update_animation`, `remove_animation`, `animations_to_keyframes`; `crates/core/tests/motion.rs`, `crates/render/tests/motion.rs`. By hand in the app is #112 |
 
 ## Text, captions, stickers
 
@@ -165,7 +166,7 @@
 | Cover frame and title before export | R | 2 | Metadata and a cover-frame picker | **Implemented** — CLI `--cover [--cover-at TIME]` and desktop/phone first-frame or current playhead selection attach `attached_pic` metadata for MP4; MOV and other containers refuse with a clear error; `crates/render/tests/export.rs`, `crates/cli/tests/render.rs`, `crates/session/tests/session.rs` |
 | Export GIF | M | 3 | Palette-quantized encoder | **Implemented** — palette-quantized, dithered GIF encoder (`crates/media/src/gif.rs`), CLI preset `gif`; `crates/media/tests/gif.rs`, `crates/render/tests/export.rs` |
 | Quick share to social platforms | R | — | **Not built.** Replaced by the OS share sheet (iOS, Android, macOS) and "reveal in folder" (desktop); no accounts ([Security](./security.md#network)) | **Not started** — deliberate non-goal; the OS share-sheet replacement itself is not implemented either |
-| Background export that survives app switching | M | 5 | iOS background tasks and Android foreground service `[INFERENCE]` | **Not started** — no platform background-task shims |
+| Background export that survives app switching | M | 5 | One mechanism for exports and the agent ([Work in the Background](./background-work.md)) | **Partial** — written, never run on a phone |
 
 ## Deliberate non-goals
 
