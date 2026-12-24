@@ -107,6 +107,14 @@ Not verified: on a phone that ends the app by itself.
 
 Not verified: on a real phone.
 
+### feat(mobile): share a video into reframe on Android
+
+**Area:** `feat(mobile)`
+
+- *Share* in your gallery or file manager now offers *Edit in reframe*, for one or more videos, pictures and sounds. reframe asks whether to start a new project or add them to the open one, and copies nothing before that.
+
+Not verified: on a real phone. The iPhone's share sheet does not offer reframe yet.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`

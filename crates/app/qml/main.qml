@@ -18,6 +18,10 @@ ApplicationWindow {
     Editor {
         id: backend
         onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
+        onMediaShared: count => {
+            shareSheet.count = count
+            shareSheet.open()
+        }
     }
     Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
@@ -2007,6 +2011,18 @@ ApplicationWindow {
             win.afterSave = null
             win.pendingReplace = null
         }
+    }
+    ShareSheet {
+        id: shareSheet
+        // the phone's project list is up while an old project is still loaded behind it
+        projectName: win.page === "editor" && win.project.folder ? win.project.name : ""
+        onNewProjectRequested: win.guardedReplace(function (discard) {
+            var made = win.act("new_project", { width: 1080, height: 1920, discard: discard })
+            win.openEditorWith(made)
+            if (made.ok)
+                backend.pickMedia("shared")
+        })
+        onAddRequested: backend.pickMedia("shared")
     }
     ImportSheet {
         id: importSheet
