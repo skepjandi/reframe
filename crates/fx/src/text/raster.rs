@@ -21,18 +21,8 @@ pub(crate) struct Bitmap {
     pub w: usize,
     pub h: usize,
     pub data: Vec<u8>,
-}
-
-/// Placement of one bitmap: translation, scale about `anchor`, slant about `baseline`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Transform {
-    pub dx: f32,
-    pub dy: f32,
-    pub scale: f32,
-    pub alpha: f32,
-    pub anchor: (f32, f32),
-    pub baseline: f32,
-    pub slant: f32,
+    /// The colours of a letter that has its own, such as an emoji.
+    pub picture: Option<Vec<[u8; 3]>>,
 }
 
 impl Mask {
@@ -41,75 +31,6 @@ impl Mask {
             w,
             h,
             a: vec![0.0; w * h],
-        }
-    }
-
-    /// Union (`a + v - a*v`) of coverage `v` into pixel `(x, y)`; out-of-range is ignored.
-    pub fn add(&mut self, x: i64, y: i64, v: f32) {
-        if v <= 0.0 || x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
-            return;
-        }
-        let p = &mut self.a[y as usize * self.w + x as usize];
-        *p = *p + v - *p * v;
-    }
-
-    /// Draws `bm` (origin shifted by `origin`) under transform `t`. `origin` is where layout
-    /// space (0, 0) lands in this mask.
-    pub fn blit(&mut self, bm: &Bitmap, origin: (i32, i32), t: &Transform) {
-        if t.alpha <= 0.0 || t.scale <= 0.0 || bm.w == 0 || bm.h == 0 {
-            return;
-        }
-        let ox = origin.0 as f32;
-        let oy = origin.1 as f32;
-        if t.scale == 1.0 && t.slant == 0.0 {
-            let sx = i64::from(bm.left) + i64::from(origin.0) + t.dx.round() as i64;
-            let sy = i64::from(bm.top) + i64::from(origin.1) + t.dy.round() as i64;
-            for y in 0..bm.h {
-                for x in 0..bm.w {
-                    let v = f32::from(bm.data[y * bm.w + x]) / 255.0 * t.alpha;
-                    self.add(sx + x as i64, sy + y as i64, v);
-                }
-            }
-            return;
-        }
-        let (ax, ay) = (t.anchor.0 + ox, t.anchor.1 + oy);
-        let base = t.baseline + oy;
-        let (l, tp) = (bm.left as f32 + ox, bm.top as f32 + oy);
-        let corners = [
-            (l, tp),
-            (l + bm.w as f32, tp),
-            (l, tp + bm.h as f32),
-            (l + bm.w as f32, tp + bm.h as f32),
-        ];
-        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for (px, py) in corners {
-            let qx = ax + t.scale * (px - ax);
-            let qy = ay + t.scale * (py - ay);
-            let qx = qx + (base - qy) * t.slant + t.dx;
-            let qy = qy + t.dy;
-            x0 = x0.min(qx);
-            x1 = x1.max(qx);
-            y0 = y0.min(qy);
-            y1 = y1.max(qy);
-        }
-        let (xs, xe) = (
-            (x0.floor() as i64).max(0),
-            (x1.ceil() as i64).min(self.w as i64),
-        );
-        let (ys, ye) = (
-            (y0.floor() as i64).max(0),
-            (y1.ceil() as i64).min(self.h as i64),
-        );
-        for y in ys..ye {
-            for x in xs..xe {
-                let rx = x as f32 + 0.5 - t.dx;
-                let ry = y as f32 + 0.5 - t.dy;
-                let rx = rx - (base - ry) * t.slant;
-                let px = ax + (rx - ax) / t.scale - l;
-                let py = ay + (ry - ay) / t.scale - tp;
-                let v = bm.sample(px, py) * t.alpha;
-                self.add(x, y, v);
-            }
         }
     }
 
@@ -257,11 +178,12 @@ impl Bitmap {
             w,
             h,
             data: vec![255; w * h],
+            picture: None,
         }
     }
 
     /// Bilinear coverage at continuous bitmap coordinates (pixel centres at +0.5).
-    fn sample(&self, x: f32, y: f32) -> f32 {
+    pub(super) fn sample(&self, x: f32, y: f32) -> f32 {
         let (fx, fy) = (x - 0.5, y - 0.5);
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = (fx - x0, fy - y0);
@@ -397,91 +319,5 @@ mod tests {
     #[test]
     fn bounds_of_empty_mask_is_none() {
         assert_eq!(Mask::new(3, 3).bounds(0.0), None);
-    }
-
-    #[test]
-    fn blit_translates_scales_and_slants() {
-        let bm = Bitmap::solid(0, 0, 4, 4);
-        let id = Transform {
-            dx: 0.0,
-            dy: 0.0,
-            scale: 1.0,
-            alpha: 1.0,
-            anchor: (2.0, 2.0),
-            baseline: 4.0,
-            slant: 0.0,
-        };
-        let mut m = Mask::new(20, 20);
-        m.blit(&bm, (5, 5), &id);
-        assert_eq!(m.bounds(0.0), Some((5, 5, 9, 9)));
-        let mut m = Mask::new(20, 20);
-        m.blit(
-            &bm,
-            (5, 5),
-            &Transform {
-                dx: 3.4,
-                dy: -2.0,
-                alpha: 0.5,
-                ..id
-            },
-        );
-        assert_eq!(m.bounds(0.0), Some((8, 3, 12, 7)));
-        assert_eq!(m.a[3 * 20 + 8], 0.5);
-        let mut big = Mask::new(20, 20);
-        big.blit(&bm, (5, 5), &Transform { scale: 2.0, ..id });
-        assert_eq!(
-            big.bounds(0.0),
-            Some((3, 3, 11, 11)),
-            "scaled about the anchor (7,7)"
-        );
-        let mut slanted = Mask::new(20, 20);
-        slanted.blit(&bm, (5, 5), &Transform { slant: 0.5, ..id });
-        let (x0, _, x1, _) = slanted.bounds(0.01).unwrap();
-        assert!(x1 - x0 > 4, "slant widens the box");
-        let mut none = Mask::new(20, 20);
-        none.blit(&bm, (5, 5), &Transform { alpha: 0.0, ..id });
-        none.blit(&bm, (5, 5), &Transform { scale: 0.0, ..id });
-        none.blit(&Bitmap::solid(0, 0, 0, 0), (5, 5), &id);
-        assert_eq!(none.bounds(0.0), None);
-    }
-
-    #[test]
-    fn blit_clips_at_the_canvas_edge() {
-        let bm = Bitmap::solid(-2, -2, 6, 6);
-        let id = Transform {
-            dx: 0.0,
-            dy: 0.0,
-            scale: 1.0,
-            alpha: 1.0,
-            anchor: (0.0, 0.0),
-            baseline: 0.0,
-            slant: 0.0,
-        };
-        let mut m = Mask::new(4, 4);
-        m.blit(&bm, (0, 0), &id);
-        assert_eq!(m.bounds(0.0), Some((0, 0, 4, 4)));
-        let mut s = Mask::new(4, 4);
-        s.blit(
-            &bm,
-            (0, 0),
-            &Transform {
-                scale: 3.0,
-                slant: 0.2,
-                ..id
-            },
-        );
-        assert!(s.a.iter().all(|v| (0.0..=1.0).contains(v)));
-    }
-
-    #[test]
-    fn add_ignores_out_of_range_and_unions() {
-        let mut m = Mask::new(2, 2);
-        m.add(-1, 0, 1.0);
-        m.add(0, 5, 1.0);
-        m.add(0, 0, 0.0);
-        assert_eq!(m.a, vec![0.0; 4]);
-        m.add(1, 1, 0.5);
-        m.add(1, 1, 0.5);
-        assert_eq!(m.a[3], 0.75);
     }
 }

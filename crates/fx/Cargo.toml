@@ -17,6 +17,7 @@ reframe-frame = { path = "../frame" }
 thiserror.workspace = true
 rayon.workspace = true
 cosmic-text.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

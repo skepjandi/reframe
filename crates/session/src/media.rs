@@ -118,7 +118,7 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
         ..AssetFacts::default()
     };
     match asset.kind {
-        AssetKind::Lut => {}
+        AssetKind::Lut | AssetKind::Font => {}
         AssetKind::Image => match ImageSource::open(&file) {
             Ok(image) => {
                 info.width = image.width();
@@ -287,7 +287,7 @@ fn poster(kind: AssetKind, file: &Path) -> Result<Option<Frame>, String> {
                 .map(Some)
                 .map_err(|e| e.to_string())
         }
-        AssetKind::Audio | AssetKind::Lut => Ok(None),
+        AssetKind::Audio | AssetKind::Lut | AssetKind::Font => Ok(None),
     }
 }
 

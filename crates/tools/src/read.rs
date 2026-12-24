@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use reframe_core::brief::Brief;
+use reframe_core::motion::AnimationSlot;
 use reframe_core::property::PropertyPath;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
 use reframe_session::state::EditorState;
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::edit::Ref;
 use crate::error::{Result, ToolError};
+use crate::export;
 use crate::reply::{Reply, page};
 use crate::time::{Time, show};
 
@@ -200,6 +202,10 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
             .map(|m| json!({ "marker": m.id.0, "at": show(m.time), "label": short(&m.label) }));
         out["markers"] = markers.collect();
     }
+    let exports = state.folder().filter(|_| skip == 0).map(export::finished);
+    if let Some(exports) = exports.filter(|exports| !exports.is_empty()) {
+        out["exports"] = json!(exports);
+    }
     if let Some(next) = next {
         out["next"] = next.into();
     }
@@ -237,7 +243,7 @@ fn brief(brief: &Brief) -> Value {
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 56] = [
+const PROPERTIES: [&str; 62] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -278,6 +284,12 @@ const PROPERTIES: [&str; 56] = [
     "text.animation",
     "text.size",
     "text.bold",
+    "text.weight",
+    "text.max_lines",
+    "text.balance",
+    "text.box_width",
+    "text.box_height",
+    "text.box_shrink",
     "text.italic",
     "text.underline",
     "text.align",
@@ -400,6 +412,7 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
         let effects = effects.map(|e| json!({ "effect": e.uid.0, "id": e.id, "on": e.enabled }));
         out.insert("effects".into(), effects.collect());
     }
+    let animation = |slot| clip.animation(slot).map(|a| a.preset.clone());
     let looks = [
         ("filter", clip.filter.as_ref().map(|f| f.id.clone())),
         (
@@ -410,18 +423,9 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
             "transition_out",
             clip.transition_out.as_ref().map(|t| t.kind.clone()),
         ),
-        (
-            "animation_in",
-            clip.animation_in.as_ref().map(|a| a.id.clone()),
-        ),
-        (
-            "animation_out",
-            clip.animation_out.as_ref().map(|a| a.id.clone()),
-        ),
-        (
-            "animation_loop",
-            clip.animation_loop.as_ref().map(|a| a.id.clone()),
-        ),
+        ("animation_in", animation(AnimationSlot::In)),
+        ("animation_out", animation(AnimationSlot::Out)),
+        ("animation_loop", animation(AnimationSlot::Loop)),
     ];
     for (name, id) in looks {
         if let Some(id) = id {

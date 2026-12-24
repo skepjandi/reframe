@@ -16,6 +16,8 @@
 | `rmcp` | 3.17.0 | Apache-2.0 | 71M (all time) | 2026-12 | The official SDK of the Model Context Protocol, in `reframe-mcp` only (desktop). Speaks 2026-07-28 and every version before it; its checks of `Host` and `Origin` are on. Without `macros` and `client` |
 | `tokio` | 1.55.0 | MIT | 1.4B (all time) | 2026-12 | Needed by `rmcp`. One thread, in `reframe-mcp` only; nothing else in reframe is async |
 | `hyper`, `hyper-util`, `http-body-util` | 1.13.1, 0.1.22, 0.1.5 | MIT | 1.3B (all time) | 2026-12 | HTTP/1 server for the running app, in `reframe-mcp` only |
+| `agent-client-protocol` | 5.10.0 | Apache-2.0 | 8.2M (all time) | 2026-12 | The official SDK of the Agent Client Protocol, in `reframe-acp` only (desktop). Its feature `process` starts the program without a shell, and ends it with everything it started; on Unix through a process group, on Windows through `windows-sys`. It turns on `preserve_order` of `serde_json` for everything built with it: keys of free-form JSON keep their order instead of being sorted, so nothing may depend on that order |
+| `async-io`, `futures` | 2.7.0, 0.3.34 | MIT/Apache-2.0 | 75M, 265M | 2026-12, 2026-11 | Timers and channels around that SDK, which brings both. No second runtime: one thread waits on it |
 | `getrandom` | 0.4.3 | MIT/Apache-2.0 | 3.2B (all time) | 2026-12 | The token of the local server and the secret of a sign-in; already in the tree |
 | `keyring-core` | 1.1.0 | MIT/Apache-2.0 | 13.7M (all time) | 2026-11 | The common interface of the key stores below, in `reframe-assistant`. All five are by the maintainers of `keyring` |
 | `apple-native-keyring-store`, `windows-native-keyring-store`, `zbus-secret-service-keyring-store` | 1.0.3, 1.1.0, 2.0.0 | MIT/Apache-2.0 | 7.2M, 7.4M, 7.9M (all time) | 2026-11, 2026-05, 2026-12 | Keychain, Credential Manager and Secret Service |
@@ -47,6 +49,7 @@
 | `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
 | `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |
 | `cosmic-text` | 0.19.0 | MIT/Apache-2.0 | 5.8M | 2026-04 | Text shaping and layout (System76) |
+| `unicode-segmentation` | 1.12 | MIT/Apache-2.0 | 239M | 2026-12 | Which characters are one letter (`unicode-rs`), so that animations and spans never cut one apart. `cosmic-text` already depends on it |
 | `tiny-skia` | 0.12.0 | BSD-3-Clause | 49M | 2026-02 | Paths, gradients, strokes and blend modes of graphic clips in `reframe-render`; `std` and `simd` only, so no PNG code. Runs on every platform without a GPU and gives the same picture everywhere, which `vello` (needs a GPU) does not. Numbers read from crates.io after this table's snapshot date |
 | `image` | 0.25.10 | MIT/Apache-2.0 | 91M | 2026-03 | Still-image decode and encode (in use by `media`: png, jpeg, gif, webp only) |
 | `gif` | 0.14.2 | MIT/Apache-2.0 | 65M | 2026-04 | GIF writing in `media` (already a dependency of `image`) |

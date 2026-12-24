@@ -15,9 +15,9 @@ endif()
 find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Test)
 qt_standard_project_setup()
 
-qt_add_executable(Reframe MACOSX_BUNDLE main.mm media_picker.mm background_work.mm)
-# The Objective-C objects of both are reference-counted by ARC.
-set_source_files_properties(media_picker.mm background_work.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+qt_add_executable(Reframe MACOSX_BUNDLE main.mm media_picker.mm background_work.mm device.mm)
+# The Objective-C objects are reference-counted by ARC.
+set_source_files_properties(media_picker.mm background_work.mm device.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 # The app icon: a 1024 px opaque PNG in the asset catalog (brand sources: crates/app/assets/brand).
 set(REFRAME_ASSET_CATALOG "${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets")
 target_sources(Reframe PRIVATE "${REFRAME_ASSET_CATALOG}")

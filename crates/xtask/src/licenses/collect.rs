@@ -14,7 +14,12 @@ pub const FFMPEG_TEXTS: &str = "share/licenses";
 
 /// Folders of bundled files, each with its licence beside it.
 const BUNDLED: &[(&str, &str, Kind, &str)] = &[
-    ("Noto Sans", "OFL-1.1", Kind::Font, "assets/fonts"),
+    (
+        "Noto Sans and twelve display fonts",
+        "OFL-1.1",
+        Kind::Font,
+        "assets/fonts",
+    ),
     (
         "Instrument Sans and JetBrains Mono",
         "OFL-1.1",
