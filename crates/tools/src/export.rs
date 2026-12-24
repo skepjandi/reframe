@@ -33,16 +33,35 @@ pub struct Export {
     pub loudness: Option<f64>,
 }
 
+fn is_plain(name: &str) -> bool {
+    let plain = |c: char| c.is_alphanumeric() || " -_()+,.".contains(c);
+    !name.is_empty() && !name.starts_with('.') && !name.ends_with('.') && name.chars().all(plain)
+}
+
+/// The export that a result names, if it is really there. The result can come from a conversation
+/// in a project of somebody else, so it is not believed: only a film or sound in the export folder
+/// counts, no link and no program.
+pub fn exported_file(root: &Path, exported: &str) -> Option<PathBuf> {
+    let name = exported.strip_prefix(FOLDER)?.strip_prefix('/')?;
+    let folder = root.join(FOLDER);
+    let path = folder.join(name);
+    let presets = &reframe_session::registries::registries().export_presets;
+    let mut endings = presets
+        .iter()
+        .filter_map(|preset| Some(Preset::parse(&preset.id)?.extension()));
+    let ending = path.extension()?.to_str()?;
+    let real = fs::symlink_metadata(&folder).ok()?.is_dir();
+    (is_plain(name) && real && endings.any(|known| known == ending))
+        .then(|| fs::symlink_metadata(&path).ok())
+        .flatten()?
+        .is_file()
+        .then_some(path)
+}
+
 /// A new file in the export folder. Existing ones are never replaced.
 fn place(root: &Path, name: &str, ending: &str) -> Result<PathBuf> {
-    let plain = |c: char| c.is_alphanumeric() || " -_()+,.".contains(c);
     let name = name.trim();
-    let bad = name.is_empty()
-        || name.chars().count() > MAX_NAME
-        || name.starts_with('.')
-        || name.ends_with('.')
-        || !name.chars().all(plain);
-    if bad {
+    if name.chars().count() > MAX_NAME || !is_plain(name) {
         let reason = "a file name has letters, digits, spaces and - _ ( ) + , . only";
         return Err(ToolError::invalid(reason).at("name"));
     }
@@ -131,6 +150,42 @@ mod tests {
         fs::write(&first, "").unwrap();
         let second = place(root.path(), "My cut", "mp4").unwrap();
         assert!(second.ends_with("My cut-2.mp4"));
+    }
+
+    #[test]
+    fn a_result_from_elsewhere_opens_nothing_but_an_export() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join(FOLDER);
+        fs::create_dir(&folder).unwrap();
+        for name in ["Cut.mp4", "Run.command", "page.html", "plain"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        fs::write(root.path().join("secret.mp4"), "").unwrap();
+        fs::create_dir(folder.join("folder.mp4")).unwrap();
+        let found = |exported: &str| exported_file(root.path(), exported);
+        assert_eq!(found("exports/Cut.mp4"), Some(folder.join("Cut.mp4")));
+        for bad in [
+            "",
+            "Cut.mp4",
+            "exports/",
+            "exports/Gone.mp4",
+            "exports/Run.command",
+            "exports/page.html",
+            "exports/plain",
+            "exports/folder.mp4",
+            "exports/../secret.mp4",
+            "exports//etc/x.mp4",
+            "../secret.mp4",
+            "exports/a\\b.mp4",
+        ] {
+            assert_eq!(found(bad), None, "{bad:?}");
+        }
+        #[cfg(unix)]
+        {
+            let link = folder.join("link.mp4");
+            std::os::unix::fs::symlink(root.path().join("secret.mp4"), link).unwrap();
+            assert_eq!(found("exports/link.mp4"), None);
+        }
     }
 
     #[cfg(unix)]

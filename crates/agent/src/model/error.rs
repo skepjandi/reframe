@@ -37,9 +37,34 @@ pub enum ModelError {
     Cancelled,
     #[error("the address is not usable: {0}")]
     Address(&'static str),
+    /// Nothing was sent: the user did not agree to that, or took it back.
+    #[error("the user has not allowed sending this")]
+    NotAllowed,
 }
 
 impl ModelError {
+    /// A stable word for each kind, for files and the interface.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ModelError::BadKey => "bad_key",
+            ModelError::NoCredit => "no_credit",
+            ModelError::RateLimited { .. } => "rate_limited",
+            ModelError::Overloaded => "overloaded",
+            ModelError::ContextTooLong => "context_too_long",
+            ModelError::Empty => "empty",
+            ModelError::Refused => "declined",
+            ModelError::UnknownModel => "unknown_model",
+            ModelError::BadRequest => "bad_request",
+            ModelError::Network => "offline",
+            ModelError::Interrupted => "interrupted",
+            ModelError::Protocol(_) => "not_understood",
+            ModelError::TooLarge(_) => "too_large",
+            ModelError::Cancelled => "stopped",
+            ModelError::Address(_) => "bad_address",
+            ModelError::NotAllowed => "not_allowed",
+        }
+    }
+
     /// Whether the same request may succeed if it is sent again.
     pub fn is_temporary(&self) -> bool {
         matches!(

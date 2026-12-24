@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::conversation::{Conversation, ConversationError, LimitKind, Outcome, Record, Speaker};
 use crate::model::{
-    Answer, Block, Cancel, Capabilities, Effort, ModelError, ModelEvent, Provider, Request, Role,
-    StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage, stream_with_retry,
+    Answer, Block, Cancel, Capabilities, Effort, Media, ModelError, ModelEvent, Provider, Request,
+    Role, StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage, stream_with_retry,
 };
 use crate::plan::{self, PlanStep};
 use crate::prompt;
@@ -23,6 +23,8 @@ const FULL: f64 = 0.8;
 const STILL_FULL: f64 = 0.5;
 const USUAL_OUTPUT: u32 = 16_000;
 const SUMMARY_OUTPUT: u32 = 4_000;
+/// How long to wait for helpers before looking at the stop button and the limits again.
+const LISTEN: Duration = Duration::from_millis(100);
 /// A picture counts about this much, whatever its size in bytes.
 const PICTURE_TOKENS: u64 = 1_600;
 
@@ -58,6 +60,15 @@ impl ToolOutput {
     }
 }
 
+/// Something a helper found out, for the model that started it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    /// What finding it out took.
+    pub usage: Usage,
+    pub cost: Option<u64>,
+}
+
 /// What the agent can do. Calls block, and come from several threads.
 pub trait Tools: Send + Sync {
     /// The same list every time.
@@ -74,6 +85,22 @@ pub trait Tools: Send + Sync {
     /// In words, when there is no such skill.
     fn start_skill(&self, name: &str) -> Result<String, String> {
         Err(format!("there is no skill {name:?}"))
+    }
+
+    /// Whether the work is done, so that the model need not be asked again.
+    fn is_over(&self) -> bool {
+        false
+    }
+
+    /// What others used for this turn, in all. It counts toward the limits.
+    fn others_used(&self, _: &TurnTag) -> (Usage, Option<u64>) {
+        (Usage::default(), None)
+    }
+
+    /// What others found out for this turn since the last time, after at most `wait`. `None` when
+    /// nobody is at work.
+    fn news(&self, _: &TurnTag, _wait: Duration) -> Option<Vec<Note>> {
+        None
     }
 
     /// The turn is over.
@@ -181,7 +208,7 @@ pub enum Event {
     ToolCalled(ToolCall),
     ToolDone {
         id: String,
-        is_error: bool,
+        output: Shown,
     },
     Plan(Vec<PlanStep>),
     /// A message that waited reached the model.
@@ -199,6 +226,31 @@ pub enum Event {
         turn: String,
         outcome: Outcome,
     },
+}
+
+/// The result of a call, as the user can look at it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shown {
+    pub is_error: bool,
+    pub text: String,
+    pub pictures: Vec<Media>,
+}
+
+impl Shown {
+    pub fn new(content: &[Block], is_error: bool) -> Shown {
+        let mut shown = Shown {
+            is_error,
+            ..Shown::default()
+        };
+        for block in content {
+            match block {
+                Block::Text(text) => shown.text.push_str(text),
+                Block::Image(media) => shown.pictures.push(media.clone()),
+                _ => {}
+            }
+        }
+        shown
+    }
 }
 
 /// Messages of the user that arrive while a turn runs.
@@ -279,6 +331,8 @@ struct Tally {
     rounds: u32,
     usage: Usage,
     cost: Option<u64>,
+    /// What helpers used for it.
+    others: (Usage, Option<u64>),
     /// Tokens the conversation takes, as far as known.
     context: u64,
     /// The same call with the same failure, and how often.
@@ -301,8 +355,14 @@ impl Engine<'_> {
             None => Outcome::Finished,
             Some(Halt::Outcome(outcome)) => outcome,
             Some(Halt::Model(ModelError::Cancelled)) => Outcome::Stopped,
-            Some(Halt::Model(error)) => Outcome::Failed(error.to_string()),
-            Some(Halt::Conversation(error)) => Outcome::Failed(error.to_string()),
+            Some(Halt::Model(error)) => Outcome::Failed {
+                code: error.code().to_owned(),
+                message: error.to_string(),
+            },
+            Some(Halt::Conversation(error)) => Outcome::Failed {
+                code: "conversation".to_owned(),
+                message: error.to_string(),
+            },
         };
         let outcome = if self.cancel.is_cancelled() {
             Outcome::Stopped
@@ -339,6 +399,7 @@ impl Engine<'_> {
             rounds: 0,
             usage: Usage::default(),
             cost: None,
+            others: (Usage::default(), None),
             context: estimate(&conversation.context()),
             failures: HashMap::new(),
         };
@@ -394,7 +455,7 @@ impl Engine<'_> {
         tally: &mut Tally,
     ) -> Result<(), Halt> {
         loop {
-            self.check(tally)?;
+            self.check(turn, tally)?;
             if tally.context as f64 > self.settings.context() as f64 * FULL {
                 self.shorten(conversation, tally)?;
             }
@@ -414,11 +475,13 @@ impl Engine<'_> {
             if !calls.is_empty() {
                 tally.rounds += 1;
                 self.carry_out(conversation, turn, tally, &calls)?;
+                if self.tools.is_over() {
+                    return Ok(());
+                }
             }
-            let mut heard = false;
-            for message in self.mailbox.take() {
-                self.deliver(conversation, tally, message)?;
-                heard = true;
+            let mut heard = self.listen(conversation, turn, tally, Duration::ZERO)?.0;
+            if calls.is_empty() && matches!(answer.stop, StopReason::End | StopReason::ToolCalls) {
+                heard |= self.wait_for_others(conversation, turn, tally, heard)?;
             }
             match answer.stop {
                 _ if heard || !calls.is_empty() => {}
@@ -435,12 +498,65 @@ impl Engine<'_> {
         }
     }
 
-    fn check(&self, tally: &Tally) -> Result<(), Halt> {
+    /// Takes in what the user said and what helpers found out. Returns whether there was anything,
+    /// and whether somebody is still at work.
+    fn listen(
+        &mut self,
+        conversation: &mut Conversation,
+        turn: &TurnTag,
+        tally: &mut Tally,
+        wait: Duration,
+    ) -> Result<(bool, bool), Halt> {
+        let mut heard = false;
+        for message in self.mailbox.take() {
+            self.deliver(conversation, tally, message)?;
+            heard = true;
+        }
+        let Some(notes) = self.tools.news(turn, wait) else {
+            return Ok((heard, false));
+        };
+        for note in notes {
+            let message = Turn::user(note.text);
+            tally.context += estimate(std::slice::from_ref(&message));
+            conversation.add(Record::Message {
+                by: Speaker::Program,
+                message,
+            })?;
+            conversation.add(Record::Used {
+                usage: note.usage,
+                cost: note.cost,
+            })?;
+            heard = true;
+        }
+        Ok((heard, true))
+    }
+
+    /// The model has nothing to do, but its helpers have. Waits until there is something to hear.
+    fn wait_for_others(
+        &mut self,
+        conversation: &mut Conversation,
+        turn: &TurnTag,
+        tally: &mut Tally,
+        mut heard: bool,
+    ) -> Result<bool, Halt> {
+        while !heard {
+            self.check(turn, tally)?;
+            let (something, at_work) = self.listen(conversation, turn, tally, LISTEN)?;
+            heard = something;
+            if !at_work {
+                break;
+            }
+        }
+        Ok(heard)
+    }
+
+    fn check(&self, turn: &TurnTag, tally: &mut Tally) -> Result<(), Halt> {
         let limits = &self.settings.limits;
         if self.cancel.is_cancelled() {
             return Err(Halt::Outcome(Outcome::Stopped));
         }
-        let used = tally.usage;
+        tally.others = self.tools.others_used(turn);
+        let (used, cost) = tally.all();
         let fresh = used.input.saturating_sub(used.cached_input) + used.output;
         let reached = if tally.rounds >= limits.rounds {
             LimitKind::Rounds
@@ -450,7 +566,7 @@ impl Engine<'_> {
             LimitKind::Tokens
         } else if limits
             .cost
-            .zip(tally.cost)
+            .zip(cost)
             .is_some_and(|(most, cost)| cost >= most)
         {
             LimitKind::Cost
@@ -517,10 +633,8 @@ impl Engine<'_> {
             // Some local servers do not count.
             tally.context += estimate(std::slice::from_ref(&answer.turn));
         }
-        (self.on_event)(Event::Used {
-            usage: tally.usage,
-            cost: tally.cost,
-        });
+        let (usage, cost) = tally.all();
+        (self.on_event)(Event::Used { usage, cost });
         Ok(answer)
     }
 
@@ -558,7 +672,7 @@ impl Engine<'_> {
             for (call, output) in now.iter().zip(&results) {
                 (self.on_event)(Event::ToolDone {
                     id: call.id.clone(),
-                    is_error: output.is_error,
+                    output: Shown::new(&output.content, output.is_error),
                 });
                 tally.note(call, output);
             }
@@ -678,6 +792,13 @@ impl Engine<'_> {
 }
 
 impl Tally {
+    /// Of the model and its helpers.
+    fn all(&self) -> (Usage, Option<u64>) {
+        let (usage, cost) = self.others;
+        let cost = self.cost.map(|own| own + cost.unwrap_or(0)).or(cost);
+        (crate::conversation::sum(self.usage, usage), cost)
+    }
+
     /// Counts a call that fails the same way again; anything that works clears the count.
     fn note(&mut self, call: &ToolCall, output: &ToolOutput) {
         let same = (call.name.clone(), call.arguments.to_string());

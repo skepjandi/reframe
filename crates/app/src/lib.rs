@@ -21,6 +21,55 @@ unsafe extern "C" {
     fn reframe_set_window_icon();
 }
 
+#[cfg(target_os = "android")]
+unsafe extern "C" {
+    /// Defined in `cpp/media_picker_android.cpp`.
+    fn reframe_android_context(
+        machine: *mut *mut core::ffi::c_void,
+        context: *mut *mut core::ffi::c_void,
+    ) -> bool;
+}
+
+/// Lets the key store reach Android's Keystore.
+#[cfg(target_os = "android")]
+fn share_android_context() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let (mut machine, mut context) = (core::ptr::null_mut(), core::ptr::null_mut());
+        // SAFETY: both pointers are valid for writing; the function writes them only when it
+        // returns true.
+        if unsafe { reframe_android_context(&raw mut machine, &raw mut context) } {
+            // SAFETY: `machine` is the process's JavaVM and `context` a global reference that is
+            // never released, so both outlive every use. `Once` keeps this from running twice.
+            unsafe { ndk_context::initialize_android_context(machine, context) };
+        }
+    });
+}
+
+/// `reframe-app mcp --project <folder> [--read-only]`: serves a project to another program over
+/// standard input and output, without a window. The packages hold no separate command line tool.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn serve_project<S: AsRef<str>>(args: &[S]) -> Option<i32> {
+    use reframe_tools::policy::Mode;
+    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let (folder, mode) = match args.as_slice() {
+        ["mcp", "--project", folder] => (folder, Mode::Edit),
+        ["mcp", "--project", folder, "--read-only"] => (folder, Mode::Plan),
+        ["mcp", ..] => {
+            eprintln!("usage: reframe-app mcp --project <folder> [--read-only]");
+            return Some(2);
+        }
+        _ => return None,
+    };
+    match reframe_mcp::serve_folder(std::path::Path::new(folder), mode) {
+        Ok(()) => Some(0),
+        Err(error) => {
+            eprintln!("{error}");
+            Some(1)
+        }
+    }
+}
+
 /// Which window the process opens, chosen from the command line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -80,8 +129,14 @@ where
         .skip(1)
         .map(|a| String::from_utf8_lossy(a).into_owned())
         .collect();
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if let Some(code) = serve_project(&text_args) {
+        return code;
+    }
     let mode = Mode::from_args(&text_args);
     let mut app = app_args::gui_application_with_args(args);
+    #[cfg(target_os = "android")]
+    share_android_context();
     // The native styles cannot be restyled; the basic style takes our theme.
     QQuickStyle::set_style(&QString::from("Basic"));
     // The shipped sans is the application font, so nothing falls back to the platform's default

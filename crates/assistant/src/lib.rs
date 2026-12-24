@@ -1,0 +1,16 @@
+//! The agent as the app shows it, without Qt: which provider the user chose, its key, what may be
+//! sent, and the conversation as a list to draw. [`Assistant`] is what the interface talks to.
+
+mod assistant;
+mod chat;
+#[cfg(feature = "connect")]
+mod connect;
+mod context;
+pub mod markdown;
+mod provider;
+pub mod secrets;
+pub mod settings;
+
+pub use assistant::{ACTIONS, Assistant};
+pub use chat::{ChatDelta, Item, ItemKind, StepState};
+pub use provider::{Kinds, SentRequest};

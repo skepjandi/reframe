@@ -55,6 +55,7 @@ FocusScope {
         nudge_back: ["Alt+Left", "Alt+Shift+Left"], nudge_forward: ["Alt+Right", "Alt+Shift+Right"]
     })
     property var selection: []
+    property var marked: [] // clips that carry the mark of the agent's last turn
     property string name: "Timeline"
 
     readonly property real headerWidth: Theme.trackHeaderWidth
@@ -560,6 +561,7 @@ FocusScope {
                     fpsNum: root.fpsNum
                     fpsDen: root.fpsDen
                     selected: root.selection.indexOf(src.id) >= 0
+                    marked: root.marked.indexOf(src.id) >= 0
                     dragging: shown.moving
                     trimmingStart: shown.trim === "start"
                     trimmingEnd: shown.trim === "end"

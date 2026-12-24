@@ -26,6 +26,7 @@ Item {
     property int fpsNum: 30
     property int fpsDen: 1
     property bool selected: false
+    property bool marked: false // changed by the agent's last turn
     property bool dragging: false
     property bool locked: false
     property bool muted: false
@@ -132,6 +133,13 @@ Item {
             Icon {
                 visible: root.relation !== ""
                 name: root.relation
+                size: Theme.iconSizeSmall - 2
+                color: Theme.text
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Icon {
+                visible: root.marked
+                name: "bot"
                 size: Theme.iconSizeSmall - 2
                 color: Theme.text
                 anchors.verticalCenter: parent.verticalCenter

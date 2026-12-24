@@ -18,15 +18,16 @@ mod compatible;
 mod endpoint;
 mod error;
 mod gemini;
-mod http;
+pub(crate) mod http;
 mod key;
 mod openai;
+mod pace;
 mod page;
 mod quirks;
 mod retry;
 mod sse;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod types;
 
 pub use anthropic::{ANTHROPIC_ENDPOINT, Anthropic};
@@ -37,6 +38,7 @@ pub use error::ModelError;
 pub use gemini::{GEMINI_ENDPOINT, Gemini};
 pub use key::ApiKey;
 pub use openai::{OPENAI_ENDPOINT, OpenAi};
+pub use pace::Paced;
 pub use page::fetch_text;
 pub use retry::stream_with_retry;
 pub use types::{

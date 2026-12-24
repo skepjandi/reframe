@@ -1,0 +1,93 @@
+import QtQuick
+
+// Something of the agent that waits for the user. Properties: item (the published question).
+// Signals: decided(decision) with once, conversation or no; replied(text).
+Rectangle {
+    id: root
+    property var item: ({})
+    readonly property var asked: item.question || ({})
+    readonly property bool choice: asked.asks === "choice"
+    readonly property bool open: item.answer === null
+    readonly property string title: choice ? asked.question : ChatText.question(asked)
+    readonly property var answers: ({ once: "Allowed", conversation: "Allowed for this conversation", no: "Not allowed", over: "No longer needed" })
+    signal decided(string decision)
+    signal replied(string text)
+
+    color: open ? Theme.raised : Theme.transparent
+    radius: Theme.radius
+    border.width: open ? Theme.borderWidth : 0
+    border.color: Theme.outline
+    implicitHeight: open ? body.implicitHeight + 2 * Theme.pad : over.implicitHeight + Theme.space2
+    Accessible.role: Accessible.Grouping
+    Accessible.name: title
+
+    Txt {
+        id: over
+        visible: !root.open
+        width: parent.width
+        text: root.title + " " + (root.answers[root.item.answer] || root.item.answer || "")
+        textFormat: Text.PlainText
+        muted: true
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+    }
+    Column {
+        id: body
+        visible: root.open
+        x: Theme.pad
+        y: Theme.pad
+        width: parent.width - 2 * Theme.pad
+        spacing: Theme.gap
+        Txt {
+            visible: root.item.agent !== "reframe"
+            width: parent.width
+            text: "Asked by " + root.item.agent
+            textFormat: Text.PlainText
+            muted: true
+            small: true
+        }
+        Txt {
+            width: parent.width
+            text: root.title
+            textFormat: Text.PlainText
+            font.weight: Font.DemiBold
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+        Repeater {
+            model: root.choice ? [] : root.asked.arguments
+            Txt {
+                required property var modelData
+                width: body.width
+                text: ChatText.tool(modelData[0]) + ": " + modelData[1]
+                textFormat: Text.PlainText
+                muted: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                maximumLineCount: 6
+            }
+        }
+        Flow {
+            width: parent.width
+            spacing: Theme.gap
+            Btn { visible: !root.choice; text: "Allow"; variant: "primary"; onActivated: root.decided("once") }
+            Btn { visible: !root.choice; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
+            Btn { visible: !root.choice; text: "Do not allow"; onActivated: root.decided("no") }
+            Repeater {
+                model: root.choice ? root.asked.options : []
+                Btn {
+                    required property string modelData
+                    text: modelData
+                    onActivated: root.replied(modelData)
+                }
+            }
+        }
+        Field {
+            visible: root.choice
+            width: parent.width
+            name: "Your answer"
+            placeholder: "Or answer in your own words"
+            onAccepted: if (text.trim() !== "") root.replied(text.trim())
+        }
+    }
+}

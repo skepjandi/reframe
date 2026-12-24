@@ -12,10 +12,12 @@ pub mod conversation;
 pub mod engine;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod helpers;
 pub mod model;
 pub mod plan;
 #[cfg(feature = "project")]
 pub mod project;
 pub mod prompt;
 pub mod service;
+pub mod signin;
 pub mod skills;

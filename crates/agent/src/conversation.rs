@@ -32,8 +32,9 @@ pub enum Outcome {
     Stopped,
     /// One of the limits was reached; it can go on when the user says so.
     Limit(LimitKind),
-    /// In fixed words, never the provider's.
-    Failed(String),
+    /// `code` is a [`crate::model::ModelError::code`], or `conversation`; the message is in fixed
+    /// words, never the provider's.
+    Failed { code: String, message: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +183,22 @@ impl Conversation {
         }
     }
 
+    /// Begins to save a conversation that was only in memory: the project got a folder.
+    pub fn keep_in(&mut self, folder: &Path) -> Result<()> {
+        if self.file.is_some() {
+            return Ok(());
+        }
+        let mut kept = Conversation::create(folder)?;
+        for record in self.records.drain(..) {
+            // The new file has its own beginning.
+            if !matches!(record, Record::Start { .. }) {
+                kept.add(record)?;
+            }
+        }
+        *self = kept;
+        Ok(())
+    }
+
     /// Reads a conversation and goes on with it. A last line that was cut off is dropped.
     pub fn open(folder: &Path, id: &str) -> Result<Conversation> {
         let place = path(folder, id)?;
@@ -201,6 +218,16 @@ impl Conversation {
         };
         conversation.close_open_calls()?;
         Ok(conversation)
+    }
+
+    /// Everything a saved conversation holds, without touching it: somebody may be writing.
+    pub fn peek(folder: &Path, id: &str) -> Result<Vec<Record>> {
+        Ok(read(&path(folder, id)?)?.0)
+    }
+
+    /// Where the helpers of the conversation `id` are kept.
+    pub fn helpers_folder(folder: &Path, id: &str) -> Result<PathBuf> {
+        Ok(path(folder, id)?.with_extension("helpers"))
     }
 
     /// The conversations in `folder`, newest first.
@@ -234,7 +261,11 @@ impl Conversation {
     }
 
     pub fn delete(folder: &Path, id: &str) -> Result<()> {
-        Ok(fs::remove_file(path(folder, id)?)?)
+        fs::remove_file(path(folder, id)?)?;
+        match fs::remove_dir_all(Conversation::helpers_folder(folder, id)?) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     pub fn id(&self) -> &str {

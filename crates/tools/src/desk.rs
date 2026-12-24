@@ -3,8 +3,9 @@
 //! owner of the project calls [`Desk::serve`] whenever it is woken, and shows the user what
 //! [`Desk::questions`] holds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -15,11 +16,12 @@ use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
 use crate::policy::{Approval, Decision, Policy, Step};
-use crate::{Job, Question, Reply, Started};
+use crate::{Effect, Job, Question, Reply, Started};
 
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
 const TICK: Duration = Duration::from_millis(50);
+const MAX_TURNS: usize = 200;
 
 /// Wakes the owner of the desk so that it serves.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -41,6 +43,14 @@ enum Order {
         cancel: CancelToken,
         answer: Sender<Result<Reply>>,
     },
+    /// A helper takes a seat, given by the agent at `parent`.
+    Join {
+        seat: u64,
+        parent: u64,
+        agent: String,
+        tools: Vec<String>,
+        effect: Effect,
+    },
     EndTurn {
         seat: u64,
         name: String,
@@ -54,6 +64,8 @@ enum Order {
 struct Seat {
     agent: String,
     policy: Policy,
+    /// Who it works for. It goes by the mode of that agent, and has nothing to do without it.
+    parent: Option<u64>,
     /// The caller's name of its turn, and the session's.
     turn: Option<(String, String)>,
 }
@@ -111,7 +123,14 @@ pub struct Desk {
     wake: Wake,
     seats: BTreeMap<u64, Seat>,
     open: BTreeMap<u64, Open>,
-    next: u64,
+    /// Numbers for seats and questions. Callers draw some too, for their helpers.
+    next: Arc<AtomicU64>,
+    /// Seat, the caller's name and the session's name of the last turns.
+    turns: VecDeque<(u64, String, String)>,
+}
+
+fn draw(numbers: &AtomicU64) -> u64 {
+    numbers.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Desk {
@@ -123,22 +142,19 @@ impl Desk {
             wake,
             seats: BTreeMap::new(),
             open: BTreeMap::new(),
-            next: 0,
+            next: Arc::default(),
+            turns: VecDeque::new(),
         }
-    }
-
-    fn number(&mut self) -> u64 {
-        self.next += 1;
-        self.next
     }
 
     /// Lets an agent work in the project. `agent` is what the user reads.
     pub fn seat(&mut self, agent: &str, policy: Policy) -> Caller {
-        let seat = self.number();
+        let seat = draw(&self.next);
         let agent = agent.to_owned();
         let entry = Seat {
             agent,
             policy,
+            parent: None,
             turn: None,
         };
         self.seats.insert(seat, entry);
@@ -147,8 +163,34 @@ impl Desk {
                 seat,
                 outbox: self.outbox.clone(),
                 wake: Arc::clone(&self.wake),
+                numbers: Arc::clone(&self.next),
             }),
         }
+    }
+
+    /// What the session calls the turn that `caller` calls `name`.
+    pub fn turn_of(&self, caller: &Caller, name: &str) -> Option<&str> {
+        let mut turns = self.turns.iter().rev();
+        let found = turns.find(|(seat, known, _)| *seat == caller.seat.seat && known == name);
+        found.map(|(_, _, id)| id.as_str())
+    }
+
+    /// What a helper may do changes with the agent it works for. `false`: that one is gone.
+    fn follow_parent(&mut self, seat: u64) -> bool {
+        let Some(parent) = self.seats.get(&seat).and_then(|seat| seat.parent) else {
+            return true;
+        };
+        let Some(mode) = self.seats.get(&parent).map(|parent| parent.policy.mode()) else {
+            return false;
+        };
+        if let Some(seat) = self
+            .seats
+            .get_mut(&seat)
+            .filter(|seat| seat.policy.mode() != mode)
+        {
+            seat.policy.set_mode(mode);
+        }
+        true
     }
 
     pub fn policy_mut(&mut self, caller: &Caller) -> Option<&mut Policy> {
@@ -215,13 +257,21 @@ impl Desk {
                 cancel,
                 answer,
             } => {
-                if cancel.is_cancelled() {
+                if cancel.is_cancelled() || !self.follow_parent(seat) {
                     return;
                 }
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
                 };
+                let name = turn.name.clone();
                 let turn = place.turn(&turn, state);
+                let known = |(at, _, id): &(u64, String, String)| *at == seat && *id == turn;
+                if !self.turns.iter().any(known) {
+                    self.turns.push_back((seat, name, turn.clone()));
+                    if self.turns.len() > MAX_TURNS {
+                        self.turns.pop_front();
+                    }
+                }
                 let step = place.policy.start(state, &turn, &tool, &arguments);
                 let call = Handed {
                     seat,
@@ -234,6 +284,25 @@ impl Desk {
                     Ok(Step::Ask(approval)) => self.keep(call, Waits::Approval(approval)),
                     Err(error) => call.answer(Err(error)),
                 }
+            }
+            Order::Join {
+                seat,
+                parent,
+                agent,
+                tools,
+                effect,
+            } => {
+                let Some(giver) = self.seats.get(&parent) else {
+                    return;
+                };
+                let tools: Vec<&str> = tools.iter().map(String::as_str).collect();
+                let entry = Seat {
+                    agent,
+                    policy: giver.policy.narrowed(&tools, effect),
+                    parent: Some(parent),
+                    turn: None,
+                };
+                self.seats.insert(seat, entry);
             }
             Order::EndTurn { seat, name } => {
                 let Some(place) = self.seats.get_mut(&seat) else {
@@ -256,7 +325,7 @@ impl Desk {
     }
 
     fn keep(&mut self, call: Handed, waits: Waits) {
-        let id = self.number();
+        let id = draw(&self.next);
         self.open.insert(id, Open { call, waits });
     }
 
@@ -372,6 +441,7 @@ struct Place {
     seat: u64,
     outbox: Sender<Order>,
     wake: Wake,
+    numbers: Arc<AtomicU64>,
 }
 
 impl Drop for Place {
@@ -392,6 +462,28 @@ impl Caller {
         let sent = self.seat.outbox.send(order).is_ok();
         (self.seat.wake)();
         sent
+    }
+
+    /// A seat for a helper of this agent: some of its tools, up to `effect`, and no approvals. It is
+    /// worth nothing once this agent is gone.
+    #[must_use]
+    pub fn helper(&self, agent: &str, tools: &[String], effect: Effect) -> Caller {
+        let seat = draw(&self.seat.numbers);
+        self.send(Order::Join {
+            seat,
+            parent: self.seat.seat,
+            agent: agent.to_owned(),
+            tools: tools.to_vec(),
+            effect,
+        });
+        Caller {
+            seat: Arc::new(Place {
+                seat,
+                outbox: self.seat.outbox.clone(),
+                wake: Arc::clone(&self.seat.wake),
+                numbers: Arc::clone(&self.seat.numbers),
+            }),
+        }
     }
 
     /// Hands a call in and waits for the answer.

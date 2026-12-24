@@ -9,6 +9,8 @@ Item {
     property string projectName: ""
     property string summary: ""
     property bool canExport: false
+    property bool chatting: false
+    signal chatToggled(bool on)
     readonly property real safeTop: SafeArea.margins.top
     signal backRequested
     signal renameRequested
@@ -35,7 +37,7 @@ Item {
         Interactive {
             id: title
             anchors.left: back.right
-            anchors.right: more.left
+            anchors.right: chat.left
             anchors.verticalCenter: parent.verticalCenter
             height: Theme.controlHeight
             name: "Rename project"
@@ -70,6 +72,16 @@ Item {
                     Accessible.ignored: true
                 }
             }
+        }
+        IconBtn {
+            id: chat
+            anchors.right: more.left
+            anchors.verticalCenter: parent.verticalCenter
+            icon: "bot"
+            name: "Chat"
+            checkable: true
+            follows: root.chatting
+            onToggled: on => root.chatToggled(on)
         }
         IconBtn {
             id: more

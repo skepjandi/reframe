@@ -63,7 +63,8 @@ FocusScope {
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
         { id: "teleprompter", icon: "monitor-play", label: "Prompter" },
-        { id: "smart", icon: "sparkles", label: "Smart tools" }
+        { id: "smart", icon: "sparkles", label: "Smart tools" },
+        { id: "chat", icon: "bot", label: "Chat" }
     ]
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
@@ -76,6 +77,14 @@ FocusScope {
     property string shortcutConflictWarning: ""
     signal shortcutRebindRequested(string action, string keys)
     signal shortcutsResetRequested
+    // "edit" or "chat": two arrangements of the same player, timeline and selection
+    property string workspace: "edit"
+    readonly property bool chatting: workspace === "chat"
+    property Component chatSlot: null
+    // the clips the agent changed last
+    property var markedClips: []
+    signal workspacePicked(string id)
+    signal agentSettingsRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -100,6 +109,7 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
@@ -220,6 +230,8 @@ FocusScope {
             root.duplicateRequested()
         } else if (id === "crop") {
             playerFrame.cropToggled(!playerFrame.cropping)
+        } else if (id === "chat") {
+            root.workspacePicked("chat")
         } else if (id === "more") {
             clipMenuPopup.openAt(null)
         } else {
@@ -234,6 +246,7 @@ FocusScope {
         else if (id === "save") root.saveRequested()
         else if (id === "saveas") root.saveAsRequested()
         else if (id === "licences") root.licencesRequested()
+        else if (id === "agent") root.agentSettingsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -268,6 +281,7 @@ FocusScope {
         else if (id === "redo") root.redoRequested()
         else if (id === "export") root.exportRequested()
         else if (id === "sheet") shortcuts.open()
+        else if (id === "workspace") root.workspacePicked(root.chatting ? "edit" : "chat")
         else if (event.key === Qt.Key_Escape && playerFrame.fullscreen) root.fullscreenToggled(false)
         else if (event.key === Qt.Key_Back && playerFrame.fullscreen) root.fullscreenToggled(false)
         else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
@@ -292,11 +306,11 @@ FocusScope {
         }
     }
 
-    readonly property Component toolPanelSlot: toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
+    readonly property Component toolPanelSlot: tool === "chat" ? (chatting ? null : chatSlot) : toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
 
     PlayerFrame {
         id: playerFrame
-        parent: fullscreen ? fullHost : (Theme.phone ? phonePlayerHost : deskPlayerHost)
+        parent: fullscreen ? fullHost : (Theme.phone ? phonePlayerHost : (root.chatting ? chatPlayerHost : deskPlayerHost))
         anchors.fill: parent
         onFullscreenChanged: forceActiveFocus()
         onFullscreenToggled: on => root.fullscreenToggled(on)
@@ -338,7 +352,7 @@ FocusScope {
     // ---- the timeline with its toolbar ------------------------------------------------------------
     Item {
         id: timelineBox
-        parent: Theme.phone ? phoneTimelineHost : deskTimelineHost
+        parent: Theme.phone ? phoneTimelineHost : (root.chatting ? chatTimelineHost : deskTimelineHost)
         anchors.fill: parent
         implicitHeight: Theme.trackHeight * 4 + Theme.rulerHeight + Theme.controlHeight + Theme.space4
         Rectangle {
@@ -420,6 +434,7 @@ FocusScope {
                 pixelsPerSecond: root.pixelsPerSecond
                 snapping: root.snapping
                 selection: root.selection
+                marked: root.markedClips
                 keySequences: root.keySequences
                 onClipMenuRequested: (clip, x, y) => clipMenuPopup.popupAt(x, y)
                 onMarkerMenuRequested: (id, x, y) => {
@@ -453,6 +468,12 @@ FocusScope {
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
             onActivated: root.openRename()
+        }
+        Segmented {
+            name: "Workspace"
+            model: [{ value: "chat", label: "Chat" }, { value: "edit", label: "Edit" }]
+            selection: root.chatting ? 0 : 1
+            onPicked: (index, value) => root.workspacePicked(value)
         }
         Progress {
             visible: root.exportStatus.state === "running"
@@ -488,10 +509,52 @@ FocusScope {
         width: parent.width - 2 * Theme.space2
         height: parent.height - y - Theme.space2
 
+        // the chat beside the player over the timeline
+        SplitPane {
+            id: chatLayout
+            visible: !Theme.phone && root.chatting
+            anchors.fill: parent
+            orientation: Qt.Horizontal
+            storeKey: "shell.chat." + LayoutClass.name
+            name: "Chat divider"
+            Item {
+                SplitView.preferredWidth: chatLayout.stored(0, 400)
+                SplitView.minimumWidth: 300
+                Panel {
+                    anchors.fill: parent
+                    title: "Chat"
+                    SlotHost {
+                        slot: !Theme.phone && root.chatting ? root.chatSlot : null
+                        emptyIcon: "bot"
+                    }
+                }
+            }
+            ColumnLayout {
+                SplitView.fillWidth: true
+                SplitView.minimumWidth: 300
+                spacing: Theme.space2
+                Panel {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    title: "Player"
+                    Item {
+                        id: chatPlayerHost
+                        anchors.fill: parent
+                        anchors.margins: Theme.space2
+                    }
+                }
+                Item {
+                    id: chatTimelineHost
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Theme.trackHeight * 2 + Theme.rulerHeight + Theme.controlHeight + Theme.space5
+                }
+            }
+        }
+
         // desktop and tablet
         SplitPane {
             id: vertical
-            visible: !Theme.phone
+            visible: !Theme.phone && !root.chatting
             anchors.fill: parent
             orientation: Qt.Vertical
             storeKey: "shell.vertical"
@@ -598,6 +661,9 @@ FocusScope {
         anchors.fill: parent
         anchors.leftMargin: root.SafeArea.margins.left
         anchors.rightMargin: root.SafeArea.margins.right
+        // the keyboard pushes the chat up; the player gives way but stays
+        readonly property real keyboard: root.chatting && Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+        anchors.bottomMargin: keyboard
         columns: root.landscape ? 2 : 1
         rowSpacing: 0
         columnSpacing: 0
@@ -608,6 +674,8 @@ FocusScope {
             projectName: root.projectName
             summary: root.canvasSummary
             canExport: root.canExport
+            chatting: root.chatting
+            onChatToggled: on => root.workspacePicked(on ? "chat" : "edit")
             onBackRequested: root.backRequested()
             onRenameRequested: root.openRename()
             onMoreRequested: projectActions.openAt(null)
@@ -644,10 +712,23 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: root.landscape
             Layout.preferredWidth: root.landscape ? Math.round(phoneLayout.width * 0.54) : -1
-            Layout.preferredHeight: root.landscape ? -1 : phoneTimelineHost.preferredHeight + bottomArea.Layout.preferredHeight
+            Layout.preferredHeight: root.landscape ? -1 : root.chatting ? Math.round(phoneLayout.height * 0.55) : phoneTimelineHost.preferredHeight + bottomArea.Layout.preferredHeight
             spacing: 0
+            Rectangle {
+                visible: root.chatting
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: Theme.panel
+                SlotHost {
+                    anchors.topMargin: Theme.space1
+                    anchors.bottomMargin: Theme.space2 + (phoneLayout.keyboard > 0 ? 0 : root._safeBottom)
+                    slot: Theme.phone && root.chatting ? root.chatSlot : null
+                    emptyIcon: "bot"
+                }
+            }
             Item {
                 id: phoneTimelineHost
+                visible: !root.chatting
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
@@ -659,6 +740,7 @@ FocusScope {
             }
             Item {
                 id: bottomArea
+                visible: !root.chatting
                 readonly property real toolbarArea: Theme.toolbarHeight + root._safeBottom
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(toolbarArea, dockedPanel.height)
@@ -755,14 +837,14 @@ FocusScope {
             { id: "linked", label: "Edit linked clips together", icon: "link", checked: timelineView.linkedEditing },
             { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
-                 [licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
+                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: "New project", icon: "folder-plus" }
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
-                 [licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
+                 [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

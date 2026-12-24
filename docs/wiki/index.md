@@ -32,7 +32,9 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Update Crate](./update-crate.md) | Self-update from GitHub Releases on Windows and Linux: release check, verified download, in-place install, the opt-in setting |
 | [Agent Crate](./agent-crate.md) | The model layer of the built-in agent: streamed, tool-using conversations with the user's own provider (Anthropic, OpenAI, Gemini, OpenAI-compatible servers) |
 | [Agent Tools](./agent-tools.md) | Every tool and edit an agent can use, with arguments; generated from the code |
+| [Chat and AI Settings](./chat-and-ai-settings.md) | The Chat workspace, providers, keys, consent and what was sent |
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
+| [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |

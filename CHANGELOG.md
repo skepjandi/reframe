@@ -8,6 +8,27 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): edit by chatting, with your own AI provider
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- A new *Chat* workspace: say what you want, watch the steps, approve exports, and undo or compare everything from one request. *Edit* is one click or `Ctrl+J` away and shows the same project.
+- *AI settings*: choose Anthropic, OpenAI, Google Gemini, OpenRouter, a server of your own or a model on your computer. The key is kept in the system's key store. Nothing is sent until you agree to what goes where, and you can look at everything that was sent.
+- Without a provider nothing changes: the app opens in *Edit* and makes no connection.
+- *Other programs*: let Claude Code, Gemini CLI and others on your computer edit the open project. `reframe-app mcp --project <folder>` serves a project without a window.
+- **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
+
+Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+
+### feat(agent): a runtime for helpers
+
+**Area:** `feat(agent)`
+
+- Groundwork: the agent can give parts of its work to helpers that run beside it, each with its own budget and fewer rights, and that bring back a checked result. They survive a restart and stop with the agent.
+- All requests to one provider now share a pace, so that agents do not run into its limits for each other.
+
+No helper is part of reframe yet.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
@@ -17,6 +38,7 @@ All notable changes to reframe are documented here.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(core): choose how the colours of a project are calculated
 
 **Area:** `feat(core)`, `feat(render)`, `feat(media)`
@@ -81,6 +103,7 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+
 ### feat(render): graphics are drawn, and clips can have motion blur
 
 **Area:** `feat(render)`
@@ -200,6 +223,7 @@ Not verified: the frame rate on a phone.
 - Subtitle files match what is on screen.
 
 Not verified: a real transcription, which needs the speech models.
+
 ### perf(render): smooth playback of two clips from one recording, and less memory
 
 **Area:** `perf(render)`, `perf(media)`
