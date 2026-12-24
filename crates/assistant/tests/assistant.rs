@@ -549,8 +549,9 @@ fn without_pictures_the_agent_has_no_eyes() {
         "this model reads no pictures"
     );
     app.act("set_sending", json!({ "pictures": false, "media": false }));
-    let picture = json!({ "text": "See", "pictures": ["/9j/4AAQ"] });
-    assert!(app.try_act("send", picture).is_err());
+    app.say("Hi");
+    app.until(|app| app.ended(2));
+    assert!(!server.asked()[1].contains("\"look\""));
 }
 
 #[test]

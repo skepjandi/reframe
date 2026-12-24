@@ -16,6 +16,7 @@ Column {
     readonly property bool canSend: ready && input.text.trim() !== ""
     signal sent(string text, var without)
     signal stopped
+    signal mediaRequested
     signal takenBack(real id, string text)
     spacing: Theme.space2
 
@@ -132,6 +133,12 @@ Column {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.space1
             spacing: Theme.space1
+            IconBtn {
+                icon: "paperclip"
+                name: "Add media to the project"
+                round: true
+                onActivated: root.mediaRequested()
+            }
             IconBtn {
                 visible: root.working
                 icon: "square"

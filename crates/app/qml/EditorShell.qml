@@ -63,7 +63,8 @@ FocusScope {
         { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
         { id: "captions", icon: "captions", label: "Captions" },
         { id: "teleprompter", icon: "monitor-play", label: "Prompter" },
-        { id: "smart", icon: "sparkles", label: "Smart tools" }
+        { id: "smart", icon: "sparkles", label: "Smart tools" },
+        { id: "chat", icon: "bot", label: "Chat" }
     ]
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
@@ -80,6 +81,8 @@ FocusScope {
     property string workspace: "edit"
     readonly property bool chatting: workspace === "chat"
     property Component chatSlot: null
+    // the clips the agent changed last
+    property var markedClips: []
     signal workspacePicked(string id)
     signal agentSettingsRequested
     property Component mediaSlot: null
@@ -227,6 +230,8 @@ FocusScope {
             root.duplicateRequested()
         } else if (id === "crop") {
             playerFrame.cropToggled(!playerFrame.cropping)
+        } else if (id === "chat") {
+            root.workspacePicked("chat")
         } else if (id === "more") {
             clipMenuPopup.openAt(null)
         } else {
@@ -301,7 +306,7 @@ FocusScope {
         }
     }
 
-    readonly property Component toolPanelSlot: toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
+    readonly property Component toolPanelSlot: tool === "chat" ? (chatting ? null : chatSlot) : toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
 
     PlayerFrame {
         id: playerFrame
@@ -429,6 +434,7 @@ FocusScope {
                 pixelsPerSecond: root.pixelsPerSecond
                 snapping: root.snapping
                 selection: root.selection
+                marked: root.markedClips
                 keySequences: root.keySequences
                 onClipMenuRequested: (clip, x, y) => clipMenuPopup.popupAt(x, y)
                 onMarkerMenuRequested: (id, x, y) => {

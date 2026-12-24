@@ -19,6 +19,8 @@ Item {
     readonly property alias composer: composer
     readonly property alias list: list
     readonly property bool empty: list.count === 0
+    property bool projectEmpty: false
+    signal mediaRequested
     signal setupRequested
     signal changesRequested(string turn)
     signal linkRequested(string address)
@@ -140,13 +142,20 @@ Item {
         anchors.fill: list
         visible: root.empty
         icon: "bot"
-        title: root.missing ? root.missing.title : "What do you want to change?"
-        hint: root.missing ? root.missing.hint : "Try “cut the pauses”, “add captions” or “make a 30 second version”. Every turn can be undone."
+        title: root.missing ? root.missing.title : (root.projectEmpty ? "What do you want to make?" : "What do you want to change?")
+        hint: root.missing ? root.missing.hint : root.projectEmpty ? "Add your videos, then say what they should become." : "Try “cut the pauses”, “add captions” or “make a 30 second version”. Every turn can be undone."
         Btn {
             visible: root.missing !== null
             text: root.missing ? root.missing.action : ""
             variant: "primary"
             onActivated: root.setupRequested()
+        }
+        Btn {
+            visible: root.missing === null && root.projectEmpty
+            text: "Add media"
+            icon: "folder-plus"
+            variant: "primary"
+            onActivated: root.mediaRequested()
         }
     }
     Column {
@@ -176,6 +185,7 @@ Item {
                     composer.text = text
             }
             onStopped: root.call("stop", {})
+            onMediaRequested: root.mediaRequested()
             onTakenBack: (id, text) => {
                 if (root.call("take_back", { id: id }).result.taken)
                     composer.text = text

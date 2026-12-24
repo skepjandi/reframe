@@ -1,6 +1,6 @@
 # Connect an Agent
 
-> **Status: Implemented** for a project folder (`reframe mcp`). The server inside the running app (`reframe_mcp::Live`) is built and tested; its switch in Settings comes with the agent's interface.
+> **Status: Implemented.** A project folder: `reframe mcp`. The project that is open in the app: *AI settings*, *Other programs*.
 
 Claude Code, Codex, Gemini CLI, opencode, Cursor and other programs can edit a reframe project through the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28). They get the [same tools](./agent-tools.md), [permissions](./agent-security.md) and undo as the built-in agent. Desktop only.
 
@@ -10,6 +10,8 @@ Claude Code, Codex, Gemini CLI, opencode, Cursor and other programs can edit a r
 cargo build --release -p reframe-cli --features mcp
 reframe mcp --project "My video.reframe"
 ```
+
+The app's own program does the same: `reframe-app mcp --project "<folder>"`, so nothing has to be built.
 
 The client starts this program itself and talks to it over standard input and output. There is no port and no password. Examples:
 
@@ -26,7 +28,7 @@ The client starts this program itself and talks to it over standard input and ou
 
 ## The project that is open in the app
 
-`Live` listens on `127.0.0.1`, on port 47823 or another one if that is taken. It is off until the user turns it on.
+`Live` listens on `127.0.0.1`, on port 47823 or another one if that is taken. It is off until the user turns it on in *AI settings*, which then shows the commands for each client with the address and token in them. What the program wants to export is asked for in the chat.
 
 - Every request needs a random token of 32 bytes. It lives in the app's settings folder in a file that only the user can read, is compared in constant time, and can be renewed.
 - A request with an `Origin` header is refused, so no web page can use it. `Host` must be `127.0.0.1` or `localhost`, which stops names that lead to this computer from outside.

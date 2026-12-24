@@ -121,6 +121,7 @@ if [ "${AAB:-0}" = 1 ]; then
   AAB_FILE="$(find "$OUT/build/outputs/bundle/release" -name '*.aab' | head -n 1)"
   [ -n "$AAB_FILE" ] || { echo "android-build: no AAB produced" >&2; exit 1; }
   scripts/check-qt-licenses.sh "$AAB_FILE"
+  scripts/check-android-permissions.sh "$AAB_FILE"
   echo "android-build: PASS $AAB_FILE ($(du -h "$AAB_FILE" | cut -f1))"
   exit 0
 fi
@@ -129,5 +130,6 @@ fi
 
 APK="$(find "$OUT/build/outputs/apk/debug" -name '*.apk' | head -n 1)"
 [ -n "$APK" ] || { echo "android-build: no APK produced" >&2; exit 1; }
+scripts/check-android-permissions.sh "$APK"
 scripts/check-qt-licenses.sh "$APK"
 echo "android-build: PASS $APK ($(du -h "$APK" | cut -f1))"

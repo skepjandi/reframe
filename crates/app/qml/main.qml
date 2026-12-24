@@ -47,6 +47,17 @@ ApplicationWindow {
     }
     // Chat or Edit, remembered for each project. Without a provider a project opens in Edit.
     property string workspace: "edit"
+    // The project page asks what to make: a new project, with that as the first message.
+    function makeFrom(text) {
+        win.guardedReplace(function () {
+            win.newProject(1080, 1920)
+            win.page = "editor"
+            Qt.callLater(function () {
+                win.pickWorkspace("chat")
+                chatStore.draft = text
+            })
+        })
+    }
     function pickWorkspace(id) {
         workspace = id
         var all = JSON.parse(layoutSettings.workspaces || "{}")
@@ -1012,6 +1023,7 @@ ApplicationWindow {
         mediaSlot: mediaPanel
         workspace: win.workspace
         chatSlot: chatPanel
+        markedClips: win.agentStatus.changed.map(String)
         onWorkspacePicked: id => win.pickWorkspace(id)
         onAgentSettingsRequested: agentSettingsDialog.open()
         detailsSlot: inspectorPanel
@@ -1230,6 +1242,8 @@ ApplicationWindow {
             status: win.agentStatus
             settings: win.agentSettings
             run: win.agent
+            projectEmpty: assetData.assets.length === 0
+            onMediaRequested: win.requestImport()
             onSetupRequested: agentSettingsDialog.open()
             onChangesRequested: turn => win.showChanges(turn)
             onLinkRequested: address => win.openLink(address)
@@ -1603,6 +1617,8 @@ ApplicationWindow {
     // ---- the phone's start page and sheets ----------------------------------------------------------
     ProjectHome {
         id: home
+        canAsk: win.agentStatus.ready === "ready"
+        onMakeRequested: text => win.makeFrom(text)
         anchors.fill: parent
         recent: recentData
         resumeName: project.dirty || project.clip_count > 0 ? project.name : ""

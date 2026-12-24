@@ -33,6 +33,12 @@ serde_json.workspace = true
 # Other programs reach the open project only on a desktop.
 [target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
 reframe-assistant = { path = "../assistant", features = ["connect"] }
+reframe-mcp = { path = "../mcp" }
+reframe-tools = { path = "../tools" }
+
+# Hands Android's context to the key store (crates/assistant).
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
 
 # Releases are downloaded from GitHub only here; the store builds (macOS, iOS, Android) have no
 # update transport.

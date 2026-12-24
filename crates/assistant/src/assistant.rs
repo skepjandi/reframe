@@ -6,11 +6,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
-use reframe_agent::model::{Cancel, Media, ModelError, ModelInfo, Provider, Usage};
+use reframe_agent::model::{Cancel, ModelError, ModelInfo, Provider, Usage};
 use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
@@ -31,7 +30,6 @@ use crate::settings::{Model, Settings};
 const WORDS: Duration = Duration::from_millis(50);
 const FOLDER: &str = "conversations";
 const MAX_MESSAGE: usize = 50_000;
-const MAX_PICTURE: usize = 5 * 1024 * 1024;
 
 /// Every action [`Assistant::act`] knows.
 pub const ACTIONS: [&str; 31] = [
@@ -112,11 +110,13 @@ pub struct Assistant {
     /// The turn that runs, as the agent calls it.
     turn: Option<String>,
     /// Texts of messages that wait, by number.
-    texts: Vec<(u64, String, usize)>,
+    texts: Vec<(u64, String)>,
     usage: (Usage, Option<u64>),
     /// Where the agent left the project.
     seen: Option<u64>,
     comparing: bool,
+    /// The clips the last turn changed, for marking them.
+    marked: Vec<u64>,
     drawn: Instant,
     words: bool,
     status_changed: bool,
@@ -134,9 +134,6 @@ struct Send {
     /// Waits until the turn is over.
     #[serde(default)]
     after: bool,
-    /// JPEG or PNG, as base64.
-    #[serde(default)]
-    pictures: Vec<String>,
     /// Kinds of context the user took away.
     #[serde(default)]
     without: Vec<String>,
@@ -159,6 +156,11 @@ fn number(arguments: &Value, name: &str) -> Result<u64, String> {
 fn flag(arguments: &Value, name: &str) -> Result<bool, String> {
     let flag = arguments[name].as_bool();
     flag.ok_or_else(|| format!("`{name}` is missing"))
+}
+
+fn changed_clips(state: &EditorState, turn: &str) -> Vec<u64> {
+    let clips = state.clips_changed_by(turn).into_iter();
+    clips.map(|clip| clip.0).collect()
 }
 
 impl Assistant {
@@ -191,6 +193,7 @@ impl Assistant {
             usage: (Usage::default(), None),
             seen: None,
             comparing: false,
+            marked: Vec::new(),
             drawn: Instant::now(),
             words: false,
             status_changed: true,
@@ -510,6 +513,7 @@ impl Assistant {
         self.close_agent();
         let records = conversation.as_ref().map(Conversation::records);
         self.chat = Chat::read(records.unwrap_or_default());
+        self.marked.clear();
         self.usage = conversation
             .as_ref()
             .map(Conversation::used)
@@ -530,28 +534,9 @@ impl Assistant {
         if words.is_empty() || words.len() > MAX_MESSAGE {
             return Err("a message has 1 to 50,000 letters".to_owned());
         }
-        let mut pictures = Vec::new();
-        for picture in &message.pictures {
-            let data = base64::engine::general_purpose::STANDARD.decode(picture);
-            let data = data.map_err(|_| "not a picture")?;
-            let mime = match data.as_slice() {
-                [0xff, 0xd8, ..] => "image/jpeg",
-                [0x89, b'P', b'N', b'G', ..] => "image/png",
-                _ => return Err("not a picture".to_owned()),
-            };
-            if data.len() > MAX_PICTURE || !self.settings.pictures {
-                return Err("this picture cannot be sent".to_owned());
-            }
-            pictures.push(Media {
-                mime: mime.to_owned(),
-                data: Arc::from(data),
-            });
-        }
         self.start_agent()?;
         let chips = context::chips(state, self.seen);
-        let count = pictures.len();
         let sent = Message {
-            pictures,
             context: context::text(&chips, &message.without),
             ..Message::new(words)
         };
@@ -565,7 +550,7 @@ impl Assistant {
             .as_ref()
             .ok_or("the agent could not be started")?;
         let id = agent.send(sent, when);
-        self.texts.push((id, words.to_owned(), count));
+        self.texts.push((id, words.to_owned()));
         self.status_changed = true;
         Ok(json!({ "message": id }))
     }
@@ -613,11 +598,14 @@ impl Assistant {
                 self.chat.take(event);
                 return;
             }
-            Event::TurnStarted { turn } => self.turn = Some(turn),
+            Event::TurnStarted { turn } => {
+                self.turn = Some(turn);
+                self.marked.clear();
+            }
             Event::Delivered { message } => {
                 if let Some(at) = self.texts.iter().position(|(id, ..)| *id == message) {
-                    let (_, text, pictures) = self.texts.remove(at);
-                    self.chat.user(text, pictures);
+                    let (_, text) = self.texts.remove(at);
+                    self.chat.user(text, 0);
                     // The first message gives the conversation its name.
                     self.list();
                 }
@@ -626,7 +614,9 @@ impl Assistant {
             Event::TurnEnded { turn, outcome } => {
                 let caller = self.caller.as_ref();
                 let id = caller.and_then(|caller| self.desk.turn_of(caller, &turn));
-                self.chat.end(id.unwrap_or_default().to_owned(), outcome);
+                let id = id.unwrap_or_default().to_owned();
+                self.marked = changed_clips(state, &id);
+                self.chat.end(id, outcome);
                 self.turn = None;
                 self.seen = Some(state.revision());
             }
@@ -704,6 +694,7 @@ impl Assistant {
             "mode": self.settings.mode,
             "asking": self.wants_attention(),
             "comparing": self.comparing,
+            "changed": self.marked,
             "conversation": self.current,
             "conversations": self.saved,
             "tokens": usage.input + usage.output,
@@ -904,13 +895,14 @@ impl Assistant {
                     .ok_or_else(|| "there is no such step".to_owned())
             }
             "changes" => {
-                let clips = state.clips_changed_by(text(arguments, "turn")?);
-                let clips: Vec<u64> = clips.into_iter().map(|clip| clip.0).collect();
+                let clips = changed_clips(state, text(arguments, "turn")?);
                 Ok(json!({ "clips": clips }))
             }
             "undo_turn" => {
                 let undone = state.undo_turn(text(arguments, "turn")?);
                 let steps = undone.map_err(|error| error.to_string())?;
+                self.marked.clear();
+                self.status_changed = true;
                 Ok(json!({ "steps": steps }))
             }
             "compare" => {

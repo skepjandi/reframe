@@ -44,9 +44,17 @@ release_macos() {
   <key>com.apple.security.app-sandbox</key><true/>
   <key>com.apple.security.files.user-selected.read-write</key><true/>
   <key>com.apple.security.device.audio-input</key><true/>
+  <key>com.apple.security.network.client</key><true/>
+  <key>com.apple.security.network.server</key><true/>
 </dict></plist>
 PLIST
   codesign --force --deep --sign - --entitlements dist/Reframe.entitlements "$app"
+  # Outgoing: the AI provider the user sets up. Incoming, on 127.0.0.1 only: signing in to a provider
+  # in the browser, and the switch for other programs of this computer (docs/wiki/security.md).
+  local signed; signed="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)"
+  local need; for need in client server; do
+    grep -q "com.apple.security.network.$need" <<<"$signed" || { echo "release: the app lacks network.$need" >&2; exit 1; }
+  done
   rm -rf "$work"; mkdir -p "$work/Reframe.xcarchive/Products/Applications"
   cp -RX "$app" "$work/Reframe.xcarchive/Products/Applications/"
   cat > "$work/Reframe.xcarchive/Info.plist" <<PLIST

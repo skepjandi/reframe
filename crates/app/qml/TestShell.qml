@@ -25,6 +25,7 @@ QtObject {
         stageStates()
         licences()
         gallery()
+        longChat()
     }
     function shell(w, h) {
         t.width = w
@@ -757,6 +758,34 @@ QtObject {
         t.check(!d.opened, "phone: Escape closes the dialog from the list")
     }
 
+    // 500 messages: only the rows on screen exist, and a word that arrives leaves the others alone.
+    function longChat() {
+        t.setClass("desktop")
+        var store = t.make('ChatStore {}')
+        var items = []
+        for (var i = 0; i < 500; i++)
+            items.push(i % 2 ? { index: i, kind: "answer", blocks: [{ kind: "paragraph", text: "Answer <b>" + i + "</b>" }] }
+                             : { index: i, kind: "user", text: "Message " + i, pictures: 0 })
+        store.apply(JSON.stringify({ reset: true, count: 500, items: items }))
+        var view = t.make('ChatView { width: 400; height: 600; status: ({ ready: "ready", working: true, mode: "edit", tokens: 0 }) }')
+        view.store = store
+        t.settle()
+        t.eq(view.list.count, 500, "every message is there")
+        t.check(view.list.contentItem.children.length < 60, "only rows near the screen exist: " + view.list.contentItem.children.length)
+        t.check(view.list.atYEnd, "the chat opens at its end")
+        var last = view.list.itemAtIndex(499), before = view.list.itemAtIndex(498)
+        t.check(last !== null && before !== null, "the last messages are drawn")
+        store.apply(JSON.stringify({ reset: false, count: 500, items: [{ index: 499, kind: "answer", blocks: [{ kind: "paragraph", text: "More" }] }] }))
+        t.settle()
+        t.check(view.list.itemAtIndex(498) === before && view.list.itemAtIndex(499) === last, "a word that arrives makes no row anew")
+        t.eq(last.item.blocks[0].text, "More", "the word is shown")
+        view.list.positionViewAtBeginning()
+        view.atEnd = false
+        store.apply(JSON.stringify({ reset: false, count: 501, items: [{ index: 500, kind: "note", note: "shortened" }] }))
+        t.settle()
+        t.check(view.list.atYBeginning, "a new message does not pull the reader away")
+        t.clear()
+    }
     function gallery() {
         t.setClass("desktop")
         var g = t.make('ComponentGallery { anchors.fill: parent }')
