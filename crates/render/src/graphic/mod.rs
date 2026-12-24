@@ -24,6 +24,7 @@ use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
     Fit, Graphic, ImageFit, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Place,
 };
+use reframe_core::motion::{Motion, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Align, Shadow, TextContent};
@@ -31,9 +32,7 @@ use reframe_core::time::Ticks;
 use reframe_core::visual::BlendMode as CoreBlend;
 use reframe_engine::{BlurKind, ResizeFilter, blur, resize};
 use reframe_frame::Frame;
-use reframe_fx::text::{
-    TextStyle, measure_text, render_text_animated_detailed, render_text_detailed,
-};
+use reframe_fx::text::{TextStyle, measure_text};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, Pattern, Pixmap, PixmapPaint, SpreadMode, Transform,
 };
@@ -43,6 +42,7 @@ use kept::Still;
 use shape::StrokeNow;
 
 use crate::error::{RenderError, Result};
+use crate::look;
 use crate::renderer::{Ctx, Renderer};
 use crate::source::{self, lock};
 use crate::text;
@@ -71,6 +71,8 @@ struct At {
     /// Whether it changes its place, and its size, while the clip plays.
     moves: bool,
     grows: bool,
+    /// How far animations have moved it from where it rests, in pixels.
+    drift: [f32; 2],
 }
 
 /// A rectangle of pixels: left, top, right, bottom.
@@ -255,6 +257,8 @@ impl Renderer {
         let size = (side(full[0]), side(full[1]));
         let density = f64::from(size.0) / own;
 
+        let ears = |listen: &_, rel| self.hears(ctx.project, clip, listen, rel);
+        let motions = clip.motions(rel, &ears);
         let mut artist = Artist {
             renderer: self,
             ctx,
@@ -262,12 +266,14 @@ impl Renderer {
             moment: Moment {
                 keyframes: &clip.keyframes,
                 time: rel,
+                motions: &motions,
             },
             moving: moving_nodes(clip),
             sizes: [[graphic.width, graphic.height], units],
             allowance: LAYER_ALLOWANCE * f64::from(size.0) * f64::from(size.1),
         };
-        let still = graphic.nodes.iter().all(|node| artist.is_still(node));
+        let nodes = graphic.nodes.iter();
+        let still = motions.children_rest(None) && nodes.clone().all(|node| artist.is_still(node));
         let key = match still {
             true => Some(artist.still(&graphic.nodes, &[], size)?),
             false => None,
@@ -289,6 +295,7 @@ impl Renderer {
             alpha: 1.0,
             moves: false,
             grows: false,
+            drift: [0.0, 0.0],
         };
         if still {
             artist.nodes(&mut picture, &placed, at, None)?;
@@ -312,7 +319,7 @@ impl Renderer {
         clip: &Clip,
         graphic: &Graphic,
     ) -> bool {
-        let mut still = moving_nodes(clip).is_empty();
+        let mut still = moving_nodes(clip).is_empty() && clip.animations.is_empty();
         graphic.visit(&mut |node| {
             still &= match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
@@ -422,6 +429,7 @@ impl Artist<'_> {
     /// Whether the node and everything in it looks the same at every moment.
     fn is_still(&self, node: &Node) -> bool {
         !self.moving.contains(&node.id)
+            && self.moment.motions.rests(node.id)
             && match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
                 NodeKind::Image { asset, .. } => self
@@ -461,9 +469,10 @@ impl Artist<'_> {
             let joins = nodes.get(i).is_some_and(|placed| {
                 let node = placed.node;
                 let cutter = node.matte.and_then(|matte| by_id(matte.node));
-                self.is_still(node)
-                    && cutter.is_none_or(|cutter| self.is_still(cutter.node))
-                    && !blends(node)
+                let still = |placed: &Placed<'_>| {
+                    placed.motion == Motion::REST && self.is_still(placed.node)
+                };
+                still(placed) && cutter.is_none_or(still) && !blends(node)
             });
             if joins {
                 run.push(i);
@@ -563,8 +572,16 @@ impl Artist<'_> {
             P::Height,
             P::TextSize,
         ];
-        let grows = parent.grows || self.animated(node, &sizes);
+        let motion = &placed.motion;
+        let grows = parent.grows || self.animated(node, &sizes) || motion.scale != 1.0;
+        let [x, y] = motion.offset(self.sizes[1]).map(|v| v as f32);
+        let by = parent.place;
+        let drift = [
+            parent.drift[0] + by.sx * x + by.kx * y,
+            parent.drift[1] + by.ky * x + by.sy * y,
+        ];
         At {
+            drift,
             place,
             alpha: parent.alpha,
             moves: parent.moves || grows || self.animated(node, &[P::Position]),
@@ -582,7 +599,9 @@ impl Artist<'_> {
     ) -> Result<()> {
         let node = placed.node;
         let at = self.at(placed, parent);
-        let own = self.moment.number(node, P::Opacity).unwrap_or(1.0) as f32;
+        let motion = &placed.motion;
+        let own = self.moment.number(node, P::Opacity).unwrap_or(1.0) * motion.opacity;
+        let own = own as f32;
         let alpha = parent.alpha * own;
         if alpha <= 0.0 || !at.place.is_finite() {
             return Ok(());
@@ -594,9 +613,27 @@ impl Artist<'_> {
         let layered = node.shadow.is_some()
             || node.matte.is_some()
             || node.blend != CoreBlend::Normal
-            || self.number(node, P::Blur) > 0.0
+            || self.blur_of(placed) > 0.0
+            || motion.glow > 0.0
             || (alpha < 1.0 && parts);
         let at = At { alpha, ..at };
+        let shape = !matches!(
+            node.kind,
+            NodeKind::Group { .. } | NodeKind::Text { .. } | NodeKind::Image { .. }
+        );
+        // The outline of a shape is drawn along its line, everything else from the left.
+        let wipe = match shape && node.stroke.is_some() {
+            true => motion.wipe,
+            false => look::wiped(motion),
+        };
+        let mut own = None;
+        if let Some(wipe) = wipe {
+            let Some(window) = window(wipe, placed.size) else {
+                return Ok(());
+            };
+            own = Some(self.within(canvas, mask, &window, at.place)?);
+        }
+        let mask = own.as_ref().or(mask);
         if layered && self.layered(canvas, placed, beside, parent, at, mask)? {
             return Ok(());
         }
@@ -615,12 +652,12 @@ impl Artist<'_> {
     ) -> Result<bool> {
         let node = placed.node;
         let scale = scale_of(at.place);
-        let sigma = self.number(node, P::Blur) as f32 * scale;
+        let sigma = self.blur_of(placed) as f32 * scale;
         let Some(ink) = self.ink(placed, parent.place) else {
             return Ok(true);
         };
         let view = Area([0.0, 0.0, canvas.width() as f32, canvas.height() as f32]);
-        let reach = self.reach(node, scale);
+        let reach = self.reach(placed, scale);
         let [left, top, right, bottom] = ink.within(view.grown(reach)).0;
         let (left, top) = (left.floor(), top.floor());
         let (width, height) = (right.ceil() - left, bottom.ceil() - top);
@@ -657,6 +694,11 @@ impl Artist<'_> {
             Some(shadow) => Some(cast(&layer, shadow, scale)?),
             None => None,
         };
+        let glow = match placed.motion.glow > 0.0 {
+            true => Some(self.shine(&layer, scale)?),
+            false => None,
+        };
+        let shine = placed.motion.glow as f32;
         let blend = sk_blend(node.blend);
         let one = at.alpha >= 1.0 && blend == BlendMode::SourceOver;
         if node.matte.is_none() && (shadow.is_none() || one) {
@@ -664,6 +706,9 @@ impl Artist<'_> {
                 shadow.put(canvas, 1.0, BlendMode::SourceOver, mask);
             }
             layer.put(canvas, at.alpha, blend, mask);
+            if let Some(glow) = glow {
+                glow.put(canvas, at.alpha * shine, BlendMode::Screen, mask);
+            }
             return Ok(true);
         }
         // Together first, because what follows applies to the whole.
@@ -697,7 +742,56 @@ impl Artist<'_> {
             by: [1.0, 1.0],
         };
         whole.put(canvas, at.alpha, blend, mask);
+        if let Some(glow) = glow {
+            glow.put(canvas, at.alpha * shine, BlendMode::Screen, mask);
+        }
         Ok(true)
+    }
+
+    /// What a layer casts around itself when it glows.
+    fn shine(&self, layer: &Layer, scale: f32) -> Result<Layer> {
+        let sigma = (look::GLOW * self.side()) as f32 * scale;
+        let frame = to_frame(layer.picture.clone())?;
+        let frame = blur(
+            &frame,
+            (sigma / layer.by[0]).min(1000.0),
+            BlurKind::Gaussian,
+        )?;
+        Ok(Layer {
+            picture: to_pixmap(&frame)?,
+            ..*layer
+        })
+    }
+
+    /// The shorter side of the graphic, which blur and glow go by.
+    fn side(&self) -> f64 {
+        self.sizes[1][0].min(self.sizes[1][1])
+    }
+
+    fn blur_of(&self, placed: &Placed<'_>) -> f64 {
+        self.number(placed.node, P::Blur) + placed.motion.blur * self.side()
+    }
+
+    /// `mask`, or everything, inside of `shape`.
+    fn within(
+        &self,
+        canvas: &Pixmap,
+        mask: Option<&Mask>,
+        shape: &tiny_skia::Path,
+        place: Transform,
+    ) -> Result<Mask> {
+        let mut own = match mask {
+            Some(mask) => mask.clone(),
+            None => {
+                let (w, h) = (canvas.width(), canvas.height());
+                let bad = reframe_frame::FrameError::BadDimensions(w, h);
+                let mut own = Mask::new(w, h).ok_or(bad)?;
+                own.data_mut().fill(255);
+                own
+            }
+        };
+        far::intersect(&mut own, shape, place);
+        Ok(own)
     }
 
     fn content(
@@ -707,8 +801,8 @@ impl Artist<'_> {
         at: At,
         mask: Option<&Mask>,
     ) -> Result<()> {
-        let (node, size) = (placed.node, placed.size);
-        match &node.kind {
+        let size = placed.size;
+        match &placed.node.kind {
             NodeKind::Group { clip, .. } => {
                 let mut inner = None;
                 if *clip {
@@ -716,18 +810,7 @@ impl Artist<'_> {
                     else {
                         return Ok(());
                     };
-                    let mut own = match mask {
-                        Some(mask) => mask.clone(),
-                        None => {
-                            let (w, h) = (canvas.width(), canvas.height());
-                            let bad = reframe_frame::FrameError::BadDimensions(w, h);
-                            let mut own = Mask::new(w, h).ok_or(bad)?;
-                            own.data_mut().fill(255);
-                            own
-                        }
-                    };
-                    far::intersect(&mut own, &shape, at.place);
-                    inner = Some(own);
+                    inner = Some(self.within(canvas, mask, &shape, at.place)?);
                 }
                 self.nodes(canvas, &placed.children, at, inner.as_ref().or(mask))
             }
@@ -738,20 +821,39 @@ impl Artist<'_> {
                 self.picture(canvas, placed, *asset, *fit, at, mask)
             }
             _ => {
-                self.shape(canvas, node, size, at, mask);
+                self.shape(canvas, placed, at, mask);
                 Ok(())
             }
         }
     }
 
-    fn shape(&self, canvas: &mut Pixmap, node: &Node, size: [f64; 2], at: At, mask: Option<&Mask>) {
+    /// The outline of a shape, on its way to another one if it is.
+    fn outline(&self, placed: &Placed<'_>) -> Option<tiny_skia::Path> {
+        let node = placed.node;
         let radius = self.number(node, P::CornerRadius);
-        let Some(outline) = shape::outline(node, size, radius) else {
+        let own = shape::outline(node, placed.size, radius)?;
+        let Some(morph) = placed.motion.morph else {
+            return Some(own);
+        };
+        let other = self.clip.animations.get(morph.animation)?.path.as_deref()?;
+        let other = shape::like(node, other, placed.size)?;
+        shape::between(&own, &other, morph.amount)
+    }
+
+    fn shape(&self, canvas: &mut Pixmap, placed: &Placed<'_>, at: At, mask: Option<&Mask>) {
+        let (node, size) = (placed.node, placed.size);
+        let Some(outline) = self.outline(placed) else {
             return;
         };
+        let drawn = placed.motion.drawn;
         let color = |property| self.moment.value(node, property)?.color();
         if let Some(fill) = &node.fill {
-            let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha);
+            // An outline that is being drawn fills up once most of it is there.
+            let filled = match node.stroke.is_some() {
+                true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
+                false => 1.0,
+            };
+            let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha * filled);
             far::fill(
                 canvas,
                 &outline,
@@ -762,14 +864,12 @@ impl Artist<'_> {
             );
         }
         if let Some(stroke) = &node.stroke {
+            let trim = [P::TrimStart, P::TrimEnd].map(|property| self.number(node, property));
             let now = StrokeNow {
                 color: color(P::StrokeColor),
                 width: self.number(node, P::StrokeWidth),
                 dash_offset: self.number(node, P::DashOffset),
-                trim: [
-                    self.number(node, P::TrimStart),
-                    self.number(node, P::TrimEnd),
-                ],
+                trim: [trim[0], trim[0] + (trim[1] - trim[0]) * drawn],
                 trim_offset: self.number(node, P::TrimOffset),
             };
             shape::stroke(
@@ -811,12 +911,7 @@ impl Artist<'_> {
             self.clip.duration,
             self.moment.time,
         );
-        let drawn = match animation {
-            Some((animation, progress)) => {
-                render_text_animated_detailed(&style, &content.text, &animation, progress)?
-            }
-            None => render_text_detailed(&style, &content.text)?,
-        };
+        let drawn = text::draw(&style, &content.text, animation, &placed.pieces, scale)?;
         let (width, height) = (
             f64::from(drawn.metrics.width),
             f64::from(drawn.metrics.height),
@@ -841,8 +936,14 @@ impl Artist<'_> {
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
         let upright = near(place.sx, 1.0) && near(place.sy, 1.0) && near(place.kx, 0.0);
         let quality = if upright && near(place.ky, 0.0) && !at.moves {
-            place = Transform::from_translate(place.tx.round(), place.ty.round());
-            FilterQuality::Nearest
+            // Sharp where it rests, and on its way there without a jump at the end.
+            let [dx, dy] = at.drift;
+            let rest = |at: f32, drift: f32| (at - drift).round() + drift;
+            place = Transform::from_translate(rest(place.tx, dx), rest(place.ty, dy));
+            match near(dx, dx.round()) && near(dy, dy.round()) {
+                true => FilterQuality::Nearest,
+                false => FilterQuality::Bilinear,
+            }
         } else {
             FilterQuality::Bilinear
         };
@@ -892,6 +993,11 @@ impl Artist<'_> {
         );
         let corner = [(w - dw) / 2.0, (h - dh) / 2.0].map(|v| v as f32);
         let pattern = Transform::from_row(sx as f32, 0.0, 0.0, sy as f32, corner[0], corner[1]);
+        // What the outline is drawn with is applied to the picture as well.
+        let pattern = match far::between_pixels(at.place.pre_concat(pattern)) {
+            whole if whole == at.place.pre_concat(pattern) => pattern,
+            _ => pattern.pre_scale(1.0 + 1e-5, 1.0 + 1e-5),
+        };
         let paint = tiny_skia::Paint {
             shader: Pattern::new(
                 (*picture).as_ref(),
@@ -939,8 +1045,14 @@ impl Artist<'_> {
     }
 
     /// How far blur and shadow reach past what the node paints, in pixels.
-    fn reach(&self, node: &Node, scale: f32) -> f32 {
-        let blur = self.number(node, P::Blur) as f32 * scale * REACH;
+    fn reach(&self, placed: &Placed<'_>, scale: f32) -> f32 {
+        let node = placed.node;
+        let glow = if placed.motion.glow > 0.0 {
+            look::GLOW
+        } else {
+            0.0
+        };
+        let blur = (self.blur_of(placed) + glow * self.side()) as f32 * scale * REACH;
         let shadow = node.shadow.as_ref().map_or(0.0, |s| {
             (s.dx.abs().max(s.dy.abs()) as f32 + s.blur as f32 * REACH) * scale
         });
@@ -977,21 +1089,42 @@ impl Artist<'_> {
                 if content.char_animation.is_some() {
                     around = around * 2.0 + w * 0.25;
                 }
+                if !placed.pieces.is_empty() {
+                    // Letters may go anywhere; what is outside the picture is not drawn.
+                    around += w.max(h) + self.sizes[1][0].max(self.sizes[1][1]) as f32;
+                }
                 whole.grown(around).placed(place)
             }
             NodeKind::Image { .. } => whole.placed(place),
             _ => {
-                let radius = self.number(node, P::CornerRadius);
-                let bounds = shape::outline(node, placed.size, radius)?.bounds();
+                let bounds = self.outline(placed)?.bounds();
                 // A sharp corner reaches up to four times half the width.
                 let line = self.number(node, P::StrokeWidth) as f32 * 2.0;
                 let edges = [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()];
                 Area(edges).grown(line).placed(place)
             }
         };
-        let area = own.grown(self.reach(node, scale_of(place)) + 1.0);
+        let area = own.grown(self.reach(placed, scale_of(place)) + 1.0);
         area.0.iter().all(|v| v.is_finite()).then_some(area)
     }
+}
+
+/// The box of a node up to where a wipe has come, and well past its other sides. `None` at the start.
+fn window(wipe: Wipe, size: [f64; 2]) -> Option<tiny_skia::Path> {
+    if wipe.shown <= 0.0 {
+        return None;
+    }
+    let past = size[0].max(size[1]) + 1_000.0;
+    let (mut from, mut to) = ([-past; 2], size.map(|side| side + past));
+    match wipe.from {
+        Side::Left => to[0] = size[0] * wipe.shown,
+        Side::Right => from[0] = size[0] * (1.0 - wipe.shown),
+        Side::Top => to[1] = size[1] * wipe.shown,
+        Side::Bottom => from[1] = size[1] * (1.0 - wipe.shown),
+    }
+    let [left, top, right, bottom] = [from[0], from[1], to[0], to[1]].map(|v| v as f32);
+    let rect = tiny_skia::Rect::from_ltrb(left, top, right, bottom)?;
+    Some(tiny_skia::PathBuilder::from_rect(rect))
 }
 
 /// The nodes that cut others and are not drawn themselves.

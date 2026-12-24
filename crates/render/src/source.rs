@@ -19,6 +19,7 @@ use reframe_media::{
 use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
 use crate::graphic::Kept;
+use crate::hearing::Ear;
 use crate::kind::Draw;
 use crate::pool::{BUDGET, Pool};
 
@@ -50,6 +51,8 @@ pub struct State {
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
     pub graphics: Kept,
+    /// Pieces of files that were listened to; `None` for those that cannot be.
+    pub ears: HashMap<(PathBuf, i64), Option<Arc<Ear>>>,
 }
 
 /// The values of a measurement, kept after the first use. A clip whose measurement is not there is
@@ -70,6 +73,8 @@ pub fn measured<T: Measured + Send + Sync + 'static>(
 
 /// Two pictures and how one becomes the other.
 pub type Movement = (AnyPicture, AnyPicture, Arc<PairFlow>);
+/// An hour of sound in three small tables.
+const MAX_EARS: usize = 180;
 /// Several frames are drawn at once, and several clips can be slowed down.
 pub const MAX_FLOWS: usize = 4;
 
@@ -90,7 +95,15 @@ impl State {
             flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
             graphics: Kept::new(),
+            ears: HashMap::new(),
         }
+    }
+
+    pub fn remember_ear(&mut self, key: (PathBuf, i64), ear: Option<Arc<Ear>>) {
+        if self.ears.len() >= MAX_EARS {
+            self.ears.clear();
+        }
+        self.ears.insert(key, ear);
     }
 
     pub fn remember_text(&mut self, key: String, frame: Arc<Frame>) {

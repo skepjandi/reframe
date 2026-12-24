@@ -36,7 +36,7 @@ impl Renderer {
             .map(|i| (rel_vis.0 + offset(i)).clamp(0, last))
             .collect();
         let ends = [0, MOMENTS as usize / 2, MOMENTS as usize - 1].map(|i| Ticks(moments[i]));
-        if !self.is_moving(clip, ends, neighbour)? {
+        if !self.is_moving(ctx, clip, ends, neighbour) {
             return Ok(false);
         }
         let still = Clip {
@@ -69,9 +69,9 @@ impl Renderer {
     }
 
     /// Whether anything the project animates differs between these moments.
-    fn is_moving(&self, clip: &Clip, moments: [Ticks; 3], neighbour: bool) -> Result<bool> {
+    fn is_moving(&self, ctx: &Ctx<'_>, clip: &Clip, moments: [Ticks; 3], neighbour: bool) -> bool {
         if matches!(clip.kind, ClipKind::Effect) {
-            return Ok(false);
+            return false;
         }
         let [first, rest @ ..] = moments;
         for other in rest {
@@ -79,14 +79,12 @@ impl Renderer {
                 .keyframes
                 .values()
                 .any(|track| track.sample(first) != track.sample(other));
-            if differs
-                || self.animation_delta(clip, first, neighbour)?
-                    != self.animation_delta(clip, other, neighbour)?
-            {
-                return Ok(true);
+            let motion = |time| self.motion(ctx, clip, time, neighbour);
+            if differs || motion(first) != motion(other) {
+                return true;
             }
         }
-        Ok(false)
+        false
     }
 }
 

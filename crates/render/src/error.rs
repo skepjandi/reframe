@@ -37,8 +37,6 @@ pub enum RenderError {
         asset: u64,
         expected: &'static str,
     },
-    #[error("clip {clip}: unknown animation {id:?}")]
-    UnknownAnimation { clip: u64, id: String },
     #[error("clip {clip}: {what}")]
     BadClip { clip: u64, what: String },
     #[error("no clip {0} in the project")]
@@ -166,13 +164,6 @@ mod tests {
                     expected: "a LUT",
                 },
                 "a LUT",
-            ),
-            (
-                RenderError::UnknownAnimation {
-                    clip: 1,
-                    id: "a".into(),
-                },
-                "unknown animation",
             ),
             (RenderError::bad_clip(2, "broken"), "clip 2: broken"),
             (RenderError::NoSuchClip(5), "clip 5"),

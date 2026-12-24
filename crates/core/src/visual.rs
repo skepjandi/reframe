@@ -15,6 +15,14 @@ pub fn in_range(value: f64, min: f64, max: f64) -> bool {
     value.is_finite() && value >= min && value <= max
 }
 
+pub(crate) fn one() -> f64 {
+    1.0
+}
+
+pub(crate) fn is_one(value: &f64) -> bool {
+    *value == 1.0
+}
+
 pub fn check(ok: bool, field: &'static str) -> FieldResult {
     if ok { Ok(()) } else { Err(field) }
 }
@@ -230,10 +238,6 @@ pub struct Mask {
 
 fn half() -> f64 {
     0.5
-}
-
-fn one() -> f64 {
-    1.0
 }
 
 impl Mask {
@@ -578,22 +582,6 @@ impl Transition {
         check(valid_identifier(&self.kind), "transition.kind")?;
         check(self.duration > Ticks::ZERO, "transition.duration")?;
         check(self.ease.validate().is_ok(), "transition.ease")
-    }
-}
-
-/// An in, out or loop animation preset: an id the engine defines plus how long it runs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Animation {
-    pub id: String,
-    pub duration: Ticks,
-}
-
-impl Animation {
-    pub fn validate(&self) -> FieldResult {
-        check(valid_identifier(&self.id), "animation.id")?;
-        check(self.duration > Ticks::ZERO, "animation.duration")
     }
 }
 
@@ -948,30 +936,6 @@ mod tests {
             }
             .validate(),
             Err("transition.ease")
-        );
-        assert_eq!(
-            Animation {
-                id: "fade_in".into(),
-                duration: Ticks(1)
-            }
-            .validate(),
-            Ok(())
-        );
-        assert_eq!(
-            Animation {
-                id: "x y".into(),
-                duration: Ticks(1)
-            }
-            .validate(),
-            Err("animation.id")
-        );
-        assert_eq!(
-            Animation {
-                id: "a".into(),
-                duration: Ticks(0)
-            }
-            .validate(),
-            Err("animation.duration")
         );
         let f: Filter = serde_json::from_str(r#"{"id":"a"}"#).unwrap();
         assert_eq!(f.intensity, 1.0);

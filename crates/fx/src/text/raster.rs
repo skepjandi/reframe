@@ -261,7 +261,7 @@ impl Bitmap {
     }
 
     /// Bilinear coverage at continuous bitmap coordinates (pixel centres at +0.5).
-    fn sample(&self, x: f32, y: f32) -> f32 {
+    pub(super) fn sample(&self, x: f32, y: f32) -> f32 {
         let (fx, fy) = (x - 0.5, y - 0.5);
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = (fx - x0, fy - y0);

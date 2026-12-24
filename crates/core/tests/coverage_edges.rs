@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use common::*;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, ChangeKind, ChangeSet, Edge};
+use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::op::{ChangeKind, ChangeSet, Edge};
 use reframe_core::project::{Asset, AssetKind, Id, Project, Track, TrackKind};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::template::{Slot, SlotFill, SlotKind, Template};
 use reframe_core::text::TextContent;
-use reframe_core::visual::{Animation, Mask, MaskShape, Transition};
+use reframe_core::visual::{Mask, MaskShape, Transition};
 use reframe_core::{Background, Canvas, Clip, ClipKind, FrameRate, Operation, Rgba, Ticks, apply};
 
 #[test]
@@ -267,7 +268,7 @@ fn trimming_clamps_every_kind_of_timed_decoration() {
             transition: Some(fade(4)),
         },
     );
-    let anim = |d| Animation {
+    let anim = |d| AnimationPreset {
         id: "pop".into(),
         duration: secs(d),
     };
@@ -305,9 +306,14 @@ fn trimming_clamps_every_kind_of_timed_decoration() {
     let a = clip(&f.project, f.a);
     assert_eq!(a.transition_in.as_ref().unwrap().duration, secs(6));
     assert!(a.transition_out.is_none(), "squeezed to zero and dropped");
-    assert_eq!(a.animation_in.as_ref().unwrap().duration, secs(5));
-    assert_eq!(a.animation_out.as_ref().unwrap().duration, secs(1));
-    assert_eq!(a.animation_loop.as_ref().unwrap().duration, secs(6));
+    // Animations get shorter when a frame is computed, not in the project.
+    for (slot, d) in [
+        (AnimationSlot::In, 5),
+        (AnimationSlot::Out, 5),
+        (AnimationSlot::Loop, 9),
+    ] {
+        assert_eq!(a.animation(slot).unwrap().duration, secs(d));
+    }
     assert_eq!((a.audio.fade_in, a.audio.fade_out), (secs(6), Ticks::ZERO));
     f.project.validate().unwrap();
     // A far smaller clip: even the in-edges are capped.

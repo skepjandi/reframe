@@ -10,6 +10,7 @@ use reframe_core::analysis::StabilizeSample;
 use reframe_core::clip::Clip;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
+use reframe_core::motion::Motion;
 use reframe_core::project::{LutColors, TableColors};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::time::Ticks;
@@ -55,6 +56,8 @@ pub struct Resolved {
     pub opacity: f64,
     pub adjustments: Adjustments,
     pub mask: Option<Mask>,
+    /// What the animations of the whole clip do; `transform` and `opacity` hold their part of it.
+    pub motion: Motion,
 }
 
 /// Samples every keyframeable property of `clip` at clip-relative time `rel`.
@@ -98,6 +101,7 @@ pub fn resolve(clip: &Clip, rel: Ticks) -> Resolved {
         transform,
         adjustments,
         mask,
+        motion: Motion::REST,
     }
 }
 

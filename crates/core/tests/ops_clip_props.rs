@@ -7,14 +7,14 @@ use common::*;
 use reframe_core::audio::AudioProps;
 use reframe_core::effects::{EffectSpec, ParamSpec, ParamValue, StaticRegistry};
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::op::Edge;
 use reframe_core::project::{Id, LutColors, ProjectError, TableColors, TrackKind};
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::speed::{SpeedCurve, SpeedPoint};
 use reframe_core::text::TextContent;
 use reframe_core::visual::{
-    Adjustments, Animation, BlendMode, ChromaKey, CropRect, Filter, Mask, MaskShape, Transform,
-    Transition,
+    Adjustments, BlendMode, ChromaKey, CropRect, Filter, Mask, MaskShape, Transform, Transition,
 };
 use reframe_core::{
     ClipKind, ColorBlending, ColorRange, ColorSettings, Deflicker, OpError, Operation, Project,
@@ -463,7 +463,7 @@ fn transitions_and_animations() {
     );
     assert!(clip(&f.project, f.a).transition_in.is_none());
 
-    let anim = Animation {
+    let anim = AnimationPreset {
         id: "zoom_in".into(),
         duration: secs(2),
     };
@@ -478,21 +478,7 @@ fn transitions_and_animations() {
         );
     }
     let a = clip(&f.project, f.a);
-    assert!(a.animation_in.is_some() && a.animation_out.is_some() && a.animation_loop.is_some());
-    assert!(matches!(
-        fails(
-            &mut f.project,
-            Operation::SetAnimation {
-                clip: f.a,
-                slot: AnimationSlot::Loop,
-                animation: Some(Animation {
-                    id: "x".into(),
-                    duration: secs(11)
-                })
-            }
-        ),
-        OpError::Project(_)
-    ));
+    assert_eq!(a.animations.len(), 3);
     for slot in [AnimationSlot::In, AnimationSlot::Out, AnimationSlot::Loop] {
         ok(
             &mut f.project,
@@ -503,7 +489,7 @@ fn transitions_and_animations() {
             },
         );
     }
-    assert!(clip(&f.project, f.a).animation_in.is_none());
+    assert!(clip(&f.project, f.a).animations.is_empty());
 }
 
 #[test]
