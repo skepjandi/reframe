@@ -860,7 +860,6 @@ FocusScope {
             anchors.margins: Theme.space4
             name: "Project name"
             text: root.projectName
-            onAccepted: renameDialog.accept()
         }
     }
     ToastHost {
