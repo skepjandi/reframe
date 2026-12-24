@@ -22,7 +22,19 @@ QMAKE="$(brew --prefix qt)/bin/qmake" cargo test -p reframe-app
 7. Adding an asset (font, effect, sound, LUT, model)? It must be redistributable and recorded with source and licence. Never copy anything from another product.
 8. Never commit secrets, and use only media you may redistribute in fixtures.
 
-Prerequisites and platform notes are in the [development guide](docs/wiki/development-guide.md).
+## Getting it to run
+
+`cargo xtask setup` says what is missing on your computer and gives the command for each thing. Pick how far you want to go:
+
+| Level | What you can work on | What you need |
+|---|---|---|
+| `cargo xtask setup --level core` | Project format, effects, filters, sound, text, the agent | Rust, a C compiler and cmake. Then `cargo test` |
+| `cargo xtask setup --level video` | Reading, drawing and writing video, the command line | Also `cargo xtask ffmpeg`: our FFmpeg, downloaded where a build is ready, else compiled in about half an hour |
+| `cargo xtask setup` | The app | Also Qt, the version in `.qt-version`. Then `cargo xtask run` |
+
+A filter or an effect is a good start: it is one function and one entry in a table (`crates/fx`), and needs only the first level.
+
+Platform notes are in the [development guide](docs/wiki/development-guide.md).
 
 ## License
 

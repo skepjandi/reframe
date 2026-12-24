@@ -1,6 +1,6 @@
 # Sourced by the mobile and packaging scripts: where Qt and the Android NDK are.
 # Qt kits are installed outside the repository by scripts/install-qt.sh (aqtinstall).
-export REFRAME_QT_VERSION="${REFRAME_QT_VERSION:-6.9.3}"
+export REFRAME_QT_VERSION="${REFRAME_QT_VERSION:-$(cat "$(dirname "${BASH_SOURCE[0]}")/../.qt-version")}"
 export REFRAME_QT_ROOT="${REFRAME_QT_ROOT:-$HOME/Qt}"
 export REFRAME_QT_KITS="$REFRAME_QT_ROOT/$REFRAME_QT_VERSION"
 # The desktop kit, whose tools the Android and iOS builds run, and the NDK's name for this computer.
