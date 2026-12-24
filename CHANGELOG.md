@@ -17,6 +17,14 @@ All notable changes to reframe are documented here.
 - The *Rename* button in the project's rename dialog renames. Before, only the Enter key did.
 
 Not verified: on a phone that ends the app by itself.
+### feat(mobile): be gentle with a warm phone
+
+**Area:** `feat(mobile)`, `feat(session)`
+
+- When a phone gets warm or saves power, work ahead of time waits. What you asked for goes on.
+- The app gives memory back when the phone runs short of it or when you leave the app, so the system has less reason to end it.
+
+Not verified: on a real phone.
 
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
