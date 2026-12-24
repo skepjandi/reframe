@@ -115,6 +115,36 @@ fn sound_can_lead_or_trail_its_picture() {
 }
 
 #[test]
+fn a_speed_curve_needs_linked_clips_that_play_the_same_part() {
+    use reframe_core::speed::{SpeedCurve, SpeedPoint};
+    let (mut f, _, sound) = separated();
+    let p = &mut f.project;
+    let ramp = |clip| Operation::SetSpeedCurve {
+        clip,
+        curve: Some(SpeedCurve {
+            points: vec![
+                SpeedPoint::new(Ticks::ZERO, r(1, 1)),
+                SpeedPoint::new(secs(4), r(2, 1)),
+            ],
+        }),
+    };
+    let mut same = p.clone();
+    ok(&mut same, ramp(f.b));
+    assert_eq!(span(&same, sound), span(&same, f.b));
+    assert_eq!(same.out_of_sync(sound), None);
+
+    // Both are eight seconds long, but the sound begins two seconds before its picture.
+    ok(p, alone(trim(sound, Edge::Tail, -2)));
+    ok(p, alone(trim(f.b, Edge::Head, 2)));
+    assert_eq!((span(p, f.b).1, span(p, sound).1), (8, 8));
+    assert_eq!(p.out_of_sync(sound), None);
+    for clip in [f.b, sound] {
+        let error = fails(p, ramp(clip));
+        assert!(matches!(error, OpError::Invalid(_)), "{error}");
+    }
+}
+
+#[test]
 fn moving_one_clip_alone_puts_it_out_of_sync_until_it_is_synced() {
     let (mut f, sound, _) = separated();
     let p = &mut f.project;
