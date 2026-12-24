@@ -34,7 +34,7 @@ The [Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) 
 
 - An approval is for once, or for one tool until the conversation ends. It is never kept beyond that, and never for network or cost.
 - The question shows the arguments that will be used, not the model's words about them. Saying yes runs exactly the call that was shown.
-- A helper gets some of the tools of the agent that started it, up to a given effect. It inherits no approvals, and a helper of a helper gets no more.
+- A [helper](./agent-helpers.md#rights) gets some of the tools of the agent that started it, up to a given effect. It inherits no approvals, follows the mode of its agent, and cannot start helpers.
 - Where nobody can be asked (`reframe mcp`), what would be asked is refused, unless it was allowed when the program was started.
 
 ## What the chat shows

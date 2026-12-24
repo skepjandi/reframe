@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use reframe_media::CancelToken;
+use reframe_skills::Library;
 use reframe_tools::desk::{Caller, Turn as DeskTurn};
 use reframe_tools::{Call, Effect, Part, Tool, ToolError};
 
 use crate::engine::{ToolOutput, Tools, TurnTag};
+use crate::helpers::{Definition, Workshop};
 use crate::model::{Block, Cancel, Media, ToolCall, ToolSpec};
+use crate::skills::Skilled;
 
 pub struct ProjectTools {
     caller: Caller,
@@ -76,4 +79,42 @@ impl Tools for ProjectTools {
 
 fn told(error: &ToolError) -> String {
     serde_json::to_string(error).unwrap_or_else(|_| error.message.clone())
+}
+
+/// Gives helpers a seat at the desk of the open project. They look, listen and ask; one timeline has
+/// one writer, which is the agent they work for.
+pub struct ProjectWorkshop {
+    pub caller: Caller,
+    pub skills: Library,
+    /// Whether the user lets pictures be sent.
+    pub pictures: bool,
+}
+
+const MOST: Effect = Effect::View;
+
+impl Workshop for ProjectWorkshop {
+    fn tools(&self, name: &str, definition: &Definition) -> Result<Box<dyn Tools>, String> {
+        let known = reframe_tools::catalogue();
+        let unknown = definition
+            .tools
+            .iter()
+            .find(|tool| known.iter().all(|known| known.name != **tool));
+        if let Some(tool) = unknown {
+            return Err(format!(
+                "the helper {} wants a tool that does not exist: {tool}",
+                definition.name
+            ));
+        }
+        let caller = self.caller.helper(name, &definition.tools, MOST);
+        let offered = |tool: &Tool| {
+            definition.tools.iter().any(|wanted| wanted == tool.name)
+                && tool.effect <= MOST
+                && (self.pictures || tool.name != "look")
+        };
+        let tools = ProjectTools::new(caller, offered);
+        Ok(Box::new(Skilled::new(
+            tools,
+            self.skills.only(&definition.skills),
+        )))
+    }
 }

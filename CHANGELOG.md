@@ -19,6 +19,15 @@ All notable changes to reframe are documented here.
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+### feat(agent): a runtime for helpers
+
+**Area:** `feat(agent)`
+
+- Groundwork: the agent can give parts of its work to helpers that run beside it, each with its own budget and fewer rights, and that bring back a checked result. They survive a restart and stop with the agent.
+- All requests to one provider now share a pace, so that agents do not run into its limits for each other.
+
+No helper is part of reframe yet.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
