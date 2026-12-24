@@ -37,6 +37,7 @@ git worktree add -b <type>/<scope>-<slug> .worktrees/<scope>-<slug> origin/main
 # Always under .worktrees/ at the repo root (gitignored) — never /tmp or ~.
 ```
 
+- **Claim an issue before you start it.** Several sessions take issues from the same list. If it has the label `in progress`, take another one. Otherwise add the label and comment with your session's name and branch, and name the files you will change a lot. If you stop, remove the label and say what is left. The epics (#83, #106, #128) say what is free and what waits for something else.
 - **Main must stay clean.** No uncommitted changes, no staged files. Remove the worktree as soon as its branch is merged (`git worktree remove <path>`), then confirm `git status` in main is empty.
 - **One worktree per branch.** Always branch from `origin/main`, never from another worktree's branch.
 - **Build output is per-worktree and large.** Rust `target/` directories live in the worktree (the Qt shell's first build compiles `cxx-qt` and takes minutes); set `CARGO_TARGET_DIR` to a shared directory outside the repo if disk is tight. Never commit it.
