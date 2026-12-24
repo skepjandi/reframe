@@ -400,6 +400,21 @@ QtObject {
         t.eq(importSheet.chosen, "files", "the files row asks for the document picker")
         t.clear()
 
+        var share = t.make('ShareSheet { property string chosen: ""; count: 2; onNewProjectRequested: chosen = "new"; onAddRequested: chosen = "add" }')
+        share.open()
+        t.pause()
+        t.check(findByName(share.contentItem, "Add to the open project") === null, "without a project there is nothing to add to")
+        t.tap(t.at(findByName(share.contentItem, "Start a new project")))
+        t.pause()
+        t.eq(share.chosen, "new", "shared media can start a project")
+        share.projectName = "Holiday"
+        share.open()
+        t.pause()
+        t.tap(t.at(findByName(share.contentItem, "Add to the open project")))
+        t.pause()
+        t.eq(share.chosen, "add", "or go into the open one")
+        t.clear()
+
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
             + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video"}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
