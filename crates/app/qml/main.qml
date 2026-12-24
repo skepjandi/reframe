@@ -32,6 +32,47 @@ ApplicationWindow {
     onPlayheadDataChanged: if (playheadData.load === "behind" && !proxyData.useProxies)
         tooHeavy = true
     readonly property var zoomData: JSON.parse(backend.zoom)
+    readonly property var agentStatus: JSON.parse(backend.agentStatus)
+    readonly property var agentSettings: JSON.parse(backend.agentSettings)
+    ChatStore {
+        id: chatStore
+        onAnnounced: text => shell.Accessible.announce(text, Accessible.Polite)
+    }
+    // The assistant's action; what went wrong is told in words.
+    function agent(action, args) {
+        var result = JSON.parse(backend.agent(action, JSON.stringify(args || ({}))))
+        if (!result.ok)
+            shell.toasts.show(ChatText.setup[result.error] ? ChatText.setup[result.error].title : result.error, "error")
+        return result
+    }
+    // Chat or Edit, remembered for each project. Without a provider a project opens in Edit.
+    property string workspace: "edit"
+    function pickWorkspace(id) {
+        workspace = id
+        var all = JSON.parse(layoutSettings.workspaces || "{}")
+        if (project.folder)
+            all[project.folder] = id
+        layoutSettings.workspaces = JSON.stringify(all)
+    }
+    function restoreWorkspace() {
+        var last = JSON.parse(layoutSettings.workspaces || "{}")[project.folder || ""]
+        workspace = last || (agentStatus.ready === "ready" ? "chat" : "edit")
+    }
+    readonly property string projectPlace: project.folder || ""
+    onProjectPlaceChanged: Qt.callLater(restoreWorkspace)
+    function openLink(address) {
+        if (/^https?:\/\//i.test(address))
+            Qt.openUrlExternally(address)
+    }
+    function showChanges(turn) {
+        var result = agent("changes", { turn: turn })
+        if (!result.ok)
+            return
+        if (result.result.clips.length === 0)
+            shell.toasts.show("This turn changed no clip that is still there", "info")
+        else
+            act("select", { clips: result.result.clips.map(String), mode: "replace" })
+    }
     readonly property var selectionData: JSON.parse(backend.selection)
     readonly property var teleprompterLive: JSON.parse(backend.teleprompter)
     readonly property var inspectorData: JSON.parse(backend.inspector)
@@ -51,6 +92,8 @@ ApplicationWindow {
         location: (win.e2eArg("config") !== "" ? "file://" + win.e2eArg("config")
                 : StandardPaths.writableLocation(StandardPaths.AppConfigLocation)) + "/layout.ini"
         property string panes: ""
+        // the workspace last used in each project
+        property string workspaces: "{}"
     }
     Connections {
         target: LayoutStore
@@ -649,6 +692,17 @@ ApplicationWindow {
         if (!replaced)
             return e2eFail("discarding did not continue the replacement")
     }
+    function startAgentSession() {
+        var made = Qt.createComponent("TestAgentSession.qml")
+        var session = made.createObject(win, { win: win, shell: shell, store: chatStore })
+        try {
+            session.run()
+            Qt.exit(0)
+        } catch (error) {
+            console.error(error)
+            Qt.exit(1)
+        }
+    }
     function startE2e() {
         if (Qt.application.arguments.indexOf("--selftest-e2e") < 0)
             return
@@ -884,6 +938,8 @@ ApplicationWindow {
             Qt.callLater(Qt.quit)
         } else if (Qt.application.arguments.indexOf("--selftest-e2e") >= 0) {
             Qt.callLater(startE2e)
+        } else if (Qt.application.arguments.indexOf("--selftest-agent") >= 0) {
+            Qt.callLater(startAgentSession)
         } else {
             updater.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
             if (LayoutClass.touchPrimary || LayoutClass.phone)
@@ -912,6 +968,7 @@ ApplicationWindow {
             if (backend.message !== "")
                 shell.toasts.show(backend.message, "error")
         }
+        function onChatChanged() { chatStore.apply(backend.chat) }
         function onTimelineChanged() {
             timelineStore.apply(backend.timeline)
             shell.timeline.snapping = timelineData.snapping
@@ -953,6 +1010,10 @@ ApplicationWindow {
         canUndo: historyData.can_undo
         canRedo: historyData.can_redo
         mediaSlot: mediaPanel
+        workspace: win.workspace
+        chatSlot: chatPanel
+        onWorkspacePicked: id => win.pickWorkspace(id)
+        onAgentSettingsRequested: agentSettingsDialog.open()
         detailsSlot: inspectorPanel
         stageSlot: Component {
             Item {
@@ -1162,6 +1223,24 @@ ApplicationWindow {
         timeline.onPixelsPerSecondChanged: act("set_zoom", { pps: timeline.pixelsPerSecond })
     }
 
+    Component {
+        id: chatPanel
+        ChatView {
+            store: chatStore
+            status: win.agentStatus
+            settings: win.agentSettings
+            run: win.agent
+            onSetupRequested: agentSettingsDialog.open()
+            onChangesRequested: turn => win.showChanges(turn)
+            onLinkRequested: address => win.openLink(address)
+        }
+    }
+    AgentSettings {
+        id: agentSettingsDialog
+        settings: win.agentSettings
+        run: win.agent
+        onLinkRequested: address => win.openLink(address)
+    }
     Component {
         id: mediaPanel
         MediaPanel {

@@ -162,6 +162,17 @@ impl EditorState {
         self.log.by_hand(revision)
     }
 
+    /// The clips `turn` touched that are still there.
+    pub fn clips_changed_by(&self, turn: &str) -> Vec<Id> {
+        let of_turn = |change: &&Change| change.turn.as_deref() == Some(turn);
+        let changes = self.log.changes.iter().filter(of_turn);
+        let clips: BTreeSet<Id> = changes
+            .flat_map(|c| c.changes.clips.iter().copied())
+            .collect();
+        let there = |clip: &Id| self.project().clip(*clip).is_some();
+        clips.into_iter().filter(there).collect()
+    }
+
     /// Shows a kept version in the player instead of the project, or the project again. Nothing
     /// is changed.
     pub fn look_at_version(&mut self, id: Option<&str>) -> Result<()> {

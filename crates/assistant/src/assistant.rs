@@ -34,10 +34,11 @@ const MAX_MESSAGE: usize = 50_000;
 const MAX_PICTURE: usize = 5 * 1024 * 1024;
 
 /// Every action [`Assistant::act`] knows.
-pub const ACTIONS: [&str; 30] = [
+pub const ACTIONS: [&str; 31] = [
     "accept",
     "answer",
     "change_waiting",
+    "changes",
     "choose_model",
     "choose_service",
     "compare",
@@ -901,6 +902,11 @@ impl Assistant {
                 self.chat
                     .details(index)
                     .ok_or_else(|| "there is no such step".to_owned())
+            }
+            "changes" => {
+                let clips = state.clips_changed_by(text(arguments, "turn")?);
+                let clips: Vec<u64> = clips.into_iter().map(|clip| clip.0).collect();
+                Ok(json!({ "clips": clips }))
             }
             "undo_turn" => {
                 let undone = state.undo_turn(text(arguments, "turn")?);
