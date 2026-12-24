@@ -419,7 +419,8 @@ impl Pen<'_> {
     }
 
     /// The room for the marks beside an axis, which changes with it little by little.
-    fn beside_axis(&self) -> f64 {
+    /// They take a part of `wide` at most: longer numbers are written smaller, by the second number.
+    fn beside_axis(&self, wide: f64) -> (f64, f64) {
         let of = |state: usize| {
             let own = self.scale_of(state);
             let texts = own.marks().map(|v| self.chart.number.mark(v, own.step));
@@ -428,7 +429,8 @@ impl Pen<'_> {
                 .fold(0.0, f64::max)
         };
         let (a, b) = (of(self.from), of(self.to));
-        a + (b - a) * self.by
+        let (own, most) = (a + (b - a) * self.by, wide * 0.4);
+        (own.min(most), 0.75 * (most / own.max(1e-9)).min(1.0))
     }
 
     /// A small break at the start of an axis that does not begin at zero.
@@ -494,7 +496,8 @@ impl Pen<'_> {
     fn upright(&mut self, area: Area, cut: bool) -> (Area, Scale) {
         let (scale, marks) = self.marks();
         let size = self.size();
-        let left = self.beside_axis() + size * 0.5;
+        let (beside, letters) = self.beside_axis(area.w);
+        let left = (beside + size * 0.5).min(area.w * 0.5);
         let plot = Area {
             x: area.x + left,
             w: area.w - left,
@@ -519,7 +522,7 @@ impl Pen<'_> {
             };
             self.rectangle(across, 0.0, color);
             let x = plot.x - size * 0.4;
-            self.write(&text, x, y, RIGHT, 0.75, MUTED * strength);
+            self.write(&text, x, y, RIGHT, letters, MUTED * strength);
         }
         if cut && (scale.low > 0.0 || scale.high < 0.0) {
             self.cut_mark(plot.x, plot.y + plot.h - size * 0.5, true);
@@ -831,7 +834,8 @@ impl Pen<'_> {
         };
         let size = self.size();
         let (scale, marks) = self.marks();
-        let left = self.beside_axis() + size * 0.5;
+        let (beside, letters) = self.beside_axis(area.w);
+        let left = (beside + size * 0.5).min(area.w * 0.5);
         let plot = Area {
             x: area.x + left,
             y: area.y + size * 0.5,
@@ -847,7 +851,14 @@ impl Pen<'_> {
                 ..plot
             };
             self.rectangle(grid, 0.0, faded(self.ink(), FAINT * strength));
-            self.write(&text, plot.x - size * 0.4, y, RIGHT, 0.75, MUTED * strength);
+            self.write(
+                &text,
+                plot.x - size * 0.4,
+                y,
+                RIGHT,
+                letters,
+                MUTED * strength,
+            );
         }
         let plain = super::NumberFormat::default();
         let mut free = f64::MIN;
