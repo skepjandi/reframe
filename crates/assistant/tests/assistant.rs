@@ -461,6 +461,8 @@ fn stop_and_errors_are_shown_as_what_they_are() {
     app.until(|app| app.status()["working"] == true && !app.chat.is_empty());
     let refused = app.try_act("new_conversation", json!({}));
     assert!(refused.is_err(), "not while it works");
+    // Else the answer that never comes would be left for the next message.
+    app.until(|_| server.asked().len() == 1);
     app.act("stop", json!({}));
     app.until(|app| app.ended(1));
     assert_eq!(app.last()["outcome"], "stopped");

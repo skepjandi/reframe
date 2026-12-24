@@ -20,6 +20,11 @@ All notable changes to reframe are documented here.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
 
+### fix(core): a speed curve no longer pulls sound and picture apart
+
+**Area:** `fix(core)`
+
+- When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
 ### feat(app): skills in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
