@@ -3953,3 +3953,53 @@ fn work_goes_on_while_a_clip_is_stabilized() {
     assert!(state.project().timeline.main.clips.is_empty());
     assert!(!state.is_dirty(), "a late result reaches no other project");
 }
+
+/// Playing opens no file on this thread, and an edit while it plays does not stop the sound: the
+/// device keeps getting what it asks for, first the old mix and then the new one.
+#[test]
+fn an_edit_while_playing_makes_no_gap() {
+    use reframe_audio::playback::NullBackend;
+    use reframe_audio::playback::backend::OutputBackend;
+    let device = NullBackend::new(48_000, 2).unwrap();
+    let opened = device.clone();
+    let factory =
+        std::sync::Arc::new(move |_, _| Ok(Box::new(opened.clone()) as Box<dyn OutputBackend>));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = EditorState::with_audio(factory);
+    stored_project(&mut state, "Sound", &tmp.path().join("project"));
+    let file = write_test_audio(tmp.path(), "tone.wav", 6.0);
+    let asset = state.import_media(&[file]).unwrap().imported[0];
+    let place = json!({ "asset": asset.0 }).to_string();
+    must(&mut state, "add_to_timeline", &place);
+    let clip = state.project().timeline.audio[0].clips[0].id.0;
+
+    must(&mut state, "play", "");
+    let mut heard: Vec<f32> = Vec::new();
+    let mut run = |state: &mut EditorState, seconds: f64| {
+        for _ in 0..(seconds * 100.0) as usize {
+            std::thread::sleep(Duration::from_millis(5));
+            heard.extend(device.run(480));
+            state.poll();
+        }
+    };
+    run(&mut state, 1.0);
+    let quieter = json!({ "clip": clip, "path": "audio.volume", "value": -6.0206 }).to_string();
+    must(&mut state, "set_property", &quieter);
+    run(&mut state, 1.0);
+    let left: Vec<f32> = heard.iter().step_by(2).copied().collect();
+    let begins = left.iter().position(|s| s.abs() > 0.01).unwrap();
+    assert!(begins < 4800, "the first sound came after {begins} frames");
+    // Loudest sample of each 5 ms: never silence, then half as loud.
+    let levels: Vec<f32> = left[begins..]
+        .as_chunks::<240>()
+        .0
+        .iter()
+        .map(|part| part.iter().fold(0.0, |most: f32, s| most.max(s.abs())))
+        .collect();
+    assert!(levels.iter().all(|level| *level > 0.2), "{levels:?}");
+    assert!((levels[0] - 0.5).abs() < 0.02);
+    assert!((levels.last().unwrap() - 0.25).abs() < 0.02);
+    let position = state.playhead().as_secs_f64();
+    let played = (left.len() - begins) as f64 / 48_000.0;
+    assert!((position - played).abs() < 0.03, "{position} and {played}");
+}

@@ -17,6 +17,7 @@ pub mod export;
 pub mod options;
 mod pool;
 pub mod renderer;
+mod sound;
 mod source;
 pub mod text;
 pub mod timeline_media;
@@ -36,6 +37,7 @@ pub use pool::{BUDGET, Budget};
 #[cfg(feature = "neural")]
 pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, Quality, RenderCounters, RenderedFrame, Renderer};
+pub use sound::SoundCache;
 pub use source::proxy_path;
 pub use timeline_media::ClipWaveform;
 pub use unavailable::{Unavailable, unavailable};

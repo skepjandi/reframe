@@ -39,7 +39,7 @@ Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_ele
 | `recent` | string (JSON array) | When the recent list changes (open/new/save-as touch it) |
 | `previewUrl` | string | When a preview picture was published: `image://frames/<generation>`, empty before the first one |
 | `playing` | bool | Play/pause |
-| `playhead` | string (JSON) | `{playhead, playing, loop_enabled, loop_start, loop_end}`, ticks: seek, playback (the audio clock), pause, loop |
+| `playhead` | string (JSON) | `{playhead, playing, loop_enabled, loop_start, loop_end, load, sound_pending}`, ticks: seek, playback (the audio clock), pause, loop |
 | `selection` | string (JSON) | `{clips: [ids], primary: id or null, track: id or null}` |
 | `zoom` | string (JSON) | `{pps}`, pixels per second |
 | `teleprompter` | string (JSON) | `{position_lines, countdown_seconds, playing, time, duration}` while the script runs; it has its own clock (`run_teleprompter`), independent of the playhead |

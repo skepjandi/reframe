@@ -52,6 +52,7 @@ FocusScope {
     // How playback keeps up (the session's `load`): "smooth", "reduced" or "behind". `offerCopies` stays
     // on after a video proved too heavy, until the user answers.
     property string load: "smooth"
+    property bool soundPending: false // it plays without its sound effects until they are ready
     property bool offerCopies: false
     signal copiesRequested
     signal copiesDeclined
@@ -147,12 +148,12 @@ FocusScope {
                 }
             }
             Badge {
-                visible: root.load !== "smooth"
+                visible: root.load !== "smooth" || root.soundPending
                 z: 21
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: Theme.space2
-                text: "Lower quality to keep up"
+                text: root.load !== "smooth" ? "Lower quality to keep up" : "Preparing sound effects"
             }
             Rectangle {
                 visible: root.offerCopies && !root.playing

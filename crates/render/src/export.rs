@@ -2,7 +2,7 @@
 //!
 //! Frame `i` of a video export is `Renderer::render_frame(project, range.start + frame_start(i))`
 //! at full scale from the original media: nothing in this module draws a pixel. Audio is mixed by
-//! [`AudioPlan`] in one-second chunks (or all at once when a master loudness target is set) and
+//! [`AudioPlan`] in one-second chunks (heard once before when a master loudness target is set) and
 //! interleaved with the video. Output goes to `<file>.part` and is renamed when complete;
 //! cancelling or failing removes the part file and leaves any existing destination alone.
 
@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use reframe_ai::upscale::{UpscaleConfig, upscale_to};
-use reframe_audio::loudness::normalize_to;
+use reframe_audio::loudness::{LoudnessMeter, gain_for_target};
 use reframe_core::project::Project;
 use reframe_core::store::{AUTOSAVE_DIR, MEDIA_DIR, PROJECT_FILE};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
@@ -394,48 +394,44 @@ struct AudioFeed {
     start: Ticks,
     total: Ticks,
     pos: Ticks,
-    whole: Option<Audio>,
+    gain: f32,
 }
 
 impl AudioFeed {
     fn new(plan: AudioPlan, start: Ticks, total: Ticks, target: Option<f64>) -> Result<AudioFeed> {
-        let whole = match target {
-            Some(lufs) => {
-                let mixed = plan.mix(start..Ticks(start.0 + total.0))?;
-                match normalize_to(&mixed, lufs, Some(NORMALIZE_CEILING_DBTP)) {
-                    Ok(n) => Some(n.audio),
-                    Err(reframe_audio::AudioError::Silent) => Some(mixed),
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            None => None,
-        };
-        Ok(AudioFeed {
+        let mut feed = AudioFeed {
             plan,
             start,
             total,
             pos: Ticks::ZERO,
-            whole,
-        })
+            gain: 1.0,
+        };
+        if let Some(lufs) = target {
+            feed.gain = feed.gain_for(lufs)?;
+        }
+        Ok(feed)
+    }
+
+    /// Listens to the whole mix to find the gain that brings it to `lufs`.
+    fn gain_for(&mut self, lufs: f64) -> Result<f32> {
+        let config = self.plan.config();
+        let mut meter = LoudnessMeter::new(config.sample_rate, config.channels)?;
+        self.feed_to(self.total, &mut |piece| Ok(meter.push(piece.samples())?))?;
+        self.pos = Ticks::ZERO;
+        match gain_for_target(&meter.report(), lufs, Some(NORMALIZE_CEILING_DBTP)) {
+            Ok((db, _)) => Ok(10f64.powf(db / 20.0) as f32),
+            Err(reframe_audio::AudioError::Silent) => Ok(1.0),
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn chunk(&self, from: Ticks, to: Ticks) -> Result<Audio> {
-        match &self.whole {
-            Some(all) => {
-                let rate = all.sample_rate();
-                let ch = usize::from(all.channels());
-                let a = from.to_samples_floor(rate)? as usize;
-                let b = (to.to_samples_floor(rate)? as usize).min(all.frames());
-                Ok(Audio::from_interleaved(
-                    rate,
-                    all.channels(),
-                    all.samples()[a * ch..b * ch].to_vec(),
-                )?)
-            }
-            None => self
-                .plan
-                .mix(Ticks(self.start.0 + from.0)..Ticks(self.start.0 + to.0)),
+        let range = Ticks(self.start.0 + from.0)..Ticks(self.start.0 + to.0);
+        let mut audio = self.plan.mix(range)?;
+        if self.gain != 1.0 {
+            audio.samples_mut().iter_mut().for_each(|s| *s *= self.gain);
         }
+        Ok(audio)
     }
 
     fn feed_to(&mut self, until: Ticks, push: &mut dyn FnMut(&Audio) -> Result<()>) -> Result<()> {

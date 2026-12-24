@@ -1,7 +1,8 @@
-//! Playback: the audio device is the master clock. The session mixes the timeline once, hands
-//! it to a `reframe_audio::Player`, and reads the playhead back from the frames the device
-//! consumed. A project without sound still has a clock because the mix is silence of exactly the
-//! timeline's length.
+//! Playback: the audio device is the master clock. The session hands a mixer over the timeline to
+//! a `reframe_audio::Player` and reads the playhead back from the frames the device consumed. The
+//! clips' sound is made ahead on the threads of a `reframe_render::SoundCache`; an edit exchanges
+//! the mixer while it plays. A project without sound still has a clock because the mix is silence
+//! of exactly the timeline's length.
 //!
 //! Devices are opened through a [`BackendFactory`] so tests use `NullBackend` (the test advances
 //! the "device" by hand) and the app uses the real device, falling back to [`ClockBackend`], a
@@ -13,11 +14,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_audio::AudioError;
-use reframe_audio::mixer::{AudioSource, MixConfig, Mixer};
+use reframe_audio::mixer::Mixer;
 use reframe_audio::playback::backend::{DeviceConfig, OutputBackend, OutputCallback};
 use reframe_audio::playback::{Player, PlayerConfig};
 use reframe_core::Ticks;
-use reframe_frame::Audio;
 
 use crate::error::{AppError, Result};
 
@@ -149,18 +149,16 @@ impl AudioEngine {
         self.built_for = None;
     }
 
-    /// Opens a device and a player over `mix` (the whole timeline, silence included), positioned
+    /// Opens a device and a player over `mixer` (the whole timeline, silence included), positioned
     /// at `position`.
     pub fn build(
         &mut self,
         revision: u64,
-        mix: Audio,
+        mixer: Mixer,
         position: Ticks,
         looping: Option<std::ops::Range<Ticks>>,
     ) -> Result<()> {
         self.invalidate();
-        let sources = vec![AudioSource::from_audio(mix)];
-        let mixer = Mixer::new(MixConfig::new(SAMPLE_RATE, CHANNELS), sources)?;
         let backend = (self.factory)(SAMPLE_RATE, CHANNELS)?;
         let mut player = Player::new(mixer, backend, PlayerConfig::default())?;
         player.seek(position)?;
@@ -170,6 +168,22 @@ impl AudioEngine {
         player.pump()?;
         player.spawn_pump_thread(PUMP_INTERVAL)?;
         self.player = Some(player);
+        self.built_for = Some(revision);
+        Ok(())
+    }
+
+    /// Goes on with the mix of a changed project, without stopping.
+    pub fn exchange(
+        &mut self,
+        revision: u64,
+        mixer: Mixer,
+        looping: Option<std::ops::Range<Ticks>>,
+    ) -> Result<()> {
+        let player = self.player()?;
+        player.exchange(mixer)?;
+        if player.loop_range() != looping {
+            player.set_loop(looping)?;
+        }
         self.built_for = Some(revision);
         Ok(())
     }
@@ -230,6 +244,7 @@ impl AudioEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reframe_audio::mixer::{AudioSource, MixConfig};
     use reframe_audio::playback::NullBackend;
 
     fn null_factory(null: &NullBackend) -> BackendFactory {
@@ -237,13 +252,11 @@ mod tests {
         Arc::new(move |_, _| Ok(Box::new(null.clone()) as Box<dyn OutputBackend>))
     }
 
-    fn silence(secs: f64) -> Audio {
-        Audio::silence(
-            SAMPLE_RATE,
-            CHANNELS,
-            (secs * f64::from(SAMPLE_RATE)) as usize,
-        )
-        .unwrap()
+    fn silence(secs: f64) -> Mixer {
+        let frames = (secs * f64::from(SAMPLE_RATE)) as usize;
+        let audio = reframe_frame::Audio::silence(SAMPLE_RATE, CHANNELS, frames).unwrap();
+        let sources = vec![AudioSource::from_audio(audio)];
+        Mixer::new(MixConfig::new(SAMPLE_RATE, CHANNELS), sources).unwrap()
     }
 
     #[test]

@@ -47,6 +47,11 @@ pub trait SampleProvider: Send + Sync {
     /// Fill `out` (a whole number of frames) with the frames starting at `start`. Frames outside
     /// `0..frames()` must be written as silence. Called on the render thread: do not allocate.
     fn read(&self, start: i64, out: &mut [f32]);
+    /// Announces that `frames` frames from `start` are read in about `due` frames, and says
+    /// whether they are there now. Must not wait. Sound in memory is always there.
+    fn prepare(&self, _start: i64, _frames: usize, _due: i64) -> bool {
+        true
+    }
 }
 
 impl SampleProvider for Audio {
@@ -372,6 +377,31 @@ impl Mixer {
             *s = limit.apply(sane(*s * gain));
         }
         Ok(())
+    }
+
+    /// Announces the next `frames` master frames to the sources, `due` frames before they are
+    /// rendered. Returns whether every source has what it needs for them.
+    pub fn prepare(&self, start_frame: i64, frames: usize, due: i64) -> bool {
+        let mut ready = true;
+        for source in &self.sources {
+            let end = start_frame.saturating_add(frames as i64);
+            let from = start_frame.max(source.start) - source.start;
+            let to = end.min(source.start.saturating_add(source.len)) - source.start;
+            if from >= to {
+                continue;
+            }
+            // As `render_source` reads: varispeed looks at the neighbours of a frame.
+            let at = |frame: i64| (source.trim_src as f64 + frame as f64 * source.ratio) as i64;
+            let (first, last) = if source.unity {
+                (source.trim_src + from, source.trim_src + to)
+            } else {
+                (at(from) - 1, at(to) + 3)
+            };
+            let wait = due + (source.start + from - start_frame);
+            let count = usize::try_from(last - first).unwrap_or(0);
+            ready &= source.provider.prepare(first, count, wait);
+        }
+        ready
     }
 
     /// Offline render of `range`, delivered to `sink` in blocks of at most `block_frames`

@@ -118,8 +118,8 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `open-20-files` | MiB | 591 | 591 | 20 decoders stay open; at most 8 since #134 |
 | `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
 | `play-first-sound-10min` | ms | 60.2 | 59.5 |  |
-| `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; about ten times the 1-minute timeline (#136) |
-| `edit-during-playback` | ms | 71.8 | 72.1 | the edit waits this long (#136) |
+| `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; 8 ms since #136, 88 ms the first time, when the device opens |
+| `edit-during-playback` | ms | 71.8 | 72.1 | 3 ms since #136 |
 | `timeline-json-50` | ms | 0.03 | 0.04 |  |
 | `timeline-json-500` | ms | 0.35 | 0.35 |  |
 | `apply-2000-clips` | ms | 3.4 | 3.4 | budget 5 ms: met |

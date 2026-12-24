@@ -19,7 +19,7 @@ use reframe_core::{
     TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
-use reframe_render::{CutoutResolver, RenderOptions, Renderer};
+use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
@@ -292,6 +292,9 @@ pub struct EditorState {
     pub(crate) proxy_status: ProxyStatus,
     smart: Option<SmartJob>,
     pub(crate) measuring: Measuring,
+    /// The sound of the clips that play, made ahead on its threads.
+    sound: Option<SoundCache>,
+    pub(crate) sound_pending: bool,
     pub(crate) imports: Imports,
     job_limit: usize,
     pub(crate) smart_status: SmartStatus,
@@ -401,6 +404,8 @@ impl EditorState {
             proxy_status: ProxyStatus::idle(),
             smart: None,
             measuring: Measuring::default(),
+            sound: None,
+            sound_pending: false,
             imports: Imports::default(),
             job_limit: JOB_LIMIT,
             smart_status: SmartStatus::default(),
@@ -608,6 +613,7 @@ impl EditorState {
         self.changed.teleprompter = true;
         self.smart = None;
         self.stop_measuring();
+        self.sound = None;
         self.stop_importing();
         self.smart_status = SmartStatus::default();
         self.transcribe = None;
@@ -1031,8 +1037,6 @@ impl EditorState {
         self.request_preview();
         if self.playing {
             self.resume_audio();
-        } else {
-            self.audio.invalidate();
         }
     }
 
@@ -1321,15 +1325,19 @@ impl EditorState {
             return Ok(());
         }
         let project = self.project_arc();
-        let duration = project.duration();
         let renderer = Renderer::new(self.root(), RenderOptions::default())?;
-        let mix = renderer.audio_mix(&project, Ticks::ZERO..duration)?;
+        let sound = self.sound.get_or_insert_with(SoundCache::live);
+        let mixer = renderer.live_audio(&project, sound)?;
         let looping = if self.loop_enabled {
             self.loop_range.map(|(a, b)| a..b)
         } else {
             None
         };
-        self.audio.build(self.revision, mix, self.playhead, looping)
+        if self.audio.has_player() {
+            return self.audio.exchange(self.revision, mixer, looping);
+        }
+        self.audio
+            .build(self.revision, mixer, self.playhead, looping)
     }
 
     pub fn play(&mut self) -> Result<()> {
@@ -1380,7 +1388,6 @@ impl EditorState {
     fn resume_audio(&mut self) {
         let at = self.audio.position().unwrap_or(self.playhead);
         self.playhead = self.clamp_time(at);
-        self.audio.invalidate();
         let result = self.ensure_audio().and_then(|()| self.audio.play());
         if let Err(error) = result {
             self.playing = false;
@@ -1663,6 +1670,7 @@ impl EditorState {
         if self.playing {
             self.follow_audio_clock();
         }
+        self.follow_sound();
         if self.prompter.since.is_some() {
             self.changed.teleprompter = true;
             if self.prompter_time() >= self.prompter_duration() {
@@ -1930,6 +1938,19 @@ impl EditorState {
             }
         }
         self.changed.smart = true;
+    }
+
+    /// Tells when sound effects are still being worked out, and what could not be read.
+    fn follow_sound(&mut self) {
+        let Some(sound) = &self.sound else { return };
+        let pending = self.playing && sound.has_untreated();
+        if let Some(error) = sound.take_error() {
+            self.set_error(Some(error.to_string()));
+        }
+        if pending != self.sound_pending {
+            self.sound_pending = pending;
+            self.changed.playhead = true;
+        }
     }
 
     fn follow_audio_clock(&mut self) {

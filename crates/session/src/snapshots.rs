@@ -545,6 +545,7 @@ impl EditorState {
             loop_start,
             loop_end,
             load: self.load.name().to_owned(),
+            sound_pending: self.sound_pending,
         }
     }
 

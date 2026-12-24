@@ -12,7 +12,8 @@ renderer.render_frame_with(&project, t, Quality { scale, use_proxies }) / decode
 renderer.canvas_size(&project) / cache_stats() / clear_caches() / counters() / release_memory()
 
 renderer.audio_plan(&project, MixOptions { sample_rate, channels }) -> AudioPlan   // .mix(range) -> Audio
-renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo, for playback
+renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo
+renderer.live_audio(&project, &sound_cache) -> Result<Mixer>          // for playback, see Audio
 
 renderer.clip_thumbnails(&project, clip, count, height) -> Result<Vec<Frame>>      // cached in cache/thumbs
 renderer.track_waveforms(&project, track, buckets) -> Result<Vec<ClipWaveform>>    // cached in cache/waveforms
@@ -55,9 +56,18 @@ Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decod
 
 ## Audio
 
-`audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally apply mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and voice-enhance chain (`enhance_voice`); classical vocal mode (`off`, `isolate` or `remove`) uses stereo mid/side extraction, not learned separation; reverse; for a variable speed curve, integrate the clip's `TimeMap` and WSOLA-stretch 250 ms regions at their local rate to the exact timeline length; constant rates keep the existing whole-span pitch-preserving stretch or varispeed path. Voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain, keyframed constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Auto-ducking runs `reframe-ai`'s energy-based VAD on other clips in the same timeline and applies an attack/release envelope to opted-in clips; VAD false positives/negatives remain possible. Preview and export use this same audio plan. Cutout requires the non-default `neural` feature and an injected `CutoutResolver`.
+`audio_plan` turns every sounding clip into a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and the voice-enhance chain (`enhance_voice`); vocal mode (`off`, `isolate`, `remove`) by stereo mid/side extraction, not learned separation; reverse; WSOLA stretching at a constant rate or along the clip's `TimeMap` (rates outside 0.25x to 4x play as varispeed); a voice effect; the gain that brings the clip to its loudness target; ducking under the speech of other clips. Gain, pan, fades and keyframes are applied by the mixer.
 
-`AudioDecoder::decode` receives only each clip's requested source interval (trim plus consumed span), not the entire media file. However, `audio_plan` still materializes and retains the whole prepared clip buffer per source; it does not yet stream bounded blocks, so long clips can consume substantial memory. The one-second export mix blocks bound only the output mix buffer.
+**Pieces** (`crates/render/src/sound.rs`). A clip's sound is made when it is needed and kept in a `SoundCache` of 96 MB (48 MB on phones), so memory does not grow with the length of a project.
+
+- A clip without effects and at its own speed is read two seconds at a time.
+- A clip with effects or another speed is made in one piece up to 30 seconds, exactly as before. A longer one is made in pieces of ten seconds. Each begins two seconds early, so that filters are settled, and fades into the next over 20 ms. The noise profile and the hum frequency are learned from excerpts all over the clip.
+- Loudness and speech are measured once per clip by reading its pieces in order.
+- A piece is named by the file (path, size, time of change), the range, the speed and the effects. Moving a clip or changing its volume makes nothing again.
+
+**Playback and export use the same sources.** `SoundCache::live()` has two threads: one makes pieces in the order they are due, the other measures. Reading never waits: what is not ready plays without effects, or as silence when the speed is changed, and `has_untreated()` says so. An export makes each piece when it reads it, in order; with a master loudness target it listens to the mix once before.
+
+`AudioDecoder` goes on where the last range ended, so consecutive pieces are the very samples of one long decode. After a jump it seeks and starts its resampler anew.
 
 ## Export
 

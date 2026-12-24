@@ -1070,6 +1070,7 @@ ApplicationWindow {
         previewScale: timelineData.preview_scale
         player.looping: playheadData.loop_enabled
         player.load: playheadData.load
+        player.soundPending: playheadData.sound_pending
         player.offerCopies: win.tooHeavy
         player.onCopiesRequested: {
             win.tooHeavy = false

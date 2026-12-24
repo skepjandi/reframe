@@ -51,6 +51,8 @@ pub enum RenderError {
     InvalidRequest(String),
     #[error("time {0} ticks is before the start of the timeline")]
     NegativeTime(i64),
+    #[error("the sound thread did not start: {0}")]
+    Thread(std::io::Error),
     #[error("the operation was cancelled")]
     Cancelled,
     #[error("{path}: {source}")]

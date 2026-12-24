@@ -528,7 +528,7 @@ impl Default for HumConfig {
     }
 }
 
-const MAINS_MIN_PROMINENCE_DB: f64 = 12.0;
+pub const MAINS_MIN_PROMINENCE_DB: f64 = 12.0;
 
 /// Detects 50 Hz or 60 Hz mains hum.
 ///

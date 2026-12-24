@@ -81,6 +81,8 @@ pub struct PlayheadJson {
     /// How playback keeps up: `"smooth"`, `"reduced"` (at a lower quality than chosen) or
     /// `"behind"` (late even at the lowest).
     pub load: String,
+    /// Sound effects of what plays are being worked out; until then it plays without them.
+    pub sound_pending: bool,
 }
 
 /// Zoom in pixels per second. Published on its own.

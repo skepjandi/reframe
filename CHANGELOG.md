@@ -8,6 +8,19 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### perf(audio): playback starts at once, however long the project is
+
+**Area:** `perf(audio)`, `perf(app)`
+
+- Sound is prepared a few seconds ahead instead of for the whole project. On a 60-minute project Play took up to 0.4 seconds and now takes about 0.01.
+- An edit while it plays does not interrupt the sound. A changed volume is heard after 60 ms.
+- Memory for sound stays below 100 MB, in playback and in exports.
+- Noise reduction, voice effects and loudness of a clip are worked out in the background. Until then the clip plays without them, and the player says *Preparing sound effects*.
+- When sound comes late, the picture no longer stops with it.
+- Playback limited loud passages twice and so sounded a little different from the export. Now it is the same.
+
+Not verified: phones, and Bluetooth devices with long delays.
+
 ### perf(core): importing no longer freezes the window
 
 **Area:** `perf(core)`, `feat(app)`
