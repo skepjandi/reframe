@@ -20,6 +20,15 @@ All notable changes to reframe are documented here.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
 
+### build(deps): connections that also resist quantum computers
+
+**Area:** `update`, `agent`
+
+- Updates and AI providers are reached with `rustls` 0.23.49 over `aws-lc-rs` in place of `ring`. Where the server can do it too, recorded traffic cannot be read later with a quantum computer.
+- The signature of an update is checked by the same library. Keys and signatures stay as they are.
+
+Not verified: a real update from an older version, and the size of the packages.
+
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
 **Area:** `fix(core)`
