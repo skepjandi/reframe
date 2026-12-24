@@ -86,7 +86,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
   linux-media:
     name: Linux, media, render, session and CLI with rendering
@@ -132,7 +132,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-mcp -p reframe-agent -p reframe-assistant -p reframe-cli --features reframe-assistant/connect,reframe-agent/project-tests,reframe-cli/agent,reframe-cli/mcp --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-mcp -p reframe-agent -p reframe-assistant -p reframe-cli --features reframe-assistant/connect,reframe-agent/project-tests,reframe-cli/agent,reframe-cli/mcp
+        run: cargo test --locked --no-fail-fast -p reframe-media -p reframe-render -p reframe-session -p reframe-tools -p reframe-mcp -p reframe-agent -p reframe-assistant -p reframe-cli --features reframe-assistant/connect,reframe-agent/project-tests,reframe-cli/agent,reframe-cli/mcp
 
   linux-app:
     name: Linux, Qt app (self-tests without a screen)
@@ -191,7 +191,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked -p reframe-app --all-targets -- -D warnings
       - name: Tests (includes the offscreen self-test)
-        run: cargo test --locked -p reframe-app
+        run: cargo test --locked --no-fail-fast -p reframe-app
 
   windows-core:
     name: Windows, default members
@@ -209,7 +209,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
   macos-core:
     name: macOS, default members
@@ -229,7 +229,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
   passed:
     name: CI passed

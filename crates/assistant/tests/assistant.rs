@@ -898,7 +898,9 @@ fn a_helper_is_shown_and_its_draft_waits_for_the_user() {
     );
     assert!(app.assistant.is_working());
     app.until(|app| !app.assistant.is_working());
-    assert_eq!(helper(&app)["told"][1], "Nothing more");
+    let told = helper(&app)["told"].clone();
+    // The order is that of the model, or of the alphabet: it depends on what else is built in.
+    assert!(told.as_array().unwrap().contains(&json!("Nothing more")));
     app.act("accept_draft", json!({ "draft": row["draft"] }));
     assert_eq!(app.state.project().markers.len(), 1);
     assert_eq!(
