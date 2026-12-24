@@ -238,7 +238,7 @@ fn brief(brief: &Brief) -> Value {
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 56] = [
+const PROPERTIES: [&str; 62] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -279,6 +279,12 @@ const PROPERTIES: [&str; 56] = [
     "text.animation",
     "text.size",
     "text.bold",
+    "text.weight",
+    "text.max_lines",
+    "text.balance",
+    "text.box_width",
+    "text.box_height",
+    "text.box_shrink",
     "text.italic",
     "text.underline",
     "text.align",

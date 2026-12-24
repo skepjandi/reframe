@@ -227,8 +227,7 @@ fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
 
 fn styled(content: &TextContent, scale: f64, wrap: f64) -> TextStyle {
     TextStyle {
-        // Half a pixel, so that rounding does not break a line that just fits.
-        max_width: Some((wrap + 0.5).clamp(1.0, 16_000.0) as f32),
+        max_width: Some(text::wrap(wrap)),
         ..text::style(content, scale, 1)
     }
 }
@@ -897,7 +896,20 @@ impl Artist<'_> {
         }
         let letters = content.size * placed.text_scale;
         let scale = scale.clamp(1.0 / letters, (MAX_LETTERS / letters).max(1.0 / letters));
-        let mut style = styled(content, placed.text_scale * scale, placed.wrap * scale);
+        let styled = |content| styled(content, placed.text_scale * scale, placed.wrap * scale);
+        let mut style = styled(content);
+        let counted;
+        let content = match placed.motion.count {
+            1.0 => content,
+            part => {
+                counted = text::counted(content, &style, part)?;
+                style = styled(&counted);
+                &counted
+            }
+        };
+        if let Some(weight) = self.moment.number(placed.node, P::TextWeight) {
+            style.weight = weight.round() as u16;
+        }
         if let Some(color) = self
             .moment
             .value(placed.node, P::TextColor)
@@ -1076,16 +1088,7 @@ impl Artist<'_> {
                 }
             }
             NodeKind::Text { content, .. } => {
-                let more = |v: Option<f64>| v.unwrap_or_default();
-                let around = content.size
-                    + more(content.stroke.map(|s| s.width))
-                    + more(content.background.map(|b| b.padding))
-                    + more(
-                        content
-                            .shadow
-                            .map(|s| s.dx.abs().max(s.dy.abs()) + s.blur * f64::from(REACH)),
-                    );
-                let mut around = (around * placed.text_scale) as f32;
+                let mut around = (text::reach(content, REACH) * placed.text_scale) as f32;
                 if content.char_animation.is_some() {
                     around = around * 2.0 + w * 0.25;
                 }

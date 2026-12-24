@@ -52,15 +52,17 @@ ColumnLayout {
     readonly property var _noAsset: ({ id: "", kind: "video", name: "", duration: 0, missing: false, poster: "",
                                        uses: 0, has_audio: false })
     function _cellMenu(asset) {
-        var look = asset.kind === "lut"
-        var menu = look ? [{ action: "look", label: "Apply look to the selected clip", icon: "pipette" }]
-                        : [{ action: "add", label: "Add to timeline", icon: "plus" }]
+        // A font is chosen in the settings of a text, so there is nothing to add.
+        var menu = asset.kind === "font" ? []
+                 : asset.kind === "lut" ? [{ action: "look", label: "Apply look to the selected clip", icon: "pipette" }]
+                 : [{ action: "add", label: "Add to timeline", icon: "plus" }]
         if (asset.kind === "image" || asset.kind === "video")
             menu.push({ action: "sticker", label: "Add as sticker", icon: "sticker" })
         if (asset.has_audio)
             menu.push({ action: "captions", label: "Create captions from speech", icon: "captions" })
-        return menu.concat([{ separator: true },
-                { action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
+        if (menu.length)
+            menu.push({ separator: true })
+        return menu.concat([{ action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
     }
     signal exportCancelRequested
     property var importStatus: ({ state: "idle", fraction: 0, name: "", file: 0, files: 0 })

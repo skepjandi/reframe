@@ -278,7 +278,7 @@ impl Clip {
                 .effect(*uid)
                 .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
             PropertyPath::Mask(_) => self.mask.is_some(),
-            PropertyPath::TextColor | PropertyPath::Node { .. } => {
+            PropertyPath::TextColor | PropertyPath::TextWeight | PropertyPath::Node { .. } => {
                 self.base_key_value(path).is_some()
             }
             _ => true,
@@ -292,6 +292,10 @@ impl Clip {
             PropertyPath::FlipV => Some(self.transform.flip_v.into()),
             PropertyPath::TextColor => match &self.kind {
                 ClipKind::Text(content) => Some(content.color.into()),
+                _ => None,
+            },
+            PropertyPath::TextWeight => match &self.kind {
+                ClipKind::Text(content) => Some(f64::from(content.weight).into()),
                 _ => None,
             },
             PropertyPath::Node { node, property } => match &self.kind {
@@ -309,6 +313,7 @@ impl Clip {
             PropertyPath::FlipH
             | PropertyPath::FlipV
             | PropertyPath::TextColor
+            | PropertyPath::TextWeight
             | PropertyPath::Node { .. } => return self.base_key_value(path)?.number(),
             PropertyPath::Opacity => self.opacity,
             PropertyPath::PositionX => self.transform.position_x,
