@@ -13,7 +13,7 @@ mod cache_files;
 pub mod convert;
 pub mod error;
 pub mod export;
-mod graphic;
+pub mod graphic;
 mod hearing;
 mod in_order;
 mod kind;

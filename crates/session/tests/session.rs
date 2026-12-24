@@ -13,7 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reframe_core::{FrameRate, Id, TICKS_PER_SECOND, Ticks};
+use reframe_core::keyframe::Interpolation;
+use reframe_core::motion::AnimationSlot;
+use reframe_core::property::PropertyPath;
+use reframe_core::{FrameRate, Id, Operation, TICKS_PER_SECOND, Ticks};
 use reframe_frame::{Audio, Frame};
 use reframe_media::{AudioCodec, AudioExport, ExportSettings as EncodeSettings};
 use reframe_media::{
@@ -530,107 +533,63 @@ fn colours_and_switches_take_keyframes_like_numbers_do() {
 }
 
 #[test]
-fn camera_move_session_action_applies_and_undoes_keyframes() {
+fn a_camera_move_is_one_undo_step_and_replaces_the_last_one() {
     let mut state = new_state();
-    let added = must(
-        &mut state,
-        "add_text",
-        &json!({"text": "camera"}).to_string(),
-    );
+    let text = json!({"text": "camera"}).to_string();
+    let added = must(&mut state, "add_text", &text);
     let clip = Id(*added.created.last().unwrap());
-
-    must(
-        &mut state,
-        "set_camera_move",
-        &json!({"clip": clip.0, "preset": "push_in"}).to_string(),
-    );
-    let clip_state = state.project().timeline.clip(clip).unwrap();
-    let scale = clip_state
-        .keyframes
-        .get(&reframe_core::property::PropertyPath::ScaleX)
-        .unwrap();
-    assert_eq!(scale.keys().len(), 2);
-    assert_eq!(
-        (scale.keys()[0].time, scale.keys()[0].value),
-        (Ticks::ZERO, 1.0.into())
-    );
-    assert_eq!(
-        scale.keys()[1].value,
-        1.25.into(),
-        "the clip-end key is the push-in scale"
-    );
-
-    must(&mut state, "undo", &json!({}).to_string());
-    assert!(
-        state
-            .project()
-            .timeline
-            .clip(clip)
-            .unwrap()
-            .keyframes
-            .is_empty()
-    );
-    must(&mut state, "redo", &json!({}).to_string());
-    assert!(
-        state
-            .project()
-            .timeline
-            .clip(clip)
-            .unwrap()
-            .keyframes
-            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
-    );
-
-    must(
-        &mut state,
-        "set_camera_move",
-        &json!({"clip": clip.0, "preset": "pan_left"}).to_string(),
-    );
-    let clip_state = state.project().timeline.clip(clip).unwrap();
-    assert!(
-        clip_state
-            .keyframes
-            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
-    );
-    assert!(
-        clip_state
-            .keyframes
-            .contains_key(&reframe_core::property::PropertyPath::PositionX)
-    );
-
-    must(
-        &mut state,
-        "remove_camera_move",
-        &json!({"clip": clip.0}).to_string(),
-    );
-    assert!(
-        state
-            .project()
-            .timeline
-            .clip(clip)
-            .unwrap()
-            .keyframes
-            .is_empty()
-    );
-    must(&mut state, "undo", &json!({}).to_string());
-    assert!(
-        state
-            .project()
-            .timeline
-            .clip(clip)
-            .unwrap()
-            .keyframes
-            .contains_key(&reframe_core::property::PropertyPath::ScaleX)
-    );
+    let current = |state: &EditorState| {
+        let clip = state.project().timeline.clip(clip).unwrap();
+        clip.animation(AnimationSlot::Whole)
+            .map(|animation| animation.preset.clone())
+    };
+    let push = json!({"clip": clip.0, "preset": "push_in"}).to_string();
+    must(&mut state, "set_camera_move", &push);
+    assert_eq!(current(&state).as_deref(), Some("push_in"));
+    must(&mut state, "undo", "{}");
+    assert_eq!(current(&state), None);
+    must(&mut state, "redo", "{}");
+    let pan = json!({"clip": clip.0, "preset": "pan_left"}).to_string();
+    must(&mut state, "set_camera_move", &pan);
+    assert_eq!(current(&state).as_deref(), Some("pan_left"));
+    let remove = json!({"clip": clip.0}).to_string();
+    must(&mut state, "remove_camera_move", &remove);
+    assert_eq!(current(&state), None);
 
     let revision = state.revision();
-    let refused = call(
-        &mut state,
-        "set_camera_move",
-        &json!({"clip": clip.0, "preset": "warp"}).to_string(),
-    );
-    assert!(!refused.ok);
+    for (preset, to) in [
+        ("warp", None),
+        ("travel", None),
+        ("travel", Some(1)),
+        ("push_in", Some(1)),
+    ] {
+        let args = json!({"clip": clip.0, "preset": preset, "to": to}).to_string();
+        assert!(
+            !call(&mut state, "set_camera_move", &args).ok,
+            "{preset} {to:?}"
+        );
+    }
     assert_eq!(state.revision(), revision);
+}
+
+/// Projects from before hold the move as keyframes.
+#[test]
+fn a_camera_move_made_of_keyframes_can_be_taken_away() {
+    let mut state = new_state();
+    let text = json!({"text": "camera"}).to_string();
+    let clip = Id(*must(&mut state, "add_text", &text).created.last().unwrap());
+    let ops = [(0, 1.0), (30 * FRAME, 1.25)].map(|(time, value)| Operation::SetKeyframe {
+        clip,
+        path: PropertyPath::ScaleX,
+        time: Ticks(time),
+        value: value.into(),
+        interpolation: Interpolation::EaseInOut,
+    });
+    state.apply(Operation::Batch { ops: ops.to_vec() }).unwrap();
+    let remove = json!({"clip": clip.0}).to_string();
+    must(&mut state, "remove_camera_move", &remove);
+    let clip = state.project().timeline.clip(clip).unwrap();
+    assert!(clip.keyframes.is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------- 2
@@ -1362,6 +1321,7 @@ fn every_action_errors_typed() {
             json!({ "clip": 999_999, "reference": 999_999 }).to_string(),
         ),
         ("auto_reframe", json!({ "clip": 999_999 }).to_string()),
+        ("living_photo", json!({ "clip": 999_999 }).to_string()),
         ("find_shorts", json!({ "asset": 999_999 }).to_string()),
         (
             "add_short",

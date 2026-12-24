@@ -261,7 +261,7 @@ fn animated<'a, D: AnimationDecoder<'a>>(
 }
 
 /// Encodes `frame` as a PNG.
-pub(crate) fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
+pub fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut out);
     image::ImageEncoder::write_image(

@@ -1,12 +1,13 @@
 //! Addresses of animatable properties on a clip, written as dotted strings in project files
 //! (`opacity`, `transform.position_x`, `audio.volume`, `adjust.brightness`,
-//! `effect.<uid>.<param>`, `mask.feather`, `node.<id>.position`).
+//! `effect.<uid>.<param>`, `mask.feather`, `camera.zoom`, `node.<id>.position`).
 
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::camera::CameraParam;
 use crate::effects::valid_param_name;
 use crate::graphic::NodeProperty;
 use crate::keyframe::ValueKind;
@@ -85,6 +86,8 @@ pub enum PropertyPath {
     TextColor,
     /// How heavy they are, from 100 to 900.
     TextWeight,
+    /// Where the camera of a graphic clip looks.
+    Camera(CameraParam),
     /// A value of a node of a graphic clip.
     Node {
         node: Id,
@@ -126,6 +129,7 @@ impl PropertyPath {
                 .map(PropertyPath::Adjustment),
         );
         paths.extend(MaskParam::ALL.into_iter().map(PropertyPath::Mask));
+        paths.extend(CameraParam::ALL.into_iter().map(PropertyPath::Camera));
         paths
     }
 
@@ -146,6 +150,7 @@ impl PropertyPath {
             PropertyPath::Adjustment(param) => param.range(),
             PropertyPath::Effect { .. } => EFFECT_PARAM_RANGE,
             PropertyPath::Mask(param) => param.range(),
+            PropertyPath::Camera(param) => param.range(),
             PropertyPath::Node { property, .. } => property.range(),
             PropertyPath::TextWeight => (100.0, 900.0),
             PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => (0.0, 1.0),
@@ -181,6 +186,7 @@ impl fmt::Display for PropertyPath {
             PropertyPath::Adjustment(param) => write!(f, "adjust.{}", param.name()),
             PropertyPath::Effect { uid, param } => write!(f, "effect.{}.{param}", uid.0),
             PropertyPath::Mask(param) => write!(f, "mask.{}", param.name()),
+            PropertyPath::Camera(param) => write!(f, "camera.{}", param.name()),
             PropertyPath::FlipH => f.write_str("transform.flip_h"),
             PropertyPath::FlipV => f.write_str("transform.flip_v"),
             PropertyPath::TextColor => f.write_str("text.color"),
@@ -225,6 +231,9 @@ impl FromStr for PropertyPath {
                         .find(|p| p.name() == name)
                         .ok_or_else(bad)?;
                     PropertyPath::Mask(param)
+                } else if let Some(name) = text.strip_prefix("camera.") {
+                    let mut all = CameraParam::ALL.into_iter();
+                    PropertyPath::Camera(all.find(|p| p.name() == name).ok_or_else(bad)?)
                 } else if let Some(rest) = text.strip_prefix("effect.") {
                     let (uid, param) = rest.split_once('.').ok_or_else(bad)?;
                     if !valid_param_name(param) {

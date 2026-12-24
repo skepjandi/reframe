@@ -498,6 +498,7 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
         ("animation_in", animation(AnimationSlot::In)),
         ("animation_out", animation(AnimationSlot::Out)),
         ("animation_loop", animation(AnimationSlot::Loop)),
+        ("camera_move", animation(AnimationSlot::Whole)),
     ];
     for (name, id) in looks {
         if let Some(id) = id {

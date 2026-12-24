@@ -1057,3 +1057,33 @@ fn a_slow_move_does_not_jerk_from_pixel_to_pixel() {
         }
     }
 }
+
+#[test]
+fn a_camera_moves_nodes_by_their_depth_and_nothing_is_kept_from_before() {
+    let still = Node {
+        depth: 0.0,
+        ..rect(10.0, 10.0, 20.0, 20.0)
+    };
+    let mut s = scene(vec![rect(50.0, 50.0, 10.0, 10.0), still]);
+    let before = s.frame(1.0, 0);
+    let clip = s.clip_mut();
+    let op = reframe_core::camera::set(clip, "push_in");
+    apply(&mut s.fx.project, op).unwrap();
+    let renderer = s.renderer(1.0);
+    let frames: Vec<Frame> = [0, 10, 19]
+        .map(|n| renderer.render_frame(&s.fx.project, at(n)).unwrap())
+        .into();
+    let red = |frame: &Frame, x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+        let pixels = y.flat_map(|y| x.clone().map(move |x| (x, y)));
+        pixels.filter(|(x, y)| px(frame, *x, *y)[0] > 128).count()
+    };
+    assert_eq!(frames[0].data(), before.data(), "it starts at rest");
+    let corner = |frame: &Frame| red(frame, 0..32, 0..32);
+    assert_eq!([0, 1, 2].map(|i| corner(&frames[i])), [400; 3], "depth 0");
+    let middle = |frame: &Frame| red(frame, 40..100, 40..100);
+    let sizes = [0, 1, 2].map(|i| middle(&frames[i]));
+    assert!(
+        sizes[0] == 100 && sizes[1] > 110 && sizes[2] > 140,
+        "{sizes:?}"
+    );
+}

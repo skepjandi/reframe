@@ -122,12 +122,13 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 `crates/core/src/graphic/`. One clip on the timeline that holds a small vector scene. It is moved, trimmed, faded, masked and graded like any other clip, and every shape in it stays editable.
 
 ```
-Graphic { width, height, fit: canvas | own, nodes: Node[] }     // nodes from the bottom to the top
+Graphic { width, height, fit: canvas | own, camera {x, y, zoom, rotation}?, nodes: Node[] }     // nodes from the bottom to the top
 Node {
   id, name?, hidden?, locked?, kind,
   x, y, width?, height?                  // where it lies at the design size; the size is optional for text and groups
   pin { x, y: start | center | end | stretch | scale }?        // default center
   safe?                                  // kept inside the safe area; not inside groups
+  depth?                                 // 0 stays, 1 (the default) moves with the camera, up to 4 is in front; not inside groups
   rotation?, scale_x?, scale_y?, pivot_x?, pivot_y?, opacity?, blend?, blur?, shadow?
   matte { node, by: alpha | brightness, invert }?   // cut to the shape of a node beside it, which is not drawn itself
   fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset }?   // shapes only
@@ -150,6 +151,8 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 
 **Many small things.** `particles` is one node with a few settings. Where each one is follows from the seed and the time alone (`Particles::at`), so any frame can be drawn without those before it. A group with `scroll` runs by without an end: what leaves on one side comes in on the other. Draw it as wide as its box, or it repeats with gaps.
 
+**The camera** looks at the middle of the graphic plus `x` and `y`, enlarges by `zoom` and turns the picture by `rotation`. Each of the topmost nodes follows by its `depth` *d*: it is moved by *d* times the way, turned by *d* times the angle and enlarged by zoom to the power of *d*. So 0 is exactly still and 1 exactly with the camera, and what covers the canvas at 1 also covers it at anything between. Keyframes are on the clip under `camera.x`, `camera.y`, `camera.zoom` and `camera.rotation`; ready moves are animations in the slot `whole` (below).
+
 **Text** breaks at the node's width, or at 90% of its parent's without one. `grow` makes the box as high as the text; `shrink` makes the letters smaller until they fit. Only the font knows how big text is, so `Graphic::layout(canvas, moment, measure)` takes that as a function. All other arithmetic is in the core, the same for player, export and editor.
 
 **Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`.
@@ -162,7 +165,7 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 
 ```
 Animation {
-  id, preset, slot: in | out | loop | once,
+  id, preset, slot: in | out | loop | once | whole,
   node?                          // of the graphic; absent: the whole clip
   delay?, duration,              // of one part, or of one round of a loop
   ease?, strength?, seed?, hold? // hold: each pose stays this long, as in drawings made for every second frame
@@ -170,10 +173,12 @@ Animation {
   after { animation, at: start | end }?
   path?, turn?                   // for path and morph: SVG path data
   listen { clip, to: loudness | bass | beats }?
+  aim { from?, to? }?            // for travel: nodes of the graphic; a missing one is the whole picture
 }
 ```
 
 - **Anchors.** `in` and `once` are counted from the start of the clip, `out` back from its end, `loop` goes on until the end. Stretch the clip and the entrance and exit keep their speed; what is between them holds.
+- **Camera moves** (`whole`) go from the start of the clip to its end, however long that is, so they need no attention when it is trimmed or stretched; `duration` means nothing for them. They belong to the whole clip. In a graphic with `fit: canvas` they move its camera, everywhere else the picture. Every ready move is larger than it is shifted, at both ends and so in between, and never shows the edge of a picture that covers the canvas. `travel` brings a node to the middle, up to three times as large, and stops where the picture ends. Projects from before hold camera moves as keyframes of the transform; those stay as they are.
 - **Too short.** When a clip is shorter than its entrance and exit together, both get shorter in proportion while it is that short. The stored values stay.
 - **By relation.** `after` counts from the start or end of an animation before it in the list, with a delay that may be negative. Retiming one moves the others. Exits only go by exits.
 - **Spread.** `time` is from the start of the first part to the start of the last one, however many there are. A word can be added to a text without changing how long it takes.
@@ -185,6 +190,7 @@ Animation {
 | `in`, `out` | `fade`, `slide_left` `_right` `_up` `_down`, `zoom`, `grow`, `spin`, `rise`, `fall`, `pop`, `blur`, `wipe_left` `_right` `_up` `_down`, `type`, `draw`, `path`, `morph` |
 | `once` | `pulse`, `shake`, `highlight`, `spin`, `path`, `morph` |
 | `loop` | `pulse`, `sway`, `float`, `spin`, `shake`, `blink`, `drift`, `wiggle` (steady noise), `sound_size`, `sound_glow`, `sound_move`, `sound_opacity`, `path`, `morph` |
+| `whole` | `push_in`, `pull_out`, `pan_left` `_right` `_up` `_down`, `drift`, `ken_burns`, `shake`, `travel` |
 
 An unknown preset is kept and does nothing. At most 2,000 animations per clip.
 
@@ -335,7 +341,8 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `move_node` | `clip`, `node`, `parent?`, `index?` | another order or another group |
 | `delete_node` | `clip`, `node` | with its children, their keyframes, and mattes that name them |
 | `set_graphic_size` | `clip`, `width`, `height`, `fit?` | the design size; nodes keep their places |
-| `convert_to_graphic` | `clip` | a text clip or picture sticker becomes a graphic of one node that looks the same. Refused for text with a crop, a mask or a moved anchor, and for pictures of unknown size |
+| `set_graphic_camera` | `clip`, `camera` | where the camera looks when no animation moves it |
+| `convert_to_graphic` | `clip` | a text clip, picture sticker or photo becomes a graphic of one node that looks the same. Refused for photos with a crop, for text with a crop, a mask or a moved anchor, and for pictures of unknown size |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
 | `set_motion_blur` | `clip`, `shutter` | 0 is sharp, 0.5 looks like a film camera, 1 is the longest blur |

@@ -732,6 +732,9 @@ impl Run {
                 height,
                 fit,
             } => with_clip_result(p, *clip, |c| nodes::resize(c, *width, *height, *fit)),
+            O::SetGraphicCamera { clip, camera } => {
+                with_clip_result(p, *clip, |c| nodes::film(c, *camera))
+            }
             O::ConvertToGraphic { clip } => nodes::convert(p, *clip),
 
             O::AddMarker {

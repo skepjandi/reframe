@@ -150,7 +150,7 @@ Effect: edit.
 | `move_effect` | `clip`, `effect`, `index` | Effects apply in order, 0 first |
 | `transition` | `clip`, `duration`?, `side`, `transition`? | Between a clip and its neighbour; leave `transition` out to remove it |
 | `animation` | `animation`?, `clip`, `duration`?, `slot` | Leave `animation` out to remove it |
-| `camera_move` | `clip`, `preset`? | A slow zoom or pan; leave `preset` out to remove it |
+| `camera_move` | `clip`, `from`?, `preset`?, `still_text`?, `to`? | Over the whole clip; leave `preset` out to remove it. `travel` goes `from` a node of a graphic `to` another; a missing one is the whole picture |
 | `mask` | `clip`, `shape`? | Then set `mask.*`; leave `shape` out to remove it |
 | `chroma_key` | `clip`, `color`?, `intensity`?, `shadow`? | Make a colour see-through; leave `color` out to remove it |
 | `cutout` | `clip`, `on` | Cut out the person |
@@ -213,6 +213,7 @@ Effect: edit.
 | `stabilize` | `clip` | Hold a shaking picture still |
 | `deflicker` | `clip` | Even out flickering light |
 | `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
+| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart from what is behind it |
 | `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
 | `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
 

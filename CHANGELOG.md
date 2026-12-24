@@ -40,6 +40,19 @@ Not verified: on Windows, Linux, Android and iOS, and on a card with memory of i
 
 Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
+### feat(render): a camera with depth, and photos that come to life
+
+**Area:** `feat(core)`, `feat(render)`, `feat(app)`, `feat(agent)`
+
+- Camera moves fit themselves to the clip: trim or stretch it, and the move still goes from its start to its end.
+- No camera move shows a black edge any more. Pans and Ken Burns did.
+- A graphic has a camera. Every node has a depth, so what is behind moves less than what is in front, and text can stay still. The camera can travel from one node to another.
+- **Bring the photo to life** in the smart tools moves the camera over a photo. With the cutout model from the settings, the subject moves apart from what is behind it. Everything happens on your device.
+- The check of an edit also looks at texts inside of graphics, and finds words that a camera move cuts off.
+- Photos can become graphics, like texts and stickers.
+
+Projects from before keep the camera moves they have, as keyframes.
+
 ### build(deps): connections that also resist quantum computers
 
 **Area:** `update`, `agent`
