@@ -1,0 +1,961 @@
+//! What the interface talks to. It lives on the thread that owns the project; the agent works on
+//! its own and reports back.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use reframe_agent::agent::{Agent, When};
+use reframe_agent::conversation::Conversation;
+use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
+use reframe_agent::model::{Cancel, Media, ModelError, ModelInfo, Provider, Usage};
+use reframe_agent::project::ProjectTools;
+use reframe_agent::service::Service;
+use reframe_agent::signin::SignIn;
+use reframe_session::state::EditorState;
+use reframe_tools::desk::{Answer, Caller, Desk, Wake};
+use reframe_tools::policy::{Decision, Mode, Policy};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use zeroize::Zeroizing;
+
+use crate::chat::Chat;
+use crate::context;
+use crate::provider::{Chosen, Gate, Rules};
+use crate::secrets::{SecretError, SecretStore, SessionStore};
+use crate::settings::{Model, Settings};
+
+/// Words are drawn this often while they arrive, not one by one.
+const WORDS: Duration = Duration::from_millis(50);
+const FOLDER: &str = "conversations";
+const MAX_MESSAGE: usize = 50_000;
+const MAX_PICTURE: usize = 5 * 1024 * 1024;
+
+/// Every action [`Assistant::act`] knows.
+pub const ACTIONS: [&str; 30] = [
+    "accept",
+    "answer",
+    "change_waiting",
+    "choose_model",
+    "choose_service",
+    "compare",
+    "connect",
+    "delete_conversation",
+    "delete_key",
+    "details",
+    "guess_key",
+    "keep_for_session",
+    "new_conversation",
+    "open_conversation",
+    "renew_token",
+    "revoke",
+    "send",
+    "sent",
+    "set_address",
+    "set_key",
+    "set_limit",
+    "set_mode",
+    "set_price",
+    "set_sending",
+    "sign_in",
+    "stop",
+    "stop_sign_in",
+    "take_back",
+    "test",
+    "undo_turn",
+];
+
+/// What a thread worked out for the settings.
+enum Done {
+    Models(Service, Result<Vec<ModelInfo>, ModelError>),
+    SignedIn(Result<Zeroizing<String>, ModelError>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+enum Test {
+    #[default]
+    None,
+    Running,
+    Ok,
+    Failed(&'static str),
+}
+
+pub struct Assistant {
+    folder: Option<PathBuf>,
+    settings: Settings,
+    secrets: Arc<dyn SecretStore>,
+    /// Why there is no lasting place for keys.
+    no_store: Option<SecretError>,
+    gate: Arc<Gate>,
+    wake: Wake,
+
+    models: Vec<ModelInfo>,
+    test: Test,
+    signing: Option<(Cancel, String)>,
+    done: (Sender<Done>, Receiver<Done>),
+
+    desk: Desk,
+    /// The project these belong to: [`EditorState::opened`].
+    opened: u64,
+    project: Option<PathBuf>,
+    caller: Option<Caller>,
+    agent: Option<Agent>,
+    conversation: Option<Conversation>,
+    current: String,
+    events: Option<Receiver<Event>>,
+    chat: Chat,
+    /// The turn that runs, as the agent calls it.
+    turn: Option<String>,
+    /// Texts of messages that wait, by number.
+    texts: Vec<(u64, String, usize)>,
+    usage: (Usage, Option<u64>),
+    /// Where the agent left the project.
+    seen: Option<u64>,
+    comparing: bool,
+    drawn: Instant,
+    words: bool,
+    status_changed: bool,
+    settings_changed: bool,
+    #[cfg(feature = "connect")]
+    connection: crate::connect::Connection,
+}
+
+type Outcome = Result<Value, String>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Send {
+    text: String,
+    /// Waits until the turn is over.
+    #[serde(default)]
+    after: bool,
+    /// JPEG or PNG, as base64.
+    #[serde(default)]
+    pictures: Vec<String>,
+    /// Kinds of context the user took away.
+    #[serde(default)]
+    without: Vec<String>,
+}
+
+fn read<T: serde::de::DeserializeOwned>(arguments: &Value) -> Result<T, String> {
+    T::deserialize(arguments).map_err(|error| error.to_string())
+}
+
+fn text<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {
+    let text = arguments[name].as_str();
+    text.ok_or_else(|| format!("`{name}` is missing"))
+}
+
+fn number(arguments: &Value, name: &str) -> Result<u64, String> {
+    let number = arguments[name].as_u64();
+    number.ok_or_else(|| format!("`{name}` is missing"))
+}
+
+fn flag(arguments: &Value, name: &str) -> Result<bool, String> {
+    let flag = arguments[name].as_bool();
+    flag.ok_or_else(|| format!("`{name}` is missing"))
+}
+
+impl Assistant {
+    /// `secrets` keeps the keys; `wake` is called from other threads when [`Assistant::poll`] has
+    /// something to do.
+    pub fn new(secrets: Arc<dyn SecretStore>, wake: Wake) -> Assistant {
+        // Asking for a key that is not there tells whether the store works.
+        let no_store = secrets.get("probe").err();
+        Assistant {
+            folder: None,
+            settings: Settings::default(),
+            secrets,
+            no_store,
+            gate: Arc::default(),
+            wake: Arc::clone(&wake),
+            models: Vec::new(),
+            test: Test::None,
+            signing: None,
+            done: channel(),
+            desk: Desk::new(wake),
+            opened: 0,
+            project: None,
+            caller: None,
+            agent: None,
+            conversation: None,
+            current: String::new(),
+            events: None,
+            chat: Chat::default(),
+            turn: None,
+            texts: Vec::new(),
+            usage: (Usage::default(), None),
+            seen: None,
+            comparing: false,
+            drawn: Instant::now(),
+            words: false,
+            status_changed: true,
+            settings_changed: true,
+            #[cfg(feature = "connect")]
+            connection: crate::connect::Connection::default(),
+        }
+    }
+
+    /// Reads the settings from the app's settings folder.
+    pub fn set_folder(&mut self, folder: &Path) {
+        self.settings = Settings::load(folder);
+        self.folder = Some(folder.to_path_buf());
+        self.after_settings();
+        #[cfg(feature = "connect")]
+        self.connection
+            .set(self.settings.connect, &mut self.desk, Some(folder));
+    }
+
+    // ------------------------------------------------------------ settings
+
+    /// Spreads new settings to whoever goes by them.
+    fn after_settings(&mut self) {
+        self.gate.set(Rules {
+            agreed: self
+                .settings
+                .agreed()
+                .then(|| self.settings.address().map(str::to_owned))
+                .flatten(),
+            pictures: self.settings.pictures,
+            media: self.settings.media,
+        });
+        if let Some(policy) = self
+            .caller
+            .as_ref()
+            .and_then(|caller| self.desk.policy_mut(caller))
+            && policy.mode() != self.settings.mode
+        {
+            policy.set_mode(self.settings.mode);
+        }
+        if let (Some(agent), Some((provider, settings))) = (&self.agent, self.turn_settings()) {
+            agent.change_model(provider, settings);
+        }
+        self.settings_changed = true;
+        self.status_changed = true;
+    }
+
+    fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        change(&mut self.settings);
+        self.after_settings();
+        match &self.folder {
+            Some(folder) => self
+                .settings
+                .save(folder)
+                .map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    fn change_provider(
+        &mut self,
+        change: impl FnOnce(&mut crate::settings::Provider),
+    ) -> Result<Value, String> {
+        let service = self.settings.service.ok_or("choose a provider first")?;
+        self.change_settings(|settings| {
+            change(settings.providers.entry(service).or_default());
+        })?;
+        Ok(Value::Null)
+    }
+
+    fn chosen(&self) -> Option<Chosen> {
+        Some(Chosen {
+            service: self.settings.service?,
+            address: self.settings.address()?.to_owned(),
+            secrets: Arc::clone(&self.secrets),
+            gate: Arc::clone(&self.gate),
+        })
+    }
+
+    fn turn_settings(&self) -> Option<(SharedProvider, TurnSettings)> {
+        let provider = Arc::new(self.chosen()?);
+        let model = self.settings.provider()?.1.model.clone()?;
+        let mut settings = TurnSettings::new(model.id, model.capabilities);
+        settings.capabilities.images &= self.settings.pictures;
+        settings.effort = self.settings.effort;
+        settings.price = model.price;
+        // A cent is 10,000 millionths of a dollar.
+        settings.limits.cost = self.settings.cents.map(|cents| u64::from(cents) * 10_000);
+        Some((provider, settings))
+    }
+
+    fn has_key(&self, service: Service) -> bool {
+        matches!(self.secrets.get(service.id()), Ok(Some(_)))
+    }
+
+    /// Why the agent cannot work yet: `no_provider`, `no_key`, `no_model`, `no_consent`, or `ready`.
+    fn readiness(&self) -> &'static str {
+        let Some(service) = self.settings.service else {
+            return "no_provider";
+        };
+        if self.settings.address().is_none() || (service.needs_key() && !self.has_key(service)) {
+            return "no_key";
+        }
+        if self
+            .settings
+            .provider()
+            .is_none_or(|(_, provider)| provider.model.is_none())
+        {
+            return "no_model";
+        }
+        if !self.settings.agreed() {
+            return "no_consent";
+        }
+        "ready"
+    }
+
+    pub fn settings_json(&self) -> String {
+        let services = Service::ALL.into_iter().map(|service| {
+            let set_up = self.settings.providers.get(&service);
+            json!({
+                "id": service.id(),
+                "name": service.name(),
+                "needs_key": service.needs_key(),
+                "takes_address": service.takes_address(),
+                "address": set_up.and_then(|p| p.address.as_deref()).or(service.address()),
+                "has_key": self.has_key(service),
+                "signs_in": service == Service::OpenRouter,
+            })
+        });
+        let provider = self.settings.provider().map(|(_, provider)| provider);
+        let models = self.models.iter().filter(|model| model.capabilities.tools);
+        let test = match &self.test {
+            Test::None => json!({ "state": "none" }),
+            Test::Running => json!({ "state": "running" }),
+            Test::Ok => json!({ "state": "ok" }),
+            Test::Failed(code) => json!({ "state": "failed", "code": code }),
+        };
+        #[cfg(feature = "connect")]
+        let connect = self.connection.json();
+        #[cfg(not(feature = "connect"))]
+        let connect = json!({ "available": false });
+        json!({
+            "services": services.collect::<Vec<_>>(),
+            "service": self.settings.service.map(Service::id),
+            "address": self.settings.address(),
+            "model": provider.and_then(|provider| provider.model.as_ref()),
+            "helper": provider.and_then(|provider| provider.helper.as_ref()),
+            "models": models.map(|model| json!({ "id": model.id, "name": model.name })).collect::<Vec<_>>(),
+            "test": test,
+            "agreed": self.settings.agreed(),
+            "pictures": self.settings.pictures,
+            "media": self.settings.media,
+            "cents": self.settings.cents,
+            "ready": self.readiness(),
+            "key_store": self.no_store.map(|error| match error {
+                SecretError::Unavailable => "unavailable",
+                SecretError::Locked => "locked",
+                SecretError::Failed => "failed",
+            }),
+            "signing_in": self.signing.as_ref().map(|(_, url)| url),
+            "connect": connect,
+        })
+        .to_string()
+    }
+
+    fn on_thread(&self, name: &str, work: impl FnOnce() -> Done + std::marker::Send + 'static) {
+        let (done, wake) = (self.done.0.clone(), Arc::clone(&self.wake));
+        let thread = std::thread::Builder::new().name(name.to_owned());
+        // Without a thread nothing happens, and the user presses again.
+        let _ = thread.spawn(move || {
+            let _ = done.send(work());
+            wake();
+        });
+    }
+
+    fn start_test(&mut self) -> Outcome {
+        let chosen = self.chosen().ok_or("choose a provider first")?;
+        self.test = Test::Running;
+        self.settings_changed = true;
+        self.on_thread("agent-models", move || {
+            Done::Models(chosen.service, chosen.models(&Cancel::new()))
+        });
+        Ok(Value::Null)
+    }
+
+    fn sign_in(&mut self) -> Outcome {
+        self.stop_signing();
+        let signin = SignIn::start().map_err(|error| error.to_string())?;
+        let url = signin.url().map_err(|error| error.to_string())?;
+        let cancel = Cancel::new();
+        self.signing = Some((cancel.clone(), url.clone()));
+        self.settings_changed = true;
+        self.on_thread("agent-signin", move || {
+            Done::SignedIn(signin.finish(&cancel))
+        });
+        Ok(json!({ "url": url }))
+    }
+
+    fn stop_signing(&mut self) {
+        if let Some((cancel, _)) = self.signing.take() {
+            cancel.cancel();
+            self.settings_changed = true;
+        }
+    }
+
+    fn set_key(&mut self, key: &str) -> Outcome {
+        let service = self.settings.service.ok_or("choose a provider first")?;
+        // Checks its form; what is kept is what the user gave.
+        let key = Zeroizing::new(key.trim().to_owned());
+        reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
+        let kept = self.secrets.set(service.id(), &key);
+        kept.map_err(|error| error.to_string())?;
+        self.after_settings();
+        self.start_test()
+    }
+
+    fn finish(&mut self, done: Done) {
+        self.settings_changed = true;
+        match done {
+            Done::Models(service, result) if self.settings.service == Some(service) => match result
+            {
+                Ok(models) => {
+                    self.models = models;
+                    self.test = Test::Ok;
+                }
+                Err(error) => self.test = Test::Failed(error.code()),
+            },
+            Done::Models(..) => {}
+            Done::SignedIn(result) => {
+                self.signing = None;
+                match result {
+                    Ok(key) => {
+                        let _ = self.change_settings(|settings| {
+                            settings.service = Some(Service::OpenRouter);
+                            settings.providers.entry(Service::OpenRouter).or_default();
+                        });
+                        if let Err(error) = self.set_key(&key) {
+                            self.no_store = self.secrets.get("probe").err();
+                            self.test = Test::Failed("key_not_kept");
+                            let _ = error;
+                        }
+                    }
+                    Err(ModelError::Cancelled) => {}
+                    Err(error) => self.test = Test::Failed(error.code()),
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the conversation
+
+    fn place(&self) -> Option<PathBuf> {
+        self.project.as_ref().map(|folder| folder.join(FOLDER))
+    }
+
+    /// Follows the project that is open.
+    fn follow(&mut self, state: &EditorState) {
+        let folder = state.folder().map(Path::to_path_buf);
+        if state.opened() == self.opened {
+            if folder != self.project {
+                // It was in memory only and got a folder, or another one.
+                self.project = folder;
+                self.status_changed = true;
+                self.close_agent();
+                if let (Some(place), Some(conversation)) = (self.place(), &mut self.conversation)
+                    && conversation.keep_in(&place).is_ok()
+                {
+                    conversation.id().clone_into(&mut self.current);
+                }
+            }
+            return;
+        }
+        self.opened = state.opened();
+        self.close_agent();
+        self.project = folder;
+        self.caller = None;
+        self.seen = None;
+        self.comparing = false;
+        let last = self.place().and_then(|place| {
+            let id = Conversation::list(&place).into_iter().next()?.id;
+            Conversation::open(&place, &id).ok()
+        });
+        self.show(last);
+    }
+
+    /// Ends the agent and takes its conversation back.
+    fn close_agent(&mut self) {
+        if let Some(agent) = self.agent.take() {
+            // A running turn is stopped first; its calls are answered by the desk, which nobody
+            // serves here. Dropping the seat answers them.
+            self.caller = None;
+            self.conversation = if agent.is_working() {
+                None
+            } else {
+                agent.close()
+            };
+        }
+        self.events = None;
+        self.turn = None;
+        self.texts.clear();
+    }
+
+    /// Shows `conversation`, or an empty one that begins with the first message.
+    fn show(&mut self, conversation: Option<Conversation>) {
+        self.close_agent();
+        let records = conversation.as_ref().map(Conversation::records);
+        self.chat = Chat::read(records.unwrap_or_default());
+        self.usage = conversation
+            .as_ref()
+            .map(Conversation::used)
+            .unwrap_or_default();
+        self.current = conversation
+            .as_ref()
+            .map_or_else(String::new, |c| c.id().to_owned());
+        self.conversation = conversation;
+        self.status_changed = true;
+    }
+
+    fn send(&mut self, state: &EditorState, message: Send) -> Outcome {
+        let ready = self.readiness();
+        if ready != "ready" {
+            return Err(ready.to_owned());
+        }
+        let words = message.text.trim();
+        if words.is_empty() || words.len() > MAX_MESSAGE {
+            return Err("a message has 1 to 50,000 letters".to_owned());
+        }
+        let mut pictures = Vec::new();
+        for picture in &message.pictures {
+            let data = base64::engine::general_purpose::STANDARD.decode(picture);
+            let data = data.map_err(|_| "not a picture")?;
+            let mime = match data.as_slice() {
+                [0xff, 0xd8, ..] => "image/jpeg",
+                [0x89, b'P', b'N', b'G', ..] => "image/png",
+                _ => return Err("not a picture".to_owned()),
+            };
+            if data.len() > MAX_PICTURE || !self.settings.pictures {
+                return Err("this picture cannot be sent".to_owned());
+            }
+            pictures.push(Media {
+                mime: mime.to_owned(),
+                data: Arc::from(data),
+            });
+        }
+        self.start_agent()?;
+        let chips = context::chips(state, self.seen);
+        let count = pictures.len();
+        let sent = Message {
+            pictures,
+            context: context::text(&chips, &message.without),
+            ..Message::new(words)
+        };
+        let when = if message.after {
+            When::After
+        } else {
+            When::Soon
+        };
+        let agent = self
+            .agent
+            .as_ref()
+            .ok_or("the agent could not be started")?;
+        let id = agent.send(sent, when);
+        self.texts.push((id, words.to_owned(), count));
+        self.status_changed = true;
+        Ok(json!({ "message": id }))
+    }
+
+    fn start_agent(&mut self) -> Result<(), String> {
+        if self.agent.is_some() {
+            return Ok(());
+        }
+        let (provider, settings) = self.turn_settings().ok_or("no_model")?;
+        let conversation = match (self.conversation.take(), self.place()) {
+            (Some(conversation), _) => conversation,
+            (None, Some(place)) => Conversation::create(&place).map_err(|e| e.to_string())?,
+            (None, None) => Conversation::unsaved(),
+        };
+        conversation.id().clone_into(&mut self.current);
+        let caller = self.desk.seat("reframe", Policy::new(self.settings.mode));
+        let pictures = settings.capabilities.images;
+        let tools = ProjectTools::new(caller.clone(), |tool| pictures || tool.name != "look");
+        self.caller = Some(caller);
+        let (report, events) = channel();
+        let wake = Arc::clone(&self.wake);
+        let agent = Agent::start(
+            provider,
+            Arc::new(tools),
+            conversation,
+            settings,
+            move |event| {
+                // Words are fetched at the pace they are drawn.
+                let words = matches!(event, Event::Text(_) | Event::Thought(_));
+                let _ = report.send(event);
+                if !words {
+                    wake();
+                }
+            },
+        );
+        self.agent = Some(agent.map_err(|error| error.to_string())?);
+        self.events = Some(events);
+        Ok(())
+    }
+
+    fn take(&mut self, event: Event, state: &EditorState) {
+        match event {
+            Event::Text(_) | Event::Thought(_) => {
+                self.words = true;
+                self.chat.take(event);
+                return;
+            }
+            Event::TurnStarted { turn } => self.turn = Some(turn),
+            Event::Delivered { message } => {
+                if let Some(at) = self.texts.iter().position(|(id, ..)| *id == message) {
+                    let (_, text, pictures) = self.texts.remove(at);
+                    self.chat.user(text, pictures);
+                }
+            }
+            Event::Used { usage, cost } => self.usage = (usage, cost),
+            Event::TurnEnded { turn, outcome } => {
+                let caller = self.caller.as_ref();
+                let id = caller.and_then(|caller| self.desk.turn_of(caller, &turn));
+                self.chat.end(id.unwrap_or_default().to_owned(), outcome);
+                self.turn = None;
+                self.seen = Some(state.revision());
+            }
+            other => self.chat.take(other),
+        }
+        self.status_changed = true;
+    }
+
+    /// Does what others left to do: calls of agents, their reports, results for the settings.
+    pub fn poll(&mut self, state: &mut EditorState) {
+        self.follow(state);
+        while let Ok(done) = self.done.1.try_recv() {
+            self.finish(done);
+        }
+        self.desk.serve(state);
+        if let Some(events) = self.events.take() {
+            for event in events.try_iter() {
+                self.take(event, state);
+            }
+            self.events = Some(events);
+        }
+        self.chat.ask(&self.desk.questions());
+    }
+
+    /// Whether the interface should look again soon, without being woken.
+    pub fn is_working(&self) -> bool {
+        self.turn.is_some() || !self.texts.is_empty()
+    }
+
+    pub fn wants_attention(&self) -> bool {
+        !self.desk.questions().is_empty()
+    }
+
+    // ------------------------------------------------------------ what the interface shows
+
+    /// The changes of the chat, when there are any and it is time to draw them.
+    pub fn chat_json(&mut self) -> Option<String> {
+        if !self.chat.has_changes() {
+            return None;
+        }
+        if self.words && !self.status_changed && self.drawn.elapsed() < WORDS {
+            return None;
+        }
+        self.words = false;
+        self.drawn = Instant::now();
+        serde_json::to_string(&self.chat.delta()).ok()
+    }
+
+    /// The whole chat with the next [`Assistant::chat_json`].
+    pub fn start_over(&mut self) {
+        self.chat.start_over();
+        self.status_changed = true;
+        self.settings_changed = true;
+    }
+
+    pub fn settings_changed(&mut self) -> bool {
+        std::mem::take(&mut self.settings_changed)
+    }
+
+    pub fn status_changed(&mut self) -> bool {
+        std::mem::take(&mut self.status_changed)
+    }
+
+    pub fn status_json(&self, state: &EditorState) -> String {
+        let waiting = self.agent.as_ref().map(Agent::waiting).unwrap_or_default();
+        let waiting = waiting.iter().map(|waiting| {
+            json!({ "id": waiting.id, "text": waiting.text, "after": waiting.when == When::After })
+        });
+        let list = self
+            .place()
+            .map(|place| Conversation::list(&place))
+            .unwrap_or_default();
+        let (usage, cost) = self.usage;
+        json!({
+            "ready": self.readiness(),
+            "working": self.turn.is_some(),
+            "waiting": waiting.collect::<Vec<_>>(),
+            "chips": context::chips(state, self.seen),
+            "mode": self.settings.mode,
+            "asking": self.wants_attention(),
+            "comparing": self.comparing,
+            "conversation": self.current,
+            "conversations": list,
+            "tokens": usage.input + usage.output,
+            "cached": usage.cached_input,
+            "cost": cost,
+        })
+        .to_string()
+    }
+
+    // ------------------------------------------------------------ actions
+
+    /// Runs an action of the interface.
+    pub fn act(&mut self, state: &mut EditorState, action: &str, arguments: &Value) -> Outcome {
+        self.follow(state);
+        let result = self.run(state, action, arguments);
+        self.poll(state);
+        result
+    }
+
+    fn run(&mut self, state: &mut EditorState, action: &str, arguments: &Value) -> Outcome {
+        match action {
+            // ---- provider
+            "choose_service" => {
+                let service = Service::from_id(text(arguments, "service")?);
+                let service = service.ok_or("there is no such provider")?;
+                self.models.clear();
+                self.test = Test::None;
+                self.change_settings(|settings| {
+                    settings.service = Some(service);
+                    settings.providers.entry(service).or_default();
+                })?;
+                Ok(Value::Null)
+            }
+            "set_address" => {
+                let address = text(arguments, "address")?.trim();
+                reframe_agent::model::Endpoint::parse(address)
+                    .map_err(|error| error.to_string())?;
+                self.change_provider(|provider| provider.address = Some(address.to_owned()))
+            }
+            "guess_key" => {
+                let guess = Service::guess(text(arguments, "key")?);
+                Ok(json!({ "service": guess.map(Service::id) }))
+            }
+            "set_key" => self.set_key(text(arguments, "key")?),
+            "delete_key" => {
+                let service = self.settings.service.ok_or("choose a provider first")?;
+                let deleted = self.secrets.delete(service.id());
+                deleted.map_err(|error| error.to_string())?;
+                self.models.clear();
+                self.test = Test::None;
+                self.after_settings();
+                Ok(Value::Null)
+            }
+            "keep_for_session" => {
+                self.secrets = Arc::new(SessionStore::default());
+                self.no_store = None;
+                self.after_settings();
+                Ok(Value::Null)
+            }
+            "sign_in" => self.sign_in(),
+            "stop_sign_in" => {
+                self.stop_signing();
+                Ok(Value::Null)
+            }
+            "test" => self.start_test(),
+            "choose_model" => {
+                let id = text(arguments, "model")?;
+                let helper = arguments["helper"].as_bool().unwrap_or(false);
+                let found = self.models.iter().find(|model| model.id == id);
+                let model = found.map(|model| Model {
+                    id: model.id.clone(),
+                    name: model.name.clone(),
+                    capabilities: model.capabilities.clone(),
+                    price: None,
+                });
+                if model.is_none() && !(helper && id.is_empty()) {
+                    return Err("there is no such model".to_owned());
+                }
+                self.change_provider(|provider| {
+                    if helper {
+                        provider.helper = model;
+                    } else {
+                        provider.model = model;
+                    }
+                })
+            }
+            "set_price" => {
+                let price = read(arguments)?;
+                self.change_provider(|provider| {
+                    if let Some(model) = &mut provider.model {
+                        model.price = Some(price);
+                    }
+                })
+            }
+            "accept" => {
+                let address = self.settings.address().map(str::to_owned);
+                self.change_provider(|provider| provider.agreed = address)
+            }
+            "revoke" => {
+                self.stop();
+                self.change_provider(|provider| provider.agreed = None)
+            }
+            "set_sending" => {
+                let (pictures, media) = (flag(arguments, "pictures")?, flag(arguments, "media")?);
+                let tools_change = pictures != self.settings.pictures;
+                self.change_settings(|settings| {
+                    (settings.pictures, settings.media) = (pictures, media);
+                })?;
+                if tools_change && !self.is_working() {
+                    // The agent gets other tools with the next message.
+                    self.close_agent();
+                }
+                Ok(Value::Null)
+            }
+            "set_limit" => {
+                let cents = arguments["cents"]
+                    .as_u64()
+                    .and_then(|c| u32::try_from(c).ok());
+                self.change_settings(|settings| settings.cents = cents.filter(|cents| *cents > 0))?;
+                Ok(Value::Null)
+            }
+            "set_mode" => {
+                let mode: Mode = read(&arguments["mode"])?;
+                self.change_settings(|settings| settings.mode = mode)?;
+                Ok(Value::Null)
+            }
+            "sent" => Ok(json!({ "requests": self.gate.sent() })),
+            // ---- other programs
+            #[cfg(feature = "connect")]
+            "connect" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.connect = on)?;
+                self.connection
+                    .set(on, &mut self.desk, self.folder.as_deref());
+                Ok(Value::Null)
+            }
+            #[cfg(feature = "connect")]
+            "renew_token" => {
+                let folder = self.folder.clone().ok_or("there is no settings folder")?;
+                self.connection.renew(&mut self.desk, &folder);
+                self.settings_changed = true;
+                Ok(Value::Null)
+            }
+            // ---- conversation
+            "send" => {
+                let message = read(arguments)?;
+                self.send(state, message)
+            }
+            "stop" => {
+                self.stop();
+                Ok(Value::Null)
+            }
+            "change_waiting" => {
+                let (id, words) = (number(arguments, "id")?, text(arguments, "text")?);
+                let changed = self
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.change(id, words));
+                if changed && let Some(known) = self.texts.iter_mut().find(|(at, ..)| *at == id) {
+                    words.clone_into(&mut known.1);
+                }
+                self.status_changed = true;
+                Ok(json!({ "changed": changed }))
+            }
+            "take_back" => {
+                let id = number(arguments, "id")?;
+                let taken = self.agent.as_ref().is_some_and(|agent| agent.take_back(id));
+                if taken {
+                    self.texts.retain(|(at, ..)| *at != id);
+                }
+                self.status_changed = true;
+                Ok(json!({ "taken": taken }))
+            }
+            "answer" => {
+                let id = number(arguments, "ask")?;
+                let (answer, given) = match arguments["decision"].as_str() {
+                    Some(decision) => {
+                        let known: Decision = read(&arguments["decision"])?;
+                        (Answer::Decision(known), decision.to_owned())
+                    }
+                    None => {
+                        let words = text(arguments, "text")?.to_owned();
+                        (Answer::Text(words.clone()), words)
+                    }
+                };
+                let answered = self.desk.answer(id, answer, state);
+                answered.map_err(|error| error.message)?;
+                self.chat.answered(id, &given);
+                self.status_changed = true;
+                Ok(Value::Null)
+            }
+            "details" => {
+                let index = usize::try_from(number(arguments, "index")?).unwrap_or(usize::MAX);
+                self.chat
+                    .details(index)
+                    .ok_or_else(|| "there is no such step".to_owned())
+            }
+            "undo_turn" => {
+                let undone = state.undo_turn(text(arguments, "turn")?);
+                let steps = undone.map_err(|error| error.to_string())?;
+                Ok(json!({ "steps": steps }))
+            }
+            "compare" => {
+                let turn = arguments["turn"].as_str();
+                let version = turn.and_then(|turn| {
+                    let mut versions = state.versions().into_iter();
+                    versions.rfind(|version| version.turn == turn)
+                });
+                if turn.is_some() && version.is_none() {
+                    return Err("the version before this turn is not there any more".to_owned());
+                }
+                let shown = state.look_at_version(version.as_ref().map(|v| v.id.as_str()));
+                shown.map_err(|error| error.to_string())?;
+                self.comparing = version.is_some();
+                self.status_changed = true;
+                Ok(Value::Null)
+            }
+            "new_conversation" => {
+                self.refuse_while_working()?;
+                self.show(None);
+                self.chat.start_over();
+                Ok(Value::Null)
+            }
+            "open_conversation" => {
+                self.refuse_while_working()?;
+                let place = self.place().ok_or("this project is not saved")?;
+                let opened = Conversation::open(&place, text(arguments, "id")?);
+                self.show(Some(opened.map_err(|error| error.to_string())?));
+                Ok(Value::Null)
+            }
+            "delete_conversation" => {
+                self.refuse_while_working()?;
+                let place = self.place().ok_or("this project is not saved")?;
+                let id = text(arguments, "id")?;
+                if id == self.current {
+                    self.show(None);
+                    self.chat.start_over();
+                    self.conversation = None;
+                }
+                Conversation::delete(&place, id).map_err(|error| error.to_string())?;
+                self.status_changed = true;
+                Ok(Value::Null)
+            }
+            other => Err(format!("there is no action {other:?}")),
+        }
+    }
+
+    fn refuse_while_working(&self) -> Result<(), String> {
+        if self.is_working() {
+            return Err("stop the agent first".to_owned());
+        }
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if let Some(agent) = &self.agent {
+            agent.stop();
+        }
+        self.status_changed = true;
+    }
+}
+
+impl Drop for Assistant {
+    fn drop(&mut self) {
+        self.stop_signing();
+    }
+}

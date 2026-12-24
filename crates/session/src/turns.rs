@@ -55,6 +55,16 @@ impl ChangeLog {
         }
     }
 
+    fn by_hand(&self, revision: u64) -> Option<Vec<UserChange>> {
+        let by_hand = |change: &&Change| change.revision > revision && change.turn.is_none();
+        let changes = self.changes.iter().filter(by_hand);
+        let changes = changes.map(|change| UserChange {
+            label: change.label.clone(),
+            clips: change.changes.clips.clone(),
+        });
+        (revision >= self.from).then(|| changes.collect())
+    }
+
     /// The changes after `revision` that `turn` did not make; `None` when they are not all known.
     fn by_others(&self, revision: u64, turn: &str) -> Option<Vec<&Change>> {
         let others =
@@ -136,7 +146,30 @@ fn stale(changes: &[&Change]) -> AppError {
     ))
 }
 
+/// Something the user did, for telling an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserChange {
+    /// The name of the undo step.
+    pub label: String,
+    /// The clips it touched.
+    pub clips: Vec<Id>,
+}
+
 impl EditorState {
+    /// What was changed by hand after `revision`, oldest first. `None` when that is not known any
+    /// more.
+    pub fn changes_by_user(&self, revision: u64) -> Option<Vec<UserChange>> {
+        self.log.by_hand(revision)
+    }
+
+    /// Shows a kept version in the player instead of the project, or the project again. Nothing
+    /// is changed.
+    pub fn look_at_version(&mut self, id: Option<&str>) -> Result<()> {
+        let version = id.map(|id| self.version(id)).transpose()?;
+        self.show_instead(version);
+        Ok(())
+    }
+
     /// Starts a turn and returns its id. Others may run beside it: the agent of the app and a
     /// connected one, for example.
     pub fn begin_turn(&mut self, agent: &str, label: &str) -> String {

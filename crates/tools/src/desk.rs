@@ -3,7 +3,7 @@
 //! owner of the project calls [`Desk::serve`] whenever it is woken, and shows the user what
 //! [`Desk::questions`] holds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -20,6 +20,7 @@ use crate::{Job, Question, Reply, Started};
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
 const TICK: Duration = Duration::from_millis(50);
+const MAX_TURNS: usize = 200;
 
 /// Wakes the owner of the desk so that it serves.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -112,6 +113,8 @@ pub struct Desk {
     seats: BTreeMap<u64, Seat>,
     open: BTreeMap<u64, Open>,
     next: u64,
+    /// Seat, the caller's name and the session's name of the last turns.
+    turns: VecDeque<(u64, String, String)>,
 }
 
 impl Desk {
@@ -124,6 +127,7 @@ impl Desk {
             seats: BTreeMap::new(),
             open: BTreeMap::new(),
             next: 0,
+            turns: VecDeque::new(),
         }
     }
 
@@ -149,6 +153,13 @@ impl Desk {
                 wake: Arc::clone(&self.wake),
             }),
         }
+    }
+
+    /// What the session calls the turn that `caller` calls `name`.
+    pub fn turn_of(&self, caller: &Caller, name: &str) -> Option<&str> {
+        let mut turns = self.turns.iter().rev();
+        let found = turns.find(|(seat, known, _)| *seat == caller.seat.seat && known == name);
+        found.map(|(_, _, id)| id.as_str())
     }
 
     pub fn policy_mut(&mut self, caller: &Caller) -> Option<&mut Policy> {
@@ -221,7 +232,15 @@ impl Desk {
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
                 };
+                let name = turn.name.clone();
                 let turn = place.turn(&turn, state);
+                let known = |(at, _, id): &(u64, String, String)| *at == seat && *id == turn;
+                if !self.turns.iter().any(known) {
+                    self.turns.push_back((seat, name, turn.clone()));
+                    if self.turns.len() > MAX_TURNS {
+                        self.turns.pop_front();
+                    }
+                }
                 let step = place.policy.start(state, &turn, &tool, &arguments);
                 let call = Handed {
                     seat,

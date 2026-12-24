@@ -18,3 +18,4 @@ pub mod plan;
 pub mod project;
 pub mod prompt;
 pub mod service;
+pub mod signin;

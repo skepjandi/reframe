@@ -1,0 +1,573 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+//! The assistant as the interface uses it, with a model server on this computer.
+
+#[path = "../../tools/tests/common/mod.rs"]
+mod common;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::Bench;
+use reframe_assistant::Assistant;
+use reframe_assistant::secrets::{NoStore, SecretError, SecretStore, SessionStore};
+use reframe_session::state::EditorState;
+use serde_json::{Value, json};
+
+/// What the server answers to a request for words.
+#[derive(Clone)]
+enum Say {
+    Words(&'static str),
+    Call(&'static str, Value),
+    /// Nothing, for a long time.
+    Wait,
+    Status(u16),
+}
+
+/// A server that speaks Chat Completions. `asked` holds what it was sent.
+struct Server {
+    address: String,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Server {
+    fn start(script: Vec<Say>) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/v1", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let theirs = Arc::clone(&asked);
+        let script = Arc::new(Mutex::new(script.into_iter()));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (asked, script) = (Arc::clone(&theirs), Arc::clone(&script));
+                std::thread::spawn(move || serve(stream, &asked, &script));
+            }
+        });
+        Server { address, asked }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+fn serve(
+    mut stream: TcpStream,
+    asked: &Mutex<Vec<String>>,
+    script: &Mutex<std::vec::IntoIter<Say>>,
+) {
+    let mut lines = BufReader::new(stream.try_clone().unwrap());
+    let mut head = String::new();
+    while lines.read_line(&mut head).unwrap_or(0) > 2 {}
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(": ")?;
+        name.eq_ignore_ascii_case("content-length")
+            .then(|| value.parse().ok())?
+    });
+    let mut body = vec![0; length.unwrap_or(0)];
+    lines.read_exact(&mut body).unwrap();
+    let (status, kind, text) = if head.starts_with("GET /v1/models") {
+        let right = head.to_lowercase().contains("bearer my-secret-key");
+        let models = json!({ "data": [{ "id": "small" }, { "id": "large" }] });
+        (
+            if right { 200 } else { 401 },
+            "application/json",
+            models.to_string(),
+        )
+    } else {
+        asked.lock().unwrap().push(String::from_utf8(body).unwrap());
+        let say = script
+            .lock()
+            .unwrap()
+            .next()
+            .unwrap_or(Say::Words("The script is over."));
+        let delta = match say {
+            Say::Words(words) => json!({ "content": words }),
+            Say::Call(name, arguments) => {
+                json!({ "tool_calls": [{ "index": 0, "id": "c", "type": "function",
+                "function": { "name": name, "arguments": arguments.to_string() } }] })
+            }
+            Say::Wait => {
+                std::thread::sleep(Duration::from_secs(30));
+                return;
+            }
+            Say::Status(status) => {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                );
+                return;
+            }
+        };
+        let reason = if delta["content"].is_null() {
+            "tool_calls"
+        } else {
+            "stop"
+        };
+        let event = json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": reason }] });
+        (
+            200,
+            "text/event-stream",
+            format!("data: {event}\n\ndata: [DONE]\n\n"),
+        )
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
+    );
+}
+
+/// The app without its window.
+struct App {
+    state: EditorState,
+    assistant: Assistant,
+    /// The chat as the interface would hold it.
+    chat: BTreeMap<usize, Value>,
+    config: tempfile::TempDir,
+    folder: tempfile::TempDir,
+    video: u64,
+}
+
+impl App {
+    fn new() -> App {
+        App::with(Arc::new(SessionStore::default()))
+    }
+
+    fn with(secrets: Arc<dyn SecretStore>) -> App {
+        let bench = Bench::new();
+        let mut assistant = Assistant::new(secrets, Arc::new(|| {}));
+        let config = tempfile::tempdir().unwrap();
+        assistant.set_folder(config.path());
+        App {
+            state: bench.state,
+            assistant,
+            chat: BTreeMap::new(),
+            config,
+            folder: bench.folder,
+            video: bench.video.0,
+        }
+    }
+
+    /// Set up as far as sending: a server of the user's own, a key, a model, consent.
+    fn ready(server: &Server) -> App {
+        let mut app = App::new();
+        app.act("choose_service", json!({ "service": "custom" }));
+        app.act("set_address", json!({ "address": server.address }));
+        app.act("set_key", json!({ "key": "my-secret-key" }));
+        app.until(|app| app.settings()["test"]["state"] == "ok");
+        app.act("choose_model", json!({ "model": "small" }));
+        app.act("accept", json!({}));
+        assert_eq!(app.status()["ready"], "ready");
+        app
+    }
+
+    fn try_act(&mut self, action: &str, arguments: Value) -> Result<Value, String> {
+        let result = self.assistant.act(&mut self.state, action, &arguments);
+        self.poll();
+        result
+    }
+
+    fn act(&mut self, action: &str, arguments: Value) -> Value {
+        self.try_act(action, arguments)
+            .unwrap_or_else(|error| panic!("{action}: {error}"))
+    }
+
+    fn poll(&mut self) {
+        self.state.poll();
+        self.assistant.poll(&mut self.state);
+        if let Some(delta) = self.assistant.chat_json() {
+            let delta: Value = serde_json::from_str(&delta).unwrap();
+            if delta["reset"] == true {
+                self.chat.clear();
+            }
+            for item in delta["items"].as_array().unwrap() {
+                let index = item["index"].as_u64().unwrap();
+                self.chat
+                    .insert(usize::try_from(index).unwrap(), item.clone());
+            }
+            assert_eq!(delta["count"], self.chat.len());
+        }
+    }
+
+    fn until(&mut self, done: impl Fn(&App) -> bool) {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            self.poll();
+            std::thread::sleep(Duration::from_millis(3));
+            assert!(Instant::now() < limit, "it never happens: {:#?}", self.chat);
+        }
+    }
+
+    fn settings(&self) -> Value {
+        serde_json::from_str(&self.assistant.settings_json()).unwrap()
+    }
+
+    fn status(&self) -> Value {
+        serde_json::from_str(&self.assistant.status_json(&self.state)).unwrap()
+    }
+
+    fn say(&mut self, text: &str) {
+        self.act("send", json!({ "text": text }));
+    }
+
+    fn kinds(&self) -> Vec<&str> {
+        self.chat
+            .values()
+            .map(|item| item["kind"].as_str().unwrap())
+            .collect()
+    }
+
+    fn last(&self) -> &Value {
+        self.chat.values().next_back().unwrap()
+    }
+
+    fn ended(&self, turns: usize) -> bool {
+        let ends = self.chat.values().filter(|item| item["kind"] == "end");
+        ends.count() == turns && !self.assistant.is_working()
+    }
+}
+
+/// Whether any file below `folder` holds `text`.
+fn holds(folder: &Path, text: &str) -> bool {
+    let entries = std::fs::read_dir(folder).unwrap().flatten();
+    entries.into_iter().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return holds(&path, text);
+        }
+        let bytes = std::fs::read(path).unwrap();
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    })
+}
+
+#[test]
+fn nothing_works_and_nothing_is_sent_until_everything_is_set_up() {
+    let server = Server::start(vec![Say::Words("Hi.")]);
+    let mut app = App::new();
+    let refused = |app: &mut App| app.try_act("send", json!({ "text": "Hi" })).unwrap_err();
+    assert_eq!(refused(&mut app), "no_provider");
+    app.act("choose_service", json!({ "service": "open_ai" }));
+    assert_eq!(refused(&mut app), "no_key");
+    app.act("choose_service", json!({ "service": "custom" }));
+    assert_eq!(refused(&mut app), "no_key");
+    assert!(
+        app.try_act("set_address", json!({ "address": "http://example.com" }))
+            .is_err()
+    );
+    app.act("set_address", json!({ "address": server.address }));
+    app.act("set_key", json!({ "key": "wrong-key" }));
+    app.until(|app| app.settings()["test"]["state"] == "failed");
+    assert_eq!(app.settings()["test"]["code"], "bad_key");
+    app.act("set_key", json!({ "key": "my-secret-key" }));
+    app.until(|app| app.settings()["test"]["state"] == "ok");
+    assert_eq!(app.settings()["models"][1]["id"], "large");
+    assert_eq!(refused(&mut app), "no_model");
+    app.act("choose_model", json!({ "model": "small" }));
+    assert_eq!(refused(&mut app), "no_consent");
+    assert!(server.asked().is_empty());
+
+    app.act("accept", json!({}));
+    app.say("Hi");
+    app.until(|app| app.ended(1));
+    assert_eq!(server.asked().len(), 1);
+    // Taking it back counts from the next message on. So does another address.
+    app.act("revoke", json!({}));
+    assert_eq!(refused(&mut app), "no_consent");
+    app.act("accept", json!({}));
+    app.act(
+        "set_address",
+        json!({ "address": "https://elsewhere.example/v1" }),
+    );
+    assert_eq!(refused(&mut app), "no_consent");
+    assert_eq!(server.asked().len(), 1);
+}
+
+#[test]
+fn a_turn_is_shown_step_by_step_and_can_be_taken_back() {
+    let mut words = Vec::new();
+    let server = {
+        // The revision is known only when the project is there.
+        let state = Bench::new().state;
+        let edit = json!({ "label": "Mark it", "base_revision": state.revision(),
+            "edits": [{ "do": "add_marker", "at": "1", "label": "here" }] });
+        words.push(Say::Call(
+            "plan",
+            json!({ "steps": [{ "text": "Mark", "state": "doing" }] }),
+        ));
+        words.push(Say::Call("apply_edits", edit));
+        words.push(Say::Words("There is **one** marker now."));
+        Server::start(words)
+    };
+    let mut app = App::ready(&server);
+    app.say("Mark the start");
+    app.until(|app| app.ended(1));
+    assert_eq!(app.kinds(), ["user", "plan", "step", "answer", "end"]);
+    let step = &app.chat[&2];
+    assert_eq!(
+        (&step["label"], &step["state"]),
+        (&json!("Mark it"), &json!("done"))
+    );
+    assert_eq!(
+        app.chat[&3]["blocks"][0]["text"],
+        "There is <b>one</b> marker now."
+    );
+    let details = app.act("details", json!({ "index": 2 }));
+    assert!(
+        details["arguments"]
+            .as_str()
+            .unwrap()
+            .contains("add_marker")
+    );
+    assert!(details["result"].as_str().unwrap().contains("revision"));
+
+    let turn = app.last()["turn"].as_str().unwrap().to_owned();
+    assert_eq!(app.state.history_snapshot().turn.unwrap().id, turn);
+    app.act("compare", json!({ "turn": turn }));
+    assert_eq!(app.status()["comparing"], true);
+    assert_eq!(
+        app.state.project().markers.len(),
+        1,
+        "looking changes nothing"
+    );
+    app.act("compare", json!({}));
+    app.act("undo_turn", json!({ "turn": turn }));
+    assert!(app.state.project().markers.is_empty());
+    // The first request had the name of the video nowhere: only what was needed is sent.
+    let sent = app.act("sent", json!({}));
+    let sent = sent["requests"].as_array().unwrap();
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2]["new"].as_str().unwrap().contains("Mark the start"));
+}
+
+#[test]
+fn the_key_is_in_no_file_and_cannot_be_read_back() {
+    let server = Server::start(vec![Say::Words("Hi.")]);
+    let mut app = App::ready(&server);
+    app.say("Hi");
+    app.until(|app| app.ended(1));
+    app.state.save_project().unwrap();
+    assert!(holds(app.folder.path(), "Hi."), "the conversation is there");
+    assert!(!holds(app.folder.path(), "my-secret-key"));
+    assert!(!holds(app.config.path(), "my-secret-key"));
+    assert!(!app.settings().to_string().contains("my-secret-key"));
+    assert!(
+        !app.act("sent", json!({}))
+            .to_string()
+            .contains("my-secret-key")
+    );
+    app.act("delete_key", json!({}));
+    let services = app.settings()["services"].clone();
+    let custom = services
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "custom")
+        .unwrap();
+    assert_eq!(custom["has_key"], false);
+}
+
+#[test]
+fn a_system_without_a_store_keeps_a_key_only_when_the_user_agrees() {
+    let mut app = App::with(Arc::new(NoStore(SecretError::Unavailable)));
+    assert_eq!(app.settings()["key_store"], "unavailable");
+    app.act("choose_service", json!({ "service": "anthropic" }));
+    assert!(
+        app.try_act("set_key", json!({ "key": "sk-ant-x" }))
+            .is_err()
+    );
+    app.act("keep_for_session", json!({}));
+    assert_eq!(app.settings()["key_store"], Value::Null);
+    app.act("set_key", json!({ "key": "sk-ant-x" }));
+    assert!(!holds(app.config.path(), "sk-ant-x"));
+    let locked = App::with(Arc::new(NoStore(SecretError::Locked)));
+    assert_eq!(locked.settings()["key_store"], "locked");
+}
+
+#[test]
+fn an_export_is_asked_for_in_the_chat() {
+    let export = || Say::Call("export", json!({ "name": "Cut" }));
+    let server = Server::start(vec![export(), Say::Words("All right.")]);
+    let mut app = App::ready(&server);
+    app.say("Export it");
+    app.until(|app| app.status()["asking"] == true);
+    let card = app.last().clone();
+    assert_eq!(
+        (&card["kind"], &card["agent"]),
+        (&json!("ask"), &json!("reframe"))
+    );
+    assert_eq!(card["question"]["arguments"], json!([["name", "Cut"]]));
+    app.act("answer", json!({ "ask": card["ask"], "decision": "no" }));
+    app.until(|app| app.ended(1));
+    let answered = app
+        .chat
+        .values()
+        .find(|item| item["kind"] == "ask")
+        .unwrap();
+    assert_eq!(answered["answer"], "no");
+    assert!(
+        app.try_act("answer", json!({ "ask": card["ask"], "decision": "once" }))
+            .is_err()
+    );
+}
+
+#[test]
+fn stop_and_errors_are_shown_as_what_they_are() {
+    let server = Server::start(vec![Say::Wait, Say::Status(402), Say::Words("Back.")]);
+    let mut app = App::ready(&server);
+    app.say("Go");
+    app.until(|app| app.status()["working"] == true && !app.chat.is_empty());
+    let refused = app.try_act("new_conversation", json!({}));
+    assert!(refused.is_err(), "not while it works");
+    app.act("stop", json!({}));
+    app.until(|app| app.ended(1));
+    assert_eq!(app.last()["outcome"], "stopped");
+    app.say("Go");
+    app.until(|app| app.ended(2));
+    assert_eq!(app.last()["outcome"]["failed"]["code"], "no_credit");
+    app.say("Go");
+    app.until(|app| app.ended(3));
+    assert_eq!(app.last()["outcome"], "finished");
+}
+
+#[test]
+fn messages_wait_can_be_changed_and_taken_back() {
+    let server = Server::start(vec![Say::Wait]);
+    let mut app = App::ready(&server);
+    app.say("One");
+    app.until(|app| app.status()["working"] == true);
+    let two = app.act("send", json!({ "text": "Two", "after": true }))["message"].clone();
+    let three = app.act("send", json!({ "text": "Three" }))["message"].clone();
+    assert_eq!(
+        app.act("change_waiting", json!({ "id": two, "text": "Second" }))["changed"],
+        true
+    );
+    assert_eq!(app.act("take_back", json!({ "id": three }))["taken"], true);
+    let waiting = app.status()["waiting"].clone();
+    assert_eq!(
+        waiting,
+        json!([{ "id": two, "text": "Second", "after": true }])
+    );
+    app.until(|app| app.kinds() == ["user"]);
+    app.act("stop", json!({}));
+}
+
+#[test]
+fn conversations_belong_to_their_project() {
+    let server = Server::start(vec![Say::Words("One."), Say::Words("Two.")]);
+    let mut app = App::ready(&server);
+    app.say("First");
+    app.until(|app| app.ended(1));
+    let first = app.status()["conversation"].clone();
+    app.act("new_conversation", json!({}));
+    assert!(app.chat.is_empty());
+    app.say("Second");
+    app.until(|app| app.ended(1));
+    let status = app.status();
+    let titles: Vec<&Value> = status["conversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["title"])
+        .collect();
+    assert_eq!(titles, ["Second", "First"]);
+    // The second conversation knows nothing of the first.
+    assert!(!server.asked()[1].contains("First"));
+
+    app.act("open_conversation", json!({ "id": first }));
+    assert_eq!(app.kinds(), ["user", "answer", "end"]);
+    app.act("delete_conversation", json!({ "id": first }));
+    assert!(app.chat.is_empty());
+    assert_eq!(app.status()["conversations"].as_array().unwrap().len(), 1);
+
+    // Another project has none; coming back shows the last one.
+    let project = app.folder.path().join("project");
+    let other = app.folder.path().join("other");
+    app.state.save_project().unwrap();
+    let rate = reframe_core::FrameRate::FPS_30;
+    app.state
+        .new_project("O", 64, 36, rate, Some(&other), false)
+        .unwrap();
+    app.poll();
+    assert!(app.chat.is_empty());
+    app.state.open_project(&project, false).unwrap();
+    app.poll();
+    assert_eq!(app.chat[&0]["text"], "Second");
+}
+
+#[test]
+fn a_message_brings_what_the_user_looks_at_and_did() {
+    let server = Server::start(vec![Say::Words("One."), Say::Words("Two.")]);
+    let mut app = App::ready(&server);
+    let add = json!({ "asset": app.video });
+    let clip = app.state.invoke("add_to_timeline", &add).created[0];
+    app.state.select(
+        &[reframe_core::Id(clip)],
+        reframe_session::selection::SelectMode::Replace,
+    );
+    app.poll();
+    let kinds = |app: &App| -> Vec<String> {
+        let status = app.status();
+        let chips = status["chips"].as_array().unwrap().iter();
+        chips
+            .map(|chip| chip["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(kinds(&app), ["selection", "playhead"]);
+    app.act(
+        "send",
+        json!({ "text": "Shorter", "without": ["playhead"] }),
+    );
+    app.until(|app| app.ended(1));
+    let asked = server.asked()[0].clone();
+    assert!(
+        asked.contains(&format!("Selected clips: {clip}")) && !asked.contains("The playhead is at")
+    );
+
+    let set = json!({ "clip": clip, "path": "opacity", "value": 0.5 });
+    assert!(app.state.invoke("set_property", &set).ok);
+    assert_eq!(kinds(&app), ["selection", "playhead", "changes"]);
+    app.say("Go on");
+    app.until(|app| app.ended(2));
+    assert!(server.asked()[1].contains("changed by hand"));
+    // What was told once is not told again.
+    assert!(!kinds(&app).contains(&"changes".to_owned()));
+}
+
+#[test]
+fn without_pictures_the_agent_has_no_eyes() {
+    let server = Server::start(vec![Say::Words("One."), Say::Words("Two.")]);
+    let mut app = App::ready(&server);
+    app.say("Hi");
+    app.until(|app| app.ended(1));
+    assert!(
+        !server.asked()[0].contains("\"look\""),
+        "this model reads no pictures"
+    );
+    app.act("set_sending", json!({ "pictures": false, "media": false }));
+    let picture = json!({ "text": "See", "pictures": ["/9j/4AAQ"] });
+    assert!(app.try_act("send", picture).is_err());
+}
+
+#[test]
+fn every_action_answers_nonsense_with_words() {
+    let mut app = App::new();
+    for action in reframe_assistant::ACTIONS {
+        for arguments in [
+            json!({}),
+            json!({ "text": 5, "id": "x", "turn": 1, "service": null }),
+            json!([1]),
+        ] {
+            if let Err(error) = app.try_act(action, arguments) {
+                assert!(!error.is_empty(), "{action}");
+            }
+        }
+    }
+    let unknown = app.try_act("nothing", json!({})).unwrap_err();
+    assert!(unknown.contains("nothing"));
+}

@@ -282,6 +282,7 @@ pub struct EditorState {
     /// The U²-Net-P cutout resolver, loaded once the model is installed.
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
     pub(crate) revision: u64,
+    opened: u64,
     pub(crate) log: ChangeLog,
     pub(crate) turns: Vec<ActiveTurn>,
     pub(crate) turns_begun: u64,
@@ -320,6 +321,8 @@ pub struct EditorState {
     prompter: PrompterClock,
     /// The clip the player shows in its own colours while the one to key out is being picked.
     unkeyed: Option<Id>,
+    /// An earlier version that the player shows in place of the project.
+    shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
     snapshot: Option<(u64, Arc<Project>)>,
     recovery_pending: usize,
@@ -401,6 +404,7 @@ impl EditorState {
             use_proxies: false,
             cutout: None,
             revision: 0,
+            opened: 0,
             log: ChangeLog::default(),
             turns: Vec::new(),
             turns_begun: 0,
@@ -432,6 +436,7 @@ impl EditorState {
             recording_from: Ticks::ZERO,
             prompter: PrompterClock::default(),
             unkeyed: None,
+            shown_instead: None,
             context,
             snapshot: None,
             recovery_pending: 0,
@@ -489,6 +494,11 @@ impl EditorState {
 
     pub fn is_dirty(&self) -> bool {
         self.doc.is_dirty()
+    }
+
+    /// Counts the projects opened so far, so that others notice when it is another one.
+    pub fn opened(&self) -> u64 {
+        self.opened
     }
 
     pub fn revision(&self) -> u64 {
@@ -627,6 +637,7 @@ impl EditorState {
     fn stop_document_jobs(&mut self) {
         self.preview.cancel_pending();
         self.unkeyed = None;
+        self.shown_instead = None;
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
@@ -670,6 +681,7 @@ impl EditorState {
         self.missing_media.clear();
         self.last_preview_frame = None;
         self.revision += 1;
+        self.opened += 1;
         self.log.restart(self.revision);
         self.turns.clear();
         self.changed = Changed::all();
@@ -1462,7 +1474,8 @@ impl EditorState {
     /// Asks the preview worker for the picture at the playhead; returns its generation.
     pub fn request_preview(&mut self) -> Option<u64> {
         self.load_cutout_if_used();
-        let mut project = self.project_arc();
+        let shown = self.shown_instead.clone();
+        let mut project = shown.unwrap_or_else(|| self.project_arc());
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
@@ -1486,6 +1499,11 @@ impl EditorState {
                 None
             }
         }
+    }
+
+    pub(crate) fn show_instead(&mut self, version: Option<Project>) {
+        self.shown_instead = version.map(Arc::new);
+        self.request_preview();
     }
 
     /// Shows `clip` alone in the colours its chroma key works on (`None`: everything as it is)

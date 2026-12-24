@@ -18,14 +18,14 @@ mod compatible;
 mod endpoint;
 mod error;
 mod gemini;
-mod http;
+pub(crate) mod http;
 mod key;
 mod openai;
 mod quirks;
 mod retry;
 mod sse;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod types;
 
 pub use anthropic::{ANTHROPIC_ENDPOINT, Anthropic};
