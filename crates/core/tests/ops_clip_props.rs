@@ -1189,7 +1189,7 @@ fn text_and_sticker() {
     )
     .created[0];
     let mut content = TextContent::new("World");
-    content.bold = true;
+    content.weight = 700;
     content.size = 72.0;
     ok(
         &mut f.project,

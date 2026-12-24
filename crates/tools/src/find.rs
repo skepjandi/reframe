@@ -30,6 +30,7 @@ pub enum MediaKind {
     Image,
     Audio,
     Lut,
+    Font,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -57,6 +58,7 @@ fn files(state: &EditorState, args: &FindMedia) -> Vec<File> {
             AssetKind::Image => MediaKind::Image,
             AssetKind::Audio => MediaKind::Audio,
             AssetKind::Lut => MediaKind::Lut,
+            AssetKind::Font => MediaKind::Font,
         };
         if args.kind.is_some_and(|wanted| wanted != kind) {
             return None;

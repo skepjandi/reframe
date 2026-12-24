@@ -272,8 +272,16 @@ ApplicationWindow {
     // The fonts a text can use. Finding the installed ones takes a moment, so only once needed.
     property var fontFamilies: []
     readonly property bool wantsFonts: inspectorData.kind === "text"
-    onWantsFontsChanged: if (wantsFonts && fontFamilies.length === 0)
-        Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
+    readonly property int importedFonts: assetData.assets.filter(function (item) { return item.kind === "font" }).length
+    onWantsFontsChanged: if (fontFamilies.length === 0) _loadFonts()
+    onImportedFontsChanged: {
+        fontFamilies = []
+        _loadFonts()
+    }
+    function _loadFonts() {
+        if (wantsFonts)
+            Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
+    }
     // Assets imported from the included packs, so using a sticker twice does not copy it twice.
     property var includedAssets: ({})
     function includedAsset(key) {
@@ -411,7 +419,7 @@ ApplicationWindow {
                 || point.x > shell.timeline.width || point.y > shell.timeline.height)
             return null
         var targets = {}
-        var kinds = ["video", "audio", "image", "lut", ""]
+        var kinds = ["video", "audio", "image", "lut", "font", ""]
         for (var i = 0; i < kinds.length; i++)
             targets[kinds[i]] = shell.timeline.dropAt(point.x, point.y, kinds[i])
         return targets
@@ -582,7 +590,14 @@ ApplicationWindow {
         recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
         if (recoverableOps > 0)
             recoveryDialog.open()
-        var skipped = result.data && result.data.unavailable ? result.data.unavailable.length : 0
+        var unavailable = result.data && result.data.unavailable ? result.data.unavailable : []
+        var fonts = unavailable.filter(function (part) { return part.what === "font" })
+                               .map(function (part) { return part.id })
+                               .filter(function (name, i, all) { return all.indexOf(name) === i })
+        if (fonts.length > 0)
+            shell.toasts.show((fonts.length === 1 ? "Missing font: " : "Missing fonts: ") + fonts.join(", ")
+                              + ". Another one is shown until you import " + (fonts.length === 1 ? "it" : "them"), "info")
+        var skipped = unavailable.filter(function (part) { return part.what !== "font" }).length
         if (skipped > 0)
             shell.toasts.show((skipped === 1 ? "1 effect or animation needs" : skipped + " effects or animations need")
                               + " a newer Reframe. Kept in the project, left out of the picture", "info")

@@ -141,6 +141,7 @@ fn asset_kind_name(kind: AssetKind) -> &'static str {
         AssetKind::Audio => "audio",
         AssetKind::Image => "image",
         AssetKind::Lut => "lut",
+        AssetKind::Font => "font",
     }
 }
 
@@ -726,9 +727,7 @@ impl EditorState {
             canvas,
             source: match &clip.kind {
                 ClipKind::Text(content) => {
-                    let style = reframe_render::text::style(content, 1.0, project.canvas.width);
-                    reframe_fx::text::measure_text(&style, &content.text)
-                        .map_or(canvas, |m| (f64::from(m.width), f64::from(m.height)))
+                    reframe_render::text::clip_size(content, project.canvas.width).unwrap_or(canvas)
                 }
                 ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
                     (graphic.width, graphic.height)

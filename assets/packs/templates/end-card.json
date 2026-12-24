@@ -28,7 +28,6 @@
                 "align": "center",
                 "letter_spacing": 0.0,
                 "line_spacing": 1.0,
-                "bold": false,
                 "italic": false,
                 "underline": false
               },
@@ -52,7 +51,6 @@
                 "align": "center",
                 "letter_spacing": 0.0,
                 "line_spacing": 1.0,
-                "bold": false,
                 "italic": false,
                 "underline": false
               },

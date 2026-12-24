@@ -316,7 +316,7 @@ fn place<'a>(
 }
 
 /// The largest scale up to 1 at which the text fits the box.
-fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
+pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
     let fits = |scale: f64| {
         let size = size_at(scale);
         size[0] <= room[0] + 0.5 && size[1] <= room[1] + 0.5
@@ -333,7 +333,8 @@ fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
             high = middle;
         }
     }
-    low
+    // Not right at the size where a line breaks: rounding would break it at one scale only.
+    low * 0.998
 }
 
 fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {

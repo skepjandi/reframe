@@ -22,6 +22,7 @@ rayon = "1.12"
 proptest = "1.12"
 half = "2.7"
 cosmic-text = "0.19"
+unicode-segmentation = "1.12"
 rubato = { version = "5.1", default-features = false }
 cpal = "0.18"
 toml = "1"
