@@ -19,6 +19,16 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(mobile): exports and the agent go on when you leave the app
+
+**Area:** `feat(mobile)`
+
+- On a phone, an export or a request to the agent keeps running while you use another app. The system shows the progress and a way to stop it.
+- You are told when your video is ready, when the agent is done or has a question, and when the phone ended the work early. These messages never name your project.
+- The app asks to send notifications when the first long work begins, not at the start. If you say no, everything still works.
+- **New permissions on Android:** to keep running for this, and notifications.
+
+Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
 ### build(deps): connections that also resist quantum computers
 
@@ -82,6 +92,15 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+### feat(session): look an edit over for mistakes
+
+**Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
+
+- `reframe check <folder>` finds gaps, black and frozen pictures, flashes, words that a cut goes through, distorted sound, music that drowns a voice, and text that is too small, too short, cut off or hard to see. With `--duration`, `--shape` and `--loudness` it compares the project with what was asked for.
+- It also tells numbers about pace and rhythm, which are no verdict.
+- Agents have the same as the tool `check_edit`.
+
+Not verified: how often it is right on real edits. The app does not show it yet.
 
 ### feat(session): footage is read once and remembered
 

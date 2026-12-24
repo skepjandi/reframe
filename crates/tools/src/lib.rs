@@ -8,6 +8,7 @@
 
 mod apply;
 mod catalogue;
+mod check;
 mod contact;
 pub mod desk;
 pub mod edit;

@@ -28,12 +28,15 @@ expect() {
   scripts/check-android-permissions.sh "$tmp/$package" > "$tmp/out" 2>&1 || got=$?
   [ "$got" = "$want" ] || { echo "FAIL $package: exit $got, expected $want"; cat "$tmp/out"; exit 1; }
 }
-make good INTERNET
+ours=(INTERNET FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC FOREGROUND_SERVICE_MEDIA_PROCESSING POST_NOTIFICATIONS)
+make good "${ours[@]}"
 make none
-make more INTERNET CAMERA
+make less INTERNET
+make more "${ours[@]}" CAMERA
 for kind in apk aab; do
   expect 0 "good.$kind"
   expect 1 "none.$kind"
+  expect 1 "less.$kind"
   expect 1 "more.$kind"
   grep -q CAMERA "$tmp/out"
   if grep -q DUMP "$tmp/out"; then echo "FAIL: a protected receiver counts as a request"; exit 1; fi
