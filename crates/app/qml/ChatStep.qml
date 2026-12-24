@@ -12,6 +12,8 @@ Column {
     readonly property bool failed: item.state === "failed"
     readonly property bool busy: item.state === "running" || item.state === "writing"
     signal detailsRequested
+    signal fileRequested(string what)
+    readonly property bool canOpen: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
 
     Interactive {
         id: line
@@ -58,6 +60,42 @@ Column {
             size: Theme.iconSizeSmall
             name: root.open ? "chevron-up" : "chevron-down"
             color: Theme.muted
+        }
+    }
+    Rectangle {  // a finished export
+        visible: !!root.item.exported
+        width: parent.width
+        height: visible ? file.implicitHeight + 2 * Theme.space2 : 0
+        radius: Theme.radius
+        color: Theme.raised
+        Accessible.role: Accessible.Grouping
+        Accessible.name: "Finished export"
+        Column {
+            id: file
+            x: Theme.pad
+            y: Theme.space2
+            width: parent.width - 2 * Theme.pad
+            spacing: Theme.space1
+            Txt {
+                width: parent.width
+                text: (root.item.exported || "").replace(/^exports\//, "")
+                textFormat: Text.PlainText
+                font.weight: Font.Medium
+                elide: Text.ElideMiddle
+            }
+            Txt {
+                width: parent.width
+                text: "In the folder “exports” of this project"
+                muted: true
+                small: true
+            }
+            Flow {
+                visible: root.canOpen
+                width: parent.width
+                spacing: Theme.space1
+                Btn { text: "Play"; icon: "play"; name: "Play the exported file"; onActivated: root.fileRequested("file") }
+                Btn { text: "Show in folder"; icon: "folder-open"; variant: "ghost"; onActivated: root.fileRequested("folder") }
+            }
         }
     }
     Loader {

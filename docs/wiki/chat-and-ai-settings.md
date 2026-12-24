@@ -19,6 +19,8 @@ Editing by hand never needs AI. Without a provider a project opens in *Edit*, th
 
 `chat` carries **changes**, not the conversation: `{ reset, count, items: [{ index, … }] }`. Words are published at most every 50 ms and replace one row; the project is not published again. The arguments, result and pictures of a step are fetched when it is opened.
 
+A finished export has a card that plays it or shows its folder. The file name comes from the conversation, which may be somebody else's, so `exported_file` in `crates/tools` accepts only a film or sound in the project's `exports/`: no link, no other folder, no program.
+
 Under each turn: undo it, compare with the version before it (the player shows that version, nothing changes), and select the clips it changed. These clips carry a mark on the timeline until the next turn.
 
 ## Keys

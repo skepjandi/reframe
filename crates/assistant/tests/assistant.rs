@@ -416,6 +416,36 @@ fn an_export_is_asked_for_in_the_chat() {
 }
 
 #[test]
+fn a_finished_export_can_be_opened() {
+    let export = Say::Call("export", json!({ "name": "Cut" }));
+    let server = Server::start(vec![export, Say::Words("Done.")]);
+    let mut app = App::ready(&server);
+    let add = json!({ "asset": app.video });
+    assert!(app.state.invoke("add_to_timeline", &add).ok);
+    app.say("Export it");
+    app.until(|app| app.status()["asking"] == true);
+    let ask = app.last()["ask"].clone();
+    app.act("answer", json!({ "ask": ask, "decision": "once" }));
+    app.until(|app| app.ended(1));
+    let step = app
+        .chat
+        .values()
+        .find(|item| item["kind"] == "step")
+        .unwrap();
+    assert_eq!(step["exported"], "exports/Cut.mp4");
+    let index = step["index"].clone();
+    let opened = app.act("exported_file", json!({ "index": index }));
+    let file = Path::new(opened["file"].as_str().unwrap()).to_path_buf();
+    assert!(file.ends_with("exports/Cut.mp4") && file.is_file());
+    assert!(app.try_act("exported_file", json!({ "index": 0 })).is_err());
+    std::fs::remove_file(file).unwrap();
+    assert!(
+        app.try_act("exported_file", json!({ "index": index }))
+            .is_err()
+    );
+}
+
+#[test]
 fn stop_and_errors_are_shown_as_what_they_are() {
     let server = Server::start(vec![Say::Wait, Say::Status(402), Say::Words("Back.")]);
     let mut app = App::ready(&server);

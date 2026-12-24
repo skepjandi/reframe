@@ -130,6 +130,12 @@ QtObject {
         check(answer.indexOf("one <b>marker</b> now") > 0, "the words did not arrive: " + answer)
         check(rows()[seen.indexOf("ask")].answer === "once", "the card does not show the answer")
 
+        check(rows().some(function (row) { return row.exported === "exports/Cut.mp4" }), "the export has no card")
+        check(control(shell, "Play the exported file") !== null, "the export cannot be played")
+        check(String(win.fileUrl("/a b/c#d.mp4")) === "file:///a%20b/c%23d.mp4" && win.fileUrl("C:\\x\\y.mp4") === "file:///C:/x/y.mp4", "file addresses are wrong")
+        var picker = control(shell, "Model")
+        check(picker !== null && picker.model.length === 1 && picker.current === 0, "the model cannot be chosen in the chat")
+
         press("Undo everything from this turn")
         check(win.timelineData.markers.length === 0, "the turn was not undone")
 

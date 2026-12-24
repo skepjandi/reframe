@@ -12,6 +12,7 @@ Item {
     readonly property string kind: item.kind || ""
     signal changesRequested(string turn)
     signal linkRequested(string address)
+    signal fileOpened(string path)
 
     implicitHeight: content.item ? content.item.implicitHeight : 0
     Loader {
@@ -110,6 +111,11 @@ Item {
             onDetailsRequested: {
                 var got = root.run("details", { index: root.item.index })
                 details = got.ok ? got.result : null
+            }
+            onFileRequested: what => {
+                var got = root.run("exported_file", { index: root.item.index })
+                if (got.ok)
+                    root.fileOpened(got.result[what])
             }
         }
     }

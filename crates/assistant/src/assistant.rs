@@ -15,6 +15,7 @@ use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_session::state::EditorState;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
+use reframe_tools::export;
 use reframe_tools::policy::{Decision, Mode, Policy};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +33,7 @@ const FOLDER: &str = "conversations";
 const MAX_MESSAGE: usize = 50_000;
 
 /// Every action [`Assistant::act`] knows.
-pub const ACTIONS: [&str; 31] = [
+pub const ACTIONS: [&str; 32] = [
     "accept",
     "answer",
     "change_waiting",
@@ -44,6 +45,7 @@ pub const ACTIONS: [&str; 31] = [
     "delete_conversation",
     "delete_key",
     "details",
+    "exported_file",
     "guess_key",
     "keep_for_session",
     "new_conversation",
@@ -897,6 +899,16 @@ impl Assistant {
             "changes" => {
                 let clips = changed_clips(state, text(arguments, "turn")?);
                 Ok(json!({ "clips": clips }))
+            }
+            "exported_file" => {
+                let index = usize::try_from(number(arguments, "index")?).unwrap_or(usize::MAX);
+                let exported = self.chat.exported(index);
+                let file = exported
+                    .zip(state.folder())
+                    .and_then(|(exported, root)| export::exported_file(root, exported));
+                let file = file.ok_or("this export is not there any more")?;
+                let folder = file.parent().unwrap_or(&file);
+                Ok(json!({ "file": file, "folder": folder }))
             }
             "undo_turn" => {
                 let undone = state.undo_turn(text(arguments, "turn")?);

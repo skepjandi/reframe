@@ -24,6 +24,7 @@ Item {
     signal setupRequested
     signal changesRequested(string turn)
     signal linkRequested(string address)
+    signal fileOpened(string path)
     Accessible.role: Accessible.Pane
     Accessible.name: "Chat"
 
@@ -122,6 +123,7 @@ Item {
             working: root.status.working
             onChangesRequested: turn => root.changesRequested(turn)
             onLinkRequested: address => root.linkRequested(address)
+            onFileOpened: path => root.fileOpened(path)
         }
         onMovementEnded: root.atEnd = atYEnd
         onContentHeightChanged: Qt.callLater(root.follow)
@@ -202,12 +204,30 @@ Item {
                 selection: ["plan", "edit", "ask"].indexOf(root.status.mode)
                 onPicked: (index, value) => root.call("set_mode", { mode: value })
             }
-            Txt {
+            Dropdown {
+                id: picker
+                // the provider's list is fetched when somebody wants to choose
+                readonly property var known: root.settings.models || []
+                readonly property var chosen: root.settings.model || null
+                visible: root.ready
                 anchors.left: mode.right
                 anchors.leftMargin: Theme.space2
                 anchors.right: parent.right
+                name: "Model"
+                placeholder: chosen ? chosen.name : "Choose a model"
+                model: known.map(function (m) { return { value: m.id, label: m.name } })
+                selection: known.findIndex(function (m) { return picker.chosen !== null && m.id === picker.chosen.id })
+                onActivated: if (known.length === 0) root.call("test", {})
+                onPicked: (index, value) => root.call("choose_model", { model: value })
+            }
+        }
+        Item {
+            visible: root.status.tokens > 0
+            width: parent.width
+            height: Theme.space4
+            Txt {
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignRight
                 text: root.status.tokens > 0 ? Math.max(1, Math.round(root.status.tokens / 1000)) + "k tokens"
                       + (ChatText.cost(root.status.cost) !== "" ? " · " + ChatText.cost(root.status.cost) : "") : ""
                 muted: true

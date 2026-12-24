@@ -47,6 +47,8 @@ pub enum ItemKind {
         label: String,
         state: StepState,
         pictures: usize,
+        /// What an export says it wrote.
+        exported: Option<String>,
     },
     Plan {
         steps: Vec<PlanStep>,
@@ -226,6 +228,7 @@ impl Chat {
             label: String::new(),
             state: StepState::Writing,
             pictures: 0,
+            exported: None,
         });
         let call = ToolCall {
             id,
@@ -258,9 +261,17 @@ impl Chat {
             return;
         };
         if let ItemKind::Step {
-            state, pictures, ..
+            tool,
+            state,
+            pictures,
+            exported,
+            ..
         } = &mut entry.what
         {
+            if tool == "export" && !output.is_error {
+                let result: Value = serde_json::from_str(&output.text).unwrap_or_default();
+                *exported = result["exported"].as_str().map(str::to_owned);
+            }
             *state = if output.is_error {
                 StepState::Failed
             } else {
@@ -401,6 +412,14 @@ impl Chat {
             "result": cut(nice.as_deref().unwrap_or(text)),
             "pictures": pictures,
         }))
+    }
+
+    /// The file the step at `index` says it exported.
+    pub fn exported(&self, index: usize) -> Option<&str> {
+        match &self.entries.get(index)?.what {
+            ItemKind::Step { exported, .. } => exported.as_deref(),
+            _ => None,
+        }
     }
 
     pub fn has_changes(&self) -> bool {

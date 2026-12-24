@@ -71,6 +71,10 @@ ApplicationWindow {
     }
     readonly property string projectPlace: project.folder || ""
     onProjectPlaceChanged: Qt.callLater(restoreWorkspace)
+    function fileUrl(path) {
+        var plain = path.replace(/\\/g, "/")
+        return "file://" + (plain.startsWith("/") ? "" : "/") + encodeURI(plain).replace(/[?#]/g, encodeURIComponent)
+    }
     function openLink(address) {
         if (/^https?:\/\//i.test(address))
             Qt.openUrlExternally(address)
@@ -1247,6 +1251,7 @@ ApplicationWindow {
             onSetupRequested: agentSettingsDialog.open()
             onChangesRequested: turn => win.showChanges(turn)
             onLinkRequested: address => win.openLink(address)
+            onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
         }
     }
     AgentSettings {
