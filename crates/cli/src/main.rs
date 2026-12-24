@@ -17,6 +17,7 @@ use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 mod agent_cmd;
 #[cfg(feature = "render")]
 mod render_cmd;
+mod skill_cmd;
 #[cfg(feature = "render")]
 mod smart_cmd;
 
@@ -49,6 +50,11 @@ enum Command {
         /// The agent can look at everything and change nothing.
         #[arg(long)]
         read_only: bool,
+    },
+    /// Editing know-how for agents, in the open Agent Skills format.
+    Skill {
+        #[command(subcommand)]
+        command: skill_cmd::SkillCommand,
     },
     /// Create an empty project folder.
     New {
@@ -297,6 +303,7 @@ fn run(command: Command) -> Result<(), String> {
             let mode = if read_only { Mode::Plan } else { Mode::Edit };
             reframe_mcp::serve_folder(&project, mode).map_err(|error| error.to_string())
         }
+        Command::Skill { command } => skill_cmd::run(command),
         Command::New {
             folder,
             name,

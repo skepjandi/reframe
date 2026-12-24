@@ -627,3 +627,36 @@ fn smart_transcribe_reports_models_that_must_be_installed() {
     );
     assert!(stderr(&result).contains(models.to_str().unwrap()));
 }
+
+#[test]
+fn skills_are_installed_only_after_a_yes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("agent/skills");
+    let place = folder.to_str().unwrap();
+
+    let list = reframe(&["skill", "list"]);
+    assert!(String::from_utf8_lossy(&list.stdout).contains("rough-cut  Turns raw footage"));
+
+    // Standard input is no terminal here.
+    let asked = reframe(&["skill", "install", "--to", place]);
+    assert_eq!(asked.status.code(), Some(2));
+    let shown = String::from_utf8_lossy(&asked.stdout).into_owned();
+    let first = folder.join("reframe-rough-cut").join("SKILL.md");
+    assert!(
+        shown.contains(&format!("{}  (new)", first.display())),
+        "{shown}"
+    );
+    assert!(!folder.exists());
+
+    let done = reframe(&["skill", "install", "--to", place, "--yes"]);
+    assert!(done.status.success(), "{done:?}");
+    assert!(first.exists());
+    let again = reframe(&["skill", "install", "--to", place]);
+    assert!(String::from_utf8_lossy(&again.stdout).contains("Nothing to do."));
+
+    let check = reframe(&["skill", "check", first.parent().unwrap().to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&check.stdout).into_owned();
+    assert!(check.status.success() && !text.contains("note"), "{text}");
+    assert_eq!(reframe(&["skill", "check", place]).status.code(), Some(2));
+    assert_eq!(reframe(&["skill", "install"]).status.code(), Some(2));
+}

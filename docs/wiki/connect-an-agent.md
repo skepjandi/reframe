@@ -38,6 +38,7 @@ The client starts this program itself and talks to it over standard input and ou
 - Version 2026-07-28, which has no handshake and no sessions, and every older one back to 2024-11-05, by the official SDK (`rmcp`).
 - `turn`: every tool takes it here. Calls with the same value serve one request of the user and are taken back together. A call without it stands alone.
 - A call that takes more than 40 seconds answers with a `job`; `wait_for_job` brings the result. Clients stop waiting after about a minute. The Tasks extension of the protocol would do the same, once clients support it.
+- `use_skill` hands out the [built-in skills](./agent-skills.md#for-other-agents), so that results depend less on the program. `reframe skill install` copies them into the program's own folder instead.
 - Pictures come as image content. The list of tools is always in the same order.
 - `ask_user` and `show_user` are left out where nobody sits at a screen.
 

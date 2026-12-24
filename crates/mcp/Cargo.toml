@@ -15,6 +15,7 @@ name = "reframe_mcp"
 [dependencies]
 reframe-media = { path = "../media" }
 reframe-session = { path = "../session" }
+reframe-skills = { path = "../skills" }
 reframe-tools = { path = "../tools" }
 base64 = "0.22"
 getrandom = "0.4"

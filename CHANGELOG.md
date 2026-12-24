@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): skills that teach an agent how to edit well
+
+**Area:** `feat(agent)`, `feat(cli)`
+
+- Ten built-in skills, from a rough cut to captions, sound and the final check. The agent reads one when a task calls for it, and `reframe agent run --skill <name>` starts with one.
+- They use the open Agent Skills format, so you can write your own, and `reframe skill install` copies ours to Claude Code, Codex and others after showing every path.
+- A skill that comes with a shared project does nothing until you have read and trusted it.
+
+Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(agent): an agent that edits by request, from the command line
 
 **Area:** `feat(agent)`, `feat(cli)`

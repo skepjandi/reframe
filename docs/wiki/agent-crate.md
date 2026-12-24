@@ -72,6 +72,7 @@ One model, one conversation, one loop. `Engine::run` carries out one turn: ask t
 - **A conversation only grows.** Providers keep what a request starts with and refuse reasoning whose history changed. A test checks that every request starts with the whole one before it.
 - **When it gets too long** (80% of what the model reads), the same model writes a summary with fixed headings, and goes on from that plus the user's last words. This also happens between two calls. If the summary still fills half, the turn ends; it is never summed up twice in a row. Another provider starts from the words of the conversation, because reasoning cannot be handed over.
 - **`plan`** shows the user a short list of steps; it is the only tool of the loop itself.
+- **Skills** are a layer around the tools (`skills::Skilled`): one more tool that hands out [know-how](./agent-skills.md), and a check that keeps to the tools a skill names. After a summary the model reads the skills it works by again.
 
 Conversations are files in `conversations/` in the project folder, one line for each step, written before the next step begins. If the program ends in the middle, the last turn shows as interrupted and is not run again by itself; a call without a result gets one that says so. 96 MiB is the most for one. Copying a project with *Duplicate* leaves them out.
 

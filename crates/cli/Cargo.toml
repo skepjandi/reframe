@@ -24,6 +24,7 @@ render = ["dep:reframe-render", "dep:reframe-media", "dep:reframe-frame", "dep:r
 
 [dependencies]
 reframe-core = { path = "../core" }
+reframe-skills = { path = "../skills" }
 reframe-frame = { path = "../frame", optional = true }
 reframe-media = { path = "../media", optional = true }
 reframe-render = { path = "../render", optional = true }
