@@ -112,6 +112,9 @@ pub const ACTIONS: &[&str] = &[
     // clips
     "add_to_timeline",
     "add_text",
+    "add_chart",
+    "chart",
+    "set_chart",
     "add_sticker",
     "split_at_playhead",
     "delete_clips",
@@ -181,6 +184,16 @@ pub const ACTIONS: &[&str] = &[
     "remove_all_captions",
     // prompter
     "set_brief",
+    // brand kit
+    "kits",
+    "use_kit",
+    "set_brand",
+    "save_kit",
+    "delete_kit",
+    "import_kit",
+    "export_kit",
+    "set_default_kit",
+    "suggest_palette",
     "set_teleprompter",
     "run_teleprompter",
     // smart
@@ -339,6 +352,15 @@ impl Args<'_> {
 
     fn id(&self, key: &str) -> Result<Id> {
         id_of(key, self.req(key)?)
+    }
+
+    /// An object; empty when it is not given.
+    fn fields(&self, key: &str) -> Result<serde_json::Map<String, Value>> {
+        match self.get(key) {
+            None => Ok(serde_json::Map::new()),
+            Some(Value::Object(fields)) => Ok(fields.clone()),
+            Some(_) => Err(bad(key, "an object")),
+        }
     }
 
     fn opt_id(&self, key: &str) -> Result<Option<Id>> {
@@ -928,6 +950,15 @@ impl EditorState {
                 a.opt_ticks("start")?,
                 a.opt_ticks("duration")?,
             ),
+            "add_chart" => self.add_chart(
+                a.str("data")?,
+                &a.fields("set")?,
+                a.opt_id("track")?,
+                a.opt_ticks("start")?,
+                a.opt_ticks("duration")?,
+            ),
+            "chart" => self.chart(a.opt_id("clip")?),
+            "set_chart" => self.set_chart(a.opt_id("clip")?, a.opt_str("data")?, &a.fields("set")?),
             "add_sticker" => self.add_sticker(
                 a.id("asset")?,
                 a.opt_id("track")?,
@@ -1180,6 +1211,22 @@ impl EditorState {
                 self.style_cues(a.ids("cues")?.as_deref(), style)
             }
             "remove_all_captions" => self.remove_all_captions(),
+            "kits" => Ok(Outcome::data(self.kits())),
+            "use_kit" => self.use_kit(a.str("kit")?),
+            "set_brand" => {
+                let brand = a.get("brand").filter(|brand| !brand.is_null());
+                let brand = brand.map(|brand| serde_json::from_value(brand.clone()));
+                let brand = brand.transpose();
+                let brand =
+                    brand.map_err(|e| AppError::invalid(format!("not a brand kit: {e}")))?;
+                self.set_brand(brand)
+            }
+            "save_kit" => self.save_kit(),
+            "delete_kit" => self.delete_kit(a.str("kit")?),
+            "import_kit" => self.import_kit(&a.path("path")?),
+            "export_kit" => self.export_kit(&a.path("path")?),
+            "set_default_kit" => self.set_default_kit(a.opt_str("kit")?),
+            "suggest_palette" => self.suggest_palette(a.id("asset")?),
             "set_brief" => {
                 let text = |key| Ok::<_, AppError>(a.opt_str(key)?.map(str::to_owned));
                 let list = |key: &str| {

@@ -1,0 +1,29 @@
+{
+  "name": "Toybox",
+  "colors": {
+    "background": "#EAF6FFFF",
+    "surface": "#FFFFFFFF",
+    "text": "#1B2559FF",
+    "muted": "#4C5688FF",
+    "accent": "#D6336CFF"
+  },
+  "heading": {
+    "family": "Fredoka",
+    "weight": 600
+  },
+  "body": {
+    "family": "Fredoka",
+    "weight": 400
+  },
+  "corner_radius": 32,
+  "stroke_width": 5,
+  "motion": "playful",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#1B2559FF text",
+    "outline_color": "#EAF6FFFF background",
+    "highlight_color": "#D6336CFF accent",
+    "font_family": "Fredoka"
+  }
+}

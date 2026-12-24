@@ -357,7 +357,7 @@ impl Kinds {
                 let thing = match node.kind {
                     NodeKind::Group { .. } => Thing::Group,
                     NodeKind::Text { .. } => Thing::Text,
-                    NodeKind::Image { .. } => Thing::Other,
+                    NodeKind::Image { .. } | NodeKind::Chart { .. } => Thing::Other,
                     _ => Thing::Shape,
                 };
                 nodes.insert(node.id, thing);
@@ -599,7 +599,7 @@ impl Clip {
 }
 
 impl<'a> Motions<'a> {
-    /// No animation at all.
+    /// Nothing moves.
     pub fn rest() -> Motions<'static> {
         Motions {
             animations: &[],

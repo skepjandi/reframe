@@ -61,7 +61,7 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `caption_formats`, `export_presets` |  |
 | `skip` | integer, optional |  |
 
 ## `look`
@@ -127,6 +127,8 @@ Effect: edit.
 |---|---|---|
 | `add_media` | `as`?, `at`?, `from`?, `layer`?, `media`, `to`?, `track`? | Place a media file. Without `at` it goes to the end of the main track, sounds to the start |
 | `add_text` | `as`?, `at`, `changes`?, `duration`?, `preset`?, `text`, `track`? | Text on top of the picture |
+| `add_chart` | `as`?, `at`, `data`, `duration`?, `kind`, `source`?, `title`? | A chart that keeps its numbers. `data` is a table as CSV: names of the series in the first row, labels in the first column |
+| `set_chart` | `clip`, `data`?, `horizontal`?, `kind`?, `source`?, `stacked`?, `title`?, `values`? | Other numbers, another kind or other words for a chart |
 | `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
 | `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
 | `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |
@@ -185,6 +187,7 @@ Effect: edit.
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look |
 
 ## `smart_edit`
 
@@ -308,6 +311,13 @@ Effect: file.
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
+| `set_brand` | what a kit contains is up to the user |
+| `save_kit` | the kits of the user are theirs |
+| `delete_kit` | the kits of the user are theirs |
+| `import_kit` | the user chooses files outside of the project |
+| `export_kit` | the user chooses files outside of the project |
+| `set_default_kit` | a setting of the user |
+| `suggest_palette` | it is a start for the user's own kit |
 | `run_teleprompter` | the user reads from it |
 | `cancel_smart` | stopping the turn stops its tools |
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |

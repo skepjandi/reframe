@@ -1,0 +1,29 @@
+{
+  "name": "Poster",
+  "colors": {
+    "background": "#FFD21FFF",
+    "surface": "#FFFFFFFF",
+    "text": "#111111FF",
+    "muted": "#4A3F00FF",
+    "accent": "#C2150CFF"
+  },
+  "heading": {
+    "family": "Anton",
+    "weight": 400
+  },
+  "body": {
+    "family": "Inter",
+    "weight": 500
+  },
+  "corner_radius": 0,
+  "stroke_width": 6,
+  "motion": "crisp",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#111111FF text",
+    "outline_color": "#FFD21FFF background",
+    "highlight_color": "#C2150CFF accent",
+    "font_family": "Inter"
+  }
+}

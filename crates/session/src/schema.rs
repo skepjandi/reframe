@@ -38,6 +38,8 @@ pub struct ProjectJson {
     /// How many videos of the project have highlights only an HDR project keeps.
     pub hdr_video_count: usize,
     pub brief: BriefJson,
+    /// The brand kit as in the project file; `null` without one.
+    pub brand: Value,
     /// The folder the project lives in; `None` for an unsaved scratch project.
     pub folder: Option<String>,
     /// There are edits that are not in `project.json` yet.

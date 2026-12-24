@@ -1317,6 +1317,18 @@ fn every_action_errors_typed() {
         ("set_follow", json!({ "marker": 999_999 }).to_string()),
         // prompter
         ("set_brief", json!({ "aspect": "7:3" }).to_string()),
+        // brand kit
+        ("use_kit", json!({ "kit": "no such" }).to_string()),
+        ("set_brand", json!({ "brand": { "name": 1 } }).to_string()),
+        ("save_kit", String::new()), // the project has none
+        ("delete_kit", json!({ "kit": "own:../x" }).to_string()),
+        ("import_kit", json!({ "path": "/no/such" }).to_string()),
+        ("export_kit", json!({ "path": "/no/such/x" }).to_string()),
+        ("set_default_kit", json!({ "kit": "no such" }).to_string()),
+        ("suggest_palette", json!({ "asset": 999_999 }).to_string()),
+        ("add_chart", json!({ "data": "no numbers" }).to_string()),
+        ("chart", String::new()), // nothing is selected
+        ("set_chart", json!({ "set": { "colour": 1 } }).to_string()),
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
         ("set_project_library", String::new()),
@@ -1460,6 +1472,7 @@ fn every_action_errors_typed() {
         "set_use_proxies",
         "close_dictation",
         "export_colors",
+        "kits",
     ];
     for action in ACTIONS {
         assert!(

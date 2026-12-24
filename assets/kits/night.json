@@ -1,0 +1,29 @@
+{
+  "name": "Night Bus",
+  "colors": {
+    "background": "#0E1020FF",
+    "surface": "#1B1F3AFF",
+    "text": "#F3F4FFFF",
+    "muted": "#A9AECFFF",
+    "accent": "#FF7A3DFF"
+  },
+  "heading": {
+    "family": "Bebas Neue",
+    "weight": 400
+  },
+  "body": {
+    "family": "Space Grotesk",
+    "weight": 400
+  },
+  "corner_radius": 6,
+  "stroke_width": 2,
+  "motion": "crisp",
+  "captions": {
+    "role": "body",
+    "size": 56.0,
+    "color": "#F3F4FFFF text",
+    "outline_color": "#0E1020FF background",
+    "highlight_color": "#FF7A3DFF accent",
+    "font_family": "Space Grotesk"
+  }
+}

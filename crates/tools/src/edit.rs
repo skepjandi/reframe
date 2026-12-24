@@ -2,7 +2,7 @@
 //! has selected or where the playhead is. Doc comments here are what the model reads.
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::time::Time;
 
@@ -114,6 +114,21 @@ pub enum Slot {
     Loop,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+pub enum ChartKind {
+    Bar,
+    Line,
+    Area,
+    Donut,
+    Progress,
+    Number,
+    Table,
+    Scatter,
+    Race,
+}
+
 /// A point of a colour curve, both from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -152,6 +167,29 @@ pub enum AgentEdit {
         changes: Option<Vec<Change>>,
         track: Option<Ref>,
         r#as: Option<String>,
+    },
+    /// A chart that keeps its numbers. `data` is a table as CSV: names of the series in the first row, labels in the first column
+    AddChart {
+        data: String,
+        kind: ChartKind,
+        title: Option<String>,
+        /// Where the numbers are from
+        source: Option<String>,
+        at: Time,
+        duration: Option<Time>,
+        r#as: Option<String>,
+    },
+    /// Other numbers, another kind or other words for a chart
+    SetChart {
+        clip: Ref,
+        data: Option<String>,
+        kind: Option<ChartKind>,
+        title: Option<String>,
+        source: Option<String>,
+        /// Writes the numbers beside what they belong to
+        values: Option<bool>,
+        stacked: Option<bool>,
+        horizontal: Option<bool>,
     },
     /// An image or video as a sticker
     AddSticker {
@@ -476,5 +514,9 @@ pub enum AgentEdit {
         aspect: Option<String>,
         must_include: Option<Vec<String>>,
         must_avoid: Option<Vec<String>>,
+    },
+    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
+    BrandKit {
+        kit: String,
     },
 }

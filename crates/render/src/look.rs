@@ -51,6 +51,11 @@ pub(crate) fn wipe<S: Sample>(frame: &Raster<S>, wipe: Wipe, crop: &CropRect) ->
     out
 }
 
+/// Whether [`soften`] changes anything.
+pub(crate) fn softens(motion: &Motion) -> bool {
+    motion.blur > 0.0 || motion.glow > 0.0
+}
+
 /// Blur and glow of a clip that lies on the canvas already, mixed in the light of the project.
 pub(crate) fn soften<S: Draw>(
     layer: Arc<Raster<S>>,

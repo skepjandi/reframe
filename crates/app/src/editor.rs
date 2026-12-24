@@ -121,6 +121,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "mediaPicked"]
         fn media_picked(self: Pin<&mut Editor>, paths: &QString, failed: i32);
+
+        /// Another app shared `count` files. `pickMedia("shared")` fetches them.
+        #[qsignal]
+        #[cxx_name = "mediaShared"]
+        fn media_shared(self: Pin<&mut Editor>, count: i32);
     }
 
     impl cxx_qt::Threading for Editor {}
@@ -258,6 +263,10 @@ impl cxx_qt::Initialize for qobject::Editor {
         let stopped = self.qt_thread();
         background::on_stop(move || {
             let _ = stopped.queue(|editor| editor.poll());
+        });
+        let shared = self.qt_thread();
+        media_picker::on_shared(move |count| {
+            let _ = shared.queue(move |editor| editor.media_shared(count));
         });
         let changed = self.qt_thread();
         device::watch(move || {

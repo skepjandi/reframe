@@ -25,6 +25,8 @@
 | `ndk-context` | 0.1.1 | MIT/Apache-2.0 | already in the tree | 2022-04 | How the key store gets Android's context |
 | `jsonschema` (dev) | 0.67.0 | MIT | 64M | 2026-12 | Checks the published schema against the example projects (`crates/xtask/tests/schema.rs`); no default features, so no HTTP |
 | `half` | 2.7.1 | MIT/Apache-2.0 | 201M | 2025-10 (commits 2026-02) | 16-bit floats for high-precision and HDR pictures (`reframe-frame`). Rust's own `f16` is not stable. Was already in the lock file through `tract`. One main maintainer: exception and exit plan in the [decision log](./roadmap.md#decision-log) |
+| `wgpu` | 31.0.1 | MIT/Apache-2.0 | 30.8M | 2026-12 | The graphics card in `reframe-gpu`: Metal, Vulkan and Direct3D 12 behind one interface. By the gfx-rs project; Firefox and Bevy use it. Without the default features, so no OpenGL and no web. Shaders are ours and compiled in |
+| `pollster` | 1.0.3 | MIT/Apache-2.0 | 34.5M | 2026-11 | Waits for the two asynchronous calls that open a graphics card |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `ureq` | 3.6.0 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only) and for model providers (`reframe-agent`, every platform; `Agent::shutdown` cancels a blocked stream). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |
 | `rustls` | 0.23.49 | Apache-2.0/ISC/MIT | 311M | 2026-12 | TLS for `ureq`, with the `aws-lc-rs` provider (the crypto provider is passed to `ureq` explicitly) |
@@ -45,6 +47,8 @@
 | `ffmpeg-the-third` | 6.0.0+ffmpeg-9.0 | WTFPL | 67k | 2026-08 | Fork of `ffmpeg-next`; smaller user base |
 | `rsmpeg` | 0.18.0+ffmpeg.8.0 | MIT | 177k | **2025-08** | Fails the 12-month freshness rule today |
 | `cpal` | 0.18.2 | Apache-2.0 | 12.0M | 2026-08 | Audio output (RustAudio) |
+| `usvg`, `resvg` | 0.51.0 | Apache-2.0/MIT | 29M (90 days, `usvg`) | 2026-12 | Reading SVG files (`crates/vector`): style sheets, units, gradients, clips. `resvg` draws the parts that cannot be edited, and is the reference in the tests. No default features: no fonts, no files, no other formats |
+| `zip` | 9 | MIT | see `reframe-update` | 2026-12 | `.lottie` files are ZIP archives |
 | `rubato` | 5.1.0 | MIT/Apache-2.0 | 6.6M | 2026-11 | Resampling |
 | `symphonia` | 0.6.1 | MPL-2.0 | 12.3M | 2026-08 | Pure-Rust audio decode; only if a case needs it beside FFmpeg |
 | `signalsmith-stretch` | 0.1.3 | MIT | 139k | **2025-09** | Time-stretch candidate; near the freshness limit, single maintainer; compare with FFmpeg `atempo` |

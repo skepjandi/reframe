@@ -21,7 +21,7 @@ const KEYS_AT_ONCE: usize = 500;
 pub fn is_vector(path: &Path) -> bool {
     let ending = path.extension().and_then(|ending| ending.to_str());
     ending.is_some_and(|ending| {
-        let known = ["svg", "svgz", "lottie", "json"];
+        let known = ["svg", "lottie", "json"];
         known.iter().any(|known| ending.eq_ignore_ascii_case(known))
     })
 }

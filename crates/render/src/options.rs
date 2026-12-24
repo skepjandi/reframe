@@ -21,6 +21,9 @@ pub struct RenderOptions {
     /// HDR and wide-colour conversion for video assets. `Automatic` gives SDR BT.709 pictures
     /// from HLG, PQ and wide-gamut sources; `Off` hands the decoder's raw 8-bit values through.
     pub hdr_to_sdr: HdrToSdr,
+    /// Place and mix layers on the graphics card where that is faster. Its pictures differ from the
+    /// processor's by at most a rounding step, and from card to card.
+    pub graphics_card: bool,
 }
 
 impl Default for RenderOptions {
@@ -30,6 +33,7 @@ impl Default for RenderOptions {
             use_proxies: false,
             hardware: HwPolicy::Auto,
             hdr_to_sdr: HdrToSdr::Automatic,
+            graphics_card: false,
         }
     }
 }
@@ -43,6 +47,7 @@ impl RenderOptions {
             use_proxies: false,
             hardware: HwPolicy::Off,
             hdr_to_sdr: HdrToSdr::Automatic,
+            graphics_card: false,
         }
     }
 

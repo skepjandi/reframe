@@ -76,7 +76,7 @@ fn secs(value: f64) -> Ticks {
 impl EditorState {
     // ------------------------------------------------------------ lookups
 
-    fn clip(&self, id: Id) -> Result<Clip> {
+    pub(crate) fn clip(&self, id: Id) -> Result<Clip> {
         self.project()
             .timeline
             .clip(id)
@@ -99,7 +99,7 @@ impl EditorState {
         Ok(ids)
     }
 
-    fn primary_or(&self, clip: Option<Id>) -> Result<Id> {
+    pub(crate) fn primary_or(&self, clip: Option<Id>) -> Result<Id> {
         let id = clip
             .or_else(|| self.selection.primary())
             .ok_or_else(|| AppError::state("select a clip first"))?;
@@ -519,7 +519,7 @@ impl EditorState {
 
     /// Lets the clip that the last of `ops` adds hold on to the main-track clip under it, so that
     /// editing before it does not shift it against the picture.
-    fn follow_new(&self, ops: &mut Vec<Operation>, start: Ticks) {
+    pub(crate) fn follow_new(&self, ops: &mut Vec<Operation>, start: Ticks) {
         let main = &self.project().timeline.main.clips;
         let over = |clip: &Clip| clip.start <= start && clip.end().is_ok_and(|end| start < end);
         if main.iter().any(over) {
@@ -774,7 +774,7 @@ impl EditorState {
     }
 
     /// Selects the clips an edit just made, so the next edit applies to them.
-    fn selecting(&mut self, made: Outcome) -> Outcome {
+    pub(crate) fn selecting(&mut self, made: Outcome) -> Outcome {
         let timeline = &self.project().timeline;
         let clips: Vec<Id> = made
             .created
@@ -1381,12 +1381,7 @@ impl EditorState {
             if lane > 0 && cue.style.is_none() {
                 cue.style = Some(CaptionStyle {
                     size: 32.0,
-                    color: Rgba {
-                        r: 185,
-                        g: 220,
-                        b: 255,
-                        a: 255,
-                    },
+                    color: Rgba::new(185, 220, 255, 255),
                     ..CaptionStyle::default()
                 });
             }
@@ -1418,12 +1413,7 @@ impl EditorState {
         if lane > 0 {
             cue.style = Some(CaptionStyle {
                 size: 32.0,
-                color: Rgba {
-                    r: 185,
-                    g: 220,
-                    b: 255,
-                    a: 255,
-                },
+                color: Rgba::new(185, 220, 255, 255),
                 ..CaptionStyle::default()
             });
         }

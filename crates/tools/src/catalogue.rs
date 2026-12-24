@@ -183,8 +183,12 @@ impl Call {
             Call::GetTranscript(args) => speech::transcript(state, args)?,
             Call::ListCatalog(args) => {
                 let args = args.clone();
+                let kits = match args.of {
+                    read::Catalog::BrandKits => state.kits(),
+                    _ => Value::Null,
+                };
                 // Looking for fonts reads the disk.
-                Started::Work(Box::new(move |_| read::catalog(&args)))
+                Started::Work(Box::new(move |_| read::catalog(&args, &kits)))
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
             Call::Listen(args) => Started::Work(listen::listen(state, args)?),
@@ -326,6 +330,9 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("set_track_switch", By("apply_edits set_track")),
         ("add_to_timeline", By("apply_edits add_media")),
         ("add_text", By("apply_edits add_text")),
+        ("add_chart", By("apply_edits add_chart")),
+        ("set_chart", By("apply_edits set_chart")),
+        ("chart", By("get_clips")),
         ("add_sticker", By("apply_edits add_sticker")),
         ("split_at_playhead", By("apply_edits split")),
         ("delete_clips", By("apply_edits delete")),
@@ -391,6 +398,24 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("attach_captions", By("apply_edits attach_captions")),
         ("remove_all_captions", By("apply_edits remove_all_captions")),
         ("set_brief", By("apply_edits brief")),
+        ("kits", By("list_catalog")),
+        ("use_kit", By("apply_edits brand_kit")),
+        ("set_brand", Left("what a kit contains is up to the user")),
+        ("save_kit", Left("the kits of the user are theirs")),
+        ("delete_kit", Left("the kits of the user are theirs")),
+        (
+            "import_kit",
+            Left("the user chooses files outside of the project"),
+        ),
+        (
+            "export_kit",
+            Left("the user chooses files outside of the project"),
+        ),
+        ("set_default_kit", Left("a setting of the user")),
+        (
+            "suggest_palette",
+            Left("it is a start for the user's own kit"),
+        ),
         ("set_teleprompter", By("apply_edits script")),
         ("run_teleprompter", Left("the user reads from it")),
         ("start_smart", By("smart_edit")),

@@ -19,6 +19,26 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(app): SVG and Lottie files as graphics you can edit
+
+**Area:** `feat(vector)`, `feat(session)`, `feat(app)`
+
+- Import an `.svg`, `.lottie` or Lottie `.json` file like any media, or drop it in. It becomes a graphic at the playhead, sharp at every size, with its names, colours, texts and movements.
+- What cannot be edited is drawn as a picture or left out, and you are told which.
+- *Save as SVG* in the menu of a graphic.
+- Files with scripts, links to other places or tricks that make them explode are refused.
+
+Not verified: files from the design tools people use, and phones.
+
+### feat(render): layers on the graphics card
+
+**Area:** `gpu`, `render`, `session`
+
+- The player and exports place and mix layers on the graphics card (Metal, Vulkan, Direct3D 12). Several layers and motion blur are 2 to 5 times faster on an M2 Pro. The processor takes over when there is no card or it fails, and the picture stays the same.
+- `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
+
+Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
 ### feat(mobile): exports and the agent go on when you leave the app
 
 **Area:** `feat(mobile)`
@@ -107,6 +127,14 @@ Not verified: on a phone that ends the app by itself.
 
 Not verified: on a real phone.
 
+### feat(mobile): share a video into reframe on Android
+
+**Area:** `feat(mobile)`
+
+- *Share* in your gallery or file manager now offers *Edit in reframe*, for one or more videos, pictures and sounds. reframe asks whether to start a new project or add them to the open one, and copies nothing before that.
+
+Not verified: on a real phone. The iPhone's share sheet does not offer reframe yet.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -133,6 +161,14 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+### feat(app): brand kits
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`
+
+- The new Brand tool gives a project its colours, fonts and shapes. Titles and captions that use them change together, and one undo brings the old look back.
+- Eight kits to start from. Save your own, share it as a file, use it for every new project, or take colours from a picture. That happens on your device.
+- The check of an edit notes colours and fonts that are not in the kit. An agent sees the kit and changes it only when you ask.
+
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`
@@ -298,6 +334,14 @@ Not drawn yet: that is #108.
 - Projects with the older animations look the same.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
+
+### feat(app): charts
+
+**Area:** `feat(core)`, `feat(render)`, `feat(session)`, `feat(app)`
+
+- The new Charts tool turns a table into a chart: bars, lines, areas, a donut, progress, a big number, a table, points or a race. Type the numbers, or paste them from a spreadsheet or a CSV file.
+- A chart keeps its numbers. Change one and the chart follows. It grows when it appears, and it can move from one set of numbers to another.
+- Bars begin at zero, an axis that does not says so, and labels never overlap.
 
 ### feat(render): graphics are drawn, and clips can have motion blur
 

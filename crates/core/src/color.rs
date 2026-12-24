@@ -1,9 +1,44 @@
 //! An sRGB color with straight alpha, written as `#RRGGBBAA` in project files.
+//!
+//! A colour can have a role in the brand kit: `#FFCC00FF accent`. It is always the colour it says;
+//! a change of the kit rewrites every colour with a role, so nothing that draws has to know the kit.
 
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// What a colour is for in a brand kit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Background,
+    Surface,
+    Text,
+    Muted,
+    Accent,
+}
+
+impl Role {
+    pub const ALL: [Role; 5] = [
+        Role::Background,
+        Role::Surface,
+        Role::Text,
+        Role::Muted,
+        Role::Accent,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Background => "background",
+            Role::Surface => "surface",
+            Role::Text => "text",
+            Role::Muted => "muted",
+            Role::Accent => "accent",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba {
@@ -11,10 +46,14 @@ pub struct Rgba {
     pub g: u8,
     pub b: u8,
     pub a: u8,
+    /// The kit decides red, green and blue; how clear it is stays its own.
+    pub role: Option<Role>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("color must be #RRGGBB or #RRGGBBAA, got {0:?}")]
+#[error(
+    "color must be #RRGGBB or #RRGGBBAA, with a role of the brand kit after it or not, got {0:?}"
+)]
 pub struct ColorError(pub String);
 
 impl Rgba {
@@ -23,7 +62,20 @@ impl Rgba {
     pub const GREEN: Rgba = Rgba::new(0, 255, 0, 255);
 
     pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Rgba {
-        Rgba { r, g, b, a }
+        Rgba {
+            r,
+            g,
+            b,
+            a,
+            role: None,
+        }
+    }
+
+    pub const fn with_role(self, role: Role) -> Rgba {
+        Rgba {
+            role: Some(role),
+            ..self
+        }
     }
 
     /// The colour `progress` (0 to 1) of the way to `other`, in OKLab with premultiplied alpha:
@@ -40,16 +92,31 @@ impl Rgba {
         Rgba::from_oklab([part(0), part(1), part(2), alpha])
     }
 
-    /// `[L, a, b, alpha]` (Björn Ottosson's OKLab over linear sRGB).
-    fn oklab(self) -> [f64; 4] {
-        let [r, g, b] = [self.r, self.g, self.b].map(|v| {
+    /// How well one colour can be read on the other, 1 to 21, as WCAG 2 defines it. Both count as
+    /// solid. Text needs 4.5, large text and signs need 3.
+    pub fn contrast(self, other: Rgba) -> f64 {
+        let light = |color: Rgba| {
+            let [r, g, b] = color.linear();
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let (a, b) = (light(self), light(other));
+        a.max(b) / a.min(b)
+    }
+
+    fn linear(self) -> [f64; 3] {
+        [self.r, self.g, self.b].map(|v| {
             let v = f64::from(v) / 255.0;
             if v <= 0.04045 {
                 v / 12.92
             } else {
                 ((v + 0.055) / 1.055).powf(2.4)
             }
-        });
+        })
+    }
+
+    /// `[L, a, b, alpha]` (Björn Ottosson's OKLab over linear sRGB).
+    fn oklab(self) -> [f64; 4] {
+        let [r, g, b] = self.linear();
         let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
         let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
         let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
@@ -92,7 +159,9 @@ impl fmt::Display for Rgba {
             f,
             "#{:02X}{:02X}{:02X}{:02X}",
             self.r, self.g, self.b, self.a
-        )
+        )?;
+        self.role
+            .map_or(Ok(()), |role| write!(f, " {}", role.name()))
     }
 }
 
@@ -100,13 +169,23 @@ impl FromStr for Rgba {
     type Err = ColorError;
     fn from_str(text: &str) -> Result<Self, ColorError> {
         let bad = || ColorError(text.to_owned());
-        let digits = text.strip_prefix('#').ok_or_else(bad)?;
+        let (color, role) = match text.split_once(' ') {
+            Some((color, name)) => {
+                let role = Role::ALL.into_iter().find(|role| role.name() == name);
+                (color, Some(role.ok_or_else(bad)?))
+            }
+            None => (text, None),
+        };
+        let digits = color.strip_prefix('#').ok_or_else(bad)?;
         if !digits.is_ascii() || (digits.len() != 6 && digits.len() != 8) {
             return Err(bad());
         }
         let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).map_err(|_| bad());
         let alpha = if digits.len() == 8 { byte(6)? } else { 255 };
-        Ok(Rgba::new(byte(0)?, byte(2)?, byte(4)?, alpha))
+        Ok(Rgba {
+            role,
+            ..Rgba::new(byte(0)?, byte(2)?, byte(4)?, alpha)
+        })
     }
 }
 
@@ -147,8 +226,32 @@ mod tests {
             "#FF8000F",
             "#é12345",
             "#FF8000FFFF",
+            "#FF8000FF ",
+            "#FF8000FF boss",
+            "#FF8000FF accent accent",
+            "accent",
         ] {
             assert!(bad.parse::<Rgba>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn contrast_is_that_of_wcag() {
+        assert!((Rgba::BLACK.contrast(Rgba::WHITE) - 21.0).abs() < 1e-9);
+        assert!((Rgba::GREEN.contrast(Rgba::GREEN) - 1.0).abs() < 1e-9);
+        // The lightest grey that passes for text on white.
+        let grey = |v| Rgba::new(v, v, v, 255);
+        assert!(grey(0x76).contrast(Rgba::WHITE) >= 4.5);
+        assert!(grey(0x77).contrast(Rgba::WHITE) < 4.5);
+    }
+
+    #[test]
+    fn a_role_is_written_after_the_colour() {
+        for role in Role::ALL {
+            let color = Rgba::new(255, 204, 0, 128).with_role(role);
+            let text = color.to_string();
+            assert_eq!(text, format!("#FFCC0080 {}", role.name()));
+            assert_eq!(text.parse::<Rgba>().unwrap(), color);
         }
     }
 

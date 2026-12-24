@@ -6,13 +6,16 @@
 //!   (`android/package/src/surf/reframe/ReframeActivity.java`, started through
 //!   `cpp/media_picker_android.cpp`). Neither needs a permission.
 //!
+//! On Android the user can also share media from another app (`ShareActivity.java`). The editor hears how
+//! much there is ([`on_shared`]), asks the user, and only then fetches it, as [`PickerKind::Shared`].
+//!
 //! The native side copies what the user chose into the app's temporary directory (a gallery item is
 //! a handle, not a file) and reports the paths through [`reframe_media_picked`]. Those paths then go
 //! through the normal `start_import` action, which validates them and moves them into the project. On
 //! other platforms there is no native picker and the shell falls back to the file dialog.
 
 use std::ffi::{CStr, c_char};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// What the user is picking from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +24,8 @@ pub enum PickerKind {
     Photos,
     /// Documents on the device or in a cloud drive.
     Files,
+    /// What another app shared last. Nothing is shown for it.
+    Shared,
 }
 
 impl PickerKind {
@@ -28,6 +33,7 @@ impl PickerKind {
         match name {
             "photos" => Some(Self::Photos),
             "files" => Some(Self::Files),
+            "shared" => Some(Self::Shared),
             _ => None,
         }
     }
@@ -37,7 +43,7 @@ impl PickerKind {
     pub fn is_native(self) -> bool {
         match self {
             Self::Photos => cfg!(any(target_os = "ios", target_os = "android")),
-            Self::Files => cfg!(target_os = "android"),
+            Self::Files | Self::Shared => cfg!(target_os = "android"),
         }
     }
 
@@ -46,6 +52,7 @@ impl PickerKind {
         match self {
             Self::Photos => 0,
             Self::Files => 1,
+            Self::Shared => 2,
         }
     }
 }
@@ -57,6 +64,35 @@ pub struct Picked {
     pub paths: Vec<String>,
     /// How many chosen items could not be turned into a file (an offline cloud item, say).
     pub failed: i32,
+}
+
+/// Hears the number of files another app shared.
+static SHARED: OnceLock<Box<dyn Fn(i32) + Send + Sync>> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+unsafe extern "C" {
+    /// From now on `reframe_media_shared` is called when something is shared, and at once if something
+    /// was shared before.
+    fn reframe_share_watch();
+}
+
+/// `sink` is called, on any thread, whenever another app shared media with this one.
+pub fn on_shared(sink: impl Fn(i32) + Send + Sync + 'static) {
+    // One window for the life of the process.
+    let _first = SHARED.set(Box::new(sink)).is_ok();
+    #[cfg(target_os = "android")]
+    if _first {
+        // SAFETY: the platform glue linked into this binary takes nothing and has no preconditions.
+        unsafe { reframe_share_watch() }
+    }
+}
+
+/// Called by the platform glue on any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn reframe_media_shared(count: i32) {
+    if let Some(sink) = SHARED.get() {
+        sink(count);
+    }
 }
 
 type Sink = Box<dyn FnOnce(Picked) + Send>;
@@ -151,6 +187,7 @@ mod tests {
     fn kinds_parse_by_name() {
         assert_eq!(PickerKind::from_name("photos"), Some(PickerKind::Photos));
         assert_eq!(PickerKind::from_name("files"), Some(PickerKind::Files));
+        assert_eq!(PickerKind::from_name("shared"), Some(PickerKind::Shared));
         assert_eq!(PickerKind::from_name("camera"), None);
     }
 

@@ -6,6 +6,7 @@
 //! trimming, splitting and undo treat them like any other.
 
 pub mod affine;
+pub mod chart;
 pub(crate) mod edit;
 pub mod layout;
 pub mod path;
@@ -17,6 +18,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use self::chart::Chart;
 use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
@@ -238,6 +240,10 @@ pub enum NodeKind {
         #[serde(default, skip_serializing_if = "is_default")]
         corner_radius: f64,
     },
+    /// Numbers, drawn as a chart.
+    Chart {
+        chart: Box<Chart>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,10 +418,12 @@ pub enum NodeProperty {
     TextColor,
     TextSize,
     TextWeight,
+    /// Which numbers a chart shows.
+    ChartState,
 }
 
 impl NodeProperty {
-    pub const ALL: [NodeProperty; 19] = [
+    pub const ALL: [NodeProperty; 20] = [
         NodeProperty::Position,
         NodeProperty::Width,
         NodeProperty::Height,
@@ -435,6 +443,7 @@ impl NodeProperty {
         NodeProperty::TextColor,
         NodeProperty::TextSize,
         NodeProperty::TextWeight,
+        NodeProperty::ChartState,
     ];
 
     pub fn name(self) -> &'static str {
@@ -458,6 +467,7 @@ impl NodeProperty {
             NodeProperty::TextColor => "text.color",
             NodeProperty::TextSize => "text.size",
             NodeProperty::TextWeight => "text.weight",
+            NodeProperty::ChartState => "chart.state",
         }
     }
 
@@ -484,6 +494,7 @@ impl NodeProperty {
             NodeProperty::TrimOffset => (-100.0, 100.0),
             NodeProperty::TextSize => (1.0, 4_000.0),
             NodeProperty::TextWeight => (100.0, 900.0),
+            NodeProperty::ChartState => (0.0, chart::MAX_STATES as f64),
             NodeProperty::Opacity
             | NodeProperty::TrimStart
             | NodeProperty::TrimEnd
@@ -578,10 +589,14 @@ impl Graphic {
     /// The first text in it, which tells it from others.
     pub fn first_words(&self) -> Option<&str> {
         let mut words = None;
-        self.visit(&mut |node| {
-            if let NodeKind::Text { content, .. } = &node.kind {
+        self.visit(&mut |node| match &node.kind {
+            NodeKind::Text { content, .. } => {
                 words.get_or_insert(content.text.as_str());
             }
+            NodeKind::Chart { chart } if !chart.title.is_empty() => {
+                words.get_or_insert(chart.title.as_str());
+            }
+            _ => {}
         });
         words
     }
@@ -838,6 +853,10 @@ impl Node {
             P::TrimOffset => stroke?.trim_offset,
             P::TextSize => text?.size,
             P::TextWeight => f64::from(text?.weight),
+            P::ChartState => match &self.kind {
+                NodeKind::Chart { chart } => chart.state,
+                _ => return None,
+            },
         };
         Some(number.into())
     }
@@ -882,6 +901,11 @@ impl Node {
             }
             NodeKind::Image { corner_radius, .. } => {
                 P::CornerRadius.accepts(*corner_radius, "node.corner_radius")?;
+                check(sized, "node.size")?;
+                false
+            }
+            NodeKind::Chart { chart } => {
+                chart.validate()?;
                 check(sized, "node.size")?;
                 false
             }
