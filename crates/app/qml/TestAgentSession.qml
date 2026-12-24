@@ -98,6 +98,17 @@ QtObject {
         drv.wait(300)
     }
 
+    // The check runs without a provider and says what it found.
+    function checking() {
+        shell.checkRequested()
+        until(function () { return names().indexOf("Check again") >= 0 }, "the end of the check")
+        var found = names().filter(function (name) { return /^(error|warning|note) at /.test(name) })
+        check(found.length > 0, "a still picture is not found: " + names())
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+    }
+
     function run() {
         var width = Number(win.e2eArg("width"))
         if (width > 0) {
@@ -112,6 +123,7 @@ QtObject {
         var placed = win.e2eAction("add_to_timeline", { asset: win.assetData.assets[0].id }).created[0]
         drv.wait(100)
         onDeviceModels(placed)
+        checking()
 
         // Without a provider the project is in Edit, and the chat says what is missing.
         check(!shell.chatting, "a project without a provider did not open in Edit")

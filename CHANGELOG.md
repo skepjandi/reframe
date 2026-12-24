@@ -17,6 +17,12 @@ All notable changes to reframe are documented here.
 - A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
 
 Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+### feat(app): check the edit with one press, and see what an agent really did
+
+**Area:** `feat(app)`, `feat(session)`
+
+- *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
+- Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
 
 ### feat(app): edit by chatting, with your own AI provider
 

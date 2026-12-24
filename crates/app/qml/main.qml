@@ -346,6 +346,13 @@ ApplicationWindow {
         }
         return result
     }
+    // The result stays until the project is closed; only a changed project is checked again by itself.
+    function checkEdit() {
+        if (checkDialog.check.state !== "running" && (!checkDialog.report || checkDialog.report.revision !== project.revision)
+                && !act("check_edit", {}).ok)
+            return
+        checkDialog.open()
+    }
     readonly property var onDeviceModels: JSON.parse(backend.models)
     onOnDeviceModelsChanged: goOnWithModels()
     // What waits for the models that are being downloaded: {action, args, folder, models}.
@@ -1058,6 +1065,7 @@ ApplicationWindow {
         onWorkspacePicked: id => win.pickWorkspace(id)
         onAgentSettingsRequested: agentSettingsDialog.open()
         onModelSettingsRequested: modelSettingsDialog.open()
+        onCheckRequested: win.checkEdit()
         detailsSlot: inspectorPanel
         stageSlot: Component {
             Item {
@@ -1279,6 +1287,7 @@ ApplicationWindow {
             onSkillsRequested: skillsDialog.open()
             onSetupRequested: agentSettingsDialog.open()
             onChangesRequested: turn => win.showChanges(turn)
+            onCheckRequested: win.checkEdit()
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
         }
@@ -1289,6 +1298,24 @@ ApplicationWindow {
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
         run: win.agent
+    }
+    CheckDialog {
+        id: checkDialog
+        check: JSON.parse(backend.check)
+        revision: project.revision
+        fpsNum: project.fps_num
+        fpsDen: project.fps_den
+        onStartRequested: act("check_edit", {})
+        onPlacePicked: finding => {
+            close()
+            if (win.workspace === "chat" && Theme.phone)
+                win.pickWorkspace("edit")
+            act("seek", { time: String(finding.from) })
+            if (finding.clips.length > 0)
+                act("select", { clips: finding.clips.map(String), mode: "replace" })
+        }
+        // Nobody waits for it any more.
+        onClosed: if (check.state === "running") act("close_check", {})
     }
     ModelOffer {
         id: modelOffer

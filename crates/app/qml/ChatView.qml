@@ -26,6 +26,7 @@ Item {
     readonly property int unread: skillList.filter(function (skill) { return skill.state === "untrusted" }).length
     signal setupRequested
     signal changesRequested(string turn)
+    signal checkRequested
     signal linkRequested(string address)
     signal fileOpened(string path)
     Accessible.role: Accessible.Pane
@@ -132,6 +133,7 @@ Item {
             comparing: root.status.comparing ? root.compared : ""
             working: root.status.working
             onChangesRequested: turn => root.changesRequested(turn)
+            onCheckRequested: root.checkRequested()
             onLinkRequested: address => root.linkRequested(address)
             onFileOpened: path => root.fileOpened(path)
         }

@@ -55,6 +55,11 @@ pub enum Event {
         id: u64,
         result: Result<(), String>,
     },
+    /// The edit was looked over, or why not; empty when it was stopped.
+    CheckFinished {
+        id: u64,
+        result: Result<Box<crate::check::Report>, String>,
+    },
     ProxyProgress {
         asset: u64,
         done: u64,

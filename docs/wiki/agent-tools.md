@@ -316,4 +316,5 @@ Effect: file.
 | `download_models` | only the user allows a download |
 | `cancel_download` | only the user allows a download |
 | `delete_model` | settings belong to the user |
+| `close_check` | stopping the turn stops its tools |
 | `cancel_export` | stopping the turn stops its tools |

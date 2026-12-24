@@ -1416,6 +1416,8 @@ fn every_action_errors_typed() {
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
+        "check_edit",
+        "close_check",
         "versions",
         "undo",
         "redo",

@@ -427,6 +427,8 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("download_models", Left("only the user allows a download")),
         ("cancel_download", Left("only the user allows a download")),
         ("delete_model", Left(SETTINGS)),
+        ("check_edit", By("check_edit")),
+        ("close_check", Left("stopping the turn stops its tools")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

@@ -47,6 +47,7 @@ pub mod qobject {
         #[qproperty(QString, agent_status, cxx_name = "agentStatus")]
         #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
         #[qproperty(QString, models)]
+        #[qproperty(QString, check)]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -172,6 +173,7 @@ pub struct EditorRust {
     selection: QString,
     zoom: QString,
     models: QString,
+    check: QString,
     assistant: Assistant,
     chat: QString,
     agent_status: QString,
@@ -213,6 +215,7 @@ impl Default for EditorRust {
             agent_status: QString::from(&assistant.status_json(&state)),
             agent_settings: QString::from(&assistant.settings_json()),
             models: QString::from(&state.models_json()),
+            check: QString::from(&state.check_json()),
             assistant,
             ticking: Arc::new(AtomicBool::new(false)),
             state,
@@ -335,6 +338,10 @@ impl qobject::Editor {
         if changed.models {
             let json = self.rust().state.models_json();
             self.as_mut().set_models(QString::from(&json));
+        }
+        if changed.check {
+            let json = self.rust().state.check_json();
+            self.as_mut().set_check(QString::from(&json));
         }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
@@ -556,5 +563,6 @@ fn all_changed() -> Changed {
         selection: true,
         zoom: true,
         models: true,
+        check: true,
     }
 }

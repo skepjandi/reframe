@@ -86,6 +86,7 @@ FocusScope {
     signal workspacePicked(string id)
     signal agentSettingsRequested
     signal modelSettingsRequested
+    signal checkRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -111,6 +112,7 @@ FocusScope {
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
+    readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
     readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
@@ -250,6 +252,7 @@ FocusScope {
         else if (id === "licences") root.licencesRequested()
         else if (id === "agent") root.agentSettingsRequested()
         else if (id === "models") root.modelSettingsRequested()
+        else if (id === "check") root.checkRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -829,6 +832,7 @@ FocusScope {
             { id: "canvas", label: "Canvas", icon: "ratio" },
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
+            checkEntry,
             { separator: true },
             { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
             { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
@@ -845,6 +849,7 @@ FocusScope {
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
+            checkEntry,
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
                  [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))

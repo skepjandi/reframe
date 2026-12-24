@@ -201,6 +201,9 @@ pub const ACTIONS: &[&str] = &[
     "download_models",
     "cancel_download",
     "delete_model",
+    // check
+    "check_edit",
+    "close_check",
     // export
     "start_export",
     "cancel_export",
@@ -1227,6 +1230,14 @@ impl EditorState {
                     hosts: a.texts("hosts")?,
                 };
                 self.download_models(&consent)?;
+                none
+            }
+            "check_edit" => {
+                self.start_check()?;
+                none
+            }
+            "close_check" => {
+                self.close_check();
                 none
             }
             "cancel_download" => {
