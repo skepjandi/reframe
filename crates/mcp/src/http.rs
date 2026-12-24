@@ -19,7 +19,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, oneshot};
 
-use crate::{Server, Token};
+use crate::{RunningTurn, Server, Token};
 
 pub const PATH: &str = "/mcp";
 /// The first choice, so that a client's configuration stays right. Another one if it is taken.
@@ -45,13 +45,22 @@ pub struct Live {
 
 impl Live {
     pub fn start(caller: &Caller, token: &Token) -> Result<Live, LiveError> {
-        Live::on(PORT, caller, token).or_else(|_| Live::on(0, caller, token))
+        // Whoever connects is one agent to the user. Turns have names, so calls need no session.
+        let server = || Server::new(caller.clone(), |_| true);
+        Live::on(PORT, server(), token).or_else(|_| Live::on(0, server(), token))
     }
 
-    fn on(port: u16, caller: &Caller, token: &Token) -> Result<Live, LiveError> {
+    /// For an agent that works in the app's chat: it can do something only while `turn` runs, and
+    /// all of it belongs to that turn.
+    pub fn for_chat(caller: &Caller, token: &Token, turn: &RunningTurn) -> Result<Live, LiveError> {
+        let server = Server::for_chat(caller.clone(), turn.clone(), |_| true);
+        Live::on(0, server, token)
+    }
+
+    fn on(port: u16, server: Server, token: &Token) -> Result<Live, LiveError> {
         let (told, address) = mpsc::channel();
         let (stop, stopped) = oneshot::channel();
-        let (theirs, secret) = (caller.clone(), token.clone());
+        let secret = token.clone();
         let thread = std::thread::Builder::new().name("mcp-http".to_owned());
         let spawned = thread.spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -68,7 +77,7 @@ impl Live {
                 match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
                     Ok(listener) => {
                         let _ = told.send(listener.local_addr().map_err(|e| e.to_string()));
-                        listen(listener, theirs, secret, stopped).await;
+                        listen(listener, server, secret, stopped).await;
                     }
                     Err(error) => {
                         let _ = told.send(Err(error.to_string()));
@@ -108,12 +117,10 @@ impl Drop for Live {
 
 async fn listen(
     listener: TcpListener,
-    caller: Caller,
+    server: Server,
     token: Token,
     mut stopped: oneshot::Receiver<()>,
 ) {
-    // Whoever connects is one agent to the user. Turns have names, so calls need no session.
-    let server = Server::new(caller, |_| true);
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
