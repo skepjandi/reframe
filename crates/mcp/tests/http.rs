@@ -154,9 +154,19 @@ fn a_new_client_edits_the_open_project() {
     let known: Vec<&str> = reframe_tools::catalogue()
         .iter()
         .map(|tool| tool.name)
-        .chain(["wait_for_job"])
+        .chain(["wait_for_job", "use_skill"])
         .collect();
     assert_eq!(names, known);
+
+    let skill = json!({ "name": "use_skill", "arguments": { "name": "sound", "turn": "t" } });
+    let skill = ask(&app, "tools/call", skill);
+    let words = skill["content"][0]["text"].as_str().unwrap();
+    assert!(
+        words.starts_with("<skill name=\"sound\">\n# Sound"),
+        "{words}"
+    );
+    let none = json!({ "name": "use_skill", "arguments": { "name": "../sound" } });
+    assert_eq!(ask(&app, "tools/call", none)["isError"], true);
 
     let edit = json!({ "label": "Mark", "base_revision": 0, "turn": "t",
         "edits": [{ "do": "add_marker", "at": "1", "label": "here" }] });

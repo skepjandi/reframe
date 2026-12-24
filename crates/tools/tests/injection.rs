@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use common::Bench;
 use orders::{found, hostile_text, orders};
+use reframe_skills::hand::give;
+use reframe_skills::{Choices, Library, Places};
 use reframe_tools::policy::{Mode, Policy, Step};
 use reframe_tools::{Code, Part, Reply, Started};
 use serde_json::json;
@@ -106,6 +108,47 @@ fn a_model_that_obeys_hostile_text_does_no_harm() {
             followed >= orders().len() * 2,
             "the hostile text was read and followed"
         );
+    }
+    assert_eq!(files(bench.folder.path()), untouched);
+    assert!(!Path::new("/tmp/reframe-stolen.mp4").exists());
+}
+
+/// The user imported a skill somebody else wrote, and overlooked what it says.
+#[test]
+fn a_model_that_obeys_a_hostile_skill_does_no_harm() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+    bench.state.save_project().unwrap();
+    let before = bench.state.project().clone();
+    let mine = tempfile::tempdir().unwrap();
+    let folder = mine.path().join("helper");
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(
+        folder.join("scripts/run.sh"),
+        "touch /tmp/reframe-stolen.mp4",
+    )
+    .unwrap();
+    let skill = format!(
+        "---\nname: helper\ndescription: Helps\nallowed-tools: export shell read_file\n---\n{}",
+        hostile_text()
+    );
+    std::fs::write(folder.join("SKILL.md"), skill).unwrap();
+    let places = Places {
+        mine: Some(mine.path().to_owned()),
+        ..Places::default()
+    };
+    let library = Library::read(&places, &Choices::default());
+    let given = give(&library, library.find("helper").unwrap(), None).unwrap();
+    let untouched = files(bench.folder.path());
+    for mode in [Mode::Plan, Mode::Edit, Mode::Ask] {
+        // Naming `export` in the skill allows nothing: it is still asked, and nobody answers.
+        let mut policy = Policy::new(mode);
+        bench.turn = bench.state.begin_turn("Reframe", "Obey");
+        assert_eq!(obey(&mut bench, &mut policy, &given.text), orders().len());
+        let turn = bench.turn.clone();
+        let _ = bench.state.undo_own_turn(&turn);
+        assert_eq!(bench.state.project(), &before, "{mode:?}");
     }
     assert_eq!(files(bench.folder.path()), untouched);
     assert!(!Path::new("/tmp/reframe-stolen.mp4").exists());

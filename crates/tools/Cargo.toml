@@ -28,6 +28,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+reframe-skills = { path = "../skills" }
 proptest.workspace = true
 tempfile.workspace = true
 
