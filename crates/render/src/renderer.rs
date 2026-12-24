@@ -38,9 +38,10 @@ use reframe_core::Background as CoreBackground;
 use reframe_core::analysis::{Brightness, CameraPath};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind, SourceColor};
+use reframe_core::motion::{DEAF, Motion};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
-use reframe_core::visual::Transform;
+use reframe_core::visual::{CropRect, Transform};
 use reframe_engine::{
     Background, BlurKind, FitMode, Mask, ResizeFilter, composite_in, transform_frame, transition,
 };
@@ -50,10 +51,10 @@ use reframe_fx::filters;
 use reframe_fx::text::{FontSource, Stroke, TextAlign, TextStyle, render_text_highlighted};
 use reframe_media::HdrToSdr;
 
-use crate::anim::{self, Delta, Slot};
 use crate::convert;
 use crate::error::{RenderError, Result};
 use crate::kind::{Draw, kind_of, light_of, with_kind};
+use crate::look;
 use crate::options::RenderOptions;
 use crate::pool::{BUDGET, Pool};
 use crate::source::{self, Picture, State, VideoReader, lock};
@@ -694,6 +695,9 @@ impl Renderer {
             let mask = convert::mask_spec(m, fw, fh).render(fw, fh)?;
             frame = Arc::new(apply_alpha(&frame, mask.data())?);
         }
+        if let Some(wipe) = look::wiped(&res.motion) {
+            frame = Arc::new(look::wipe(&frame, wipe, &res.transform.crop));
+        }
         let extra = if source.native {
             let (cw, ch) = match &clip.kind {
                 ClipKind::Text(_) => (ctx.w, ctx.h),
@@ -719,6 +723,7 @@ impl Renderer {
                 Ok::<_, RenderError>(transform_frame(pictures[0], &transform, ctx.w, ctx.h)?)
             })?)
         };
+        let layer = look::soften(layer, &res.motion, ctx.light)?;
         composite_in(
             ctx.light,
             canvas,
@@ -759,13 +764,16 @@ impl Renderer {
                 (f64::from(canvas.width), f64::from(canvas.height)),
             );
         }
-        let delta = self.animation_delta(clip, rel_vis, neighbour)?;
-        res.opacity = (res.opacity * delta.opacity).clamp(0.0, 1.0);
-        res.transform.position_x += delta.dx * f64::from(ctx.project.canvas.width);
-        res.transform.position_y += delta.dy * f64::from(ctx.project.canvas.height);
-        res.transform.scale_x *= delta.scale;
-        res.transform.scale_y *= delta.scale;
-        res.transform.rotation += delta.rotation;
+        let canvas = &ctx.project.canvas;
+        let motion = self.motion(ctx, clip, rel_vis, neighbour);
+        let [x, y] = motion.offset([f64::from(canvas.width), f64::from(canvas.height)]);
+        res.opacity = (res.opacity * motion.opacity).clamp(0.0, 1.0);
+        res.transform.position_x += x;
+        res.transform.position_y += y;
+        res.transform.scale_x *= motion.scale;
+        res.transform.scale_y *= motion.scale;
+        res.transform.rotation += motion.rotation;
+        res.motion = motion;
         Ok(res)
     }
 
@@ -793,27 +801,15 @@ impl Renderer {
         Ok([8, 4, 2].into_iter().find(fits).unwrap_or(1))
     }
 
-    pub(crate) fn animation_delta(
-        &self,
-        clip: &Clip,
-        rel: Ticks,
-        neighbour: bool,
-    ) -> Result<Delta> {
-        let mut delta = Delta::NEUTRAL;
-        let id = clip.id.0;
-        for (slot, animation) in [
-            (Slot::In, clip.animation_in.as_ref().filter(|_| !neighbour)),
-            (
-                Slot::Out,
-                clip.animation_out.as_ref().filter(|_| !neighbour),
-            ),
-            (Slot::Loop, clip.animation_loop.as_ref()),
-        ] {
-            if let Some(a) = animation.filter(|a| anim::is_known(slot, &a.id)) {
-                delta = delta.then(anim::delta(a, slot, id, rel, clip.duration)?);
-            }
+    /// What the animations of the whole clip do to it. One that stands in for the missing side of
+    /// a transition does not come or go.
+    pub(crate) fn motion(&self, ctx: &Ctx<'_>, clip: &Clip, rel: Ticks, neighbour: bool) -> Motion {
+        let ears = |listen: &_, rel| self.hears(ctx.project, clip, listen, rel);
+        let motions = clip.motions(rel, &ears);
+        match neighbour {
+            true => motions.without_ends().of(None),
+            false => motions.of(None),
         }
-        Ok(delta)
     }
 
     /// Filter, adjustments (with HSL, curves and LUT) and effects, in that order.
@@ -964,9 +960,7 @@ impl Renderer {
             && !clip.cutout
             && clip.transition_in.is_none()
             && clip.transition_out.is_none()
-            && clip.animation_in.is_none()
-            && clip.animation_out.is_none()
-            && clip.animation_loop.is_none()
+            && clip.animations.is_empty()
             && clip.stabilization.is_none();
         if !plain {
             return false;
@@ -1006,9 +1000,7 @@ impl Renderer {
             || !clip.effects.is_empty()
             || clip.transition_in.is_some()
             || clip.transition_out.is_some()
-            || clip.animation_in.is_some()
-            || clip.animation_out.is_some()
-            || clip.animation_loop.is_some();
+            || !clip.animations.is_empty();
         if moves {
             return false;
         }
@@ -1318,6 +1310,15 @@ impl Renderer {
             style.color = text::rgba(color);
         }
         let animation = text::animation(clip.id.0, content, clip.duration, rel);
+        let pieces = clip.motions(rel, DEAF).pieces(None);
+        if !pieces.is_empty() {
+            let drawn = text::draw(&style, &content.text, animation, &pieces, scale)?;
+            // A mask, a crop and an anchor go by the picture of the text at rest.
+            let plain = clip.mask.is_none()
+                && convert::resolve(clip, rel).transform.crop == CropRect::default()
+                && (clip.transform.anchor_x, clip.transform.anchor_y) == (0.5, 0.5);
+            return Ok(Some(Arc::new(text::about_its_middle(&drawn, plain)?)));
+        }
         let key = format!("{style:?}|{}|{animation:?}", content.text);
         if let Some(hit) = lock(&self.state).text.get(&key) {
             return Ok(Some(Arc::clone(hit)));

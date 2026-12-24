@@ -5,8 +5,8 @@
 //! first, which changes nothing inside it.
 
 use tiny_skia::{
-    FillRule, Mask, Paint, Path, PathBuilder, PathStroker, Pattern, Pixmap, PixmapPaint, Point,
-    Rect, SpreadMode, Stroke, Transform,
+    FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, PathStroker, Pattern, Pixmap,
+    PixmapPaint, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
 use super::Area;
@@ -155,6 +155,16 @@ pub fn intersect(mask: &mut Mask, path: &Path, place: Transform) {
     }
 }
 
+/// `tiny-skia` rounds a picture that is only moved, and not scaled, to whole pixels: what moves slowly
+/// would jerk. With a scale that is off by nothing one can see it does not.
+pub fn between_pixels(place: Transform) -> Transform {
+    let only_moved = place.sx == 1.0 && place.sy == 1.0 && place.kx == 0.0 && place.ky == 0.0;
+    match only_moved && (place.tx.fract() != 0.0 || place.ty.fract() != 0.0) {
+        true => place.pre_scale(1.0 + 1e-5, 1.0 + 1e-5),
+        false => place,
+    }
+}
+
 /// Draws a picture.
 pub fn stamp(
     canvas: &mut Pixmap,
@@ -163,6 +173,10 @@ pub fn stamp(
     place: Transform,
     mask: Option<&Mask>,
 ) {
+    let place = match look.quality {
+        FilterQuality::Nearest => place,
+        _ => between_pixels(place),
+    };
     let size = [picture.width() as f32, picture.height() as f32];
     let Some(whole) = Rect::from_xywh(0.0, 0.0, size[0], size[1]) else {
         return;

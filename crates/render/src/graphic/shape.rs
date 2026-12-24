@@ -5,6 +5,7 @@
 
 use reframe_core::Rgba;
 use reframe_core::graphic::path::{Path as PathData, Seg};
+use reframe_core::graphic::trace;
 use reframe_core::graphic::{Cap, FillRule, Join, Node, NodeKind, Outline, Paint, Stop};
 use tiny_skia::{
     Color, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Path, PathBuilder, PathSegment,
@@ -119,6 +120,50 @@ fn path(data: &str, [sx, sy]: [f64; 2]) -> Option<Path> {
         }
     }
     builder.finish()
+}
+
+/// The outline that `data` gives a node that is a path, or any other shape. Absent a size of the
+/// coordinates of its own, they are the node's.
+pub fn like(node: &Node, data: &str, [w, h]: [f64; 2]) -> Option<Path> {
+    let view = match &node.kind {
+        NodeKind::Path { view, .. } => *view,
+        _ => None,
+    };
+    path(
+        data,
+        view.map_or([1.0, 1.0], |view| [w / view[0], h / view[1]]),
+    )
+}
+
+/// The shape `amount` of the way from one outline to another.
+pub fn between(from: &Path, to: &Path, amount: f64) -> Option<Path> {
+    let lines = trace::between(&lines(from), &lines(to), amount);
+    let mut builder = PathBuilder::new();
+    for line in &lines {
+        for (i, point) in line.points.iter().enumerate() {
+            let [x, y] = point.map(|v| v as f32);
+            match i {
+                0 => builder.move_to(x, y),
+                _ => builder.line_to(x, y),
+            }
+        }
+        if line.closed {
+            builder.close();
+        }
+    }
+    builder.finish()
+}
+
+fn lines(path: &Path) -> Vec<trace::Line> {
+    let at = |p: Point| [f64::from(p.x), f64::from(p.y)];
+    let segs = path.segments().map(|seg| match seg {
+        PathSegment::MoveTo(p) => Seg::MoveTo(at(p)),
+        PathSegment::LineTo(p) => Seg::LineTo(at(p)),
+        PathSegment::QuadTo(c, p) => Seg::QuadTo(at(c), at(p)),
+        PathSegment::CubicTo(a, b, p) => Seg::CubicTo(at(a), at(b), at(p)),
+        PathSegment::Close => Seg::Close,
+    });
+    trace::flatten(segs)
 }
 
 pub fn fill_rule(node: &Node) -> tiny_skia::FillRule {

@@ -7,7 +7,6 @@
 //! audio counterpart, [`Renderer::clip_thumbnails`] and [`Renderer::track_waveforms`] feed the
 //! timeline.
 
-pub mod anim;
 pub mod audio;
 mod cache;
 mod cache_files;
@@ -15,8 +14,10 @@ pub mod convert;
 pub mod error;
 pub mod export;
 mod graphic;
+mod hearing;
 mod in_order;
 mod kind;
+mod look;
 mod motion_blur;
 pub mod options;
 mod pool;

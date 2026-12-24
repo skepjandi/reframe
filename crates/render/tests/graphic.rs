@@ -18,11 +18,12 @@ use reframe_core::graphic::{
     NodeProperty, Outline, Paint, Pin, Stop,
 };
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
+use reframe_core::motion::{Animation, AnimationSlot};
 use reframe_core::project::Id;
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Align, CharAnimation, Shadow, TextContent};
 use reframe_core::time::Ticks;
-use reframe_core::visual::{Animation, BlendMode};
+use reframe_core::visual::BlendMode;
 use reframe_core::{
     ColorBlending, ColorPrecision, ColorRange, ColorSettings, Operation, Rgba, apply,
 };
@@ -898,15 +899,15 @@ fn motion_blur_works_for_other_clips_and_their_animations() {
     let video = fx.video("v.mkv", 10);
     let clip = fx.main_clip(video, 0, 10, 0);
     let slide = Animation {
-        id: "slide_left".into(),
-        duration: at(5),
+        id: fx.project.alloc_id(),
+        ..Animation::new("slide_left", AnimationSlot::In, at(5))
     };
     let clip_of = |fx: &mut Fixture| {
         let clips = &mut fx.project.timeline.main.clips;
         clips.iter().position(|c| c.id == clip).unwrap()
     };
     let index = clip_of(&mut fx);
-    fx.project.timeline.main.clips[index].animation_in = Some(slide);
+    fx.project.timeline.main.clips[index].animations = vec![slide];
     let renderer = Renderer::new(fx.root(), RenderOptions::default()).unwrap();
     let sharp = renderer.render_frame(&fx.project, at(1)).unwrap();
     fx.project.timeline.main.clips[index].motion_blur = 0.5;
@@ -1009,4 +1010,50 @@ fn hostile_graphics_are_drawn_in_bounded_time() {
     let _ = wall.renderer(1.0).render_frame(&wall.fx.project, at(0));
     let took = start.elapsed();
     assert!(took.as_secs() < 60, "{took:?}");
+}
+
+#[test]
+fn a_slow_move_does_not_jerk_from_pixel_to_pixel() {
+    let picture = Frame::from_rgba(20, 20, [230, 40, 20, 255].repeat(400)).unwrap();
+    let mut fx = Fixture::sized(SIDE as u32, SIDE as u32);
+    let asset = fx.image("red.png", &picture);
+    let image = NodeKind::Image {
+        asset,
+        fit: ImageFit::Stretch,
+        corner_radius: 0.0,
+    };
+    let content = TextContent {
+        size: 30.0,
+        ..TextContent::new("Slow")
+    };
+    let nodes = vec![
+        Node::new(image).at(10.0, 10.0, 20.0, 20.0),
+        Node::text(content).at(10.0, 50.0, 80.0, 40.0),
+    ];
+    let mut scene = scene_in(fx, nodes);
+    for (node, y) in [(0, 10.0), (1, 50.0)] {
+        let keys = [(0, 10.0), (10, 12.0)];
+        let keys = keys.map(|(n, x)| (n, KeyValue::Point { point: [x, y] }));
+        scene.key(node, NodeProperty::Position, &keys);
+    }
+    let middle = |frame: &Frame, rows: std::ops::Range<u32>| {
+        let (mut weight, mut sum) = (0.0, 0.0);
+        for y in rows {
+            for x in 0..frame.width() {
+                let value = f64::from(frame.pixel(x, y).unwrap()[0]);
+                weight += value * f64::from(x);
+                sum += value;
+            }
+        }
+        weight / sum
+    };
+    let first = scene.frame(1.0, 0);
+    for n in 0..=10 {
+        let now = scene.frame(1.0, n);
+        for rows in [0..45, 45..100] {
+            let gone = middle(&now, rows.clone()) - middle(&first, rows);
+            // Edges are smoothed in quarters of a pixel. Whole pixels would be off by 0.4.
+            assert!((gone - 0.2 * n as f64).abs() < 0.13, "{n}: {gone}");
+        }
+    }
 }

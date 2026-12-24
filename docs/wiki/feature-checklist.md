@@ -107,7 +107,8 @@
 | Relight | R | 4 | Normal/shading estimation model; only if a permissive model exists | **Blocked** — no permissive on-device relight model has been found; nothing built |
 | Retouch (face smoothing and more) | M | 4 | Landmarks plus filters; face-model licence check | **Blocked** — needs a vetted permissive face-landmark model and a licence decision; nothing built |
 | Transitions (categories: MG, blur, split, slide, mask …) | R | 3 | Two-input shaders with duration and ease; our own set | **Implemented** — 33 kinds (`crates/engine/src/transition.rs`), op `set_transition`; `LookPanel` supports both transition-in and transition-out; app session test checks tail transition undo; `crates/engine/tests/pipeline.rs`, `crates/render/tests/graph.rs` |
-| Animations in, out and loop for clips and text | R | 3 | Preset keyframe tracks | **Implemented** — 8 in/out + 6 loop presets (`crates/render/src/anim.rs`), op `set_animation`; `AnimationPanel.qml` selects in/out/loop presets; app session test checks animation undo; text effects in `crates/fx/src/text/anim.rs`; `crates/render/tests/graph.rs` |
+| Animations in, out and loop for clips and text | R | 3 | Offsets computed from data ([Project Format](./project-format.md#animations)) | **Implemented** — 16 in/out and 8 loop presets for clips in `AnimationPanel.qml`, op `set_animation`; text effects in `crates/fx/src/text/anim.rs`; `crates/render/tests/graph.rs` |
+| Motion system: stacked animations, order by relation, spread over children and letters, paths, morphs, sound, conversion to keyframes | R | 3 | One list per clip, for clips, nodes and text | **Partial** — `crates/core/src/motion/`, ops `add_animations`, `update_animation`, `remove_animation`, `animations_to_keyframes`; `crates/core/tests/motion.rs`, `crates/render/tests/motion.rs`. By hand in the app is #112 |
 
 ## Text, captions, stickers
 

@@ -14,8 +14,9 @@ use reframe_core::canvas::Background as CanvasBackground;
 use reframe_core::clip::ClipKind;
 use reframe_core::effects::EffectInstance;
 use reframe_core::keyframe::Interpolation;
+use reframe_core::motion::{Animation, AnimationSlot};
 use reframe_core::project::{Asset, AssetKind};
-use reframe_core::visual::{Animation, Filter, Transition};
+use reframe_core::visual::{Filter, Transition};
 use reframe_render::{RenderError, RenderOptions, Renderer};
 use std::collections::BTreeMap;
 
@@ -158,10 +159,8 @@ fn parts_this_build_does_not_know_are_skipped_listed_and_kept() {
         duration: at(2),
         ease: Interpolation::Linear,
     };
-    let animation = || Animation {
-        id: "from.the.future".to_owned(),
-        duration: at(2),
-    };
+    let ids = [0; 3].map(|_| fx.project.alloc_id());
+    let animation = |slot| Animation::new("from.the.future", slot, at(2));
     let clip = fx.clip_mut(c);
     clip.filter = Some(Filter {
         id: "from.the.future".to_owned(),
@@ -181,8 +180,15 @@ fn parts_this_build_does_not_know_are_skipped_listed_and_kept() {
         });
     }
     (clip.transition_in, clip.transition_out) = (Some(cut()), Some(cut()));
-    (clip.animation_in, clip.animation_out) = (Some(animation()), Some(animation()));
-    clip.animation_loop = Some(animation());
+    let slots = [AnimationSlot::In, AnimationSlot::Out, AnimationSlot::Loop];
+    clip.animations = slots
+        .into_iter()
+        .zip(ids)
+        .map(|(slot, id)| Animation {
+            id,
+            ..animation(slot)
+        })
+        .collect();
 
     for (t, plain) in [at(0), at(7)].into_iter().zip(&plain) {
         assert_eq!(&r.render_frame(&fx.project, t).unwrap(), plain);

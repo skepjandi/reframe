@@ -102,6 +102,16 @@ pub struct ElementState {
 }
 
 impl ElementState {
+    /// The same for text of this size, to be combined with other movements.
+    pub fn piece(self, size: f32) -> super::Piece {
+        super::Piece {
+            alpha: self.alpha,
+            offset: [self.dx * size, self.dy * size],
+            scale: self.scale,
+            ..super::Piece::REST
+        }
+    }
+
     pub const REST: ElementState = ElementState {
         alpha: 1.0,
         dx: 0.0,

@@ -12,6 +12,7 @@
 //! slant of the chosen font.
 
 mod anim;
+mod pieces;
 pub mod presets;
 mod raster;
 
@@ -29,6 +30,7 @@ use crate::pixels::unpremultiply;
 use raster::{Bitmap, Mask, Transform};
 
 pub use anim::{Effect, ElementState, MAX_STAGGER, TextAnimation, Unit, element_state};
+pub use pieces::{Edge, Piece, Pieces};
 
 /// Longest accepted text, in bytes.
 pub const MAX_TEXT_BYTES: usize = 20_000;
@@ -202,6 +204,9 @@ pub struct RenderedText {
     pub frame: Frame,
     /// Where the laid-out text box sits in `frame`.
     pub text_box: Rect,
+    /// Where the picture of the text would be if nothing moved: all of `frame`, unless letters move
+    /// beyond it.
+    pub at_rest: Rect,
     /// Tight box around the drawn glyphs (fill only); `None` when nothing was drawn.
     pub ink: Option<Rect>,
     pub metrics: TextMetrics,
@@ -217,10 +222,19 @@ struct Item {
 
 struct Layout {
     items: Vec<Item>,
-    char_anchor: Vec<(f32, f32)>,
-    word_anchor: Vec<(f32, f32)>,
-    line_anchor: Vec<(f32, f32)>,
+    /// Left, top, right and bottom of every letter, word and line.
+    boxes: [Vec<[f32; 4]>; 3],
     metrics: TextMetrics,
+}
+
+impl Layout {
+    fn boxes(&self, unit: Unit) -> &[[f32; 4]] {
+        match unit {
+            Unit::Character => &self.boxes[0],
+            Unit::Word => &self.boxes[1],
+            Unit::Line => &self.boxes[2],
+        }
+    }
 }
 
 /// Owns the font database and glyph cache. Build once and reuse; construction is cheap, system
@@ -325,7 +339,7 @@ impl TextEngine {
     }
 
     pub fn render(&mut self, style: &TextStyle, text: &str) -> Result<RenderedText, FxError> {
-        self.render_inner(style, text, None, None)
+        self.render_inner(style, text, None, &[], None)
     }
 
     /// Renders text with words in `highlight_words` overlaid in `highlight_color`.
@@ -336,7 +350,13 @@ impl TextEngine {
         highlight_words: &[String],
         highlight_color: [u8; 4],
     ) -> Result<RenderedText, FxError> {
-        self.render_inner(style, text, None, Some((highlight_words, highlight_color)))
+        self.render_inner(
+            style,
+            text,
+            None,
+            &[],
+            Some((highlight_words, highlight_color)),
+        )
     }
 
     /// Renders with per-element animation at `progress` (`0.0..=1.0`). The canvas is padded for
@@ -350,7 +370,7 @@ impl TextEngine {
     ) -> Result<RenderedText, FxError> {
         animation.validate()?;
         check_range("progress", f64::from(progress), 0.0, 1.0)?;
-        self.render_inner(style, text, Some((animation, progress)), None)
+        self.render_inner(style, text, Some((animation, progress)), &[], None)
     }
 
     fn layout(&mut self, style: &TextStyle, text: &str) -> Result<Layout, FxError> {
@@ -455,17 +475,12 @@ impl TextEngine {
                 }
             }
         }
-        let center = |b: &[f32; 4]| ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5);
-        let anchors = |v: &Vec<[f32; 4]>| {
-            v.iter()
-                .map(|b| if b[0] > b[2] { (0.0, 0.0) } else { center(b) })
-                .collect()
-        };
+        for place in boxes.iter_mut().flatten().filter(|b| b[0] > b[2]) {
+            *place = [0.0; 4];
+        }
         Ok(Layout {
             items,
-            char_anchor: anchors(&boxes[0]),
-            word_anchor: anchors(&boxes[1]),
-            line_anchor: anchors(&boxes[2]),
+            boxes,
             metrics: TextMetrics {
                 width,
                 height,
@@ -480,6 +495,7 @@ impl TextEngine {
         style: &TextStyle,
         text: &str,
         anim: Option<(&TextAnimation, f32)>,
+        moving: &[Pieces<'_>],
         highlight: Option<(&[String], [u8; 4])>,
     ) -> Result<RenderedText, FxError> {
         style.validate()?;
@@ -487,6 +503,11 @@ impl TextEngine {
         let lay = self.layout(style, text)?;
         let m = lay.metrics;
         let slant = if style.italic { ITALIC_SLANT } else { 0.0 };
+
+        let moved = match moving.is_empty() {
+            true => Vec::new(),
+            false => pieces::place(&lay, moving, slant),
+        };
 
         // Canvas extents in layout space.
         let mut content = Extent::empty();
@@ -500,21 +521,33 @@ impl TextEngine {
             let right_shift = ((it.baseline - t) * slant).max(0.0);
             content.add(l + left_shift, t, r + right_shift, b);
         }
-        let mut outer = content;
-        let mut shape = content;
-        if let Some(s) = style.stroke.filter(|s| s.width > 0.0) {
-            shape = shape.grown(s.width.ceil() + 1.0);
-            outer.union(shape);
+        let rest = content;
+        for letter in &moved {
+            content.union(letter.extent());
         }
-        if let Some(s) = style.shadow {
-            let reach = (s.blur * 3.0).ceil() + 1.0;
-            outer.union(shape.shifted(s.dx.round(), s.dy.round()).grown(reach));
+        if !content.fits() {
+            // Letters that fly this far are cut off.
+            content = rest;
         }
-        if let Some(b) = style.background {
-            let mut text_box = Extent::empty();
-            text_box.add(0.0, 0.0, m.width, m.height);
-            outer.union(text_box.grown(b.padding.ceil()));
-        }
+        let around = |content: Extent| {
+            let mut outer = content;
+            let mut shape = content;
+            if let Some(s) = style.stroke.filter(|s| s.width > 0.0) {
+                shape = shape.grown(s.width.ceil() + 1.0);
+                outer.union(shape);
+            }
+            if let Some(s) = style.shadow {
+                let reach = (s.blur * 3.0).ceil() + 1.0;
+                outer.union(shape.shifted(s.dx.round(), s.dy.round()).grown(reach));
+            }
+            if let Some(b) = style.background {
+                let mut text_box = Extent::empty();
+                text_box.add(0.0, 0.0, m.width, m.height);
+                outer.union(text_box.grown(b.padding.ceil()));
+            }
+            outer
+        };
+        let mut outer = around(content);
         if anim.is_some() {
             outer = outer.grown((style.size + 0.25 * m.width).ceil());
         }
@@ -535,6 +568,16 @@ impl TextEngine {
         }
         let (w, h) = (cw as usize, ch as usize);
         let origin = ((-x0) as i32, (-y0) as i32);
+        let at_rest = match moved.is_empty() {
+            true => outer,
+            false => around(rest),
+        };
+        let at_rest = Rect {
+            x: at_rest.x0.floor() as i32 + origin.0,
+            y: at_rest.y0.floor() as i32 + origin.1,
+            width: (at_rest.x1.ceil() - at_rest.x0.floor()).max(1.0) as u32,
+            height: (at_rest.y1.ceil() - at_rest.y0.floor()).max(1.0) as u32,
+        };
 
         let mut fill = Mask::new(w, h);
         let highlighted_words: Vec<usize> = highlight
@@ -554,24 +597,22 @@ impl TextEngine {
             })
             .unwrap_or_default();
         let mut highlighted_fill = (!highlighted_words.is_empty()).then(|| Mask::new(w, h));
-        let counts = (
-            lay.char_anchor.len(),
-            lay.word_anchor.len(),
-            lay.line_anchor.len(),
-        );
-        for it in &lay.items {
+        for letter in &moved {
+            fill.draw(letter, origin);
+        }
+        for it in lay.items.iter().filter(|_| moving.is_empty()) {
             let (state, anchor) = match anim {
                 None => (ElementState::REST, (0.0, 0.0)),
                 Some((a, p)) => {
-                    let (idx, n, anchors) = match a.unit {
-                        Unit::Character => (it.char_i, counts.0, &lay.char_anchor),
-                        Unit::Word => (it.word_i, counts.1, &lay.word_anchor),
-                        Unit::Line => (it.line_i, counts.2, &lay.line_anchor),
+                    let index = match a.unit {
+                        Unit::Character => it.char_i,
+                        Unit::Word => it.word_i,
+                        Unit::Line => it.line_i,
                     };
-                    (
-                        element_state(a, idx, n, p),
-                        anchors.get(idx).copied().unwrap_or((0.0, 0.0)),
-                    )
+                    let boxes = lay.boxes(a.unit);
+                    let place = boxes.get(index).copied().unwrap_or_default();
+                    let middle = ((place[0] + place[2]) * 0.5, (place[1] + place[3]) * 0.5);
+                    (element_state(a, index, boxes.len(), p), middle)
                 }
             };
             let t = Transform {
@@ -642,6 +683,7 @@ impl TextEngine {
         Ok(RenderedText {
             frame,
             text_box,
+            at_rest,
             ink,
             metrics: m,
         })
@@ -722,6 +764,14 @@ struct Extent {
 }
 
 impl Extent {
+    /// Whether a picture of it, with room for outlines and shadows, can be made.
+    fn fits(&self) -> bool {
+        let (w, h) = (f64::from(self.x1 - self.x0), f64::from(self.y1 - self.y0));
+        w <= MAX_CANVAS_SIDE / 2.0
+            && h <= MAX_CANVAS_SIDE / 2.0
+            && w * h <= MAX_CANVAS_PIXELS as f64 / 4.0
+    }
+
     fn empty() -> Extent {
         Extent {
             x0: f32::MAX,
@@ -814,6 +864,16 @@ pub fn render_text_highlighted(
     highlight_color: [u8; 4],
 ) -> Result<RenderedText, FxError> {
     shared().render_highlighted(style, text, highlight_words, highlight_color)
+}
+
+/// Like [`render_text_detailed`], with letters, words or lines that move on their own. The picture is as
+/// large as it has to be; `text_box` says where the text is when it rests.
+pub fn render_text_in_pieces(
+    style: &TextStyle,
+    text: &str,
+    moving: &[Pieces<'_>],
+) -> Result<RenderedText, FxError> {
+    shared().render_inner(style, text, None, moving, None)
 }
 
 /// Measured layout size with the shared bundled-font engine.

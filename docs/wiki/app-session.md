@@ -486,7 +486,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 | `filters` | `{id, name, category}` |
 | `effects` | `{id, name, category, params: [{name, kind ("float"\|"int"\|"bool"\|"angle"\|"seed"), min, max, default}]}` |
 | `transitions` | `{id, name, default_duration}` (ticks; 0.5 s) |
-| `animations_in_out`, `animations_loop` | Animation ids for `set_animation`'s `in`/`out` and `loop` slots |
+| `animations_in_out`, `animations_loop` | Animation ids ([list](./project-format.md#animations)) for `set_animation`'s `in`/`out` and `loop` slots |
 | `camera_presets` | Camera-move ids for `set_camera_move`: push/pull, pan, drift, Ken Burns and shake |
 | `blend_modes` | Blend-mode ids (serde names like `"color_dodge"`), the `blend` choice |
 | `text_presets` | `{id, name, category, animation}` — `animation` is the character animation the preset includes |
