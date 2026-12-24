@@ -1,0 +1,280 @@
+import QtQuick
+import QtQuick.Layouts
+
+// Drawing and the layers of the open graphic: tools, lining up, and a list to name, hide, lock and
+// reorder by dragging.
+// Properties: graphic (the inspector's `graphic`, or null), canOpen (a graphic, text or sticker is
+//   selected), tool, pictures ([{id, name}]), pivotShown. Signals: toolPicked(tool, picture), openRequested(),
+//   closeRequested(), arranged(how), pivotToggled(on), layerPicked(id, add), layerChanged(id, set),
+//   layerMoved(id, parent, index).
+ScrollArea {
+    id: root
+    name: "Draw"
+    property var graphic: null
+    property bool canOpen: false
+    property string tool: "select"
+    property var pictures: []
+    property bool pivotShown: false
+    signal toolPicked(string tool, var picture)
+    signal openRequested
+    signal closeRequested
+    signal arranged(string how)
+    signal pivotToggled(bool on)
+    signal layerPicked(var id, bool add)
+    signal layerChanged(var id, var set)
+    signal layerMoved(var id, var parent, int index)
+
+    readonly property var layers: graphic ? graphic.layers : []
+    readonly property int selected: graphic ? graphic.nodes.length : 0
+    readonly property var tools: [
+        { id: "select", icon: "mouse-pointer-2", name: "Select" }, { id: "rectangle", icon: "square", name: "Rectangle" },
+        { id: "ellipse", icon: "circle", name: "Ellipse" }, { id: "triangle", icon: "triangle", name: "Triangle" },
+        { id: "star", icon: "star", name: "Star" }, { id: "line", icon: "minus", name: "Line" },
+        { id: "arrow", icon: "arrow-right", name: "Arrow" }, { id: "pen", icon: "spline", name: "Pen" },
+        { id: "text", icon: "type", name: "Text" }, { id: "image", icon: "image", name: "Picture" }
+    ].filter(function (tool) { return tool.id !== "pen" || !Theme.phone })
+    readonly property var ways: [
+        { how: "left", icon: "align-start-vertical", name: "Left edges", least: 1 },
+        { how: "center", icon: "align-center-vertical", name: "Middle, across", least: 1 },
+        { how: "right", icon: "align-end-vertical", name: "Right edges", least: 1 },
+        { how: "top", icon: "align-start-horizontal", name: "Top edges", least: 1 },
+        { how: "middle", icon: "align-center-horizontal", name: "Middle, down", least: 1 },
+        { how: "bottom", icon: "align-end-horizontal", name: "Bottom edges", least: 1 },
+        { how: "spread_across", icon: "move-horizontal", name: "Equal gaps across", least: 3 },
+        { how: "spread_down", icon: "move-vertical", name: "Equal gaps down", least: 3 },
+        { how: "group", icon: "group", name: "Group (Ctrl+G)", least: 1 },
+        { how: "ungroup", icon: "ungroup", name: "Ungroup (Ctrl+Shift+G)", least: 1 },
+        { how: "forward", icon: "arrow-up", name: "One up (])", least: 1 },
+        { how: "backward", icon: "arrow-down", name: "One down ([)", least: 1 },
+        { how: "duplicate", icon: "copy", name: "Duplicate (Ctrl+D)", least: 1 },
+        { how: "delete", icon: "trash", name: "Delete", least: 1 }
+    ]
+    readonly property var icons: ({ group: "folder", rectangle: "square", ellipse: "circle", polygon: "triangle", path: "spline",
+                                    text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles" })
+
+    // Where a layer goes when it is let go above the row `to` of the list (`layers.length`: under all).
+    // Onto a group it goes into it, on top. Null when it would be put into itself.
+    function target(from, to, onto) {
+        var layer = layers[from]
+        if (onto) {
+            var group = layers[to]
+            if (!group || group.kind !== "group" || group.id === layer.id || _inside(group, layer.id))
+                return null
+            return { parent: group.id, index: layers.filter(function (l) { return l.parent === group.id && l.id !== layer.id }).length }
+        }
+        var next = layers[to]
+        if (!next)
+            return { parent: null, index: 0 }
+        if (next.id === layer.id || _inside(next, layer.id))
+            return null
+        // above `next`: one higher than it, not counting the layer itself
+        var below = next.parent === layer.parent && layer.index < next.index ? 1 : 0
+        return { parent: next.parent, index: next.index + 1 - below }
+    }
+    function _inside(layer, id) {
+        while (layer && layer.parent !== null) {
+            if (layer.parent === id)
+                return true
+            var up = layer.parent
+            layer = layers.filter(function (l) { return l.id === up })[0]
+        }
+        return false
+    }
+
+    ColumnLayout {
+        width: root.width - (Theme.phone ? 0 : Theme.space3)
+        spacing: Theme.space2
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Repeater {
+                model: root.tools
+                delegate: IconBtn {
+                    required property var modelData
+                    icon: modelData.icon
+                    name: modelData.name
+                    size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+                    selected: root.tool === modelData.id
+                    enabled: modelData.id !== "image" || root.pictures.length > 0
+                    Rectangle {
+                        anchors.fill: parent
+                        z: -1
+                        radius: Theme.radiusSmall
+                        color: parent.selected ? Theme.selectedFill : Theme.transparent
+                    }
+                    onActivated: modelData.id === "image" ? pictureMenu.openAt(this) : root.toolPicked(modelData.id, null)
+                }
+            }
+        }
+        PopupMenu {
+            id: pictureMenu
+            name: "Picture to put in"
+            model: root.pictures.map(function (picture) { return { id: picture.id, label: picture.name, icon: "image" } })
+            onTriggered: (index, entry) => root.toolPicked("image", entry.id)
+        }
+        Txt {
+            visible: root.graphic === null
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            muted: true
+            text: root.canOpen ? "Open what is selected to change its parts, or draw something new."
+                               : "Choose a shape and draw on the picture. It becomes a graphic at the playhead."
+        }
+        Btn {
+            visible: root.graphic === null && root.canOpen
+            text: "Edit the parts"
+            icon: "square-pen"
+            variant: "primary"
+            onActivated: root.openRequested()
+        }
+
+        Txt { visible: root.selected > 0; text: "Arrange"; font.weight: Font.Medium }
+        Flow {
+            visible: root.selected > 0
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Repeater {
+                model: root.ways
+                delegate: IconBtn {
+                    required property var modelData
+                    icon: modelData.icon
+                    name: modelData.name
+                    size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+                    enabled: root.selected >= modelData.least
+                    onActivated: root.arranged(modelData.how)
+                }
+            }
+            IconBtn {
+                icon: "crosshair"
+                name: "Move the point it turns about"
+                size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+                checkable: true
+                follows: root.pivotShown
+                onToggled: on => root.pivotToggled(on)
+            }
+        }
+
+        RowLayout {
+            visible: root.graphic !== null
+            Layout.fillWidth: true
+            Txt { text: "Layers"; font.weight: Font.Medium; Layout.fillWidth: true }
+            Btn { text: "Done"; icon: "check"; onActivated: root.closeRequested() }
+        }
+        Column {
+            id: list
+            visible: root.graphic !== null
+            Layout.fillWidth: true
+            readonly property real rowHeight: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+            property int held: -1
+            property real at: 0 // where the held row is, from the top
+            readonly property int over: Math.max(0, Math.min(root.layers.length, Math.floor(at / rowHeight + 0.25)))
+            readonly property bool onto: {
+                var part = at / rowHeight - Math.floor(at / rowHeight)
+                var row = root.layers[Math.floor(at / rowHeight)]
+                return row !== undefined && row.kind === "group" && part > 0.3 && part < 0.7
+            }
+            function drop() {
+                var to = onto ? Math.floor(at / rowHeight) : over
+                var layer = root.layers[held]
+                var place = layer ? root.target(held, to, onto) : null
+                held = -1
+                if (place !== null)
+                    root.layerMoved(layer.id, place.parent, place.index)
+            }
+            Repeater {
+                model: root.layers.length
+                delegate: Interactive {
+                    id: row
+                    required property int index
+                    readonly property var own: root.layers[index] || ({ id: 0, name: "", kind: "", depth: 0, hidden: false, locked: false, selected: false })
+                    property bool naming: false
+                    width: list.width
+                    height: list.rowHeight
+                    name: own.name + ", " + own.kind + (own.hidden ? ", hidden" : "") + (own.locked ? ", locked" : "")
+                    selected: own.selected
+                    keyActivates: !naming
+                    onActivated: root.layerPicked(own.id, false)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_F2) naming = true
+                        else if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_Up) root.arrangedFor(own, "forward")
+                        else if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_Down) root.arrangedFor(own, "backward")
+                        else return
+                        event.accepted = true
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusSmall
+                        color: row.selected ? Theme.selectedFill : row.stateLayer
+                        opacity: list.held === row.index ? 0.5 : 1
+                    }
+                    Rectangle { // where the held layer would go
+                        visible: list.held >= 0 && (list.onto ? Math.floor(list.at / list.rowHeight) === row.index : list.over === row.index)
+                        width: parent.width
+                        height: list.onto ? parent.height : Theme.focusWidth
+                        radius: list.onto ? Theme.radiusSmall : 0
+                        color: list.onto ? Theme.transparent : Theme.accent
+                        border.width: list.onto ? Theme.focusWidth : 0
+                        border.color: Theme.accent
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space1 + Math.min(row.own.depth, 6) * Theme.space3
+                        spacing: Theme.space1
+                        opacity: row.own.hidden ? Theme.disabledOpacity : 1
+                        Item {
+                            Layout.preferredWidth: list.rowHeight * 0.7
+                            Layout.fillHeight: true
+                            Icon { anchors.centerIn: parent; name: "grip-vertical"; size: Theme.iconSizeSmall; color: Theme.muted }
+                            PointerPad {
+                                anchors.fill: parent
+                                cursor: Qt.SizeVerCursor
+                                onPositioned: (x, y) => {
+                                    list.held = row.index
+                                    list.at = Math.max(0, Math.min(list.height, mapToItem(list, x, y).y))
+                                }
+                                onReleased: list.drop()
+                            }
+                        }
+                        Icon { name: root.icons[row.own.kind] || "square"; size: Theme.iconSizeSmall; color: Theme.muted }
+                        Txt {
+                            visible: !row.naming
+                            text: row.own.name
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            TapHandler { onDoubleTapped: row.naming = true }
+                        }
+                        Field {
+                            visible: row.naming
+                            Layout.fillWidth: true
+                            name: "Name of the layer"
+                            follows: row.own.name
+                            onVisibleChanged: if (visible) forceActiveFocus()
+                            onCommitted: text => {
+                                row.naming = false
+                                if (text !== row.own.name)
+                                    root.layerChanged(row.own.id, { name: text })
+                            }
+                        }
+                        IconBtn {
+                            size: list.rowHeight
+                            icon: row.own.hidden ? "eye-off" : "eye"
+                            name: (row.own.hidden ? "Show " : "Hide ") + row.own.name
+                            onActivated: root.layerChanged(row.own.id, { hidden: !row.own.hidden })
+                        }
+                        IconBtn {
+                            size: list.rowHeight
+                            icon: row.own.locked ? "lock" : "lock-open"
+                            name: (row.own.locked ? "Unlock " : "Lock ") + row.own.name
+                            onActivated: root.layerChanged(row.own.id, { locked: !row.own.locked })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    function arrangedFor(layer, how) {
+        layerPicked(layer.id, false)
+        arranged(how)
+    }
+}

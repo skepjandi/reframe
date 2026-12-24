@@ -712,6 +712,61 @@ QtObject {
         }
         mask.shape = "rect"
         t.clear()
+
+        graphics()
+    }
+    // Working inside of a graphic: the pointer to requests, and where layers and bars go.
+    function graphics() {
+        var layer = '{ id: ID, name: "N", kind: "KIND", depth: 0, parent: PARENT, index: AT, hidden: false, locked: false, selected: false }'
+        var made = function (id, kind, parent, index) {
+            return layer.replace("ID", id).replace("KIND", kind).replace("PARENT", parent).replace("AT", index)
+        }
+        var layers = [made(4, "group", null, 1), made(5, "text", 4, 1), made(6, "ellipse", 4, 0), made(2, "rectangle", null, 0)].join(", ")
+        var draw = t.make('DrawPanel { width: 300; height: 500; graphic: ({ nodes: [2], layers: [' + layers + '] }) }')
+        t.same(draw.target(3, 0, false), { parent: null, index: 1 }, "a layer dropped over the group")
+        t.same(draw.target(0, 4, false), { parent: null, index: 0 }, "a layer dropped under all")
+        t.same(draw.target(3, 0, true), { parent: 4, index: 2 }, "a layer dropped into the group")
+        t.same(draw.target(0, 1, false), null, "a group does not go into itself")
+        t.same(draw.target(3, 2, false), { parent: 4, index: 1 }, "a layer dropped inside of the group")
+        t.clear()
+
+        // The buttons under the picture must not make it wider than its pane.
+        var widths = [300, 434, 552, 900]
+        for (var w = 0; w < widths.length; w++) {
+            var player = t.make('PlayerFrame { width: ' + widths[w] + '; height: 420; aspect: 1.5; canCrop: true }')
+            t.settle()
+            t.check(player.stageRect.width > 0 && player.stageRect.x + player.stageRect.width <= widths[w] + 0.5,
+                    "a picture stays in a player " + widths[w] + " wide: " + player.stageRect.width)
+            t.clear()
+        }
+
+        var second = 705600000
+        var bars = t.make('MotionBars { width: 400; height: 60; duration: 3528000000 }')
+        t.same(bars.moved(0, second, "all", -5), [0, second], "a bar stops at the start")
+        t.same(bars.moved(0, second, "to", 9 * second), [0, 5 * second], "a bar ends with the clip")
+        t.same(bars.moved(0, second, "from", 9 * second), [second - Format.secondsToTicks(0.05), second], "a bar keeps some length")
+        t.clear()
+
+        var holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var graphic = '({ nodes: [2], boxes: [{ x: 100, y: 100, width: 100, height: 60, rotation: 0 }], around: null, pivot: [100, 100], words: null, sections: [], layers: [], can_paste: false })'
+        var stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; originX: 10; originY: 0; graphic: ' + graphic + '; property var log: [];'
+                           + ' run: (action, args) => { log.push([action, args]); return { ok: true, data: { node: 2, guides: [], type: false } } } }', holder)
+        t.settle()
+        var names = function () { return stage.log.map(function (entry) { return entry[0] }) }
+        var middle = t.at(holder, 210, 200)
+        t.drag(middle, Qt.point(middle.x + 40, middle.y + 20))
+        var last = stage.log[stage.log.length - 2]
+        t.same([names()[0], names()[1], names()[names().length - 1], last[0]], ["pick_node", "start_drag", "end_drag", "drag_to"], "dragging the picture")
+        t.near(last[1].x, 120, 1e-6, "a drag is in canvas pixels")
+        stage.log = []
+        var corner = t.at(holder, 210 + 100, 200 + 60)
+        t.drag(corner, Qt.point(corner.x + 20, corner.y))
+        t.same([stage.log[0][0], stage.log[0][1].grip, stage.log[0][1].side_x, stage.log[0][1].side_y], ["start_drag", "resize", 1, 1], "a corner sizes")
+        stage.log = []
+        stage.tool = "star"
+        t.drag(t.at(holder, 400, 20), t.at(holder, 500, 120))
+        t.same([names(), stage.log[0][1].tool], [["draw_node"], "star"], "a tool draws")
+        t.clear()
     }
 
     // ---- stores and split panes ----------------------------------------------------------------------------

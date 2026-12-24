@@ -17,6 +17,7 @@ ScrollArea {
     property string focusSection: ""
     property var fonts: []
     property var kit: null
+    property bool kitEverywhere: false // for every colour, not only those of text
     readonly property var _noSection: ({ id: "", label: "", properties: [] })
     readonly property var _noProperty: ({ path: "", label: "", type: "text", value: "", default: "", options: [],
                                           min: null, max: null, step: null, unit: null, keyframable: false,
@@ -142,7 +143,7 @@ ScrollArea {
                         Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                         name: prop.label
                         follows: visible ? String(prop.value) : ""
-                        kit: prop.path.indexOf("text.") === 0 ? root.kit : null
+                        kit: root.kitEverywhere || prop.path.indexOf("text.") === 0 ? root.kit : null
                         onPicked: hex => root.propertyEdited(prop.path, hex)
                     }
                     Field {
@@ -276,7 +277,7 @@ ScrollArea {
                     ColorField {
                         name: prop.label
                         follows: String(prop.value)
-                        kit: prop.path.indexOf("text.") === 0 ? root.kit : null
+                        kit: root.kitEverywhere || prop.path.indexOf("text.") === 0 ? root.kit : null
                         onPicked: hex => root.propertyEdited(prop.path, hex)
                     }
                     KeyframeDiamond {

@@ -11,6 +11,7 @@ import QtQuick
 //   rotated(degrees)             signed degrees
 //   cropped(side, amount)        side "left" | "top" | "right" | "bottom"; px, positive = inward
 //   gestureStarted() gestureEnded()
+//   opened()                     a double click on the body
 // Keyboard: focus the body (Tab) and use the arrows to move 1 px (Shift 10 px); the handles move
 // with their own arrows (rotate 1 degree / Shift 15; scale 1% / Shift 10%; crop 1 px / Shift 10).
 Item {
@@ -24,6 +25,7 @@ Item {
     signal scaled(real sx, real sy)
     signal rotated(real degrees)
     signal cropped(string side, real amount)
+    signal opened // a double click on the body
     signal gestureStarted
     signal gestureEnded
 
@@ -64,6 +66,7 @@ Item {
         anchors.fill: parent
         enabled: !root.cropping
         cursor: Qt.SizeAllCursor
+        onDoubleTapped: root.opened()
         onPositioned: (x, y) => {
             if (!root.claim(body))
                 return

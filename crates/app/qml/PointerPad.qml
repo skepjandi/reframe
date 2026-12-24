@@ -8,6 +8,7 @@ import QtQuick
 Item {
     id: root
     readonly property bool active: track.active
+    readonly property int modifiers: track.point.modifiers
     property alias cursor: hover.cursorShape
     property alias hovered: hover.hovered
     signal positioned(real x, real y)

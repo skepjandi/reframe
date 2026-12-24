@@ -104,7 +104,7 @@ impl Graphic {
     }
 
     /// A mark is as far away as what it lies on.
-    fn depth_of(&self, node: &Node) -> f64 {
+    pub(super) fn depth_of(&self, node: &Node) -> f64 {
         let on = match &node.kind {
             NodeKind::Mark(mark) => self.nodes.iter().find(|other| other.id == mark.on),
             _ => None,
@@ -113,7 +113,7 @@ impl Graphic {
     }
 
     /// Where the camera looks: where it was put, and where animations move it from there.
-    fn view(&self, frame: [f64; 2], moment: Moment<'_>, measure: Measure<'_>) -> View {
+    pub(super) fn view(&self, frame: [f64; 2], moment: Moment<'_>, measure: Measure<'_>) -> View {
         let value = |param| {
             let track = moment.keyframes.get(&PropertyPath::Camera(param));
             let now = track.and_then(|track| track.sample(moment.time)?.number());

@@ -1348,6 +1348,39 @@ fn every_action_errors_typed() {
         ),
         ("transcribe", json!({ "asset": 999_999 }).to_string()),
         ("cancel_transcription", String::new()),
+        // inside of a graphic: none is open
+        ("open_graphic", String::new()),
+        ("pick_node", json!({ "x": 1, "y": 1 }).to_string()),
+        (
+            "pick_nodes",
+            json!({ "x": 1, "y": 1, "x2": 2, "y2": 2 }).to_string(),
+        ),
+        ("select_nodes", json!({ "nodes": [1] }).to_string()),
+        ("step_node", String::new()),
+        ("leave_group", String::new()),
+        (
+            "start_drag",
+            json!({ "grip": "move", "x": 1, "y": 1 }).to_string(),
+        ),
+        ("drag_to", json!({ "x": 1, "y": 1 }).to_string()),
+        ("nudge_nodes", json!({ "dx": 1, "dy": 1 }).to_string()),
+        ("arrange_nodes", json!({ "how": "left" }).to_string()),
+        ("move_layer", json!({ "node": 1 }).to_string()),
+        ("set_layer", json!({ "node": 1, "set": {} }).to_string()),
+        (
+            "draw_node",
+            json!({ "tool": "teapot", "x": 1, "y": 1, "x2": 2, "y2": 2 }).to_string(),
+        ),
+        ("draw_path", json!({ "points": [] }).to_string()),
+        ("set_node", json!({ "path": "x", "value": 1 }).to_string()),
+        ("toggle_node_key", json!({ "path": "x" }).to_string()),
+        ("style_words", json!({ "from": 0, "to": 1 }).to_string()),
+        (
+            "add_motion",
+            json!({ "preset": "fade", "slot": "in" }).to_string(),
+        ),
+        ("set_motion", json!({ "animation": 1 }).to_string()),
+        ("remove_motion", json!({ "animation": 1 }).to_string()),
         ("add_template", json!({ "template": "no such" }).to_string()),
         ("controls", String::new()),
         ("set_control", json!({ "name": "Headline" }).to_string()),
@@ -1471,6 +1504,9 @@ fn every_action_errors_typed() {
         "kits",
         "credits",
         "templates",
+        "close_graphic",
+        "end_drag",
+        "try_motion",
     ];
     for action in ACTIONS {
         assert!(

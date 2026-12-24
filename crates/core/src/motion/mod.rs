@@ -614,6 +614,22 @@ pub struct Motions<'a> {
 }
 
 impl Clip {
+    /// When each of its animations begins and is over, after the start of the clip.
+    pub fn animation_times(&self) -> Vec<[Ticks; 2]> {
+        let (spans, whole, _) = spans(self);
+        let head = self.animation_cut.head.0;
+        let times = self.animations.iter().zip(spans).map(|(animation, span)| {
+            let [from, to] = match animation.slot {
+                AnimationSlot::Out => [whole - span.end(), whole - span.from],
+                AnimationSlot::Loop => [span.from, whole],
+                AnimationSlot::In | AnimationSlot::Once => [span.from, span.end()],
+                AnimationSlot::Whole => [0, whole],
+            };
+            [from, to].map(|time| Ticks((time - head).clamp(0, self.duration.0)))
+        });
+        times.collect()
+    }
+
     /// Its animations at `rel` after its start.
     pub fn motions<'a>(&'a self, rel: Ticks, ears: Ears<'a>) -> Motions<'a> {
         let (spans, whole, _) = spans(self);

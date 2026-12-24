@@ -3,6 +3,7 @@
 
 use reframe_core::brief::Brief;
 use reframe_core::graphic::Fit;
+use reframe_core::graphic::affine::Affine;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::placed::PlacedCue;
 use reframe_core::visual::MaskShape;
@@ -47,6 +48,43 @@ pub(crate) fn text_box(project: &Project, clip: &Clip, at: Ticks) -> Option<Stag
         transform: &shown.transform,
     };
     Some(stage.picture())
+}
+
+/// From the units of a graphic, whose box is `frame`, to canvas pixels at the time `at` in its clip.
+pub(crate) fn graphic_on_canvas(
+    project: &Project,
+    clip: &Clip,
+    at: Ticks,
+    frame: [f64; 2],
+) -> Affine {
+    let canvas = (
+        f64::from(project.canvas.width),
+        f64::from(project.canvas.height),
+    );
+    let own = matches!(&clip.kind, ClipKind::Graphic(graphic) if graphic.fit == Fit::Own);
+    let shown = reframe_render::convert::resolve(clip, at);
+    let stage = Stage {
+        canvas,
+        source: if own { (frame[0], frame[1]) } else { canvas },
+        natural_size: own,
+        transform: &shown.transform,
+    };
+    let show = |x: f64, y: f64| {
+        let scale = [stage.source.0 / frame[0], stage.source.1 / frame[1]];
+        let at = stage.place((x * scale[0], y * scale[1]), (0.0, 0.0), 0.0);
+        [at.x, at.y]
+    };
+    // Three points say all about it. Far apart, so that rounding does not matter.
+    let [w, h] = frame;
+    let (o, x, y) = (show(0.0, 0.0), show(w, 0.0), show(0.0, h));
+    Affine {
+        a: (x[0] - o[0]) / w,
+        b: (x[1] - o[1]) / w,
+        c: (y[0] - o[0]) / h,
+        d: (y[1] - o[1]) / h,
+        e: o[0],
+        f: o[1],
+    }
 }
 
 impl Stage<'_> {
@@ -677,6 +715,7 @@ impl EditorState {
             hsl: json!([]),
             stage: None,
             keyframes: Vec::new(),
+            graphic: None,
         };
         let Some(clip) = self
             .selection
@@ -809,6 +848,7 @@ impl EditorState {
             hsl: json!(clip.adjustments.hsl),
             stage: Some(stage),
             keyframes,
+            graphic: self.graphic_shown(clip),
             ..empty
         }
     }
