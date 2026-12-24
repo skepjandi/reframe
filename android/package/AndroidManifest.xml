@@ -3,7 +3,9 @@
      Local-first: the permissions marker is left out on purpose, because androiddeployqt would
      add ACCESS_NETWORK_STATE and WRITE_EXTERNAL_STORAGE for the Qt modules it deploys. INTERNET is
      for the AI provider the user sets up and for models they confirm; nothing else uses it
-     (docs/wiki/security.md, Network). scripts/check-android-permissions.sh keeps it at that.
+     (docs/wiki/security.md, Network). FOREGROUND_SERVICE and its types let an export or the agent go
+     on while another app is open (surf.reframe.WorkService); POST_NOTIFICATIONS shows that, if the
+     user agrees. scripts/check-android-permissions.sh keeps it at that.
      Media comes from the system photo picker and document picker (surf.reframe.ReframeActivity), which need no permission. Backups are off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="surf.reframe"
@@ -11,6 +13,10 @@
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- %%INSERT_FEATURES -->
     <supports-screens
         android:anyDensity="true"
@@ -44,6 +50,11 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>
+
+        <service
+            android:name="surf.reframe.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
