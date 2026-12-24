@@ -386,6 +386,12 @@ Not drawn yet: that is #108.
 
 The app shows the new presets in its Animations panel. Everything else is for files and tools until graphics can be edited by hand.
 
+### fix(core): charts with very long numbers
+
+**Area:** `fix(core)`
+
+- Numbers beside an axis that are nearly as long as the chart is wide are written smaller. They pushed the chart out of its box.
+
 ### feat(app): charts
 
 **Area:** `feat(core)`, `feat(render)`, `feat(session)`, `feat(app)`
