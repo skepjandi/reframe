@@ -807,6 +807,7 @@ impl Run<'_> {
                 aspect,
                 must_include,
                 must_avoid,
+                reference,
             } => {
                 if let Some(aspect) = aspect.as_deref().filter(|aspect| !aspect.is_empty()) {
                     listed_aspect(aspect)?;
@@ -821,6 +822,7 @@ impl Run<'_> {
                     aspect: aspect.as_deref().map(brief_aspect).transpose()?,
                     must_include: must_include.clone(),
                     must_avoid: must_avoid.clone(),
+                    reference: reference.map(|id| (id != 0).then_some(Id(id))),
                     notes: None,
                 };
                 self.act(None, |state| state.set_brief(change, Who::Agent))?;

@@ -295,7 +295,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `style_cues` | `cues?` (ids, default all), `style?` (CaptionStyle or null to clear) | | |
 | `attach_captions` | `preview?` (default false) | data: `{attached, shortened, left, clips}`. Ties timeline cues to the clip they are heard on: main track first, then sound tracks, then overlays, none that is muted. `preview` only counts | "no caption lies on a clip with sound" |
 | `remove_all_captions` | — | created: none | "the project has no captions" |
-| `set_brief` | `purpose?`, `audience?`, `platform?`, `tone?` (500 letters), `length?` (ticks), `aspect?` (preset id), `must_include?`, `must_avoid?`, `notes?` (20 texts) | | What the video is for. An empty value clears a part; what the user sets, an agent leaves alone |
+| `set_brief` | `purpose?`, `audience?`, `platform?`, `tone?` (500 letters), `length?` (ticks), `aspect?` (preset id), `must_include?`, `must_avoid?`, `notes?` (20 texts), `reference?` (id of a video, 0 for none) | | What the video is for. An empty value clears a part; what the user sets, an agent leaves alone |
 | `set_teleprompter` | `script?`, `speed?` (hundredths of lines/s), `font_size?`, `mirror?`, `countdown_seconds?` (0..60) | | Validated, undoable settings |
 | `run_teleprompter` | `play?`, `time?` (ticks), `lines?` (how many the script takes on this screen) | | Runs the script's own clock: a script is read before there is footage and may be longer than the timeline. It stops at the end, and starting again begins anew. Recording a voice-over starts it when there is a script |
 
@@ -350,7 +350,7 @@ Ids and times are JSON integers. Times are ticks; QML may hand them back to `inv
 | `color` | JSON | The core `ColorSettings` of the project |
 | `tried_color` | JSON or null | What the player shows instead while a setting is tried |
 | `hdr_video_count` | usize | Videos in the media pool with HLG or PQ highlights |
-| `brief` | object | `{purpose, audience, platform, tone, length, aspect, must_include, must_avoid, notes, by_user}`; empty parts are not known, `by_user` names those the user set |
+| `brief` | object | `{purpose, audience, platform, tone, length, aspect, must_include, must_avoid, reference, notes, by_user}`; empty parts are not known, `by_user` names those the user set |
 | `folder` | string or null | `null` for an unsaved scratch project |
 | `dirty` | bool | Edits not in `project.json` yet |
 | `revision` | u64 | Bumps on every change; use it as a cache key |

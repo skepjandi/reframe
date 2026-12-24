@@ -212,6 +212,13 @@ impl Merge {
             aspect: self.part("aspect", None, &base.aspect, &current.aspect, &draft.aspect),
             must_include,
             must_avoid,
+            reference: self.part(
+                "reference",
+                None,
+                &base.reference,
+                &current.reference,
+                &draft.reference,
+            ),
             notes,
             // What the user set stays theirs, wherever they did it.
             by_user: current.by_user.union(&draft.by_user).copied().collect(),

@@ -531,6 +531,16 @@ fn what_was_asked_for_is_compared() {
     let reference = check.run(&CancelToken::new()).unwrap().reference.unwrap();
     assert_eq!((reference.cuts, reference.duration), (3, at(8.0)));
     assert!(bench.state.check(Target::default(), Some(Id(999))).is_err());
+    assert!(bench.check(Target::default()).reference.is_none());
+    // The brief can name one for every check.
+    let like = |media| BriefChange {
+        reference: Some(Some(media)),
+        ..BriefChange::default()
+    };
+    assert!(bench.state.set_brief(like(Id(999)), Who::User).is_err());
+    bench.state.set_brief(like(media), Who::User).unwrap();
+    let report = bench.check(Target::default());
+    assert_eq!(report.reference, Some(reference));
 }
 
 #[test]

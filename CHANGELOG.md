@@ -136,6 +136,12 @@ Not measured: whether videos get better by it.
 - A version waits as a draft. The agent looks at it, then applies it, keeps it as a project of its own, or throws it away. Applying is one undo step, and is refused where you changed the same thing meanwhile.
 - `reframe agent run` uses them.
 
+### feat(app): a video you like as an example
+
+**Area:** `feat(core)`, `feat(app)`, `feat(tools)`
+
+- Choose a video of the project under *Brief* that yours should be like. Its cuts, shot lengths, speech and loudness are measured on your device, and *check_edit* compares your edit with them. The agent is told not to use it as footage.
+
 ### feat(app): a brief for the video, and notes about your taste
 
 **Area:** `feat(app)`, `feat(agent)`, `feat(assistant)`

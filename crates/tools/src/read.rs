@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use reframe_core::brand::{Brand, Type};
-use reframe_core::brief::Brief;
 use reframe_core::color::Role;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::pin::Pin;
@@ -198,7 +197,7 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
         "clips": clips,
     });
     if skip == 0 && !project.brief.is_empty() {
-        out["brief"] = brief(&project.brief);
+        out["brief"] = brief(project);
     }
     if skip == 0
         && let Some(kit) = &project.brand
@@ -247,7 +246,8 @@ fn brand(kit: &Brand) -> Value {
     })
 }
 
-fn brief(brief: &Brief) -> Value {
+fn brief(project: &Project) -> Value {
+    let brief = &project.brief;
     let mut out = Map::new();
     let texts = [
         ("purpose", &brief.purpose),
@@ -271,6 +271,12 @@ fn brief(brief: &Brief) -> Value {
     ];
     for (name, list) in lists.into_iter().filter(|(_, list)| !list.is_empty()) {
         out.insert(name.into(), json!(list));
+    }
+    if let Some(id) = brief.reference.filter(|id| project.asset(*id).is_some()) {
+        out.insert(
+            "reference".into(),
+            json!({ "media": id.0, "is": "an example of the pace and style the user wants, not footage: look at it, and compare with `check_edit`" }),
+        );
     }
     let by_user = brief.by_user.iter().map(|field| field.name());
     out.insert("by_user".into(), by_user.collect());

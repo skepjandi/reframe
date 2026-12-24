@@ -1421,6 +1421,7 @@ ApplicationWindow {
         brief: win.project.brief || ({})
         notes: win.agentSettings.notes || []
         presets: win.registriesData.aspect_presets
+        media: win.assetData.assets
         edit: win.edit
         run: win.agent
     }

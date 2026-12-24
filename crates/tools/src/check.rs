@@ -25,7 +25,7 @@ pub struct CheckEdit {
     pub fps: Option<f64>,
     /// The loudness it should have in LUFS, such as -14
     pub loudness: Option<f64>,
-    /// A video of the project whose pace and rhythm to compare with
+    /// A video of the project whose pace and rhythm to compare with. The one of the brief is used without it
     pub reference: Option<Ref>,
 }
 
@@ -88,6 +88,7 @@ fn numbers(measures: &Measures) -> Value {
         "first_words": measures.first_words.map(show),
         "share_with_speech": measures.speech.map(round),
         "share_in_silence": measures.silence.map(round),
+        "loudness_lufs": measures.loudness.map(round),
         "beats_per_minute": measures.beats_per_minute.map(round),
         "share_of_cuts_on_a_beat": measures.on_the_beat.map(round),
         "files_seen": measures.files,

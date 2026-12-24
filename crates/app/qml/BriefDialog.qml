@@ -2,13 +2,15 @@ import QtQuick
 
 // What the video is for, and what the user likes. The brief belongs to the project and is undone like
 // any edit; the notes at the end hold for every project. The agent reads both. Properties: brief and
-// notes (as published), presets (aspect presets), edit (an action of the editor), run (the
+// notes (as published), presets (aspect presets), media (the files of the project), edit (an action of the editor), run (the
 // assistant's action).
 Modal {
     id: root
     property var brief: ({})
     property var notes: []
     property var presets: []
+    property var media: []
+    readonly property var videos: media.filter(function (file) { return file.kind === "video" && !file.missing })
     property var edit: function (action, args) { return ({ ok: false }) }
     property var run: function (action, args) { return ({ ok: false }) }
     readonly property var lengths: [0, 15, 30, 60, 90, 180, 600].map(function (seconds) { return Format.secondsToTicks(seconds) })
@@ -86,6 +88,17 @@ Modal {
                 selection: 1 + root.presets.findIndex(function (preset) { return preset.id === root.brief.aspect })
                 onPicked: (index, value) => root.set("aspect", value)
             }
+        }
+        Heading { text: "A video you like" }
+        Hint { text: root.videos.length > 0 ? "The agent measures how fast it is cut, how long its shots are and how loud it is, on this device, and works towards that. It does not use its pictures or its music."
+                                            : "Add a video you like to the project, then choose it here." }
+        Dropdown {
+            visible: root.videos.length > 0
+            width: parent.width
+            name: "A video you like"
+            model: [{ value: 0, label: "None" }].concat(root.videos.map(function (file) { return { value: file.id, label: file.name } }))
+            selection: 1 + root.videos.findIndex(function (file) { return file.id === root.brief.reference })
+            onPicked: (index, value) => root.set("reference", value)
         }
         Heading { text: "Must be in it" }
         TextList {

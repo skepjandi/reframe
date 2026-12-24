@@ -250,24 +250,29 @@ fn from_seconds(seconds: f64) -> Ticks {
 }
 
 impl EditorState {
+    /// Whether `id` can be an example to compare with.
+    pub(crate) fn is_video(&self, id: Id) -> Result<()> {
+        let info = self.asset_info(id);
+        let video = info.is_some_and(|info| info.kind == AssetKind::Video && !info.missing);
+        video
+            .then_some(())
+            .ok_or_else(|| AppError::missing("the reference is no video of this project"))
+    }
+
     /// Gets the open project ready to be looked over. What `target` leaves open comes from the
-    /// project's brief. `reference` is a video of the project to
-    /// compare the numbers with.
+    /// project's brief, also the video to compare the numbers with when `reference` names none.
     pub fn check(&self, target: Target, reference: Option<Id>) -> Result<Check> {
         let project = self.project();
         if project.duration() <= Ticks::ZERO {
             return Err(AppError::state("the timeline is empty"));
         }
         if let Some(id) = reference {
-            let info = self.asset_info(id);
-            let video = info.is_some_and(|info| info.kind == AssetKind::Video && !info.missing);
-            if !video {
-                return Err(AppError::missing(
-                    "the reference is no video of this project",
-                ));
-            }
+            self.is_video(id)?;
         }
         let brief = &project.brief;
+        // The file of the brief may be gone meanwhile, which is no mistake of this check.
+        let usual = brief.reference.filter(|id| self.is_video(*id).is_ok());
+        let reference = reference.or(usual);
         let target = Target {
             duration: target.duration.or(brief.length),
             shape: target.shape.or(brief.aspect.map(AspectPreset::ratio)),
