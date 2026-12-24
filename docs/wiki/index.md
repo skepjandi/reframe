@@ -39,6 +39,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Edit Checks](./edit-checks.md) | Mistakes in an edit that can be measured, and numbers about its pace: `check_edit` and `reframe check` |
 | [Pointing at Things](./pointing-at-things.md) | Notes on the picture: how the user shows an agent what they mean |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
+| [Servers for the Agent](./servers-for-the-agent.md) | Tools the user adds for the built-in agent, over the Model Context Protocol, and what has to be allowed |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |

@@ -14,6 +14,7 @@ use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
+use reframe_outside::{Connection, Credentials, OutsideError, OutsideTool, Place, SignIn};
 use reframe_session::state::EditorState;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
@@ -29,6 +30,7 @@ use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
 use crate::settings::{Model, Settings};
 use crate::skills::Skills;
+use crate::servers::{Kept, Reaching, Servers};
 use crate::things;
 
 /// Words are drawn this often while they arrive, not one by one.
@@ -40,6 +42,8 @@ const MAX_SKILL: usize = 64 * 1024;
 /// Every action [`Assistant::act`] knows.
 pub const ACTIONS: &[&str] = &[
     "accept",
+    "accept_server",
+    "add_server",
     "answer",
     "change_waiting",
     "changes",
@@ -59,9 +63,11 @@ pub const ACTIONS: &[&str] = &[
     "guess_key",
     "import_skill",
     "keep_for_session",
+    "look_at_server",
     "new_conversation",
     "new_skill",
     "open_conversation",
+    "remove_server",
     "renew_token",
     "revoke",
     "save_skill",
@@ -75,11 +81,15 @@ pub const ACTIONS: &[&str] = &[
     "set_sending",
     "show_skill",
     "sign_in",
+    "sign_in_server",
     "stop",
+    "stop_server",
     "stop_sign_in",
+    "switch_server",
     "switch_skill",
     "take_back",
     "test",
+    "trust_server_tool",
     "trust_skill",
     "undo_turn",
 ];
@@ -88,6 +98,10 @@ pub const ACTIONS: &[&str] = &[
 enum Done {
     Models(Service, Result<Vec<ModelInfo>, ModelError>),
     SignedIn(Result<Zeroizing<String>, ModelError>),
+    /// The page on which the user signs in to one of their servers.
+    Page(String, String),
+    /// What a server offers now.
+    Server(String, Result<Option<Vec<OutsideTool>>, OutsideError>),
     /// The text of a skill, or why there is none.
     Skill(Result<String, String>),
 }
@@ -124,6 +138,7 @@ pub struct Assistant {
     skills: Skills,
     /// The agent goes by skills or tools that are not the current ones.
     outdated: bool,
+    servers: Servers,
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
@@ -208,6 +223,7 @@ impl Assistant {
             opened: 0,
             skills: Skills::default(),
             outdated: false,
+            servers: Servers::default(),
             project: None,
             caller: None,
             agent: None,
@@ -234,6 +250,7 @@ impl Assistant {
     /// Reads the settings from the app's settings folder.
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
+        self.servers = Servers::load(folder);
         self.folder = Some(folder.to_path_buf());
         self.skills.set_settings(folder);
         self.outdated = true;
@@ -396,6 +413,7 @@ impl Assistant {
             "connect": connect,
             "skills": self.skills.json(),
             "skill_problem": self.problem,
+            "servers": self.servers.json(self.project.as_deref()),
         })
         .to_string()
     }
@@ -408,6 +426,82 @@ impl Assistant {
             let _ = done.send(work());
             wake();
         });
+    }
+
+    // ------------------------------------------------------------ the user's servers
+
+    fn add_server(&mut self, arguments: &Value) -> Outcome {
+        let place = match arguments["address"].as_str() {
+            Some(address) => Place::Remote {
+                address: address.trim().to_owned(),
+            },
+            None => {
+                let mut words = text(arguments, "command")?.split_whitespace();
+                Place::Program {
+                    program: words.next().ok_or("name a program")?.to_owned(),
+                    arguments: words.map(str::to_owned).collect(),
+                    environment: std::collections::BTreeMap::new(),
+                }
+            }
+        };
+        let id = self.servers.add(text(arguments, "name")?, place)?;
+        self.look_at_server(&id, false)
+    }
+
+    /// Connects to a server and lists its tools, after the user signed in there if `sign_in`.
+    fn look_at_server(&mut self, id: &str, sign_in: bool) -> Outcome {
+        let config = self.servers.config(id);
+        let config = config.ok_or("this server is not there any more")?;
+        let busy = if sign_in { "signing_in" } else { "connecting" };
+        let stop = self.servers.begin(id, busy);
+        self.settings_changed = true;
+        let keys = Arc::new(Kept(Arc::clone(&self.secrets)));
+        let (id, page, wake) = (id.to_owned(), self.done.0.clone(), Arc::clone(&self.wake));
+        self.on_thread("agent-server", move || {
+            let look = || {
+                if sign_in {
+                    let signing = SignIn::begin(&config)?;
+                    let _ = page.send(Done::Page(id.clone(), signing.url.clone()));
+                    wake();
+                    signing.finish(&*keys, &stop)?;
+                }
+                Connection::open(&config, keys, &stop)?.tools(&stop).map(Some)
+            };
+            let found = match look() {
+                Err(OutsideError::Stopped) => Ok(None),
+                other => other,
+            };
+            Done::Server(id, found)
+        });
+        Ok(Value::Null)
+    }
+
+    fn change_server(&mut self, action: &str, arguments: &Value) -> Outcome {
+        let id = text(arguments, "server")?;
+        match action {
+            "accept_server" => self.servers.accept(id)?,
+            "stop_server" => self.servers.stop(id),
+            "switch_server" => {
+                let here = arguments["here"].as_bool().unwrap_or(false);
+                let project = self.project.as_deref().filter(|_| here);
+                if here && project.is_none() {
+                    return Err("save the project first".to_owned());
+                }
+                self.servers.switch(id, flag(arguments, "on")?, project)?;
+            }
+            "trust_server_tool" => {
+                let trust = read(&arguments["trust"])?;
+                self.servers.set_trust(id, text(arguments, "tool")?, trust)?;
+            }
+            _ => {
+                self.servers.remove(id)?;
+                Kept(Arc::clone(&self.secrets)).delete(id);
+            }
+        }
+        // The agent gets other tools with the next message.
+        self.outdated = true;
+        self.settings_changed = true;
+        Ok(Value::Null)
     }
 
     fn start_test(&mut self) -> Outcome {
@@ -464,6 +558,8 @@ impl Assistant {
                 Err(error) => self.test = Test::Failed(error.code()),
             },
             Done::Models(..) => {}
+            Done::Page(server, url) => self.servers.show_page(&server, url),
+            Done::Server(server, result) => self.servers.found(&server, result),
             Done::Skill(result) => {
                 self.problem = result.as_ref().err().cloned();
                 self.skills.arrived(result.ok());
@@ -628,6 +724,12 @@ impl Assistant {
         let caller = self.desk.seat("reframe", Policy::new(self.settings.mode));
         let pictures = settings.capabilities.images;
         let tools = ProjectTools::new(caller.clone(), |tool| pictures || tool.name != "look");
+        let tools = Reaching {
+            tools,
+            servers: self.servers.active(self.project.as_deref()),
+            credentials: Arc::new(Kept(Arc::clone(&self.secrets))),
+            caller: caller.clone(),
+        };
         let tools = Skilled::new(tools, self.skills.library().clone());
         self.outdated = false;
         self.caller = Some(caller);
@@ -820,6 +922,17 @@ impl Assistant {
                 Ok(Value::Null)
             }
             "sign_in" => self.sign_in(),
+            "add_server" => self.add_server(arguments),
+            "look_at_server" => {
+                let id = text(arguments, "server")?.to_owned();
+                self.look_at_server(&id, false)
+            }
+            "sign_in_server" => {
+                let id = text(arguments, "server")?.to_owned();
+                self.look_at_server(&id, true)
+            }
+            "accept_server" | "remove_server" | "switch_server" | "trust_server_tool"
+            | "stop_server" => self.change_server(action, arguments),
             "stop_sign_in" => {
                 self.stop_signing();
                 Ok(Value::Null)

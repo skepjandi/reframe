@@ -70,6 +70,7 @@ QtObject {
         return words.charAt(0).toUpperCase() + words.slice(1)
     }
     function question(asked) {
+        if (asked.server) return "Send this to " + asked.server + "?"
         if (asked.asks === "models") return "Download what this needs?"
         if (asked.effect === "file") return "Write a file?"
         if (asked.effect === "cost") return "This can cost money. Continue?"

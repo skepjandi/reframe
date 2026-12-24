@@ -64,6 +64,15 @@ Rectangle {
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
+        Txt {
+            visible: !!root.asked.server
+            width: parent.width
+            text: "Tool: " + (root.asked.tool || "")
+            textFormat: Text.PlainText
+            muted: true
+            wrapMode: Text.WrapAnywhere
+            elide: Text.ElideNone
+        }
         Repeater {
             model: root.choice || root.models ? [] : root.asked.arguments
             Txt {
@@ -74,14 +83,15 @@ Rectangle {
                 muted: true
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
-                maximumLineCount: 6
+                // what leaves for a server is shown whole
+                maximumLineCount: root.asked.server ? 1000 : 6
             }
         }
         Flow {
             width: parent.width
             spacing: Theme.gap
             Btn { visible: !root.choice; text: root.models ? "Download" : "Allow"; variant: "primary"; onActivated: root.decided("once") }
-            Btn { visible: !root.choice && !root.models; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
+            Btn { visible: !root.choice && root.asked.may_repeat === true; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
             Btn { visible: !root.choice; text: root.models ? "Not now" : "Do not allow"; onActivated: root.decided("no") }
             Repeater {
                 model: root.choice ? root.asked.options : []

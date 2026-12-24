@@ -12,7 +12,7 @@ use reframe_media::CancelToken;
 use reframe_session::downloads::{Answer as Served, Transport};
 use reframe_session::state::EditorState;
 use reframe_tools::desk::{Answer, Asked, Caller, Desk, Turn};
-use reframe_tools::policy::{Decision, Mode, Policy};
+use reframe_tools::policy::{Decision, Mode, Outside, Policy};
 use reframe_tools::{Code, Effect, Part, Reply, Result};
 use serde_json::{Value, json};
 
@@ -258,6 +258,81 @@ fn a_call_that_lacks_a_model_asks_the_user_and_goes_on() {
         );
         assert!(!desk.is_busy());
     }
+}
+
+fn outside(tool: &str, arguments: Value, may_repeat: bool) -> Outside {
+    Outside {
+        server: "server-1".to_owned(),
+        name: "Stock".to_owned(),
+        tool: tool.to_owned(),
+        arguments,
+        may_repeat,
+    }
+}
+
+#[test]
+fn nothing_goes_to_a_server_before_the_user_saw_all_of_it() {
+    let mut state = Bench::new().state;
+    let mut desk = desk();
+    let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+    let sent = json!({ "query": "x".repeat(5_000) });
+    let calls = [
+        outside("search", sent.clone(), false),
+        outside("search", sent, false),
+        outside("buy", json!({ "id": 1 }), true),
+        outside("buy", json!({ "id": 2 }), true),
+        outside("search", json!({ "query": "x".repeat(9_000) }), false),
+    ];
+    let mut seen = Vec::new();
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            calls.map(|call| {
+                let result = caller.may_call_outside(&turn("x"), call, &CancelToken::new());
+                code(result)
+            })
+        },
+        |desk, state| {
+            for ask in desk.questions() {
+                let Asked::Approval(approval) = ask.what else {
+                    panic!("another question");
+                };
+                assert_eq!(approval.server.as_deref(), Some("Stock"));
+                seen.push((approval.arguments[0].1.len(), approval.may_repeat));
+                let decision = match seen.len() {
+                    1 => Decision::No,
+                    // It cannot be allowed for longer when the user did not say so before.
+                    _ => Decision::Conversation,
+                };
+                desk.answer(ask.id, Answer::Decision(decision), state).unwrap();
+            }
+        },
+    );
+    let refused = Some(Code::Refused);
+    assert_eq!(results, [refused, None, None, None, Some(Code::InvalidValue)]);
+    // Shown whole; the second purchase was allowed with the first, the long one never asked.
+    assert_eq!(seen, [(5_000, false), (5_000, false), (1, true)]);
+}
+
+#[test]
+fn in_plan_mode_and_without_a_user_nothing_goes_out() {
+    let mut state = Bench::new().state;
+    let mut desk = desk();
+    let plan = desk.seat("Claude", Policy::new(Mode::Plan));
+    let alone = desk.seat("Claude", Policy::alone(Mode::Edit, ["export"]));
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            [plan, alone].map(|caller| {
+                let call = outside("search", json!({}), true);
+                code(caller.may_call_outside(&turn("x"), call, &CancelToken::new()))
+            })
+        },
+        |desk, _| assert!(desk.questions().is_empty()),
+    );
+    assert_eq!(results, [Some(Code::Refused); 2]);
 }
 
 #[test]

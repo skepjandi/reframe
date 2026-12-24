@@ -21,6 +21,7 @@ reframe-agent = { path = "../agent", features = ["project"] }
 reframe-core = { path = "../core" }
 reframe-mcp = { path = "../mcp", optional = true }
 reframe-media = { path = "../media" }
+reframe-outside = { path = "../outside" }
 reframe-session = { path = "../session" }
 reframe-skills = { path = "../skills" }
 reframe-tools = { path = "../tools" }
@@ -29,6 +30,7 @@ base64 = "0.22"
 keyring-core = "1"
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 zeroize = "1"
 
@@ -51,7 +53,6 @@ android-native-keyring-store = "1"
 reframe-agent = { path = "../agent", features = ["project", "fake"] }
 reframe-frame = { path = "../frame" }
 proptest.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

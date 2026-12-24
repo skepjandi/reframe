@@ -17,6 +17,7 @@ Modal {
     readonly property var limits: [0, 25, 100, 500, 2000]
     readonly property bool usable: service !== null && !!settings.address && (settings.has_key || !service.needs_key)
     signal linkRequested(string address)
+    signal serversRequested
 
     title: "AI settings"
     acceptText: "Done"
@@ -196,6 +197,14 @@ Modal {
                 title: new Date(modelData.at * 1000).toLocaleTimeString(Qt.locale(), Locale.ShortFormat) + " to " + modelData.address
                 text: modelData.new
             }
+        }
+
+        Heading { visible: root.usable; text: "Tools of others"; topPadding: Theme.space2 }
+        Btn {
+            visible: root.usable
+            text: "Servers for the agent"
+            icon: "external-link"
+            onActivated: root.serversRequested()
         }
 
         Heading { visible: root.settings.connect.available; text: "Other programs"; topPadding: Theme.space2 }

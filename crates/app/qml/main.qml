@@ -1446,8 +1446,19 @@ ApplicationWindow {
             placeholder: "What should change here"
         }
     }
+    ServersDialog {
+        id: serversDialog
+        servers: win.agentSettings.servers
+        hasProject: !!project.folder
+        run: win.agent
+        onLinkRequested: address => win.openLink(address)
+    }
     AgentSettings {
         id: agentSettingsDialog
+        onServersRequested: {
+            close()
+            serversDialog.open()
+        }
         settings: win.agentSettings
         run: win.agent
         onLinkRequested: address => win.openLink(address)

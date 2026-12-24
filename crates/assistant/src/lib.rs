@@ -10,6 +10,7 @@ mod download;
 pub mod markdown;
 mod provider;
 pub mod secrets;
+mod servers;
 pub mod settings;
 mod skills;
 mod things;

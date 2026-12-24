@@ -25,6 +25,16 @@ All notable changes to reframe are documented here.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+### feat(agent): use your own MCP servers
+
+**Area:** `feat(agent)`, `feat(app)`
+
+- *AI settings*, *Servers for the agent*: add a server on the web or a program on this computer, sign in, look at its tools and choose what the agent may do with each.
+- Before anything is sent, the chat shows the server, the tool and all of the data. A tool that changes has to be looked at again.
+- Pictures, sound and video that come back are added to the project's media.
+
+Not verified: servers that need signing in, and phones.
+
 ### feat(app): skills in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
