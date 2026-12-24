@@ -104,7 +104,7 @@ impl Found<'_> {
             match animation.slot {
                 AnimationSlot::In => rest.0 = rest.0.max(to),
                 AnimationSlot::Out => rest.1 = rest.1.min(from),
-                AnimationSlot::Loop | AnimationSlot::Once => {}
+                AnimationSlot::Loop | AnimationSlot::Once | AnimationSlot::Whole => {}
             }
         }
         let start = seconds(self.clip.start);

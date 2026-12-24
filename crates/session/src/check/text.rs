@@ -162,10 +162,12 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
     let shown = text_box(project, clip, Ticks(clip.duration.0 / 2))?;
     // As far out as a camera takes it.
     let canvas = [project.canvas.width, project.canvas.height].map(f64::from);
-    let filmed = looks(clip, (Ticks::ZERO, clip.duration)).into_iter().map(|at| {
-        let motion = clip.motions(at, DEAF).camera_only();
-        (motion.offset(canvas), motion.scale)
-    });
+    let filmed = looks(clip, (Ticks::ZERO, clip.duration))
+        .into_iter()
+        .map(|at| {
+            let motion = clip.motions(at, DEAF).camera_only();
+            (motion.offset(canvas), motion.scale)
+        });
     let filmed: Vec<([f64; 2], f64)> = filmed.collect();
     let (sin, cos) = shown.rotation.to_radians().sin_cos();
     let wide = (shown.width * cos).abs() + (shown.height * sin).abs();
@@ -244,7 +246,8 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
                 bottom,
             };
             // A camera that travels leaves things behind.
-            let left_behind = motion::is_filmed(clip) && area.common(&whole).size() < area.size() * GONE;
+            let left_behind =
+                motion::is_filmed(clip) && area.common(&whole).size() < area.size() * GONE;
             if place.opacity < 0.05 || left_behind {
                 continue;
             }

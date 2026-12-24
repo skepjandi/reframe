@@ -569,7 +569,8 @@ impl Work<'_> {
             AnimationSlot::In => TICKS_PER_SECOND / 2,
             AnimationSlot::Out => TICKS_PER_SECOND * 3 / 10,
             AnimationSlot::Loop => TICKS_PER_SECOND * 2,
-            AnimationSlot::Once => TICKS_PER_SECOND * 4 / 5,
+            // A camera move is as long as the clip, whatever this is.
+            AnimationSlot::Once | AnimationSlot::Whole => TICKS_PER_SECOND * 4 / 5,
         };
         let mut new = Animation::new(preset, slot, time(duration, "duration", usual)?);
         new.node = node;
@@ -673,6 +674,8 @@ pub fn known(slot: AnimationSlot) -> Vec<String> {
         }
         AnimationSlot::Loop => motion::LOOPS.to_vec(),
         AnimationSlot::Once => motion::ONCE.to_vec(),
+        // Camera moves are edits of the timeline.
+        AnimationSlot::Whole => Vec::new(),
     };
     let names = names.into_iter().chain(motion::PATHS);
     names.map(str::to_owned).collect()

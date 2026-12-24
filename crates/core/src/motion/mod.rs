@@ -643,6 +643,7 @@ impl Clip {
         let times = times.map(|(animation, span)| match animation.slot {
             AnimationSlot::In | AnimationSlot::Once => (inside(span.from), inside(span.end())),
             AnimationSlot::Loop => (inside(span.from), self.duration),
+            AnimationSlot::Whole => (Ticks::ZERO, self.duration),
             AnimationSlot::Out => (inside(whole - span.end()), inside(whole - span.from)),
         });
         times.collect()
