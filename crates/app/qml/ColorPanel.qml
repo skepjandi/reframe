@@ -25,7 +25,7 @@ ColumnLayout {
                 return luts[i]
         return null
     }
-    readonly property var _tableColors: [{ value: "normal", label: "Normal, camera log" }, { value: "hlg", label: "HLG" }, { value: "pq", label: "PQ" }]
+    readonly property var _tableColors: [{ value: "normal", label: "Normal" }, { value: "hlg", label: "HLG" }, { value: "pq", label: "PQ" }]
     function _tableIndex(key) {
         return look === null ? 0 : Math.max(0, _tableColors.findIndex(function (c) { return c.value === look.lut_colors[key] }))
     }
@@ -129,7 +129,7 @@ ColumnLayout {
         onActivated: root.importRequested()
     }
     Repeater {
-        model: [{ key: "input", label: "Look is made for" }, { key: "output", label: "Look gives" }]
+        model: [{ key: "input", label: "Look is made for", normal: "Normal, camera log" }, { key: "output", label: "Look gives", normal: "Normal" }]
         delegate: RowLayout {
             id: tableRow
             required property var modelData
@@ -138,7 +138,7 @@ ColumnLayout {
             Txt { text: tableRow.modelData.label; muted: true; Layout.fillWidth: true }
             Dropdown {
                 name: tableRow.modelData.label
-                model: root._tableColors
+                model: root._tableColors.map(function (c) { return c.value === "normal" ? { value: c.value, label: tableRow.modelData.normal } : c })
                 selection: root._tableIndex(tableRow.modelData.key)
                 onPicked: (index, value) => root._editTable(tableRow.modelData.key, value)
             }

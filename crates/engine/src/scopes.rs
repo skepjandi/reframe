@@ -66,7 +66,8 @@ impl Scopes {
 /// far it is from black, 0 to 1.
 pub fn levels(hdr: bool) -> Vec<(u32, f32)> {
     if hdr {
-        let nits = [0, 1, 10, 100, 203, 1_000, 4_000, 10_000];
+        // Far enough apart for their labels.
+        let nits = [0, 1, 10, 203, 1_000, 10_000];
         let position = |nits: u32| match nits {
             0 => 0.0,
             nits => pq_oetf(nits as f32 / PQ_PEAK_NITS),
