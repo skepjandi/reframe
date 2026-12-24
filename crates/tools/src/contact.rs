@@ -60,8 +60,8 @@ pub fn sheet(pictures: &[(String, Frame)], columns: u32) -> Result<Frame> {
         let index = index as u32;
         let (x, y) = (index % columns * cell_width, index / columns * cell_height);
         write(&mut sheet, label, x + 4, y + 4);
-        let to_row = sheet.row_bytes();
-        let from_row = picture.row_bytes();
+        let to_row = sheet.row_len();
+        let from_row = picture.row_len();
         for (row, line) in picture.data().chunks_exact(from_row).enumerate() {
             let start = (y as usize + LABEL as usize + row) * to_row + x as usize * 4;
             sheet.data_mut()[start..start + from_row].copy_from_slice(line);
