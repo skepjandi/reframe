@@ -5,7 +5,6 @@ mod assistant;
 mod chat;
 #[cfg(test)]
 #[path = "../../tools/tests/common/mod.rs"]
-#[allow(dead_code, clippy::unwrap_used, clippy::panic)]
 mod common;
 #[cfg(feature = "connect")]
 mod connect;

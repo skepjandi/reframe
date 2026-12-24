@@ -515,7 +515,7 @@ mod tests {
         let secrets = SessionStore::default();
         secrets.set(Service::Gemini.id(), "secret-key").unwrap();
         let purse = Arc::new(Purse::load(folder.path()));
-        purse.set_limit(project.path(), 3).unwrap();
+        purse.set_limit(project.path(), 2).unwrap();
         let maker = Maker {
             purse: Arc::clone(&purse),
             secrets: Arc::new(secrets),
@@ -578,7 +578,7 @@ mod tests {
                 .contains("may have been charged")
         );
         assert!(
-            results[4].as_ref().unwrap_err().contains("$0.03"),
+            results[4].as_ref().unwrap_err().contains("$0.02"),
             "{results:?}"
         );
         // The user saw the words and the price of all that was sent, and of nothing else.
