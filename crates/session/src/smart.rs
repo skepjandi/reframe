@@ -562,6 +562,7 @@ impl SmartContext {
         let import = |path| Operation::ImportAsset {
             kind: AssetKind::Image,
             path,
+            made: None,
         };
         let new = || AppError::state("the layers could not be added");
         let behind = run(import(behind))?.ok_or_else(new)?;
