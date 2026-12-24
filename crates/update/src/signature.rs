@@ -4,7 +4,7 @@
 //! The signature covers the version as well as the checksums: an old, genuinely signed release
 //! offered again under a new tag does not verify.
 
-use ring::signature::{ED25519, UnparsedPublicKey};
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 
 use crate::error::{Result, UpdateError};
 use crate::version::Version;
@@ -98,7 +98,7 @@ fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use ring::signature::{Ed25519KeyPair, KeyPair as _};
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 
     use super::{PublicKey, signed_message};
     use crate::version::Version;

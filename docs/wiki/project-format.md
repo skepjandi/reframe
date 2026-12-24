@@ -34,10 +34,10 @@ All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates ar
 ```
 Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], pins?[], captions, teleprompter, brief?,
             extensions?, next_id }
-Canvas    { width, height, frame_rate: {num, den}, background }
+Canvas    { width, height, frame_rate: {num, den}, background, color? { range: normal|hdr, precision: standard|high, blending: classic|light } }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
             sides even, 16..8192; AspectPreset: 9:16, 16:9, 1:1, 4:5, 4:3, 3:4, 21:9, 2.35:1, custom
-Asset     { id, kind: video|audio|image|lut, path: "media/…", facts?: Facts, extensions? }
+Asset     { id, kind: video|audio|image|lut, path: "media/…", facts?: Facts, lut_colors?: { input, output }, extensions? }
 Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes }   // what the file said at import
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
@@ -326,6 +326,8 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
 | `set_motion_blur` | `clip`, `shutter` | 0 is sharp, 0.5 looks like a film camera, 1 is the longest blur |
 | `set_canvas` / `set_background` / `rename_project` | | |
+| `set_lut_colors` | What the table of a `lut` asset expects and gives: `normal` (also for camera log), `hlg` or `pq` | Fails for other assets |
+| `set_color` | How the colours of the whole project are calculated (`canvas.color`). No clip changes | |
 | `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
 | `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |

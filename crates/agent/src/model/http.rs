@@ -162,7 +162,7 @@ pub(super) fn agent(encrypted: bool, idle: Duration) -> ureq::Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(trusted())
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .build();
     let mut config = ureq::Agent::config_builder()
         .tls_config(tls)

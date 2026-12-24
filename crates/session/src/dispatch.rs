@@ -19,14 +19,17 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
-use reframe_core::{Background, FrameRate, Id, TICKS_PER_SECOND, Ticks, TrackKind};
+use reframe_core::{
+    Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
+};
 use reframe_fx::effects::{self, ParamKind};
+use reframe_media::VideoColors;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::downloads::Consent;
 use crate::error::{AppError, Result};
-use crate::export_job::ExportSettings;
+use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
@@ -82,6 +85,10 @@ pub const ACTIONS: &[&str] = &[
     "set_canvas",
     "set_aspect",
     "set_background",
+    "set_color",
+    "try_color",
+    "set_scopes",
+    "set_hdr_view",
     "set_magnet",
     // assets
     "bundled_assets",
@@ -128,6 +135,7 @@ pub const ACTIONS: &[&str] = &[
     "apply_filter",
     "remove_filter",
     "set_lut",
+    "set_lut_colors",
     "set_curves",
     "set_hsl",
     "add_effect",
@@ -215,6 +223,7 @@ pub const ACTIONS: &[&str] = &[
     "close_dictation",
     // export
     "start_export",
+    "export_colors",
     "cancel_export",
 ];
 
@@ -505,6 +514,11 @@ fn auto_cut_config(a: &Args<'_>) -> Result<AutoCutConfig> {
         config.target_shot_secs = v;
     }
     Ok(config)
+}
+
+fn color_settings(value: &Value) -> Result<ColorSettings> {
+    serde_json::from_value(value.clone())
+        .map_err(|e| AppError::invalid(format!("not colour settings: {e}")))
 }
 
 impl EditorState {
@@ -813,6 +827,22 @@ impl EditorState {
                         .map_err(|e| AppError::invalid(format!("not a background: {e}")))?;
                 self.set_background(background)
             }
+            "set_color" => self.set_color(color_settings(a.req("color")?)?),
+            "try_color" => {
+                self.try_color(a.get("color").map(color_settings).transpose()?);
+                none
+            }
+            "set_scopes" => {
+                self.set_scopes(a.flag("on", true)?);
+                none
+            }
+            "set_hdr_view" => {
+                self.set_hdr_view(crate::state::HdrView {
+                    window: a.flag("window", false)?,
+                    marks: a.flag("marks", false)?,
+                });
+                none
+            }
             "set_magnet" => self.set_magnet(a.flag("on", true)?),
             // ---------------- assets
             "start_import" => {
@@ -949,6 +979,11 @@ impl EditorState {
             }
             "remove_filter" => self.remove_filter(a.opt_id("clip")?),
             "set_lut" => self.set_lut(a.opt_id("clip")?, a.opt_id("lut")?),
+            "set_lut_colors" => {
+                let colors: LutColors = serde_json::from_value(a.req("colors")?.clone())
+                    .map_err(|e| AppError::invalid(format!("not the colours of a look: {e}")))?;
+                self.set_lut_colors(a.id("lut")?, colors)
+            }
             "set_curves" => {
                 let curves = serde_json::from_value(a.req("curves")?.clone())
                     .map_err(|e| AppError::invalid(format!("not tone curves: {e}")))?;
@@ -1307,6 +1342,11 @@ impl EditorState {
             "start_export" => {
                 let mut settings = ExportSettings::new(a.path("output")?);
                 settings.preset = a.opt_str("preset")?.map(str::to_owned);
+                if let Some(name) = a.opt_str("colors")? {
+                    settings.colors = VideoColors::parse(name)
+                        .ok_or_else(|| bad("colors", "normal, deep, hlg or pq"))?;
+                }
+                settings.also_normal = a.flag("also_normal", false)?;
                 settings.short_side = a.opt_u32("short_side")?;
                 settings.frame_rate = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
                     (Some(n), d) => Some((n, d.unwrap_or(1))),
@@ -1328,6 +1368,7 @@ impl EditorState {
                 self.start_export(&settings)?;
                 none
             }
+            "export_colors" => Ok(Outcome::data(json!(available_colors()))),
             "cancel_export" => {
                 self.cancel_export()?;
                 none

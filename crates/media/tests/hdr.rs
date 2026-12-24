@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use reframe_core::time::Ticks;
+use reframe_frame::{Bright, Fine, Sample, hdr};
 use reframe_media::*;
 use std::path::PathBuf;
 
@@ -235,4 +236,129 @@ fn hardware_decoding_gives_the_same_colours() {
         Err(MediaError::HardwareUnavailable { .. }) => eprintln!("no hardware decoder here"),
         Err(error) => panic!("{error}"),
     }
+}
+
+fn picture<S: DecodeSample>(name: &str) -> reframe_frame::Raster<S> {
+    let mut decoder = decoder(name, HdrToSdr::Automatic);
+    decoder.picture_at(Ticks::ZERO).unwrap()
+}
+
+/// The nits of the middle of each band in an HDR project.
+fn nits(name: &str) -> Vec<[f32; 3]> {
+    let picture = picture::<Bright>(name);
+    let band = |&x: &u32| {
+        let [r, g, b, _] = picture.pixel(x, 30).unwrap();
+        [r, g, b].map(|sample| sample.to_linear() * reframe_frame::hdr::HDR_WHITE_NITS)
+    };
+    BAND_CENTRES.iter().map(band).collect()
+}
+
+fn assert_nits(actual: [f32; 3], expected: f32, what: &str) {
+    for value in actual {
+        assert!(
+            (value - expected).abs() <= expected * 0.02,
+            "{what}: {actual:?} nits, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn deep_pictures_show_the_same_as_bytes() {
+    for name in [SDR, HLG, PQ, P3, LABELLED] {
+        let normal = first_frame(name, HdrToSdr::Automatic);
+        let deep = picture::<Fine>(name);
+        for &x in &BAND_CENTRES {
+            let (normal, deep) = (normal.pixel(x, 30).unwrap(), deep.pixel(x, 30).unwrap());
+            for (byte, fine) in normal.iter().zip(deep) {
+                let difference = (byte.level() - fine.level()).abs();
+                // HDR shown as normal reaches both through the same coarse table.
+                let limit = if name == SDR { 0.6 } else { 1.0 };
+                assert!(difference <= limit, "{name} at {x}: {normal:?}, {deep:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn hdr_projects_get_the_brightness_the_standards_give() {
+    // BT.2408: on a 1,000-nit screen 75% HLG is the 203 nits of a white sheet, 100% the peak.
+    let hlg = nits(HLG);
+    assert_nits(hlg[4], 203.0, "HLG 75%");
+    assert_nits(hlg[5], 1000.0, "HLG 100%");
+    // ST 2084: half the signal is 92 nits, three quarters 983.
+    let pq = nits(PQ);
+    assert_nits(pq[3], 92.2, "PQ 50%");
+    assert_nits(pq[4], 983.0, "PQ 75%");
+}
+
+#[test]
+fn normal_video_has_the_white_of_text_in_hdr_projects() {
+    for name in [SDR, P3] {
+        assert_nits(nits(name)[5], 203.0, name);
+    }
+}
+
+#[test]
+fn a_held_picture_is_not_given_out_as_another_kind() {
+    let mut decoder = decoder(HLG, HdrToSdr::Automatic);
+    let normal = decoder.frame_at(Ticks::ZERO).unwrap();
+    let hdr = decoder.picture_at::<Bright>(Ticks::ZERO).unwrap();
+    assert!(hdr.pixel(55, 30).unwrap()[0].unit() > 1.5);
+    assert_eq!(decoder.frame_at(Ticks::ZERO).unwrap(), normal);
+}
+
+/// What the fixtures were made from, by band; see `generate.py`.
+const PATCHES: [[f32; 3]; 6] = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.5, 0.5, 0.5],
+    [0.75, 0.75, 0.75],
+    [1.0, 1.0, 1.0],
+];
+
+#[test]
+fn every_kind_of_video_comes_back_from_an_hdr_project() {
+    type Back = fn([f32; 3]) -> [f32; 3];
+    let p3: Back =
+        |light| solve(&hdr::DISPLAY_P3_TO_BT2020, light).map(|v| Bright::from_linear(v).unit());
+    let normal: Back =
+        |light| hdr::convert(&hdr::BT2020_TO_BT709, light).map(|v| Bright::from_linear(v).unit());
+    // The purest red of P3 is just outside BT.2020: it needs -0.0012 of blue light, which becomes 0.
+    let cases: [(&str, Back, f32); 4] = [
+        (HLG, hdr::hlg_from_light, 0.012),
+        (PQ, hdr::pq_from_light, 0.012),
+        (P3, p3, 0.02),
+        (SDR, normal, 0.012),
+    ];
+    for (name, back, tolerance) in cases {
+        let picture = picture::<Bright>(name);
+        for (x, patch) in BAND_CENTRES.into_iter().zip(PATCHES) {
+            let [r, g, b, _] = picture.pixel(x, 30).unwrap();
+            let signal = back([r.to_linear(), g.to_linear(), b.to_linear()]);
+            for (got, expected) in signal.into_iter().zip(patch) {
+                assert!(
+                    (got - expected).abs() < tolerance,
+                    "{name} at {x}: {signal:?}, expected {patch:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Cramer's rule: `x` in `matrix * x = result`.
+fn solve(matrix: &hdr::Matrix, result: [f32; 3]) -> [f32; 3] {
+    let determinant = |m: &hdr::Matrix| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let whole = determinant(matrix);
+    std::array::from_fn(|column| {
+        let mut replaced = *matrix;
+        for (row, value) in replaced.iter_mut().zip(result) {
+            row[column] = value;
+        }
+        determinant(&replaced) / whole
+    })
 }

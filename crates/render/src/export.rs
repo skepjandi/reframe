@@ -8,18 +8,21 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use reframe_ai::upscale::{UpscaleConfig, upscale_to};
 use reframe_audio::loudness::{LoudnessMeter, gain_for_target};
+use reframe_core::ColorRange;
 use reframe_core::project::Project;
 use reframe_core::store::{AUTOSAVE_DIR, MEDIA_DIR, PROJECT_FILE};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_engine::{ResizeFilter, resize};
-use reframe_frame::{Audio, Frame};
+use reframe_frame::{Audio, Frame, Picture, PictureSample, Raster};
 pub use reframe_media::ExportSummary;
 use reframe_media::{
     AudioCodec, AudioExport, AudioFileSettings, AudioFormat, CancelToken, Container, Encoder,
     ExportSettings, GifEncoder, GifRepeat, GifSettings, HwPolicy, RateControl, VideoCodec,
+    VideoColors,
 };
 
 use crate::audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP};
@@ -125,6 +128,8 @@ impl Preset {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoExport {
     pub codec: VideoCodec,
+    /// How the file stores colours. HDR needs an HDR project.
+    pub colors: VideoColors,
     pub container: Container,
     pub rate_control: RateControl,
     /// The audio codec; the stream is written only when the project has sound.
@@ -209,6 +214,7 @@ impl ExportRequest {
         let video = |codec, container, rate_control, audio| {
             ExportKind::Video(VideoExport {
                 codec,
+                colors: VideoColors::Normal,
                 container,
                 rate_control,
                 audio: Some(audio),
@@ -316,7 +322,15 @@ fn resolve_range(project: &Project, request: &ExportRequest) -> Result<(Ticks, T
     Ok((range.start, Ticks(range.end.0 - range.start.0)))
 }
 
-fn check_request(request: &ExportRequest) -> Result<()> {
+fn check_request(project: &Project, request: &ExportRequest) -> Result<()> {
+    if let ExportKind::Video(video) = &request.kind
+        && video.colors.is_hdr()
+        && project.canvas.color.range != ColorRange::Hdr
+    {
+        return Err(RenderError::InvalidRequest(
+            "an HDR file needs an HDR project: switch it on in the canvas settings".to_owned(),
+        ));
+    }
     if let Some((w, h)) = request.resolution
         && (w == 0 || h == 0)
     {
@@ -376,7 +390,11 @@ fn upscaled_size(width: u32, height: u32, factor: f64) -> (u32, u32) {
 /// Frames the full-scale picture to `size` for a video export: the classical upscaler
 /// (Lanczos-3 plus edge-aware sharpening) when `upscale` enlarges, otherwise the plain
 /// Lanczos resize.
-fn export_sized(frame: Frame, size: (u32, u32), upscale: bool) -> Result<Frame> {
+fn export_sized<S: PictureSample>(
+    frame: Raster<S>,
+    size: (u32, u32),
+    upscale: bool,
+) -> Result<Raster<S>> {
     if (frame.width(), frame.height()) == size {
         return Ok(frame);
     }
@@ -390,6 +408,53 @@ fn export_sized(frame: Frame, size: (u32, u32), upscale: bool) -> Result<Frame> 
     } else {
         Ok(resize(&frame, size.0, size.1, ResizeFilter::Lanczos3)?)
     }
+}
+
+/// [`export_sized`] for a picture of any kind.
+fn picture_sized(picture: Picture, size: (u32, u32), upscale: bool) -> Result<Picture> {
+    fn one<S: PictureSample>(
+        picture: Arc<Raster<S>>,
+        size: (u32, u32),
+        upscale: bool,
+    ) -> Result<Picture> {
+        let picture = Arc::unwrap_or_clone(picture);
+        Ok(S::picture(Arc::new(export_sized(picture, size, upscale)?)))
+    }
+    if picture.size() == size {
+        return Ok(picture);
+    }
+    match picture {
+        Picture::Normal(picture) => one(picture, size, upscale),
+        Picture::Deep(picture) => one(picture, size, upscale),
+        Picture::Hdr(picture) => one(picture, size, upscale),
+    }
+}
+
+/// What a video export would tell the encoder, without cover and sound.
+fn video_settings(
+    project: &Project,
+    request: &ExportRequest,
+    video: VideoExport,
+) -> ExportSettings {
+    let rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
+    let size = request.resolution.unwrap_or_else(|| match request.upscale {
+        Some(factor) => upscaled_size(project.canvas.width, project.canvas.height, factor),
+        None => (project.canvas.width, project.canvas.height),
+    });
+    let mut settings = ExportSettings::new(size.0, size.1, rate, video.codec, video.container);
+    settings.colors = video.colors;
+    settings.rate_control = video.rate_control;
+    settings.hardware = request.hardware;
+    settings
+}
+
+/// Whether this device can write what `request` asks for, before anything is drawn or written.
+pub fn check_export(project: &Project, request: &ExportRequest) -> Result<()> {
+    check_request(project, request)?;
+    if let ExportKind::Video(video) = request.kind {
+        reframe_media::check_encoder(&video_settings(project, request, video))?;
+    }
+    Ok(())
 }
 
 /// Pushes the audio between `from` and `to` (clip-relative ticks) in one-second pieces.
@@ -495,7 +560,7 @@ pub fn export(
     progress: &mut dyn FnMut(ExportProgress),
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
-    check_request(request)?;
+    check_request(project, request)?;
     check_output(root, project, &request.output)?;
     let (start, total) = resolve_range(project, request)?;
     cancelled(cancel)?;
@@ -516,9 +581,9 @@ pub fn export_with_cutout_resolver(
     request: &ExportRequest,
     progress: &mut dyn FnMut(ExportProgress),
     cancel: &CancelToken,
-    resolver: std::sync::Arc<dyn crate::CutoutResolver>,
+    resolver: Arc<dyn crate::CutoutResolver>,
 ) -> Result<ExportSummary> {
-    check_request(request)?;
+    check_request(project, request)?;
     check_output(root, project, &request.output)?;
     let (start, total) = resolve_range(project, request)?;
     cancelled(cancel)?;
@@ -590,17 +655,11 @@ fn export_video(
     progress: &mut dyn FnMut(ExportProgress),
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
-    let rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
-    let size = request.resolution.unwrap_or_else(|| match request.upscale {
-        Some(factor) => upscaled_size(project.canvas.width, project.canvas.height, factor),
-        None => (project.canvas.width, project.canvas.height),
-    });
+    let mut settings = video_settings(project, request, video);
+    let (rate, size) = (settings.frame_rate, (settings.width, settings.height));
     let upscale = request.upscale.is_some();
     let plan = renderer.audio_plan(project, mix)?;
     let with_audio = video.audio.is_some() && plan.source_count() > 0;
-    let mut settings = ExportSettings::new(size.0, size.1, rate, video.codec, video.container);
-    settings.rate_control = video.rate_control;
-    settings.hardware = request.hardware;
     settings.title = Some(
         request
             .title
@@ -628,12 +687,24 @@ fn export_video(
     };
     let frames = frame_count(rate, total);
     let result = (|| -> Result<()> {
+        let draw = |time| {
+            // A normal file gets the picture that the player shows.
+            let picture = if video.colors == VideoColors::Normal {
+                Picture::Normal(Arc::new(renderer.render_frame(project, time)?))
+            } else {
+                renderer.render_picture(project, time)?
+            };
+            picture_sized(picture, size, upscale)
+        };
+        let samples = 4 * settings.width as usize * settings.height as usize;
+        let deep = video.colors != VideoColors::Normal;
         let drawing = Frames {
             renderer,
             project,
             count: frames,
             time: &|i| Ok(Ticks(start.0 + rate.frame_start(i as i64)?.0)),
-            finish: &|frame| export_sized(frame, size, upscale),
+            draw: &draw,
+            bytes: samples * if deep { 2 } else { 1 },
             workers: request.workers.unwrap_or_else(default_workers).max(1),
         };
         drawing.for_each(|i, frame| {
@@ -642,7 +713,7 @@ fn export_video(
                 let frame_end = rate.frame_start(i as i64 + 1)?;
                 feed.feed_to(frame_end, &mut |a| Ok(encoder.push_audio(a)?))?;
             }
-            encoder.push_video(frame, i as i64)?;
+            encoder.push_picture(frame, i as i64)?;
             progress(ExportProgress {
                 done: i + 1,
                 total: frames,
@@ -858,35 +929,47 @@ mod tests {
 
     #[test]
     fn request_checks() {
+        let canvas = reframe_core::Canvas::new(64, 48, FrameRate::FPS_30);
+        let mut project = Project::new("p", canvas).unwrap();
         let mut r = ExportRequest::from_preset(Preset::Wav, "x");
-        assert!(check_request(&r).is_ok());
+        assert!(check_request(&project, &r).is_ok());
         r.resolution = Some((0, 4));
         assert!(matches!(
-            check_request(&r),
+            check_request(&project, &r),
             Err(RenderError::InvalidRequest(_))
         ));
         r.resolution = None;
         for bad in [f64::NAN, 1.0, -71.0, f64::INFINITY] {
             r.loudness_target = Some(bad);
-            assert!(check_request(&r).is_err(), "{bad}");
+            assert!(check_request(&project, &r).is_err(), "{bad}");
         }
         r.loudness_target = Some(-14.0);
-        assert!(check_request(&r).is_ok());
+        assert!(check_request(&project, &r).is_ok());
 
         // The upscaler factor and the cover flag are validated on video requests too.
         r.cover = true;
         assert!(matches!(
-            check_request(&r),
+            check_request(&project, &r),
             Err(RenderError::InvalidRequest(_))
         ));
         let mut v = ExportRequest::from_preset(Preset::Mp4H264, "x");
         for bad in [f64::NAN, 0.5, 4.5, f64::INFINITY] {
             v.upscale = Some(bad);
-            assert!(check_request(&v).is_err(), "{bad}");
+            assert!(check_request(&project, &v).is_err(), "{bad}");
         }
         v.upscale = Some(1.0);
         v.cover = true;
-        assert!(check_request(&v).is_ok());
+        assert!(check_request(&project, &v).is_ok());
+
+        // An HDR file of a normal project would only look like HDR to a player.
+        let mut hdr = ExportRequest::from_preset(Preset::WebmVp9, "x");
+        let ExportKind::Video(video) = &mut hdr.kind else {
+            panic!("not a video");
+        };
+        video.colors = VideoColors::Hlg;
+        assert!(check_request(&project, &hdr).is_err());
+        project.canvas.color.range = ColorRange::Hdr;
+        assert!(check_request(&project, &hdr).is_ok());
     }
 
     #[test]

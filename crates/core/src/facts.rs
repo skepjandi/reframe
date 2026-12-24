@@ -43,7 +43,7 @@ pub struct ColorFacts {
     pub primaries: u8,
     /// 1 is BT.709, 13 is sRGB, 16 is PQ, 18 is HLG, 2 is not known.
     pub transfer: u8,
-    /// 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.
+    /// 0 is RGB, 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.
     pub matrix: u8,
     #[serde(default, skip_serializing_if = "is_default")]
     pub full_range: bool,
@@ -54,9 +54,14 @@ pub struct ColorFacts {
 }
 
 impl ColorFacts {
+    /// Whether the video has highlights brighter than white (HLG or PQ).
+    pub fn is_hdr(&self) -> bool {
+        matches!(self.transfer, 16 | 18)
+    }
+
     /// Whether the video has more light or colour than a normal picture, so that it is converted.
     pub fn beyond_sdr(&self) -> bool {
-        matches!(self.transfer, 16 | 18) || matches!(self.primaries, 9 | 12)
+        self.is_hdr() || matches!(self.primaries, 9 | 12)
     }
 }
 

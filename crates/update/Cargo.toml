@@ -22,11 +22,11 @@ thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Checks the release signature; already in the tree through rustls.
-ring = "0.17"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "alloc", "ring-sig-verify"] }
 sha2.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
-rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [dev-dependencies]
 tempfile.workspace = true

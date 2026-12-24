@@ -19,6 +19,35 @@ const FONTS: &[&str] = &[
 /// The window icon (set in `lib.rs`); the rest of the brand assets are for the platform packages.
 const BRAND: &[&str] = &["assets/brand/icon-256.png"];
 
+/// Compiled by `shaders/build.sh`.
+const SHADERS: &[&str] = &["shaders/hdr_view.frag.qsb"];
+
+/// Qt's headers for what draws a window. They are beside the public ones, in a folder named after
+/// the version. `cpp/hdr_window.cpp` does without when they are missing.
+fn rendering_headers() -> Option<std::path::PathBuf> {
+    let programs = std::env::var("QMAKE").into_iter();
+    let programs = programs.chain(["qmake6", "qmake"].map(str::to_owned));
+    let query = |program: &str, what: &str| {
+        let output = std::process::Command::new(program)
+            .args(["-query", what])
+            .output()
+            .ok()?;
+        let text = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+        (output.status.success() && !text.is_empty()).then_some(text)
+    };
+    let (program, version) = programs
+        .into_iter()
+        .find_map(|program| query(&program, "QT_VERSION").map(|version| (program, version)))?;
+    let libraries =
+        query(&program, "QT_INSTALL_LIBS").map(|libs| libs + "/QtGui.framework/Headers");
+    let headers = query(&program, "QT_INSTALL_HEADERS").map(|headers| headers + "/QtGui");
+    [libraries, headers]
+        .into_iter()
+        .flatten()
+        .map(|folder| std::path::Path::new(&folder).join(&version).join("QtGui"))
+        .find(|folder| folder.join("rhi/qrhi.h").exists())
+}
+
 /// Every `qml/*.qml` file. Capitalised names become component types; a file containing
 /// `pragma Singleton` is registered as a singleton. New components need no edit here.
 fn qml_files() -> Vec<QmlFile> {
@@ -104,7 +133,7 @@ fn main() {
     }
     let module = QmlModule::new("org.reframe.app").qml_files(qml_files());
     let mut builder = CxxQtBuilder::new_qml_module(module)
-        .qrc_resources(FONTS.iter().chain(BRAND.iter()).copied());
+        .qrc_resources(FONTS.iter().chain(BRAND).chain(SHADERS).copied());
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }
@@ -115,6 +144,14 @@ fn main() {
             .cpp_file("cpp/media_picker_android.cpp")
             .cpp_file("cpp/background_android.cpp");
     }
+    if let Some(headers) = rendering_headers() {
+        // SAFETY: it only adds a folder to look for headers in.
+        builder = unsafe {
+            builder.cc_builder(|cc| {
+                cc.include(&headers);
+            })
+        };
+    }
     builder
         .files([
             "src/editor.rs",
@@ -124,6 +161,7 @@ fn main() {
         ])
         .cpp_file("cpp/ui_driver.cpp")
         .cpp_file("cpp/frame_provider.cpp")
+        .cpp_file("cpp/hdr_window.cpp")
         .include_dir("cpp")
         .build();
 }

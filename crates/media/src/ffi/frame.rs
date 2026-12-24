@@ -191,6 +191,15 @@ impl RawFrame {
         unsafe { (*self.ptr).data[plane] }
     }
 
+    /// The whole of plane 0 for writing; see [`RawFrame::plane0`].
+    pub(crate) fn plane0_mut(&mut self) -> &mut [u8] {
+        let len = self.linesize(0) * self.height() as usize;
+        let data = self.data_ptr(0);
+        // SAFETY: as in `plane0`; the frame was allocated by us with buffers nobody else refers to,
+        // and the returned borrow is tied to `&mut self`.
+        unsafe { std::slice::from_raw_parts_mut(data, len) }
+    }
+
     /// The whole of plane 0 (`linesize(0) * height()` bytes), for packed formats such as RGB48LE.
     pub(crate) fn plane0(&self) -> &[u8] {
         let len = self.linesize(0) * self.height() as usize;

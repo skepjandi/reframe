@@ -34,10 +34,10 @@ enum Refused {
     TooLarge,
 }
 
-/// Use ring as the process-wide TLS provider. Another crate may have set one
+/// The TLS provider of the rest of the app. Another crate may have set one
 /// first, and that is fine.
 pub(crate) fn install_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 /// The one HTTP client for server calls and sign-in.

@@ -113,8 +113,22 @@ def iphone_patches():
     ], input=b"".join(planes) * 30, check=True)
 
 
+def gradient():
+    """All 1,024 grey levels of 10-bit video, one per column, full range."""
+    luma = b"".join(struct.pack("<H", x) for x in range(1024)) * 16
+    chroma = struct.pack("<H", 512) * (1024 * 16)
+    subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv444p10le",
+        "-color_range", "pc", "-s", "1024x16", "-r", "2", "-i", "-",
+        "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=pc",
+        "-c:v", "ffv1", "-pix_fmt", "yuv444p10le", "-color_range", "pc",
+        str(HERE / "gradient-bt709-10bit.mkv"),
+    ], input=(luma + chroma * 2) * FRAMES, check=True)
+
+
 def main():
     iphone_patches()
+    gradient()
     hlg = write_raw("hlg10", BT2020, 10)
     wrap(hlg, "hlg-bt2020-10bit.mkv", "yuv420p10le",
          "color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv")

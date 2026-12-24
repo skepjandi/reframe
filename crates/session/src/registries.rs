@@ -11,7 +11,7 @@ use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{IN_OUT, LOOPS};
 use reframe_core::visual::{AdjustmentParam, BlendMode};
 use reframe_core::{AspectPreset, TICKS_PER_SECOND};
-use reframe_engine::TransitionKind;
+use reframe_engine::{TransitionKind, scopes};
 use reframe_fx::effects::{self, ParamKind};
 use reframe_fx::filters;
 use reframe_fx::text::{Effect as TextEffect, Unit, presets};
@@ -130,6 +130,25 @@ fn export_kind(preset: Preset) -> &'static str {
 }
 
 /// The picker JSON for effects/filters/etc.
+fn scope_scale(hdr: bool) -> ScopeScale {
+    let names = ["R", "Y", "G", "C", "B", "M"];
+    let levels = scopes::levels(hdr).into_iter();
+    let targets = names.into_iter().zip(scopes::targets(hdr));
+    ScopeScale {
+        unit: if hdr { "nits" } else { "%" }.to_owned(),
+        levels: levels
+            .map(|(value, position)| ScopeLevel { value, position })
+            .collect(),
+        targets: targets
+            .map(|(name, [x, y])| ScopeTarget {
+                name: name.to_owned(),
+                x,
+                y,
+            })
+            .collect(),
+    }
+}
+
 pub fn build() -> RegistriesJson {
     let filters = filters::all()
         .iter()
@@ -273,6 +292,11 @@ pub fn build() -> RegistriesJson {
         .into_iter()
         .map(|f| f.extension().to_owned())
         .collect(),
+        scopes: ScopesEntry {
+            normal: scope_scale(false),
+            hdr: scope_scale(true),
+            skin_tone: scopes::SKIN_TONE_DEGREES,
+        },
     }
 }
 

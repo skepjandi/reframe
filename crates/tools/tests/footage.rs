@@ -31,7 +31,7 @@ fn seconds(value: &Value) -> f64 {
 fn size(reply: &Reply) -> (u32, u32) {
     let pictures = reply.parts.iter().filter_map(|part| match part {
         Part::Jpeg(jpeg) => Some(ImageSource::from_bytes(jpeg).unwrap()),
-        Part::Text(_) => None,
+        Part::Text(_) | Part::Mp4(_) => None,
     });
     let pictures: Vec<ImageSource> = pictures.collect();
     assert_eq!(pictures.len(), 1);

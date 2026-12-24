@@ -22,7 +22,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 reframe-core = { path = "../core", features = ["schema"] }
 reframe-update = { path = "../update" }
 # Signs releases with the same library the updater checks them with.
-ring = "0.17"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "alloc", "ring-sig-verify"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"

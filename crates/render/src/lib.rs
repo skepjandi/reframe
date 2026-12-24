@@ -16,6 +16,7 @@ pub mod export;
 mod graphic;
 mod hearing;
 mod in_order;
+mod kind;
 mod look;
 mod motion_blur;
 pub mod options;
@@ -35,8 +36,10 @@ pub use error::{RenderError, Result};
 #[cfg(feature = "neural")]
 pub use export::export_with_cutout_resolver;
 pub use export::{
-    AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport, export,
+    AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport,
+    check_export, export,
 };
+pub use kind::kind_of;
 pub use options::RenderOptions;
 pub use pool::{BUDGET, Budget};
 #[cfg(feature = "neural")]

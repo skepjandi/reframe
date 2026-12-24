@@ -16,8 +16,8 @@ use reframe_core::history::{GestureId, History, HistoryLimits, Step};
 use reframe_core::origin::{Entered, Origin};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
-    Applied, Asset, AssetKind, Canvas, ClipKind, FrameRate, Id, Made, Operation, Project,
-    TICKS_PER_SECOND, Ticks, Timeline,
+    Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Made, Operation,
+    Project, TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
@@ -28,7 +28,9 @@ use crate::dictation::Dictation;
 use crate::downloads::Downloads;
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
-use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::export_job::{
+    ExportJob, ExportSettings, ExportState, ExportStatus, build_request, normal_version,
+};
 use crate::footage::{Footage, FootageIndex, InstalledModels, Part, Source, SpeechEngine};
 use crate::import_job::Imports;
 use crate::library;
@@ -276,6 +278,15 @@ impl Gestures {
     }
 }
 
+/// What the player adds for an HDR project.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HdrView {
+    /// The picture's light is kept, for a window on a screen that shows HDR.
+    pub window: bool,
+    /// Stripes over everything brighter than a normal screen shows.
+    pub marks: bool,
+}
+
 pub struct EditorState {
     pub(crate) doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
@@ -344,6 +355,12 @@ pub struct EditorState {
     prompter: PrompterClock,
     /// The clip the player shows in its own colours while the one to key out is being picked.
     unkeyed: Option<Id>,
+    /// Colours that the player shows instead of the project's, to see what would change.
+    tried_color: Option<ColorSettings>,
+    /// The preview is measured.
+    scopes: bool,
+    /// What an HDR picture gets besides: its light for a window that shows HDR, and marks.
+    hdr_view: HdrView,
     /// An earlier version that the player shows in place of the project.
     shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
@@ -466,6 +483,9 @@ impl EditorState {
             recording_from: Ticks::ZERO,
             prompter: PrompterClock::default(),
             unkeyed: None,
+            tried_color: None,
+            scopes: false,
+            hdr_view: HdrView::default(),
             shown_instead: None,
             context,
             snapshot: None,
@@ -670,6 +690,7 @@ impl EditorState {
     fn stop_document_jobs(&mut self) {
         self.preview.cancel_pending();
         self.unkeyed = None;
+        self.tried_color = None;
         self.shown_instead = None;
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
@@ -1537,6 +1558,9 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
+        if let Some(color) = self.tried_color {
+            Arc::make_mut(&mut project).canvas.color = color;
+        }
         let result = self.preview.request(preview::Request {
             project,
             root: self.root(),
@@ -1544,6 +1568,9 @@ impl EditorState {
             scale: self.preview_scale,
             use_proxies: self.use_proxies,
             playing: self.playing,
+            scopes: self.scopes,
+            hdr: self.hdr_view.window,
+            marks: self.hdr_view.marks,
             cutout: self.cutout.clone(),
         });
         match result {
@@ -1562,6 +1589,35 @@ impl EditorState {
     pub(crate) fn show_instead(&mut self, version: Option<Project>) {
         self.shown_instead = version.map(Arc::new);
         self.request_preview();
+    }
+
+    /// Shows the project as if `color` were its setting (`None`: as it is). It does not change.
+    pub fn try_color(&mut self, color: Option<ColorSettings>) {
+        if self.tried_color != color {
+            self.tried_color = color;
+            self.changed.project = true;
+            self.request_preview();
+        }
+    }
+
+    pub fn tried_color(&self) -> Option<ColorSettings> {
+        self.tried_color
+    }
+
+    /// Whether the preview is measured; see [`reframe_engine::Scopes`].
+    pub fn set_scopes(&mut self, on: bool) {
+        if self.scopes != on {
+            self.scopes = on;
+            self.request_preview();
+        }
+    }
+
+    /// How the player helps to judge an HDR project; see [`HdrView`].
+    pub fn set_hdr_view(&mut self, view: HdrView) {
+        if self.hdr_view != view {
+            self.hdr_view = view;
+            self.request_preview();
+        }
     }
 
     /// Shows `clip` alone in the colours its chroma key works on (`None`: everything as it is)
@@ -1626,6 +1682,9 @@ impl EditorState {
             return Err(AppError::state("an export is already running"));
         }
         self.refuse_when_busy()?;
+        // What the device cannot do is said before anything is written, folders included.
+        let request = build_request(settings, self.project())?;
+        reframe_render::check_export(self.project(), &request)?;
         if let Some(parent) = settings
             .output
             .parent()
@@ -1636,14 +1695,17 @@ impl EditorState {
         }
         self.refuse_unmeasured()?;
         let project = self.project().clone();
-        let request = build_request(settings, &project)?;
+        let mut requests = vec![request];
+        if settings.also_normal && settings.colors.is_hdr() {
+            requests.push(normal_version(&requests[0]));
+        }
         let sink = self.events.sink();
         let cutout = if uses_cutout(&project.timeline) {
             Some(self.export_cutout()?)
         } else {
             None
         };
-        let job = ExportJob::start(self.root(), project, request, sink, cutout)?;
+        let job = ExportJob::start(self.root(), project, requests, sink, cutout)?;
         self.export = Some(job);
         self.export_status = ExportStatus {
             state: ExportState::Running,

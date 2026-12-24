@@ -81,6 +81,18 @@ Effect: read.
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
 
+## `watch`
+
+Watch up to 30 seconds move, with sound, of the timeline or of a media file. For what still pictures cannot show: whether a movement is smooth, a cut falls on the beat, an animation looks right. It costs more than `look`, so find the place first.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string |  |
+| `media` | number or text, optional | Watch this file in its own time. Without it, the timeline |
+| `to` | string | At most 30 seconds later |
+
 ## `listen`
 
 Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music.
@@ -255,6 +267,7 @@ Effect: file.
 
 | Argument | Kind | About |
 |---|---|---|
+| `colors` | string, optional | `normal` without it. `deep` has 10 bits; `hlg` and `pq` are HDR, for HDR projects. Not for H.264 |
 | `from` | string, optional |  |
 | `loudness` | number, optional | Bring the sound to this loudness, such as -14 |
 | `name` | string | Name of the new file, without folder and ending |
@@ -290,6 +303,10 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_color` | HDR changes the look of the whole project; a person who sees it decides |
+| `try_color` | settings belong to the user |
+| `set_scopes` | settings belong to the user |
+| `set_hdr_view` | settings belong to the user |
 | `bundled_assets` | the media of the project are what the user chose |
 | `licences` | a page for people |
 | `licence_text` | a page for people |
@@ -298,6 +315,7 @@ Effect: file.
 | `start_import` | it takes a path on this computer |
 | `cancel_import` | imports are started by the user |
 | `remove_asset` | taking files out of the project is up to the user |
+| `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |
