@@ -347,6 +347,19 @@ fn catmull_rom(t: f32) -> [f32; 4] {
     ]
 }
 
+impl Transform {
+    /// Whether a picture of `size` comes out on a `canvas` just as it is.
+    pub fn keeps(&self, size: (u32, u32), canvas: (u32, u32)) -> bool {
+        let unmoved = Transform {
+            anchor: self.anchor,
+            fit: self.fit,
+            sampling: self.sampling,
+            ..Transform::default()
+        };
+        size == canvas && *self == unmoved
+    }
+}
+
 /// Renders `src` through `transform` onto a transparent `canvas_w` x `canvas_h` frame.
 pub fn transform_frame(
     src: &Frame,

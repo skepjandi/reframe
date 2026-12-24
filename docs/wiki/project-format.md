@@ -10,13 +10,14 @@ A project is a folder:
 my-video.reframe/
 ├── project.json        # the model below (format_version 7)
 ├── media/              # imported sources; the only place assets may live
+├── analysis/           # what was measured in the videos (disposable; see Analysis)
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
 │   └── journal.log     # append-only operation log with checksums (see Autosave)
 └── .reframe.lock       # advisory lock so two processes cannot edit one project
 ```
 
-Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *copies* into `media/`.
+Everything is plain files: no database, no archive, so the project diffs in git, syncs through any file-sync tool and opens without the app. Sources are **never modified**: every edit is data in `project.json`, imports are *clones or copies* into `media/` (copy-on-write where the file system allows it), and a file whose bytes already match an asset of the same kind reuses that asset.
 
 CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `smart`, `recover` (see [CLI](#cli)).
 
@@ -39,6 +40,7 @@ Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
+Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent
 Cue       { id, start, end, text, language?, style?, lane? } // lane 0 primary; lanes stack upwards
 Teleprompter { script, speed: u32 hundredths of lines/s, font_size: px, mirror, countdown: Ticks }
 ```
@@ -67,16 +69,19 @@ Clip {
   audio        { gain_db -60..24, pan -1..1, mute, fade_in, fade_out, noise_reduction, hum_removal,
                  enhance_voice, vocal_isolation: off|isolate|remove, loudness_normalize,
                  voice_effect?, duck?: {amount_db 1..60, attack, release}, extracted_from? }
-  stabilization { samples: [{at, translate_x, translate_y, rotation (radians), scale}], zoom }? (bounded correction path, keyed by source time)
-  deflicker     { gains: [{at, gain}] }? (bounded linear gain path, keyed by source time)
+  stabilization { strength 0..1, analysis? }?   // analysis: the name of a file in analysis/
+  deflicker     { analysis? }?
   slowmo        bool (optical-flow interpolation only when source speed < 1)
   cutout        bool (requires renderer built with `neural` and a caller-injected resolver)
-  analyse_again { stabilize, deflicker }?  (per kind; set by the v6 to v7 migration when that kind's samples could not be converted; a write of that kind clears its flag)
   captions      caption set id?  (media clips)
+  link          { id, sync: Ticks }?     // clips with one link id play in sync
+  group         group id?
+  follow        bool                     // hold on to the main-track clip under it
+  source_color  "automatic" | "off"      // off: ignore the colour labels of the video, which can be wrong
   extensions    { <vendor.feature>: any JSON }?
 }
 
-`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults. Stabilization samples and deflicker gains are keyed by source time (`at`, a `Ticks` value in the source asset's timeline), strictly ascending. A clip frame uses the last value whose `at` is at or before the source frame it shows (the first value when the frame precedes them all), so the value follows its source frame through trims, splits, moves, speed changes, reversal and freezes. Clip `analyse_again` is an optional v7 flag, false by default, that the v6 → v7 migration sets when it drops analysis; any new stabilization or deflicker write clears it. Smart paths are bounded to 1,000,000 finite samples. `cutout` stays opt-in and cannot render without a caller-supplied model resolver.
+`stabilization`, `deflicker`, `slowmo` and `cutout` are v3 fields with defaults; `audio.duck` is an optional v4 field with defaults (12 dB, 20 ms attack, 400 ms release). `audio.vocal_isolation` is a v4 mode string: `off`, `isolate` (keep mid/center) or `remove` (keep side); both are classical mid/side operations, not learned source separation. Track switches `locked`, `muted`, `hidden` and `solo` are optional v5 fields defaulting to false. Cue `lane` and project `teleprompter` settings are optional v6 fields with defaults.
 ```
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
@@ -108,6 +113,21 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 `Project::placed_cues()` returns the timeline's own cues and the computed ones together, sorted, each with its clip; `captions_at(t)` does it for one moment. Rendering, subtitle export and the interface use only these. A property test checks, after random edits, that every word shows exactly from the first to the last tick at which its clip plays it.
 
 `caption_io::{parse, write}` for **SRT, WebVTT, LRC and an ASS subset** (documented at the top of `caption_io.rs`): millisecond (SRT/VTT) and centisecond (LRC/ASS) precision, `<v Speaker>` voices in VTT, multi-stamp LRC lines with `[offset:]`, ASS `Dialogue` lines through the `Format:` header with `\N` and `\k` karaoke tags becoming word timings. ASS `\b1`/`\b0` spans round-trip as `highlight_words`; SRT, VTT and LRC cannot represent emphasis and deterministically drop highlight metadata. Input is capped at 32 MiB and every failure is a typed `CaptionIoError` with a line number.
+
+### Links, groups and followers
+
+`core/src/links.rs`. No operation moves a related clip itself. Before each operation the positions of related clips are noted, and after it, once the main track has closed its gaps, one pass restores the relations. Whatever moved a clip, the others go with it.
+
+- **Link**: clips that play in sync, such as a picture and its separated sound (`extract_audio` links them). Trimming moves the edges that lie together; split, freeze, speed, reverse, delete and duplicate are done to all; each half of a split gets a link of its own. Only media and compound clips of one speed that overlap can be linked, at most one of them on the main track.
+- `sync` says how much further on this clip's source is than the reference clip's at the same moment: 0 for one recording. From it `Project::out_of_sync(clip)` computes how much later the clip plays than it should. Less than 1 ms counts as in sync.
+- **Group**: moves together, and is otherwise edited clip by clip. A group can be inside one other.
+- **Follow**: a clip or marker keeps its place on what the main-track clip *under its start* shows. Which clip that is, is looked up before each operation and not stored, so a split, a compound or a deleted clip leaves no broken reference.
+- A related clip that no longer fits on its track moves to a free one of the same kind, or to a new one. One that would begin before zero is cut there.
+- `alone { ops }` edits only the named clips: a J or L cut is a trim done alone, which leaves the clips in sync. Moving or retiming alone puts them out of sync, and later edits keep that distance until `sync_link`.
+- The magnet holds a clip on the main track in place, so moving a clip linked to it is refused with the reason. The same goes for a linked or grouped clip on a locked track. A follower on a locked track stays where it is.
+- A link or group with one member left is dropped.
+
+A property test checks after random edits that linked clips play the same source moment wherever they overlap.
 
 ### Templates
 
@@ -148,7 +168,19 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 **The older file.** Before the first save of a file written in an older format, the store copies it to `project.v<n>.json`, once, and never overwrites that copy.
 
-### Schema
+### Analysis
+
+Stabilization and flicker removal need values measured in the video, one per picture. The project stores the setting and the name of a measurement; the values are in `analysis/<name>.bin` (`crates/core/src/analysis.rs`). An hour of stabilized video adds under 1 KB to `project.json`.
+
+- **Name:** `method-version-content-from-to-step`, for example `stabilize-1-9f2c41d07be35a68-0-84672000000-23520000`. `content` identifies the video by its size and sixteen samples of 64 KB. `from`, `to` and `step` are ticks of source time.
+- **File:** `RFAN`, the values as little-endian doubles, and their CRC-32. Stabilization: the zoom, then right, down (source pixels), rotation (radians) and scale per picture. Flicker: one gain per picture.
+- **Lookup is by source time:** a frame uses the last value at or before the source time it shows. Splitting, trimming, speed, reverse and freeze need no change, and clips cut from one recording share a file. Two seconds more than a clip shows are measured on either side.
+- **Missing** means: no name yet, no file, or the clip shows more than was measured. The app then shows the clip without it, says so in Smart tools, and measures in the background; this is not an edit and has no undo step. An export waits: it is refused with the reason until the measurement is there. `reframe export` measures first.
+- **Nothing here must be kept.** Deleting the folder costs only the time to measure again. A damaged file counts as missing. A folder that is a link is refused.
+
+Tracking and auto reframe write ordinary keyframes, which the user edits: those are part of the project.
+
+## Schema
 
 [`docs/schema/project-v7.schema.json`](../schema/project-v7.schema.json) describes the current format for other tools. `cargo xtask schema` writes it from the Rust types (`reframe-core` with the `schema` feature, which no app turns on). Tests fail when it is out of date, when it refuses an upgraded example from `crates/core/tests/fixtures/`, or when it accepts a shape the reader refuses. It covers the shape only: limits, references and overlaps are checked by `Project::validate`.
 
@@ -156,7 +188,7 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 `migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v7 and checked for idempotence; files newer than this build are refused, never guessed.
 
-**v6 → v7:** a clip's `stabilization` and `deflicker` samples were keyed by clip frame index. The migration re-keys each kind to source time: for every clip frame it computes the source time the renderer shows there (speed, trim-in, reverse with its 1 ms step), so the converted samples follow later splits, trims and re-times. A kind is converted only when its sample count equals the clip's frame count at the project frame rate and the result validates. A kind that fails is dropped, and the clip gets `analyse_again: {"stabilize": true}` and/or `{"deflicker": true}` naming only the kinds that need analysis again; the other kind is kept. Plain clips without analysis are untouched. Compound clips are converted recursively against the project frame rate. Known limit: v6 stored no analysis trim-in, so a trim-in change that keeps the duration and frame count cannot be detected, and such samples convert as if the trim were unchanged.
+**v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)).
 
 ## Operations
 
@@ -197,11 +229,17 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
+| `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |
 | `set_canvas` / `set_background` / `rename_project` | | |
 | `set_audio_props` | `clip`, `audio` | undoable per-clip audio settings, including auto-ducking (`duck: {amount_db, attack, release}`) and vocal mode (`off`, `isolate`, `remove`); CLI: `reframe ops apply` |
 | `attach_track` | `clip`, `keys[]` (`time`, position, scale, rotation) | Replaces transform keyframe tracks for a text/sticker overlay; validated and undoable |
 | `set_smart_processing` | `clip`, `stabilization?`, `deflicker?`, `slowmo`, `cutout` | validated, undoable per-clip smart render data |
 | `extract_audio` | `clip`, `track?` | audio clip with `extracted_from`; the original is muted; reuses a free audio track or adds one |
+| `link_clips` / `unlink_clips` | `clips[]` | see Links, groups and followers |
+| `sync_link` | `clip` | moves the clips linked to it back in sync |
+| `group_clips` / `release_group` | `clips[]`, `name?` / `group` | a group whose clips are all named goes inside the new one |
+| `set_follow` | `item` (clip or marker), `on` | not for clips on the main track |
+| `alone` | `ops[]` | like `batch`, without the clips linked to or grouped with the named ones |
 | `create_compound` / `ungroup` | `clips[]` / `clip` | compound keeps gaps and offsets in a nested timeline; ungroup requires default speed and drops the compound's own styling |
 | `import_captions` | `cues`, `replace?` | timeline cues; `replace` removes all captions first, those of clips too |
 | `add_cue` / `update_cue` / `remove_cue` / `split_cue` / `merge_cues` / `style_cues` | | split/merge keep word timings consistent. A cue of a set keeps its times in the source |
@@ -226,7 +264,7 @@ Compound clips' inner clips are edited by ungrouping first.
 - `apply/undo/redo` append every applied operation (undo and redo as their `Restore`) to `autosave/journal.log`: one record per line, `<crc32 hex> <json>`, fsynced. The first record carries the CRC-32 of the `project.json` the log builds on, so a journal that outlived a successful save is recognised as stale and ignored.
 - After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
 - Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
-- `import_media(path)` copies a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; created with `create_new`, so races cannot overwrite), caps its size (default 64 GiB, `StoreLimits`), infers the asset kind from the extension and applies `import_asset`. The source is never modified and undo never deletes user media.
+- `import_media(path)` brings a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; the name is reserved with `create_new`, so races cannot overwrite). It is split so the copy can run without the store: `plan_import(source, kind)` checks the file, the size limit (default 64 GiB, `StoreLimits`), the kind and the `media/` containment and returns a `Send` `ImportPlan`; `ImportPlan::run(progress)` clones the file where the platform allows it (`clonefile` on macOS, `FICLONE` on Linux) and otherwise copies it after a free-space check (unix), reports progress and can be cancelled; `finish_import` applies `import_asset`. Nothing is published until the final check passes, and a leftover `.import-*.part` is removed on open. The source is never modified and undo never deletes user media.
 - `ProjectStore::list_projects(directory)` returns immediate valid project folders; `duplicate_project(source, target)` validates and copies present media through a sibling staging folder before atomic rename; `delete_project(folder)` validates and acquires the project lock before removal.
 
 ## CLI
@@ -235,7 +273,7 @@ Compound clips' inner clips are edited by ungrouping first.
 |---------|------|
 | `reframe new <folder> [--name --size WxH --fps N[/D]]` | create a project |
 | `reframe info <folder>` | validate and summarize (format, canvas, duration, tracks, clips, assets, markers, captions, magnet, migration, missing media, recoverable edits) |
-| `reframe import <folder> <file>` | copy media in and register it |
+| `reframe import <folder> <file>` | clone or copy media in and register it |
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
@@ -263,26 +301,14 @@ Errors exit with code 2 and a message on stderr.
 ### New and changed parts
 
 ```
-Project   + color, groups[]
-Asset     ~ facts: + color?
-Clip      + link?, group?, follows?, animations[], source_color
-          ~ stabilization, deflicker: settings and an analysis key instead of per-frame values
+Project   + color
+Clip      + animations[]
           ~ kind: + graphic
-Marker    + follows?
 
 Color       { mode: standard | standard_linear | hdr }                  // absent = standard, today's look
-ColorFacts  { primaries, transfer, matrix, full_range, bit_depth, dolby_vision? }
-SourceColor automatic | off                                             // HDR to SDR per clip
-Group       { id, name?, parent? }                                      // a parent has no parent
-Link        { id, sync: Ticks }                                         // clips with one id are linked
-Follows     { clip, offset: Ticks }
 ```
 
-**Links and groups (#142).** Clips with the same link `id` move, trim, split, change speed and are deleted together. `sync` is the timeline position of a clip's source zero when it was linked, measured against the link's first clip; the difference to its present position is how far the clip has drifted. A split gives the right halves a new link of their own. `group` only selects and moves together. `follows` holds an overlay, a sound or a marker at an offset from a main-track clip.
-
-**Settings instead of measured data (#131).** `stabilization` is `{ strength, zoom, analysis }` and `deflicker` is `{ strength, analysis }`. `analysis` is the key of a file in `analysis/`: the hash of the media's content, the method and its version. A file covers the whole measured source range, so all clips of one recording share it. Values are looked up by source time. A missing or outdated file renders without the correction, is reported, and is rebuilt; an export waits or asks. The folder is disposable. Measurements found in a v6 file are moved into such a file when the project opens, so its look does not change.
-
-**Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020. `Asset.facts.color` records what the file says about itself; `Clip.source_color: off` ignores it for files with wrong labels.
+**Colour (#130, #143).** `standard` is exactly today's picture, and what every older project gets. `standard_linear` blends and blurs in linear light and is the default for new projects once #143 lands. `hdr` works in BT.2020.
 
 **Graphic clips and motion (#107, #109).** `kind: graphic` holds a design size and a tree of nodes. `animations` on a clip or a node stores what moves, its anchor (start, end, whole), delay, duration, easing and strength: never baked keyframes. Both sections are completed by those issues.
 

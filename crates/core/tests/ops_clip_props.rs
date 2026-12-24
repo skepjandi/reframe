@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use common::*;
 use reframe_core::audio::AudioProps;
-use reframe_core::clip::DeflickerGain;
 use reframe_core::effects::{EffectSpec, ParamSpec, ParamValue, StaticRegistry};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
@@ -18,42 +17,27 @@ use reframe_core::visual::{
     Transition,
 };
 use reframe_core::{
-    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, StabilizeSample, Ticks,
-    apply_with,
+    ClipKind, Deflicker, OpError, Operation, Rgba, Stabilization, Ticks, apply_with,
 };
 
 #[test]
 fn smart_processing_is_validated_undoable_and_reported() {
     let mut f = fixture();
     let before = clip(&f.project, f.a);
+    let key = |name: &str| Some(name.parse().unwrap());
     let stabilization = Stabilization {
-        samples: vec![StabilizeSample {
-            at: Ticks::ZERO,
-            translate_x: 2.0,
-            translate_y: -1.0,
-            rotation: 0.1,
-            scale: 1.02,
-        }],
-        zoom: 1.05,
+        strength: 0.5,
+        analysis: key("stabilize-1-00000000000000ff-0-100-10"),
     };
     let deflicker = Deflicker {
-        gains: vec![
-            DeflickerGain {
-                at: Ticks(0),
-                gain: 0.9,
-            },
-            DeflickerGain {
-                at: Ticks(1),
-                gain: 1.1,
-            },
-        ],
+        analysis: key("deflicker-1-00000000000000ff-0-100-10"),
     };
     let applied = ok(
         &mut f.project,
         Operation::SetSmartProcessing {
             clip: f.a,
-            stabilization: Some(stabilization.clone()),
-            deflicker: Some(deflicker.clone()),
+            stabilization: Some(stabilization),
+            deflicker: Some(deflicker),
             slowmo: true,
             cutout: true,
         },
@@ -66,29 +50,27 @@ fn smart_processing_is_validated_undoable_and_reported() {
     ok(&mut f.project, applied.inverse);
     assert_eq!(clip(&f.project, f.a), before);
 
-    let invalid = Stabilization {
-        samples: vec![StabilizeSample {
-            at: Ticks::ZERO,
-            translate_x: f64::NAN,
-            translate_y: 0.0,
-            rotation: 0.0,
-            scale: 1.0,
-        }],
-        zoom: 1.0,
+    let too_strong = Stabilization {
+        strength: 1.5,
+        ..stabilization
     };
-    assert!(matches!(
-        fails(
-            &mut f.project,
-            Operation::SetSmartProcessing {
-                clip: f.a,
-                stabilization: Some(invalid),
-                deflicker: None,
-                slowmo: false,
-                cutout: false,
-            },
-        ),
-        OpError::Project(ProjectError::InvalidField { .. })
-    ));
+    let of_another_kind = Stabilization {
+        analysis: deflicker.analysis,
+        ..stabilization
+    };
+    for invalid in [too_strong, of_another_kind] {
+        let set = Operation::SetSmartProcessing {
+            clip: f.a,
+            stabilization: Some(invalid),
+            deflicker: None,
+            slowmo: false,
+            cutout: false,
+        };
+        assert!(matches!(
+            fails(&mut f.project, set),
+            OpError::Project(ProjectError::InvalidField { .. })
+        ));
+    }
 }
 
 #[test]
@@ -1340,6 +1322,7 @@ fn markers() {
         time: secs(t),
         label: format!("m{t}"),
         color: Rgba::GREEN,
+        follow: false,
     };
     let m5 = ok(&mut f.project, m(5)).created[0];
     let m2 = ok(&mut f.project, m(2)).created[0];
@@ -1375,7 +1358,8 @@ fn markers() {
             Operation::AddMarker {
                 time: secs(1),
                 label: "x".repeat(201),
-                color: Rgba::GREEN
+                color: Rgba::GREEN,
+                follow: false
             }
         ),
         OpError::Project(_)
@@ -1554,8 +1538,8 @@ fn audio_props_and_extraction() {
             track: None,
         },
     );
-    // A new audio track and the audio clip.
-    assert_eq!(applied.created.len(), 2);
+    // A new audio track, the audio clip and the link that keeps both in sync.
+    assert_eq!(applied.created.len(), 3);
     let extracted = clip(&f.project, applied.created[1]);
     assert_eq!(extracted.audio.extracted_from, Some(f.a));
     assert_eq!(
@@ -1571,7 +1555,7 @@ fn audio_props_and_extraction() {
             track: None,
         },
     );
-    assert_eq!(again.created.len(), 1);
+    assert_eq!(again.created.len(), 2);
     assert_eq!(f.project.timeline.audio.len(), 1);
     // Explicit track: must exist; overlap is refused.
     let track = f.project.timeline.audio[0].id;

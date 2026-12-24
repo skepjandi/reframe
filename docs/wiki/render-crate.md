@@ -8,10 +8,12 @@
 let renderer = Renderer::new(project_root, RenderOptions { preview_scale, use_proxies, hardware })?;
 renderer.render_frame(&project, t: Ticks) -> Result<Frame>           // the one frame graph
 renderer.frame_for_clock(&project, clock: Ticks) -> Result<RenderedFrame { index, time, frame }>
+renderer.render_frame_with(&project, t, Quality { scale, use_proxies }) / decode_ahead(&project, t, quality)
 renderer.canvas_size(&project) / cache_stats() / clear_caches() / counters() / release_memory()
 
 renderer.audio_plan(&project, MixOptions { sample_rate, channels }) -> AudioPlan   // .mix(range) -> Audio
-renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo, for playback
+renderer.audio_mix(&project, range) -> Result<Audio>                 // 48 kHz stereo
+renderer.live_audio(&project, &sound_cache) -> Result<Mixer>          // for playback, see Audio
 
 renderer.clip_thumbnails(&project, clip, count, height) -> Result<Vec<Frame>>      // cached in cache/thumbs
 renderer.track_waveforms(&project, track, buckets) -> Result<Vec<ClipWaveform>>    // cached in cache/waveforms
@@ -46,15 +48,34 @@ Every failure is a `RenderError`: a missing file is `MissingMedia { asset, path 
 
 Active project caption cues are drawn above the frame at their timeline times. `CaptionStyle.highlight_words` are rendered in `highlight_color` (default yellow); other words retain the caption's ordinary color. Preview and export both use this same frame path.
 
+**Quality.** `render_frame_with(project, t, Quality { scale, use_proxies })` renders at another size than the renderer was made for; every quality shares the caches and decoders. Below full scale a video picture is converted only as large as it is drawn: 1, 2, 4 or 8 times smaller than its file, from the canvas scale, the clip's scale and its crop. The step is part of the cache key, and a decoder changes it without a seek. At full scale pictures always come whole, so an export never sees a shrunk one. `Source.density` carries how much smaller a picture is, so that effects given in pixels (blur radius) keep their strength in small previews and with proxies.
+
+`decode_ahead(project, t, quality)` reads the pictures of the next frame and the first ones of clips that begin within half a second. Those clips get decoders of their own, so a jump cut inside one recording does not move the decoder that is playing.
+
 Caches: a decoder pool (`crates/render/src/pool.rs`) keeps at most `BUDGET.decoders` open decoders (8 on desktop, 4 on iOS and Android). A read takes the idle decoder of its file that stands closest to the wanted time. A decoder that already served the current frame belongs to another layer and is left alone, so two layers of one file open two decoders, as two files do, and each reads forward. When the pool is full, decoders this frame does not use are closed first, then its own are moved. The lock covers these choices only. Before the layers are drawn, `render_frame` decodes the video layers at the same time on ordinary threads and puts the pictures in the cache; drawing finds them there, so the result does not depend on it. These must not be rayon threads: colour conversion uses rayon, and a rayon worker that waits takes another job, which could then wait for a decoder while its thread holds one. The one picture cache (`BUDGET.picture_bytes`: 256 MiB, 96 MiB on phones) is keyed by file, source tick and HDR conversion and drops the least recently used. Parsed LUTs, decoded images and rendered text are cached too. `release_memory()` drops pictures and idle decoders; `clear_caches()` drops everything and restarts the counters.
 
 ## Audio
 
-`audio_plan` turns every sounding clip into a prepared buffer and a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally apply mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and voice-enhance chain (`enhance_voice`); classical vocal mode (`off`, `isolate` or `remove`) uses stereo mid/side extraction, not learned separation; reverse; for a variable speed curve, integrate the clip's `TimeMap` and WSOLA-stretch 250 ms regions at their local rate to the exact timeline length; constant rates keep the existing whole-span pitch-preserving stretch or varispeed path. Voice effect preset (`chipmunk deep robot echo telephone megaphone cave`); `loudness_normalize` to -14 LUFS with a -1 dBTP ceiling; then the mixer's gain, keyframed constant-power pan, linear fades, mute and soft limiter. Compound clips mix their nested timeline first. Auto-ducking runs `reframe-ai`'s energy-based VAD on other clips in the same timeline and applies an attack/release envelope to opted-in clips; VAD false positives/negatives remain possible. Preview and export use this same audio plan. Cutout requires the non-default `neural` feature and an injected `CutoutResolver`.
+`audio_plan` turns every sounding clip into a mixer source (video clips contribute their own sound unless muted; `extract_audio` mutes the original). Per clip: decode the source span at the mix rate; optionally mains-frequency notch filters (`hum_removal`), model-free spectral gating (`noise_reduction`) and the voice-enhance chain (`enhance_voice`); vocal mode (`off`, `isolate`, `remove`) by stereo mid/side extraction, not learned separation; reverse; WSOLA stretching at a constant rate or along the clip's `TimeMap` (rates outside 0.25x to 4x play as varispeed); a voice effect; the gain that brings the clip to its loudness target; ducking under the speech of other clips. Gain, pan, fades and keyframes are applied by the mixer.
 
-`AudioDecoder::decode` receives only each clip's requested source interval (trim plus consumed span), not the entire media file. However, `audio_plan` still materializes and retains the whole prepared clip buffer per source; it does not yet stream bounded blocks, so long clips can consume substantial memory. The one-second export mix blocks bound only the output mix buffer.
+**Pieces** (`crates/render/src/sound.rs`). A clip's sound is made when it is needed and kept in a `SoundCache` of 96 MB (48 MB on phones), so memory does not grow with the length of a project.
+
+- A clip without effects and at its own speed is read two seconds at a time.
+- A clip with effects or another speed is made in one piece up to 30 seconds, exactly as before. A longer one is made in pieces of ten seconds. Each begins two seconds early, so that filters are settled, and fades into the next over 20 ms. The noise profile and the hum frequency are learned from excerpts all over the clip.
+- Loudness and speech are measured once per clip by reading its pieces in order.
+- A piece is named by the file (path, size, time of change), the range, the speed and the effects. Moving a clip or changing its volume makes nothing again.
+
+**Playback and export use the same sources.** `SoundCache::live()` has two threads: one makes pieces in the order they are due, the other measures. Reading never waits: what is not ready plays without effects, or as silence when the speed is changed, and `has_untreated()` says so. An export makes each piece when it reads it, in order; with a master loudness target it listens to the mix once before.
+
+`AudioDecoder` goes on where the last range ended, so consecutive pieces are the very samples of one long decode. After a jump it seeks and starts its resampler anew.
 
 ## Export
+
+Frames pass three stages at the same time (`crates/render/src/in_order.rs`): one thread decodes the pictures of the next frames in order, up to four draw (two on phones, to stay cool; `ExportRequest::workers` overrides it), and the exporting thread takes the drawn frames in order, adds their sound and encodes them. A frame takes a place before it is decoded and gives it back when it is encoded, so at most 256 MB of drawn frames wait (64 MB on phones). Which thread draws a frame does not change it. The error reported is that of the earliest frame, and nothing is left on disk.
+
+**What is not drawn.** A plain, opaque video that has the shape of the canvas hides everything under it: those layers are neither decoded nor drawn, in the preview too. A frame on which nothing moves (stills, titles and freeze frames without animation) is the one before it, encoded again. A picture that lies on the canvas as it is skips the transform. Opaque layers with one opacity are blended through a table with the 65,536 possible results.
+
+Slow motion keeps the movement between two pictures for all the pictures it puts between them.
 
 `ExportRequest::upscale` scales the canvas by 1.0–4.0 and sends enlargements through `reframe_ai::upscale::upscale_to` (Lanczos-3 plus edge-aware sharpening, no learned model); `resolution` remains an explicit output-size override. Optional cover frames render at `cover_time` or the exported range's first tick and become attached-picture metadata in MP4; other containers return an error. Video rate control uses `media::RateControl` (CRF or target bitrate), surfaced by the CLI and both export sheets.
 

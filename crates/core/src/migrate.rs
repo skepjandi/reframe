@@ -13,24 +13,13 @@
 //!   `solo`, all defaulting to false.
 //! * v5 -> v6: version stamp only. Everything v6 adds is optional with a default and is skipped
 //!   when empty: cue `lane` (stacked bilingual caption lanes) and project `teleprompter` settings.
-//! * v6 -> v7: a clip's `stabilization` and `deflicker` samples were keyed by clip frame, which
-//!   a split, trim or re-time invalidates. Each sample is re-keyed to the source time the renderer
-//!   shows at that frame, so the data survives the edits it describes. A kind that cannot be
-//!   converted (its sample count does not match the clip's current frames, the clip's timing is
-//!   invalid, or the result fails validation) is dropped, and the clip's `analyse_again` names
-//!   that kind only. A trim-in change that keeps the duration and frame count cannot be detected,
-//!   so such samples convert as if the trim had not changed.
+//! * v6 -> v7: a clip's `stabilization` and `deflicker` held one measured value per clip frame,
+//!   which a split, trim or re-time made wrong. Only the setting stays; the app measures the video
+//!   again and keeps the values beside the project ([`crate::analysis`]).
 
-use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use crate::clip::{
-    Deflicker, DeflickerGain, Stabilization, StabilizeSample, keyed_by_source_time,
-    shown_source_time,
-};
 use crate::project::{FORMAT_VERSION, ProjectError, check_version};
-use crate::speed::{Speed, TimeMap};
-use crate::time::{FrameRate, Ticks};
 
 pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     let version = value
@@ -133,190 +122,33 @@ fn v5_to_v6(value: &mut Value) {
 }
 
 fn v6_to_v7(value: &mut Value) {
-    let frame_rate: Option<FrameRate> = value
-        .get("canvas")
-        .and_then(|canvas| canvas.get("frame_rate"))
-        .and_then(|rate| serde_json::from_value(rate.clone()).ok());
     if let Some(timeline) = value.get_mut("timeline") {
-        convert_timeline(timeline, frame_rate);
+        drop_measured(timeline);
     }
     value["format_version"] = json!(7);
 }
 
-/// Stabilization as v6 stored it: one correction per frame, with no source time.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct V6Stabilization {
-    samples: Vec<V6StabilizeSample>,
-    zoom: f64,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct V6StabilizeSample {
-    translate_x: f64,
-    translate_y: f64,
-    rotation: f64,
-    scale: f64,
-}
-
-/// Deflicker as v6 stored it: one bare gain per frame.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct V6Deflicker {
-    gains: Vec<f64>,
-}
-
-/// The clip's frame grid as v6 sampled it: frame `i` is at clip time `i * step`, and the renderer
-/// shows that frame through the clip's speed and trim.
-struct FrameGrid {
-    map: TimeMap,
-    duration: Ticks,
-    reverse: bool,
-    step: i64,
-}
-
-impl FrameGrid {
-    fn new(clip: &Map<String, Value>, frame_rate: Option<FrameRate>) -> Option<FrameGrid> {
-        let step = frame_rate?.ticks_per_frame().0;
-        let duration: Ticks = field(clip, "duration")?;
-        let trim_in: Ticks = field(clip, "trim_in")?;
-        let speed: Speed = match clip.get("speed") {
-            Some(value) => serde_json::from_value(value.clone()).ok()?,
-            None => Speed::default(),
+fn drop_measured(timeline: &mut Value) {
+    for list in ["main", "overlay", "audio"] {
+        let clips = match timeline.get_mut(list) {
+            Some(Value::Array(tracks)) => tracks.iter_mut().collect(),
+            Some(track) => vec![track],
+            None => Vec::new(),
         };
-        if step <= 0 || duration.0 <= 0 {
-            return None;
-        }
-        let map = TimeMap::new(&speed, trim_in, duration).ok()?;
-        Some(FrameGrid {
-            map,
-            duration,
-            reverse: speed.reverse,
-            step,
-        })
-    }
-
-    /// The source time shown at each of `len` frames, or None when `len` is not this clip's frame
-    /// count. The count is checked before any time is computed.
-    fn source_times(&self, len: usize) -> Option<Vec<Ticks>> {
-        let count = self.duration.0.checked_add(self.step - 1)? / self.step;
-        if i64::try_from(len).ok()? != count {
-            return None;
-        }
-        (0..count)
-            .map(|i| {
-                let rel = Ticks(i.checked_mul(self.step)?);
-                shown_source_time(&self.map, self.duration, self.reverse, rel).ok()
-            })
-            .collect()
-    }
-}
-
-fn field<T: DeserializeOwned>(object: &Map<String, Value>, key: &str) -> Option<T> {
-    serde_json::from_value(object.get(key)?.clone()).ok()
-}
-
-fn convert_stabilization(value: Value, grid: Option<&FrameGrid>) -> Option<Value> {
-    let v6: V6Stabilization = serde_json::from_value(value).ok()?;
-    let times = grid?.source_times(v6.samples.len())?;
-    let samples: Vec<StabilizeSample> = v6
-        .samples
-        .iter()
-        .zip(times)
-        .map(|(s, at)| StabilizeSample {
-            at,
-            translate_x: s.translate_x,
-            translate_y: s.translate_y,
-            rotation: s.rotation,
-            scale: s.scale,
-        })
-        .collect();
-    let stabilization = Stabilization {
-        samples: keyed_by_source_time(samples, |s| s.at),
-        zoom: v6.zoom,
-    };
-    if !stabilization.validate() {
-        return None;
-    }
-    serde_json::to_value(stabilization).ok()
-}
-
-fn convert_deflicker(value: Value, grid: Option<&FrameGrid>) -> Option<Value> {
-    let v6: V6Deflicker = serde_json::from_value(value).ok()?;
-    let times = grid?.source_times(v6.gains.len())?;
-    let gains: Vec<DeflickerGain> = v6
-        .gains
-        .iter()
-        .zip(times)
-        .map(|(&gain, at)| DeflickerGain { at, gain })
-        .collect();
-    let deflicker = Deflicker {
-        gains: keyed_by_source_time(gains, |g| g.at),
-    };
-    if !deflicker.validate() {
-        return None;
-    }
-    serde_json::to_value(deflicker).ok()
-}
-
-fn convert_timeline(timeline: &mut Value, frame_rate: Option<FrameRate>) {
-    if let Some(main) = timeline.get_mut("main") {
-        convert_track(main, frame_rate);
-    }
-    for list in ["overlay", "audio"] {
-        if let Some(Value::Array(tracks)) = timeline.get_mut(list) {
-            for track in tracks {
-                convert_track(track, frame_rate);
-            }
-        }
-    }
-}
-
-fn convert_track(track: &mut Value, frame_rate: Option<FrameRate>) {
-    let Some(Value::Array(clips)) = track.get_mut("clips") else {
-        return;
-    };
-    for clip in clips {
-        convert_clip(clip, frame_rate);
-    }
-}
-
-fn convert_clip(clip: &mut Value, frame_rate: Option<FrameRate>) {
-    let Some(object) = clip.as_object_mut() else {
-        return;
-    };
-    let stabilization = object.remove("stabilization").filter(|v| !v.is_null());
-    let deflicker = object.remove("deflicker").filter(|v| !v.is_null());
-    if stabilization.is_some() || deflicker.is_some() {
-        let grid = FrameGrid::new(object, frame_rate);
-        let mut again = Map::new();
-        if let Some(value) = stabilization {
-            match convert_stabilization(value, grid.as_ref()) {
-                Some(converted) => {
-                    object.insert("stabilization".into(), converted);
-                }
-                None => {
-                    again.insert("stabilize".into(), json!(true));
+        for clip in clips
+            .into_iter()
+            .filter_map(|track| track.get_mut("clips")?.as_array_mut())
+            .flatten()
+        {
+            for kind in ["stabilization", "deflicker"] {
+                if let Some(setting) = clip.get_mut(kind).filter(|setting| setting.is_object()) {
+                    *setting = json!({});
                 }
             }
-        }
-        if let Some(value) = deflicker {
-            match convert_deflicker(value, grid.as_ref()) {
-                Some(converted) => {
-                    object.insert("deflicker".into(), converted);
-                }
-                None => {
-                    again.insert("deflicker".into(), json!(true));
-                }
+            if let Some(nested) = clip.get_mut("kind").and_then(|k| k.get_mut("timeline")) {
+                drop_measured(nested);
             }
         }
-        if !again.is_empty() {
-            object.insert("analyse_again".into(), Value::Object(again));
-        }
-    }
-    if let Some(timeline) = object.get_mut("kind").and_then(|k| k.get_mut("timeline")) {
-        convert_timeline(timeline, frame_rate);
     }
 }
 
@@ -337,7 +169,9 @@ fn upgrade_track(track: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::{Deflicker, Stabilization};
     use crate::project::{Id, Project};
+    use crate::time::Ticks;
 
     const V1: &str = include_str!("../tests/fixtures/project_v1.json");
     const V2: &str = include_str!("../tests/fixtures/project_v2.json");
@@ -480,23 +314,16 @@ mod tests {
     }
 
     #[test]
-    fn v6_fixture_keeps_analysis_that_still_fits_and_names_the_clip_where_it_does_not() {
+    fn v6_fixture_keeps_that_clips_are_stabilized_and_measures_them_again() {
         let project = Project::from_json(V6).unwrap();
         let clips = &project.timeline.main.clips;
-        let times: Vec<i64> = clips[0]
-            .stabilization
-            .as_ref()
-            .unwrap()
-            .samples
-            .iter()
-            .map(|sample| sample.at.0)
-            .collect();
-        let frame = 23_520_000;
-        assert_eq!(times, [10 * frame, 11 * frame, 12 * frame, 13 * frame]);
-        assert_eq!(clips[0].deflicker.as_ref().unwrap().gains[1].gain, 0.9);
-        // Trimmed from four frames to two after it was analysed.
-        assert!(clips[1].stabilization.is_none());
-        assert_eq!(project.clips_to_analyse_again(), [Id(4)]);
+        let measure = Some(Stabilization {
+            strength: 1.0,
+            analysis: None,
+        });
+        assert_eq!(clips[0].stabilization, measure);
+        assert_eq!(clips[0].deflicker, Some(Deflicker { analysis: None }));
+        assert_eq!(clips[1].stabilization, measure);
         let json = project.to_json().unwrap();
         assert_eq!(Project::from_json(&json).unwrap(), project);
     }

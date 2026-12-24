@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::canvas::{Background, Canvas};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
-use crate::clip::ClipKind;
+use crate::clip::{ClipKind, SourceColor};
 use crate::color::Rgba;
 use crate::effects::ParamValue;
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
-use crate::project::{Asset, AssetKind, Id, Marker, ProjectError, Track, TrackKind};
+use crate::project::{Asset, AssetKind, Group, Id, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
@@ -96,6 +96,14 @@ pub enum OpError {
     TrackLocked(Id),
     #[error("clip {clip} would overlap clip {other} on track {track}")]
     Overlap { track: Id, clip: Id, other: Id },
+    #[error(
+        "clip {0} is linked to or grouped with this one and held in place by the main track: move that clip instead, unlink it, or move this one alone"
+    )]
+    HeldByMain(Id),
+    #[error(
+        "clip {0} cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track"
+    )]
+    CannotLink(Id),
     #[error("invalid {0}")]
     Invalid(&'static str),
     #[error("an asset with path {0:?} already exists")]
@@ -226,6 +234,10 @@ pub enum Operation {
         #[serde(default)]
         chroma_key: Option<ChromaKey>,
     },
+    SetSourceColor {
+        clip: Id,
+        source_color: SourceColor,
+    },
     SetAdjustment {
         clip: Id,
         adjustments: Adjustments,
@@ -348,6 +360,9 @@ pub enum Operation {
         label: String,
         #[serde(default = "marker_color")]
         color: Rgba,
+        /// Keep its place on the main-track clip under it.
+        #[serde(default)]
+        follow: bool,
     },
     MoveMarker {
         marker: Id,
@@ -446,6 +461,38 @@ pub enum Operation {
         clip: Id,
     },
 
+    // ---- clips that belong together ----
+    /// Keeps two or more clips in sync from now on, as they are placed now. Every edit of one that
+    /// changes its time is made to all of them.
+    LinkClips {
+        clips: Vec<Id>,
+    },
+    UnlinkClips {
+        clips: Vec<Id>,
+    },
+    /// Moves the clips linked to `clip` so that they play in sync again.
+    SyncLink {
+        clip: Id,
+    },
+    /// Groups clips so that moving one moves all. A group inside `clips` stays one, inside the new.
+    GroupClips {
+        clips: Vec<Id>,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    ReleaseGroup {
+        group: Id,
+    },
+    /// Whether a clip or marker keeps its place on the main-track clip under it.
+    SetFollow {
+        item: Id,
+        on: bool,
+    },
+    /// A batch that edits only the clips it names, not those linked to them or grouped with them.
+    Alone {
+        ops: Vec<Operation>,
+    },
+
     // ---- teleprompter ----
     /// Sets the presenter's script and scroll settings (an empty script clears the prompter).
     SetTeleprompter {
@@ -477,6 +524,31 @@ fn linear() -> Interpolation {
 }
 
 impl Operation {
+    /// The clip whose time this operation changes, when clips linked to it change with it. Moves
+    /// are not among them: those are settled by position.
+    pub(crate) fn retimed_clip(&self) -> Option<Id> {
+        match self {
+            Operation::TrimClip { clip, .. }
+            | Operation::SplitClip { clip, .. }
+            | Operation::DeleteClip { clip, .. }
+            | Operation::DuplicateClip { clip, .. }
+            | Operation::SetSpeed { clip, .. }
+            | Operation::SetSpeedCurve { clip, .. }
+            | Operation::Reverse { clip, .. }
+            | Operation::Freeze { clip, .. } => Some(*clip),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn changes_speed(&self) -> bool {
+        matches!(
+            self,
+            Operation::SetSpeed { .. }
+                | Operation::SetSpeedCurve { .. }
+                | Operation::Reverse { .. }
+        )
+    }
+
     /// The snake_case operation name (the `op` tag).
     pub fn name(&self) -> String {
         match serde_json::to_value(self) {
@@ -584,6 +656,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Captions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<Group>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleprompter: Option<Teleprompter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<bool>,
@@ -620,6 +694,7 @@ impl Patch {
             assets,
             markers,
             captions,
+            groups,
             teleprompter,
             magnet,
             layout,
@@ -631,6 +706,7 @@ impl Patch {
         keep_older(&mut self.assets, assets);
         keep_older(&mut self.markers, markers);
         keep_older(&mut self.captions, captions);
+        keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);
         keep_older(&mut self.magnet, magnet);
         keep_older(&mut self.layout, layout);

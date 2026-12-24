@@ -26,7 +26,7 @@ struct Step {
 
 fn step() -> impl Strategy<Value = Step> {
     (
-        0u8..44,
+        0u8..54,
         any::<usize>(),
         any::<usize>(),
         -3i64..40,
@@ -54,11 +54,11 @@ fn track_ids(p: &Project) -> Vec<(Id, TrackKind)> {
     p.timeline.tracks().map(|(t, k)| (t.id, k)).collect()
 }
 
-fn pick<T: Copy>(items: &[T], i: usize) -> Option<T> {
+fn pick<T: Clone>(items: &[T], i: usize) -> Option<T> {
     if items.is_empty() {
         None
     } else {
-        Some(items[i % items.len()])
+        Some(items[i % items.len()].clone())
     }
 }
 
@@ -169,6 +169,7 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
             time: start,
             label: "m".into(),
             color: Rgba::GREEN,
+            follow: false,
         },
         20 => Operation::RemoveMarker {
             marker: p.markers.first()?.id,
@@ -267,6 +268,54 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
         41 => Operation::ReleaseCaptions { clip },
         42 => Operation::RemoveCue {
             cue: p.captions.sets.first()?.cues.first()?.id,
+        },
+        // Separated sound is linked, so it stands for most links.
+        43 | 44 => Operation::ExtractAudio { clip, track: None },
+        45 => {
+            let other = pick(&clips, s.b)?;
+            // Two pieces of one recording are linked by what they play, and may start out of sync.
+            if p.clip(clip)?.kind == p.clip(other)?.kind {
+                return None;
+            }
+            Operation::LinkClips {
+                clips: vec![clip, other],
+            }
+        }
+        46 => Operation::UnlinkClips { clips: vec![clip] },
+        47 => Operation::GroupClips {
+            clips: vec![clip, pick(&clips, s.b)?],
+            name: None,
+        },
+        48 => Operation::ReleaseGroup {
+            group: pick(&p.groups, s.b).map(|g| g.id)?,
+        },
+        49 | 50 => Operation::SetFollow {
+            item: p.markers.first().map_or(clip, |marker| {
+                if s.b.is_multiple_of(3) {
+                    marker.id
+                } else {
+                    clip
+                }
+            }),
+            on: !s.b.is_multiple_of(4),
+        },
+        51 => Operation::Alone {
+            ops: vec![Operation::TrimClip {
+                clip,
+                edge: if s.b.is_multiple_of(2) {
+                    Edge::Head
+                } else {
+                    Edge::Tail
+                },
+                delta: Ticks((s.x - 8) * SEC / 3),
+                ripple: false,
+            }],
+        },
+        52 => Operation::Alone {
+            ops: vec![Operation::SplitClip {
+                clip,
+                at: Ticks(s.x * SEC + s.y * SEC / 7),
+            }],
         },
         _ => Operation::AddClip {
             track: other_track,
@@ -390,6 +439,36 @@ fn captions_follow_the_sound(p: &Project) {
     }
 }
 
+/// Linked clips play their material at the same moment, whatever was done to one of them.
+fn linked_clips_are_in_sync(p: &Project) {
+    let clips: Vec<_> = p.timeline.tracks().flat_map(|(t, _)| &t.clips).collect();
+    for a in &clips {
+        let Some(link) = a.link else { continue };
+        let partners = clips
+            .iter()
+            .filter(|b| b.link.is_some_and(|l| l.id == link.id));
+        assert!(partners.clone().count() > 1, "a link of one");
+        assert_eq!(p.out_of_sync(a.id), None);
+        for b in partners {
+            let from = a.start.max(b.start);
+            let to = a.end().unwrap().min(b.end().unwrap());
+            for at in [from, Ticks(from.0 + (to.0 - from.0) / 2), Ticks(to.0 - 1)] {
+                if from >= to {
+                    continue;
+                }
+                let plays = |clip: &reframe_core::Clip| {
+                    let map = clip.time_map().unwrap();
+                    let source = map.source_time(Ticks(at.0 - clip.start.0)).unwrap();
+                    source.0 - clip.link.unwrap().sync.0
+                };
+                // A millisecond at the highest speed the steps use.
+                let apart = (plays(a) - plays(b)).abs();
+                assert!(apart <= 8 * SEC / 1000, "{apart} ticks apart at {at:?}");
+            }
+        }
+    }
+}
+
 fn first_diff(a: &serde_json::Value, b: &serde_json::Value, path: String) -> String {
     use serde_json::Value::{Array, Object};
     match (a, b) {
@@ -431,6 +510,7 @@ fn invariants(p: &Project) {
         );
     }
     captions_follow_the_sound(p);
+    linked_clips_are_in_sync(p);
     for (track, _) in p.timeline.tracks() {
         assert!(
             track
@@ -444,7 +524,7 @@ fn invariants(p: &Project) {
     if p.timeline.magnet {
         let mut t = Ticks::ZERO;
         for c in main {
-            assert!(c.start <= t || c.start == t || true);
+            assert_eq!(c.start, t, "the magnet leaves no gap");
             t = c.end().unwrap();
         }
     }

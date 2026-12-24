@@ -26,7 +26,7 @@ reframe has no server and no account, so the attack surface is **files the user 
 
 ## Project and media files
 
-- **Path confinement.** Asset paths are `media/…`, relative, forward slashes, no empty, `.` or `..` parts, no NUL, no backslash, no drive letters or absolute paths. Checked at load, tested. Imports copy or link into `media/` through the app, never by trusting a path in a file.
+- **Path confinement.** Asset paths are `media/…`, relative, forward slashes, no empty, `.` or `..` parts, no NUL, no backslash, no drive letters or absolute paths. Checked at load, tested. Imports clone or copy into `media/` through the app, never by trusting a path in a file.
 - **Symlinks** inside the project folder are not followed out of it when reading or writing assets (to be enforced and tested with the file layer).
 - **Limits.** Project file 16 MiB; canvas 16 to 8192 per side; 64 tracks; name 200 characters; clip counts, keyframe counts, text length and effect parameter ranges get limits when those features land. Decoders get frame-size and memory ceilings.
 - **Decompression and parser bombs.** Probe before decode; refuse absurd dimensions, durations and stream counts; cap subtitle file size and cue count.
@@ -50,7 +50,8 @@ No analytics, crash reporting, identifiers, advertising SDKs or telemetry, on an
 ## Mobile specifics
 
 - **Permissions are asked at the moment of use**, with a sentence saying why: photo library, microphone, camera, screen recording, notifications for export progress.
-- Imported media is copied or referenced through the platform's picker (security-scoped bookmarks on iOS, SAF URIs on Android) `[INFERENCE]`; no broad storage permission. The phone Import sheet uses `PHPickerViewController` on iOS and the system photo picker (`ACTION_PICK_IMAGES`, or `ACTION_GET_CONTENT` before Android 13) and `ACTION_OPEN_DOCUMENT` on Android: all run outside the app, so no photo-library or storage permission or usage string is declared. Each chosen item is copied into the app's temporary directory (`reframe-imports/`, cleared at the next pick) and then goes through `import_media`, so it is validated like any file.
+- **Linked media is not offered.** A project can only name files in its own `media/` folder. A link to an original elsewhere would have to be the user's choice on this device, kept outside the project file, because a project from someone else must never be able to point at the user's files. The reason to want it was disk space: on APFS, Btrfs and XFS an import is now a clone that takes no space and no time. Should linking be built for other disks, the list of links belongs in the app's settings, keyed by project and asset, and a project file still cannot ask for one.
+- Imported media is copied by the platform's picker into the app's temporary folder and moved from there into the project; no broad storage permission. The phone Import sheet uses `PHPickerViewController` on iOS and the system photo picker (`ACTION_PICK_IMAGES`, or `ACTION_GET_CONTENT` before Android 13) and `ACTION_OPEN_DOCUMENT` on Android: all run outside the app, so no photo-library or storage permission or usage string is declared. Each chosen item is copied into the app's temporary directory (`reframe-imports/`, cleared at the next pick) and then goes through `import_media`, so it is validated like any file.
 - Project folders live in the app's sandbox or a user-chosen location; sharing is through the OS share sheet.
 
 ## Supply chain

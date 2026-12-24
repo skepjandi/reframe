@@ -39,7 +39,26 @@ pub struct AudioDecoder {
     start_pts: i64,
     info: AudioInfo,
     packet: Packet,
+    reading: Option<Reading>,
+    /// Nothing was read yet, so the file stands at its beginning.
+    untouched: bool,
 }
+
+/// Where a decoder stopped, so that the next range can go on from there. Continuing gives the very
+/// samples of one long decode; a seek starts the resampler anew.
+struct Reading {
+    sample_rate: u32,
+    channels: u16,
+    resampler: Option<Resampler>,
+    /// What was decoded and may still be asked for.
+    buffer: SampleBuffer,
+    /// The codec was told that the file is over.
+    draining: bool,
+    finished: bool,
+}
+
+/// A range that begins at most this far after the last one is read up to, not sought.
+const READ_ON_SECONDS: i64 = 2;
 
 fn pick_audio_stream(input: &Input) -> Option<StreamDesc> {
     (0..input.stream_count())
@@ -67,6 +86,8 @@ impl AudioDecoder {
             start_pts: desc.start_time.unwrap_or(0),
             info,
             packet: Packet::new()?,
+            reading: None,
+            untouched: true,
         })
     }
 
@@ -91,32 +112,31 @@ impl AudioDecoder {
         if wanted == 0 {
             return Ok(out);
         }
-        let mut buffer = SampleBuffer::new(channels, start);
-        self.run(
-            range.start,
-            sample_rate,
-            channels,
-            &mut |chunk_origin, samples| {
-                buffer.push(chunk_origin, samples);
-                buffer.trim_before(start);
-                Ok(buffer.end() >= end)
-            },
-        )?;
-        buffer.copy_into(start, end, out.samples_mut());
+        let mut reading = match self.reading.take() {
+            Some(reading) if reading.goes_on(start, sample_rate, channels) => reading,
+            _ => self.start_at(range.start, sample_rate, channels)?,
+        };
+        while !reading.finished && reading.buffer.end() < end {
+            self.read_more(&mut reading)?;
+            reading.buffer.trim_before(start);
+        }
+        reading.buffer.copy_into(start, end, out.samples_mut());
+        self.reading = Some(reading);
         Ok(out)
     }
 
-    /// Seeks near `from`, then feeds resampled chunks `(first sample index, samples)` to `sink`
-    /// until it returns `true` or the file ends.
-    fn run(
-        &mut self,
-        from: Ticks,
-        sample_rate: u32,
-        channels: u16,
-        sink: &mut dyn FnMut(i64, &[f32]) -> Result<bool>,
-    ) -> Result<()> {
-        let preroll = Ticks(from.0 - PREROLL_SECONDS * TICKS_PER_SECOND);
-        if preroll.0 > 0 {
+    /// Whether [`AudioDecoder::decode`] from `at` goes on where the last one ended.
+    pub fn reads_on(&self, at: Ticks, sample_rate: u32) -> bool {
+        let start = at.to_samples_floor(sample_rate).unwrap_or(-1);
+        self.reading
+            .as_ref()
+            .is_some_and(|reading| reading.goes_on(start, sample_rate, reading.channels))
+    }
+
+    /// Goes to a little before `from`.
+    fn start_at(&mut self, from: Ticks, sample_rate: u32, channels: u16) -> Result<Reading> {
+        let preroll = Ticks((from.0 - PREROLL_SECONDS * TICKS_PER_SECOND).max(0));
+        if preroll > Ticks::ZERO || !self.untouched {
             let pts = self
                 .time_base
                 .floor_pts(preroll)?
@@ -124,70 +144,85 @@ impl AudioDecoder {
             self.input.seek(self.stream, pts)?;
             self.decoder.flush();
         }
-        let mut resampler: Option<Resampler> = None;
-        let mut origin: Option<i64> = None;
-        let mut staging: Vec<f32> = Vec::new();
-        let mut done = false;
-        let mut at_eof = false;
-        let mut flushed = false;
+        self.untouched = false;
+        Ok(Reading {
+            sample_rate,
+            channels,
+            resampler: None,
+            buffer: SampleBuffer {
+                channels: usize::from(channels),
+                origin: from.to_samples_floor(sample_rate)?,
+                samples: Vec::new(),
+            },
+            draining: false,
+            finished: false,
+        })
+    }
+
+    /// Decodes the next frame, or takes the last samples out of the resampler.
+    fn read_more(&mut self, reading: &mut Reading) -> Result<()> {
         let mut raw = RawFrame::new()?;
-        while !done {
+        loop {
             if self.decoder.receive(&mut raw)? {
                 if raw.nb_samples() == 0 || raw.sample_rate() == 0 || raw.channels() == 0 {
                     continue;
                 }
-                if resampler.is_none() {
-                    resampler = Some(Resampler::new(&raw, sample_rate, channels)?);
-                    let pts = raw
-                        .best_effort_pts()
-                        .or_else(|| raw.pts())
-                        .unwrap_or(self.start_pts);
-                    origin = Some(self.sample_index(pts, sample_rate)?);
-                }
-                if let (Some(rs), Some(at)) = (resampler.as_mut(), origin.as_mut()) {
-                    staging.clear();
-                    rs.convert(Some(&raw), &mut staging)?;
-                    done = sink(*at, &staging)?;
-                    *at += (staging.len() / usize::from(channels)) as i64;
-                }
-                continue;
+                let resampler = match &mut reading.resampler {
+                    Some(resampler) => resampler,
+                    none => {
+                        let pts = raw
+                            .best_effort_pts()
+                            .or_else(|| raw.pts())
+                            .unwrap_or(self.start_pts);
+                        let first = sample_index(
+                            pts - self.start_pts,
+                            &self.time_base,
+                            reading.sample_rate,
+                        )?;
+                        reading.buffer.origin = first;
+                        none.insert(Resampler::new(&raw, reading.sample_rate, reading.channels)?)
+                    }
+                };
+                return resampler.convert(Some(&raw), &mut reading.buffer.samples);
             }
-            if flushed {
-                break;
-            }
-            if at_eof {
-                self.decoder.send(None)?;
-                flushed = true;
-                continue;
+            if reading.draining {
+                reading.finished = true;
+                return match &mut reading.resampler {
+                    Some(resampler) => resampler.flush(&mut reading.buffer.samples),
+                    None => Ok(()),
+                };
             }
             match self.input.read(&mut self.packet) {
-                Ok(true) => {}
+                Ok(true) => {
+                    if self.packet.stream_index() == self.stream {
+                        self.decoder.send(Some(&self.packet))?;
+                    }
+                    self.packet.unref();
+                }
                 Ok(false) | Err(_) => {
-                    at_eof = true;
-                    continue;
+                    self.decoder.send(None)?;
+                    reading.draining = true;
                 }
             }
-            if self.packet.stream_index() == self.stream {
-                self.decoder.send(Some(&self.packet))?;
-            }
-            self.packet.unref();
         }
-        if !done && let (Some(rs), Some(at)) = (resampler.as_mut(), origin) {
-            staging.clear();
-            rs.flush(&mut staging)?;
-            sink(at, &staging)?;
-        }
-        Ok(())
     }
+}
 
-    /// The output sample index of stream timestamp `pts`, rounded to the nearest sample.
-    fn sample_index(&self, pts: i64, sample_rate: u32) -> Result<i64> {
-        let relative = i128::from(pts) - i128::from(self.start_pts);
-        let numerator = relative * i128::from(self.time_base.num) * i128::from(sample_rate);
-        let den = i128::from(self.time_base.den);
-        let rounded = (numerator * 2 + den).div_euclid(2 * den);
-        i64::try_from(rounded).map_err(|_| MediaError::OutOfRange("audio timestamp".to_owned()))
+impl Reading {
+    fn goes_on(&self, start: i64, sample_rate: u32, channels: u16) -> bool {
+        let ahead = READ_ON_SECONDS * i64::from(sample_rate);
+        (self.sample_rate, self.channels) == (sample_rate, channels)
+            && start >= self.buffer.origin
+            && start <= self.buffer.end().saturating_add(ahead)
     }
+}
+
+/// The output sample index of a time in stream units, rounded to the nearest sample.
+fn sample_index(at: i64, base: &TimeBase, sample_rate: u32) -> Result<i64> {
+    let numerator = i128::from(at) * i128::from(base.num) * i128::from(sample_rate);
+    let den = i128::from(base.den);
+    let rounded = (numerator * 2 + den).div_euclid(2 * den);
+    i64::try_from(rounded).map_err(|_| MediaError::OutOfRange("audio timestamp".to_owned()))
 }
 
 fn validate_request(range: &Range<Ticks>, sample_rate: u32, channels: u16) -> Result<(i64, i64)> {
@@ -221,36 +256,17 @@ fn validate_request(range: &Range<Ticks>, sample_rate: u32, channels: u16) -> Re
     Ok((start, end))
 }
 
-/// Interleaved samples starting at a known output sample index.
+/// Interleaved samples starting at a known output sample index. The first decoded frame fixes it;
+/// what follows is laid out without gaps (gaps in a file's timestamps are not reproduced).
 struct SampleBuffer {
     channels: usize,
     origin: i64,
     samples: Vec<f32>,
-    started: bool,
 }
 
 impl SampleBuffer {
-    fn new(channels: u16, origin: i64) -> SampleBuffer {
-        SampleBuffer {
-            channels: usize::from(channels),
-            origin,
-            samples: Vec::new(),
-            started: false,
-        }
-    }
-
     fn end(&self) -> i64 {
         self.origin + (self.samples.len() / self.channels) as i64
-    }
-
-    /// Appends a chunk that starts at sample `at`. The first chunk fixes the origin; later chunks
-    /// are laid out contiguously (timestamp gaps inside a file are not reproduced).
-    fn push(&mut self, at: i64, chunk: &[f32]) {
-        if !self.started {
-            self.origin = at;
-            self.started = true;
-        }
-        self.samples.extend_from_slice(chunk);
     }
 
     /// Drops samples before output index `start`; they cannot be part of the result.
@@ -324,9 +340,11 @@ pub fn waveform_peaks_cancellable(
         min: f32::INFINITY,
         max: f32::NEG_INFINITY,
     };
-    decoder.run(Ticks::ZERO, rate, 1, &mut |_, samples| {
+    let mut reading = decoder.start_at(Ticks::ZERO, rate, 1)?;
+    while !reading.finished {
         cancel.check()?;
-        for &sample in samples {
+        decoder.read_more(&mut reading)?;
+        for sample in reading.buffer.samples.drain(..) {
             current.min = current.min.min(sample);
             current.max = current.max.max(sample);
             partial += 1;
@@ -339,8 +357,7 @@ pub fn waveform_peaks_cancellable(
                 };
             }
         }
-        Ok(false)
-    })?;
+    }
     if partial > 0 {
         fine.push(current);
     }

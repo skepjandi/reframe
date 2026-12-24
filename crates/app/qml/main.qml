@@ -21,7 +21,18 @@ ApplicationWindow {
     }
     Updater { id: updater }
     readonly property var project: JSON.parse(backend.project)
-    readonly property var timelineData: JSON.parse(backend.timeline)
+    TimelineStore {
+        id: timelineStore
+        Component.onCompleted: apply(backend.timeline)
+    }
+    readonly property var timelineData: timelineStore.current
+    readonly property var playheadData: JSON.parse(backend.playhead)
+    // Playback was late even at the lowest quality, and there are no small copies yet to play instead.
+    property bool tooHeavy: false
+    onPlayheadDataChanged: if (playheadData.load === "behind" && !proxyData.useProxies)
+        tooHeavy = true
+    readonly property var zoomData: JSON.parse(backend.zoom)
+    readonly property var selectionData: JSON.parse(backend.selection)
     readonly property var teleprompterLive: JSON.parse(backend.teleprompter)
     readonly property var inspectorData: JSON.parse(backend.inspector)
     readonly property var assetData: JSON.parse(backend.assets)
@@ -29,6 +40,8 @@ ApplicationWindow {
     readonly property var registriesData: JSON.parse(backend.registries)
     readonly property var exportData: JSON.parse(backend.exportStatus)
     readonly property var proxyData: JSON.parse(backend.proxyStatus)
+    readonly property var importData: JSON.parse(backend.importStatus)
+    onImportDataChanged: if (importData.state === "finished") finishImport(importData)
     readonly property var transcribeData: JSON.parse(backend.transcribeStatus)
     readonly property var recentData: JSON.parse(backend.recent)
     readonly property var smartData: JSON.parse(backend.smartStatus)
@@ -94,7 +107,7 @@ ApplicationWindow {
     // the parts of the project an export can cover: all of it, or the selected clips' span
     readonly property var exportRanges: {
         var out = [{ label: "Whole timeline", start: 0, end: timelineData.duration }]
-        var chosen = allClips().filter(function (c) { return c.selected })
+        var chosen = allClips().filter(function (c) { return selectionData.clips.indexOf(c.id) >= 0 })
         if (chosen.length > 0)
             out.push({
                 label: chosen.length === 1 ? "Selected clip" : "Selected clips",
@@ -190,7 +203,7 @@ ApplicationWindow {
     function record(on) {
         if (on) {
             // the project plays along from the playhead, so the voice lands on the picture
-            if (act("start_voiceover", {}).ok && backend.playhead < timelineData.duration)
+            if (act("start_voiceover", {}).ok && playheadData.playhead < timelineData.duration)
                 act("play", {})
         } else {
             act("pause", {})
@@ -306,13 +319,27 @@ ApplicationWindow {
             }
         return fallback
     }
-    function addMediaAtDrop(assets, x, y) {
+    // Where something dropped at a point of the window lands on the timeline, for each kind of
+    // media; null outside the timeline.
+    function dropTargets(x, y) {
         var point = shell.timeline.mapFromItem(null, x, y)
         if (point.x < 0 || point.y < 0
                 || point.x > shell.timeline.width || point.y > shell.timeline.height)
+            return null
+        var targets = {}
+        var kinds = ["video", "audio", "image", "lut", ""]
+        for (var i = 0; i < kinds.length; i++)
+            targets[kinds[i]] = shell.timeline.dropAt(point.x, point.y, kinds[i])
+        return targets
+    }
+    function addMediaAtDrop(assets, x, y) {
+        addMediaTo(assets, dropTargets(x, y))
+    }
+    function addMediaTo(assets, targets) {
+        if (!targets)
             return
         var entry = assetData.assets.filter(function (item) { return String(item.id) === String(assets[0]) })[0]
-        var target = shell.timeline.dropAt(point.x, point.y, entry ? entry.kind : "")
+        var target = targets[entry ? entry.kind : ""]
         var args = { assets: assets }
         if (target) {
             args.start = String(target.start)
@@ -335,27 +362,37 @@ ApplicationWindow {
     function mediaPicked(paths, failed) {
         if (failed > 0)
             shell.toasts.show(failed === 1 ? "1 item could not be loaded" : failed + " items could not be loaded", "error")
-        importPaths(paths)
+        importPaths(paths, null, true)
     }
     // Media is copied into the project folder, so an unsaved project is saved first and the
     // chosen files wait for it.
-    function importPaths(paths, drop) {
+    // It arrives in the background; what was dropped is placed where it was dropped once it is there.
+    property var importTargets: ({})
+    function importPaths(paths, drop, picked) {
         if (paths.length === 0)
             return
+        var targets = drop ? dropTargets(drop.x, drop.y) : null
         withFolder(function () {
-            var result = act("import_media", { paths: paths })
-            var refused = result.ok ? (result.data.failed || []) : []
-            if (refused.length > 0)
-                shell.toasts.show(refused.length === 1 ? refused[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + refused[0].error
-                        : refused.length + " files were not imported. First: " + refused[0].error, "error")
-            // a phone has no media pool in view to drag from: what was picked goes on the timeline
-            if (result.ok && result.created.length > 0) {
-                if (drop)
-                    win.addMediaAtDrop(result.created, drop.x, drop.y)
-                else if (Theme.phone)
-                    act("add_to_timeline", { assets: result.created })
-            }
+            var result = act("start_import", { paths: paths, picked: picked === true })
+            if (result.ok)
+                importTargets[result.data.batch] = targets
         })
+    }
+    function finishImport(done) {
+        if (!(done.batch in importTargets))
+            return
+        var targets = importTargets[done.batch]
+        delete importTargets[done.batch]
+        if (done.failed.length > 0)
+            shell.toasts.show(done.failed.length === 1 ? done.failed[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + done.failed[0].error
+                    : done.failed.length + " files were not imported. First: " + done.failed[0].error, "error")
+        if (done.created.length === 0)
+            return
+        // a phone has no media pool in view to drag from: what was picked goes on the timeline
+        if (targets)
+            addMediaTo(done.created, targets)
+        else if (Theme.phone)
+            act("add_to_timeline", { assets: done.created })
     }
     function dropFiles(urls, x, y) {
         var paths = urls.map(function (url) { return url.toString() })
@@ -367,12 +404,12 @@ ApplicationWindow {
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
     function ensureClipSelected() {
-        if (timelineData.selection.clips.length > 0)
+        if (selectionData.clips.length > 0)
             return
         var clips = allClips()
         var pick = null
         for (var i = 0; i < clips.length && pick === null; i++)
-            if (backend.playhead >= clips[i].start && backend.playhead < clips[i].end)
+            if (playheadData.playhead >= clips[i].start && playheadData.playhead < clips[i].end)
                 pick = clips[i]
         if (pick === null && clips.length > 0)
             pick = clips[0]
@@ -460,10 +497,6 @@ ApplicationWindow {
         recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
         if (recoverableOps > 0)
             recoveryDialog.open()
-        var again = result.data && result.data.analyse_again ? result.data.analyse_again.length : 0
-        if (again > 0)
-            shell.toasts.show(again === 1 ? "1 clip has to be stabilized or freed of flicker again, in Smart tools"
-                                          : again + " clips have to be stabilized or freed of flicker again, in Smart tools", "info")
         var skipped = result.data && result.data.unavailable ? result.data.unavailable.length : 0
         if (skipped > 0)
             shell.toasts.show((skipped === 1 ? "1 effect or animation needs" : skipped + " effects or animations need")
@@ -476,7 +509,7 @@ ApplicationWindow {
                     id: String(track.id),
                     clips: track.clips.map(function (clip) {
                         return Object.assign({}, clip, {
-                            id: String(clip.id), label: clip.name,
+                            id: String(clip.id), label: clip.name, on_main: track.kind === "main",
                             sourceOffset: clip.source_offset === null ? undefined : clip.source_offset,
                             sourceDuration: clip.source_duration === null ? undefined : clip.source_duration
                         })
@@ -487,6 +520,10 @@ ApplicationWindow {
                 return Object.assign({}, marker, { id: String(marker.id), at: marker.time })
             })
         }
+    }
+    // An edit of timeline clips: of the named ones only while linked clips are edited alone.
+    function edit(action, args) {
+        return act(action, Object.assign({ alone: shell.timeline.alone }, args))
     }
     function allClips() {
         var clips = []
@@ -587,7 +624,7 @@ ApplicationWindow {
         if (LayoutClass.name !== e2eClass)
             return e2eFail("the " + e2eClass + " layout did not come back at " + win.width + " px: "
                            + LayoutClass.name)
-        var actual = timelineData.selection.clips.map(function (id) { return String(id) })
+        var actual = selectionData.clips.map(function (id) { return String(id) })
         if (actual.length !== selection.length || actual[0] !== selection[0])
             return e2eFail("selection did not survive layout changes")
     }
@@ -671,7 +708,7 @@ ApplicationWindow {
             var dropY = Theme.rulerHeight + Theme.trackGap + Theme.trackHeight / 2
             var target = shell.timeline.mapToItem(null, shell.timeline.headerWidth + dropX, dropY)
             var frame = TimelineMath.frame(shell.timeline.fpsNum, shell.timeline.fpsDen)
-            e2eDropTick = Math.round((dropX / timelineData.pps * TimelineMath.tps) / frame) * frame
+            e2eDropTick = Math.round((dropX / zoomData.pps * TimelineMath.tps) / frame) * frame
             // The spine is magnetic by default: it would compact the dropped clip to 0, so the
             // session drops the way a user with the magnet off does, to check the exact tick.
             e2eAction("set_magnet", { on: false })
@@ -876,9 +913,14 @@ ApplicationWindow {
                 shell.toasts.show(backend.message, "error")
         }
         function onTimelineChanged() {
-            shell.timeline.selection = timelineData.selection.clips.map(function (id) { return String(id) })
-            shell.timeline.pixelsPerSecond = timelineData.pps
+            timelineStore.apply(backend.timeline)
             shell.timeline.snapping = timelineData.snapping
+        }
+        function onSelectionChanged() {
+            shell.timeline.selection = selectionData.clips.map(function (id) { return String(id) })
+        }
+        function onZoomChanged() {
+            shell.timeline.pixelsPerSecond = zoomData.pps
         }
     }
 
@@ -892,12 +934,12 @@ ApplicationWindow {
         fpsDen: project.fps_den
         duration: timelineData.duration
         // the clock's own property: the timeline snapshot is not republished while playing
-        playhead: backend.playhead
+        playhead: playheadData.playhead
         playing: backend.playing
-        pixelsPerSecond: timelineData.pps
+        pixelsPerSecond: zoomData.pps
         snapping: timelineData.snapping
         tracks: displayTimeline.tracks
-        selection: timelineData.selection.clips.map(function (id) { return String(id) })
+        selection: selectionData.clips.map(function (id) { return String(id) })
         markers: displayTimeline.markers
         canExport: project.clip_count > 0
         exportStatus: exportData
@@ -1026,7 +1068,16 @@ ApplicationWindow {
         }
         magnet: project.magnet
         previewScale: timelineData.preview_scale
-        player.looping: timelineData.loop_enabled
+        player.looping: playheadData.loop_enabled
+        player.load: playheadData.load
+        player.soundPending: playheadData.sound_pending
+        player.offerCopies: win.tooHeavy
+        player.onCopiesRequested: {
+            win.tooHeavy = false
+            // They are used in the player once they are there.
+            act("generate_proxies", {})
+        }
+        player.onCopiesDeclined: win.tooHeavy = false
         player.cropping: win.cropping
         player.canCrop: win.canCrop
         player.picking: win.pickingColor
@@ -1044,7 +1095,9 @@ ApplicationWindow {
         onTrackAddRequested: kind => act("add_track", { kind: kind })
         onMarkerActionRequested: (action, marker) => action === "remove"
                 ? act("remove_marker", { marker: marker })
-                : act("move_marker", { marker: marker, time: String(backend.playhead) })
+                : action === "follow"
+                ? act("set_follow", { marker: marker, on: !timelineData.markers.some(function (m) { return String(m.id) === marker && m.follow === true }) })
+                : act("move_marker", { marker: marker, time: String(playheadData.playhead) })
         onClipActionRequested: action => {
             if (action === "freeze") act("freeze_frame", {})
             else if (action === "extract_audio") act("extract_audio", {})
@@ -1052,13 +1105,15 @@ ApplicationWindow {
             else if (action === "follow_motion") act("follow_motion", {})
             else if (action === "group") act("group_clips", {})
             else if (action === "ungroup") act("ungroup_clip", {})
-            else if (action === "ripple_delete") act("delete_clips", { ripple: true })
+            else if (action === "ripple_delete") edit("delete_clips", { ripple: true })
+            else if (action === "set_follow") act("set_follow", { on: !(shell.selectedClip && shell.selectedClip.follow === true) })
+            else act(action, {})
         }
         onImportRequested: win.requestImport()
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
                 : win.newProject(1080, 1920)
-        onDuplicateRequested: act("duplicate_clips", {})
+        onDuplicateRequested: edit("duplicate_clips", {})
         onBackRequested: win.page = "home"
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
         onShortcutsResetRequested: win.resetShortcuts()
@@ -1080,20 +1135,20 @@ ApplicationWindow {
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
-            act("move_clip", { clip: clip, track: toTrack, start: String(start), snap: timeline.snapping })
+            edit("move_clip", { clip: clip, track: toTrack, start: String(start), snap: timeline.snapping })
         timeline.onClipTrimmed: (clip, edge, start, duration) => {
             var old = TimelineMath.find(timeline.tracks, clip).clip
             var delta = edge === "start" ? start - old.start : start + duration - old.start - old.duration
-            act("trim_clip", { clip: clip, edge: edge === "start" ? "head" : "tail",
+            edit("trim_clip", { clip: clip, edge: edge === "start" ? "head" : "tail",
                                delta: String(delta), snap: timeline.snapping })
         }
-        timeline.onClipsMoved: (clips, delta) => act("move_clips", { clips: clips, delta: String(delta) })
+        timeline.onClipsMoved: (clips, delta) => edit("move_clips", { clips: clips, delta: String(delta) })
         timeline.onClipsSplit: (clips, at) => {
             act("seek", { time: String(at) })
-            act("split_at_playhead", { clips: clips })
+            edit("split_at_playhead", { clips: clips })
         }
         // other clips stay where they are; the magnet closes the main track's gap by itself
-        timeline.onDeleteRequested: ids => act("delete_clips", { clips: ids, ripple: false })
+        timeline.onDeleteRequested: ids => edit("delete_clips", { clips: ids, ripple: false })
         timeline.onTrackReordered: (track, step) => {
             var entry = timelineData.tracks.filter(function (t) { return String(t.id) === track })[0]
             if (entry)
@@ -1115,7 +1170,9 @@ ApplicationWindow {
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
+            importStatus: importData
             onImportRequested: win.requestImport()
+            onImportCancelRequested: act("cancel_import", {})
             library: win.libraryFolder !== ""
             onSaveAsRequested: win.saveAs()
             onIncludedImported: key => win.importIncluded(key)
@@ -1155,7 +1212,7 @@ ApplicationWindow {
             hasPicture: inspectorData.kind === "video"
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
-            again: inspectorData.analyse_again
+            measuring: inspectorData.measuring
             mediaName: {
                 var asset = assetData.assets.filter(function (a) { return String(a.id) === win.mediaSelection })[0]
                 return asset ? asset.name : ""
@@ -1515,7 +1572,7 @@ ApplicationWindow {
         canvasWidth: project.width
         canvasHeight: project.height
         canvasFps: project.fps
-        playheadTicks: String(backend.playhead)
+        playheadTicks: String(playheadData.playhead)
         ranges: win.exportRanges
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
@@ -1539,7 +1596,7 @@ ApplicationWindow {
             canvasWidth: project.width
             canvasHeight: project.height
             canvasFps: project.fps
-            playheadTicks: String(backend.playhead)
+            playheadTicks: String(playheadData.playhead)
             ranges: win.exportRanges
         }
     }

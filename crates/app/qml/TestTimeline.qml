@@ -23,6 +23,8 @@ QtObject {
         applied()
         touchClass()
         performance()
+        delegates()
+        linkedClips()
     }
 
     function tracks() {
@@ -32,7 +34,7 @@ QtObject {
                 { id: "B", start: 3 * tps, duration: 2 * tps, label: "B" }] },
             { id: "o1", kind: "overlay", name: "Overlay", clips: [{ id: "C", start: 0, duration: 1 * tps, label: "C" }] },
             { id: "a1", kind: "audio", name: "Music", clips: [
-                { id: "M", start: 0, duration: 4 * tps, label: "M", peaks: [0.2, 0.8, 0.5, 0.9, 0.3] }] },
+                { id: "M", start: 0, duration: 4 * tps, label: "M" }] },
             { id: "l1", kind: "video", name: "Locked", locked: true, clips: [{ id: "L", start: 6 * tps, duration: 1 * tps, label: "L" }] }
         ]
     }
@@ -578,6 +580,88 @@ QtObject {
         t.check(zoom < 250, "zooming averages " + zoom.toFixed(1) + " ms per step (budget 250)")
         var far = view.clipRect("c499")
         t.check(far !== null && far.x > 0, "the last clip is placed")
+        t.clear()
+    }
+
+    // The clip delegates of a view, by clip id. Walks the item tree: each ClipItem carries a clipId.
+    function delegatesById(item, out) {
+        out = out || {}
+        if (item.clipId !== undefined && item.visible)
+            out[String(item.clipId)] = item
+        for (var i = 0; i < item.children.length; i++)
+            delegatesById(item.children[i], out)
+        return out
+    }
+
+    function sameDelegates(a, b) {
+        var keys = Object.keys(a)
+        if (keys.length !== Object.keys(b).length)
+            return false
+        for (var k = 0; k < keys.length; k++)
+            if (b[keys[k]] !== a[keys[k]])
+                return false
+        return true
+    }
+
+    function clipRecord(id, track, start, duration) {
+        return { id: id, track: track, kind: "video", name: String(id), start: start, duration: duration, end: start + duration }
+    }
+
+    function storeDelta(full, header, rows, clips, removed) {
+        return JSON.stringify({ full: full, header: header, captions: full ? [] : null, tracks: rows, clips: clips, removed: removed })
+    }
+
+    // A drag tells the host whether linked clips stay behind: with Alt, or while the toggle is off.
+    function linkedClips() {
+        var view = make()
+        var data = tracks()
+        data[0].clips[0].link = 7
+        data[0].clips[0].out_of_sync = tps / 5
+        view.tracks = data
+        t.settle()
+        var clip = delegatesById(view)["A"]
+        t.check(t.texts(clip).indexOf("0.20 s late") >= 0, "a clip out of sync says by how much")
+        t.check(clip.Accessible.description.indexOf("out of sync, 0.20 s late") >= 0, "and to a screen reader")
+        var alone = []
+        view.clipMoved.connect(function () { alone.push(view.alone) })
+        function drag(mods) {
+            var at = delegatesById(view)["A"].mapToItem(null, 40, Theme.trackHeight / 2)
+            t.drag(at, Qt.point(at.x + 90, at.y), false, mods)
+        }
+        drag(0)
+        drag(Qt.AltModifier)
+        view.linkedEditing = false
+        drag(0)
+        t.same(alone, [false, true, true], "Alt and the toggle leave linked clips behind")
+        t.clear()
+    }
+
+    // A playhead move and a one-clip change keep the clip delegates the view already has.
+    function delegates() {
+        var store = t.make("TimelineStore {}")
+        var header = { duration: 10 * tps, snapping: true, magnet: false, preview_scale: 1, markers: [], teleprompter: {} }
+        var rows = [
+            { id: 1, kind: "video", index: 0, name: "Main", locked: false, muted: false, hidden: false, solo: false, magnetic: false, clip_ids: [11, 12] },
+            { id: 2, kind: "audio", index: 1, name: "Music", locked: false, muted: false, hidden: false, solo: false, magnetic: false, clip_ids: [21] }]
+        store.apply(storeDelta(true, header, rows, [clipRecord(11, 1, 0, 2 * tps), clipRecord(12, 1, 3 * tps, 2 * tps), clipRecord(21, 2, 0, 4 * tps)], []))
+
+        var view = make()
+        view.tracks = store.current.tracks
+        t.settle()
+        var before = delegatesById(view)
+        t.eq(Object.keys(before).length, 3, "three clips have delegates")
+
+        view.playhead = 4 * tps
+        t.settle()
+        t.check(sameDelegates(before, delegatesById(view)), "a playhead move creates no clip delegate")
+
+        store.apply(storeDelta(false, null, null, [clipRecord(12, 1, 3 * tps, 3 * tps)], []))
+        view.tracks = store.current.tracks
+        t.settle()
+        var after = delegatesById(view)
+        t.check(after["11"] === before["11"] && after["21"] === before["21"], "a one-clip change keeps the other clip delegates")
+        t.check(after["12"] === before["12"], "the changed clip keeps its delegate")
+        t.eq(after["12"].duration, 3 * tps, "the changed clip shows its new duration")
         t.clear()
     }
 }

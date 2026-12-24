@@ -68,12 +68,11 @@ pub fn run(folder: &Path, command: SmartCommand) -> Result<(), String> {
         }
         SmartCommand::Stabilize { clip } => {
             let data = act(&mut state, "stabilize", json!({ "clip": clip }))?;
-            let zoom = data["zoom"].as_f64().unwrap_or(1.0);
-            format!("stabilize: {} samples, zoom {zoom:.3}", data["samples"])
+            format!("stabilize: {} pictures measured", data["pictures"])
         }
         SmartCommand::Deflicker { clip } => {
             let data = act(&mut state, "deflicker", json!({ "clip": clip }))?;
-            format!("deflicker: {} gains", data["gains"])
+            format!("deflicker: {} pictures measured", data["pictures"])
         }
         SmartCommand::Reframe { clip, aspect } => {
             let aspect = finite("--aspect", aspect)?;

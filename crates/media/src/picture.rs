@@ -1,8 +1,10 @@
-//! Still and animated images (PNG, APNG, JPEG, GIF, WebP, BMP, TIFF) behind one [`ImageSource`].
+//! Still and animated images (PNG, APNG, JPEG, GIF, WebP, BMP, TIFF, HEIC) behind one
+//! [`ImageSource`]. Photos with a colour profile are converted to sRGB.
 
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::Path;
+use std::sync::Arc;
 
 use image::codecs::bmp::BmpDecoder;
 use image::codecs::gif::GifDecoder;
@@ -15,6 +17,8 @@ use reframe_core::time::Ticks;
 use reframe_frame::{Frame, MAX_DIMENSION};
 
 use crate::error::{MediaError, Result};
+use crate::heif;
+use crate::icc::Profile;
 
 /// Decoded pixels of every animated frame together may not exceed this many bytes.
 const MAX_BYTES: u64 = 1 << 30;
@@ -26,7 +30,7 @@ const FALLBACK_DELAY_MS: i64 = 100;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageFrame {
-    pub frame: Frame,
+    pub frame: Arc<Frame>,
     /// How long the frame shows; zero for a still image.
     pub delay: Ticks,
 }
@@ -39,10 +43,16 @@ pub struct ImageSource {
 }
 
 impl ImageSource {
-    /// Decodes the image at `path`, applying EXIF orientation to JPEGs.
+    /// Decodes the image at `path`, turned the way the camera was held.
     pub fn open(path: impl AsRef<Path>) -> Result<ImageSource> {
         let path = path.as_ref();
         let fail = |message: String| MediaError::Image(path.to_path_buf(), message);
+        if heif::is_heif(path) {
+            return ImageSource::from_frames(vec![ImageFrame {
+                frame: Arc::new(heif::decode(path)?),
+                delay: Ticks::ZERO,
+            }]);
+        }
         let file = File::open(path).map_err(|e| MediaError::io(path, e))?;
         let reader = ImageReader::new(BufReader::new(file))
             .with_guessed_format()
@@ -108,7 +118,7 @@ impl ImageSource {
 
     /// The frame shown `t` into the animation, which loops forever. Stills and negative times
     /// give the first frame.
-    pub fn frame_at(&self, t: Ticks) -> &Frame {
+    pub fn frame_at(&self, t: Ticks) -> &Arc<Frame> {
         if self.frames.len() == 1 || self.total.0 <= 0 || t.0 < 0 {
             return &self.frames[0].frame;
         }
@@ -148,7 +158,7 @@ fn limits() -> Limits {
     limits
 }
 
-fn check_size(width: u32, height: u32) -> std::result::Result<(), MediaError> {
+pub(crate) fn check_size(width: u32, height: u32) -> std::result::Result<(), MediaError> {
     if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
         return Err(MediaError::TooLarge(u64::from(width), u64::from(height)));
     }
@@ -194,13 +204,18 @@ fn still<D: ImageDecoder>(mut decoder: D) -> std::result::Result<Vec<ImageFrame>
     check_size(width, height)?;
     decoder.set_limits(limits())?;
     let orientation = decoder.orientation()?;
+    let profile = decoder.icc_profile()?;
+    let profile = profile.and_then(|icc| Profile::parse(&icc));
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
     let rgba = image.into_rgba8();
     let (width, height) = rgba.dimensions();
-    let frame = Frame::from_rgba(width, height, rgba.into_raw()).map_err(MediaError::from)?;
+    let mut frame = Frame::from_rgba(width, height, rgba.into_raw()).map_err(MediaError::from)?;
+    if let Some(profile) = profile {
+        frame = profile.apply(frame)?;
+    }
     Ok(vec![ImageFrame {
-        frame,
+        frame: Arc::new(frame),
         delay: Ticks::ZERO,
     }])
 }
@@ -233,7 +248,7 @@ fn animated<'a, D: AnimationDecoder<'a>>(
         }
         let frame = Frame::from_rgba(width, height, rgba.into_raw()).map_err(MediaError::from)?;
         frames.push(ImageFrame {
-            frame,
+            frame: Arc::new(frame),
             delay: Ticks(delay_ms * TICKS_PER_MS),
         });
     }
@@ -337,8 +352,8 @@ mod tests {
 
     #[test]
     fn loop_lookup_handles_zero_total_and_rounding() {
-        let frame = Frame::filled(1, 1, [1, 2, 3, 255]).unwrap();
-        let other = Frame::filled(1, 1, [9, 9, 9, 255]).unwrap();
+        let frame = Arc::new(Frame::filled(1, 1, [1, 2, 3, 255]).unwrap());
+        let other = Arc::new(Frame::filled(1, 1, [9, 9, 9, 255]).unwrap());
         let animated = ImageSource::from_frames(vec![
             ImageFrame {
                 frame: frame.clone(),

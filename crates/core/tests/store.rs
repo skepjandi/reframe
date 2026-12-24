@@ -211,7 +211,10 @@ fn import_media_copies_safely_and_names_collisions() {
     fs::create_dir_all(&src).unwrap();
     let clip = write_media(&src, "My Holiday (1).MP4", b"video-bytes");
     let first = store.import_media(&clip).unwrap();
-    let second = store.import_media(&clip).unwrap();
+    let other_dir = dir.path().join("other");
+    fs::create_dir_all(&other_dir).unwrap();
+    let other = write_media(&other_dir, "My Holiday (1).MP4", b"other-bytes");
+    let second = store.import_media(&other).unwrap();
     let paths: Vec<&str> = store
         .project()
         .assets
@@ -222,10 +225,10 @@ fn import_media_copies_safely_and_names_collisions() {
         paths,
         vec!["media/My Holiday (1).mp4", "media/My Holiday (1)-1.mp4"]
     );
-    assert_ne!(first.created, second.created);
+    assert_ne!(first, second);
     assert_eq!(
         fs::read(store.folder().join(paths[1])).unwrap(),
-        b"video-bytes"
+        b"other-bytes"
     );
     assert_eq!(
         fs::read(&clip).unwrap(),
@@ -244,14 +247,14 @@ fn import_media_copies_safely_and_names_collisions() {
         assert_eq!(store.project().assets.last().unwrap().kind, kind);
     }
     // Hostile names are neutralised.
-    let weird = write_media(&src, "..hidden name.png", b"x");
+    let weird = write_media(&src, "..hidden name.png", b"hidden");
     store.import_media(&weird).unwrap();
     assert_eq!(
         store.project().assets.last().unwrap().path,
         "media/hidden name.png"
     );
     // Other scripts keep their names.
-    let accented = write_media(&src, "spaß & ünï 日本.png", b"x");
+    let accented = write_media(&src, "spaß & ünï 日本.png", b"accented");
     store.import_media(&accented).unwrap();
     assert_eq!(
         store.project().assets.last().unwrap().path,

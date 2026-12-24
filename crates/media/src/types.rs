@@ -141,6 +141,30 @@ impl ColourInfo {
         labelled && (self.is_hdr() || self.primaries != ColourPrimaries::Bt709)
     }
 
+    /// Primaries, transfer and matrix as the numbers of ITU-T H.273. 2 stands for unknown.
+    pub fn numbers(&self) -> (u8, u8, u8) {
+        let primaries = match self.primaries {
+            ColourPrimaries::Bt709 => 1,
+            ColourPrimaries::Bt2020 => 9,
+            ColourPrimaries::DisplayP3 => 12,
+            ColourPrimaries::Other => 2,
+        };
+        let transfer = match self.transfer {
+            ColourTransfer::Bt709 => 1,
+            ColourTransfer::Srgb => 13,
+            ColourTransfer::Pq => 16,
+            ColourTransfer::Hlg => 18,
+            ColourTransfer::Other => 2,
+        };
+        let matrix = match self.matrix {
+            ColourMatrix::Bt709 => 1,
+            ColourMatrix::Bt601 => 6,
+            ColourMatrix::Bt2020Ncl => 9,
+            ColourMatrix::Unspecified | ColourMatrix::Other => 2,
+        };
+        (primaries, transfer, matrix)
+    }
+
     /// Content peak in nits: MaxCLL, else mastering maximum, else 1000. Zero counts as absent.
     pub fn peak_nits(&self) -> u32 {
         [self.max_cll_nits, self.mastering_max_nits]

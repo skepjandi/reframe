@@ -46,13 +46,18 @@ pub fn frame_luma(frame: &Frame) -> f64 {
 }
 
 pub fn plan_deflicker(frames: &[Frame], cfg: &DeflickerConfig) -> Result<DeflickerPlan, AiError> {
+    let measured: Vec<f64> = frames.iter().map(frame_luma).collect();
+    plan_from_lumas(&measured, cfg)
+}
+
+/// The plan for pictures whose [`frame_luma`] is known, so that a long video need not be held.
+pub fn plan_from_lumas(measured: &[f64], cfg: &DeflickerConfig) -> Result<DeflickerPlan, AiError> {
     check_range("sigma_frames", cfg.sigma_frames, 0.0, 10_000.0)?;
     check_range("max_gain", cfg.max_gain, 1.0, 100.0)?;
-    if frames.is_empty() {
+    if measured.is_empty() {
         return Err(AiError::Empty("frame sequence"));
     }
-    let measured: Vec<f64> = frames.iter().map(frame_luma).collect();
-    Ok(plan_from_levels(&measured, cfg))
+    Ok(plan_from_levels(measured, cfg))
 }
 
 /// The plan for precomputed per-frame levels (parameters assumed valid).

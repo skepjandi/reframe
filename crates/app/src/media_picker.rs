@@ -8,7 +8,7 @@
 //!
 //! The native side copies what the user chose into the app's temporary directory (a gallery item is
 //! a handle, not a file) and reports the paths through [`reframe_media_picked`]. Those paths then go
-//! through the normal `import_media` action, which validates and copies them into the project. On
+//! through the normal `start_import` action, which validates them and moves them into the project. On
 //! other platforms there is no native picker and the shell falls back to the file dialog.
 
 use std::ffi::{CStr, c_char};

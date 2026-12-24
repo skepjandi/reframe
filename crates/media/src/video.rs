@@ -94,7 +94,9 @@ pub struct VideoDecoder {
     start_pts: i64,
     info: VideoInfo,
     hardware: HwPolicy,
-    /// Size of the scaled picture before rotation.
+    /// Size of the scaled picture before rotation, as the decoder was opened.
+    full: (u32, u32),
+    /// The same after [`VideoDecoder::set_shrink`].
     scaled: (u32, u32),
     scaler: Scaler,
     /// Set when the stream needs HDR or wide-gamut conversion; `None` keeps the legacy path.
@@ -192,6 +194,7 @@ impl VideoDecoder {
             time_base,
             start_pts,
             hardware,
+            full: scaled,
             scaled,
             scaler: Scaler::new()?,
             conversion,
@@ -229,6 +232,17 @@ impl VideoDecoder {
             (self.scaled.1, self.scaled.0)
         } else {
             self.scaled
+        }
+    }
+
+    /// Makes the next pictures `by` times smaller than the decoder was opened for. Only the
+    /// conversion after decoding changes, so this costs no seek.
+    pub fn set_shrink(&mut self, by: u32) {
+        let side = |full: u32| (f64::from(full) / f64::from(by.max(1))).round().max(1.0) as u32;
+        let scaled = (side(self.full.0), side(self.full.1));
+        if scaled != self.scaled {
+            self.scaled = scaled;
+            self.held = None;
         }
     }
 

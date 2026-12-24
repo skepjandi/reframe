@@ -146,16 +146,6 @@ fn smart_deflicker_improves_rendered_luma_stability() {
     let before = rendered_luma(&folder, (8 * FRAME) as i64, 20);
     let result = reframe(&["smart", f, "deflicker", &clip_id]);
     assert!(result.status.success(), "{}", text(&result.stderr));
-    let json = std::fs::read_to_string(folder.join("project.json")).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let clips = value["timeline"]["main"]["clips"].as_array().unwrap();
-    assert_eq!(
-        clips.last().unwrap()["deflicker"]["gains"]
-            .as_array()
-            .unwrap()
-            .len(),
-        20
-    );
     let after = rendered_luma(&folder, (8 * FRAME) as i64, 20);
     assert!(
         variance(&after) < variance(&before) * 0.5,

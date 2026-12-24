@@ -19,21 +19,24 @@ use reframe_core::{
     TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
-use reframe_render::{CutoutResolver, RenderOptions, Renderer};
+use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::import_job::Imports;
 use crate::library;
+use crate::measure::Measuring;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
-use crate::preview::{FrameProvider, MediaContext, ProviderHub};
+use crate::preview::{self, FrameProvider, MediaContext, PreviewLoad, ProviderHub};
 use crate::proxy_job::{ProxyJob, ProxyState, ProxyStatus};
 use crate::recent::{self, RecentProject};
 use crate::selection::{SelectMode, Selection};
 use crate::shortcuts::{self, Keymap};
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
+use crate::snapshots::TimelineBase;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::voiceover::{InputFactory, default_input_factory};
 
@@ -41,18 +44,24 @@ use crate::voiceover::{InputFactory, default_input_factory};
 pub const MIN_PPS: f64 = 1.0;
 pub const MAX_PPS: f64 = 4000.0;
 pub const DEFAULT_PPS: f64 = 80.0;
+/// Heavy jobs at the same time. A phone has the memory and the cooling for one.
+const JOB_LIMIT: usize = if cfg!(any(target_os = "ios", target_os = "android")) {
+    1
+} else {
+    4
+};
 /// A drag snaps to an edge this many screen pixels away.
 pub const SNAP_PIXELS: f64 = 8.0;
 pub const DEFAULT_PREVIEW_SCALE: f64 = 0.5;
 
 /// The project the session edits: a folder on disk, or scratch memory until the user picks one.
-struct Scratch {
+pub(crate) struct Scratch {
     project: Project,
     history: History,
     dirty: bool,
 }
 
-enum Doc {
+pub(crate) enum Doc {
     Memory(Box<Scratch>),
     Stored(Box<ProjectStore>),
 }
@@ -154,10 +163,16 @@ pub struct Changed {
     pub export: bool,
     /// Only the playhead moved (playback); the timeline structure is unchanged.
     pub playhead: bool,
+    /// The selection changed (which clips and track are selected).
+    pub selection: bool,
+    /// The zoom changed.
+    pub zoom: bool,
     /// The keyboard-shortcut keymap changed (a rebind or a reset).
     pub shortcuts: bool,
     /// Proxy-generation status changed.
     pub proxy: bool,
+    /// What is being imported changed.
+    pub import: bool,
     /// Transcription status changed.
     pub transcribe: bool,
     /// The running smart tool's status changed.
@@ -193,8 +208,11 @@ impl Changed {
             preview: true,
             export: true,
             playhead: true,
+            selection: true,
+            zoom: true,
             shortcuts: true,
             proxy: true,
+            import: true,
             transcribe: true,
             smart: true,
             recording: true,
@@ -210,8 +228,6 @@ pub struct OpenSummary {
     pub missing_media: Vec<(Id, String)>,
     /// The format version the file had, if it was older and was upgraded in memory.
     pub migrated_from: Option<u32>,
-    /// Clips whose stabilization or deflicker result the upgrade could not carry over.
-    pub analyse_again: Vec<Id>,
     /// Effects, transitions and the like that this build does not have; rendering skips them.
     pub unavailable: Vec<reframe_render::Unavailable>,
     /// Journal operations from a crashed session waiting for `recover_project`.
@@ -245,7 +261,7 @@ impl Gestures {
 }
 
 pub struct EditorState {
-    doc: Doc,
+    pub(crate) doc: Doc,
     pub(crate) config_dir: Option<PathBuf>,
     pub(crate) models_dir: Option<PathBuf>,
     /// The folder that holds every project (phones), with what was found in it.
@@ -267,7 +283,7 @@ pub struct EditorState {
     gestures: Gestures,
     pub(crate) assets: AssetCache,
     pub(crate) worker: MediaWorker,
-    events: Events,
+    pub(crate) events: Events,
     preview: FrameProvider,
     pub(crate) audio: AudioEngine,
     export: Option<ExportJob>,
@@ -275,11 +291,19 @@ pub struct EditorState {
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
     smart: Option<SmartJob>,
+    pub(crate) measuring: Measuring,
+    /// The sound of the clips that play, made ahead on its threads.
+    sound: Option<SoundCache>,
+    pub(crate) sound_pending: bool,
+    pub(crate) imports: Imports,
+    job_limit: usize,
     pub(crate) smart_status: SmartStatus,
     /// The last worker job number given out; a late event of an older job is ignored.
-    jobs: u64,
+    pub(crate) jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
+    /// See [`EditorState::alone`].
+    pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
     pub(crate) recorder: Option<reframe_audio::playback::Recorder>,
     /// Where the take being recorded goes on the timeline.
@@ -292,7 +316,10 @@ pub struct EditorState {
     recovery_pending: usize,
     missing_media: Vec<(Id, String)>,
     pub(crate) changed: Changed,
+    /// What the last timeline publish sent, so the next one sends only what changed.
+    pub(crate) timeline_base: Option<TimelineBase>,
     last_preview_frame: Option<(i64, u64)>,
+    pub(crate) load: PreviewLoad,
     last_error: Option<String>,
     error_count: u64,
 }
@@ -376,10 +403,16 @@ impl EditorState {
             proxy: None,
             proxy_status: ProxyStatus::idle(),
             smart: None,
+            measuring: Measuring::default(),
+            sound: None,
+            sound_pending: false,
+            imports: Imports::default(),
+            job_limit: JOB_LIMIT,
             smart_status: SmartStatus::default(),
             jobs: 0,
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
+            alone: false,
             input_factory: default_input_factory(),
             recorder: None,
             recording_from: Ticks::ZERO,
@@ -389,8 +422,10 @@ impl EditorState {
             snapshot: None,
             recovery_pending: 0,
             missing_media: Vec::new(),
+            timeline_base: None,
             changed: Changed::all(),
             last_preview_frame: None,
+            load: PreviewLoad::default(),
             last_error: None,
             error_count: 0,
         };
@@ -534,6 +569,8 @@ impl EditorState {
         ctx.root = root;
         ctx.project = Some(project);
         ctx.analyses = self.worker.results();
+        drop(ctx);
+        self.find_unmeasured();
     }
 
     pub fn take_changed(&mut self) -> Changed {
@@ -575,6 +612,9 @@ impl EditorState {
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
+        self.stop_measuring();
+        self.sound = None;
+        self.stop_importing();
         self.smart_status = SmartStatus::default();
         self.transcribe = None;
         self.transcribe_status = TranscribeStatus::idle();
@@ -598,6 +638,7 @@ impl EditorState {
         self.stop_document_jobs();
         self.audio.invalidate();
         self.selection.reset();
+        self.forget_timeline_base();
         self.playhead = Ticks::ZERO;
         self.loop_enabled = false;
         self.loop_range = None;
@@ -676,11 +717,9 @@ impl EditorState {
         self.sync_context();
         self.remember();
         self.request_preview();
-        let analyse_again = self.project().clips_to_analyse_again();
         Ok(OpenSummary {
             missing_media: self.missing_media.clone(),
             migrated_from: report.migrated_from,
-            analyse_again,
             unavailable: reframe_render::unavailable(self.project()),
             recoverable_ops: report.recoverable_ops,
             journal_damaged: report.journal_damaged,
@@ -960,7 +999,7 @@ impl EditorState {
                     .map_err(|e| e.to_string())
             });
             match imported {
-                Ok(applied) => report.imported.extend(applied.created),
+                Ok(id) => report.imported.push(id),
                 Err(error) => report.failed.push((path.clone(), error)),
             }
         }
@@ -972,7 +1011,7 @@ impl EditorState {
 
     /// Runs after anything replaced or edited the project: new revision, pruned selection,
     /// probed assets, published snapshots, a new preview picture and fresh audio if playing.
-    fn after_project_replaced(&mut self) {
+    pub(crate) fn after_project_replaced(&mut self) {
         self.revision += 1;
         self.selection.prune(self.doc.project());
         let duration = self.doc.project().duration();
@@ -990,21 +1029,33 @@ impl EditorState {
         self.changed.project = true;
         self.changed.timeline = true;
         self.changed.inspector = true;
+        self.changed.playhead = true;
+        self.changed.selection = true;
         self.changed.assets = true;
         self.changed.history = true;
         self.last_preview_frame = None;
         self.request_preview();
         if self.playing {
             self.resume_audio();
-        } else {
-            self.audio.invalidate();
         }
+    }
+
+    /// After an asset joined the project. Nothing on the timeline changed, so playback goes on.
+    pub(crate) fn after_asset_added(&mut self) {
+        self.revision += 1;
+        self.refresh_assets();
+        self.sync_context();
+        self.changed.project = true;
+        self.changed.assets = true;
+        self.changed.history = true;
     }
 
     fn refresh_assets(&mut self) {
         let root = self.root();
         let assets: Vec<Asset> = self.doc.project().assets.clone();
-        self.assets.sync(&root, &assets);
+        for unread in self.assets.sync(&root, &assets) {
+            self.worker.read(&root, unread);
+        }
         // A file that appeared since (relinked media) clears its missing flag on re-probe.
         let stale: Vec<Id> = assets
             .iter()
@@ -1050,8 +1101,22 @@ impl EditorState {
 
     pub fn select(&mut self, ids: &[Id], mode: SelectMode) {
         let project = self.doc.project();
-        self.selection.select(project, ids, mode);
-        self.changed.timeline = true;
+        // A group is selected as one.
+        let mut all: Vec<Id> = Vec::with_capacity(ids.len());
+        for id in ids {
+            let mut group = if self.alone {
+                Vec::new()
+            } else {
+                project.grouped_with(*id)
+            };
+            // The clip that was named stays the one the inspector shows.
+            group.retain(|other| other != id);
+            group.push(*id);
+            all.retain(|known| !group.contains(known));
+            all.extend(group);
+        }
+        self.selection.select(project, &all, mode);
+        self.changed.selection = true;
         self.changed.inspector = true;
     }
 
@@ -1059,13 +1124,13 @@ impl EditorState {
         if !self.selection.select_track(self.doc.project(), track) {
             return Err(AppError::missing("that track does not exist"));
         }
-        self.changed.timeline = true;
+        self.changed.selection = true;
         Ok(())
     }
 
     pub fn clear_selection(&mut self) {
         self.selection.clear();
-        self.changed.timeline = true;
+        self.changed.selection = true;
         self.changed.inspector = true;
     }
 
@@ -1089,11 +1154,15 @@ impl EditorState {
     /// Moves the playhead (clamped to the timeline) and, while playing, the audio clock.
     pub fn seek(&mut self, t: Ticks) -> Result<()> {
         let t = self.clamp_time(t);
+        let rate = self.project().canvas.frame_rate;
+        if t != self.playhead {
+            self.changed.playhead = true;
+        }
+        if rate.frame_index(t) != rate.frame_index(self.playhead) {
+            self.changed.inspector = true;
+        }
         self.playhead = t;
         self.audio.seek(t)?;
-        self.changed.timeline = true;
-        self.changed.playhead = true;
-        self.changed.inspector = true;
         self.request_preview();
         Ok(())
     }
@@ -1154,7 +1223,7 @@ impl EditorState {
             return Err(AppError::invalid(format!("{pps} is not a zoom")));
         }
         self.pps = pps.clamp(MIN_PPS, MAX_PPS);
-        self.changed.timeline = true;
+        self.changed.zoom = true;
         Ok(())
     }
 
@@ -1228,7 +1297,7 @@ impl EditorState {
         } else {
             None
         })?;
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         Ok(())
     }
 
@@ -1256,15 +1325,19 @@ impl EditorState {
             return Ok(());
         }
         let project = self.project_arc();
-        let duration = project.duration();
         let renderer = Renderer::new(self.root(), RenderOptions::default())?;
-        let mix = renderer.audio_mix(&project, Ticks::ZERO..duration)?;
+        let sound = self.sound.get_or_insert_with(SoundCache::live);
+        let mixer = renderer.live_audio(&project, sound)?;
         let looping = if self.loop_enabled {
             self.loop_range.map(|(a, b)| a..b)
         } else {
             None
         };
-        self.audio.build(self.revision, mix, self.playhead, looping)
+        if self.audio.has_player() {
+            return self.audio.exchange(self.revision, mixer, looping);
+        }
+        self.audio
+            .build(self.revision, mixer, self.playhead, looping)
     }
 
     pub fn play(&mut self) -> Result<()> {
@@ -1284,7 +1357,7 @@ impl EditorState {
         self.audio.seek(self.playhead)?;
         self.audio.play()?;
         self.playing = true;
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         Ok(())
     }
 
@@ -1298,7 +1371,7 @@ impl EditorState {
             self.follow_audio_clock();
         }
         self.pause_playback();
-        self.changed.timeline = true;
+        self.changed.playhead = true;
         self.changed.inspector = true;
     }
 
@@ -1315,7 +1388,6 @@ impl EditorState {
     fn resume_audio(&mut self) {
         let at = self.audio.position().unwrap_or(self.playhead);
         self.playhead = self.clamp_time(at);
-        self.audio.invalidate();
         let result = self.ensure_audio().and_then(|()| self.audio.play());
         if let Err(error) = result {
             self.playing = false;
@@ -1349,14 +1421,15 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
-        let result = self.preview.request(
+        let result = self.preview.request(preview::Request {
             project,
-            self.root(),
-            self.playhead,
-            self.preview_scale,
-            self.use_proxies,
-            self.cutout.clone(),
-        );
+            root: self.root(),
+            time: self.playhead,
+            scale: self.preview_scale,
+            use_proxies: self.use_proxies,
+            playing: self.playing,
+            cutout: self.cutout.clone(),
+        });
         match result {
             Ok(generation) => {
                 let frame = self.project().canvas.frame_rate.frame_index(self.playhead);
@@ -1390,12 +1463,48 @@ impl EditorState {
         }
     }
 
+    /// Allows `count` heavy jobs at once: exports, proxies, transcriptions and smart tools.
+    pub fn set_job_limit(&mut self, count: usize) {
+        self.job_limit = count;
+    }
+
+    /// Refuses another heavy job where the device already has enough to do.
+    pub(crate) fn refuse_when_busy(&self) -> Result<()> {
+        let running = [
+            (
+                self.export_status.state == ExportState::Running,
+                "an export",
+            ),
+            (
+                self.proxy_status.state == ProxyState::Running,
+                "making proxies",
+            ),
+            (
+                self.transcribe_status.state == TranscribeState::Running,
+                "a transcription",
+            ),
+            (
+                self.smart_status.state == SmartState::Running,
+                "a smart tool",
+            ),
+        ];
+        let mut running = running.iter().filter(|(on, _)| *on).map(|(_, name)| name);
+        match running.clone().count() < self.job_limit {
+            true => Ok(()),
+            false => Err(AppError::state(format!(
+                "wait until {} is done, or cancel it",
+                running.next().unwrap_or(&"the other job")
+            ))),
+        }
+    }
+
     // ------------------------------------------------------------ export
 
     pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
         if self.export_status.state == ExportState::Running {
             return Err(AppError::state("an export is already running"));
         }
+        self.refuse_when_busy()?;
         if let Some(parent) = settings
             .output
             .parent()
@@ -1404,6 +1513,7 @@ impl EditorState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| AppError::io(parent.display().to_string(), e))?;
         }
+        self.refuse_unmeasured()?;
         let project = self.project().clone();
         let request = build_request(settings, &project)?;
         let sink = self.events.sink();
@@ -1439,6 +1549,7 @@ impl EditorState {
         if self.proxy_status.state == ProxyState::Running {
             return Err(AppError::state("proxy generation is already running"));
         }
+        self.refuse_when_busy()?;
         let assets: Vec<_> = self
             .project()
             .assets
@@ -1503,6 +1614,7 @@ impl EditorState {
         if self.transcribe_status.state == TranscribeState::Running {
             return Err(AppError::state("a transcription is already running"));
         }
+        self.refuse_when_busy()?;
         let models_dir = self.models_dir()?;
         let store = self.model_store()?;
         for id in [crate::models::TRANSCRIBE_MODEL, crate::models::VAD_MODEL] {
@@ -1558,12 +1670,15 @@ impl EditorState {
         if self.playing {
             self.follow_audio_clock();
         }
+        self.follow_sound();
         if self.prompter.since.is_some() {
             self.changed.teleprompter = true;
             if self.prompter_time() >= self.prompter_duration() {
                 self.run_teleprompter(Some(false), None, None);
             }
         }
+        self.measure_missing();
+        self.continue_importing();
         // The device writes into a small ring; what is not collected in time is lost.
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();
@@ -1619,7 +1734,15 @@ impl EditorState {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::PreviewReady(_) => self.changed.preview = true,
+            Event::PreviewReady(_) => {
+                self.changed.preview = true;
+                let load = self.preview.latest().map_or(self.load, |shown| shown.load);
+                // Pausing shows the full quality again, so the note goes too.
+                if load != self.load {
+                    self.load = load;
+                    self.changed.playhead = true;
+                }
+            }
             Event::MediaReady(_) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;
@@ -1628,6 +1751,22 @@ impl EditorState {
                 self.changed.assets = true;
                 self.set_error(Some(format!("asset {}: {message}", id.0)));
             }
+            Event::AssetProbed(info) => {
+                if self
+                    .assets
+                    .get(info.id)
+                    .is_some_and(|known| *known != *info)
+                {
+                    self.assets.insert(*info);
+                    self.refresh_assets();
+                    self.sync_context();
+                    self.changed.timeline = true;
+                    self.changed.inspector = true;
+                    self.changed.assets = true;
+                }
+            }
+            Event::ImportProgress { id, done, total } => self.import_progress(id, done, total),
+            Event::ImportFinished { id, result } => self.finish_import(id, result),
             Event::ExportProgress { done, total } => {
                 if self.export_status.state == ExportState::Running {
                     self.export_status.done = done;
@@ -1692,6 +1831,8 @@ impl EditorState {
                 if self.smart.as_ref().is_some_and(|job| job.id == id) {
                     self.smart = None;
                     self.finish_smart(result);
+                } else {
+                    self.finish_measuring(id, result);
                 }
             }
             Event::TranscribeProgress { id, done, total } => {
@@ -1749,6 +1890,18 @@ impl EditorState {
         if self.smart_status.state == SmartState::Running {
             return Err(AppError::state("a smart tool is already running"));
         }
+        self.refuse_when_busy()?;
+        self.smart = Some(self.spawn_smart(request)?);
+        self.smart_status = SmartStatus {
+            state: SmartState::Running,
+            tool: tool.to_owned(),
+            ..SmartStatus::default()
+        };
+        self.changed.smart = true;
+        Ok(())
+    }
+
+    pub(crate) fn spawn_smart(&mut self, request: SmartRequest) -> Result<SmartJob> {
         self.jobs += 1;
         let (id, sink) = (self.jobs, self.events.sink());
         let cancel = CancelToken::new();
@@ -1759,14 +1912,7 @@ impl EditorState {
             cancel.clone(),
             progress_events(id, sink.clone()),
         );
-        self.smart = Some(SmartJob::start(id, context, cancel, request, sink)?);
-        self.smart_status = SmartStatus {
-            state: SmartState::Running,
-            tool: tool.to_owned(),
-            ..SmartStatus::default()
-        };
-        self.changed.smart = true;
-        Ok(())
+        SmartJob::start(id, context, cancel, request, sink)
     }
 
     /// Stops the running smart tool; whatever it still reports is ignored.
@@ -1794,14 +1940,28 @@ impl EditorState {
         self.changed.smart = true;
     }
 
+    /// Tells when sound effects are still being worked out, and what could not be read.
+    fn follow_sound(&mut self) {
+        let Some(sound) = &self.sound else { return };
+        let pending = self.playing && sound.has_untreated();
+        if let Some(error) = sound.take_error() {
+            self.set_error(Some(error.to_string()));
+        }
+        if pending != self.sound_pending {
+            self.sound_pending = pending;
+            self.changed.playhead = true;
+        }
+    }
+
     fn follow_audio_clock(&mut self) {
         let duration = self.duration();
         if let Some(position) = self.audio.position() {
             let position = Ticks(position.0.clamp(0, duration.0));
             if position != self.playhead {
-                self.playhead = position;
+                let rate = self.project().canvas.frame_rate;
+                let frame = rate.frame_index(position);
                 self.changed.playhead = true;
-                let frame = self.project().canvas.frame_rate.frame_index(position);
+                self.playhead = position;
                 if self.last_preview_frame != Some((frame, self.revision)) {
                     self.request_preview();
                 }
@@ -1810,7 +1970,7 @@ impl EditorState {
         if self.audio.finished() && !self.loop_enabled {
             self.pause_playback();
             self.playhead = duration;
-            self.changed.timeline = true;
+            self.changed.playhead = true;
             self.changed.inspector = true;
             self.request_preview();
         }
@@ -1869,7 +2029,7 @@ pub struct ImportReport {
 
 /// What kind of media the file at `path` really is, or why it cannot be used. Looking before
 /// importing keeps files nothing can read out of the project.
-fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
+pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
@@ -1885,9 +2045,6 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
         AssetKind::Lut => Ok(kind),
         AssetKind::Image => match ImageSource::open(path) {
             Ok(_) => Ok(kind),
-            Err(_) if is_heif(path) => Err(format!(
-                "{name} is a HEIC photo, which Reframe cannot read yet; save it as JPEG or PNG first"
-            )),
             Err(_) => Err(unreadable()),
         },
         AssetKind::Video | AssetKind::Audio => {
@@ -1906,12 +2063,6 @@ fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
             }
         }
     }
-}
-
-fn is_heif(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
 }
 
 /// Whether any clip, nested ones included, has its background cut out.
@@ -2384,6 +2535,7 @@ mod tests {
                 time: mid,
                 label: "mid".to_owned(),
                 color: Rgba::GREEN,
+                follow: false,
             })
             .unwrap();
         assert_eq!(state.duration(), sec(3));

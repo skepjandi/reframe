@@ -41,6 +41,7 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
         assets: None,
         markers: None,
         captions: None,
+        groups: None,
         teleprompter: None,
         magnet: None,
         layout: None,
@@ -79,6 +80,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
                 widen(&mut changes.time_range, cue.start, cue.end);
             }
         }
+    }
+    if old.groups != new.groups {
+        patch.groups = Some(old.groups.clone());
+        kinds.insert(ChangeKind::Clips);
     }
     if old.teleprompter != new.teleprompter {
         patch.teleprompter = Some(old.teleprompter.clone());
@@ -192,6 +197,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(captions) = &patch.captions {
         project.captions = captions.clone();
+    }
+    if let Some(groups) = &patch.groups {
+        project.groups.clone_from(groups);
     }
     if let Some(teleprompter) = &patch.teleprompter {
         project.teleprompter = teleprompter.clone();

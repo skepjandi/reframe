@@ -5,48 +5,85 @@
 //! published, so a fast scrub never shows an old picture after a new one. QML reads the latest
 //! picture through `image://frames/<generation>` (the generation in the URL makes `Image` reload).
 //!
+//! Playback and scrubbing use the chosen preview quality. Once the picture stands still, the same
+//! moment is rendered again as the export would, so what is judged on screen is what is written.
+//! When playback cannot keep up, the worker lowers the quality step by step until it pauses.
+//!
 //! [`ProviderHub`] is the Qt-free half of the QML image providers: it turns an image id
 //! (`frames/<generation>`, `thumbs/clip/...`, `thumbs/asset/...`) into pixels.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_core::{Id, Project, Ticks};
 use reframe_frame::Frame;
-use reframe_render::{RenderOptions, Renderer};
+use reframe_media::Peak;
+use reframe_render::{Quality, RenderOptions, Renderer};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 use crate::media::Analysis;
+use crate::waveform::{self, Pyramid, Slice};
 
 /// The preview is never rendered above this scale of the canvas.
 pub const MAX_PREVIEW_SCALE: f64 = 1.0;
 pub const MIN_PREVIEW_SCALE: f64 = 0.05;
 
+/// How long the picture must stand still before it is rendered in full. Longer than the pause
+/// between two steps of a scrub or two presses of an arrow key.
+const REFINE_AFTER: Duration = Duration::from_millis(250);
+
+/// How well playback keeps up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewLoad {
+    /// At the chosen quality.
+    #[default]
+    Smooth,
+    /// Only at a lower quality than chosen.
+    Reduced,
+    /// Not even at the lowest quality: the media needs proxies.
+    Behind,
+}
+
+impl PreviewLoad {
+    pub fn name(self) -> &'static str {
+        match self {
+            PreviewLoad::Smooth => "smooth",
+            PreviewLoad::Reduced => "reduced",
+            PreviewLoad::Behind => "behind",
+        }
+    }
+}
+
 /// A picture the worker finished, or why it could not.
 #[derive(Debug, Clone)]
 pub struct Published {
     pub generation: u64,
+    pub load: PreviewLoad,
     pub time: Ticks,
     pub frame: std::result::Result<Arc<Frame>, String>,
 }
 
-struct Request {
-    generation: u64,
-    project: Arc<Project>,
-    root: PathBuf,
-    time: Ticks,
-    scale: f64,
-    use_proxies: bool,
-    cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
+/// What to show.
+pub struct Request {
+    pub project: Arc<Project>,
+    pub root: PathBuf,
+    /// Project time.
+    pub time: Ticks,
+    /// Of the canvas.
+    pub scale: f64,
+    pub use_proxies: bool,
+    /// Pictures follow each other at the project's frame rate.
+    pub playing: bool,
+    pub cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
 enum Message {
-    Render(Request),
+    Render(u64, Request),
     Stop,
 }
 
@@ -59,6 +96,8 @@ pub struct PreviewStats {
     pub skipped: u64,
     /// Rendered but dropped: the request was cancelled meanwhile.
     pub discarded: u64,
+    /// Rendered a second time in full, after the picture stood still.
+    pub refined: u64,
 }
 
 #[derive(Default)]
@@ -82,90 +121,201 @@ pub struct FrameProvider {
 }
 
 struct Cached {
-    renderer: Renderer,
+    renderer: Arc<Renderer>,
     root: PathBuf,
-    scale: f64,
-    use_proxies: bool,
     cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
-fn render(cached: &mut Option<Cached>, request: &Request) -> std::result::Result<Frame, String> {
-    let stale = cached.as_ref().is_none_or(|c| {
-        c.root != request.root
-            || c.scale != request.scale
-            || c.use_proxies != request.use_proxies
-            || match (&c.cutout, &request.cutout) {
-                (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-                (None, None) => false,
-                _ => true,
+/// The renderer for `request`: the last one, unless the project or the cutout model changed.
+fn renderer(
+    cached: &mut Option<Cached>,
+    request: &Request,
+) -> std::result::Result<Arc<Renderer>, String> {
+    let fits = |c: &&Cached| {
+        c.root == request.root
+            && match (&c.cutout, &request.cutout) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
             }
-    });
-    if stale {
-        let options = RenderOptions {
-            preview_scale: request.scale,
-            use_proxies: request.use_proxies,
-            ..RenderOptions::default()
-        };
-        let renderer = match &request.cutout {
-            Some(resolver) => {
-                Renderer::with_cutout_resolver(&request.root, options, Arc::clone(resolver))
-            }
-            None => Renderer::new(&request.root, options),
-        }
-        .map_err(|e| e.to_string())?;
-        *cached = Some(Cached {
-            renderer,
-            root: request.root.clone(),
-            scale: request.scale,
-            use_proxies: request.use_proxies,
-            cutout: request.cutout.clone(),
-        });
+    };
+    if let Some(known) = cached.as_ref().filter(fits) {
+        return Ok(Arc::clone(&known.renderer));
     }
-    match cached {
-        Some(c) => c
-            .renderer
-            .render_frame(&request.project, request.time)
-            .map_err(|e| e.to_string()),
-        None => Err("no renderer".to_owned()),
+    let options = RenderOptions::default();
+    let made = match &request.cutout {
+        Some(resolver) => {
+            Renderer::with_cutout_resolver(&request.root, options, Arc::clone(resolver))
+        }
+        None => Renderer::new(&request.root, options),
+    };
+    let renderer = Arc::new(made.map_err(|e| e.to_string())?);
+    *cached = Some(Cached {
+        renderer: Arc::clone(&renderer),
+        root: request.root.clone(),
+        cutout: request.cutout.clone(),
+    });
+    Ok(renderer)
+}
+
+/// Lowers the quality while playback cannot keep up.
+#[derive(Default)]
+struct Pace {
+    step: usize,
+    /// Frames that took too long, less those that did not.
+    late: u32,
+}
+
+impl Pace {
+    /// Of the chosen scale. Each step draws about half the pixels of the one before.
+    const STEPS: [f64; 4] = [1.0, 0.7, 0.5, 0.35];
+    /// A quarter of a second at 30 frames per second.
+    const PATIENCE: u32 = 8;
+
+    fn scale(&self, chosen: f64) -> f64 {
+        let step = Self::STEPS.get(self.step).copied().unwrap_or(1.0);
+        (chosen * step).max(MIN_PREVIEW_SCALE)
+    }
+
+    fn note(&mut self, took: Duration, frame: Duration) {
+        if took <= frame {
+            self.late = self.late.saturating_sub(1);
+            return;
+        }
+        self.late = (self.late + 1).min(Self::PATIENCE);
+        if self.late == Self::PATIENCE && self.step + 1 < Self::STEPS.len() {
+            self.step += 1;
+            self.late = 0;
+        }
+    }
+
+    fn load(&self) -> PreviewLoad {
+        match self.step {
+            0 => PreviewLoad::Smooth,
+            step if step + 1 == Self::STEPS.len() && self.late == Self::PATIENCE => {
+                PreviewLoad::Behind
+            }
+            _ => PreviewLoad::Reduced,
+        }
+    }
+}
+
+impl Shared {
+    /// Makes a finished picture the one to show, unless its project is gone. It is counted first:
+    /// who sees the picture also sees it counted.
+    fn publish(
+        &self,
+        picture: Published,
+        sink: &EventSink,
+        counter: fn(&mut PreviewStats) -> &mut u64,
+    ) -> bool {
+        if picture.generation <= self.cancelled.load(Ordering::Acquire) {
+            lock(&self.stats).discarded += 1;
+            return false;
+        }
+        *counter(&mut lock(&self.stats)) += 1;
+        let generation = picture.generation;
+        *lock(&self.published) = Some(picture);
+        self.ready.notify_all();
+        sink.send(Event::PreviewReady(generation));
+        true
     }
 }
 
 fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
     let mut cached: Option<Cached> = None;
-    while let Ok(first) = rx.recv() {
-        let mut newest = match first {
-            Message::Render(r) => r,
-            Message::Stop => return,
+    let mut pace = Pace::default();
+    let mut waiting = None;
+    loop {
+        let Some(first) = waiting.take().or_else(|| rx.recv().ok()) else {
+            return;
+        };
+        let Message::Render(mut generation, mut newest) = first else {
+            return;
         };
         // Only the newest queued request is worth rendering.
         while let Ok(next) = rx.try_recv() {
             match next {
-                Message::Render(r) => {
+                Message::Render(number, request) => {
                     lock(&shared.stats).skipped += 1;
-                    newest = r;
+                    (generation, newest) = (number, request);
                 }
                 Message::Stop => return,
             }
         }
-        if newest.generation != shared.latest_requested.load(Ordering::Acquire) {
+        if generation != shared.latest_requested.load(Ordering::Acquire) {
             lock(&shared.stats).skipped += 1;
             continue;
         }
-        let result = render(&mut cached, &newest);
+        if !newest.playing {
+            pace = Pace::default();
+        }
+        let started = Instant::now();
+        let renderer = renderer(&mut cached, &newest);
+        let quality = Quality {
+            scale: pace.scale(newest.scale),
+            use_proxies: newest.use_proxies,
+        };
+        let draw = |generation, quality, load| {
+            let frame = renderer.clone().and_then(|renderer| {
+                let frame = renderer.render_frame_with(&newest.project, newest.time, quality);
+                frame.map(Arc::new).map_err(|e| e.to_string())
+            });
+            let time = newest.time;
+            Published {
+                generation,
+                load,
+                time,
+                frame,
+            }
+        };
         // A picture that a newer request overtook is still newer than the one on screen: showing it
         // keeps playback and scrubbing moving when a frame takes longer to render than to play.
-        if newest.generation <= shared.cancelled.load(Ordering::Acquire) {
-            lock(&shared.stats).discarded += 1;
+        let mut picture = draw(generation, quality, PreviewLoad::Smooth);
+        if newest.playing {
+            let step = newest.project.canvas.frame_rate.ticks_per_frame();
+            pace.note(
+                started.elapsed(),
+                Duration::from_secs_f64(step.as_secs_f64()),
+            );
+            picture.load = pace.load();
+        }
+        let failed = picture.frame.is_err();
+        if !shared.publish(picture, &sink, |stats| &mut stats.rendered) {
             continue;
         }
-        lock(&shared.stats).rendered += 1;
-        *lock(&shared.published) = Some(Published {
-            generation: newest.generation,
-            time: newest.time,
-            frame: result.map(Arc::new),
-        });
-        shared.ready.notify_all();
-        sink.send(Event::PreviewReady(newest.generation));
+        let Ok(renderer) = &renderer else { continue };
+        if newest.playing {
+            renderer.decode_ahead(&newest.project, newest.time, quality);
+            continue;
+        }
+        let full = Quality {
+            scale: MAX_PREVIEW_SCALE,
+            use_proxies: false,
+        };
+        if failed || quality == full {
+            continue;
+        }
+        match rx.recv_timeout(REFINE_AFTER) {
+            Ok(message) => waiting = Some(message),
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {
+                // A number of its own, so that the picture is loaded again.
+                let next = generation + 1;
+                let newer = &shared.latest_requested;
+                let order = (Ordering::AcqRel, Ordering::Acquire);
+                if newer
+                    .compare_exchange(generation, next, order.0, order.1)
+                    .is_ok()
+                {
+                    let picture = draw(next, full, PreviewLoad::Smooth);
+                    // If the originals cannot be read, the picture made from proxies stays.
+                    if picture.frame.is_ok() {
+                        shared.publish(picture, &sink, |stats| &mut stats.refined);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -181,17 +331,10 @@ impl FrameProvider {
         FrameProvider { tx, shared, handle }
     }
 
-    /// Asks for the picture at `time` (project time) at `scale` of the canvas. Returns the
-    /// request's generation; earlier requests still queued or rendering are now stale.
-    pub fn request(
-        &self,
-        project: Arc<Project>,
-        root: PathBuf,
-        time: Ticks,
-        scale: f64,
-        use_proxies: bool,
-        cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
-    ) -> Result<u64> {
+    /// Asks for a picture. Returns the request's generation; earlier requests still queued or
+    /// rendering are now stale.
+    pub fn request(&self, request: Request) -> Result<u64> {
+        let scale = request.scale;
         if !scale.is_finite() || !(MIN_PREVIEW_SCALE..=MAX_PREVIEW_SCALE).contains(&scale) {
             return Err(AppError::invalid(format!(
                 "preview scale must be {MIN_PREVIEW_SCALE} to {MAX_PREVIEW_SCALE}, got {scale}"
@@ -200,15 +343,7 @@ impl FrameProvider {
         let generation = self.shared.latest_requested.fetch_add(1, Ordering::AcqRel) + 1;
         lock(&self.shared.stats).requested += 1;
         self.tx
-            .send(Message::Render(Request {
-                generation,
-                project,
-                root,
-                time,
-                scale,
-                use_proxies,
-                cutout,
-            }))
+            .send(Message::Render(generation, request))
             .map_err(|_| AppError::state("the preview worker is not running"))?;
         Ok(generation)
     }
@@ -296,18 +431,36 @@ pub struct MediaContext {
 pub struct ProviderHub {
     frames: FrameReader,
     context: Arc<Mutex<MediaContext>>,
+    pyramids: Arc<Mutex<std::collections::HashMap<Id, Arc<Pyramid>>>>,
+    /// Draws the thumbnails of the project in the folder beside it.
+    thumbnails: Arc<Mutex<Option<ProjectRenderer>>>,
 }
+
+type ProjectRenderer = (PathBuf, Arc<Renderer>);
 
 /// An image request that parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageId {
     Frame(u64),
-    ClipStrip { clip: Id, count: usize, height: u32 },
+    ClipStrip {
+        clip: Id,
+        count: usize,
+        height: u32,
+    },
     AssetPoster(Id),
+    Waveform {
+        clip: Id,
+        asset_duration: Ticks,
+        slice: Slice,
+        height: u32,
+        color: [u8; 3],
+    },
 }
 
-/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]` and
-/// `thumbs/asset/<id>[/<anything>]`. The trailing segment is a cache-buster QML may append.
+/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
+/// `thumbs/asset/<id>[/<anything>]` and
+/// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
+/// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
     let bad = || AppError::invalid(format!("unknown image id {id:?}"));
     let id = id.split('?').next().unwrap_or(id);
@@ -321,8 +474,42 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
         }),
         ["thumbs", "asset", asset, ..] => Ok(ImageId::AssetPoster(Id(number(asset)?))),
+        [
+            "waveforms",
+            "clip",
+            clip,
+            _key,
+            asset_duration,
+            from,
+            bars,
+            width,
+            height,
+            color,
+        ] => {
+            let columns = |s: &str| usize::try_from(number(s)?).map_err(|_| bad());
+            Ok(ImageId::Waveform {
+                clip: Id(number(clip)?),
+                asset_duration: Ticks(i64::try_from(number(asset_duration)?).map_err(|_| bad())?),
+                slice: Slice {
+                    from: columns(from)?,
+                    bars: columns(bars)?,
+                    clip: columns(width)?,
+                },
+                height: u32::try_from(number(height)?).map_err(|_| bad())?,
+                color: parse_color(color).ok_or_else(bad)?,
+            })
+        }
         _ => Err(bad()),
     }
+}
+
+/// Parses six hex digits (`rrggbb`).
+fn parse_color(hex: &str) -> Option<[u8; 3]> {
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let channel = |at: usize| -> Option<u8> { u8::from_str_radix(hex.get(at..at + 2)?, 16).ok() };
+    Some([channel(0)?, channel(2)?, channel(4)?])
 }
 
 /// Lays `frames` side by side into one picture (all frames of a strip share a height).
@@ -354,7 +541,37 @@ pub fn hstack(frames: &[Frame]) -> Result<Frame> {
 
 impl ProviderHub {
     pub fn new(frames: FrameReader, context: Arc<Mutex<MediaContext>>) -> ProviderHub {
-        ProviderHub { frames, context }
+        ProviderHub {
+            frames,
+            context,
+            pyramids: Arc::default(),
+            thumbnails: Arc::default(),
+        }
+    }
+
+    /// The pyramid for `asset`'s peaks. It is rebuilt only when the worker replaces the peaks.
+    fn pyramid(&self, asset: Id, peaks: Arc<Vec<Peak>>) -> Arc<Pyramid> {
+        let mut cache = lock(&self.pyramids);
+        if let Some(known) = cache.get(&asset).filter(|known| known.made_from(&peaks)) {
+            return Arc::clone(known);
+        }
+        // Those that nobody else has peaks of belong to a closed project.
+        cache.retain(|_, known| known.is_in_use());
+        let made = Arc::new(Pyramid::new(peaks));
+        cache.insert(asset, Arc::clone(&made));
+        made
+    }
+
+    /// One renderer for all thumbnails of a project, so that a file is opened once and not for
+    /// every strip.
+    fn thumbnail_renderer(&self, root: &Path) -> Result<Arc<Renderer>> {
+        let mut known = lock(&self.thumbnails);
+        if let Some((_, renderer)) = known.as_ref().filter(|(of, _)| of == root) {
+            return Ok(Arc::clone(renderer));
+        }
+        let renderer = Arc::new(Renderer::new(root, RenderOptions::default())?);
+        *known = Some((root.to_owned(), Arc::clone(&renderer)));
+        Ok(renderer)
     }
 
     /// The pixels for `id` (RGBA8, straight alpha).
@@ -379,7 +596,7 @@ impl ProviderHub {
                     (ctx.root.clone(), ctx.project.clone())
                 };
                 let project = project.ok_or_else(|| AppError::state("no project"))?;
-                let renderer = Renderer::new(&root, RenderOptions::default())?;
+                let renderer = self.thumbnail_renderer(&root)?;
                 let frames = renderer.clip_thumbnails(&project, clip, count, height)?;
                 if frames.is_empty() {
                     return Err(AppError::missing(format!("clip {} has no picture", clip.0)));
@@ -390,6 +607,35 @@ impl ProviderHub {
                 let analyses = Arc::clone(&lock(&self.context).analyses);
                 let poster = lock(&analyses).get(&asset).and_then(|a| a.poster.clone());
                 poster.ok_or_else(|| AppError::missing(format!("asset {} has no poster", asset.0)))
+            }
+            ImageId::Waveform {
+                clip,
+                asset_duration,
+                slice,
+                height,
+                color,
+            } => {
+                let (project, analyses) = {
+                    let ctx = lock(&self.context);
+                    (ctx.project.clone(), Arc::clone(&ctx.analyses))
+                };
+                let project = project.ok_or_else(|| AppError::state("no project"))?;
+                let clip_ref = project
+                    .clip(clip)
+                    .ok_or_else(|| AppError::missing(format!("clip {} is gone", clip.0)))?;
+                let asset = clip_ref
+                    .asset()
+                    .ok_or_else(|| AppError::missing(format!("clip {} has no media", clip.0)))?;
+                let peaks = lock(&analyses)
+                    .get(&asset)
+                    .and_then(|a| a.peaks.clone())
+                    .ok_or_else(|| {
+                        AppError::missing(format!("asset {} has no waveform yet", asset.0))
+                    })?;
+                let pyramid = self.pyramid(asset, peaks);
+                let picture =
+                    waveform::render(&pyramid, clip_ref, asset_duration, slice, height, color)?;
+                Ok(Arc::new(picture))
             }
         }
     }
@@ -414,6 +660,20 @@ mod tests {
             parse_image_id("thumbs/asset/3").unwrap(),
             ImageId::AssetPoster(Id(3))
         );
+        assert_eq!(
+            parse_image_id("waveforms/clip/5/9/1000/1024/120/5000/40/ff8800").unwrap(),
+            ImageId::Waveform {
+                clip: Id(5),
+                asset_duration: Ticks(1000),
+                slice: Slice {
+                    from: 1024,
+                    bars: 120,
+                    clip: 5000,
+                },
+                height: 40,
+                color: [0xff, 0x88, 0x00],
+            }
+        );
         for bad in [
             "",
             "frames",
@@ -425,6 +685,9 @@ mod tests {
             "other/1",
             "thumbs/clip/1/99999999999999999999/3",
             "thumbs/clip/1/2/99999999999",
+            "waveforms/clip/1/2/3/4/5",
+            "waveforms/clip/1/2/3/4/5/6/7/zzzzzz",
+            "waveforms/clip/1/2/3/-4/5/6/7/ffffff",
         ] {
             assert!(parse_image_id(bad).is_err(), "{bad:?}");
         }
@@ -451,24 +714,94 @@ mod tests {
         assert_eq!(strip.pixel(0, 2), Some([0, 0, 0, 0]));
     }
 
+    fn still(project: &Arc<Project>, scale: f64) -> Request {
+        Request {
+            project: Arc::clone(project),
+            root: PathBuf::from("."),
+            time: Ticks::ZERO,
+            scale,
+            use_proxies: false,
+            playing: false,
+            cutout: None,
+        }
+    }
+
+    /// The newest picture once `when` holds for the worker's counters.
+    fn wait(provider: &FrameProvider, when: impl Fn(PreviewStats) -> bool) -> Published {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !when(provider.stats()) {
+            assert!(Instant::now() < deadline, "{:?}", provider.stats());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        provider.latest().unwrap()
+    }
+
+    #[test]
+    fn a_still_picture_is_shown_at_once_and_then_as_it_is_exported() {
+        let events = crate::events::Events::new();
+        let provider = FrameProvider::start(events.sink());
+        let project = Arc::new(Project::untitled());
+        let first = provider.request(still(&project, 0.1)).unwrap();
+        let shown = wait(&provider, |stats| stats.refined == 1);
+        assert_eq!(shown.generation, first + 1);
+        let full = Renderer::new(".", RenderOptions::default()).unwrap();
+        let expected = full.render_frame(&project, Ticks::ZERO).unwrap();
+        assert_eq!(*shown.frame.unwrap(), expected);
+        // Not while it plays, and not for pictures that pass by.
+        for time in 0..3 {
+            let playing = Request {
+                time: Ticks(time),
+                playing: true,
+                ..still(&project, 0.1)
+            };
+            let generation = provider.request(playing).unwrap();
+            let shown = provider
+                .wait_for(generation, Duration::from_secs(20))
+                .unwrap();
+            assert_eq!(shown.frame.unwrap().width(), 108);
+        }
+        std::thread::sleep(REFINE_AFTER * 2);
+        assert_eq!(provider.stats().refined, 1);
+        // A cancelled request is not refined either.
+        let gone = provider.request(still(&project, 0.1)).unwrap();
+        provider.wait_for(gone, Duration::from_secs(20)).unwrap();
+        provider.cancel_pending();
+        std::thread::sleep(REFINE_AFTER * 2);
+        assert_eq!(provider.stats().refined, 1);
+    }
+
+    #[test]
+    fn quality_falls_while_frames_are_late_and_returns_after_a_pause() {
+        let frame = Duration::from_millis(33);
+        let (late, fine) = (frame * 2, frame / 2);
+        let mut pace = Pace::default();
+        // One slow frame now and then is not a reason.
+        for _ in 0..100 {
+            pace.note(late, frame);
+            pace.note(fine, frame);
+        }
+        assert_eq!((pace.scale(0.5), pace.load()), (0.5, PreviewLoad::Smooth));
+        let mut seen = Vec::new();
+        for _ in 0..4 * Pace::PATIENCE {
+            pace.note(late, frame);
+            if seen.last() != Some(&pace.scale(0.5)) {
+                seen.push(pace.scale(0.5));
+            }
+        }
+        assert_eq!(seen, [0.5, 0.35, 0.25, 0.175]);
+        assert_eq!(pace.load(), PreviewLoad::Behind);
+        pace.note(fine, frame);
+        assert_eq!(pace.load(), PreviewLoad::Reduced);
+        assert!(pace.scale(MIN_PREVIEW_SCALE) >= MIN_PREVIEW_SCALE);
+    }
+
     #[test]
     fn bad_scales_are_rejected_without_queueing() {
         let events = crate::events::Events::new();
         let provider = FrameProvider::start(events.sink());
         let project = Arc::new(Project::untitled());
         for scale in [0.0, 0.01, 1.5, f64::NAN, f64::INFINITY, -1.0] {
-            assert!(
-                provider
-                    .request(
-                        Arc::clone(&project),
-                        PathBuf::from("."),
-                        Ticks::ZERO,
-                        scale,
-                        false,
-                        None,
-                    )
-                    .is_err()
-            );
+            assert!(provider.request(still(&project, scale)).is_err());
         }
         assert_eq!(provider.stats().requested, 0);
         assert!(provider.latest().is_none());

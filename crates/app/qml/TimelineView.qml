@@ -7,7 +7,7 @@ import QtQuick
 //
 // Properties
 //   tracks            [{id, kind, name, locked, muted, hidden, solo, clips: [{id, start, duration,
-//                     label, kind?, sourceOffset?, sourceDuration?, peaks?, thumb?}]}]; see TimelineMath.
+//                     label, kind?, sourceOffset?, sourceDuration?, waveform?, thumb?}]}]; see TimelineMath.
 //   markers           [{id, at, label}]
 //   pixelsPerSecond   zoom; scrollX / scrollY pan in px; playhead and duration in ticks
 //   fpsNum, fpsDen    the frame grid every drag lands on
@@ -77,6 +77,10 @@ FocusScope {
     }
     // how many ClipItems exist right now (culling keeps this far below the clip count)
     readonly property int renderedClips: lane.items.length
+    // Linked and grouped clips are edited together, unless this is off. Alt turns it over for a drag.
+    property bool linkedEditing: true
+    property bool _alt: false
+    readonly property bool alone: linkedEditing ? _alt : !_alt
     // the tick a drag snapped to, or -1 when it did not snap (the guide line shows at it)
     readonly property real guideAt: _drag !== null ? _drag.guide : -1
     readonly property var _noTrack: ({ id: "", kind: "overlay", name: "", clips: [] })
@@ -506,6 +510,9 @@ FocusScope {
             return out
         }
 
+        property int rows: 0
+        onItemsChanged: rows = root.empty ? 0 : Math.max(rows, items.length)
+
         Item {
             id: content
             x: -root.scrollX
@@ -533,12 +540,14 @@ FocusScope {
             }
             Repeater {
                 // Rows are kept by position: a snapshot that arrives between press and release must not
-                // replace the item whose handler holds the drag.
-                model: lane.items.length
+                // replace the item whose handler holds the drag. Zooming in and out changes how many
+                // clips are near the window, and rows out of use wait hidden for the next step.
+                model: lane.rows
                 delegate: ClipItem {
                     id: clipItem
                     required property int index
                     readonly property var modelData: lane.items[index] || root._noItem
+                    visible: index < lane.items.length
                     readonly property var src: modelData.clip
                     readonly property var track: root.tracks[modelData.ti] || root._noTrack
                     readonly property var shown: root._shown(src, modelData.ti)
@@ -556,19 +565,37 @@ FocusScope {
                     trimmingEnd: shown.trim === "end"
                     locked: track.locked === true
                     muted: track.muted === true || track.hidden === true
-                    peaks: src.peaks || []
+                    linked: src.link !== undefined
+                    outOfSync: src.out_of_sync || 0
+                    grouped: src.group !== undefined
+                    follow: src.follow === true
+                    waveform: src.waveform || ""
+                    viewFrom: (lane.page - 1) * lane.width - x
+                    viewTo: (lane.page + 2) * lane.width - x
                     thumb: src.thumb || ""
                     x: root.tickX(shown.start)
                     y: Theme.trackGap + shown.track * root.trackPitch
                     z: shown.moving ? 2 : (selected ? 1 : 0)
                     onTapped: mode => root._tapClip(src.id, mode)
                     onDoubleTapped: root.clipOpened(src.id)
-                    onMoveBegan: root._beginMove(src.id)
+                    onMoveBegan: alone => {
+                        root._alt = alone
+                        root._beginMove(src.id)
+                    }
                     onMoveDelta: (dx, dy) => root._moveBy(dx, dy)
-                    onMoveEnded: root._endMove()
-                    onTrimBegan: edge => root._beginTrim(src.id, edge)
+                    onMoveEnded: {
+                        root._endMove()
+                        root._alt = false
+                    }
+                    onTrimBegan: (edge, alone) => {
+                        root._alt = alone
+                        root._beginTrim(src.id, edge)
+                    }
                     onTrimDelta: (edge, dx) => root._trimBy(edge, dx)
-                    onTrimEnded: edge => root._endTrim(edge)
+                    onTrimEnded: edge => {
+                        root._endTrim(edge)
+                        root._alt = false
+                    }
                     onMenuRequested: (x, y) => {
                         if (root.selection.indexOf(src.id) < 0)
                             root._tapClip(src.id, "replace")

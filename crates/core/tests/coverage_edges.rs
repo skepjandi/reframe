@@ -112,7 +112,8 @@ fn json_defaults_for_optional_operation_fields() {
         Operation::AddMarker {
             time: Ticks::ZERO,
             label: "x".into(),
-            color: Rgba::GREEN
+            color: Rgba::GREEN,
+            follow: false
         }
     );
     let key: Operation = serde_json::from_str(
@@ -166,6 +167,7 @@ fn every_operation_is_undone_by_its_inverse() {
             time: secs(1),
             label: "m".into(),
             color: Rgba::WHITE,
+            follow: false,
         },
         Operation::SetMagnet { on: false },
         Operation::ImportAsset {

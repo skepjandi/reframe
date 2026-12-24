@@ -92,7 +92,7 @@ fn few_colour_frames_are_lossless_and_transparency_survives() {
         }
     }
     assert_eq!(
-        image.frames()[1].frame,
+        *image.frames()[1].frame,
         background,
         "the next frame replaces the transparent one"
     );

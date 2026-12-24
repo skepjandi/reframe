@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use reframe_ai::stabilize::gaussian_smooth;
+use reframe_core::analysis::{self, AnalysisKey, Brightness, CameraPath};
 use reframe_core::{
     FrameRate, Operation, Project, Ticks, store::ProjectStore, visual::Adjustments,
 };
@@ -229,6 +230,17 @@ fn markers(value: &Value) -> Vec<(u64, i64, String)> {
             )
         })
         .collect()
+}
+
+/// What `kind` measured for a clip, from the file its setting names.
+fn measured<M: analysis::Measured>(folder: &Path, clip: u64) -> (AnalysisKey, M) {
+    let project = project_value(folder);
+    let name = &main_clip(&project, clip)[match M::METHOD {
+        analysis::Method::Stabilize => "stabilization",
+        analysis::Method::Deflicker => "deflicker",
+    }]["analysis"];
+    let key: AnalysisKey = name.as_str().unwrap().parse().unwrap();
+    (key, analysis::load(folder, &key).unwrap())
 }
 
 fn main_clip(value: &Value, id: u64) -> &Value {
@@ -621,11 +633,8 @@ fn stabilize_compensates_known_shake_and_undoes() {
 
     let out = ok(&["smart", f, "stabilize", &clip.to_string()]);
     assert!(out.contains("stabilize:"), "{out}");
-    let project = project_value(&folder);
-    let value = &main_clip(&project, clip)["stabilization"];
-    let samples = value["samples"].as_array().unwrap();
+    let (_, CameraPath { samples, zoom }) = measured(&folder, clip);
     assert_eq!(samples.len(), 60);
-    let zoom = value["zoom"].as_f64().unwrap();
     assert!((1.0..=1.5).contains(&zoom), "zoom {zoom}");
 
     // The stored corrections must be the deviation of the known path from its
@@ -633,16 +642,17 @@ fn stabilize_compensates_known_shake_and_undoes() {
     let path: Vec<f64> = (0..60).map(|i| shake_offset(i).0).collect();
     let smoothed = gaussian_smooth(&path, 8.0);
     let matches_known_shake = [1.0, -1.0].iter().any(|&sign| {
-        samples.iter().enumerate().all(|(i, s)| {
-            (s["translate_x"].as_f64().unwrap() - sign * (smoothed[i] - path[i])).abs() < 1.5
-        })
+        samples
+            .iter()
+            .enumerate()
+            .all(|(i, s)| (s.translate_x - sign * (smoothed[i] - path[i])).abs() < 1.5)
     });
     assert!(
         matches_known_shake,
         "corrections do not match the known shake path: {:?}",
         samples
             .iter()
-            .map(|s| s["translate_x"].as_f64().unwrap())
+            .map(|s| s.translate_x)
             .take(10)
             .collect::<Vec<_>>()
     );
@@ -767,14 +777,12 @@ fn deflicker_stores_known_gains_and_stabilises_rendered_luma() {
     assert!(variance(&before_luma) > 1000.0, "{before_luma:?}");
 
     let out = ok(&["smart", f, "deflicker", &clip.to_string()]);
-    assert!(out.contains("deflicker: 20 gains"), "{out}");
-    let project = project_value(&folder);
-    let gains: Vec<f64> = main_clip(&project, clip)["deflicker"]["gains"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|g| g["gain"].as_f64().unwrap())
-        .collect();
+    assert!(out.contains("deflicker: 20 pictures"), "{out}");
+    // An export measures again what was deleted.
+    std::fs::remove_dir_all(folder.join("analysis")).unwrap();
+    let movie = tmp.path().join("out.mp4");
+    ok(&["export", f, "--out", movie.to_str().unwrap(), "--software"]);
+    let (_, Brightness { gains }) = measured(&folder, clip);
     assert_eq!(gains.len(), 20);
     for (i, gain) in gains.iter().enumerate() {
         // Dark frames are boosted, bright frames dimmed, towards the smoothed level.
@@ -1249,11 +1257,6 @@ fn smart_analysis_follows_the_clip_window_not_the_source_start() {
 
     let out = ok(&["smart", f, "stabilize", &clip.to_string()]);
     assert!(out.contains("stabilize:"), "{out}");
-    let project = project_value(&folder);
-    let samples = main_clip(&project, clip)["stabilization"]["samples"]
-        .as_array()
-        .unwrap();
-    assert_eq!(samples.len(), 30, "one sample per shown timeline frame");
     let stabilized = motion(&folder, 30, FRAME);
     assert!(
         stabilized < unstable * 0.4,
@@ -1285,15 +1288,12 @@ fn smart_analysis_follows_the_clip_window_not_the_source_start() {
         .collect();
     assert!(variance(&before) > 1000.0, "{before:?}");
     let out = ok(&["smart", f, "deflicker", &fclip.to_string()]);
-    assert!(out.contains("deflicker: 30 gains"), "{out}");
-    let project = project_value(&folder);
-    let gains: Vec<f64> = main_clip(&project, fclip)["deflicker"]["gains"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|g| g["gain"].as_f64().unwrap())
+    assert!(out.contains("deflicker:"), "{out}");
+    // The margin before the clip was measured too.
+    let (key, light) = measured::<Brightness>(&folder, fclip);
+    let gains: Vec<f64> = (30..60)
+        .map(|i| light.at(&key, Ticks(i * FRAME)).unwrap())
         .collect();
-    assert_eq!(gains.len(), 30);
     assert!(
         gains[0] > 1.5,
         "first shown frame is dark: {:?}",
@@ -1335,11 +1335,6 @@ fn smart_analysis_follows_the_speed_retime() {
 
     let out = ok(&["smart", f, "stabilize", &clip.to_string()]);
     assert!(out.contains("stabilize:"), "{out}");
-    let project = project_value(&folder);
-    let samples = main_clip(&project, clip)["stabilization"]["samples"]
-        .as_array()
-        .unwrap();
-    assert_eq!(samples.len(), 30, "one sample per shown timeline frame");
     let stabilized = motion(&folder, 30, FRAME);
     assert!(
         stabilized < unstable * 0.4,
@@ -1411,11 +1406,6 @@ fn smart_analysis_follows_the_project_frame_rate() {
 
     let out = ok(&["smart", f, "stabilize", &clip.to_string()]);
     assert!(out.contains("stabilize:"), "{out}");
-    let project = project_value(&folder);
-    let samples = main_clip(&project, clip)["stabilization"]["samples"]
-        .as_array()
-        .unwrap();
-    assert_eq!(samples.len(), 120, "one sample per shown timeline frame");
     let stabilized = motion(&folder, 120, step30);
     assert!(
         stabilized < unstable * 0.4,
@@ -1454,11 +1444,6 @@ fn smart_analysis_follows_reverse_playback() {
 
     let out = ok(&["smart", f, "stabilize", &clip.to_string()]);
     assert!(out.contains("stabilize:"), "{out}");
-    let project = project_value(&folder);
-    let samples = main_clip(&project, clip)["stabilization"]["samples"]
-        .as_array()
-        .unwrap();
-    assert_eq!(samples.len(), 30, "one sample per shown timeline frame");
     let stabilized = motion(&folder, 30, FRAME);
     assert!(
         stabilized < unstable * 0.4,

@@ -1,6 +1,7 @@
 //! Reframe core: integer time, the project model, operations, history and persistence. No UI
 //! toolkit; the Qt app, the CLI and any future front end are all clients of this crate.
 
+pub mod analysis;
 pub mod apply;
 pub(crate) mod apply_captions;
 mod apply_helpers;
@@ -17,8 +18,10 @@ pub mod effects;
 pub mod extensions;
 pub mod facts;
 pub mod history;
+pub mod import;
 pub mod journal;
 pub mod keyframe;
+pub mod links;
 pub mod migrate;
 pub mod op;
 pub mod placed;
@@ -38,12 +41,13 @@ pub mod visual;
 
 pub use apply::{apply, apply_with};
 pub use canvas::{AspectPreset, Background, Canvas};
-pub use clip::{Clip, ClipKind, Deflicker, Stabilization, StabilizeSample};
+pub use clip::{Clip, ClipKind, Deflicker, Link, SourceColor, Stabilization};
 pub use color::Rgba;
-pub use facts::AssetFacts;
+pub use facts::{AssetFacts, ColorFacts};
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
-    Asset, AssetKind, FORMAT_VERSION, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
+    Asset, AssetKind, FORMAT_VERSION, Group, Id, Marker, Project, ProjectError, Timeline, Track,
+    TrackKind,
 };
 pub use teleprompter::Teleprompter;
 pub use time::{FrameRate, TICKS_PER_SECOND, Ticks, TimeError};

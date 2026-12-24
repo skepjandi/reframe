@@ -6,7 +6,8 @@
 
 use std::sync::Arc;
 
-use reframe_core::clip::{Clip, StabilizeSample};
+use reframe_core::analysis::StabilizeSample;
+use reframe_core::clip::Clip;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::property::{MaskParam, PropertyPath};
@@ -506,7 +507,6 @@ mod tests {
     #[test]
     fn stabilization_moves_the_picture_by_source_pixels_on_any_canvas() {
         let sample = StabilizeSample {
-            at: reframe_core::Ticks::ZERO,
             translate_x: 10.0,
             translate_y: -4.0,
             rotation: 0.0,

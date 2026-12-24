@@ -8,9 +8,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
+use crate::analysis::{ANALYSIS_DIR, AnalysisKey};
 use crate::apply::apply;
 use crate::facts::AssetFacts;
 use crate::history::{GestureId, History, HistoryLimits, Step};
+use crate::import::{self, ImportError, ImportPlan, Imported};
 use crate::journal::{self, Journal, crc32};
 use crate::op::{Applied, OpError, Operation};
 use crate::project::{
@@ -54,6 +56,8 @@ pub enum StoreError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     Op(#[from] OpError),
+    #[error(transparent)]
+    Import(#[from] ImportError),
 }
 
 fn io_error(context: impl Into<String>) -> impl FnOnce(io::Error) -> StoreError {
@@ -275,7 +279,9 @@ impl ProjectStore {
                 fs::copy(&source, &destination)
                     .map_err(io_error(destination.display().to_string()))?;
             }
-            Self::create(folder, self.project.clone())
+            let copy = Self::create(folder, self.project.clone())?;
+            self.copy_analysis(folder);
+            Ok(copy)
         };
         match copy() {
             Ok(mut store) => {
@@ -291,6 +297,22 @@ impl ProjectStore {
                     let _ = fs::remove_dir_all(folder);
                 }
                 Err(error)
+            }
+        }
+    }
+
+    /// Saves measuring the copy again; what cannot be copied is measured when it is needed.
+    fn copy_analysis(&self, folder: &Path) {
+        let Ok(entries) = fs::read_dir(self.root.join(ANALYSIS_DIR)) else {
+            return;
+        };
+        let to = folder.join(ANALYSIS_DIR);
+        if fs::create_dir_all(&to).is_err() {
+            return;
+        }
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                let _ = fs::copy(entry.path(), to.join(entry.file_name()));
             }
         }
     }
@@ -347,6 +369,10 @@ impl ProjectStore {
         }
         let root = fs::canonicalize(folder).map_err(io_error(folder.display().to_string()))?;
         let lock = acquire_lock(&root)?;
+        let media = root.join(MEDIA_DIR);
+        if fs::canonicalize(&media).is_ok_and(|media| media.starts_with(&root)) {
+            import::remove_stale_parts(&media)?;
+        }
         let bytes = read_limited(&file, MAX_PROJECT_JSON_BYTES)?;
         let text =
             std::str::from_utf8(&bytes).map_err(|e| ProjectError::Malformed(e.to_string()))?;
@@ -609,9 +635,10 @@ impl ProjectStore {
         fs::rename(&part, &copy).map_err(io_error(context(&copy)))
     }
 
-    /// Copy a media file into `media/` under a collision-safe name and register it as an asset
-    /// (one undoable operation). The source is never modified.
-    pub fn import_media(&mut self, source: &Path) -> Result<Applied, StoreError> {
+    /// Copy or clone a media file into `media/` under a collision-safe name and register it as an
+    /// asset (one undoable operation). If an asset of the same kind already holds the same bytes,
+    /// that asset is reused and nothing is written. The source is never modified.
+    pub fn import_media(&mut self, source: &Path) -> Result<Id, StoreError> {
         self.import_media_as(source, None)
     }
 
@@ -625,18 +652,25 @@ impl ProjectStore {
         }
     }
 
+    /// Points a clip's setting at its new measurement. Not an edit, like
+    /// [`ProjectStore::record_facts`]: it can be measured again at any time.
+    pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
+        self.project.record_analysis(clip, key);
+    }
+
     /// The kind of media a file name's extension stands for, if any.
     pub fn media_kind(source: &Path) -> Option<AssetKind> {
         media_kind(source.file_name()?.to_str()?)
     }
 
-    /// [`ProjectStore::import_media`] for a caller that looked inside the file: `kind` overrides
-    /// what the extension says (an `.mp4` can hold only sound).
-    pub fn import_media_as(
-        &mut self,
+    /// Checks an import without changing the project: the file, its kind, the size limit, and the
+    /// existing assets it may repeat. The plan's byte work runs without the store (see
+    /// [`ImportPlan::run`]); [`ProjectStore::finish_import`] then records the result.
+    pub fn plan_import(
+        &self,
         source: &Path,
         kind: Option<AssetKind>,
-    ) -> Result<Applied, StoreError> {
+    ) -> Result<ImportPlan, StoreError> {
         let meta = fs::metadata(source).map_err(io_error(source.display().to_string()))?;
         if !meta.is_file() {
             return Err(StoreError::NotAFile(source.to_path_buf()));
@@ -673,78 +707,74 @@ impl ProjectStore {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
-        let (destination, name) = self.copy_into_media(source, &media_canon, &stem, &extension)?;
-        let relative = format!("{MEDIA_DIR}/{name}");
-        match self.apply(
-            Operation::ImportAsset {
-                kind,
-                path: relative,
-            },
-            None,
-        ) {
-            Ok(applied) => Ok(applied),
+        let mut candidates = Vec::new();
+        for asset in &self.project.assets {
+            let Some(path) = self.resolve_media(&asset.path)? else {
+                continue;
+            };
+            let existing = fs::metadata(&path).map_err(io_error(path.display().to_string()))?;
+            if existing.is_file() && existing.len() == meta.len() {
+                candidates.push((path, asset.id, asset.kind));
+            }
+        }
+        Ok(ImportPlan {
+            source: source.to_path_buf(),
+            media_dir: media_canon,
+            kind,
+            take: false,
+            stem,
+            extension,
+            size: meta.len(),
+            max_bytes: self.limits.max_import_bytes,
+            candidates,
+        })
+    }
+
+    /// Records an import that [`ImportPlan::run`] finished. Reusing an existing asset changes
+    /// nothing. A new file becomes an asset in one undoable operation; if the project refuses it,
+    /// the file is removed again.
+    pub fn finish_import(&mut self, imported: Imported) -> Result<Id, StoreError> {
+        let (kind, name) = match imported {
+            Imported::Existing(id) => return Ok(id),
+            Imported::New { kind, name, .. } => (kind, name),
+        };
+        let path = format!("{MEDIA_DIR}/{name}");
+        match self.apply(Operation::ImportAsset { kind, path }, None) {
+            Ok(applied) => {
+                applied
+                    .created
+                    .first()
+                    .copied()
+                    .ok_or(StoreError::Op(OpError::Invalid(
+                        "the import created no asset",
+                    )))
+            }
             Err(error) => {
-                let _ = fs::remove_file(&destination);
+                let _ = fs::remove_file(self.root.join(MEDIA_DIR).join(&name));
                 Err(error)
             }
         }
     }
 
-    fn copy_into_media(
-        &self,
-        source: &Path,
-        media: &Path,
-        stem: &str,
-        extension: &str,
-    ) -> Result<(PathBuf, String), StoreError> {
-        let mut attempt = 0u32;
-        loop {
-            let name = match (attempt, extension.is_empty()) {
-                (0, true) => stem.to_owned(),
-                (0, false) => format!("{stem}.{extension}"),
-                (n, true) => format!("{stem}-{n}"),
-                (n, false) => format!("{stem}-{n}.{extension}"),
-            };
-            let destination = media.join(&name);
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)
-            {
-                Ok(mut out) => {
-                    let result = self.stream(source, &mut out);
-                    return match result {
-                        Ok(()) => Ok((destination, name)),
-                        Err(error) => {
-                            drop(out);
-                            let _ = fs::remove_file(&destination);
-                            Err(error)
-                        }
-                    };
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    attempt = attempt.checked_add(1).ok_or_else(|| {
-                        io_error("too many name collisions")(io::Error::other("exhausted"))
-                    })?;
-                }
-                Err(e) => return Err(io_error(destination.display().to_string())(e)),
+    /// Deletes the file of an import that was given up after it was done.
+    pub fn forget_import(&self, imported: &Imported) {
+        if let Imported::New { name, .. } = imported {
+            let path = format!("{MEDIA_DIR}/{name}");
+            if self.project.assets.iter().all(|asset| asset.path != path) {
+                let _ = fs::remove_file(self.root.join(path));
             }
         }
     }
 
-    fn stream(&self, source: &Path, out: &mut File) -> Result<(), StoreError> {
-        let limit = self.limits.max_import_bytes;
-        let input = File::open(source).map_err(io_error(source.display().to_string()))?;
-        let mut limited = input.take(limit.saturating_add(1));
-        let copied = io::copy(&mut limited, out).map_err(io_error(source.display().to_string()))?;
-        if copied > limit {
-            return Err(StoreError::TooLarge {
-                path: source.to_path_buf(),
-                size: copied,
-                limit,
-            });
-        }
-        out.sync_all()
-            .map_err(io_error(source.display().to_string()))
+    /// [`ProjectStore::import_media`] for a caller that looked inside the file: `kind` overrides
+    /// what the extension says (an `.mp4` can hold only sound).
+    pub fn import_media_as(
+        &mut self,
+        source: &Path,
+        kind: Option<AssetKind>,
+    ) -> Result<Id, StoreError> {
+        let plan = self.plan_import(source, kind)?;
+        let imported = plan.run(&mut |_, _| import::Step::Continue)?;
+        self.finish_import(imported)
     }
 }

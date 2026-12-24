@@ -8,6 +8,103 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### perf(render): exports are about three times as fast
+
+**Area:** `perf(render)`, `perf(media)`
+
+- Decoding, drawing and encoding run at the same time, and several frames are drawn at once. A 1080p video with one layer takes a third of the time, 4K as well.
+- Layers hidden behind a full-screen video are not drawn. Stills and titles that do not move are drawn once.
+- Colour conversion of each picture uses several processor cores, which also makes the preview faster.
+- Slow motion works out the movement between two pictures once instead of for every picture between them.
+
+Not verified: phones, and how warm they get.
+
+### perf(audio): playback starts at once, however long the project is
+
+**Area:** `perf(audio)`, `perf(app)`
+
+- Sound is prepared a few seconds ahead instead of for the whole project. On a 60-minute project Play took up to 0.4 seconds and now takes about 0.01.
+- An edit while it plays does not interrupt the sound. A changed volume is heard after 60 ms.
+- Memory for sound stays below 100 MB, in playback and in exports.
+- Noise reduction, voice effects and loudness of a clip are worked out in the background. Until then the clip plays without them, and the player says *Preparing sound effects*.
+- When sound comes late, the picture no longer stops with it.
+- Playback limited loud passages twice and so sounded a little different from the export. Now it is the same.
+
+Not verified: phones, and Bluetooth devices with long delays.
+
+### perf(core): importing no longer freezes the window
+
+**Area:** `perf(core)`, `feat(app)`
+
+- Files are imported in the background, with progress and Cancel in the media panel. Editing and playback go on.
+- On APFS, Btrfs and XFS a file is cloned instead of copied: a 10 GB recording is there at once and takes no extra space.
+- Importing a file that the project already has uses the one that is there.
+- An import that does not fit on the disk is refused before it starts, and a cancelled one leaves nothing behind.
+- On phones the picked file is moved into the project instead of being copied a second time.
+- Opening a project reads its files in the background.
+- A phone does one heavy job at a time (export, proxies, captions from speech, smart tools) and says which one is running.
+
+Not verified: phones, Btrfs and XFS, and free space on Windows, where a full disk is noticed only while copying.
+
+### fix(core): stabilization no longer fills the project file
+
+**Area:** `fix(core)`, `feat(app)`
+
+- What stabilization and flicker removal measured is kept in the folder `analysis` beside the project. An hour of stabilized video used to add over 20 MB to the project file and now adds less than 1 KB.
+- The folder can be deleted. The app measures again in the background, and does the same when a clip is made longer than what was measured. Until then Smart tools says so and an export waits.
+- Clips cut from one recording share the measurement, so stabilizing the second one is immediate.
+- Stabilization has a strength, and it and flicker removal can be switched off in the inspector.
+- A clip can be trimmed or split while it is being stabilized.
+- Projects from version 1.1 and older are measured again when they are opened.
+
+Not verified: videos longer than a few seconds.
+
+### feat(media): iPhone photos, and a switch for HDR conversion
+
+**Area:** `feat(media)`, `feat(core)`, `feat(app)`
+
+- HEIC photos can be imported. Before, they had to be saved as JPEG first.
+- Photos taken in Display P3 or Adobe RGB show their real colours instead of dull ones.
+- A clip from an HDR video has the switch **Convert HDR to normal colours** in the inspector. Switch it off for files that are labelled HDR but are not.
+- The project file notes the colour labels of each video.
+
+Not verified: photos from many phone models. The test photos are drawn and were written by macOS.
+
+### feat(app): linked clips, groups, and titles that stay with the picture
+
+**Area:** `feat(core)`, `feat(app)`
+
+- Sound separated from a video stays linked to it. Cutting, trimming, moving, changing speed or deleting one does the same to the other. **Keep these clips in sync** links clips by hand, for example a video and its microphone recording.
+- Hold Alt while dragging, or switch off **Edit linked clips together**, to edit one alone. Trimming alone makes the sound start before or after its picture without losing sync.
+- A clip that is out of sync shows by how much. **Bring back in sync** fixes it.
+- **Move these clips together** makes a group: a title, its background and its sound move as one. A group can be inside another.
+- New titles, stickers and markers keep their place on the main clip under them, so an earlier cut no longer shifts them against the picture. It can be switched off for each.
+- The menu entry "Follow what is under it" is now called **Track the motion under it**.
+
+Not verified: phones. Sound that was separated in an older project is not linked until you link it.
+
+### perf(render): previews that decode only what they show
+
+**Area:** `perf(render)`, `feat(app)`
+
+- The preview converts pictures at the size they are shown. 4K at half size takes 27 ms per frame instead of 73, 1080p at half size 8 instead of 20.
+- When the picture stands still it is shown exactly as it will be exported, whatever the preview quality.
+- When a project is too heavy to play, the preview lowers its quality step by step and says so. If that is not enough, it offers to make small copies of the videos.
+- The next frame and the next clip are read ahead, so cuts do not stutter.
+- A blur is as strong in a small preview, and with small copies, as in the export.
+
+Not verified: phones, and 4K playback on an idle reference laptop.
+
+### perf(ui): a timeline that stays quick with hundreds of clips
+
+**Area:** `perf(ui)`, `perf(session)`
+
+- Moving the playhead, selecting and zooming no longer send the whole timeline to the interface again. In a project with 500 clips a playhead step went from 244 KB to 0.4 KB, and changing a clip sends that clip only.
+- Waveforms are drawn for the part of the clip that is on screen, one bar per pixel, so they stay sharp at any zoom. Before, a clip had at most 600 bars however long it was.
+- Zooming a timeline of 500 clips takes about a third of the time per step.
+
+Not verified: the frame rate on a phone.
+
 ### fix(core): captions stay in sync when you cut
 
 **Area:** `fix(core)`, `feat(app)`, `feat(cli)`

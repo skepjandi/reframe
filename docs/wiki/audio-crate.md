@@ -25,9 +25,11 @@ Pixels and samples follow the workspace convention: audio is `reframe_frame::Aud
 
 `Player::new(mixer, backend, PlayerConfig{ring_frames, block_frames})` starts the device with a callback that only copies from a wait-free ring and counts frames. A render side (`Player::pump()`, or `spawn_pump_thread(interval)`) calls `Mixer::render_block` into the ring.
 
-- **Clock.** Position is `origin + frames the device consumed - output latency`, wrapped through the loop range in closed form. Underrun silence does not advance it, pause freezes it, seek resets it. `position() -> Ticks`, `position_frames()`.
+- **Clock.** Position is `origin + frames the device consumed - output latency`, wrapped through the loop range in closed form. It runs on through late sound, pause freezes it, seek resets it. `position() -> Ticks`, `position_frames()`.
 - **Seek** bumps an epoch; the device callback drops stale buffered audio on its next call, and `position()` reads the target immediately. Negative clamps to 0, past the end clamps to the end.
 - **Loop** `set_loop(Some(a..b))` wraps both audio and clock sample-exactly; `play()` at the end restarts.
+- **Late sound.** Before a block is rendered, `Mixer::prepare` announces it and the next four seconds to every `SampleProvider`; a provider answers whether it is ready and never waits. A start or seek waits up to 150 ms for its first sound. After that the clock never stops: what is not ready with 80 ms left in the ring is rendered as it is, and frames the device did not get are left out when they arrive, so sound and picture stay together.
+- **Exchange.** `exchange(mixer)` replaces the mix while it plays. The next 60 ms still come from the old one, then the device jumps to the new one in the ring, without a gap and without the clock noticing. The ring holds twice `ring_frames` for this.
 - **Reporting.** `stats()`: frames played, underruns, underrun frames, frames rendered, frames buffered. `drift_against(reference)` and `DriftMonitor` (smoothed, thresholded) report lag against a video or wall clock. `video_frame_for_audio_clock(rate, position)` is the frame to show.
 - **Capture.** `Recorder::start(backend, RecorderConfig)`, `poll()` (move samples out of the capture ring), `take_peak()` (level meter), `stats()` (overruns, truncation at `max_frames`), `finish() -> Audio`.
 

@@ -1,10 +1,13 @@
 //! Media access for the renderer: asset resolution, reads from the decoder pool, the picture
 //! cache, still images and LUT files.
 
-use std::collections::HashMap;
+use std::any::Any;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use reframe_ai::interp::PairFlow;
+use reframe_core::analysis::{self, AnalysisKey, Measured};
 use reframe_core::project::{AssetKind, Id, Project};
 use reframe_core::time::Ticks;
 use reframe_frame::Frame;
@@ -13,7 +16,7 @@ use reframe_media::{
     DecodeOptions, HdrToSdr, HwPolicy, ImageSource, MediaError, Probe, VideoDecoder,
 };
 
-use crate::cache::FrameCache;
+use crate::cache::{FrameCache, PictureKey};
 use crate::error::{RenderError, Result};
 use crate::pool::{BUDGET, Pool};
 
@@ -22,7 +25,7 @@ const MAX_LUT_BYTES: u64 = 33 * 1024 * 1024;
 const TEXT_CACHE_ENTRIES: usize = 64;
 
 /// A resolved asset: the file to read and what it is.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Resolved {
     pub id: Id,
     pub kind: AssetKind,
@@ -35,9 +38,33 @@ pub struct State {
     pub luts: HashMap<PathBuf, Arc<Lut>>,
     pub probes: HashMap<PathBuf, Arc<Probe>>,
     pub text: HashMap<String, Arc<Frame>>,
+    pub measured: HashMap<AnalysisKey, Arc<dyn Any + Send + Sync>>,
+    /// The movements worked out last, for slow motion.
+    pub flows: VecDeque<Movement>,
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
 }
+
+/// The values of a measurement, kept after the first use. A clip whose measurement is not there is
+/// drawn without it.
+pub fn measured<T: Measured + Send + Sync + 'static>(
+    root: &Path,
+    state: &Mutex<State>,
+    key: &AnalysisKey,
+) -> Option<Arc<T>> {
+    if let Some(values) = lock(state).measured.get(key) {
+        return Arc::clone(values).downcast().ok();
+    }
+    let values = Arc::new(analysis::load::<T>(root, key)?);
+    let shared: Arc<dyn Any + Send + Sync> = Arc::<T>::clone(&values);
+    lock(state).measured.insert(*key, shared);
+    Some(values)
+}
+
+/// Two pictures and how one becomes the other.
+pub type Movement = (Arc<Frame>, Arc<Frame>, Arc<PairFlow>);
+/// Several frames are drawn at once, and several clips can be slowed down.
+pub const MAX_FLOWS: usize = 4;
 
 pub fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -51,6 +78,8 @@ impl State {
             luts: HashMap::new(),
             probes: HashMap::new(),
             text: HashMap::new(),
+            measured: HashMap::new(),
+            flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
         }
     }
@@ -114,6 +143,16 @@ pub fn resolve(
     })
 }
 
+/// A picture of a video asset to read.
+#[derive(Clone, PartialEq)]
+pub struct Picture {
+    pub asset: Resolved,
+    pub time: Ticks,
+    /// How many times smaller than the original it is wanted.
+    pub shrink: u32,
+    pub hdr_to_sdr: HdrToSdr,
+}
+
 /// What a video read needs from its renderer. It is `Copy`, so each thread of a parallel prefetch
 /// takes its own copy.
 #[derive(Clone, Copy)]
@@ -122,49 +161,74 @@ pub struct VideoReader<'a> {
     pub state: &'a Mutex<State>,
     pub pool: &'a Pool,
     pub hardware: HwPolicy,
-    pub hdr_to_sdr: HdrToSdr,
     pub use_proxies: bool,
     /// The render this read belongs to. Decoders from older renders are closed first.
     pub frame: u64,
 }
 
+impl Picture {
+    fn key(&self, path: PathBuf) -> PictureKey {
+        (path, self.time.0, self.hdr_to_sdr, self.shrink)
+    }
+}
+
 impl VideoReader<'_> {
-    /// The file to read for `asset`: its proxy when there is one and proxies are used.
-    fn path(&self, asset: &Resolved) -> Result<PathBuf> {
+    /// The file to read: the proxy when there is one and proxies are used.
+    fn path(&self, wanted: &Picture) -> Result<PathBuf> {
         if self.use_proxies {
-            proxy_or_original(self.root, self.state, self.hdr_to_sdr, asset)
+            proxy_or_original(self.root, self.state, wanted.hdr_to_sdr, &wanted.asset)
         } else {
-            Ok(asset.path.clone())
+            Ok(wanted.asset.path.clone())
         }
     }
 
-    /// Whether the picture at `t` is in the cache.
-    pub fn is_cached(&self, asset: &Resolved, t: Ticks) -> bool {
-        self.path(asset).is_ok_and(|path| {
-            lock(self.state)
-                .frames
-                .contains(&path, t.0, self.hdr_to_sdr)
-        })
+    /// Whether the picture is in the cache.
+    pub fn is_cached(&self, wanted: &Picture) -> bool {
+        self.path(wanted)
+            .is_ok_and(|path| lock(self.state).frames.contains(&wanted.key(path)))
     }
 
-    /// The picture of a video asset at `t`. A cached picture costs nothing; otherwise a decoder
-    /// that reaches `t` cheaply reads it. No lock is held while decoding, so other threads go on.
-    pub fn frame(&self, asset: &Resolved, t: Ticks) -> Result<Arc<Frame>> {
-        let path = self.path(asset)?;
-        let cached = lock(self.state).frames.get(&path, t.0, self.hdr_to_sdr);
+    /// A cached picture costs nothing; otherwise a decoder that reaches its time cheaply reads it.
+    /// No lock is held while decoding, so other threads go on.
+    ///
+    /// A proxy that is no larger than the picture wanted comes as it is.
+    pub fn frame(&self, wanted: &Picture) -> Result<Arc<Frame>> {
+        let Picture {
+            asset,
+            time,
+            shrink,
+            hdr_to_sdr,
+        } = wanted;
+        let (t, shrink, hdr_to_sdr) = (*time, *shrink, *hdr_to_sdr);
+        let picture = wanted.key(self.path(wanted)?);
+        let cached = lock(self.state).frames.get(&picture);
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let key = (path, self.hdr_to_sdr);
+        let key = (picture.0.clone(), hdr_to_sdr);
         let open = |hardware| {
             VideoDecoder::open(
                 &key.0,
                 DecodeOptions {
                     max_dimension: None,
                     hardware,
-                    hdr_to_sdr: self.hdr_to_sdr,
+                    hdr_to_sdr,
                 },
             )
+        };
+        let original = probe(self.state, asset)?;
+        let original = original.video.as_ref().map_or(0, |video| video.width);
+        let read = |decoder: &mut VideoDecoder| {
+            let width = decoder.info().width;
+            let smaller = f64::from(width) / f64::from(original.max(width));
+            // A hair over, so that a proxy of rounded size still counts as a whole step.
+            decoder.set_shrink((f64::from(shrink) * smaller + 0.05) as u32);
+            match decoder.frame_at(t) {
+                Err(MediaError::OutOfRange(_)) => {
+                    decoder.frame_at(Ticks((decoder.duration().0 - 1).max(0)))
+                }
+                other => other,
+            }
         };
         let frame = self
             .pool
@@ -173,25 +237,19 @@ impl VideoReader<'_> {
                 t,
                 self.frame,
                 || open(self.hardware),
-                |decoder| match decoder.frame_at(t) {
-                    Ok(frame) => Ok(frame),
-                    Err(MediaError::OutOfRange(_)) => {
-                        decoder.frame_at(Ticks((decoder.duration().0 - 1).max(0)))
-                    }
+                |decoder| match read(decoder) {
                     // A device has few hardware decoders and may take one away. This one goes on in
                     // software.
                     Err(MediaError::Ffmpeg { .. }) if self.hardware == HwPolicy::Auto => {
                         *decoder = open(HwPolicy::Off)?;
-                        decoder.frame_at(t)
+                        read(decoder)
                     }
-                    Err(e) => Err(e),
+                    other => other,
                 },
             )
             .map_err(|e| media_error(asset.id, &key.0, e))?;
         let frame = Arc::new(frame);
-        lock(self.state)
-            .frames
-            .insert(key.0, t.0, self.hdr_to_sdr, Arc::clone(&frame));
+        lock(self.state).frames.insert(picture, Arc::clone(&frame));
         Ok(frame)
     }
 }
@@ -227,21 +285,23 @@ fn proxy_or_original(
 
 /// A still or animated image asset at animation time `t`.
 pub fn image_frame(state: &Mutex<State>, asset: &Resolved, t: Ticks) -> Result<Arc<Frame>> {
-    let source = {
-        let mut guard = lock(state);
-        match guard.images.get(&asset.path) {
-            Some(source) => Arc::clone(source),
-            None => {
-                let source = Arc::new(
-                    ImageSource::open(&asset.path)
-                        .map_err(|e| media_error(asset.id, &asset.path, e))?,
-                );
-                guard.images.insert(asset.path.clone(), Arc::clone(&source));
-                source
-            }
-        }
-    };
-    Ok(Arc::new(source.frame_at(t).clone()))
+    Ok(Arc::clone(image(state, asset)?.frame_at(t)))
+}
+
+/// Whether the asset is a picture that never changes. One that cannot be read is not.
+pub fn is_still_image(state: &Mutex<State>, asset: &Resolved) -> bool {
+    image(state, asset).is_ok_and(|image| !image.is_animated())
+}
+
+fn image(state: &Mutex<State>, asset: &Resolved) -> Result<Arc<ImageSource>> {
+    let mut guard = lock(state);
+    if let Some(source) = guard.images.get(&asset.path) {
+        return Ok(Arc::clone(source));
+    }
+    let source = ImageSource::open(&asset.path);
+    let source = Arc::new(source.map_err(|e| media_error(asset.id, &asset.path, e))?);
+    guard.images.insert(asset.path.clone(), Arc::clone(&source));
+    Ok(source)
 }
 
 /// The parsed `.cube` LUT of an asset.

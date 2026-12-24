@@ -158,7 +158,8 @@ pub struct ExportArgs {
 }
 
 pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), String> {
-    let project = load(folder)?;
+    let mut project = load(folder)?;
+    reframe_session::measure::measure_all(&mut project, folder).map_err(|e| e.to_string())?;
     let preset = match args.preset {
         Some(p) => p,
         None => Preset::from_extension(out).ok_or_else(|| {

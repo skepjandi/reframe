@@ -898,3 +898,85 @@ fn rate_control_moves_the_file_size_in_the_requested_direction() {
         "higher target bitrate should retain a larger file: 6 Mbps gave {rich} bytes, 300 kbps gave {poor}"
     );
 }
+
+/// Everything that is drawn differently: layers, a title that stands still, a hidden layer, slow
+/// motion, a transition, a photo, captions that come and go.
+fn busy() -> Fixture {
+    use reframe_core::text::TextContent;
+    use reframe_core::visual::Transition;
+    let mut fx = rich();
+    let v = fx.video("b.mkv", 30);
+    let slow = fx.main_clip(v, 8, 12, 2);
+    fx.clip_mut(slow).speed.rate = reframe_core::rational::Rational::new(1, 3).unwrap();
+    fx.clip_mut(slow).slowmo = true;
+    let next = fx.main_clip(v, 20, 10, 5);
+    fx.clip_mut(next).transition_in = Some(Transition {
+        kind: "dissolve".into(),
+        duration: at(4),
+        ease: reframe_core::keyframe::Interpolation::Linear,
+    });
+    let photo = fx.image("photo.png", &marked_frame(W, H, 3));
+    fx.main_clip(photo, 30, 12, 0);
+    let above = fx.overlay_track();
+    // Hides everything under it for a while.
+    fx.clip(above, ClipKind::Media { asset: v }, 25, 4, 9);
+    let titles = fx.overlay_track();
+    let title = ClipKind::Text(Box::new(TextContent::new("Still")));
+    fx.clip(titles, title, 3, 36, 0);
+    fx.check();
+    fx
+}
+
+#[test]
+fn any_number_of_threads_draws_the_same_frames() {
+    let fx = busy();
+    let renderer = fx.renderer();
+    let expected: Vec<Frame> = (0..42)
+        .map(|n| renderer.render_frame(&fx.project, at(n)).unwrap())
+        .collect();
+    for workers in [1, 2, 3, 8] {
+        let out = fx.dir.path().join(format!("w{workers}.mkv"));
+        let mut r = request(Preset::MkvFfv1, &out);
+        r.workers = Some(workers);
+        run(&fx, &r).unwrap();
+        let mut video = open(&out);
+        for (n, want) in expected.iter().enumerate() {
+            let got = video.frame_at(at(n as i64)).unwrap();
+            assert!(
+                max_diff(&got, want) <= 2,
+                "frame {n} with {workers} threads"
+            );
+        }
+    }
+}
+
+/// A video that fills the canvas hides what lies under it, so that is not drawn. Nobody can tell:
+/// the same clip, made not plain by a constant keyframe, gives the same picture.
+#[test]
+fn leaving_out_hidden_layers_changes_no_pixel() {
+    use reframe_core::property::PropertyPath;
+    for (w, h) in [(W, H), (W * 2, H * 2), (W / 2, H / 2), (W, H / 2)] {
+        let mut fx = Fixture::new();
+        fx.project.canvas.background = CanvasBackground::Solid(Rgba::new(255, 0, 0, 255));
+        let below = fx.image("below.png", &Frame::filled(W, H, [0, 255, 0, 255]).unwrap());
+        fx.main_clip(below, 0, 4, 0);
+        let v = fx.video_with("cover.mkv", w, h, 4, |n| marked_frame(w, h, n));
+        let track = fx.overlay_track();
+        let cover = fx.clip(track, ClipKind::Media { asset: v }, 0, 4, 0);
+        let short = fx.renderer().render_frame(&fx.project, at(1)).unwrap();
+        let mut constant = reframe_core::keyframe::KeyframeTrack::default();
+        let one = reframe_core::keyframe::KeyValue::Number(1.0);
+        let linear = reframe_core::keyframe::Interpolation::Linear;
+        let key = reframe_core::keyframe::Keyframe {
+            time: Ticks::ZERO,
+            value: one,
+            interpolation: linear,
+        };
+        constant.insert(key).unwrap();
+        let keyframes = &mut fx.clip_mut(cover).keyframes;
+        keyframes.insert(PropertyPath::Opacity, constant);
+        fx.check();
+        let long = fx.renderer().render_frame(&fx.project, at(1)).unwrap();
+        assert_eq!(max_diff(&short, &long), 0, "{w}x{h}");
+    }
+}

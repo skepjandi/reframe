@@ -25,8 +25,8 @@ use reframe_session::dispatch::ACTIONS;
 use reframe_session::export_job::{ExportSettings, ExportState};
 use reframe_session::preview::{ImageId, parse_image_id};
 use reframe_session::schema::{
-    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, ProjectJson, RegistriesJson,
-    TimelineJson,
+    ActionResult, AssetsJson, ExportJson, HistoryJson, InspectorJson, PlayheadJson, ProjectJson,
+    RegistriesJson, SelectionJson, TimelineJson,
 };
 use reframe_session::state::{EditorState, MAX_PPS, MIN_PPS};
 use serde_json::{Value, json};
@@ -338,27 +338,33 @@ fn full_editing_session() {
     // Transport and snapping, back at the start of the timeline.
     must(&mut state, "seek", &json!({ "time": 0 }).to_string());
     let timeline: TimelineJson = serde_json::from_str(&state.timeline_json()).unwrap();
-    assert_eq!(timeline.playhead, 0);
-    assert!(timeline.snapping);
+    let playhead: PlayheadJson = serde_json::from_str(&state.playhead_json()).unwrap();
+    assert_eq!(playhead.playhead, 0);
+    assert!(timeline.header.snapping);
     let main = timeline
         .tracks
         .iter()
-        .find(|t| t.kind == "main")
+        .find(|t| t.row.kind == "main")
         .expect("the main track");
     assert_eq!(main.clips.len(), 2);
     assert_eq!(
         timeline
             .tracks
             .iter()
-            .filter(|t| t.kind == "overlay")
+            .filter(|t| t.row.kind == "overlay")
             .count(),
         1
     );
     assert_eq!(
-        timeline.tracks.iter().filter(|t| t.kind == "audio").count(),
+        timeline
+            .tracks
+            .iter()
+            .filter(|t| t.row.kind == "audio")
+            .count(),
         1
     );
-    assert_eq!(timeline.selection.clips, vec![clip_b.0]);
+    let selection: SelectionJson = serde_json::from_str(&state.selection_json()).unwrap();
+    assert_eq!(selection.clips, vec![clip_b.0]);
     let clip_json = main
         .clips
         .iter()
@@ -1284,6 +1290,12 @@ fn every_action_errors_typed() {
         ),
         ("remove_all_captions", String::new()), // there are no captions
         ("attach_captions", "{}".to_owned()),   // none to attach
+        ("link_clips", String::new()),          // nothing is selected
+        ("unlink_clips", json!({ "clips": [999_999] }).to_string()),
+        ("sync_link", json!({ "clip": 999_999 }).to_string()),
+        ("make_group", json!({ "clips": [999_999] }).to_string()),
+        ("release_group", String::new()),
+        ("set_follow", json!({ "marker": 999_999 }).to_string()),
         // prompter
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
@@ -1306,6 +1318,8 @@ fn every_action_errors_typed() {
         ("mark_scenes", json!({ "clip": 999_999 }).to_string()),
         ("attach_track", json!({}).to_string()),
         ("stabilize", json!({ "clip": 999_999 }).to_string()),
+        ("start_import", json!({ "paths": [] }).to_string()),
+        ("cancel_import", "{}".to_owned()),
         ("deflicker", json!({ "clip": 999_999 }).to_string()),
         ("slowmo", json!({ "clip": 999_999 }).to_string()),
         (
@@ -1730,7 +1744,7 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
         "add_to_timeline",
         &format!(r#"{{"asset":"{}","start":"0"}}"#, asset.0),
     );
-    let mut peaks = Vec::new();
+    let mut ink = 0_u64;
     for _ in 0..20 {
         let snapshot: Value = serde_json::from_str(&state.timeline_json()).unwrap();
         // The audio clip lands on an audio track, not on the (first) main track.
@@ -1741,15 +1755,23 @@ fn analyzed_asset_waveform_is_published_on_timeline_clips() {
             .flat_map(|track| track["clips"].as_array().cloned().unwrap_or_default())
             .find(|clip| clip["asset"].as_u64() == Some(asset.0))
             .expect("the imported asset has no timeline clip");
-        peaks = clip["peaks"].as_array().unwrap().clone();
-        if !peaks.is_empty() {
-            break;
+        if let Some(url) = clip["waveform"].as_str() {
+            let id = format!("{}/0/64/64/32/ffffff", url.trim_start_matches("image://"));
+            if let Ok(frame) = state.provider_hub().image(&id) {
+                ink = frame
+                    .data()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|px| u64::from(px[3]))
+                    .sum();
+                break;
+            }
         }
         state.wait_for_event(Duration::from_millis(500));
         state.poll();
     }
-    assert!(!peaks.is_empty(), "worker peaks were not published");
-    assert!(peaks.iter().any(|peak| peak.as_f64().unwrap() > 0.3));
+    assert!(ink > 0, "the worker's waveform was not drawn");
 }
 
 #[test]
@@ -2338,10 +2360,9 @@ fn smart_clip_actions_store_undoable_results() {
             .clip(clip)
             .unwrap()
             .deflicker
-            .as_ref()
             .unwrap()
-            .gains
-            .is_empty()
+            .analysis
+            .is_none()
     );
     assert!(state.undo().unwrap());
     assert!(
@@ -2666,6 +2687,11 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
 
     let mut state = new_state();
     state.open_project(&folder, false).unwrap();
+    let picture = |state: &EditorState, clip: &reframe_session::schema::ClipJson| {
+        let url = clip.waveform.as_deref()?;
+        let id = format!("{}/0/64/64/32/ffffff", url.trim_start_matches("image://"));
+        state.provider_hub().image(&id).ok()
+    };
     poll_until(&mut state, |s| {
         let assets: AssetsJson = serde_json::from_str(&s.assets_json()).unwrap();
         assets
@@ -2674,17 +2700,30 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
             .any(|a| a.has_video && a.poster.is_some())
             && timeline_clips(s)
                 .iter()
-                .any(|c| c.has_audio && !c.peaks.is_empty())
+                .filter(|c| c.asset == Some(sound.0))
+                .all(|c| picture(s, c).is_some())
     });
     let halves: Vec<_> = timeline_clips(&state)
         .into_iter()
         .filter(|c| c.asset == Some(sound.0))
         .collect();
     assert_eq!(halves.len(), 2);
-    let top = |peaks: &[f64]| peaks.iter().fold(0.0f64, |a, b| a.max(*b));
-    assert!(top(&halves[0].peaks) > 0.4, "the tone's half is loud");
-    let quiet = &halves[1].peaks;
-    assert!(top(&quiet[1..]) < 0.05, "the silent half is flat");
+    // Ink is the drawn alpha: a loud half fills its columns, a silent half is a flat line.
+    let ink = |clip: &reframe_session::schema::ClipJson| {
+        let frame = picture(&state, clip).expect("the waveform renders");
+        frame
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| u64::from(px[3]))
+            .sum::<u64>()
+    };
+    let (loud, quiet) = (ink(&halves[0]), ink(&halves[1]));
+    assert!(
+        loud > 4 * quiet,
+        "the tone's half ({loud}) is drawn louder than the silent half ({quiet})"
+    );
     // How far each half can be drawn out again.
     assert_eq!(halves[1].source_offset, Some(TICKS_PER_SECOND));
     assert_eq!(halves[0].source_duration, Some(2 * TICKS_PER_SECOND));
@@ -3296,35 +3335,82 @@ fn colour_and_speed_tools_round_trip() {
     assert!(!call(&mut state, "set_property", &curve("warp")).ok);
 }
 
+/// What was measured lives beside the project and comes back by itself: after the folder was
+/// deleted, after the clip was made longer, and the export waits for it.
 #[test]
-fn opening_an_old_project_names_the_clips_to_analyse_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("old");
-    fs::create_dir_all(folder.join("media")).unwrap();
-    let v6 = include_str!("../../core/tests/fixtures/project_v6.json");
-    fs::write(folder.join("project.json"), v6).unwrap();
-
+fn missing_measurements_are_made_again_in_the_background() {
+    use reframe_core::analysis;
+    let tenths = |n: i64| Ticks(n * reframe_core::TICKS_PER_SECOND / 10);
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
     let mut state = new_state();
-    let opened = must(
+    stored_project(&mut state, "Measured", &folder);
+    let video = write_test_video(tmp.path(), "long.mp4", 30 * 8);
+    let report = state.import_media(&[video]).unwrap();
+    let place = json!({ "asset": report.imported[0].0 }).to_string();
+    let clip = must(&mut state, "add_to_timeline", &place).created[0];
+    let named = json!({ "clip": clip });
+    must(
+        &mut state,
+        "trim_clip",
+        &json!({ "clip": clip, "edge": "tail", "delta": tenths(-70).0 }).to_string(),
+    );
+    must(&mut state, "stabilize", &named.to_string());
+    must(&mut state, "deflicker", &named.to_string());
+    let key = |state: &EditorState| {
+        let clip = state.project().timeline.clip(Id(clip)).unwrap();
+        clip.stabilization.unwrap().analysis.unwrap()
+    };
+    let missing = |state: &EditorState| analysis::unmeasured(state.project(), &folder).len();
+    assert_eq!(missing(&state), 0);
+    must(&mut state, "save_project", "{}");
+    let text = fs::read_to_string(folder.join("project.json")).unwrap();
+    assert!(text.contains(&key(&state).to_string()) && !text.contains("translate_x"));
+
+    // Both halves of a cut share the measurement.
+    let first = key(&state);
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": tenths(5).0 }).to_string(),
+    );
+    must(&mut state, "split_at_playhead", &named.to_string());
+    assert_eq!(missing(&state), 0);
+    must(&mut state, "undo", "");
+
+    must(&mut state, "save_project", "{}");
+    fs::remove_dir_all(folder.join("analysis")).unwrap();
+    drop(state);
+    let mut state = new_state();
+    must(
         &mut state,
         "open_project",
         &json!({ "folder": folder }).to_string(),
     );
-    assert_eq!(opened.data["migrated_from"], 6);
-    assert_eq!(opened.data["analyse_again"], json!([4]));
+    assert_eq!(missing(&state), 2);
+    let export =
+        json!({ "output": tmp.path().join("out.mp4"), "preset": "mp4-h264", "software": true })
+            .to_string();
+    let refused = call(&mut state, "start_export", &export);
+    assert!(
+        refused.error.unwrap().contains("still being"),
+        "the export waits"
+    );
+    poll_until(&mut state, |state| missing(state) == 0);
+    assert_eq!(key(&state), first, "the same measurement as before");
+    assert!(!state.is_dirty(), "measuring is not an edit");
 
-    let mut flagged = |clip: u64| {
-        must(
-            &mut state,
-            "select",
-            &json!({ "clips": [clip] }).to_string(),
-        );
-        let inspector: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
-        assert_eq!(inspector.clip, Some(clip));
-        inspector.analyse_again
-    };
-    assert_eq!(flagged(4), json!({ "stabilize": true }));
-    assert_eq!(flagged(3), json!({}));
+    must(
+        &mut state,
+        "trim_clip",
+        &json!({ "clip": clip, "edge": "tail", "delta": tenths(50).0 }).to_string(),
+    );
+    assert_eq!(missing(&state), 2, "more is shown than was measured");
+    poll_until(&mut state, |state| missing(state) == 0);
+    assert!(key(&state).covers((Ticks::ZERO, tenths(60))));
+    must(&mut state, "undo", "");
+    assert_eq!(missing(&state), 0);
+    assert!(call(&mut state, "start_export", &export).ok);
 }
 
 #[test]
@@ -3523,4 +3609,402 @@ fn editing_a_cut_caption_keeps_what_the_clip_hides() {
     let stored = &state.project().captions.sets[0].cues[0];
     assert_eq!((stored.start, stored.end), (at(12), at(30)));
     assert_eq!(rows(&state), [(12, "good".into()), (20, "evening".into())]);
+}
+
+/// Every clip of a timeline snapshot.
+fn clips_of(timeline: &Value) -> Vec<Value> {
+    let tracks = timeline["tracks"].as_array().unwrap().iter();
+    tracks
+        .flat_map(|track| track["clips"].as_array().unwrap().clone())
+        .collect()
+}
+
+/// Separated sound stays with its picture through every kind of edit made in the window, whichever
+/// of the two is selected, and an edit "alone" leaves the other in place.
+#[test]
+fn separated_sound_and_groups_are_edited_as_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Linked", &tmp.path().join("project"));
+    let (_, picture) = import_video_clip(&mut state, tmp.path(), 40);
+    let clip = |state: &EditorState, id: u64| -> Option<Value> {
+        let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+        let clips = clips_of(&timeline);
+        clips.into_iter().find(|clip| clip["id"] == json!(id))
+    };
+    let extract = json!({ "clip": picture.0 }).to_string();
+    let made = must(&mut state, "extract_audio", &extract).created;
+    let sound = made.into_iter().find(|id| clip(&state, *id).is_some());
+    let (picture, sound) = (picture.0, sound.unwrap());
+    let frames = |state: &EditorState, id: u64| {
+        let clip = clip(state, id).unwrap();
+        let get = |key: &str| (clip[key].as_i64().unwrap() + FRAME / 2) / FRAME;
+        (get("start"), get("end"))
+    };
+    let both = json!({ "clips": [picture, sound] }).to_string();
+    let ticks = |frames: i64| frames * FRAME;
+
+    // Both are under the playhead and both are named, which is one cut and one deletion.
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": ticks(10) }).to_string(),
+    );
+    must(&mut state, "split_at_playhead", "");
+    assert_eq!(
+        (frames(&state, picture), frames(&state, sound)),
+        ((0, 10), (0, 10))
+    );
+    must(&mut state, "duplicate_clips", &both);
+    must(&mut state, "undo", "");
+    must(&mut state, "delete_clips", &both);
+    assert!(clip(&state, sound).is_none());
+    must(&mut state, "undo", "");
+    let trim = json!({ "clip": sound, "edge": "tail", "delta": -ticks(4) });
+    must(&mut state, "trim_clip", &trim.to_string());
+    assert_eq!(frames(&state, picture), (0, 6));
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+
+    let mut later = json!({ "clip": sound, "start": ticks(2) });
+    let refused = state.invoke("move_clip", &later).error.unwrap();
+    assert!(refused.contains("alone"), "{refused}");
+    later["alone"] = json!(true);
+    must(&mut state, "move_clip", &later.to_string());
+    assert_eq!(
+        (frames(&state, picture), frames(&state, sound)),
+        ((0, 40), (2, 42))
+    );
+    assert_eq!(
+        clip(&state, sound).unwrap()["out_of_sync"],
+        json!(2 * FRAME)
+    );
+    must(
+        &mut state,
+        "sync_link",
+        &json!({ "clip": picture }).to_string(),
+    );
+    assert_eq!(frames(&state, sound), (0, 40));
+    must(&mut state, "unlink_clips", &both);
+    assert!(clip(&state, sound).unwrap()["link"].is_null());
+    must(&mut state, "link_clips", &both);
+
+    // A title holds on to the picture under it, and a group is selected and moved as one.
+    let title = |start: i64| json!({ "text": "T", "start": ticks(start), "duration": ticks(5) });
+    let follows = |state: &EditorState, id: &u64| {
+        clip(state, *id).is_some_and(|clip| clip["follow"] == json!(true))
+    };
+    let mut ids = Vec::new();
+    for start in [10, 20] {
+        let made = must(&mut state, "add_text", &title(start).to_string()).created;
+        ids.extend(made.into_iter().filter(|id| follows(&state, id)));
+    }
+    assert_eq!(ids.len(), 2, "both titles follow");
+    let named = json!({ "clips": ids }).to_string();
+    must(&mut state, "make_group", &named);
+    must(
+        &mut state,
+        "select",
+        &json!({ "clips": [ids[0]] }).to_string(),
+    );
+    let selected: Value = serde_json::from_str(&state.selection_json()).unwrap();
+    assert_eq!(selected["clips"], json!([ids[1], ids[0]]));
+    assert_eq!(selected["primary"], json!(ids[0]));
+    must(
+        &mut state,
+        "move_clips",
+        &json!({ "clips": ids, "delta": ticks(3) }).to_string(),
+    );
+    let starts = |state: &EditorState| (frames(state, ids[0]).0, frames(state, ids[1]).0);
+    assert_eq!(starts(&state), (13, 23));
+    must(&mut state, "duplicate_clips", &named);
+    let timeline: Value = serde_json::from_str(&state.timeline_json()).unwrap();
+    let clips = clips_of(&timeline);
+    let mut groups: Vec<u64> = clips
+        .iter()
+        .filter_map(|clip| clip["group"].as_u64())
+        .collect();
+    groups.sort_unstable();
+    assert_eq!(groups.len(), 4);
+    groups.dedup();
+    assert_eq!(groups.len(), 2, "the copies are a group of their own");
+    must(&mut state, "undo", "");
+    must(
+        &mut state,
+        "release_group",
+        &json!({ "clip": ids[0] }).to_string(),
+    );
+    must(
+        &mut state,
+        "set_follow",
+        &json!({ "clips": [ids[1]], "on": false }).to_string(),
+    );
+    let speed = json!({ "clip": sound, "path": "speed", "value": 2.0 });
+    must(&mut state, "set_property", &speed.to_string());
+    assert_eq!(frames(&state, picture), (0, 20));
+    assert_eq!(
+        starts(&state),
+        (7, 23),
+        "one title goes with the picture, one stays"
+    );
+}
+
+/// An HDR video is recognised, shown converted, and the conversion can be switched off for one clip.
+/// A HEIC photo is imported like any other picture.
+#[test]
+fn hdr_videos_offer_their_conversion_and_heic_photos_open() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures");
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "HDR", &tmp.path().join("project"));
+    let files = [
+        "hdr/hlg-bt2020-10bit.mkv",
+        "hdr/bt709-sdr-8bit.mkv",
+        "tiled.heic",
+    ];
+    let report = state
+        .import_media(&files.map(|file| fixtures.join(file)))
+        .unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let mut switches = Vec::new();
+    for asset in &report.imported {
+        let place = json!({ "asset": asset.0 }).to_string();
+        let clips = must(&mut state, "add_to_timeline", &place).created;
+        must(&mut state, "select", &json!({ "clips": clips }).to_string());
+        let inspector: Value = serde_json::from_str(&state.inspector_json()).unwrap();
+        let sections = inspector["sections"].as_array().unwrap().iter();
+        switches.push(sections.filter(|s| s["id"] == "source_color").count());
+    }
+    assert_eq!(switches, [1, 0, 0], "only the HDR video has the switch");
+
+    let facts = state
+        .project()
+        .asset(report.imported[0])
+        .unwrap()
+        .facts
+        .clone();
+    let color = facts.unwrap().color.unwrap();
+    assert_eq!((color.primaries, color.transfer, color.matrix), (9, 18, 9));
+    assert_eq!(color.bit_depth, 10);
+
+    let clips = &state.project().timeline.main.clips;
+    let hdr = |clip: &&reframe_core::Clip| clip.asset() == Some(report.imported[0]);
+    let (clip, start) = clips.iter().find(hdr).map(|c| (c.id, c.start)).unwrap();
+    let set = json!({ "clip": clip.0, "path": "source_color", "value": false });
+    let renderer =
+        reframe_render::Renderer::new(state.root(), reframe_render::RenderOptions::exact())
+            .unwrap();
+    let light = |state: &EditorState| -> u64 {
+        let frame = renderer.render_frame(state.project(), start).unwrap();
+        frame.data().iter().map(|value| u64::from(*value)).sum()
+    };
+    let converted = light(&state);
+    must(&mut state, "set_property", &set.to_string());
+    assert_ne!(light(&state), converted);
+    must(&mut state, "undo", "");
+    assert_eq!(light(&state), converted);
+}
+
+/// Files arrive in the background: several in one batch, the bad one named, the same one twice
+/// only once, edits and undo in between, and stopping leaves nothing half done.
+#[test]
+fn files_are_imported_in_the_background() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let mut state = new_state();
+    let status =
+        |state: &EditorState| -> Value { serde_json::from_str(&state.import_json()).unwrap() };
+    let walk = write_test_video(tmp.path(), "walk.mp4", 12);
+    let start =
+        |paths: &[&PathBuf], picked: bool| json!({ "paths": paths, "picked": picked }).to_string();
+    let refused = call(&mut state, "start_import", &start(&[&walk], false));
+    assert!(refused.error.unwrap().contains("folder"));
+
+    stored_project(&mut state, "Import", &folder);
+    let swim = write_test_video(tmp.path(), "swim.mp4", 6);
+    let notes = tmp.path().join("notes.mp4");
+    fs::write(&notes, "not a video").unwrap();
+    let batch = must(
+        &mut state,
+        "start_import",
+        &start(&[&walk, &notes, &swim], false),
+    );
+    assert_eq!(status(&state)["state"], "running");
+    must(&mut state, "add_marker", "{}");
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    let done = status(&state);
+    assert_eq!(done["batch"], batch.data["batch"]);
+    assert_eq!(done["created"].as_array().unwrap().len(), 2);
+    assert!(
+        done["failed"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("notes.mp4")
+    );
+    let assets = |state: &EditorState| state.project().assets.len();
+    assert_eq!((assets(&state), state.project().markers.len()), (2, 1));
+    let shown: Value = serde_json::from_str(&state.assets_json()).unwrap();
+    assert!(
+        shown["assets"][0]["duration"].as_i64().unwrap() > 0,
+        "{shown}"
+    );
+    must(&mut state, "undo", "");
+    must(&mut state, "undo", "");
+    assert_eq!(assets(&state), 0, "each file is one step");
+    must(&mut state, "redo", "");
+    must(&mut state, "redo", "");
+
+    // What a phone's picker copied for us is moved, and what the project has already is used again.
+    let staged = tmp.path().join("reframe-imports/1/again.mp4");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::copy(&walk, &staged).unwrap();
+    must(&mut state, "start_import", &start(&[&staged], true));
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    assert_eq!(status(&state)["created"][0], state.project().assets[0].id.0);
+    assert!(!staged.exists() && walk.exists());
+    assert_eq!(assets(&state), 2);
+    must(&mut state, "start_import", &start(&[&swim], true));
+    poll_until(&mut state, |state| status(state)["state"] == "finished");
+    assert!(swim.exists(), "a file of the user's is never moved");
+
+    let third = write_test_video(tmp.path(), "third.mp4", 9);
+    let fourth = write_test_video(tmp.path(), "fourth.mp4", 8);
+    must(&mut state, "start_import", &start(&[&third], false));
+    must(&mut state, "start_import", &start(&[&fourth], false));
+    must(&mut state, "cancel_import", "");
+    state.poll();
+    assert_eq!(status(&state)["state"], "cancelled");
+    let files = fs::read_dir(folder.join("media")).unwrap().count();
+    assert_eq!(
+        (assets(&state), files),
+        (2, 2),
+        "nothing is left of what was stopped"
+    );
+    assert!(!call(&mut state, "cancel_import", "").ok);
+}
+
+/// The window goes on while a clip is stabilized: seeking, editing, trimming the very clip. Its
+/// result is one undo step, and there is none for a clip or a project that is gone.
+#[test]
+fn work_goes_on_while_a_clip_is_stabilized() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Busy", &tmp.path().join("project"));
+    let (asset, clip) = import_video_clip(&mut state, tmp.path(), 30);
+    let status =
+        |state: &EditorState| -> Value { serde_json::from_str(&state.smart_json()).unwrap() };
+    let stabilized = |state: &EditorState| {
+        let clip = state.project().timeline.clip(clip);
+        clip.is_some_and(|clip| clip.stabilization.is_some())
+    };
+    let start = |state: &mut EditorState, clip: Id| {
+        let args = json!({ "tool": "stabilize", "clip": clip.0 }).to_string();
+        must(state, "start_smart", &args);
+        assert_eq!(status(state)["state"], "running");
+    };
+    state.set_job_limit(1);
+    start(&mut state, clip);
+    let refused = call(&mut state, "generate_proxies", "{}").error.unwrap();
+    assert!(refused.contains("a smart tool"), "{refused}");
+    must(
+        &mut state,
+        "seek",
+        &json!({ "time": 5 * FRAME }).to_string(),
+    );
+    assert_eq!(state.playhead(), Ticks(5 * FRAME));
+    must(&mut state, "add_marker", "{}");
+    let trim = json!({ "clip": clip.0, "edge": "tail", "delta": -10 * FRAME }).to_string();
+    must(&mut state, "trim_clip", &trim);
+    poll_until(&mut state, |s| status(s)["state"] != "running");
+    assert_eq!(status(&state)["state"], "finished");
+    assert!(stabilized(&state));
+    must(&mut state, "undo", "");
+    assert!(!stabilized(&state));
+    let duration = |state: &EditorState| state.project().timeline.clip(clip).unwrap().duration;
+    assert_eq!(
+        duration(&state),
+        Ticks(20 * FRAME),
+        "the trim is a step of its own"
+    );
+
+    start(&mut state, clip);
+    must(
+        &mut state,
+        "delete_clips",
+        &json!({ "clips": [clip.0] }).to_string(),
+    );
+    poll_until(&mut state, |s| status(s)["state"] != "running");
+    assert_eq!(status(&state)["state"], "failed");
+    assert!(
+        status(&state)["error"]
+            .as_str()
+            .unwrap()
+            .contains("removed")
+    );
+
+    let place = json!({ "asset": asset.0 }).to_string();
+    let again = Id(must(&mut state, "add_to_timeline", &place).created[0]);
+    start(&mut state, again);
+    must(&mut state, "save_project", "");
+    stored_project(&mut state, "Next", &tmp.path().join("next"));
+    assert_eq!(status(&state)["state"], "idle");
+    std::thread::sleep(Duration::from_millis(300));
+    state.poll();
+    assert!(state.project().timeline.main.clips.is_empty());
+    assert!(!state.is_dirty(), "a late result reaches no other project");
+}
+
+/// Playing opens no file on this thread, and an edit while it plays does not stop the sound: the
+/// device keeps getting what it asks for, first the old mix and then the new one.
+#[test]
+fn an_edit_while_playing_makes_no_gap() {
+    use reframe_audio::playback::NullBackend;
+    use reframe_audio::playback::backend::OutputBackend;
+    let device = NullBackend::new(48_000, 2).unwrap();
+    let opened = device.clone();
+    let factory =
+        std::sync::Arc::new(move |_, _| Ok(Box::new(opened.clone()) as Box<dyn OutputBackend>));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = EditorState::with_audio(factory);
+    stored_project(&mut state, "Sound", &tmp.path().join("project"));
+    let file = write_test_audio(tmp.path(), "tone.wav", 6.0);
+    let asset = state.import_media(&[file]).unwrap().imported[0];
+    let place = json!({ "asset": asset.0 }).to_string();
+    must(&mut state, "add_to_timeline", &place);
+    let clip = state.project().timeline.audio[0].clips[0].id.0;
+
+    must(&mut state, "play", "");
+    let mut heard: Vec<f32> = Vec::new();
+    // The device asks no faster than a real one: 480 frames take it 10 ms.
+    let mut run = |state: &mut EditorState, seconds: f64| {
+        for _ in 0..(seconds * 100.0) as usize {
+            std::thread::sleep(Duration::from_millis(10));
+            heard.extend(device.run(480));
+            state.poll();
+        }
+    };
+    run(&mut state, 1.0);
+    let quieter = json!({ "clip": clip, "path": "audio.volume", "value": -6.0206 }).to_string();
+    must(&mut state, "set_property", &quieter);
+    run(&mut state, 1.0);
+    let left: Vec<f32> = heard.iter().step_by(2).copied().collect();
+    // How soon it begins depends on the machine; that it does not wait for ever is what counts.
+    let begins = left.iter().position(|s| s.abs() > 0.01).unwrap();
+    assert!(
+        begins < 48_000 / 2,
+        "the first sound came after {begins} frames"
+    );
+    // Loudest sample of each 5 ms: never silence, then half as loud.
+    let levels: Vec<f32> = left[begins..]
+        .as_chunks::<240>()
+        .0
+        .iter()
+        .map(|part| part.iter().fold(0.0, |most: f32, s| most.max(s.abs())))
+        .collect();
+    assert!(levels.iter().all(|level| *level > 0.2), "{levels:?}");
+    assert!((levels[0] - 0.5).abs() < 0.02);
+    assert!((levels.last().unwrap() - 0.25).abs() < 0.02);
+    let position = state.playhead().as_secs_f64();
+    let played = (left.len() - begins) as f64 / 48_000.0;
+    assert!((position - played).abs() < 0.03, "{position} and {played}");
 }

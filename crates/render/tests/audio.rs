@@ -758,3 +758,179 @@ fn track_mute_and_solo_filter_the_export_audio_plan() {
         .unwrap();
     assert_eq!(plan.source_count(), 1);
 }
+
+fn loud(samples: &[f32]) -> f32 {
+    let power: f32 = samples.iter().map(|s| s * s).sum();
+    (power / samples.len() as f32).sqrt()
+}
+
+/// A tone that swells and falls, with noise, so that every second differs.
+fn wavy(seconds: f64) -> Audio {
+    let frames = (seconds * 48_000.0) as usize;
+    let mut noise = 1_u32;
+    let samples = (0..frames).flat_map(|i| {
+        let t = i as f64 / 48_000.0;
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let hiss = f64::from(noise >> 16) / 65_536.0 - 0.5;
+        let level = 0.25 + 0.15 * (t * 0.9).sin();
+        let tone = (t * 440.0 * std::f64::consts::TAU).sin() * level;
+        [
+            (tone + hiss * 0.01) as f32,
+            (tone * 0.5 - hiss * 0.01) as f32,
+        ]
+    });
+    Audio::from_interleaved(48_000, 2, samples.collect()).unwrap()
+}
+
+/// Whatever the order and size of the parts asked for, they are the parts of one mix.
+#[test]
+fn parts_of_a_mix_are_the_same_in_any_order() {
+    type Change = fn(&mut reframe_core::Clip);
+    let changes: [(&str, Change); 9] = [
+        ("as it is", |_| ()),
+        ("reversed", |c| c.speed.reverse = true),
+        ("faster", |c| {
+            c.speed.rate = Rational::new(3, 2).unwrap();
+        }),
+        ("slower and reversed", |c| {
+            c.speed.rate = Rational::new(1, 2).unwrap();
+            c.speed.reverse = true;
+        }),
+        ("cleaned", |c| {
+            c.audio.noise_reduction = true;
+            c.audio.hum_removal = true;
+        }),
+        ("enhanced", |c| c.audio.enhance_voice = true),
+        ("in a cave", |c| c.audio.voice_effect = Some("cave".into())),
+        ("deep", |c| c.audio.voice_effect = Some("deep".into())),
+        ("normalized", |c| c.audio.loudness_normalize = true),
+    ];
+    let (mut fx, clip) = one_clip(&wavy(50.0), 25 * 10);
+    let original = fx.clip_mut(clip).clone();
+    for (name, change) in changes {
+        for seconds in [12, 33] {
+            *fx.clip_mut(clip) = original.clone();
+            change(fx.clip_mut(clip));
+            fx.clip_mut(clip).duration = secs(f64::from(seconds));
+            let speed = fx.clip_mut(clip).speed.rate.to_f64();
+            // Pieces work alike for every effect; the long clip shows it for the slowest three.
+            let long = ["faster", "cleaned", "in a cave"].contains(&name);
+            if f64::from(seconds) * speed > 50.0 || (seconds > 30 && !long) {
+                continue;
+            }
+            let whole = full(&fx, i64::from(seconds) * 10);
+            assert!(loud(whole.samples()) > 0.01, "{name}");
+            let plan = fx
+                .renderer()
+                .audio_plan(&fx.project, MixOptions::default())
+                .unwrap();
+            for (from, length) in [(9.7, 1.3), (9.99, 0.2), (0.0, 0.5), (1.99, 9.0), (6.0, 4.9)] {
+                let part = plan.mix(secs(from)..secs(from + length)).unwrap();
+                let at = (from * 48_000.0) as usize * 2;
+                let expected = &whole.samples()[at..at + part.samples().len()];
+                let worst = part
+                    .samples()
+                    .iter()
+                    .zip(expected)
+                    .map(|(a, b)| (a - b).abs());
+                let worst = worst.fold(0.0, f32::max);
+                assert!(
+                    worst < 1e-4,
+                    "{name}, {seconds} s, from {from}: off by {worst}"
+                );
+            }
+        }
+    }
+}
+
+/// A long clip is treated in pieces of ten seconds. Where they meet nothing clicks, and the sound is
+/// what treating the whole clip at once gives.
+#[test]
+fn pieces_of_a_long_clip_meet_without_a_click() {
+    let whole = wavy(45.0);
+    let (mut fx, clip) = one_clip(&whole, 45 * 10);
+    fx.clip_mut(clip).audio.enhance_voice = true;
+    let made = full(&fx, 45 * 10);
+    let config = reframe_ai::audio::VoiceEnhanceConfig::default();
+    let expected = reframe_ai::audio::enhance_voice(&whole, &config).unwrap();
+    let limited = |x: f32| reframe_audio::mixer::soft_clip(x, 0.8);
+    let pairs = made.samples().iter().zip(expected.samples());
+    let worst = pairs
+        .map(|(a, b)| (a - limited(*b)).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 2e-3, "off by {worst}");
+
+    fx.clip_mut(clip).audio.enhance_voice = false;
+    fx.clip_mut(clip).speed.rate = Rational::new(4, 5).unwrap();
+    let made = full(&fx, 45 * 10);
+    let left: Vec<f32> = made.samples().iter().step_by(2).copied().collect();
+    let step = |range: std::ops::Range<usize>| {
+        let steps = left[range].windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        steps.fold(0.0, f32::max)
+    };
+    let usual = step(48_000 * 2..48_000 * 9);
+    for seam in [10, 20, 30, 40] {
+        let near = step(48_000 * seam - 2400..48_000 * seam + 2400);
+        assert!(
+            near < usual * 1.5,
+            "a click at {seam} s: {near}, usually {usual}"
+        );
+    }
+}
+
+/// Playback of a long project: the plan opens no file, the sound at the playhead is there soon, and
+/// an edit makes nothing again that did not change.
+#[test]
+fn live_sound_is_ready_soon_and_kept_over_an_edit() {
+    use std::time::{Duration, Instant};
+    let source = wavy(20.0);
+    let mut fx = Fixture::new();
+    let asset = fx.audio_file("tone.wav", &source);
+    let clips: Vec<Id> = (0..180)
+        .map(|n| fx.main_clip(asset, n * 20 * 10, 20 * 10, 0))
+        .collect();
+    fx.clip_mut(clips[91]).audio.noise_reduction = true;
+    let renderer = fx.renderer();
+    let cache = reframe_render::SoundCache::live();
+    let started = Instant::now();
+    let mixer = renderer.live_audio(&fx.project, &cache).unwrap();
+    let planned = started.elapsed();
+    assert_eq!(mixer.end_frame(), 3600 * 48_000);
+    let ready = |mixer: &reframe_audio::mixer::Mixer, second: i64| {
+        let started = Instant::now();
+        while !mixer.prepare(second * 48_000, 4800, 0) {
+            assert!(started.elapsed() < Duration::from_secs(20), "never ready");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        started.elapsed()
+    };
+    let first = ready(&mixer, 30 * 60);
+    println!("planned in {planned:?}, ready after {first:?}");
+    let mut mixer = mixer;
+    let mut heard = vec![0.0; 9600];
+    mixer.render_block(30 * 60 * 48_000, &mut heard).unwrap();
+    assert!(loud(&heard) > 0.05);
+
+    // Noise reduction takes longer: until it is there the clip plays without it.
+    let at = 91 * 20;
+    ready(&mixer, at);
+    mixer.render_block(at * 48_000, &mut heard).unwrap();
+    assert!(loud(&heard) > 0.05);
+    let waited = Instant::now();
+    while cache.is_preparing() {
+        assert!(waited.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    fx.clip_mut(clips[90]).audio.gain_db = -6.0;
+    let mut edited = renderer.live_audio(&fx.project, &cache).unwrap();
+    assert!(
+        edited.prepare(30 * 60 * 48_000, 4800, 0),
+        "nothing to make again"
+    );
+    let mut quieter = vec![0.0; 9600];
+    mixer.render_block(30 * 60 * 48_000, &mut heard).unwrap();
+    edited.render_block(30 * 60 * 48_000, &mut quieter).unwrap();
+    let ratio = loud(&quieter) / loud(&heard);
+    assert!((ratio - 0.501).abs() < 0.01, "{ratio}");
+}

@@ -9,10 +9,11 @@
 //! format versions, and validates every rule below before returning, so the rest of the program
 //! never holds an invalid project.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::{AnalysisKey, Method};
 use crate::canvas::Canvas;
 use crate::caption::Captions;
 use crate::clip::{Clip, ClipKind};
@@ -319,6 +320,22 @@ pub struct Marker {
     pub time: Ticks,
     pub label: String,
     pub color: Rgba,
+    /// Keeps its place on the main-track clip under it when that one moves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
+}
+
+/// Clips that are selected and moved together. The clips name their group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    pub id: Id,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The group this one is inside of. That one has no parent itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
 }
 
 impl Marker {
@@ -346,6 +363,8 @@ pub struct Project {
     pub markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Captions::is_empty")]
     pub captions: Captions,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
     /// The presenter's script and scroll settings; skipped when all settings are the defaults (v4).
     #[serde(default, skip_serializing_if = "Teleprompter::is_default")]
     pub teleprompter: Teleprompter,
@@ -394,6 +413,7 @@ impl Project {
             timeline: Timeline::new(Id(1)),
             markers: Vec::new(),
             captions: Captions::default(),
+            groups: Vec::new(),
             teleprompter: Teleprompter::default(),
             extensions: Extensions::default(),
             next_id: 2,
@@ -443,14 +463,25 @@ impl Project {
         self.timeline.clip(id)
     }
 
-    /// The clips whose saved analysis a format upgrade could not carry over ([`AnalyseAgain`]).
-    pub fn clips_to_analyse_again(&self) -> Vec<Id> {
-        self.timeline
-            .tracks()
-            .flat_map(|(track, _)| &track.clips)
-            .filter(|clip| !clip.analyse_again.is_empty())
-            .map(|clip| clip.id)
-            .collect()
+    /// Points a clip's setting, also inside a compound clip, at its measurement.
+    pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
+        crate::template::visit_clips(&mut self.timeline, &mut |c| {
+            if c.id != clip {
+                return;
+            }
+            match key.method {
+                Method::Stabilize => {
+                    if let Some(setting) = &mut c.stabilization {
+                        setting.analysis = Some(key);
+                    }
+                }
+                Method::Deflicker => {
+                    if let Some(setting) = &mut c.deflicker {
+                        setting.analysis = Some(key);
+                    }
+                }
+            }
+        });
     }
 
     /// Marker positions, for snapping.
@@ -495,6 +526,7 @@ impl Project {
             registry,
         };
         validate_timeline(&ctx, &self.timeline, 0)?;
+        self.check_relations()?;
         check_markers(&self.markers)?;
         field(Id(0), self.captions.validate())?;
         field(Id(0), self.teleprompter.validate())
@@ -558,7 +590,49 @@ impl Project {
             ids.push(set.id);
             ids.extend(set.cues.iter().map(|c| c.id));
         }
+        ids.extend(self.groups.iter().map(|group| group.id));
+        let links = self.timeline.tracks().flat_map(|(track, _)| &track.clips);
+        ids.extend(BTreeSet::from_iter(
+            links.filter_map(|clip| Some(clip.link?.id)),
+        ));
         ids
+    }
+
+    /// Links and groups name things that exist, and only clips of the timeline itself have them.
+    fn check_relations(&self) -> Result<(), ProjectError> {
+        for group in &self.groups {
+            let parent = group
+                .parent
+                .map(|id| self.groups.iter().find(|g| g.id == id));
+            let nests_once = match parent {
+                Some(Some(parent)) => parent.parent.is_none() && parent.id != group.id,
+                Some(None) => false,
+                None => true,
+            };
+            field(group.id, check(nests_once, "group.parent"))?;
+            let name = group.name.as_deref().unwrap_or_default();
+            field(
+                group.id,
+                check(name.chars().count() <= MAX_NAME_CHARS, "group.name"),
+            )?;
+        }
+        for (track, kind) in self.timeline.tracks() {
+            let mut linked = HashSet::new();
+            for clip in &track.clips {
+                let timed = matches!(
+                    clip.kind,
+                    ClipKind::Media { .. } | ClipKind::Compound { .. }
+                );
+                let mut once = |id| kind != TrackKind::Main || linked.insert(id);
+                field(
+                    clip.id,
+                    check(clip.link.is_none_or(|l| timed && once(l.id)), "link"),
+                )?;
+                let known = |id| self.groups.iter().any(|group| group.id == id);
+                field(clip.id, check(clip.group.is_none_or(known), "group"))?;
+            }
+        }
+        Ok(())
     }
 
     fn validate_ids(&self) -> Result<(), ProjectError> {
@@ -702,6 +776,8 @@ fn validate_clip(
         ClipKind::Compound { timeline } => validate_timeline(ctx, timeline, depth + 1)?,
         ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Effect => {}
     }
+    let related = clip.link.is_some() || clip.group.is_some() || clip.follow;
+    field(id, check(depth == 0 || !related, "nested relations"))?;
     if let Some(set) = clip.captions {
         let media = matches!(clip.kind, ClipKind::Media { .. });
         field(
@@ -758,20 +834,19 @@ fn validate_smart_props(clip: &Clip) -> Result<(), ProjectError> {
     field(
         clip.id,
         check(
-            clip.stabilization
-                .as_ref()
-                .is_none_or(crate::clip::Stabilization::validate)
-                && (clip.stabilization.is_none() || media),
+            clip.stabilization.is_none_or(|s| {
+                let key = s.analysis.is_none_or(|key| key.method == Method::Stabilize);
+                media && key && (0.0..=1.0).contains(&s.strength)
+            }),
             "stabilization",
         ),
     )?;
     field(
         clip.id,
         check(
-            clip.deflicker
-                .as_ref()
-                .is_none_or(crate::clip::Deflicker::validate)
-                && (clip.deflicker.is_none() || media),
+            clip.deflicker.is_none_or(|d| {
+                media && d.analysis.is_none_or(|key| key.method == Method::Deflicker)
+            }),
             "deflicker",
         ),
     )?;
@@ -1455,12 +1530,14 @@ mod tests {
                 time: Ticks(5),
                 label: "a".into(),
                 color: Rgba::WHITE,
+                follow: false,
             },
             Marker {
                 id: b,
                 time: Ticks(9),
                 label: "b".into(),
                 color: Rgba::WHITE,
+                follow: false,
             },
         ];
         assert_eq!(project.validate(), Ok(()));
@@ -1496,6 +1573,7 @@ mod tests {
                 time: Ticks(0),
                 label: String::new(),
                 color: Rgba::WHITE,
+                follow: false,
             })
             .collect();
         project.next_id = 100_000;

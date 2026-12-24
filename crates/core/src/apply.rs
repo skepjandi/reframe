@@ -5,7 +5,7 @@
 use crate::apply_captions::{attach_cues, caption_clips, release_captions};
 use crate::apply_helpers::*;
 use crate::caption::{Captions, Cue, sort_cues};
-use crate::clip::{Clip, ClipKind};
+use crate::clip::{Clip, ClipKind, Link};
 use crate::clipedit::{
     close_gaps, fit_to_duration, place, shift_from, single_key, sort_track, split, trim_head,
     trim_tail,
@@ -13,6 +13,7 @@ use crate::clipedit::{
 use crate::diff::{diff, restore};
 use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
 use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
+use crate::links::{self, Ties};
 use crate::op::{
     AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch,
 };
@@ -35,7 +36,8 @@ pub fn apply_with(
     let mut work = project.clone();
     let first_id = work.next_id();
     let mut run = Run::default();
-    run.execute(&mut work, &op, 0)?;
+    run.execute(&mut work, &op, 0, false)?;
+    links::regroup(&mut work, &run.copies);
     crate::apply_captions::drop_unused(&mut work);
     work.validate_with(registry)?;
     let (patch, changes) = diff(project, &work);
@@ -53,25 +55,220 @@ pub fn apply_with(
 #[derive(Default)]
 struct Run {
     main_touched: bool,
+    /// Clips made by the operation, each with the one it was cut or copied from.
+    born: Vec<(Id, Id)>,
+    /// Every copy that the whole operation made, with its original.
+    copies: Vec<(Id, Id)>,
 }
 
 impl Run {
-    fn execute(&mut self, p: &mut Project, op: &Operation, depth: usize) -> Result<(), OpError> {
-        if let Operation::Batch { ops } = op {
-            if depth >= MAX_BATCH_DEPTH || ops.len() > MAX_BATCH {
-                return Err(OpError::BatchTooLarge);
+    fn execute(
+        &mut self,
+        p: &mut Project,
+        op: &Operation,
+        depth: usize,
+        alone: bool,
+    ) -> Result<(), OpError> {
+        match op {
+            Operation::Batch { ops } | Operation::Alone { ops } => {
+                if depth >= MAX_BATCH_DEPTH || ops.len() > MAX_BATCH {
+                    return Err(OpError::BatchTooLarge);
+                }
+                let alone = alone || matches!(op, Operation::Alone { .. });
+                return ops
+                    .iter()
+                    .try_for_each(|inner| self.execute(p, inner, depth + 1, alone));
             }
-            for inner in ops {
-                self.execute(p, inner, depth + 1)?;
+            Operation::Restore { .. } => return self.leaf(p, op),
+            // These change what belongs together, so there is nothing to keep.
+            Operation::LinkClips { .. }
+            | Operation::UnlinkClips { .. }
+            | Operation::SyncLink { .. }
+            | Operation::GroupClips { .. }
+            | Operation::ReleaseGroup { .. }
+            | Operation::SetFollow { .. } => {
+                self.leaf(p, op)?;
+                links::tidy(p);
+                return Ok(());
             }
-            return Ok(());
+            _ => {}
         }
+        // On a packed main track a copy is inserted behind its original, which decides where the
+        // copies of the clips linked to that one go.
+        let held = match op {
+            Operation::DuplicateClip { clip, .. } if !alone && p.timeline.magnet => {
+                let main = &p.timeline.main.clips;
+                let linked = p.linked_with(*clip);
+                let held = linked
+                    .into_iter()
+                    .find(|id| main.iter().any(|c| c.id == *id));
+                held.map(|clip| Operation::DuplicateClip {
+                    clip,
+                    track: None,
+                    start: None,
+                })
+            }
+            _ => None,
+        };
+        let op = held.as_ref().unwrap_or(op);
+        let retimed = op.retimed_clip();
+        let moved = match op {
+            Operation::MoveClip { clip, .. } => Some(*clip),
+            _ => None,
+        };
+        let ties = Ties::of(p, moved);
+        let partners = match retimed {
+            Some(clip) if !alone => p.linked_with(clip),
+            _ => Vec::new(),
+        };
+        for id in &partners {
+            refuse_clip_locked(p, *id)?;
+        }
+        let before = match retimed {
+            Some(clip) => p.timeline.clip(clip).cloned(),
+            None => None,
+        };
         self.leaf(p, op)?;
+        if let Some(before) = &before {
+            self.with_partners(p, op, before, &partners)?;
+        }
         if self.main_touched && p.timeline.magnet {
             close_gaps(&mut p.timeline.main)?;
         }
         self.main_touched = false;
+        if let Some(ties) = ties {
+            let apart = alone && (moved.is_some() || op.changes_speed());
+            ties.settle(p, moved.or(retimed), apart, &self.born)?;
+        }
+        if let (Operation::DuplicateClip { clip, .. }, false) = (op, partners.is_empty()) {
+            self.copy_partners(p, *clip, &partners)?;
+        }
+        self.born.clear();
+        links::tidy(p);
         Ok(())
+    }
+
+    /// Does to the clips linked to `before`, a clip as it was, what `op` just did to that one.
+    fn with_partners(
+        &mut self,
+        p: &mut Project,
+        op: &Operation,
+        before: &Clip,
+        partners: &[Id],
+    ) -> Result<(), OpError> {
+        match op {
+            // Only edges that lie together move together, so a sound that begins before its
+            // picture goes on doing so.
+            Operation::TrimClip { edge, delta, .. } => {
+                let place = |clip: &Clip| match edge {
+                    Edge::Head => Ok(clip.start),
+                    Edge::Tail => clip.end(),
+                };
+                let edge_at = place(before)?;
+                for id in partners {
+                    let apart = place(get_clip(&p.timeline, *id)?)?.0 - edge_at.0;
+                    if apart.abs() <= links::IN_SYNC.0 {
+                        self.trim(p, *id, *edge, *delta, false)?;
+                    }
+                }
+            }
+            Operation::SplitClip { at, .. } | Operation::Freeze { at, .. } => {
+                let Some(right) = self.born.last().map(|(child, _)| *child) else {
+                    return Ok(());
+                };
+                let mut after = vec![right];
+                for id in partners {
+                    let clip = get_clip(&p.timeline, *id)?;
+                    if clip.start >= *at {
+                        after.push(*id);
+                    } else if *at < clip.end()? {
+                        self.split(p, *id, *at)?;
+                        after.extend(self.born.last().map(|(child, _)| *child));
+                    }
+                }
+                links::relink(p, &after)?;
+            }
+            Operation::DeleteClip { .. } => {
+                for id in partners {
+                    let clip = *id;
+                    self.leaf(
+                        p,
+                        &Operation::DeleteClip {
+                            clip,
+                            ripple: false,
+                        },
+                    )?;
+                }
+            }
+            Operation::SetSpeed { .. }
+            | Operation::SetSpeedCurve { .. }
+            | Operation::Reverse { .. } => {
+                for id in partners {
+                    let clip = get_clip(&p.timeline, *id)?;
+                    let same = clip.duration == before.duration && clip.speed == before.speed;
+                    // A curve runs over the whole clip, so different parts would drift.
+                    let curved = match op {
+                        Operation::SetSpeedCurve { curve, .. } => curve.is_some(),
+                        Operation::Reverse { .. } => before.speed.curve.is_some(),
+                        _ => false,
+                    };
+                    if curved && !same {
+                        return Err(OpError::Invalid(
+                            "speed curve: the linked clips do not play the same part",
+                        ));
+                    }
+                    let clip = *id;
+                    let op = match op {
+                        Operation::SetSpeed { rate, .. } => {
+                            Operation::SetSpeed { clip, rate: *rate }
+                        }
+                        Operation::SetSpeedCurve { curve, .. } => Operation::SetSpeedCurve {
+                            clip,
+                            curve: curve.clone(),
+                        },
+                        _ => Operation::Reverse {
+                            clip,
+                            reverse: matches!(op, Operation::Reverse { reverse: true, .. }),
+                        },
+                    };
+                    self.leaf(p, &op)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// After `original` was copied, copies the clips linked to it to the same distance.
+    fn copy_partners(
+        &mut self,
+        p: &mut Project,
+        original: Id,
+        partners: &[Id],
+    ) -> Result<(), OpError> {
+        let Some((copy, _)) = self.born.first().copied() else {
+            return Ok(());
+        };
+        let from = get_clip(&p.timeline, original)?;
+        let (start, link) = (from.start, from.link);
+        let distance = get_clip(&p.timeline, copy)?.start.checked_sub(start)?;
+        clip_mut(p, copy)?.link = link;
+        let mut copies = vec![copy];
+        for id in partners {
+            let loc = locate(&p.timeline, *id)?;
+            let mut clip = get_clip(&p.timeline, *id)?.clone();
+            clip.refresh_ids(&mut || p.alloc_id());
+            clip.group = None;
+            clip.start = clip.start.checked_add(distance)?;
+            if clip.start < Ticks::ZERO {
+                let before_zero = Ticks(-clip.start.0);
+                trim_head(&mut clip, before_zero)?;
+            }
+            copies.push(clip.id);
+            self.copies.push((clip.id, *id));
+            links::put(p, clip, loc.track, loc.kind)?;
+        }
+        links::relink(p, &copies)
     }
 
     fn placed(&mut self, p: &mut Project, track: Id, clip: Clip) -> Result<(), OpError> {
@@ -82,7 +279,7 @@ impl Run {
     fn leaf(&mut self, p: &mut Project, op: &Operation) -> Result<(), OpError> {
         use Operation as O;
         match op {
-            O::Batch { .. } => Err(OpError::BatchTooLarge),
+            O::Batch { .. } | O::Alone { .. } => Err(OpError::BatchTooLarge),
             O::Restore { patch } => restore(p, patch),
 
             O::ImportAsset { kind, path } => {
@@ -201,8 +398,10 @@ impl Run {
                 let target = track.unwrap_or(loc.track);
                 refuse_locked(p, target)?;
                 let mut copy = get_clip(&p.timeline, *clip)?.clone();
-                let alloc = &mut || p.alloc_id();
-                copy.refresh_ids(alloc);
+                copy.refresh_ids(&mut || p.alloc_id());
+                (copy.link, copy.group) = (None, None);
+                self.born.push((copy.id, *clip));
+                self.copies.push((copy.id, *clip));
                 copy.start = match start {
                     Some(start) => *start,
                     None => copy.end()?,
@@ -225,6 +424,9 @@ impl Run {
             }),
             O::SetChromaKey { clip, chroma_key } => {
                 with_clip(p, *clip, |c| c.chroma_key = *chroma_key)
+            }
+            O::SetSourceColor { clip, source_color } => {
+                with_clip(p, *clip, |c| c.source_color = *source_color)
             }
             O::SetAdjustment { clip, adjustments } => {
                 with_clip(p, *clip, |c| c.adjustments = adjustments.clone())
@@ -443,13 +645,19 @@ impl Run {
                 self.placed(p, *track, clip)
             }
 
-            O::AddMarker { time, label, color } => {
+            O::AddMarker {
+                time,
+                label,
+                color,
+                follow,
+            } => {
                 let id = p.alloc_id();
                 p.markers.push(Marker {
                     id,
                     time: *time,
                     label: label.clone(),
                     color: *color,
+                    follow: *follow,
                 });
                 p.markers.sort_by_key(|m| (m.time, m.id));
                 Ok(())
@@ -494,14 +702,8 @@ impl Run {
                 slowmo,
                 cutout,
             } => with_clip(p, *clip, |c| {
-                if stabilization.is_some() {
-                    c.analyse_again.stabilize = false;
-                }
-                if deflicker.is_some() {
-                    c.analyse_again.deflicker = false;
-                }
-                c.stabilization.clone_from(stabilization);
-                c.deflicker.clone_from(deflicker);
+                c.stabilization = *stabilization;
+                c.deflicker = *deflicker;
                 c.slowmo = *slowmo;
                 c.cutout = *cutout;
             }),
@@ -582,6 +784,24 @@ impl Run {
             O::CaptionClips { clips, cues } => caption_clips(p, clips, cues),
             O::AttachCues { clip, cues } => attach_cues(p, *clip, cues),
             O::ReleaseCaptions { clip } => release_captions(p, *clip),
+
+            O::LinkClips { clips } => links::link(p, clips),
+            O::UnlinkClips { clips } => clips
+                .iter()
+                .try_for_each(|clip| with_clip(p, *clip, |c| c.link = None)),
+            O::SyncLink { clip } => links::sync(p, *clip),
+            O::GroupClips { clips, name } => links::group(p, clips, name.clone()),
+            O::ReleaseGroup { group } => links::ungroup(p, *group),
+            O::SetFollow { item, on } => {
+                if let Some(marker) = p.markers.iter_mut().find(|marker| marker.id == *item) {
+                    marker.follow = *on;
+                    return Ok(());
+                }
+                if locate(&p.timeline, *item)?.kind == TrackKind::Main {
+                    return Err(OpError::MainTrack);
+                }
+                with_clip(p, *item, |c| c.follow = *on)
+            }
 
             O::SetTeleprompter { teleprompter } => {
                 p.teleprompter = teleprompter.clone();
@@ -667,6 +887,7 @@ impl Run {
         let loc = locate(&p.timeline, id)?;
         let (left, mut right) = split(get_clip(&p.timeline, id)?, at)?;
         right.refresh_ids(&mut || p.alloc_id());
+        self.born.push((right.id, id));
         *clip_mut(p, id)? = left;
         let (track, kind) = p
             .timeline
@@ -726,6 +947,7 @@ impl Run {
         let mut right = if offset > Ticks::ZERO {
             let (left, mut right) = split(&clip, at)?;
             right.refresh_ids(&mut || p.alloc_id());
+            self.born.push((right.id, id));
             *clip_mut(p, id)? = left;
             right
         } else {
@@ -788,12 +1010,18 @@ impl Run {
         audio.speed = source.speed.clone();
         audio.audio = source.audio.clone();
         audio.audio.extracted_from = Some(id);
-        // The captions stay with the sound.
+        // The captions stay with the sound, and the sound stays with its picture.
         audio.captions = source.captions;
+        let link = source.link.unwrap_or_else(|| Link {
+            id: p.alloc_id(),
+            sync: Ticks::ZERO,
+        });
+        audio.link = Some(link);
         self.placed(p, target, audio)?;
         with_clip(p, id, |c| {
             c.audio.mute = true;
             c.captions = None;
+            c.link = Some(link);
         })
     }
 
@@ -835,9 +1063,22 @@ impl Run {
             }
         }
         let mut moved = Vec::new();
+        let mut link = None;
+        let mut groups = std::collections::BTreeSet::new();
+        let mut follow = false;
         for id in ids {
             let (mut clip, _) = take_clip(&mut p.timeline, *id)?;
             clip.start = clip.start.checked_sub(start)?;
+            // The compound takes the place of its clips in links and groups.
+            groups.insert(clip.group.take());
+            follow |= std::mem::take(&mut clip.follow);
+            if let Some(own) = clip.link.take().filter(|_| clip.speed.is_default()) {
+                let sync = clip
+                    .start
+                    .checked_sub(clip.trim_in)?
+                    .checked_add(own.sync)?;
+                link = link.or(Some((clip.id, Link { id: own.id, sync })));
+            }
             moved.push(clip);
         }
         moved.sort_by_key(|c| (c.start, c.id));
@@ -855,7 +1096,7 @@ impl Run {
             });
         }
         let compound_id = p.alloc_id();
-        let compound = Clip::new(
+        let mut compound = Clip::new(
             compound_id,
             ClipKind::Compound {
                 timeline: Box::new(nested),
@@ -864,6 +1105,12 @@ impl Run {
             end.checked_sub(start)?,
             Ticks::ZERO,
         );
+        if let Some((inner, link)) = link {
+            self.born.push((compound_id, inner));
+            compound.link = Some(link);
+        }
+        compound.group = groups.pop_first().flatten().filter(|_| groups.is_empty());
+        compound.follow = follow;
         self.placed(p, loc.track, compound)
     }
 
@@ -887,6 +1134,22 @@ impl Run {
         shift(&mut nested.main)?;
         for track in nested.overlay.iter_mut().chain(nested.audio.iter_mut()) {
             shift(track)?;
+        }
+        let tracks = std::iter::once(&mut nested.main).chain(&mut nested.overlay);
+        let mut link = compound.link;
+        for clip in tracks.flat_map(|track| &mut track.clips) {
+            clip.group = compound.group;
+            clip.follow = compound.follow;
+            let timed = matches!(
+                clip.kind,
+                ClipKind::Media { .. } | ClipKind::Compound { .. }
+            );
+            if let Some(own) = link.take_if(|_| timed && clip.speed.is_default()) {
+                let inside = clip.start.checked_sub(offset)?;
+                let sync = own.sync.checked_sub(inside)?.checked_add(clip.trim_in)?;
+                clip.link = Some(Link { id: own.id, sync });
+                self.born.push((clip.id, id));
+            }
         }
         self.main_touched |= loc.kind == TrackKind::Main;
         let reuse_track = loc.kind == TrackKind::Overlay && nested.main.clips.is_empty();

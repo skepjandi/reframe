@@ -7,6 +7,8 @@ mod encode;
 mod error;
 mod ffi;
 mod gif;
+mod heif;
+mod icc;
 mod picture;
 mod probe;
 mod proxy;

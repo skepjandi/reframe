@@ -58,9 +58,11 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `layers-2-same-file` | Two layers that show one file, 4 seconds apart: two cuts of one recording. |
 | `layers-3-text` | Three video layers plus one title layer. The title is not decoded: its decoder and frame counts match `layers-3`. This case times render calls only; it does not measure dropped frames or playback rate. |
 | `preview-100`, `preview-50`, `preview-25` | Playback-order frames at preview scale 100%, 50% and 25%. |
+| `preview-50-4k` | The same at 50% with a 4K file: 27 ms, against 73 ms at full size. |
 | `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
 | `export-4k30` | The same at 4K, 30 fps. No budget. |
 | `export-4k60` | The same at 4K, 60 fps. Matches the export 4K60 budget. |
+| `export-1080p30-layers-3`, `-6`, `export-4k30-layers-3`, `-6` | The same with three and six layers. Every layer above the first is slightly transparent, else it would hide the ones below and they would not be drawn. |
 | `open-20-files` | Resident memory in MiB after opening 20 one-second 1080p files and rendering the first frame. |
 
 ### Session (`reframe-session`)
@@ -71,7 +73,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `edit-during-playback` | Milliseconds per `apply` while a 10-minute timeline plays. |
 | `timeline-json-50`, `timeline-json-500` | Milliseconds per `timeline_json()` call on 50 and 500 clips, with the JSON size. This measures publishing, not timeline scroll or frame rate. |
 | `apply-2000-clips` | Median milliseconds per `apply(AddClip)` over the last 100 insertions into 2,000 clips. Matches the apply budget. |
-| `import-4k-file` | Milliseconds per import of one 4K, 4-second file into a saved project (copy, probe and index). Poster and waveform jobs run in the background and are not included. |
+| `import-4k-file` | Milliseconds per import of one 4K, 4-second file into a saved project (clone or copy, probe and index). Poster and waveform jobs run in the background and are not included. |
 | `memory-20-files` | Resident memory in MiB after importing 20 one-second 1080p files and placing each on the main track. Layers are not stacked, so this measures the project index, not decoding. |
 
 ## Budgets
@@ -109,16 +111,16 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `layers-2-same-file` | ms | 191 | 202 | 122 seeks in 61 frames; about 25 ms since #134 |
 | `layers-3-text` | ms | 59.9 | 60.2 |  |
 | `preview-100` | ms | 20.8 | 20.7 |  |
-| `preview-50` | ms | 19.9 | 19.8 |  |
-| `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time (#135) |
-| `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; budget 2x: **missed** (#139) |
-| `export-4k30` | s | 25.1 | 25.0 | 0.40x real time |
-| `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; budget 1x: **missed** (#139) |
+| `preview-50` | ms | 19.9 | 19.8 | 7.6 ms since #135 |
+| `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time; 5.1 ms since #135 |
+| `export-1080p30` | s | 6.9 | 6.9 | 1.46x real time; 2.1 s and 4.7x since #139: budget 2x met |
+| `export-4k30` | s | 25.1 | 25.0 | 0.40x real time; 7.6 s and 1.3x since #139 |
+| `export-4k60` | s | 50.1 | 49.8 | 0.20x real time; 14.5 s and 0.69x since #139: budget 1x still **missed** (#145) |
 | `open-20-files` | MiB | 591 | 591 | 20 decoders stay open; at most 8 since #134 |
 | `play-first-sound-1min` | ms | 29.5 | 22.1 | differs by more than 10% |
 | `play-first-sound-10min` | ms | 60.2 | 59.5 |  |
-| `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; about ten times the 1-minute timeline (#136) |
-| `edit-during-playback` | ms | 71.8 | 72.1 | the edit waits this long (#136) |
+| `play-first-sound-60min` | ms | 268 | 396 | differs by more than 10%; 8 ms since #136, 88 ms the first time, when the device opens |
+| `edit-during-playback` | ms | 71.8 | 72.1 | 3 ms since #136 |
 | `timeline-json-50` | ms | 0.03 | 0.04 |  |
 | `timeline-json-500` | ms | 0.35 | 0.35 |  |
 | `apply-2000-clips` | ms | 3.4 | 3.4 | budget 5 ms: met |

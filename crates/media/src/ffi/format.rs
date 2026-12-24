@@ -1,5 +1,6 @@
 use std::ffi::{CStr, c_int};
 use std::path::Path;
+use std::ptr::NonNull;
 
 use super::codec::EncoderContext;
 use super::sys;
@@ -113,6 +114,42 @@ pub(crate) struct StreamColour {
     pub mastering_max_nits: Option<u32>,
 }
 
+/// One entry of an array of `count` packet side data.
+///
+/// # Safety
+/// `side` points to `count` valid entries that outlive the returned bytes.
+unsafe fn side_bytes<'a>(
+    side: *const sys::AVPacketSideData,
+    count: c_int,
+    kind: sys::AVPacketSideDataType,
+) -> Option<&'a [u8]> {
+    // SAFETY: promised by the caller; the entry's data holds `size` bytes.
+    unsafe {
+        let found = sys::av_packet_side_data_get(side, count, kind);
+        (!found.is_null() && !(*found).data.is_null())
+            .then(|| std::slice::from_raw_parts((*found).data, (*found).size))
+    }
+}
+
+/// # Safety
+/// As for [`side_bytes`].
+unsafe fn icc(side: *const sys::AVPacketSideData, count: c_int) -> Option<Vec<u8>> {
+    // SAFETY: promised by the caller.
+    unsafe { side_bytes(side, count, sys::AV_PKT_DATA_ICC_PROFILE) }.map(<[u8]>::to_vec)
+}
+
+/// # Safety
+/// As for [`side_bytes`].
+unsafe fn display_matrix(side: *const sys::AVPacketSideData, count: c_int) -> Option<[i32; 9]> {
+    // SAFETY: promised by the caller.
+    let bytes = unsafe { side_bytes(side, count, sys::AV_PKT_DATA_DISPLAYMATRIX) }?;
+    let mut matrix = [0; 9];
+    for (index, value) in matrix.iter_mut().enumerate() {
+        *value = ne_i32(bytes, index * 4)?;
+    }
+    Some(matrix)
+}
+
 fn ne_bytes<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..at + N)?.try_into().ok()
 }
@@ -160,9 +197,35 @@ pub(crate) struct StreamDesc {
     pub colour: StreamColour,
 }
 
+/// The main picture of a HEIF file: tiles that lie side by side on a canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Still {
+    pub canvas: (u32, u32),
+    /// The part of the canvas that is the picture: left, top, width, height.
+    pub shown: (u32, u32, u32, u32),
+    /// The stream of each tile and where it lies.
+    pub tiles: Vec<(usize, (i32, i32))>,
+    /// A display matrix, as nine numbers in row order.
+    pub matrix: Option<[i32; 9]>,
+    pub icc: Option<Vec<u8>>,
+    /// Raw `AVColorPrimaries`.
+    pub primaries: i32,
+}
+
+/// More tiles than the largest photo has.
+const MAX_TILES: u32 = 4096;
+
+/// The context a successful call left in `ctx`.
+fn opened(
+    ctx: *mut sys::AVFormatContext,
+    call: &'static str,
+) -> Result<NonNull<sys::AVFormatContext>> {
+    NonNull::new(ctx).ok_or_else(|| ffmpeg_error(sys::AVERROR(12), call))
+}
+
 /// An opened demuxer.
 pub(crate) struct Input {
-    ctx: *mut sys::AVFormatContext,
+    ctx: NonNull<sys::AVFormatContext>,
 }
 
 // SAFETY: the format context is owned exclusively and has no thread affinity; it is never used
@@ -193,9 +256,11 @@ impl Input {
                 message: super::ffmpeg_error(code, "avformat_open_input").to_string(),
             });
         }
+        let ctx = opened(ctx, "avformat_open_input")?;
         let input = Input { ctx };
         // SAFETY: ctx was opened successfully above.
-        let code = unsafe { sys::avformat_find_stream_info(input.ctx, std::ptr::null_mut()) };
+        let code =
+            unsafe { sys::avformat_find_stream_info(input.ctx.as_ptr(), std::ptr::null_mut()) };
         if code < 0 {
             return Err(MediaError::Open {
                 path: path.to_path_buf(),
@@ -208,7 +273,7 @@ impl Input {
     pub(crate) fn format_name(&self) -> String {
         // SAFETY: after a successful open, iformat points at a static AVInputFormat whose name is
         // a NUL-terminated string.
-        unsafe { CStr::from_ptr((*(*self.ctx).iformat).name) }
+        unsafe { CStr::from_ptr((*self.ctx.as_ref().iformat).name) }
             .to_string_lossy()
             .into_owned()
     }
@@ -216,13 +281,13 @@ impl Input {
     /// Container duration in microseconds (`AV_TIME_BASE`), if the container knows it.
     pub(crate) fn duration_micros(&self) -> Option<i64> {
         // SAFETY: self.ctx is valid.
-        let d = unsafe { (*self.ctx).duration };
+        let d = unsafe { self.ctx.as_ref().duration };
         (d != sys::AV_NOPTS_VALUE && d >= 0).then_some(d)
     }
 
     pub(crate) fn stream_count(&self) -> usize {
         // SAFETY: self.ctx is valid.
-        unsafe { (*self.ctx).nb_streams as usize }
+        unsafe { self.ctx.as_ref().nb_streams as usize }
     }
 
     fn stream_ptr(&self, index: usize) -> Option<*mut sys::AVStream> {
@@ -230,7 +295,7 @@ impl Input {
             return None;
         }
         // SAFETY: index < nb_streams, and `streams` holds nb_streams valid pointers.
-        Some(unsafe { *(*self.ctx).streams.add(index) })
+        Some(unsafe { *self.ctx.as_ref().streams.add(index) })
     }
 
     pub(crate) fn codec_parameters(&self, index: usize) -> Option<*mut sys::AVCodecParameters> {
@@ -329,12 +394,109 @@ impl Input {
         }
     }
 
+    /// The picture that a HEIF file names as its main one. Its other pictures (a thumbnail, the
+    /// gain map that makes a photo HDR) are left out.
+    pub(crate) fn still(&self) -> Option<Still> {
+        // SAFETY: self.ctx is valid; `stream_groups` holds nb_stream_groups valid pointers, each to
+        // a group with nb_streams streams of self.ctx.
+        let groups = unsafe {
+            let (groups, count) = (
+                self.ctx.as_ref().stream_groups,
+                self.ctx.as_ref().nb_stream_groups,
+            );
+            (0..count as usize).map(move |index| *groups.add(index))
+        };
+        let main = groups.into_iter().find(|group| {
+            // SAFETY: as above; the union is a tile grid when the type says so.
+            unsafe {
+                (**group).type_ == sys::AV_STREAM_GROUP_PARAMS_TILE_GRID
+                    && (**group).disposition & sys::AV_DISPOSITION_DEFAULT as c_int != 0
+                    && !(**group).params.tile_grid.is_null()
+            }
+        });
+        match main {
+            Some(group) => self.tile_grid(group),
+            None => {
+                let main = (0..self.stream_count()).find(|index| {
+                    self.stream_ptr(*index).is_some_and(|stream| {
+                        // SAFETY: a valid stream; the field is a plain value.
+                        let disposition = unsafe { (*stream).disposition };
+                        disposition & sys::AV_DISPOSITION_DEFAULT as c_int != 0
+                    })
+                })?;
+                self.single(main)
+            }
+        }
+    }
+
+    fn single(&self, index: usize) -> Option<Still> {
+        let par = self.codec_parameters(index)?;
+        // SAFETY: par belongs to a stream of self.ctx; its side data array holds
+        // nb_coded_side_data entries.
+        let (size, primaries, side) = unsafe {
+            (
+                ((*par).width, (*par).height),
+                (*par).color_primaries as i32,
+                ((*par).coded_side_data, (*par).nb_coded_side_data),
+            )
+        };
+        let canvas = (u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?);
+        // SAFETY: the array described above, alive as long as self.
+        let (matrix, icc) = unsafe { (display_matrix(side.0, side.1), icc(side.0, side.1)) };
+        Some(Still {
+            canvas,
+            shown: (0, 0, canvas.0, canvas.1),
+            tiles: vec![(index, (0, 0))],
+            matrix,
+            icc,
+            primaries,
+        })
+    }
+
+    fn tile_grid(&self, group: *mut sys::AVStreamGroup) -> Option<Still> {
+        // SAFETY: group is a tile grid of self.ctx (checked by the caller). `offsets` holds nb_tiles
+        // entries, whose `idx` is an index into the group's streams, checked below.
+        unsafe {
+            let grid = (*group).params.tile_grid;
+            let count = (*grid).nb_tiles;
+            if count == 0 || count > MAX_TILES || (*grid).offsets.is_null() {
+                return None;
+            }
+            let mut tiles = Vec::with_capacity(count as usize);
+            for at in 0..count as usize {
+                let tile = (*grid).offsets.add(at);
+                if (*tile).idx >= (*group).nb_streams {
+                    return None;
+                }
+                let stream = *(*group).streams.add((*tile).idx as usize);
+                let index = usize::try_from((*stream).index).ok()?;
+                tiles.push((index, ((*tile).horizontal, (*tile).vertical)));
+            }
+            let side = ((*grid).coded_side_data, (*grid).nb_coded_side_data);
+            let first = self.single(tiles.first()?.0)?;
+            let size = |value| u32::try_from(value).ok();
+            Some(Still {
+                canvas: (size((*grid).coded_width)?, size((*grid).coded_height)?),
+                shown: (
+                    size((*grid).horizontal_offset)?,
+                    size((*grid).vertical_offset)?,
+                    size((*grid).width)?,
+                    size((*grid).height)?,
+                ),
+                tiles,
+                matrix: display_matrix(side.0, side.1).or(first.matrix),
+                icc: icc(side.0, side.1).or(first.icc),
+                primaries: first.primaries,
+            })
+        }
+    }
+
     pub(crate) fn seek(&mut self, stream: usize, pts: i64) -> Result<()> {
         // SAFETY: self.ctx is open and `stream` indexes one of its streams (callers pass an
         // index obtained from `describe`).
         let code = unsafe {
             sys::av_seek_frame(
-                self.ctx,
+                self.ctx.as_ptr(),
                 stream as c_int,
                 pts,
                 sys::AVSEEK_FLAG_BACKWARD as c_int,
@@ -346,7 +508,7 @@ impl Input {
     /// Reads the next packet; `false` at the end of the file.
     pub(crate) fn read(&mut self, packet: &mut Packet) -> Result<bool> {
         // SAFETY: both pointers are valid; av_read_frame fills the packet it is given.
-        let code = unsafe { sys::av_read_frame(self.ctx, packet.as_mut_ptr()) };
+        let code = unsafe { sys::av_read_frame(self.ctx.as_ptr(), packet.as_mut_ptr()) };
         if code == sys::AVERROR_EOF {
             return Ok(false);
         }
@@ -357,13 +519,14 @@ impl Input {
 impl Drop for Input {
     fn drop(&mut self) {
         // SAFETY: ctx came from avformat_open_input; avformat_close_input frees it and nulls it.
-        unsafe { sys::avformat_close_input(&mut self.ctx) };
+        let mut ctx = self.ctx.as_ptr();
+        unsafe { sys::avformat_close_input(&mut ctx) };
     }
 }
 
 /// A muxer writing one file.
 pub(crate) struct Output {
-    ctx: *mut sys::AVFormatContext,
+    ctx: NonNull<sys::AVFormatContext>,
     file_open: bool,
     header_written: bool,
 }
@@ -386,18 +549,19 @@ impl Output {
             )
         };
         check(code, "avformat_alloc_output_context2")?;
+        let ctx = opened(ctx, "avformat_alloc_output_context2")?;
         let mut output = Output {
             ctx,
             file_open: false,
             header_written: false,
         };
         // SAFETY: ctx is a valid output context; oformat is set by the call above.
-        let needs_file = unsafe { (*(*ctx).oformat).flags & sys::AVFMT_NOFILE as c_int == 0 };
+        let needs_file = unsafe { (*ctx.as_ref().oformat).flags & sys::AVFMT_NOFILE as c_int == 0 };
         if needs_file {
-            // SAFETY: &mut (*ctx).pb is the context's I/O slot; url is NUL-terminated.
+            // SAFETY: &mut (*ctx.as_ptr()).pb is the context's I/O slot; url is NUL-terminated.
             let code = unsafe {
                 sys::avio_open2(
-                    &mut (*ctx).pb,
+                    &mut (*ctx.as_ptr()).pb,
                     url.as_ptr(),
                     sys::AVIO_FLAG_WRITE as c_int,
                     std::ptr::null(),
@@ -417,13 +581,13 @@ impl Output {
 
     pub(crate) fn wants_global_header(&self) -> bool {
         // SAFETY: ctx and its oformat are valid for the lifetime of self.
-        unsafe { (*(*self.ctx).oformat).flags & sys::AVFMT_GLOBALHEADER as c_int != 0 }
+        unsafe { (*self.ctx.as_ref().oformat).flags & sys::AVFMT_GLOBALHEADER as c_int != 0 }
     }
 
     /// Adds a stream configured from an opened encoder; returns its index.
     pub(crate) fn add_stream(&mut self, encoder: &EncoderContext) -> Result<usize> {
         // SAFETY: ctx is valid; a null codec is allowed by avformat_new_stream.
-        let stream = unsafe { sys::avformat_new_stream(self.ctx, std::ptr::null()) };
+        let stream = unsafe { sys::avformat_new_stream(self.ctx.as_ptr(), std::ptr::null()) };
         if stream.is_null() {
             return Err(ffmpeg_error(sys::AVERROR(12), "avformat_new_stream"));
         }
@@ -441,7 +605,7 @@ impl Output {
     /// Adds a cover-picture stream carrying a PNG, flagged as an attached picture.
     pub(crate) fn add_cover_stream(&mut self, width: u32, height: u32) -> Result<usize> {
         // SAFETY: ctx is valid.
-        let stream = unsafe { sys::avformat_new_stream(self.ctx, std::ptr::null()) };
+        let stream = unsafe { sys::avformat_new_stream(self.ctx.as_ptr(), std::ptr::null()) };
         if stream.is_null() {
             return Err(ffmpeg_error(sys::AVERROR(12), "avformat_new_stream"));
         }
@@ -466,11 +630,11 @@ impl Output {
     /// rotate it on playback.
     pub(crate) fn set_display_rotation(&mut self, stream: usize, ccw_degrees: f64) -> Result<()> {
         // SAFETY: ctx is valid; nb_streams bounds the streams array.
-        if stream >= unsafe { (*self.ctx).nb_streams } as usize {
+        if stream >= unsafe { self.ctx.as_ref().nb_streams } as usize {
             return Err(MediaError::InvalidArgument(format!("no stream {stream}")));
         }
         // SAFETY: stream < nb_streams, so the entry is a valid stream pointer.
-        let st = unsafe { *(*self.ctx).streams.add(stream) };
+        let st = unsafe { *self.ctx.as_ref().streams.add(stream) };
         // SAFETY: st is a valid stream with allocated codecpar; av_packet_side_data_new returns
         // null or a 36-byte (3x3 i32 matrix) buffer owned by the parameters, which
         // av_display_rotation_set fills completely.
@@ -494,12 +658,12 @@ impl Output {
     /// Overrides the stream's codec tag (e.g. `hvc1` so Apple players accept HEVC in MP4).
     pub(crate) fn set_codec_tag(&mut self, stream: usize, tag: [u8; 4]) -> Result<()> {
         // SAFETY: ctx is valid; nb_streams bounds the streams array.
-        if stream >= unsafe { (*self.ctx).nb_streams } as usize {
+        if stream >= unsafe { self.ctx.as_ref().nb_streams } as usize {
             return Err(MediaError::InvalidArgument(format!("no stream {stream}")));
         }
         // SAFETY: stream < nb_streams, so the entry is a valid stream with allocated codecpar.
         unsafe {
-            let st = *(*self.ctx).streams.add(stream);
+            let st = *self.ctx.as_ref().streams.add(stream);
             (*(*st).codecpar).codec_tag = u32::from_le_bytes(tag);
         }
         Ok(())
@@ -508,14 +672,20 @@ impl Output {
     pub(crate) fn set_metadata(&mut self, key: &str, value: &str) -> Result<()> {
         let (key, value) = (cstring(key)?, cstring(value)?);
         // SAFETY: ctx is valid; av_dict_set copies the strings into the context's dictionary.
-        let code =
-            unsafe { sys::av_dict_set(&mut (*self.ctx).metadata, key.as_ptr(), value.as_ptr(), 0) };
+        let code = unsafe {
+            sys::av_dict_set(
+                &mut (*self.ctx.as_ptr()).metadata,
+                key.as_ptr(),
+                value.as_ptr(),
+                0,
+            )
+        };
         check(code, "av_dict_set").map(|_| ())
     }
 
     pub(crate) fn write_header(&mut self, mut options: Dict) -> Result<()> {
         // SAFETY: ctx is valid with all streams added; options is a valid dictionary.
-        let code = unsafe { sys::avformat_write_header(self.ctx, options.as_mut_ptr()) };
+        let code = unsafe { sys::avformat_write_header(self.ctx.as_ptr(), options.as_mut_ptr()) };
         check(code, "avformat_write_header")?;
         self.header_written = true;
         Ok(())
@@ -532,7 +702,7 @@ impl Output {
         // the packet is valid and owns its data; av_interleaved_write_frame takes over the
         // packet's reference and resets it.
         let code = unsafe {
-            let st = *(*self.ctx).streams.add(stream);
+            let st = *self.ctx.as_ref().streams.add(stream);
             sys::av_packet_rescale_ts(
                 packet.as_mut_ptr(),
                 sys::AVRational {
@@ -542,7 +712,7 @@ impl Output {
                 (*st).time_base,
             );
             packet.set_stream_index(stream);
-            sys::av_interleaved_write_frame(self.ctx, packet.as_mut_ptr())
+            sys::av_interleaved_write_frame(self.ctx.as_ptr(), packet.as_mut_ptr())
         };
         check(code, "av_interleaved_write_frame").map(|_| ())
     }
@@ -550,7 +720,8 @@ impl Output {
     /// Writes a packet whose timestamps are already in the stream's time base (cover pictures).
     pub(crate) fn write_raw(&mut self, packet: &mut Packet) -> Result<()> {
         // SAFETY: ctx and packet are valid; see `write`.
-        let code = unsafe { sys::av_interleaved_write_frame(self.ctx, packet.as_mut_ptr()) };
+        let code =
+            unsafe { sys::av_interleaved_write_frame(self.ctx.as_ptr(), packet.as_mut_ptr()) };
         check(code, "av_interleaved_write_frame").map(|_| ())
     }
 
@@ -558,7 +729,7 @@ impl Output {
         if self.header_written {
             // SAFETY: the header was written, so the trailer may be.
             check(
-                unsafe { sys::av_write_trailer(self.ctx) },
+                unsafe { sys::av_write_trailer(self.ctx.as_ptr()) },
                 "av_write_trailer",
             )?;
             self.header_written = false;
@@ -571,7 +742,7 @@ impl Output {
             self.file_open = false;
             // SAFETY: pb was opened by avio_open2; avio_closep closes and nulls it.
             check(
-                unsafe { sys::avio_closep(&mut (*self.ctx).pb) },
+                unsafe { sys::avio_closep(&mut (*self.ctx.as_ptr()).pb) },
                 "avio_closep",
             )?;
         }
@@ -584,7 +755,7 @@ impl Drop for Output {
         let _ = self.close_file();
         // SAFETY: ctx came from avformat_alloc_output_context2 and is freed exactly once; the
         // file (if any) was closed above.
-        unsafe { sys::avformat_free_context(self.ctx) };
+        unsafe { sys::avformat_free_context(self.ctx.as_ptr()) };
     }
 }
 

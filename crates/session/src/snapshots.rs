@@ -7,13 +7,14 @@ use reframe_core::{
     AspectPreset, AssetKind, Clip, ClipKind, Id, TICKS_PER_SECOND, Ticks, TrackKind,
 };
 use serde_json::json;
+use std::collections::HashMap;
 
 use crate::media::AssetInfo;
 use crate::props;
 use crate::registries::{aspect_id, aspect_label, registries_json};
 use crate::schema::*;
 use crate::shortcuts;
-use crate::state::EditorState;
+use crate::state::{DEFAULT_PPS, EditorState};
 
 /// Maps a clip's source picture to the canvas the way the renderer draws it.
 struct Stage<'a> {
@@ -100,8 +101,6 @@ impl Stage<'_> {
 /// Height in pixels of the thumbnails the timeline shows.
 pub const THUMB_HEIGHT: u32 = 56;
 const MAX_THUMBS_PER_CLIP: usize = 64;
-/// Enough bars for a clip wider than most screens; the snapshot is republished often.
-const MAX_CLIP_PEAKS: usize = 600;
 
 fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "{}".to_owned())
@@ -149,35 +148,6 @@ fn trim_room(clip: &Clip, length: Ticks) -> Option<(Ticks, Ticks)> {
     })
 }
 
-/// The part of an asset's `peaks` (spread evenly over `length`) that `clip` plays, as at most
-/// [`MAX_CLIP_PEAKS`] magnitudes in playing order.
-fn clip_peaks(clip: &Clip, length: Ticks, peaks: &[reframe_media::Peak]) -> Option<Vec<f64>> {
-    if peaks.is_empty() || length <= Ticks::ZERO {
-        return None;
-    }
-    let map = clip.time_map().ok()?;
-    let index = |t: Ticks| {
-        let at = i128::from(t.0.clamp(0, length.0)) * peaks.len() as i128 / i128::from(length.0);
-        (at as usize).min(peaks.len() - 1)
-    };
-    let span = index(clip.trim_in.checked_add(map.source_span()).ok()?) - index(clip.trim_in) + 1;
-    let bars = span.clamp(1, MAX_CLIP_PEAKS);
-    let edge = |bar: usize| {
-        let rel = i128::from(clip.duration.0) * bar as i128 / bars as i128;
-        map.source_time(Ticks(rel as i64)).ok().map(index)
-    };
-    (0..bars)
-        .map(|bar| {
-            let (a, b) = (edge(bar)?, edge(bar + 1)?);
-            let (from, to) = (a.min(b), a.max(b).max(a.min(b) + 1));
-            let loudest = peaks[from..to.min(peaks.len())]
-                .iter()
-                .fold(0.0f32, |top, p| top.max(p.min.abs()).max(p.max.abs()));
-            Some(f64::from(loudest))
-        })
-        .collect()
-}
-
 fn fnv(values: &[i64]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for v in values {
@@ -187,6 +157,44 @@ fn fnv(values: &[i64]) -> u64 {
         }
     }
     hash
+}
+
+/// The last full timeline publish, so the next one sends only what changed.
+#[derive(Debug, Clone, Default)]
+pub struct TimelineBase {
+    header: String,
+    captions: String,
+    tracks: String,
+    clips: HashMap<u64, String>,
+}
+
+fn track_row(
+    track: &reframe_core::Track,
+    kind: TrackKind,
+    index: usize,
+    magnet: bool,
+) -> TrackRowJson {
+    TrackRowJson {
+        id: track.id.0,
+        kind: match kind {
+            TrackKind::Main => "main",
+            TrackKind::Overlay => "overlay",
+            TrackKind::Audio => "audio",
+        }
+        .to_owned(),
+        index,
+        name: match kind {
+            TrackKind::Main => "Main".to_owned(),
+            TrackKind::Overlay => format!("Overlay {}", index + 1),
+            TrackKind::Audio => format!("Audio {}", index + 1),
+        },
+        locked: track.locked,
+        muted: track.muted,
+        hidden: track.hidden,
+        solo: track.solo,
+        magnetic: kind == TrackKind::Main && magnet,
+        clip_ids: track.clips.iter().map(|clip| clip.id.0).collect(),
+    }
 }
 
 impl EditorState {
@@ -238,7 +246,6 @@ impl EditorState {
     }
 
     fn clip_json(&self, clip: &Clip, track: Id) -> ClipJson {
-        let pps = self.pps;
         let asset = clip.asset();
         let info: Option<&AssetInfo> = asset.and_then(|a| self.assets.get(a));
         let (kind_name, name) = match &clip.kind {
@@ -269,7 +276,8 @@ impl EditorState {
             ClipKind::Sticker { .. } | ClipKind::Freeze { .. } => info.is_some_and(|i| !i.missing),
             _ => false,
         };
-        let width = px(clip.duration, pps);
+        // Pictures are counted at the default zoom, so zooming never changes a clip's JSON.
+        let width = px(clip.duration, DEFAULT_PPS);
         let (thumb, thumb_count) = if has_picture {
             let aspect = info
                 .filter(|i| i.width > 0 && i.height > 0)
@@ -300,11 +308,25 @@ impl EditorState {
                 duration: t.duration.0,
             })
         };
-        let peaks = asset
-            .filter(|_| has_audio)
-            .and_then(|id| self.worker.analysis(id).and_then(|analysis| analysis.peaks))
-            .and_then(|peaks| clip_peaks(clip, info?.duration, &peaks))
-            .unwrap_or_default();
+        let waveform = match (asset, info) {
+            (Some(id), Some(info)) if has_audio => {
+                let peaks_ready = self.worker.analysis(id).is_some_and(|a| a.peaks.is_some());
+                let key = fnv(&[
+                    clip.trim_in.0,
+                    clip.duration.0,
+                    clip.speed.rate.num(),
+                    clip.speed.rate.den(),
+                    i64::from(clip.speed.reverse),
+                    id.0 as i64,
+                    i64::from(peaks_ready),
+                ]);
+                Some(format!(
+                    "image://waveforms/clip/{}/{key}/{}",
+                    clip.id.0, info.duration.0
+                ))
+            }
+            _ => None,
+        };
         let room = info
             .filter(|i| matches!(i.kind, AssetKind::Video | AssetKind::Audio))
             .and_then(|i| trim_room(clip, i.duration));
@@ -325,11 +347,8 @@ impl EditorState {
                     .saturating_add(clip.duration.0)
                     .saturating_add(after.0)
             }),
-            x: px(clip.start, pps),
-            width,
             speed: clip.speed.rate.to_f64(),
             reversed: clip.speed.reverse,
-            selected: self.selection.contains(clip.id),
             muted: clip.audio.mute,
             has_audio,
             missing: info.is_some_and(|i| i.missing),
@@ -339,92 +358,74 @@ impl EditorState {
             transition_out: applied(&clip.transition_out),
             thumb,
             thumb_count,
-            peaks,
-            waveform: has_audio,
+            waveform,
+            link: clip.link.map(|link| link.id.0),
+            out_of_sync: self.project().out_of_sync(clip.id).map(|late| late.0),
+            group: clip.group.map(|group| self.project().outermost(group).0),
+            follow: clip.follow,
         }
     }
 
+    /// Every track top to bottom with its row fields; each clip stays with its track.
+    fn track_rows(&self) -> Vec<(TrackRowJson, &reframe_core::Track)> {
+        let timeline = &self.project().timeline;
+        let overlays = timeline
+            .overlay
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t, TrackKind::Overlay, i));
+        let audio = timeline
+            .audio
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t, TrackKind::Audio, i));
+        overlays
+            .chain(std::iter::once((&timeline.main, TrackKind::Main, 0)))
+            .chain(audio)
+            .map(|(track, kind, index)| (track_row(track, kind, index, timeline.magnet), track))
+            .collect()
+    }
+
     pub fn timeline_snapshot(&self) -> TimelineJson {
-        let project = self.project();
-        let timeline = &project.timeline;
-        let pps = self.pps;
-        let mut tracks = Vec::new();
-        let mut push = |track: &reframe_core::Track, kind: TrackKind, index: usize| {
-            tracks.push(TrackJson {
-                id: track.id.0,
-                kind: match kind {
-                    TrackKind::Main => "main",
-                    TrackKind::Overlay => "overlay",
-                    TrackKind::Audio => "audio",
-                }
-                .to_owned(),
-                index,
-                name: match kind {
-                    TrackKind::Main => "Main".to_owned(),
-                    TrackKind::Overlay => format!("Overlay {}", index + 1),
-                    TrackKind::Audio => format!("Audio {}", index + 1),
-                },
-                selected: self.selection.track() == Some(track.id),
-                locked: track.locked,
-                muted: track.muted,
-                hidden: track.hidden,
-                solo: track.solo,
-                magnetic: kind == TrackKind::Main && timeline.magnet,
+        let tracks = self
+            .track_rows()
+            .into_iter()
+            .map(|(row, track)| TrackJson {
+                row,
                 clips: track
                     .clips
                     .iter()
                     .map(|c| self.clip_json(c, track.id))
                     .collect(),
-            });
-        };
-        for (i, track) in timeline.overlay.iter().enumerate() {
-            push(track, TrackKind::Overlay, i);
-        }
-        push(&timeline.main, TrackKind::Main, 0);
-        for (i, track) in timeline.audio.iter().enumerate() {
-            push(track, TrackKind::Audio, i);
-        }
-        let (loop_start, loop_end) = self.loop_range.map_or((0, 0), |(a, b)| (a.0, b.0));
+            })
+            .collect();
         TimelineJson {
-            pps,
-            playhead: self.playhead.0,
-            playhead_x: px(self.playhead, pps),
-            duration: project.duration().0,
-            duration_x: px(project.duration(), pps),
-            snapping: self.snapping,
-            magnet: timeline.magnet,
-            playing: self.playing,
-            loop_enabled: self.loop_enabled,
-            preview_scale: self.preview_scale(),
-            loop_start,
-            loop_end,
+            header: self.timeline_header(),
+            captions: self.captions_snapshot(),
             tracks,
+        }
+    }
+
+    pub fn timeline_json(&self) -> String {
+        to_json(&self.timeline_snapshot())
+    }
+
+    pub fn timeline_header(&self) -> TimelineHeaderJson {
+        let project = self.project();
+        TimelineHeaderJson {
+            duration: project.duration().0,
+            snapping: self.snapping,
+            magnet: project.timeline.magnet,
+            preview_scale: self.preview_scale(),
             markers: project
                 .markers
                 .iter()
                 .map(|m| MarkerJson {
                     id: m.id.0,
                     time: m.time.0,
-                    x: px(m.time, pps),
                     label: m.label.clone(),
                     color: m.color.to_string(),
-                })
-                .collect(),
-            captions: project
-                .placed_cues()
-                .iter()
-                .map(|PlacedCue { clip, cue: c }| CueJson {
-                    id: c.id.0,
-                    clip: clip.map(|clip| clip.0),
-                    start: c.start.0,
-                    end: c.end.0,
-                    start_secs: crate::props::ticks_to_secs(c.start),
-                    end_secs: crate::props::ticks_to_secs(c.end),
-                    x: px(c.start, pps),
-                    width: px(Ticks(c.end.0.saturating_sub(c.start.0)), pps),
-                    text: c.text.clone(),
-                    lane: c.lane,
-                    style: c.style.clone().unwrap_or_default(),
+                    follow: m.follow,
                 })
                 .collect(),
             teleprompter: TeleprompterJson {
@@ -442,16 +443,126 @@ impl EditorState {
                 )
                 .unwrap_or(u32::MAX),
             },
-            selection: SelectionJson {
-                clips: self.selection.clips().iter().map(|c| c.0).collect(),
-                primary: self.selection.primary().map(|c| c.0),
-                track: self.selection.track().map(|t| t.0),
-            },
         }
     }
 
-    pub fn timeline_json(&self) -> String {
-        to_json(&self.timeline_snapshot())
+    fn captions_snapshot(&self) -> Vec<CueJson> {
+        self.project()
+            .placed_cues()
+            .iter()
+            .map(|PlacedCue { clip, cue: c }| CueJson {
+                id: c.id.0,
+                clip: clip.map(|clip| clip.0),
+                start: c.start.0,
+                end: c.end.0,
+                start_secs: crate::props::ticks_to_secs(c.start),
+                end_secs: crate::props::ticks_to_secs(c.end),
+                text: c.text.clone(),
+                lane: c.lane,
+                style: c.style.clone().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// The timeline as the QML store applies it: everything the first time, then only what changed
+    /// since the last call. Each clip is serialized once and compared with its last value.
+    pub fn timeline_delta(&mut self) -> String {
+        let base = self.timeline_base.take();
+        let header = to_json(&self.timeline_header());
+        let mut rows = Vec::new();
+        let mut clips = HashMap::new();
+        let mut changed = Vec::new();
+        for (row, track) in self.track_rows() {
+            rows.push(row);
+            for clip in &track.clips {
+                let json = to_json(&self.clip_json(clip, track.id));
+                let id = clip.id.0;
+                if !base
+                    .as_ref()
+                    .is_some_and(|b| b.clips.get(&id) == Some(&json))
+                {
+                    changed.push(id);
+                }
+                clips.insert(id, json);
+            }
+        }
+        let tracks = to_json(&rows);
+        let mut removed: Vec<u64> = base.as_ref().map_or_else(Vec::new, |b| {
+            b.clips
+                .keys()
+                .filter(|id| !clips.contains_key(*id))
+                .copied()
+                .collect()
+        });
+        removed.sort_unstable();
+        let full = base.is_none();
+        let next = TimelineBase {
+            header,
+            captions: to_json(&self.captions_snapshot()),
+            tracks,
+            clips,
+        };
+        let part = |of: fn(&TimelineBase) -> &String| -> String {
+            let known = base.as_ref().is_some_and(|base| of(base) == of(&next));
+            if known {
+                "null".to_owned()
+            } else {
+                of(&next).clone()
+            }
+        };
+        let header_out = part(|base| &base.header);
+        let captions_out = part(|base| &base.captions);
+        let tracks_out = part(|base| &base.tracks);
+        let clips_out = changed
+            .iter()
+            .filter_map(|id| next.clips.get(id))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(",");
+        let removed_out = removed
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let out = format!(
+            r#"{{"full":{full},"header":{header_out},"captions":{captions_out},"tracks":{tracks_out},"clips":[{clips_out}],"removed":[{removed_out}]}}"#
+        );
+        self.timeline_base = Some(next);
+        out
+    }
+
+    /// The next [`EditorState::timeline_delta`] sends the whole timeline again.
+    pub fn forget_timeline_base(&mut self) {
+        self.timeline_base = None;
+    }
+
+    pub fn playhead_snapshot(&self) -> PlayheadJson {
+        let (loop_start, loop_end) = self.loop_range.map_or((0, 0), |(a, b)| (a.0, b.0));
+        PlayheadJson {
+            playhead: self.playhead.0,
+            playing: self.playing,
+            loop_enabled: self.loop_enabled,
+            loop_start,
+            loop_end,
+            load: self.load.name().to_owned(),
+            sound_pending: self.sound_pending,
+        }
+    }
+
+    pub fn playhead_json(&self) -> String {
+        to_json(&self.playhead_snapshot())
+    }
+
+    pub fn zoom_json(&self) -> String {
+        to_json(&ZoomJson { pps: self.pps })
+    }
+
+    pub fn selection_json(&self) -> String {
+        to_json(&SelectionJson {
+            clips: self.selection.clips().iter().map(|c| c.0).collect(),
+            primary: self.selection.primary().map(|c| c.0),
+            track: self.selection.track().map(|t| t.0),
+        })
     }
 
     pub fn teleprompter_live_snapshot(&self) -> TeleprompterLiveJson {
@@ -503,7 +614,7 @@ impl EditorState {
             chroma_key: false,
             lut: None,
             cutout: false,
-            analyse_again: json!({}),
+            measuring: json!({}),
             curves: json!({}),
             hsl: json!([]),
             stage: None,
@@ -634,7 +745,7 @@ impl EditorState {
             chroma_key: clip.chroma_key.is_some(),
             lut: clip.lut.map(|id| id.0),
             cutout: clip.cutout,
-            analyse_again: json!(clip.analyse_again),
+            measuring: self.measuring_json(clip.id),
             curves: json!(clip.adjustments.curves),
             hsl: json!(clip.adjustments.hsl),
             stage: Some(stage),
@@ -932,35 +1043,29 @@ mod tests {
         let raw: serde_json::Value = serde_json::from_str(&state.timeline_json()).unwrap();
         let typed: TimelineJson = serde_json::from_value(raw.clone()).unwrap();
 
-        // Times are integer ticks; pixel geometry is float.
-        for key in ["playhead", "duration", "loop_start", "loop_end"] {
-            assert!(
-                raw[key].is_i64(),
-                "{key} is not an integer tick: {:?}",
-                raw[key]
-            );
+        // Times are integer ticks. The timeline carries no playhead, zoom or selection, and no
+        // pixel geometry: QML computes positions from the zoom it receives on its own.
+        assert!(raw["duration"].is_i64(), "duration is not an integer tick");
+        for key in ["playhead", "playhead_x", "duration_x", "pps", "selected"] {
+            assert!(raw.get(key).is_none(), "timeline still publishes {key}");
         }
-
-        assert_eq!(typed.pps, DEFAULT_PPS);
-        assert_eq!(typed.playhead, TPS / 2);
-        assert_eq!(typed.playhead_x, 40.0);
-        assert_eq!(typed.duration, 3 * TPS);
-        assert_eq!(typed.duration_x, 240.0);
-        assert!(typed.snapping);
-        assert!(!typed.playing && !typed.loop_enabled);
+        assert_eq!(typed.header.duration, 3 * TPS);
+        assert!(typed.header.snapping);
 
         // Overlay tracks first, then the main track, then audio tracks.
-        let kinds: Vec<&str> = typed.tracks.iter().map(|t| t.kind.as_str()).collect();
+        let kinds: Vec<&str> = typed.tracks.iter().map(|t| t.row.kind.as_str()).collect();
         assert_eq!(kinds, ["overlay", "main"]);
         let main = typed
             .tracks
             .iter()
-            .find(|t| t.kind == "main")
+            .find(|t| t.row.kind == "main")
             .expect("main track");
-        assert_eq!(main.index, 0);
+        assert_eq!(main.row.index, 0);
 
-        // The imported video clip.
+        // The imported video clip. Its pixel box, selection flag and waveform samples are not
+        // published: the waveform is an image URL the view loads on its own.
         assert_eq!(main.clips.len(), 1);
+        assert_eq!(main.row.clip_ids, [main.clips[0].id]);
         let video = &main.clips[0];
         let encoded = serde_json::to_value(video).unwrap();
         for key in ["start", "duration", "end", "trim_in"] {
@@ -970,8 +1075,11 @@ mod tests {
                 encoded[key]
             );
         }
+        for key in ["x", "width", "selected", "peaks"] {
+            assert!(encoded.get(key).is_none(), "clip still publishes {key}");
+        }
         assert_eq!(video.id, clip.0);
-        assert_eq!(video.track, main.id);
+        assert_eq!(video.track, main.row.id);
         assert_eq!(video.kind, "video");
         assert_eq!(video.name, "tiny.mp4");
         assert_eq!(video.asset, Some(asset.0));
@@ -979,13 +1087,11 @@ mod tests {
         assert_eq!(video.end, video.duration);
         assert!(video.duration > 0 && video.duration < 2 * TPS);
         assert_eq!(video.trim_in, 0);
-        assert_eq!(video.x, 0.0);
-        assert_eq!(video.width, px(Ticks(video.duration), DEFAULT_PPS));
         assert_eq!(video.speed, 1.0);
         assert!(!video.reversed && !video.muted && !video.missing);
-        assert!(video.selected);
         assert!(video.has_audio);
-        assert!(video.waveform);
+        let waveform = video.waveform.as_deref().expect("waveform URL");
+        assert!(waveform.starts_with(&format!("image://waveforms/clip/{}/", clip.0)));
         assert_eq!(video.effect_count, 0);
         assert!(video.has_keyframes);
         assert_eq!(video.transition_in, None);
@@ -995,9 +1101,9 @@ mod tests {
         assert!(thumb.contains(&format!("/{THUMB_HEIGHT}/")));
         assert!(video.thumb_count >= 1 && video.thumb_count <= 64);
 
-        // The text clip.
+        // The text clip has no audio, so no waveform URL.
         let overlay = &typed.tracks[0];
-        assert_eq!(overlay.index, 0);
+        assert_eq!(overlay.row.index, 0);
         assert_eq!(overlay.clips.len(), 1);
         let text = &overlay.clips[0];
         assert_eq!(text.kind, "text");
@@ -1005,23 +1111,32 @@ mod tests {
         assert_eq!(text.asset, None);
         assert_eq!(text.start, 0);
         assert_eq!(text.duration, 3 * TPS);
-        assert!(!text.selected);
         assert!(!text.has_audio);
-        assert!(!text.waveform);
+        assert_eq!(text.waveform, None);
         assert_eq!(text.thumb, None);
         assert_eq!(text.thumb_count, 0);
 
-        // The marker added through dispatch, and the selection.
-        assert_eq!(typed.markers.len(), 1);
-        let marker = &typed.markers[0];
+        // The marker added through dispatch. Its position is ticks only.
+        assert_eq!(typed.header.markers.len(), 1);
+        let marker = &typed.header.markers[0];
         assert_eq!(marker.time, TPS);
-        assert_eq!(marker.x, 80.0);
         assert_eq!(marker.label, "m");
         assert_eq!(marker.color, "#FFC400FF");
         assert!(typed.captions.is_empty());
-        assert_eq!(typed.selection.clips, vec![clip.0]);
-        assert_eq!(typed.selection.primary, Some(clip.0));
-        assert_eq!(typed.selection.track, None);
+    }
+
+    #[test]
+    fn playhead_zoom_and_selection_are_published_apart() {
+        let (state, _asset, clip, _dir) = built_project();
+        let playhead: PlayheadJson = serde_json::from_str(&state.playhead_json()).unwrap();
+        assert_eq!(playhead.playhead, TPS / 2);
+        assert!(!playhead.playing && !playhead.loop_enabled);
+        let zoom: ZoomJson = serde_json::from_str(&state.zoom_json()).unwrap();
+        assert_eq!(zoom.pps, DEFAULT_PPS);
+        let selection: SelectionJson = serde_json::from_str(&state.selection_json()).unwrap();
+        assert_eq!(selection.clips, vec![clip.0]);
+        assert_eq!(selection.primary, Some(clip.0));
+        assert_eq!(selection.track, None);
     }
 
     #[test]
@@ -1245,17 +1360,19 @@ mod tests {
 
         let timeline: TimelineJson = serde_json::from_str(&state.timeline_json()).unwrap();
         assert_eq!(timeline.tracks.len(), 1);
-        assert_eq!(timeline.tracks[0].kind, "main");
+        assert_eq!(timeline.tracks[0].row.kind, "main");
         assert!(timeline.tracks[0].clips.is_empty());
-        assert!(timeline.markers.is_empty());
+        assert!(timeline.header.markers.is_empty());
         assert!(timeline.captions.is_empty());
-        assert_eq!(timeline.selection.clips, Vec::<u64>::new());
-        assert_eq!(timeline.selection.primary, None);
-        assert_eq!(timeline.selection.track, None);
-        assert_eq!(timeline.playhead, 0);
-        assert_eq!(timeline.duration, 0);
-        assert_eq!(timeline.loop_start, 0);
-        assert_eq!(timeline.loop_end, 0);
+        assert_eq!(timeline.header.duration, 0);
+
+        let playhead: PlayheadJson = serde_json::from_str(&state.playhead_json()).unwrap();
+        assert_eq!(playhead.playhead, 0);
+        assert_eq!((playhead.loop_start, playhead.loop_end), (0, 0));
+        let selection: SelectionJson = serde_json::from_str(&state.selection_json()).unwrap();
+        assert_eq!(selection.clips, Vec::<u64>::new());
+        assert_eq!(selection.primary, None);
+        assert_eq!(selection.track, None);
 
         let project: ProjectJson = serde_json::from_str(&state.project_json()).unwrap();
         assert_eq!((project.width, project.height), (1080, 1920));

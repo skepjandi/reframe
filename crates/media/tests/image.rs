@@ -55,10 +55,10 @@ fn png_decodes_exactly_with_alpha() {
     );
     assert!(!image.is_animated());
     assert_eq!(image.duration(), Ticks::ZERO);
-    assert_eq!(image.frames()[0].frame, frame);
+    assert_eq!(*image.frames()[0].frame, frame);
     // A still ignores the time.
     for t in [-5, 0, 1, i64::MAX] {
-        assert_eq!(image.frame_at(Ticks(t)), &frame);
+        assert_eq!(**image.frame_at(Ticks(t)), frame);
     }
     assert_eq!(ImageSource::from_bytes(&png_bytes(&frame)).unwrap(), image);
 }
@@ -88,7 +88,7 @@ fn jpeg_and_webp_decode() {
     let path = dir.path().join("a.webp");
     std::fs::write(&path, &webp).unwrap();
     let decoded = ImageSource::open(&path).unwrap();
-    assert_eq!(decoded.frames()[0].frame, frame, "lossless WebP is exact");
+    assert_eq!(*decoded.frames()[0].frame, frame, "lossless WebP is exact");
     assert!(!decoded.is_animated());
 }
 
@@ -284,7 +284,89 @@ fn encode_png_is_what_covers_use() {
     let frame = gradient(8, 8, 200);
     let cursor = Cursor::new(png_bytes(&frame));
     assert_eq!(
-        ImageSource::from_bytes(cursor.get_ref()).unwrap().frames()[0].frame,
+        *ImageSource::from_bytes(cursor.get_ref()).unwrap().frames()[0].frame,
         frame
     );
+}
+
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// The colours of the four quarters of a picture, from the top left in reading order.
+fn quarters(image: &ImageSource) -> [[u8; 3]; 4] {
+    let (w, h) = (image.width(), image.height());
+    let at = |x, y| {
+        let [r, g, b, a] = image.frames()[0].frame.pixel(x, y).unwrap();
+        assert_eq!(a, 255);
+        [r, g, b]
+    };
+    [
+        at(w / 4, h / 4),
+        at(3 * w / 4, h / 4),
+        at(w / 4, 3 * h / 4),
+        at(3 * w / 4, 3 * h / 4),
+    ]
+}
+
+fn near(got: [[u8; 3]; 4], want: [[u8; 3]; 4]) {
+    for (a, b) in got.iter().flatten().zip(want.iter().flatten()) {
+        assert!(a.abs_diff(*b) <= 6, "{got:?} is not {want:?}");
+    }
+}
+
+const RED: [u8; 3] = [200, 40, 40];
+const GREEN: [u8; 3] = [40, 160, 60];
+const BLUE: [u8; 3] = [50, 70, 200];
+const YELLOW: [u8; 3] = [200, 190, 60];
+
+/// HEIC photos: put together from tiles, cut to size, turned, and converted from Display P3.
+/// The fixtures are drawn colour fields, written by macOS.
+#[test]
+fn heic_photos_are_read_like_other_pictures() {
+    let tiled = ImageSource::open(fixture("tiled.heic")).unwrap();
+    assert_eq!((tiled.width(), tiled.height()), (1100, 700));
+    near(quarters(&tiled), [RED, GREEN, BLUE, YELLOW]);
+    // No seam where two tiles meet, inside one field.
+    let row = |x| tiled.frames()[0].frame.pixel(x, 100).unwrap();
+    assert!(row(511)[0].abs_diff(row(512)[0]) <= 6);
+
+    let single = ImageSource::open(fixture("single.heic")).unwrap();
+    assert_eq!((single.width(), single.height()), (120, 80));
+    near(quarters(&single), [RED, GREEN, BLUE, YELLOW]);
+
+    // The camera was held upright, a quarter turn clockwise.
+    let turned = ImageSource::open(fixture("turned.heic")).unwrap();
+    assert_eq!((turned.width(), turned.height()), (80, 120));
+    near(quarters(&turned), [BLUE, RED, YELLOW, GREEN]);
+
+    assert!(!turned.is_animated());
+}
+
+#[test]
+fn photos_in_display_p3_have_the_colours_they_were_taken_in() {
+    // Both were converted from the same sRGB picture, so they must come back to it.
+    for name in ["display-p3.heic", "display-p3.jpg"] {
+        let photo = ImageSource::open(fixture(name)).unwrap();
+        near(quarters(&photo), [RED, GREEN, BLUE, YELLOW]);
+    }
+}
+
+#[test]
+fn damaged_heic_files_are_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let whole = std::fs::read(fixture("tiled.heic")).unwrap();
+    let path = dir.path().join("cut.heic");
+    for cut in (12..whole.len()).step_by(97) {
+        std::fs::write(&path, &whole[..cut]).unwrap();
+        if let Ok(image) = ImageSource::open(&path) {
+            assert_eq!((image.width(), image.height()), (1100, 700));
+        }
+        let mut bent = whole.clone();
+        bent[cut] ^= 0xFF;
+        std::fs::write(&path, &bent).unwrap();
+        let _ = ImageSource::open(&path);
+    }
 }

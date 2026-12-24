@@ -649,8 +649,8 @@ mod tests {
         );
         target.transform = Transform::default();
         target.stabilization = Some(reframe_core::clip::Stabilization {
-            samples: Vec::new(),
-            zoom: 1.0,
+            strength: 1.0,
+            analysis: None,
         });
         let err = View::new(&project, &target, Ticks::ZERO, 64.0, 48.0).unwrap_err();
         assert!(err.to_string().contains("stabilization"), "{err}");

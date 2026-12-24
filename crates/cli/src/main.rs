@@ -496,12 +496,10 @@ fn info(folder: &Path) -> Result<(), String> {
     if let Some(version) = report.migrated_from {
         println!("migrated: from format v{version} (saved on the next write)");
     }
-    let again = project.clips_to_analyse_again();
-    if !again.is_empty() {
-        println!(
-            "analyse:  stabilize or deflicker again: clip {}",
-            ids(&again)
-        );
+    let unmeasured = reframe_core::analysis::unmeasured(project, folder);
+    if !unmeasured.is_empty() {
+        let clips: Vec<Id> = unmeasured.iter().map(|one| one.clip.id).collect();
+        println!("measure:  at the next export: clip {}", ids(&clips));
     }
     for missing in &report.missing_media {
         println!("missing:  {} (asset {})", missing.path, missing.asset.0);
@@ -517,15 +515,11 @@ fn info(folder: &Path) -> Result<(), String> {
 
 fn import(folder: &Path, file: &Path) -> Result<(), String> {
     let mut store = open(folder)?;
-    let applied = store
+    let id = store
         .import_media(file)
         .map_err(|e| store_error(folder, e))?;
     store.save().map_err(|e| store_error(folder, e))?;
-    println!(
-        "imported {} as asset {}",
-        file.display(),
-        ids(&applied.created)
-    );
+    println!("imported {} as asset {}", file.display(), id.0);
     Ok(())
 }
 

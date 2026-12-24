@@ -279,6 +279,17 @@ pub fn composite(
     })
 }
 
+/// The result of [`composite_pixel`] in normal mode for every backdrop and source value, both
+/// opaque, at `backdrop << 8 | source`.
+fn opaque_table(opacity: f32) -> Vec<u8> {
+    let pair = |both: u32| {
+        let [_, _, below, above] = both.to_be_bytes();
+        let (below, above) = ([below, below, below, 255], [above, above, above, 255]);
+        composite_pixel(below, above, BlendMode::Normal, opacity)[0]
+    };
+    (0..1 << 16).map(pair).collect()
+}
+
 /// Shared core: composites whatever `source(x, y)` yields onto `dst`.
 pub(crate) fn composite_with<F>(
     dst: &mut Frame,
@@ -305,6 +316,10 @@ where
         return Ok(());
     }
     let width = dst.width() as usize;
+    // Between opaque pixels a channel depends on nothing but itself. With one opacity for the whole
+    // layer there are only 65,536 answers.
+    let table = (mode == BlendMode::Normal && mask.is_none() && opacity < 1.0)
+        .then(|| opaque_table(opacity));
     dst.data_mut()
         .par_chunks_mut(width * 4)
         .enumerate()
@@ -324,6 +339,15 @@ where
                 };
                 let s = source(x, y);
                 if s[3] == 0 {
+                    continue;
+                }
+                if let Some(table) = &table
+                    && s[3] == 255
+                    && out[3] == 255
+                {
+                    for (out, s) in out.iter_mut().zip(&s[..3]) {
+                        *out = table[usize::from(*out) << 8 | usize::from(*s)];
+                    }
                     continue;
                 }
                 out.copy_from_slice(&composite_pixel(
@@ -581,6 +605,36 @@ mod tests {
             composite_pixel([0, 0, 0, 0], [9, 9, 9, 255], BlendMode::Multiply, 0.0),
             [0, 0, 0, 0]
         );
+    }
+
+    #[test]
+    fn a_layer_with_one_opacity_equals_its_pixels_one_by_one() {
+        let below = crate::generate::noise(97, 31, 1).unwrap();
+        let above = crate::generate::noise(97, 31, 2).unwrap();
+        let opaque = |frame: &Frame| {
+            let mut frame = frame.clone();
+            // Every third pixel keeps its transparency.
+            for (at, pixel) in frame
+                .data_mut()
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                pixel[3] = if at % 3 == 0 { pixel[3] } else { 255 };
+            }
+            frame
+        };
+        let (below, above) = (opaque(&below), opaque(&above));
+        for opacity in [0.003, 0.3, 0.9, 0.999, 1.0] {
+            let mut whole = below.clone();
+            composite(&mut whole, &above, BlendMode::Normal, opacity, None).unwrap();
+            for (x, y) in (0..97).flat_map(|x| (0..31).map(move |y| (x, y))) {
+                let (b, a) = (below.pixel(x, y).unwrap(), above.pixel(x, y).unwrap());
+                let one = composite_pixel(b, a, BlendMode::Normal, opacity);
+                assert_eq!(whole.pixel(x, y).unwrap(), one, "{opacity} at {x}, {y}");
+            }
+        }
     }
 
     #[test]

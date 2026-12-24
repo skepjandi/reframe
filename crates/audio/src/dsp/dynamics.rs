@@ -626,46 +626,96 @@ pub struct AutoDuckParams {
     pub release_frames: usize,
 }
 
+/// The gain of ducking at any frame, worked out once from where speech is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DuckCurve {
+    params: AutoDuckParams,
+    ramps: Vec<DuckRamp>,
+}
+
+/// From `start` on the gain goes from `from` to `target`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DuckRamp {
+    start: usize,
+    from: f32,
+    target: f32,
+}
+
+impl DuckCurve {
+    /// `speech` are frame ranges, which need not be sorted or disjoint; what lies beyond `frames`
+    /// does not count.
+    pub fn new(
+        speech: &[Range<usize>],
+        frames: usize,
+        params: AutoDuckParams,
+    ) -> Result<DuckCurve> {
+        check_range("floor", params.floor, 1e-4, 1.0)?;
+        let inside = |r: &Range<usize>| r.start.min(frames)..r.end.min(frames);
+        let mut speech: Vec<Range<usize>> = speech.iter().map(inside).collect();
+        speech.retain(|range| !range.is_empty());
+        speech.sort_by_key(|range| range.start);
+        let mut curve = DuckCurve {
+            params,
+            ramps: vec![DuckRamp {
+                start: 0,
+                from: 1.0,
+                target: 1.0,
+            }],
+        };
+        let mut rest = speech.into_iter().peekable();
+        while let Some(mut range) = rest.next() {
+            while let Some(next) = rest.next_if(|next| next.start <= range.end) {
+                range.end = range.end.max(next.end);
+            }
+            curve.turn(range.start, params.floor);
+            if range.end < frames {
+                curve.turn(range.end, 1.0);
+            }
+        }
+        Ok(curve)
+    }
+
+    fn turn(&mut self, start: usize, target: f32) {
+        let from = match start.checked_sub(1) {
+            Some(before) => self.gain(before),
+            None => {
+                self.ramps.clear();
+                1.0
+            }
+        };
+        self.ramps.push(DuckRamp {
+            start,
+            from,
+            target,
+        });
+    }
+
+    pub fn gain(&self, frame: usize) -> f32 {
+        let after = self.ramps.partition_point(|ramp| ramp.start <= frame);
+        let Some(ramp) = after.checked_sub(1).and_then(|index| self.ramps.get(index)) else {
+            return 1.0;
+        };
+        let len = if ramp.target < ramp.from {
+            self.params.attack_frames
+        } else {
+            self.params.release_frames
+        };
+        if len == 0 {
+            return ramp.target;
+        }
+        let done = ((frame - ramp.start) as f32 / len as f32).clamp(0.0, 1.0);
+        ramp.from + (ramp.target - ramp.from) * done
+    }
+}
+
 /// Attenuates `main` under the speech activity `speech` (frame ranges into `main`, which
 /// need not be sorted or disjoint). The output has the input's format and length.
 pub fn duck_ranges(main: &Audio, speech: &[Range<usize>], p: AutoDuckParams) -> Result<Audio> {
-    let frames = main.frames();
     let ch = usize::from(check_channels(main.channels())?);
-    check_range("floor", p.floor, 1e-4, 1.0)?;
-    let mut active = vec![false; frames];
-    for r in speech {
-        let (a, b) = (r.start.min(frames), r.end.min(frames));
-        if a < b {
-            active[a..b].fill(true);
-        }
-    }
+    let curve = DuckCurve::new(speech, main.frames(), p)?;
     let mut out = main.samples().to_vec();
-    let mut gain = 1.0_f32;
-    let mut target = if active.first() == Some(&true) {
-        p.floor
-    } else {
-        1.0
-    };
-    let mut ramp_from = gain;
-    let mut ramp_start = 0_usize;
     for (f, frame) in out.chunks_exact_mut(ch).enumerate() {
-        let desired = if active[f] { p.floor } else { 1.0 };
-        if desired != target {
-            target = desired;
-            ramp_from = gain;
-            ramp_start = f;
-        }
-        let len = if target < ramp_from {
-            p.attack_frames
-        } else {
-            p.release_frames
-        };
-        gain = if len == 0 {
-            target
-        } else {
-            ramp_from
-                + (target - ramp_from) * ((f - ramp_start) as f32 / len as f32).clamp(0.0, 1.0)
-        };
+        let gain = curve.gain(f);
         frame.iter_mut().for_each(|v| *v = sane(*v) * gain);
     }
     Audio::from_interleaved(main.sample_rate(), main.channels(), out).map_err(AudioError::from)

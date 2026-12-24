@@ -2,7 +2,7 @@
 //
 // PHPickerViewController runs out of process: the app sees only what the user chose and needs no
 // photo-library permission or Info.plist usage string. A picked item is a handle, not a file, so each
-// one is copied into <tmp>/reframe-imports/ and reported by path; the editor's `import_media`
+// one is copied into <tmp>/reframe-imports/ and reported by path; the editor's `start_import`
 // action then validates and copies it into the project. Files (documents) are Qt's own picker here.
 #import <PhotosUI/PhotosUI.h>
 #import <UIKit/UIKit.h>

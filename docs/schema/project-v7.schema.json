@@ -87,18 +87,10 @@
       ],
       "type": "string"
     },
-    "AnalyseAgain": {
-      "additionalProperties": false,
-      "description": "The analysis kinds a clip must run again after a format upgrade dropped their saved values.",
-      "properties": {
-        "deflicker": {
-          "type": "boolean"
-        },
-        "stabilize": {
-          "type": "boolean"
-        }
-      },
-      "type": "object"
+    "AnalysisKey": {
+      "description": "method-version-content-from-to-step: the name of a file in analysis/",
+      "pattern": "^(stabilize|deflicker)-[0-9]+-[0-9a-f]{16}-[0-9]+-[0-9]+-[0-9]+$",
+      "type": "string"
     },
     "Animation": {
       "additionalProperties": false,
@@ -163,6 +155,17 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorFacts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of the first video track."
         },
         "duration": {
           "format": "int64",
@@ -558,10 +561,6 @@
         "adjustments": {
           "$ref": "#/$defs/Adjustments"
         },
-        "analyse_again": {
-          "$ref": "#/$defs/AnalyseAgain",
-          "description": "Analysis that must be run again because a format upgrade could not carry its saved values\nover (they were keyed by clip frame). Each kind is flagged on its own."
-        },
         "animation_in": {
           "anyOf": [
             {
@@ -657,6 +656,21 @@
             }
           ]
         },
+        "follow": {
+          "description": "Keeps its place on the main-track clip under its start when that one moves. Not used on the\nmain track itself.",
+          "type": "boolean"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The [`crate::project::Group`] this clip is in."
+        },
         "id": {
           "$ref": "#/$defs/Id"
         },
@@ -672,6 +686,16 @@
         },
         "kind": {
           "$ref": "#/$defs/ClipKind"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Link"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "lut": {
           "anyOf": [
@@ -700,6 +724,9 @@
         },
         "slowmo": {
           "type": "boolean"
+        },
+        "source_color": {
+          "$ref": "#/$defs/SourceColor"
         },
         "speed": {
           "$ref": "#/$defs/Speed"
@@ -957,6 +984,59 @@
         }
       ]
     },
+    "ColorFacts": {
+      "additionalProperties": false,
+      "description": "The colour labels of a video, as the numbers of ITU-T H.273, which every video format uses.",
+      "properties": {
+        "bit_depth": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dolby_vision": {
+          "description": "The Dolby Vision profile.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "full_range": {
+          "type": "boolean"
+        },
+        "matrix": {
+          "description": "1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "primaries": {
+          "description": "1 is BT.709, 9 is BT.2020, 12 is Display P3, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transfer": {
+          "description": "1 is BT.709, 13 is sRGB, 16 is PQ, 18 is HLG, 2 is not known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "primaries",
+        "transfer",
+        "matrix",
+        "bit_depth"
+      ],
+      "type": "object"
+    },
     "CropRect": {
       "additionalProperties": false,
       "properties": {
@@ -1096,37 +1176,20 @@
     },
     "Deflicker": {
       "additionalProperties": false,
+      "description": "Evens out light that flickers.",
       "properties": {
-        "gains": {
-          "description": "One gain per measured source time, in ascending `at` order.",
-          "items": {
-            "$ref": "#/$defs/DeflickerGain"
-          },
-          "type": "array"
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalysisKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The measured brightness; without it the clip is shown as it was taken."
         }
       },
-      "required": [
-        "gains"
-      ],
-      "type": "object"
-    },
-    "DeflickerGain": {
-      "additionalProperties": false,
-      "description": "The deflicker gain of one measured source time.",
-      "properties": {
-        "at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "gain": {
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "at",
-        "gain"
-      ],
       "type": "object"
     },
     "Duck": {
@@ -1225,6 +1288,36 @@
       "required": [
         "num",
         "den"
+      ],
+      "type": "object"
+    },
+    "Group": {
+      "additionalProperties": false,
+      "description": "Clips that are selected and moved together. The clips name their group.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The group this one is inside of. That one has no parent itself."
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -1401,11 +1494,34 @@
       },
       "type": "array"
     },
+    "Link": {
+      "additionalProperties": false,
+      "description": "Ties a clip to others that play in sync with it.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Clips with the same id belong together."
+        },
+        "sync": {
+          "description": "How much further on this clip's source is than that of the link's reference clip at the same\nmoment. Zero when both play the same recording.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "Marker": {
       "additionalProperties": false,
       "properties": {
         "color": {
           "$ref": "#/$defs/Rgba"
+        },
+        "follow": {
+          "description": "Keeps its place on the main-track clip under it when that one moves.",
+          "type": "boolean"
         },
         "id": {
           "$ref": "#/$defs/Id"
@@ -1750,6 +1866,21 @@
       ],
       "type": "object"
     },
+    "SourceColor": {
+      "description": "How a clip reads the colour labels of its video.",
+      "oneOf": [
+        {
+          "const": "automatic",
+          "description": "HDR and wide-colour video is converted to the project's colours.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "The labels are ignored: some files carry wrong ones.",
+          "type": "string"
+        }
+      ]
+    },
     "Speed": {
       "additionalProperties": false,
       "description": "A constant rate or a curve, plus the reverse flag.",
@@ -1819,60 +1950,25 @@
     },
     "Stabilization": {
       "additionalProperties": false,
+      "description": "Holds the picture still against a shaking camera.",
       "properties": {
-        "samples": {
-          "description": "One correction per measured source time, in ascending `at` order.",
-          "items": {
-            "$ref": "#/$defs/StabilizeSample"
-          },
-          "type": "array"
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalysisKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The measured camera movement; without one the clip is shown as it was taken."
         },
-        "zoom": {
+        "strength": {
+          "description": "From 0, the picture as it was taken, to 1.",
           "format": "double",
           "type": "number"
         }
       },
-      "required": [
-        "samples",
-        "zoom"
-      ],
-      "type": "object"
-    },
-    "StabilizeSample": {
-      "additionalProperties": false,
-      "properties": {
-        "at": {
-          "description": "The source time of the frame this correction is for.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "rotation": {
-          "description": "Clockwise radians about the picture's centre.",
-          "format": "double",
-          "type": "number"
-        },
-        "scale": {
-          "format": "double",
-          "type": "number"
-        },
-        "translate_x": {
-          "description": "Source pixels the picture's centre moves right.",
-          "format": "double",
-          "type": "number"
-        },
-        "translate_y": {
-          "description": "Source pixels the picture's centre moves down.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "at",
-        "translate_x",
-        "translate_y",
-        "rotation",
-        "scale"
-      ],
       "type": "object"
     },
     "Stroke": {
@@ -2164,6 +2260,12 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/Group"
+      },
+      "type": "array"
     },
     "markers": {
       "description": "Sorted by `(time, id)`.",

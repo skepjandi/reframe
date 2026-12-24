@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use reframe_ai::beat::{BeatConfig, analyze_beats, beat_markers};
 use reframe_ai::colormatch::reinhard_params;
-use reframe_ai::deflicker::{DeflickerConfig, plan_deflicker};
-use reframe_ai::motion::{MotionEstimate, estimate_path};
+use reframe_ai::deflicker::{DeflickerConfig, frame_luma, plan_from_lumas};
+use reframe_ai::motion::{MotionEstimate, Similarity, estimate_path};
 use reframe_ai::planner::{
     AutoCutConfig, ShortsConfig, ShortsInput, SilenceConfig, SourceClip, autocut_to_beats,
     remove_silences, shorts_candidates,
@@ -23,9 +23,11 @@ use reframe_ai::reframe::{ReframeConfig, plan_reframe, simplify_keyframes};
 use reframe_ai::scene::{SceneConfig, SceneCut, detect_scenes};
 use reframe_ai::stabilize::{StabilizeConfig, plan_from_motion};
 use reframe_ai::vad::{VadConfig, detect_silences, detect_speech};
-use reframe_core::clip::{
-    Deflicker, DeflickerGain, Stabilization, StabilizeSample, keyed_by_source_time,
+use reframe_core::analysis::{
+    self, AnalysisKey, Brightness, CameraPath, Measured, Method, StabilizeSample, Unmeasured,
+    content_id,
 };
+use reframe_core::clip::{Deflicker, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::property::PropertyPath;
@@ -55,6 +57,8 @@ const MAX_ANALYSIS_FRAMES: usize = 1_000_000;
 /// which finding the subject is still meaningful.
 const MOTION_SIDE: u32 = 480;
 const SMALLEST_SIDE: u32 = 96;
+/// How much more than a clip shows is measured on either side, so that a small trim needs nothing.
+const MARGIN_SECS: i64 = 2;
 /// Brightness over time needs very little picture.
 const LUMA_SIDE: u32 = 48;
 /// Frames of motion estimated together; long clips stream through in runs of this many.
@@ -72,6 +76,8 @@ pub enum SmartRequest {
     Deflicker {
         clip: Id,
     },
+    /// What a clip asks for and does not have; its project does not change.
+    Measure(Box<Unmeasured>),
     AutoReframe {
         clip: Id,
         aspect: f64,
@@ -110,6 +116,9 @@ pub enum SmartRequest {
 pub struct SmartPlan {
     pub ops: Vec<Operation>,
     pub analysed: Option<Clip>,
+    /// A clip and the measurement made of its video. It stays good when the clip is edited
+    /// meanwhile: the values belong to the video.
+    pub measured: Option<(Clip, AnalysisKey)>,
     pub data: Value,
 }
 
@@ -141,8 +150,9 @@ impl SmartContext {
 
     pub fn plan(&self, request: &SmartRequest) -> Result<SmartPlan> {
         match request {
-            SmartRequest::Stabilize { clip } => self.stabilize(*clip),
-            SmartRequest::Deflicker { clip } => self.deflicker(*clip),
+            SmartRequest::Stabilize { clip } => self.measure(self.clip(*clip)?, Method::Stabilize),
+            SmartRequest::Deflicker { clip } => self.measure(self.clip(*clip)?, Method::Deflicker),
+            SmartRequest::Measure(one) => self.measure(one.clip.clone(), one.method),
             SmartRequest::AutoReframe { clip, aspect } => self.auto_reframe(*clip, *aspect),
             SmartRequest::ColorMatch { clip, reference } => self.color_match(*clip, *reference),
             SmartRequest::BeatMarkers {
@@ -273,8 +283,7 @@ impl SmartContext {
     }
 
     /// How many project frames `clip` shows, and the source time of each: one per clip-relative
-    /// timeline frame, through the clip's time map (trim, speed and reverse included). Analysis
-    /// is keyed by these source times, so the compositor finds it whatever the clip's timing.
+    /// timeline frame, through the clip's time map (trim, speed and reverse included).
     fn clip_times(
         &self,
         clip: &Clip,
@@ -301,11 +310,70 @@ impl SmartContext {
         Ok((asset, count, time))
     }
 
-    /// Estimates the camera path of the clip and plans the compensating transform per frame.
-    fn stabilize(&self, id: Id) -> Result<SmartPlan> {
-        let clip = self.clip(id)?;
-        let (asset, count, time) = self.clip_times(&clip)?;
-        let times = (0..count).map(&time).collect::<Result<Vec<Ticks>>>()?;
+    /// Measures what `clip` shows of its video, unless a stored measurement already covers it.
+    /// The clip's setting then names the result.
+    fn measure(&self, clip: Clip, method: Method) -> Result<SmartPlan> {
+        let ClipKind::Media { asset } = clip.kind else {
+            return Err(AppError::invalid("that clip has no video to analyse"));
+        };
+        let info = self.video(asset)?;
+        let path = self.media_path(asset)?;
+        let content = content_id(&path).map_err(|e| AppError::io(info.name.clone(), e))?;
+        let shown = clip
+            .source_range()
+            .map_err(|error| AppError::invalid(error.to_string()))?;
+        let stored = analysis::find(&self.root, method, content, shown);
+        let key = match stored {
+            Some(key) => key,
+            None => {
+                let margin = |at: Ticks, by: i64| at.0.saturating_add(by * TICKS_PER_SECOND);
+                let end = Ticks(margin(shown.1, MARGIN_SECS).min(info.duration.0.max(shown.1.0)));
+                let key = AnalysisKey {
+                    method,
+                    version: method.version(),
+                    content,
+                    from: Ticks(margin(shown.0, -MARGIN_SECS).max(0)),
+                    to: end,
+                    step: self.picture_step(&clip, info),
+                };
+                match method {
+                    Method::Stabilize => self.save(&key, &self.camera_path(asset, &key)?)?,
+                    Method::Deflicker => self.save(&key, &self.brightness(asset, &key)?)?,
+                }
+                key
+            }
+        };
+        Ok(SmartPlan {
+            ops: Vec::new(),
+            analysed: None,
+            measured: Some((clip, key)),
+            data: json!({ "pictures": self.times(&key)?.0 }),
+        })
+    }
+
+    fn save<T: Measured>(&self, key: &AnalysisKey, values: &T) -> Result<()> {
+        analysis::store(&self.root, key, values).map_err(|e| AppError::io("saving the analysis", e))
+    }
+
+    /// The time between two pictures worth measuring: the video's own, or the longer one between
+    /// two that a faster clip shows.
+    fn picture_step(&self, clip: &Clip, info: &AssetInfo) -> Ticks {
+        let project = self.project.canvas.frame_rate.ticks_per_frame().0;
+        let source = info.facts.as_ref().and_then(|facts| facts.frame_rate);
+        let source = source.map_or(project, |rate| rate.ticks_per_frame().0);
+        let steady = clip.speed.curve.is_none();
+        let shown = steady.then(|| clip.speed.rate.mul_ticks_floor(Ticks(project)).ok());
+        Ticks(
+            shown
+                .flatten()
+                .map_or(source, |shown| shown.0.max(source))
+                .max(1),
+        )
+    }
+
+    /// Follows the camera and plans the correction of every picture.
+    fn camera_path(&self, asset: Id, key: &AnalysisKey) -> Result<CameraPath> {
+        let (count, time) = self.times(key)?;
         let config = StabilizeConfig::default();
         let mut run: Vec<Frame> = Vec::with_capacity(MOTION_RUN + 1);
         let mut motion: Vec<MotionEstimate> = Vec::with_capacity(count);
@@ -327,70 +395,39 @@ impl SmartContext {
         let plan = plan_from_motion(&motion, size.0, size.1, &config)?;
         let centre_x = f64::from(plan.width) / 2.0;
         let centre_y = f64::from(plan.height) / 2.0;
-        let samples: Vec<StabilizeSample> = times
-            .iter()
-            .zip(plan.corrections.iter())
-            .map(|(&at, m)| {
-                let (dx, dy) = m.offset_at(centre_x, centre_y);
-                StabilizeSample {
-                    at,
-                    translate_x: dx * scale_x,
-                    translate_y: dy * scale_y,
-                    rotation: m.angle(),
-                    scale: m.scale(),
-                }
-            })
-            .collect();
-        let stabilization = Stabilization {
-            samples: keyed_by_source_time(samples, |s| s.at),
-            zoom: plan.zoom,
+        let sample = |m: &Similarity| {
+            let (dx, dy) = m.offset_at(centre_x, centre_y);
+            StabilizeSample {
+                translate_x: dx * scale_x,
+                translate_y: dy * scale_y,
+                rotation: m.angle(),
+                scale: m.scale(),
+            }
         };
-        let data = json!({ "samples": stabilization.samples.len(), "zoom": plan.zoom });
-        Ok(SmartPlan {
-            ops: vec![Operation::SetSmartProcessing {
-                clip: id,
-                stabilization: Some(stabilization),
-                deflicker: clip.deflicker.clone(),
-                slowmo: clip.slowmo,
-                cutout: clip.cutout,
-            }],
-            analysed: Some(clip),
-            data,
+        Ok(CameraPath {
+            samples: plan.corrections.iter().map(sample).collect(),
+            zoom: plan.zoom,
         })
     }
 
-    /// Estimates per-frame brightness gains for the clip.
-    fn deflicker(&self, id: Id) -> Result<SmartPlan> {
-        let clip = self.clip(id)?;
-        let (asset, count, time) = self.clip_times(&clip)?;
-        let times = (0..count).map(&time).collect::<Result<Vec<Ticks>>>()?;
-        let mut frames = Vec::with_capacity(count);
+    /// Finds the gain that evens out the brightness of every picture.
+    fn brightness(&self, asset: Id, key: &AnalysisKey) -> Result<Brightness> {
+        let (count, time) = self.times(key)?;
+        let mut lumas = Vec::with_capacity(count);
         self.decode(asset, LUMA_SIDE, count, &time, &mut |frame| {
-            frames.push(frame);
+            lumas.push(frame_luma(&frame));
             Ok(())
         })?;
-        let plan = plan_deflicker(&frames, &DeflickerConfig::default())?;
-        let gains: Vec<DeflickerGain> = times
-            .iter()
-            .zip(plan.gains.iter())
-            .map(|(&at, g)| DeflickerGain {
-                at,
-                gain: f64::from(*g),
-            })
-            .collect();
-        let gains = keyed_by_source_time(gains, |g| g.at);
-        let data = json!({ "gains": gains.len() });
-        Ok(SmartPlan {
-            ops: vec![Operation::SetSmartProcessing {
-                clip: id,
-                stabilization: clip.stabilization.clone(),
-                deflicker: Some(Deflicker { gains }),
-                slowmo: clip.slowmo,
-                cutout: clip.cutout,
-            }],
-            analysed: Some(clip),
-            data,
+        let plan = plan_from_lumas(&lumas, &DeflickerConfig::default())?;
+        Ok(Brightness {
+            gains: plan.gains.iter().map(|gain| f64::from(*gain)).collect(),
         })
+    }
+
+    fn times(&self, key: &AnalysisKey) -> Result<(usize, impl Fn(usize) -> Result<Ticks> + use<>)> {
+        let (count, time) = analysis::times((key.from, key.to), key.step)
+            .ok_or_else(|| AppError::state("that is too long to analyse"))?;
+        Ok((count, move |index| Ok(time(index))))
     }
 
     /// The first picture of a video, or a still.
@@ -401,7 +438,7 @@ impl SmartContext {
             AssetKind::Video => {
                 Ok(VideoDecoder::open(path, DecodeOptions::default())?.frame_at(Ticks::ZERO)?)
             }
-            AssetKind::Image => Ok(ImageSource::open(path)?.frame_at(Ticks::ZERO).clone()),
+            AssetKind::Image => Ok(Frame::clone(ImageSource::open(path)?.frame_at(Ticks::ZERO))),
             AssetKind::Audio | AssetKind::Lut => Err(AppError::invalid(format!(
                 "{} is not a video or picture",
                 info.name
@@ -445,6 +482,7 @@ impl SmartContext {
                 adjustments,
             }],
             analysed: Some(clip),
+            measured: None,
             data,
         })
     }
@@ -513,6 +551,7 @@ impl SmartContext {
         Ok(SmartPlan {
             ops,
             analysed: Some(clip),
+            measured: None,
             data: json!({ "keyframes": keys.len(), "aspect": aspect }),
         })
     }
@@ -610,6 +649,7 @@ impl SmartContext {
         Ok(SmartPlan {
             ops,
             analysed: None,
+            measured: None,
             data: json!({
                 "shots": shots.len(),
                 "bpm": analysis.bpm,
@@ -637,6 +677,7 @@ impl SmartContext {
                     } else {
                         BEAT_COLOR
                     },
+                    follow: true,
                 })
             })
             .collect();
@@ -647,6 +688,7 @@ impl SmartContext {
         Ok(SmartPlan {
             ops,
             analysed: Some(clip),
+            measured: None,
             data,
         })
     }
@@ -686,6 +728,7 @@ impl SmartContext {
                     time: sound_on_timeline(&clip, time)?,
                     label: label.to_owned(),
                     color: Rgba::GREEN,
+                    follow: true,
                 })
             })
             .collect();
@@ -693,6 +736,7 @@ impl SmartContext {
             data: json!({ "markers": ops.len() }),
             ops,
             analysed: Some(clip),
+            measured: None,
         })
     }
 
@@ -708,6 +752,7 @@ impl SmartContext {
                     time: clip.start.checked_add(cut.time)?,
                     label: "Scene cut".to_owned(),
                     color: Rgba::GREEN,
+                    follow: true,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -715,6 +760,7 @@ impl SmartContext {
             data: json!({ "markers": ops.len() }),
             ops,
             analysed: Some(clip),
+            measured: None,
         })
     }
 
@@ -752,6 +798,7 @@ impl SmartContext {
             ops: keep_only(&self.project, &clip, &keeps)?,
             data: json!({ "keeps": keeps.len(), "removed": plan.removed.0 }),
             analysed: Some(clip),
+            measured: None,
         })
     }
 
@@ -846,6 +893,7 @@ impl SmartContext {
         Ok(SmartPlan {
             ops: Vec::new(),
             analysed: None,
+            measured: None,
             data: json!({ "asset": asset.0, "candidates": list }),
         })
     }
@@ -867,7 +915,11 @@ fn keep_only(project: &Project, clip: &Clip, keeps: &[(Ticks, Ticks)]) -> Result
         .timeline
         .find_clip(clip.id)
         .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip.id)))?;
-    let packs_itself = location.track == project.timeline.main.id && project.timeline.magnet;
+    let main = &project.timeline.main;
+    let on_main = |id: Id| main.clips.iter().any(|clip| clip.id == id);
+    // A clip linked to one on the main track goes where that one goes.
+    let packed = on_main(clip.id) || project.linked_with(clip.id).into_iter().any(on_main);
+    let packs_itself = packed && project.timeline.magnet;
     // Splits allocate ids for the right halves and their effects, so run them on a copy and read
     // the ids back.
     let mut scratch = project.clone();
@@ -958,10 +1010,35 @@ impl EditorState {
                 "the clip changed while it was being analysed; run the tool again",
             ));
         }
-        if plan.ops.is_empty() {
+        let mut ops = plan.ops;
+        if let Some((measured, key)) = &plan.measured {
+            let clip = self.project().timeline.clip(measured.id);
+            let clip = clip.filter(|clip| clip.asset() == measured.asset());
+            let clip =
+                clip.ok_or_else(|| AppError::state("the clip was removed while it was analysed"))?;
+            let analysis = Some(*key);
+            let (mut stabilization, mut deflicker) = (clip.stabilization, clip.deflicker);
+            match key.method {
+                Method::Stabilize => {
+                    stabilization = Some(Stabilization {
+                        strength: stabilization.map_or(1.0, |s| s.strength),
+                        analysis,
+                    });
+                }
+                Method::Deflicker => deflicker = Some(Deflicker { analysis }),
+            }
+            ops.push(Operation::SetSmartProcessing {
+                clip: clip.id,
+                stabilization,
+                deflicker,
+                slowmo: clip.slowmo,
+                cutout: clip.cutout,
+            });
+        }
+        if ops.is_empty() {
             return Ok(Outcome::data(plan.data));
         }
-        let mut outcome = self.batch_ops(plan.ops)?;
+        let mut outcome = self.batch_ops(ops)?;
         outcome.data = plan.data;
         Ok(outcome)
     }
@@ -1630,6 +1707,41 @@ mod tests {
         assert!(state.undo().expect("undo"));
         assert!(state.project().timeline.clip(old).is_some());
         assert!(state.project().timeline.clip(new).is_none());
+    }
+
+    /// Pauses cut out of separated sound are cut out of its picture too, wherever it lies.
+    #[test]
+    fn cutting_separated_sound_cuts_its_picture() {
+        let canvas = reframe_core::Canvas::new(64, 36, FrameRate::FPS_30);
+        let mut project = Project::new("Cut", canvas).unwrap();
+        let mut run = |op| reframe_core::apply(&mut project, op).unwrap().created;
+        let path = "media/a.mp4".to_owned();
+        let kind = AssetKind::Video;
+        let asset = run(Operation::ImportAsset { kind, path })[0];
+        let clip = run(Operation::AddClip {
+            track: Id(1),
+            kind: ClipKind::Media { asset },
+            start: Ticks::ZERO,
+            duration: Ticks(10 * TPS),
+            trim_in: Ticks::ZERO,
+        })[0];
+        run(Operation::ExtractAudio { clip, track: None });
+        let keeps = [(1, 3), (5, 8)].map(|(a, b)| (Ticks(a * TPS), Ticks(b * TPS)));
+        for magnet in [true, false] {
+            let mut project = project.clone();
+            reframe_core::apply(&mut project, Operation::SetMagnet { on: magnet }).unwrap();
+            let sound = project.timeline.audio[0].clips[0].clone();
+            let ops = keep_only(&project, &sound, &keeps).unwrap();
+            reframe_core::apply(&mut project, Operation::Batch { ops }).unwrap();
+            for track in [&project.timeline.main, &project.timeline.audio[0]] {
+                let spans = track
+                    .clips
+                    .iter()
+                    .map(|c| (c.start.0, c.trim_in.0, c.duration.0));
+                let spans: Vec<_> = spans.map(|(a, b, c)| (a / TPS, b / TPS, c / TPS)).collect();
+                assert_eq!(spans, [(0, 1, 2), (2, 5, 3)], "magnet {magnet}");
+            }
+        }
     }
 
     #[test]

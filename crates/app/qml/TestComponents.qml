@@ -45,9 +45,9 @@ QtObject {
         'Ruler { width: 500; pixelsPerSecond: 100 }',
         'TrackHeader { width: 176; height: 44; title: "Overlay 1" }',
         'ClipItem { clipId: "c"; label: "Intro"; duration: 1411200000; selected: true }',
-        'ClipItem { clipId: "a"; kind: "audio"; label: "Music"; duration: 1411200000; peaks: [0.2, 0.9, 0.4] }',
+        'ClipItem { clipId: "a"; kind: "audio"; label: "Music"; duration: 1411200000; waveform: "" }',
         'MarkerFlag { label: "Beat" }',
-        'WaveformView { width: 120; height: 40; peaks: [0.1, 0.5, 1] }',
+        'WaveformView { width: 120; height: 40; base: "" }',
         'ExportForm { width: 320 }',
         'ModelRow { title: "Whisper small"; detail: "466 MB, MIT"; width: 360 }',
         'PlayerFrame { width: 480; height: 360; aspect: 1.7778; stageEmpty: true }',
@@ -325,11 +325,23 @@ QtObject {
         t.check(cv.log.length === 0 || cv.log.every(function (v) { return v.length % 2 === 0 }), "points curve stays in pairs")
         t.clear()
 
-        var wf = t.make('WaveformView { width: 100; height: 20; peaks: [0.1, 0.5, 1, -0.4, "x", 3] }')
-        t.same(wf.bars(0), [], "no bars for zero count")
-        t.same(wf.bars(3), [0.5, 1, 1], "bars take the max peak, clamp to 1 and ignore junk")
-        wf.peaks = []
-        t.same(wf.bars(4), [], "no peaks no bars")
+        var wf = t.make('WaveformView { width: 100; height: 20; base: "image://waveforms/clip/1/2/3" }')
+        function tiles() {
+            return wf.children.filter(function (tile) { return tile.shown !== undefined })
+                .map(function (tile) { return tile.source.toString().split("/").slice(7, 10).join("/") })
+        }
+        t.same(tiles(), ["0/100/100"], "a small waveform is one picture of the view's size")
+        // An hour at a high zoom: only what the window shows is asked for.
+        wf.width = 400000
+        wf.viewFrom = 5000
+        wf.viewTo = 6500
+        t.same(tiles(), ["4096/1024/400000", "5120/1024/400000", "6144/1024/400000"],
+               "a wide waveform is drawn where the window is")
+        wf.viewFrom = 399900
+        wf.viewTo = 500000
+        t.same(tiles(), ["399360/640/400000"], "the last picture ends with the clip")
+        wf.base = ""
+        t.same(tiles(), [], "no base, no waveform")
         t.clear()
 
         var ec = t.make('EmptyState { x: 0; y: 0; width: 300; height: 200; title: "T"; hint: "H" }')
@@ -573,6 +585,13 @@ QtObject {
         t.key(Qt.Key_Left)
         t.key(Qt.Key_Right)
         t.key(Qt.Key_End)
+        pf.load = "reduced"
+        t.check(t.texts(pf).indexOf("Lower quality to keep up") >= 0, "the player says when its quality falls")
+        pf.load = "smooth"
+        t.check(t.texts(pf).indexOf("Lower quality to keep up") < 0, "and stops saying so")
+        pf.soundPending = true
+        t.check(t.texts(pf).indexOf("Preparing sound effects") >= 0, "it says when sound effects are not ready")
+        pf.soundPending = false
         t.same(pf.log, [["play", true], ["step", -1], ["step", 1], ["seek", 7056000000]], "PlayerFrame keys")
         pf.playing = true
         t.key(Qt.Key_Space)

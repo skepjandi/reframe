@@ -71,6 +71,13 @@ ApplicationWindow {
         for (var i = stageItem.children.length - 1; i >= 0; i--)
             stageItem.children[i].destroy()
     }
+    // The texts that are visible inside an item.
+    function texts(item) {
+        var found = item.visible && typeof item.text === "string" ? [item.text] : []
+        for (var i = 0; item.visible && i < item.children.length; i++)
+            found = found.concat(texts(item.children[i]))
+        return found
+    }
     function clear() {
         destroyStageChildren()
         settle()

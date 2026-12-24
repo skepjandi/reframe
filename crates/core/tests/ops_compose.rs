@@ -627,6 +627,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            groups: None,
             teleprompter: None,
             magnet: None,
             layout,
@@ -673,6 +674,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            groups: None,
             teleprompter: None,
             magnet: None,
             layout: None,
@@ -692,6 +694,7 @@ fn restore_patches_are_validated() {
             assets: None,
             markers: None,
             captions: None,
+            groups: None,
             teleprompter: None,
             magnet: None,
             layout: None,
@@ -725,6 +728,7 @@ fn operations_round_trip_through_json() {
             time: secs(1),
             label: "x".into(),
             color: reframe_core::Rgba::WHITE,
+            follow: false,
         },
     ];
     for op in ops {
@@ -795,6 +799,7 @@ fn template() -> (Template, Id, Id) {
         time: secs(1),
         label: "beat".into(),
         color: reframe_core::Rgba::GREEN,
+        follow: false,
     });
     let cid = p.alloc_id();
     p.captions.cues.push(cue(0, 1, "hello"));
