@@ -48,6 +48,12 @@ FocusScope {
     // while the host waits for a point of the picture: a tap reports it (0..1) instead of playing
     property bool picking: false
     signal pointPicked(real x, real y)
+    // while a note is placed: a tap reports a point, a drag a box (0..1), Enter the whole picture (null)
+    property bool pinning: false
+    property var pins: []       // the notes to show now: [{pin, number}]
+    signal pinningToggled(bool on)
+    signal areaPicked(var area)
+    signal pinPicked(var pin)
     signal importRequested
     // How playback keeps up (the session's `load`): "smooth", "reduced" or "behind". `offerCopies` stays
     // on after a video proved too heavy, until the user answers.
@@ -131,6 +137,79 @@ FocusScope {
                     onTapped: point => root.pointPicked(point.position.x / canvas.width, point.position.y / canvas.height)
                 }
             }
+            Item {  // the notes, above the frame and its handles
+                z: 15
+                x: canvas.x
+                y: canvas.y
+                width: canvas.width
+                height: canvas.height
+                Repeater {
+                    model: root.pinning ? [] : root.pins
+                    PinFlag {
+                        required property var modelData
+                        pin: modelData.pin
+                        number: modelData.number
+                        picture: Qt.size(canvas.width, canvas.height)
+                        onActivated: root.pinPicked(modelData.pin)
+                    }
+                }
+            }
+            FocusScope {  // placing a note
+                id: placing
+                visible: root.pinning
+                z: 20
+                x: canvas.x
+                y: canvas.y
+                width: canvas.width
+                height: canvas.height
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: "Point at what the note is about"
+                Accessible.description: "Tap a point, drag a box, or press Enter for the whole picture"
+                onVisibleChanged: if (visible) forceActiveFocus()
+                Keys.onReturnPressed: root.areaPicked(null)
+                Keys.onEnterPressed: root.areaPicked(null)
+                Keys.onEscapePressed: root.pinningToggled(false)
+                function share(at, size) { return Math.max(0, Math.min(1, at / size)) }
+                HoverHandler { cursorShape: Qt.CrossCursor }
+                TapHandler {
+                    gesturePolicy: TapHandler.WithinBounds
+                    onTapped: point => root.areaPicked({ x: placing.share(point.position.x, placing.width),
+                                                         y: placing.share(point.position.y, placing.height), width: 0, height: 0 })
+                }
+                DragHandler {
+                    id: boxing
+                    property point from
+                    property point to
+                    readonly property real left: placing.share(Math.min(from.x, to.x), placing.width)
+                    readonly property real top: placing.share(Math.min(from.y, to.y), placing.height)
+                    readonly property real right: placing.share(Math.max(from.x, to.x), placing.width)
+                    readonly property real bottom: placing.share(Math.max(from.y, to.y), placing.height)
+                    target: null
+                    onCentroidChanged: if (active) {
+                        from = centroid.pressPosition
+                        to = centroid.position
+                    }
+                    onActiveChanged: if (!active && right > left && bottom > top)
+                        root.areaPicked({ x: left, y: top, width: right - left, height: bottom - top })
+                }
+                Rectangle {
+                    visible: boxing.active
+                    x: boxing.left * placing.width
+                    y: boxing.top * placing.height
+                    width: (boxing.right - boxing.left) * placing.width
+                    height: (boxing.bottom - boxing.top) * placing.height
+                    color: Theme.transparent
+                    border.width: Theme.focusWidth
+                    border.color: Theme.accent
+                }
+                Badge {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: Theme.space2
+                    text: "Tap a point or drag a box"
+                }
+            }
             EmptyState {
                 anchors.centerIn: parent
                 visible: root.stageEmpty
@@ -185,7 +264,7 @@ FocusScope {
                 }
             }
             TapHandler {
-                enabled: !root.stageEmpty && !root.picking
+                enabled: !root.stageEmpty && !root.picking && !root.pinning
                 onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
             }
         }
@@ -255,6 +334,14 @@ FocusScope {
                 checkable: true
                 follows: root.cropping
                 onToggled: v => root.cropToggled(v)
+            }
+            IconBtn {
+                icon: "pencil"
+                name: "Add a note on the picture"
+                visible: !Theme.phone && !root.stageEmpty
+                checkable: true
+                follows: root.pinning
+                onToggled: on => root.pinningToggled(on)
             }
             IconBtn {
                 icon: "frame"

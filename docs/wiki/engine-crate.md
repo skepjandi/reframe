@@ -66,3 +66,25 @@ The 25 ms target for 1080p was not met on the loaded machine; it was not re-meas
 
 - CPU only; the GPU path does not exist yet, and speed is below real-time headroom at 4K.
 - Blending uses sRGB-encoded values (W3C default) unless the project blends by light.
+
+## On the graphics card
+
+`crates/gpu` places and mixes layers with one compute shader (`src/place.wgsl`) through `wgpu`: Metal, Vulkan and Direct3D 12. **The processor's version in this crate stays the reference.** `Transform::place` gives both the same numbers, and `tests/reference.rs` compares every blend mode, every way to place a picture and all three kinds of picture. The limits are 2 steps of a byte, and less than one step for half floats.
+
+- `Gpu::draw` takes a canvas and any number of layers. After an error the canvas is as it was.
+- `render/src/mix.rs` collects layers in a `Stack` until somebody needs the picture below them: an effect layer, a transition, or the end of the timeline. Motion blur draws a clip at 16 moments and gains most.
+- **When it is used:** the player and exports with hardware switched on (`RenderOptions::graphics_card`), when at least as many pixels as one picture of 1080p have to be placed. Effects, colour, masks and text are still drawn by the processor and handed over as pictures, so nothing is missing on the card.
+- **When it fails:** no card, a driver that calculates on the processor, a picture that is too large, a lost device, or no answer within 2 seconds. The processor then draws the same picture, and the card is not asked again.
+- `reframe` on the command line stays on the processor for single pictures (`reframe render`), so that they are the same on every computer. For an export, `HwPolicy::Off` does it.
+- To find out whether a wrong picture comes from a driver, start the app with `REFRAME_GRAPHICS_CARD=off`.
+
+Pictures go to the card and back through memory. Three moved layers, with that way counted, on an M2 Pro that was busy with other work (`cargo run --release -p reframe-gpu --example speed`, 2026-12-24):
+
+| Three layers | Processor | Card |
+|---|---:|---:|
+| 1080p, normal | 79 ms | 16 ms |
+| 1080p, mixed by light | 106 ms | 36 ms |
+| 1080p, HDR | 73 ms | 28 ms |
+| 4K, normal | 263 ms | 62 ms |
+| 4K, HDR | 354 ms | 212 ms |
+

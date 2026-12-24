@@ -19,6 +19,15 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### feat(render): layers on the graphics card
+
+**Area:** `gpu`, `render`, `session`
+
+- The player and exports place and mix layers on the graphics card (Metal, Vulkan, Direct3D 12). Several layers and motion blur are 2 to 5 times faster on an M2 Pro. The processor takes over when there is no card or it fails, and the picture stays the same.
+- `REFRAME_GRAPHICS_CARD=off` switches it off, to find out whether a driver draws something wrong.
+
+Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
+
 ### feat(mobile): exports and the agent go on when you leave the app
 
 **Area:** `feat(mobile)`
@@ -44,6 +53,16 @@ Not verified: a real update from an older version, and the size of the packages.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+### feat(app): take the cut to another editor
+
+**Area:** `feat(app)`, `feat(cli)`
+
+- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
+- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
+- The same from the command line: `reframe timeline <project> <file.otio>`.
+
+Not verified: opening the file in another editor.
+
 ### feat(app): skills in the chat
 
 **Area:** `feat(app)`, `feat(assistant)`
@@ -53,6 +72,28 @@ Not verified: a real update from an older version, and the size of the packages.
 - A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
 
 Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+### feat(app): check the edit with one press, and see what an agent really did
+
+**Area:** `feat(app)`, `feat(session)`
+
+- *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
+- Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+### feat(app): speak a message instead of typing it
+
+**Area:** `feat(app)`, `feat(session)`
+
+- The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
+
+Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+### feat(app): point at things: notes on the picture, and names in a message
+
+**Area:** `feat(app)`, `feat(core)`, `feat(agent)`
+
+- Point at a place in the video, or drag a box, and write what should change there. Notes are saved with the project, can be undone, stay with their clip and are never in the export.
+- Agents read the open notes and say what they did about each. You can open one again.
+- `@` in a message names clips, media files, tracks, markers and notes. *Ask the agent about this clip* is in the clip's menu, and dragging over the ruler with Shift picks a part to ask or write a note about.
+
+Not verified: touch on a real phone.
 
 ### feat(app): edit by chatting, with your own AI provider
 
@@ -85,6 +126,14 @@ Not verified: on a phone that ends the app by itself.
 
 Not verified: on a real phone.
 
+### feat(mobile): share a video into reframe on Android
+
+**Area:** `feat(mobile)`
+
+- *Share* in your gallery or file manager now offers *Edit in reframe*, for one or more videos, pictures and sounds. reframe asks whether to start a new project or add them to the open one, and copies nothing before that.
+
+Not verified: on a real phone. The iPhone's share sheet does not offer reframe yet.
+
 ### feat(agent): a runtime for helpers
 
 **Area:** `feat(agent)`
@@ -101,6 +150,24 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(app): download on-device models instead of copying files by hand
+
+**Area:** `feat(app)`, `feat(session)`, `feat(agent)`
+
+- Captions and cutouts ask to download the model they need, with its size and server. After a yes the download runs and what you wanted goes on by itself. Nothing is requested before.
+- *On-device models* in the project menu lists every model, with its licence, and downloads, stops and deletes them. Whisper base, which makes fewer mistakes, is used when it is installed.
+- When an agent needs a model, the chat shows the same question and the agent goes on after the install. The agent cannot answer it.
+- A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
+
+Not verified: phones.
+### feat(app): brand kits
+
+**Area:** `feat(core)`, `feat(session)`, `feat(app)`
+
+- The new Brand tool gives a project its colours, fonts and shapes. Titles and captions that use them change together, and one undo brings the old look back.
+- Eight kits to start from. Save your own, share it as a file, use it for every new project, or take colours from a picture. That happens on your device.
+- The check of an edit notes colours and fonts that are not in the kit. An agent sees the kit and changes it only when you ask.
+
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`
@@ -122,16 +189,6 @@ The app has controls for the weight, the box and the number of lines. The other 
 - A build without our FFmpeg stops with a clear message. Until now it could take the system's FFmpeg without a word.
 
 Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
-
-### feat(app): take the cut to another editor
-
-**Area:** `feat(app)`, `feat(cli)`
-
-- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
-- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
-- The same from the command line: `reframe timeline <project> <file.otio>`.
-
-Not verified: opening the file in another editor.
 
 ### feat(agent): skills that teach an agent how to edit well
 

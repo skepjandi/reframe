@@ -47,11 +47,30 @@ QtObject {
             return _limits[outcome.limit] || "A limit was reached."
         return failure(outcome.failed.code)
     }
+    // What was recorded about a turn; empty when it changed nothing and left nothing open.
+    function facts(facts) {
+        var out = []
+        if (facts.changes > 0) {
+            out.push(facts.changes === 1 ? "1 change." : facts.changes + " changes.")
+            if (facts.after === "nothing")
+                out.push("The agent did not look at the result.")
+            else if (facts.after === "seen")
+                out.push("The agent looked at the result and did not check it for mistakes.")
+            else if (facts.errors + facts.warnings === 0)
+                out.push("Checked: no mistakes found.")
+            else
+                out.push("Checked: " + (facts.errors + facts.warnings === 1 ? "1 thing" : (facts.errors + facts.warnings) + " things") + " to look at.")
+        }
+        if (facts.open.length > 0)
+            out.push("Not done: " + facts.open.join("; ") + ".")
+        return out.join(" ")
+    }
     function tool(name) {
         var words = name.replace(/_/g, " ")
         return words.charAt(0).toUpperCase() + words.slice(1)
     }
     function question(asked) {
+        if (asked.asks === "models") return "Download what this needs?"
         if (asked.effect === "file") return "Write a file?"
         if (asked.effect === "cost") return "This can cost money. Continue?"
         if (asked.effect === "network") return "Contact another computer?"

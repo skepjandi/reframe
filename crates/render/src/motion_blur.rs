@@ -2,15 +2,19 @@
 //! pictures are averaged. The pictures of a video stay what they are; only what the project moves
 //! is blurred.
 
+use std::sync::Arc;
+
 use rayon::prelude::*;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::time::Ticks;
-use reframe_engine::composite_in;
+use reframe_engine::Transform;
 use reframe_frame::{Light, Raster, Sample};
+use reframe_gpu::Layer;
 
 use crate::convert;
 use crate::error::Result;
 use crate::kind::Draw;
+use crate::mix::Stack;
 use crate::renderer::{Ctx, Renderer};
 
 /// Moments per picture. The same for player and export, or they would not look the same.
@@ -25,7 +29,7 @@ impl Renderer {
         clip: &Clip,
         rel_vis: Ticks,
         rel_src: Ticks,
-        canvas: &mut Raster<S>,
+        stack: &mut Stack<'_, S>,
         depth: usize,
         neighbour: bool,
     ) -> Result<bool> {
@@ -43,9 +47,9 @@ impl Renderer {
             motion_blur: 0.0,
             ..clip.clone()
         };
-        let mut sum = vec![0f32; canvas.data().len()];
+        let mut sum = vec![0f32; ctx.w as usize * ctx.h as usize * 4];
         for moment in moments {
-            let mut picture = Raster::<S>::new(ctx.w, ctx.h)?;
+            let mut picture = stack.beside(Raster::new(ctx.w, ctx.h)?);
             // The time inside a graphic is part of its movement, the time inside a video is not.
             let source = match clip.kind {
                 ClipKind::Graphic(_) => Ticks(rel_src.0 + moment - rel_vis.0),
@@ -53,6 +57,7 @@ impl Renderer {
             };
             let vis = Ticks(moment);
             self.draw_clip(ctx, &still, vis, source, &mut picture, depth, neighbour)?;
+            let picture = picture.into_canvas()?;
             match ctx.light {
                 Light::Encoded => add(&mut sum, &picture, S::level),
                 Light::Linear => add(&mut sum, &picture, S::to_linear),
@@ -63,8 +68,12 @@ impl Renderer {
             Light::Linear => average(&sum, S::from_linear),
         };
         let blurred = Raster::from_rgba(ctx.w, ctx.h, data)?;
-        let blend = convert::blend_mode(clip.blend);
-        composite_in(ctx.light, canvas, &blurred, blend, 1.0, None)?;
+        stack.lay(Layer {
+            picture: Arc::new(blurred),
+            transform: Transform::default(),
+            mode: convert::blend_mode(clip.blend),
+            opacity: 1.0,
+        });
         Ok(true)
     }
 

@@ -34,17 +34,63 @@ import java.util.UUID;
 public class ReframeActivity extends QtActivity {
     private static final int REQUEST_PICK = 0x5246;
     private static final int KIND_FILES = 1;
+    private static final int KIND_SHARED = 2;
+    private static final int MAX_SHARED = 100;
     private static final String STAGING_DIRECTORY = "reframe-imports";
     private static final int REQUEST_NOTIFICATIONS = 0x5247;
 
     // Only touched on the main thread. A static reference would leak without onDestroy.
     private static ReframeActivity open;
     private static boolean inFront;
+    // What another app shared and the user has not decided about. Only touched on the main thread.
+    private List<Uri> shared = new ArrayList<>();
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         open = this;
+        if (state == null) {
+            keepShared(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        keepShared(intent);
+        tellShared();
+    }
+
+    /** What {@link ShareActivity} passed on. Nothing is copied before the user says what to do with it. */
+    private void keepShared(Intent intent) {
+        ClipData clip = intent == null || !ShareActivity.ACTION.equals(intent.getAction()) ? null : intent.getClipData();
+        if (clip == null) {
+            return;
+        }
+        List<Uri> found = new ArrayList<>();
+        for (int i = 0; i < clip.getItemCount() && found.size() < MAX_SHARED; i++) {
+            Uri uri = clip.getItemAt(i).getUri();
+            // Any app can send this. Our own files must not come back as somebody's media.
+            if (uri != null && "content".equals(uri.getScheme()) && uri.getAuthority() != null
+                    && !uri.getAuthority().contains(getPackageName())) {
+                found.add(uri);
+            }
+        }
+        shared = found;
+    }
+
+    /** Called through JNI when the editor is there, and here when something arrives later. */
+    public void tellShared() {
+        runOnUiThread(() -> {
+            if (shared.isEmpty()) {
+                return;
+            }
+            try {
+                nativeShared(shared.size());
+            } catch (UnsatisfiedLinkError notLoaded) {
+                // The editor asks once it is there.
+            }
+        });
     }
 
     @Override
@@ -92,10 +138,18 @@ public class ReframeActivity extends QtActivity {
     /** Registered from C++ (cpp/media_picker_android.cpp); always answers, also on cancel. */
     private static native void nativePicked(String[] paths, int failed);
 
-    /** Called through JNI from the Qt thread. {@code kind}: 0 gallery, 1 files. */
+    private static native void nativeShared(int count);
+
+    /** Called through JNI from the Qt thread. {@code kind}: 0 gallery, 1 files, 2 what was shared. */
     public void pickMedia(final int kind) {
         runOnUiThread(() -> {
             deleteRecursively(new File(getCacheDir(), STAGING_DIRECTORY));
+            if (kind == KIND_SHARED) {
+                final List<Uri> uris = shared;
+                shared = new ArrayList<>();
+                new Thread(() -> stage(uris), "reframe-import").start();
+                return;
+            }
             try {
                 startActivityForResult(pickerIntent(kind), REQUEST_PICK);
             } catch (ActivityNotFoundException e) {

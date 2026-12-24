@@ -11,6 +11,7 @@ Item {
     readonly property var item: JSON.parse(entry)
     readonly property string kind: item.kind || ""
     signal changesRequested(string turn)
+    signal checkRequested
     signal linkRequested(string address)
     signal fileOpened(string path)
 
@@ -179,6 +180,17 @@ Item {
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
+            Txt {
+                readonly property string told: ChatText.facts(root.item.facts)
+                visible: told !== ""
+                width: root.width
+                text: told
+                textFormat: Text.PlainText
+                muted: true
+                small: true
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
             Flow {
                 visible: root.item.turn !== ""
                 width: root.width
@@ -202,6 +214,11 @@ Item {
                     icon: "scan-line"
                     name: "Show what changed on the timeline"
                     onActivated: root.changesRequested(root.item.turn)
+                }
+                IconBtn {
+                    icon: "list-checks"
+                    name: "Check the edit for mistakes"
+                    onActivated: root.checkRequested()
                 }
             }
         }

@@ -18,6 +18,7 @@ mod hearing;
 mod in_order;
 mod kind;
 mod look;
+mod mix;
 mod motion_blur;
 pub mod options;
 mod pool;

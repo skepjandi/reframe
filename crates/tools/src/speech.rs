@@ -309,10 +309,10 @@ fn say(asked: &Asked, files: &[Id], index: &FootageIndex, cancel: &CancelToken) 
         if asked.has_captions() {
             return asked.captions();
         }
-        return Err(ToolError::new(
-            Code::Missing,
-            "speech cannot be written down: the speech model is not installed; the user can install it in Settings",
-        ));
+        return Err(match index.speech_missing() {
+            Some(missing) => missing.into(),
+            None => ToolError::new(Code::Failed, "the files could not be read"),
+        });
     }
     match (asked.media, said.values().next()) {
         (Some(_), Some(speech)) => asked.of_file(speech),

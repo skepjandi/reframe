@@ -46,6 +46,9 @@ pub mod qobject {
         #[qproperty(QString, chat)]
         #[qproperty(QString, agent_status, cxx_name = "agentStatus")]
         #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
+        #[qproperty(QString, models)]
+        #[qproperty(QString, check)]
+        #[qproperty(QString, dictation)]
         type Editor = super::EditorRust;
 
         /// Runs the action `action` with a JSON object of arguments; returns the JSON result.
@@ -118,6 +121,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "mediaPicked"]
         fn media_picked(self: Pin<&mut Editor>, paths: &QString, failed: i32);
+
+        /// Another app shared `count` files. `pickMedia("shared")` fetches them.
+        #[qsignal]
+        #[cxx_name = "mediaShared"]
+        fn media_shared(self: Pin<&mut Editor>, count: i32);
     }
 
     impl cxx_qt::Threading for Editor {}
@@ -172,6 +180,9 @@ pub struct EditorRust {
     playhead: QString,
     selection: QString,
     zoom: QString,
+    models: QString,
+    check: QString,
+    dictation: QString,
     assistant: Assistant,
     /// Asks the phone to let work go on when the user leaves the app.
     background: Background<background::System>,
@@ -214,6 +225,9 @@ impl Default for EditorRust {
             chat: QString::from(EMPTY_CHAT),
             agent_status: QString::from(&assistant.status_json(&state)),
             agent_settings: QString::from(&assistant.settings_json()),
+            models: QString::from(&state.models_json()),
+            check: QString::from(&state.check_json()),
+            dictation: QString::from(&state.dictation_json()),
             assistant,
             background: Background::new(background::System),
             ticking: Arc::new(AtomicBool::new(false)),
@@ -230,6 +244,7 @@ impl cxx_qt::Initialize for qobject::Editor {
             state.set_notifier(Some(Arc::new(move || {
                 let _ = notify.queue(|editor| editor.poll());
             })));
+            state.set_transport(Arc::new(reframe_assistant::Web));
             providers::set_active_hub(Some(state.provider_hub()));
         }
         let config = std::env::var_os("REFRAME_CONFIG_DIR").map(std::path::PathBuf::from);
@@ -248,6 +263,10 @@ impl cxx_qt::Initialize for qobject::Editor {
         let stopped = self.qt_thread();
         background::on_stop(move || {
             let _ = stopped.queue(|editor| editor.poll());
+        });
+        let shared = self.qt_thread();
+        media_picker::on_shared(move |count| {
+            let _ = shared.queue(move |editor| editor.media_shared(count));
         });
         let changed = self.qt_thread();
         device::watch(move || {
@@ -341,6 +360,18 @@ impl qobject::Editor {
             let json = self.rust().state.smart_json();
             self.as_mut().set_smart_status(QString::from(&json));
         }
+        if changed.models {
+            let json = self.rust().state.models_json();
+            self.as_mut().set_models(QString::from(&json));
+        }
+        if changed.check {
+            let json = self.rust().state.check_json();
+            self.as_mut().set_check(QString::from(&json));
+        }
+        if changed.dictation {
+            let json = self.rust().state.dictation_json();
+            self.as_mut().set_dictation(QString::from(&json));
+        }
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
         {
@@ -372,12 +403,13 @@ impl qobject::Editor {
         }
         // a recording is collected, and the teleprompter scrolled, on the tick that follows the playhead
         let prompting = self.rust().state.prompter_playing();
+        let dictating = self.rust().state.is_dictating();
         let writing = self.rust().assistant.is_working();
         self.as_mut().publish_assistant(
             changed.selection || changed.history || (changed.playhead && !playing),
         );
         self.rust().ticking.store(
-            playing || recording || prompting || writing,
+            playing || recording || prompting || dictating || writing,
             Ordering::Relaxed,
         );
         self.as_mut().set_playing(playing);
@@ -581,5 +613,8 @@ fn all_changed() -> Changed {
         teleprompter: true,
         selection: true,
         zoom: true,
+        models: true,
+        check: true,
+        dictation: true,
     }
 }

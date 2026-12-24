@@ -38,6 +38,8 @@ pub struct ProjectJson {
     /// How many videos of the project have highlights only an HDR project keeps.
     pub hdr_video_count: usize,
     pub brief: BriefJson,
+    /// The brand kit as in the project file; `null` without one.
+    pub brand: Value,
     /// The folder the project lives in; `None` for an unsaved scratch project.
     pub folder: Option<String>,
     /// There are edits that are not in `project.json` yet.
@@ -83,6 +85,9 @@ pub struct TimelineHeaderJson {
     /// The player's picture size relative to the canvas (1 is full quality).
     pub preview_scale: f64,
     pub markers: Vec<MarkerJson>,
+    /// Notes on the picture, in the order they were written.
+    #[serde(default)]
+    pub pins: Vec<crate::pins::PinJson>,
     pub teleprompter: TeleprompterJson,
 }
 
@@ -634,7 +639,8 @@ pub struct ActionResult {
     pub error: Option<String>,
     /// Ids the action created (clips, tracks, assets, markers, effects).
     pub created: Vec<u64>,
-    /// Anything else an action reports (a count, a path, a list).
+    /// Anything else an action reports (a count, a path, a list). With an error: `offer`, the
+    /// models to download so that it works.
     pub data: Value,
 }
 

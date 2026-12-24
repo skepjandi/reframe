@@ -155,7 +155,10 @@ fn renderer(
     if let Some(known) = cached.as_ref().filter(fits) {
         return Ok(Arc::clone(&known.renderer));
     }
-    let options = RenderOptions::default();
+    let options = RenderOptions {
+        graphics_card: true,
+        ..RenderOptions::default()
+    };
     let made = match &request.cutout {
         Some(resolver) => {
             Renderer::with_cutout_resolver(&request.root, options, Arc::clone(resolver))

@@ -4,7 +4,7 @@ import QtQuick
 // high zoom. Click or drag anywhere on it (mouse or touch) to seek.
 // Properties: pixelsPerSecond, scrollX (px), playhead (ticks), fpsNum, fpsDen, markers
 // ([{id, at, label}]). Signals: seekRequested(ticks), markerActivated(id),
-//   markerMenuRequested(id, x, y).
+//   markerMenuRequested(id, x, y), rangePicked(from, to, x) after a drag with Shift.
 Item {
     id: root
     property real pixelsPerSecond: 80
@@ -16,6 +16,10 @@ Item {
     signal seekRequested(real ticks)
     signal markerActivated(string id)
     signal markerMenuRequested(string id, real x, real y)
+    signal rangePicked(real from, real to, real x)
+    function _ticksAt(x) {
+        return TimelineMath.quantize(TimelineMath.toTicks(Math.max(0, x + scrollX), pixelsPerSecond), TimelineMath.frame(fpsNum, fpsDen))
+    }
 
     implicitHeight: Theme.rulerHeight
     clip: true
@@ -78,8 +82,28 @@ Item {
     PointerPad {
         anchors.fill: parent
         z: -1
-        onPositioned: x => root.seekRequested(TimelineMath.quantize(
-                TimelineMath.toTicks(Math.max(0, x + root.scrollX), root.pixelsPerSecond),
-                TimelineMath.frame(root.fpsNum, root.fpsDen)))
+        onPositioned: x => root.seekRequested(root._ticksAt(x))
+    }
+    DragHandler {
+        id: range
+        property real from
+        property real to
+        target: null
+        acceptedModifiers: Qt.ShiftModifier
+        onCentroidChanged: if (active) {
+            from = Math.min(centroid.pressPosition.x, centroid.position.x)
+            to = Math.max(centroid.pressPosition.x, centroid.position.x)
+        }
+        onActiveChanged: if (!active && root._ticksAt(to) > root._ticksAt(from))
+            root.rangePicked(root._ticksAt(from), root._ticksAt(to), to)
+    }
+    Rectangle {
+        visible: range.active
+        x: range.from
+        width: range.to - range.from
+        height: parent.height
+        color: Theme.transparent
+        border.width: Theme.focusWidth
+        border.color: Theme.accent
     }
 }

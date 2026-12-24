@@ -2,10 +2,10 @@
 //! "install the model" refusal when a model is absent, and the `CutoutResolver`
 //! built from the `neural` U²-Net-P matte.
 //!
-//! Reframe never downloads models. The user installs them by hand into the models
-//! directory (SHA-256 pinned in `crates/neural/models.toml`; `scripts/fetch-models.sh`
-//! fetches them for development), and every action that needs one checks the store
-//! first and refuses with a readable message instead of failing mid-render.
+//! Models come into the models directory by a download the user agreed to
+//! ([`crate::downloads`]) or by hand (SHA-256 pinned in `crates/neural/models.toml`;
+//! `scripts/fetch-models.sh` fetches them for development). Every action that needs one checks the
+//! store first and refuses with a readable message instead of failing mid-render.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,6 +24,8 @@ use crate::state::EditorState;
 pub const CUTOUT_MODEL: &str = "u2netp";
 /// The transcription model's id.
 pub const TRANSCRIBE_MODEL: &str = "whisper-tiny-q5_1";
+/// Hears better and takes longer. Used instead of [`TRANSCRIBE_MODEL`] when it is installed.
+pub const BETTER_TRANSCRIBE_MODEL: &str = "whisper-base-q5_1";
 /// The voice-activity model gating the transcriber.
 pub const VAD_MODEL: &str = "silero-vad-ggml";
 

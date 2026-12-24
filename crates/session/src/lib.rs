@@ -3,9 +3,12 @@
 
 pub mod actions;
 pub mod audio_engine;
+pub mod brand;
 pub mod bundled;
 pub mod check;
+mod dictation;
 pub mod dispatch;
+pub mod downloads;
 pub mod error;
 pub mod events;
 pub mod export_job;
@@ -16,6 +19,7 @@ pub mod licenses;
 pub mod measure;
 pub mod media;
 pub mod models;
+pub mod pins;
 pub mod preview;
 pub mod props;
 pub mod proxy_job;

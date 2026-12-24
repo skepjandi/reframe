@@ -25,6 +25,13 @@ pub struct PlanStep {
     pub state: StepState,
 }
 
+impl PlanStep {
+    /// Neither done nor given up.
+    pub fn is_open(&self) -> bool {
+        matches!(self.state, StepState::Todo | StepState::Doing)
+    }
+}
+
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: PLAN.to_owned(),

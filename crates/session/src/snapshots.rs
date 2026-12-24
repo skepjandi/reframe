@@ -270,6 +270,7 @@ impl EditorState {
             tried_color: self.tried_color(),
             hdr_video_count: project.assets.iter().filter(|asset| is_hdr(asset)).count(),
             brief: brief_json(&project.brief),
+            brand: json!(project.brand),
             folder: self.folder().map(|f| f.display().to_string()),
             dirty: self.is_dirty(),
             revision: self.revision(),
@@ -482,6 +483,7 @@ impl EditorState {
                     follow: m.follow,
                 })
                 .collect(),
+            pins: self.pins_snapshot(),
             teleprompter: TeleprompterJson {
                 script: project.teleprompter.script.clone(),
                 speed: project.teleprompter.speed,

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::brand::Brand;
 use crate::brief::Brief;
 use crate::canvas::{Background, Canvas, ColorSettings};
 use crate::caption::Captions;
@@ -20,6 +21,7 @@ use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
+use crate::pin::Pin;
 use crate::project::{
     Asset, AssetKind, Group, Id, LutColors, Marker, ProjectError, Track, TrackKind,
 };
@@ -83,6 +85,8 @@ pub enum OpError {
     MissingAsset(Id),
     #[error("marker {0} does not exist")]
     MissingMarker(Id),
+    #[error("note {0} does not exist")]
+    MissingPin(Id),
     #[error("caption cue {0} does not exist")]
     MissingCue(Id),
     #[error("clip {clip} has no effect {uid}")]
@@ -461,6 +465,19 @@ pub enum Operation {
         marker: Id,
     },
 
+    // ---- notes on the picture ----
+    /// Adds a note. Its id does not count; the project gives it one.
+    AddPin {
+        pin: Box<Pin>,
+    },
+    /// Puts this in the place of the note with the same id.
+    SetPin {
+        pin: Box<Pin>,
+    },
+    RemovePin {
+        pin: Id,
+    },
+
     // ---- project ----
     SetCanvas {
         canvas: Canvas,
@@ -596,6 +613,12 @@ pub enum Operation {
     SetBrief {
         brief: Box<Brief>,
     },
+    /// Gives the project a brand kit, or takes it away. Everything with a role follows; without a
+    /// kit it stays as it looks.
+    SetBrand {
+        #[serde(default)]
+        brand: Option<Box<Brand>>,
+    },
 
     // ---- composition ----
     ApplyTemplate {
@@ -669,6 +692,7 @@ pub enum ChangeKind {
     Clips,
     Canvas,
     Markers,
+    Pins,
     Captions,
     Meta,
     Magnet,
@@ -752,6 +776,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markers: Option<Vec<Marker>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<Vec<Pin>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Captions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
@@ -759,6 +785,13 @@ pub struct Patch {
     pub teleprompter: Option<Teleprompter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<Brief>,
+    /// `null` is a project without a kit; absent, the kit did not change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub brand: Option<Option<Box<Brand>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -766,6 +799,13 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<TrackPatch>,
     pub next_id: u64,
+}
+
+/// Reads a value that may be `null` and is there.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(from).map(Some)
 }
 
 impl Patch {
@@ -793,10 +833,12 @@ impl Patch {
             canvas,
             assets,
             markers,
+            pins,
             captions,
             groups,
             teleprompter,
             brief,
+            brand,
             magnet,
             layout,
             tracks,
@@ -806,10 +848,12 @@ impl Patch {
         keep_older(&mut self.canvas, canvas);
         keep_older(&mut self.assets, assets);
         keep_older(&mut self.markers, markers);
+        keep_older(&mut self.pins, pins);
         keep_older(&mut self.captions, captions);
         keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);
         keep_older(&mut self.brief, brief);
+        keep_older(&mut self.brand, brand);
         keep_older(&mut self.magnet, magnet);
         keep_older(&mut self.layout, layout);
         for entry in tracks {

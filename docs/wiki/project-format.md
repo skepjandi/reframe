@@ -32,7 +32,7 @@ All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates ar
 ## Model (format version 7)
 
 ```
-Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], captions, teleprompter, brief?,
+Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], pins?[], captions, teleprompter, brief?,
             extensions?, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background, color? { range: normal|hdr, precision: standard|high, blending: classic|light } }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
@@ -42,6 +42,7 @@ Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes 
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
+Pin       { id, text, from, to, area?: {x, y, width, height}, clips?: id[], answer? }   // a note on the picture (v7); area in fractions of it
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
 Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent
@@ -104,6 +105,8 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 - `area` is `{width, height?, vertical, fit}` in canvas pixels: the box of a text clip. `fit: shrink` makes the letters smaller until they fit. A text in a graphic has the box of its node instead.
 - `path` is `{data, offset}`: the text stands on the first line of this SVG path.
 - The animation preset `count` counts the numbers in a text up to what is written, in the same form.
+
+**Brand kit:** `brand` on the project is `{name, colors{background,surface,text,muted,accent}, heading{family,weight}, body{family,weight}, corner_radius, stroke_width, motion, captions?, logos[]}`. A colour may name its role after its value, as in `#FFCC00FF accent`; a text or caption style may have a `role` of `heading` or `body`. After every operation what has a role is brought in line with the kit, so the file always says the real colour and font, drawing needs no kit, and one undo of `set_brand` restores all. Transparency stays that of the colour itself. Without a kit everything stays as it looks. A kit is also a file of its own (`assets/kits`), at most 64 KB and without logos, read as untrusted data.
 
 **Fonts** are assets of the kind `font` (`.ttf`, `.otf`, `.ttc`), copied into the project like other media unless the file says that its licence forbids it. A family that is neither in the project, bundled nor installed is reported when the project opens and drawn with Noto Sans.
 
@@ -231,6 +234,7 @@ A property test checks after random edits that linked clips play the same source
 | Keyframe paths exist on the clip; keys sorted, non-negative, in range | `BadKeyframePath`, `Keyframes` |
 | At most 32 effects per clip; compound nesting at most 4 deep | `TooManyEffects`, `NestingTooDeep` |
 | Markers sorted and at most 10,000; cues sorted | `InvalidField` |
+| At most 500 notes with text of 1 to 1,000 characters; the area is inside of the picture | `InvalidField` |
 | Extensions: 64 per object, namespaced names, 16 levels deep, 1 MiB for the project | `InvalidField` |
 | File no larger than 16 MiB | `TooLarge` |
 
@@ -312,6 +316,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `remove_effect` / `update_effect` / `reorder_effect` | `clip`, `uid`, … | keyframes of removed effects/params are dropped |
 | `set_keyframe` | `clip`, `path`, `time`, `value`, `interpolation?` | replaces a key at the same time |
 | `remove_keyframe` | `clip`, `path`, `time` | removing the last key removes the track |
+| `set_brand` | `brand?` | gives the project a kit, or takes it away |
 | `add_text` / `update_text` | `track`, `content`, `start`, `duration` / `clip`, `content` | |
 | `add_sticker` | `track`, `asset`, `start`, `duration` | |
 | `add_node` | `clip`, `parent?`, `index?`, `node` | into a group or the graphic, on top or at `index` from the bottom. A graphic clip itself comes from `add_clip`. Ids in new nodes only tell them apart (for mattes) and may be left out; the project gives fresh ones, each node before its children |

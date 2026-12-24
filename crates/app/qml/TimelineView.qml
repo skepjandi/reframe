@@ -97,6 +97,7 @@ FocusScope {
     signal trackReordered(string trackId, int step)
     signal trackRemoveRequested(string trackId)
     signal markerMenuRequested(string id, real x, real y)
+    signal rangeMenuRequested(real from, real to, real x, real y)
     signal selectionEdited(var ids)
     signal deleteRequested(var ids)
     signal clipOpened(string clipId)
@@ -786,6 +787,10 @@ FocusScope {
         markers: root.markers
         onSeekRequested: ticks => root.seekRequested(ticks)
         onMarkerMenuRequested: (id, x, y) => root.markerMenuRequested(id, x, y)
+        onRangePicked: (from, to, x) => {
+            var at = mapToItem(null, x, height)
+            root.rangeMenuRequested(from, to, at.x, at.y)
+        }
         onMarkerActivated: id => {
             for (var i = 0; i < root.markers.length; i++)
                 if (root.markers[i].id === id)

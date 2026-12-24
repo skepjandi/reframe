@@ -281,6 +281,8 @@ pub(crate) fn instantiate(
     target.canvas = template.project.canvas.clone();
     target.timeline = timeline;
     target.markers = markers;
+    // Notes are about the video that was there before.
+    target.pins = Vec::new();
     target.captions = captions;
     target.groups = groups;
     Ok(())

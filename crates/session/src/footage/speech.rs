@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use reframe_core::caption::{Cue, Word};
 use reframe_core::{TICKS_PER_SECOND, Ticks};
+use reframe_frame::Audio;
 use reframe_media::{AudioDecoder, CancelToken, MediaError};
 use reframe_neural::error::NeuralError;
 use reframe_neural::models::{ModelStatus, ModelStore};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::store::{Kept, Store};
 use crate::error::{AppError, Result};
-use crate::models::{TRANSCRIBE_MODEL, VAD_MODEL, model_missing};
+use crate::models::{BETTER_TRANSCRIBE_MODEL, TRANSCRIBE_MODEL, VAD_MODEL, model_missing};
 
 /// Decoded at once, and stored when it is written down. A sentence at the end waits for the next.
 pub(super) const BLOCK: i64 = 10 * 60 * TICKS_PER_SECOND;
@@ -48,6 +49,18 @@ impl InstalledModels {
         let folder = self.0.as_deref();
         folder.ok_or_else(|| AppError::state("set the app's config directory first"))
     }
+
+    fn transcriber(&self) -> &'static str {
+        let store = self
+            .0
+            .as_deref()
+            .and_then(|folder| ModelStore::open(folder).ok());
+        let better = store.and_then(|store| store.status(BETTER_TRANSCRIBE_MODEL).ok());
+        match better {
+            Some(ModelStatus::Installed) => BETTER_TRANSCRIBE_MODEL,
+            _ => TRANSCRIBE_MODEL,
+        }
+    }
 }
 
 fn failed(error: NeuralError) -> AppError {
@@ -56,7 +69,7 @@ fn failed(error: NeuralError) -> AppError {
 
 impl SpeechEngine for InstalledModels {
     fn model(&self) -> String {
-        TRANSCRIBE_MODEL.to_owned()
+        self.transcriber().to_owned()
     }
 
     fn missing(&self) -> Option<AppError> {
@@ -68,7 +81,7 @@ impl SpeechEngine for InstalledModels {
             Ok(store) => store,
             Err(error) => return Some(failed(error)),
         };
-        let needed = [TRANSCRIBE_MODEL, VAD_MODEL].into_iter();
+        let needed = [self.transcriber(), VAD_MODEL].into_iter();
         let mut lacking =
             needed.filter(|id| !matches!(store.status(id), Ok(ModelStatus::Installed)));
         lacking.next().map(|id| model_missing(id, folder))
@@ -79,7 +92,7 @@ impl SpeechEngine for InstalledModels {
         let path = |id| store.path(id).map_err(failed);
         Ok(Listener {
             transcriber: Box::new(
-                WhisperTranscriber::load(path(TRANSCRIBE_MODEL)?).map_err(failed)?,
+                WhisperTranscriber::load(path(self.transcriber())?).map_err(failed)?,
             ),
             voice: Box::new(SileroVad::load(path(VAD_MODEL)?).map_err(failed)?),
         })
@@ -235,6 +248,48 @@ pub(super) fn write_down(
     }
     known.complete = true;
     Ok(known)
+}
+
+/// What is said in a recording that belongs to no file.
+pub(super) fn hear(
+    engine: &dyn SpeechEngine,
+    sound: &Audio,
+    cancel: &CancelToken,
+) -> Result<String> {
+    let listener = engine.open()?;
+    let gate = GateConfig::default();
+    let mono = to_mono_16k(sound).map_err(failed)?;
+    let length = Ticks::from_samples(MODEL_RATE, i64::try_from(mono.len()).unwrap_or(i64::MAX))?;
+    let heard = listener.voice.speech_probabilities(&mono).map_err(failed)?;
+    let spans = spans_from_probabilities(&heard, mono.len(), &gate.vad).map_err(failed)?;
+    let mut options = TranscribeOptions::default();
+    let mut said = Vec::new();
+    for (start, end) in plan_windows(&spans, length, &gate) {
+        if cancel.is_cancelled() {
+            return Err(MediaError::Cancelled.into());
+        }
+        let start = sample_at(start, mono.len());
+        let part = &mono[start..sample_at(end, mono.len()).max(start)];
+        if part.is_empty() {
+            continue;
+        }
+        if options.language.is_none() {
+            let found = listener.transcriber.detect_language(part);
+            options.language = Some(found.map_err(failed)?);
+        }
+        let found = listener.transcriber.transcribe(part, &options);
+        said.extend(
+            found
+                .map_err(failed)?
+                .into_iter()
+                .map(|segment| segment.text),
+        );
+    }
+    let words: Vec<&str> = said
+        .iter()
+        .flat_map(|text| text.split_whitespace())
+        .collect();
+    Ok(words.join(" "))
 }
 
 pub(super) fn load(store: &Store, engine: &dyn SpeechEngine) -> Option<Transcript> {

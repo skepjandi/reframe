@@ -27,6 +27,7 @@ use reframe_media::VideoColors;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
+use crate::downloads::Consent;
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -161,6 +162,10 @@ pub const ACTIONS: &[&str] = &[
     "add_marker",
     "move_marker",
     "remove_marker",
+    // notes on the picture
+    "add_pin",
+    "set_pin",
+    "remove_pin",
     // captions
     "import_captions",
     "export_captions",
@@ -175,6 +180,16 @@ pub const ACTIONS: &[&str] = &[
     "remove_all_captions",
     // prompter
     "set_brief",
+    // brand kit
+    "kits",
+    "use_kit",
+    "set_brand",
+    "save_kit",
+    "delete_kit",
+    "import_kit",
+    "export_kit",
+    "set_default_kit",
+    "suggest_palette",
     "set_teleprompter",
     "run_teleprompter",
     // smart
@@ -205,6 +220,18 @@ pub const ACTIONS: &[&str] = &[
     "start_voiceover",
     "stop_voiceover",
     "cancel_voiceover",
+    // models
+    "model_offer",
+    "download_models",
+    "cancel_download",
+    "delete_model",
+    // check
+    "check_edit",
+    "close_check",
+    // dictation
+    "start_dictation",
+    "stop_dictation",
+    "close_dictation",
     // export
     "start_export",
     "export_colors",
@@ -337,6 +364,14 @@ impl Args<'_> {
                 .map(Some),
             Some(_) => Err(bad(key, "a list of ids")),
         }
+    }
+
+    fn texts(&self, key: &str) -> Result<Vec<String>> {
+        let wrong = || bad(key, "a list of texts");
+        let items = self.req(key)?.as_array().ok_or_else(wrong)?.iter();
+        items
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(wrong))
+            .collect()
     }
 
     /// Files, as paths or `file:` addresses; one may stand alone.
@@ -549,8 +584,16 @@ impl EditorState {
             }
             Err(error) => {
                 let message = error.to_string();
-                self.set_error(Some(message.clone()));
-                ActionResult::err(message)
+                let Some(offer) = self.offer_for(&error) else {
+                    self.set_error(Some(message.clone()));
+                    return ActionResult::err(message);
+                };
+                // Not a failure yet: the interface asks whether to download it.
+                self.set_error(None);
+                ActionResult {
+                    data: json!({ "offer": offer }),
+                    ..ActionResult::err(message)
+                }
             }
         }
     }
@@ -1020,6 +1063,28 @@ impl EditorState {
             ),
             "move_marker" => self.move_marker(a.id("marker")?, a.ticks("time")?),
             "remove_marker" => self.remove_marker(a.id("marker")?),
+            // ---------------- notes on the picture
+            "add_pin" => {
+                let area = a.get("area").filter(|area| !area.is_null());
+                let area = area.map(|area| serde_json::from_value(area.clone()));
+                let area = area
+                    .transpose()
+                    .map_err(|_| bad("area", "x, y, width and height"))?;
+                self.add_pin(
+                    a.str("text")?,
+                    a.opt_ticks("from")?,
+                    a.opt_ticks("to")?,
+                    area,
+                )
+            }
+            "set_pin" => {
+                let answer = match a.flag("open", false)? {
+                    true => Some(None),
+                    false => a.opt_str("answer")?.map(Some),
+                };
+                self.set_pin(a.id("pin")?, a.opt_str("text")?, answer)
+            }
+            "remove_pin" => self.remove_pin(a.id("pin")?),
             // ---------------- captions
             "import_captions" => {
                 let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {
@@ -1119,6 +1184,22 @@ impl EditorState {
                 self.style_cues(a.ids("cues")?.as_deref(), style)
             }
             "remove_all_captions" => self.remove_all_captions(),
+            "kits" => Ok(Outcome::data(self.kits())),
+            "use_kit" => self.use_kit(a.str("kit")?),
+            "set_brand" => {
+                let brand = a.get("brand").filter(|brand| !brand.is_null());
+                let brand = brand.map(|brand| serde_json::from_value(brand.clone()));
+                let brand = brand.transpose();
+                let brand =
+                    brand.map_err(|e| AppError::invalid(format!("not a brand kit: {e}")))?;
+                self.set_brand(brand)
+            }
+            "save_kit" => self.save_kit(),
+            "delete_kit" => self.delete_kit(a.str("kit")?),
+            "import_kit" => self.import_kit(&a.path("path")?),
+            "export_kit" => self.export_kit(&a.path("path")?),
+            "set_default_kit" => self.set_default_kit(a.opt_str("kit")?),
+            "suggest_palette" => self.suggest_palette(a.id("asset")?),
             "set_brief" => {
                 let text = |key| Ok::<_, AppError>(a.opt_str(key)?.map(str::to_owned));
                 let list = |key: &str| {
@@ -1223,6 +1304,52 @@ impl EditorState {
                     a.get("fills").unwrap_or(&Value::Object(Map::new())),
                 )?;
                 self.apply_template(&a.path("path")?, fills)
+            }
+            "model_offer" => {
+                let models = a.texts("models")?;
+                let models: Vec<&str> = models.iter().map(String::as_str).collect();
+                let offer = self.model_offer(&models)?;
+                Ok(Outcome::data(json!(offer)))
+            }
+            "download_models" => {
+                let consent = Consent {
+                    models: a.texts("models")?,
+                    bytes: a
+                        .req("bytes")?
+                        .as_u64()
+                        .ok_or_else(|| bad("bytes", "a size"))?,
+                    hosts: a.texts("hosts")?,
+                };
+                self.download_models(&consent)?;
+                none
+            }
+            "check_edit" => {
+                self.start_check()?;
+                none
+            }
+            "close_check" => {
+                self.close_check();
+                none
+            }
+            "start_dictation" => {
+                self.start_dictation()?;
+                none
+            }
+            "stop_dictation" => {
+                self.stop_dictation()?;
+                none
+            }
+            "close_dictation" => {
+                self.close_dictation();
+                none
+            }
+            "cancel_download" => {
+                self.cancel_download(a.str("model")?)?;
+                none
+            }
+            "delete_model" => {
+                self.delete_model(a.str("model")?)?;
+                none
             }
             "generate_proxies" => {
                 self.generate_proxies(a.opt_f64("scale")?.unwrap_or(0.5))?;
