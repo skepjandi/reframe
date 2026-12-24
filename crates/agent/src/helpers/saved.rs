@@ -52,6 +52,9 @@ pub struct Helper {
     pub usage: Usage,
     /// In millionths of a dollar.
     pub cost: Option<u64>,
+    /// The draft of the project it works in, for one that edits. It may be decided about already.
+    #[serde(default)]
+    pub draft: Option<u32>,
     /// Its conversation, in the same folder.
     pub conversation: Option<String>,
 }
@@ -69,7 +72,7 @@ impl Helper {
     }
 
     /// Those of a folder. Whoever was at work when the program ended was stopped by that.
-    pub(super) fn load(folder: &Path) -> Vec<Helper> {
+    pub fn load(folder: &Path) -> Vec<Helper> {
         let entries = fs::read_dir(folder).into_iter().flatten().flatten();
         let read = |entry: fs::DirEntry| {
             let path = entry.path();

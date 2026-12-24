@@ -16,11 +16,13 @@ use reframe_session::state::EditorState;
 use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
-use crate::policy::{Approval, Decision, Policy, Step};
-use crate::{Effect, Job, Question, Reply, Started};
+use crate::policy::{Approval, Decision, Mode, Policy, Step};
+use crate::{Effect, Footage, Job, Question, Reply, Started};
 
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
+/// For a question the owner of the project answers at once.
+const PATIENCE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(50);
 const MAX_TURNS: usize = 200;
 
@@ -51,6 +53,11 @@ enum Order {
         agent: String,
         tools: Vec<String>,
         effect: Effect,
+        /// It works in a draft and not in the project: what for, and who wants to know its number.
+        draft: Option<(String, Sender<Result<u32>>)>,
+    },
+    Footage {
+        answer: Sender<Footage>,
     },
     EndTurn {
         seat: u64,
@@ -72,6 +79,8 @@ struct Seat {
     policy: Policy,
     /// Who it works for. It goes by the mode of that agent, and has nothing to do without it.
     parent: Option<u64>,
+    /// Where it works, when that is not the project itself.
+    draft: Option<u32>,
     /// The caller's name of its turn, and the session's.
     turn: Option<(String, String)>,
 }
@@ -148,6 +157,32 @@ pub struct Desk {
     turns: VecDeque<(u64, String, String)>,
 }
 
+/// What somebody at the desk works in.
+fn place_of(state: &mut EditorState, draft: Option<u32>) -> Result<&mut EditorState> {
+    match draft {
+        Some(number) => Ok(state.draft_editor(number)?),
+        None => Ok(state),
+    }
+}
+
+/// The draft of `agent`: the one it worked in before, or a new one.
+fn draft_for(state: &mut EditorState, agent: &str, label: &str) -> Result<u32> {
+    let known = state.drafts().into_iter().find(|note| note.agent == agent);
+    match known {
+        Some(note) => Ok(note.number),
+        None => Ok(state.open_draft(agent, label)?),
+    }
+}
+
+/// In a draft nothing of the user's changes, so nobody is asked before each step. They decide when
+/// it is applied.
+fn mode_for(parent: Mode, in_draft: bool) -> Mode {
+    match parent {
+        Mode::Ask if in_draft => Mode::Edit,
+        mode => mode,
+    }
+}
+
 fn draw(numbers: &AtomicU64) -> u64 {
     numbers.fetch_add(1, Ordering::Relaxed) + 1
 }
@@ -174,6 +209,7 @@ impl Desk {
             agent,
             policy,
             parent: None,
+            draft: None,
             turn: None,
         };
         self.seats.insert(seat, entry);
@@ -202,12 +238,11 @@ impl Desk {
         let Some(mode) = self.seats.get(&parent).map(|parent| parent.policy.mode()) else {
             return false;
         };
-        if let Some(seat) = self
-            .seats
-            .get_mut(&seat)
-            .filter(|seat| seat.policy.mode() != mode)
-        {
-            seat.policy.set_mode(mode);
+        if let Some(seat) = self.seats.get_mut(&seat) {
+            let mode = mode_for(mode, seat.draft.is_some());
+            if seat.policy.mode() != mode {
+                seat.policy.set_mode(mode);
+            }
         }
         true
     }
@@ -282,6 +317,13 @@ impl Desk {
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
                 };
+                let state = match place_of(state, place.draft) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        let _ = answer.send(Err(error));
+                        return;
+                    }
+                };
                 let name = turn.name.clone();
                 let turn = place.turn(&turn, state);
                 let known = |(at, _, id): &(u64, String, String)| *at == seat && *id == turn;
@@ -307,18 +349,34 @@ impl Desk {
                 agent,
                 tools,
                 effect,
+                draft,
             } => {
                 let Some(giver) = self.seats.get(&parent) else {
                     return;
                 };
                 let tools: Vec<&str> = tools.iter().map(String::as_str).collect();
+                let mut policy = giver.policy.narrowed(&tools, effect);
+                let mut number = None;
+                if let Some((label, answer)) = draft {
+                    let made = draft_for(state, &agent, &label);
+                    number = made.as_ref().ok().copied();
+                    let _ = answer.send(made);
+                    if number.is_none() {
+                        return;
+                    }
+                    policy.set_mode(mode_for(giver.policy.mode(), true));
+                }
                 let entry = Seat {
                     agent,
-                    policy: giver.policy.narrowed(&tools, effect),
+                    policy,
                     parent: Some(parent),
+                    draft: number,
                     turn: None,
                 };
                 self.seats.insert(seat, entry);
+            }
+            Order::Footage { answer } => {
+                let _ = answer.send(Footage::of(state));
             }
             Order::Lacks { call, error } => self.refused(call, error, state),
             Order::EndTurn { seat, name } => {
@@ -327,12 +385,22 @@ impl Desk {
                 };
                 if let Some((_, turn)) = place.turn.take_if(|(known, _)| *known == name) {
                     place.policy.drop_questions();
-                    state.end_turn(&turn);
+                    // A draft that is gone has no turns either.
+                    if let Ok(state) = place_of(state, place.draft) {
+                        state.end_turn(&turn);
+                    }
                 }
             }
             Order::Leave { seat } => {
-                if let Some((_, turn)) = self.seats.remove(&seat).and_then(|seat| seat.turn) {
+                let Some(left) = self.seats.remove(&seat) else {
+                    return;
+                };
+                if let (Some((_, turn)), Ok(state)) = (left.turn, place_of(state, left.draft)) {
                     state.end_turn(&turn);
+                }
+                if let Some(draft) = left.draft {
+                    // Whether it was thrown away meanwhile does not matter to anybody.
+                    let _ = state.finish_draft(draft);
                 }
                 for open in self.open.values().filter(|open| open.call.seat == seat) {
                     open.call.cancel.cancel();
@@ -410,6 +478,14 @@ impl Desk {
         let mut ready = Vec::new();
         for (id, open) in &self.open {
             let call = &open.call;
+            let draft = self.seats.get(&call.seat).and_then(|seat| seat.draft);
+            let state = match place_of(state, draft) {
+                Ok(state) => state,
+                Err(error) => {
+                    over.push((*id, Err(error)));
+                    continue;
+                }
+            };
             let stopped = call.cancel.is_cancelled() || state.turn_stopped(&call.turn);
             if stopped {
                 if let Waits::Job(job) = open.waits {
@@ -480,6 +556,7 @@ impl Desk {
         match (waits, answer) {
             (Waits::Approval(approval), Answer::Decision(decision)) => {
                 let seat = self.seats.get_mut(&call.seat).ok_or_else(over)?;
+                let state = place_of(state, seat.draft)?;
                 let policy = &mut seat.policy;
                 match policy.decide(approval.id, decision, state, &call.turn) {
                     Ok(started) => self.started(started, call),
@@ -580,6 +657,36 @@ impl Caller {
     /// worth nothing once this agent is gone.
     #[must_use]
     pub fn helper(&self, agent: &str, tools: &[String], effect: Effect) -> Caller {
+        self.join(agent, tools, effect, None)
+    }
+
+    /// The same for a helper that edits: it works in a draft of the project, and gets the draft's
+    /// number. Whoever sat there under the same name before goes on in the same draft. When the
+    /// helper leaves, the draft waits for a decision; one without a change is gone.
+    ///
+    /// # Errors
+    /// When there are too many drafts, or the project is not open any more.
+    pub fn draft_helper(
+        &self,
+        agent: &str,
+        label: &str,
+        tools: &[String],
+    ) -> Result<(Caller, u32)> {
+        let (answer, answers) = channel();
+        let draft = Some((label.to_owned(), answer));
+        let caller = self.join(agent, tools, Effect::Edit, draft);
+        let gone = |_| ToolError::new(Code::Failed, "the project is not open any more");
+        let number = answers.recv_timeout(PATIENCE).map_err(gone)??;
+        Ok((caller, number))
+    }
+
+    fn join(
+        &self,
+        agent: &str,
+        tools: &[String],
+        effect: Effect,
+        draft: Option<(String, Sender<Result<u32>>)>,
+    ) -> Caller {
         let seat = draw(&self.seat.numbers);
         self.send(Order::Join {
             seat,
@@ -587,6 +694,7 @@ impl Caller {
             agent: agent.to_owned(),
             tools: tools.to_vec(),
             effect,
+            draft,
         });
         Caller {
             seat: Arc::new(Place {
@@ -596,6 +704,15 @@ impl Caller {
                 numbers: Arc::clone(&self.seat.numbers),
             }),
         }
+    }
+
+    /// The files of the project and their lengths. `None` when the project is not open any more.
+    pub fn footage(&self) -> Option<Footage> {
+        let (answer, answers) = channel();
+        if !self.send(Order::Footage { answer }) {
+            return None;
+        }
+        answers.recv_timeout(PATIENCE).ok()
     }
 
     /// Hands a call in and waits for the answer.

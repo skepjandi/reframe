@@ -1,14 +1,16 @@
 //! The agent's hands: the tools of `reframe-tools`, through the desk of the open project.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use reframe_media::CancelToken;
 use reframe_skills::Library;
 use reframe_tools::desk::{Caller, Turn as DeskTurn};
-use reframe_tools::{Call, Effect, Part, Tool, ToolError};
+use reframe_tools::{Call, DRAFT, Effect, Part, Tool, ToolError};
+use serde_json::Value;
 
 use crate::engine::{ToolOutput, Tools, TurnTag};
-use crate::helpers::{Definition, Workshop};
+use crate::helpers::{Definition, Helper, Workshop};
 use crate::model::{Block, Cancel, Media, ToolCall, ToolSpec};
 use crate::skills::Skilled;
 
@@ -18,8 +20,13 @@ pub struct ProjectTools {
 }
 
 impl ProjectTools {
-    /// Offers the tools `offered` lets through; the desk checks each call again.
+    /// Offers the tools `offered` lets through, and no others. What a call may do, the desk checks.
     pub fn new(caller: Caller, offered: impl Fn(&Tool) -> bool) -> ProjectTools {
+        ProjectTools::with_drafts(caller, |tool| tool.name != DRAFT && offered(tool))
+    }
+
+    /// The same for an agent whose helpers make drafts.
+    pub fn with_drafts(caller: Caller, offered: impl Fn(&Tool) -> bool) -> ProjectTools {
         let tools = reframe_tools::catalogue().into_iter();
         let specs = tools.filter(offered).map(|tool| ToolSpec {
             name: tool.name.to_owned(),
@@ -44,6 +51,10 @@ impl Tools for ProjectTools {
     }
 
     fn call(&self, turn: &TurnTag, call: &ToolCall, cancel: &Cancel) -> ToolOutput {
+        // A question to a user who is not there would wait for ever.
+        if !self.specs.iter().any(|spec| spec.name == call.name) {
+            return ToolOutput::error(format!("the tool {:?} was not given to you", call.name));
+        }
         let token = CancelToken::new();
         let theirs = token.clone();
         let _hook = cancel.on_cancel(move || theirs.cancel());
@@ -82,18 +93,42 @@ fn told(error: &ToolError) -> String {
 }
 
 /// Gives helpers a seat at the desk of the open project. They look, listen and ask; one timeline has
-/// one writer, which is the agent they work for.
+/// one writer, which is the agent they work for. One that edits does it in a draft.
 pub struct ProjectWorkshop {
-    pub caller: Caller,
-    pub skills: Library,
-    /// Whether the user lets pictures be sent.
-    pub pictures: bool,
+    caller: Caller,
+    skills: Library,
+    offered: fn(&Tool) -> bool,
+    /// Of the helpers that edit, by their names.
+    drafts: Mutex<BTreeMap<String, u32>>,
 }
 
-const MOST: Effect = Effect::View;
+impl ProjectWorkshop {
+    /// `offered`: what the main agent is offered. A helper is not offered more.
+    pub fn new(caller: Caller, skills: Library, offered: fn(&Tool) -> bool) -> ProjectWorkshop {
+        ProjectWorkshop {
+            caller,
+            skills,
+            offered,
+            drafts: Mutex::default(),
+        }
+    }
+
+    fn drafts(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u32>> {
+        self.drafts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What helpers may do in the project itself, and in a draft.
+const IN_PROJECT: Effect = Effect::View;
+const IN_DRAFT: Effect = Effect::Edit;
 
 impl Workshop for ProjectWorkshop {
-    fn tools(&self, name: &str, definition: &Definition) -> Result<Box<dyn Tools>, String> {
+    fn tools(
+        &self,
+        helper: &Helper,
+        definition: &Definition,
+        sees: bool,
+    ) -> Result<Box<dyn Tools>, String> {
         let known = reframe_tools::catalogue();
         let unknown = definition
             .tools
@@ -105,11 +140,21 @@ impl Workshop for ProjectWorkshop {
                 definition.name
             ));
         }
-        let caller = self.caller.helper(name, &definition.tools, MOST);
+        let (name, wanted) = (&helper.name, &definition.tools);
+        let (caller, most) = if definition.drafts {
+            let label = helper.task.lines().last().unwrap_or_default();
+            let seat = self.caller.draft_helper(name, label, wanted);
+            let (caller, draft) = seat.map_err(|error| error.message)?;
+            self.drafts().insert(name.clone(), draft);
+            (caller, IN_DRAFT)
+        } else {
+            (self.caller.helper(name, wanted, IN_PROJECT), IN_PROJECT)
+        };
         let offered = |tool: &Tool| {
             definition.tools.iter().any(|wanted| wanted == tool.name)
-                && tool.effect <= MOST
-                && (self.pictures || tool.name != "look")
+                && tool.effect <= most
+                && (sees || tool.name != "look")
+                && (self.offered)(tool)
         };
         let tools = ProjectTools::new(caller, offered);
         Ok(Box::new(Skilled::new(
@@ -117,4 +162,26 @@ impl Workshop for ProjectWorkshop {
             self.skills.only(&definition.skills),
         )))
     }
+
+    fn draft(&self, name: &str) -> Option<u32> {
+        self.drafts().get(name).copied()
+    }
+
+    fn is_worth_it(&self, definition: &Definition) -> Result<(), String> {
+        let least = f64::from(definition.least_footage) * 60.0;
+        let footage = self.caller.footage().ok_or(GONE)?;
+        if footage.seconds() < least {
+            return Err(format!(
+                "all footage together is shorter than {} minutes; read it yourself, which costs less",
+                definition.least_footage
+            ));
+        }
+        Ok(())
+    }
+
+    fn check(&self, result: &Value) -> Result<(), String> {
+        self.caller.footage().ok_or(GONE)?.check(result)
+    }
 }
+
+const GONE: &str = "the project is not open any more";

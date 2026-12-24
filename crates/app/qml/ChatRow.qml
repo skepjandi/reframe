@@ -1,25 +1,29 @@
 import QtQuick
 
 // One entry of the chat, by its kind. Properties: entry (its JSON), comparing (the turn that is
-// compared, or ""), working. `run(action, arguments)` is the assistant's action.
+// compared, or ""), working, drafts (numbers of those that wait), looking (the one that is shown).
+// `run(action, arguments)` is the assistant's action.
 Item {
     id: root
     required property string entry
     property var run: function (action, args) { return ({ ok: false }) }
     property string comparing: ""
     property bool working: false
+    property var drafts: []
+    property var looking: null
     readonly property var item: JSON.parse(entry)
     readonly property string kind: item.kind || ""
     signal changesRequested(string turn)
     signal checkRequested
     signal linkRequested(string address)
     signal fileOpened(string path)
+    signal helperRequested(string name)
 
     implicitHeight: content.item ? content.item.implicitHeight : 0
     Loader {
         id: content
         width: parent.width
-        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, ask: ask,
+        sourceComponent: ({ user: user, answer: answer, thought: thought, step: step, plan: plan, helper: helper, ask: ask,
                             end: end, note: note })[root.kind] || null
     }
     Component {
@@ -158,6 +162,17 @@ Item {
                     }
                 }
             }
+        }
+    }
+    Component {
+        id: helper
+        ChatHelper {
+            item: root.item
+            waits: root.drafts.indexOf(root.item.draft) >= 0
+            looking: root.looking !== null && root.looking === root.item.draft
+            working: root.working
+            run: root.run
+            onReadRequested: root.helperRequested(root.item.name)
         }
     }
     Component {

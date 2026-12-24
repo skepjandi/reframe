@@ -401,3 +401,111 @@ fn a_helper_sits_beside_its_agent_and_never_above_it() {
     );
     assert_eq!(code(gone), Some(Code::Failed));
 }
+
+fn told(reply: Result<Reply>) -> Value {
+    let reply = reply.unwrap();
+    let Part::Text(text) = &reply.parts[0] else {
+        panic!("text comes first")
+    };
+    let text = text.strip_prefix("<from_the_project>\n").unwrap_or(text);
+    let json = text.lines().next().unwrap();
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn a_helper_that_edits_works_in_a_draft_and_the_agent_decides() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "to": "2" }]));
+    let mut state = bench.state;
+    let mut desk = desk();
+    // Even where every edit of the project is asked for.
+    let main = desk.seat("Reframe", Policy::new(Mode::Ask));
+    let before = state.project().clone();
+    let tools = ["get_project", "apply_edits", "smart_edit", "export"].map(str::to_owned);
+    let (agent, wanted) = (main.clone(), tools.clone());
+    let made = during(
+        &mut state,
+        &mut desk,
+        move || {
+            let (helper, draft) = agent.draft_helper("drafter-1", "Mark it", &wanted).unwrap();
+            let revision = told(call(&helper, "a", "get_project", json!({})))["revision"].clone();
+            let done = call(
+                &helper,
+                "a",
+                "apply_edits",
+                mark(revision.as_u64().unwrap()),
+            );
+            assert_eq!(code(done), None);
+            let export = call(&helper, "a", "export", json!({ "name": "x" }));
+            assert_eq!(code(export), Some(Code::Refused));
+            // Going on later is going on in the same draft.
+            drop(helper);
+            let (_, again) = agent.draft_helper("drafter-1", "More", &wanted).unwrap();
+            assert_eq!(draft, again);
+            let (_, other) = agent.draft_helper("drafter-2", "Nothing", &wanted).unwrap();
+            assert_ne!(draft, other);
+            draft
+        },
+        |desk, _| assert!(desk.questions().is_empty()),
+    );
+    desk.serve(&mut state);
+    assert_eq!(state.project(), &before);
+    let left: Vec<u32> = state.drafts().iter().map(|note| note.number).collect();
+    assert_eq!(left, [made]);
+
+    let decide = move |what: &str| json!({ "draft": made, "do": what });
+    let agent = main.clone();
+    let mut asked = 0;
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            let look = call(&agent, "b", "draft", decide("look")).unwrap();
+            assert!(look.parts.iter().any(|part| matches!(part, Part::Jpeg(_))));
+            let changes = told(call(&agent, "b", "draft", decide("changes")));
+            assert_eq!(changes["dry_run"], true);
+            let kept = told(call(&agent, "b", "draft", decide("keep")));
+            let applied = code(call(&agent, "b", "draft", decide("apply")));
+            let twice = code(call(&agent, "b", "draft", decide("apply")));
+            (kept["kept_as"].clone(), applied, twice)
+        },
+        |desk, state| {
+            for ask in desk.questions() {
+                asked += 1;
+                desk.answer(ask.id, Answer::Decision(Decision::Once), state)
+                    .unwrap();
+            }
+        },
+    );
+    assert_eq!((results.1, results.2), (None, Some(Code::NotFound)));
+    assert_eq!(asked, 3);
+    assert_eq!(state.project().markers.len(), 1);
+    assert!(state.undo().unwrap());
+    assert_eq!(state.project(), &before);
+
+    // What was kept is a project of its own, media included.
+    let kept = bench.folder.path().join(results.0.as_str().unwrap());
+    let mut other = EditorState::with_audio(reframe_session::audio_engine::silent_factory());
+    let opened = other.open_project(&kept, false).unwrap();
+    assert!(opened.missing_media.is_empty());
+    assert_eq!(other.project().markers.len(), 1);
+
+    // With a plan only, nobody edits anywhere.
+    desk.policy_mut(&main).unwrap().set_mode(Mode::Plan);
+    let planned = during(
+        &mut state,
+        &mut desk,
+        move || {
+            let (helper, _) = main.draft_helper("drafter-3", "x", &tools).unwrap();
+            let revision = told(call(&helper, "a", "get_project", json!({})))["revision"].clone();
+            code(call(
+                &helper,
+                "a",
+                "apply_edits",
+                mark(revision.as_u64().unwrap()),
+            ))
+        },
+        |_, _| {},
+    );
+    assert_eq!(planned, Some(Code::Refused));
+}

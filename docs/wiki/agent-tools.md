@@ -250,6 +250,18 @@ Effect: view.
 | `options` | list of string | 2 to 5 answers to choose from; the user may also write one |
 | `question` | string |  |
 
+## `draft`
+
+Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where.
+
+Effect: file.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | list of string, optional | For `look`: exactly these moments. Without it, 12 spread over all of it |
+| `do` | `changes`, `look`, `apply`, `keep`, `discard` | changes: What applying it would change; look: Pictures of it; apply: Bring it into the project, as one undo step; keep: Make a project of its own from it, beside this one; discard: Throw it away |
+| `draft` | integer | Its number, from the result of the helper |
+
 ## `export`
 
 Write the finished video into the `exports` folder of the project.
@@ -287,6 +299,10 @@ Effect: file.
 | `redo` | an agent makes the edit again instead |
 | `versions` | going back past a turn is up to the user |
 | `restore_version` | going back past a turn is up to the user |
+| `drafts` | its helpers tell it which drafts there are |
+| `look_at_draft` | how the user looks at the timeline is theirs |
+| `accept_draft` | the user's own decision |
+| `discard_draft` | the user's own decision |
 | `begin_gesture` | for dragging with the mouse |
 | `end_gesture` | for dragging with the mouse |
 | `set_snapping` | how the user looks at the timeline is theirs |

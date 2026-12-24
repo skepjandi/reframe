@@ -393,8 +393,9 @@ impl OutsideAgent {
             let ending = futures::executor::block_on(run(start, &shared, own, inbox, gone));
             let (code, message) = match &ending {
                 Ending::Closed | Ending::Unresponsive => ("", String::new()),
-                Ending::SignIn { .. } => ("sign_in", "it needs you to sign in".to_owned()),
-                Ending::Unfit(why) | Ending::Failed(why) => ("agent", why.clone()),
+                Ending::SignIn { ways } => ("sign_in", ways.join(", ")),
+                Ending::Unfit(why) => ("unfit", why.clone()),
+                Ending::Failed(why) => ("agent", why.clone()),
             };
             shared.end_turn(if code.is_empty() {
                 Outcome::Stopped
