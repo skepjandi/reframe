@@ -222,5 +222,10 @@ fn a_draft_reads_the_speech_of_its_project_and_leaves_the_index_alone() {
     bench.state.discard_draft(number).unwrap();
     // The worker goes on when the draft is gone.
     let ask = project.ask(asset, Known::Sound, None).unwrap();
-    assert!(ask.wait(&CancelToken::new(), |_, _| {}).unwrap().sound.is_some());
+    assert!(
+        ask.wait(&CancelToken::new(), |_, _| {})
+            .unwrap()
+            .sound
+            .is_some()
+    );
 }

@@ -393,7 +393,11 @@ fn with_helpers(
 ) -> Helpers {
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::new(Mode::Edit));
-    let settings = Settings::new("fake", Capabilities::default());
+    let sees = Capabilities {
+        images: true,
+        ..Capabilities::default()
+    };
+    let settings = Settings::new("fake", sees);
     let staff = Staff {
         provider: Arc::new(theirs),
         main: settings.clone(),

@@ -1,6 +1,6 @@
 # Agent Helpers
 
-> **Status: Implemented** in `crates/agent/src/helpers/`, with two built-in helpers, the scout and the drafter. `reframe agent run` uses them; the app does not show helpers yet. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100).
+> **Status: Implemented** in `crates/agent/src/helpers/`, with two built-in helpers, the scout and the drafter. The [chat](./chat-and-ai-settings.md#helpers) and `reframe agent run` use them. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100).
 
 A helper is an agent that the main agent starts for a part of its work: reading three hours of footage, for example. It runs the same loop with a conversation of its own and brings back a short result of a fixed shape. The main conversation grows by the results only.
 

@@ -5,6 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use reframe_agent::conversation::{Outcome, Record, Speaker};
 use reframe_agent::engine::{Event, Shown};
+use reframe_agent::helpers::{DELEGATE, Helper, State};
 use reframe_agent::model::{Block as Part, ToolCall};
 use reframe_agent::plan::{PLAN, PlanStep};
 use reframe_tools::Effect;
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use crate::markdown::{self, Block};
 
 const MAX_ARGUMENTS: usize = 20_000;
+const MAX_TOLD: usize = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +55,7 @@ pub enum ItemKind {
     Plan {
         steps: Vec<PlanStep>,
     },
+    Helper(HelperRow),
     /// Waits for the user, or has been answered.
     Ask {
         ask: u64,
@@ -71,6 +74,58 @@ pub enum ItemKind {
     Note {
         note: &'static str,
     },
+}
+
+/// A helper, in one place from its start on. What it did in detail is a chat of its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HelperRow {
+    pub name: String,
+    pub agent: String,
+    pub task: String,
+    pub state: State,
+    /// Its budget ran out.
+    pub partial: bool,
+    pub reason: Option<String>,
+    /// What it reported, in short. Its words, so they are only shown.
+    pub told: Vec<String>,
+    pub tokens: u64,
+    pub cost: Option<u64>,
+    /// The draft it works in. The status says which ones still wait.
+    pub draft: Option<u32>,
+}
+
+impl HelperRow {
+    fn new(helper: &Helper) -> HelperRow {
+        let short = |text: &str| text.trim().chars().take(MAX_TOLD).collect::<String>();
+        let fields = helper.result.as_ref().and_then(Value::as_object);
+        let told = fields.into_iter().flatten().filter_map(|(name, value)| {
+            let words = match value {
+                Value::String(text) => short(text),
+                Value::Array(items) => format!("{} {}", items.len(), name.replace('_', " ")),
+                _ => return None,
+            };
+            (!words.is_empty()).then_some(words)
+        });
+        HelperRow {
+            name: helper.name.clone(),
+            agent: helper.agent.clone(),
+            // What all of them were told stands before the task.
+            task: short(
+                helper
+                    .task
+                    .rsplit("\n\nYour task: ")
+                    .next()
+                    .unwrap_or_default(),
+            ),
+            state: helper.state,
+            partial: helper.partial,
+            reason: helper.reason.clone(),
+            told: told.take(4).collect(),
+            tokens: helper.usage.input + helper.usage.output,
+            cost: helper.cost,
+            draft: helper.draft,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -118,8 +173,8 @@ pub struct Chat {
 }
 
 impl Chat {
-    /// Everything a saved conversation says.
-    pub fn read(records: &[Record]) -> Chat {
+    /// Everything a saved conversation says. `helpers` are those that worked for it.
+    pub fn read(records: &[Record], helpers: &[Helper]) -> Chat {
         let mut chat = Chat {
             reset: true,
             ..Chat::default()
@@ -134,7 +189,7 @@ impl Chat {
                 }
                 Record::Plan { steps } => chat.plan(steps.clone()),
                 Record::Summary { .. } => chat.note("shortened"),
-                Record::Message { by, message } => chat.message(*by, &message.blocks),
+                Record::Message { by, message } => chat.message(*by, &message.blocks, helpers),
                 _ => {}
             }
         }
@@ -144,7 +199,7 @@ impl Chat {
         chat
     }
 
-    fn message(&mut self, by: Speaker, parts: &[Part]) {
+    fn message(&mut self, by: Speaker, parts: &[Part], helpers: &[Helper]) {
         if by == Speaker::User {
             // What the program added stands after the words.
             let text = parts.iter().find_map(|part| match part {
@@ -161,7 +216,11 @@ impl Chat {
                 Part::ToolCall(call) => self.called(call.clone()),
                 Part::ToolResult(result) => {
                     let shown = Shown::new(&result.content, result.is_error);
+                    let started = started(&result.name, &shown);
                     self.done(&result.call_id, shown);
+                    for helper in helpers.iter().filter(|h| started.contains(&h.name)) {
+                        self.helper(helper);
+                    }
                 }
                 _ => {}
             }
@@ -297,6 +356,23 @@ impl Chat {
             }
             None => {
                 self.push(ItemKind::Plan { steps });
+            }
+        }
+    }
+
+    /// Shows what a helper is doing now, where it was shown first.
+    pub fn helper(&mut self, helper: &Helper) {
+        let row = HelperRow::new(helper);
+        let mut entries = self.entries.iter_mut().rev();
+        let known = entries
+            .find(|entry| matches!(&entry.what, ItemKind::Helper(known) if known.name == row.name));
+        match known {
+            Some(entry) => {
+                entry.what = ItemKind::Helper(row);
+                entry.changed = true;
+            }
+            None => {
+                self.push(ItemKind::Helper(row));
             }
         }
     }
@@ -458,6 +534,17 @@ impl Chat {
     pub fn start_over(&mut self) {
         self.reset = true;
     }
+}
+
+/// The names of the helpers that a call started.
+fn started(tool: &str, output: &Shown) -> Vec<String> {
+    let result: Value = match tool {
+        DELEGATE => serde_json::from_str(&output.text).unwrap_or_default(),
+        _ => return Vec::new(),
+    };
+    let started = result["started"].as_array().into_iter().flatten();
+    let names = started.filter_map(|one| one["helper"].as_str());
+    names.map(str::to_owned).collect()
 }
 
 #[cfg(test)]

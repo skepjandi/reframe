@@ -58,11 +58,17 @@ pub struct Staff {
 /// Gives a helper its tools.
 pub trait Workshop: Send + Sync {
     /// The name of `helper` is what the user reads when it asks for something. What the definition
-    /// wants is only a wish: a helper never gets more than the agent it works for.
+    /// wants is only a wish: a helper never gets more than the agent it works for. `sees`: its
+    /// model reads pictures.
     ///
     /// # Errors
     /// In words for the main agent.
-    fn tools(&self, helper: &Helper, definition: &Definition) -> Result<Box<dyn Tools>, String>;
+    fn tools(
+        &self,
+        helper: &Helper,
+        definition: &Definition,
+        sees: bool,
+    ) -> Result<Box<dyn Tools>, String>;
 
     /// The draft that the helper called `name` was given.
     fn draft(&self, _name: &str) -> Option<u32> {
@@ -604,7 +610,9 @@ impl Helpers {
         self.tell_everybody(&helper);
         drop(changes);
 
-        let tools = match self.shared.workshop.tools(&helper, definition) {
+        let settings = settings(&staff, definition);
+        let sees = settings.capabilities.images;
+        let tools = match self.shared.workshop.tools(&helper, definition, sees) {
             Ok(tools) => Reporting::new(tools, definition, Arc::clone(&self.shared.workshop)),
             Err(reason) => return End::failed(&reason),
         };
@@ -612,7 +620,7 @@ impl Helpers {
             helpers: self,
             name,
             provider: &staff.provider,
-            settings: settings(&staff, definition),
+            settings,
             budget: definition.budget,
             cancel: &cancel,
         };

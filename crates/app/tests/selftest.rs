@@ -302,7 +302,24 @@ fn answer_of_the_model(path: &str, body: &str, host: &str) -> String {
             "function": { "name": name, "arguments": arguments.to_string() } }] }),
         ]
     };
+    // The second turn: the agent sends a helper, which makes a version of its own.
+    let helper = body.contains("You are a helper of the editing agent");
+    if !helper && body.contains("Make a version") {
+        let words = |text: &str| vec![serde_json::json!({ "content": text })];
+        return stream_of(if body.contains("<helper name=") {
+            words("There is a version for you.")
+        } else if body.contains("drafter-1") {
+            words("I wait.")
+        } else {
+            let task = serde_json::json!({ "agent": "drafter", "task": "Mark the start" });
+            call("delegate", serde_json::json!({ "tasks": [task] }))
+        });
+    }
     let deltas = match results.as_slice() {
+        [_, _, ..] if helper => call(
+            "report",
+            serde_json::json!({ "made": "One marker", "length": "2", "open": "" }),
+        ),
         [] => call("get_project", serde_json::json!({})),
         [project] => {
             let revision = project.split("\"revision\":").nth(1).unwrap_or_default();
@@ -322,6 +339,10 @@ fn answer_of_the_model(path: &str, body: &str, host: &str) -> String {
         .map(|words| serde_json::json!({ "content": words }))
         .to_vec(),
     };
+    stream_of(deltas)
+}
+
+fn stream_of(deltas: Vec<serde_json::Value>) -> String {
     let reason = if deltas[0]["content"].is_null() {
         "tool_calls"
     } else {

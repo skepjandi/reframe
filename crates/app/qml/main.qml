@@ -1253,7 +1253,13 @@ ApplicationWindow {
             onChangesRequested: turn => win.showChanges(turn)
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
+            onHelperRequested: name => helperDialog.read(name)
         }
+    }
+    HelperDialog {
+        id: helperDialog
+        busy: win.agentStatus.helpers !== undefined && win.agentStatus.helpers.indexOf(helper) >= 0
+        run: win.agent
     }
     SkillsDialog {
         id: skillsDialog

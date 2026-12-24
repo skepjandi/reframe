@@ -72,7 +72,7 @@ impl Helper {
     }
 
     /// Those of a folder. Whoever was at work when the program ended was stopped by that.
-    pub(super) fn load(folder: &Path) -> Vec<Helper> {
+    pub fn load(folder: &Path) -> Vec<Helper> {
         let entries = fs::read_dir(folder).into_iter().flatten().flatten();
         let read = |entry: fs::DirEntry| {
             let path = entry.path();

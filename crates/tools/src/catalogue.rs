@@ -22,9 +22,7 @@ use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
 use crate::view::{AskUser, History, ShowUser};
-use crate::{
-    Started, check, draft, export, find, listen, look, read, schema, smart, speech, view,
-};
+use crate::{Started, check, draft, export, find, listen, look, read, schema, smart, speech, view};
 
 /// Only for an agent whose helpers make drafts; for others there is nothing to decide.
 pub const DRAFT: &str = "draft";

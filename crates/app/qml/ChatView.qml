@@ -28,6 +28,7 @@ Item {
     signal changesRequested(string turn)
     signal linkRequested(string address)
     signal fileOpened(string path)
+    signal helperRequested(string name)
     Accessible.role: Accessible.Pane
     Accessible.name: "Chat"
 
@@ -131,6 +132,9 @@ Item {
             run: root.call
             comparing: root.status.comparing ? root.compared : ""
             working: root.status.working
+            drafts: root.status.drafts || []
+            looking: root.status.looking === undefined ? null : root.status.looking
+            onHelperRequested: name => root.helperRequested(name)
             onChangesRequested: turn => root.changesRequested(turn)
             onLinkRequested: address => root.linkRequested(address)
             onFileOpened: path => root.fileOpened(path)

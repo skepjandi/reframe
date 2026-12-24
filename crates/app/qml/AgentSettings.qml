@@ -146,6 +146,21 @@ Modal {
                 onActivated: root.run("test", {})
             }
         }
+        Dropdown {
+            visible: root.usable
+            width: parent.width
+            name: "Model for helpers"
+            placeholder: root.settings.helper ? "Helpers: " + root.settings.helper.name : "Helpers use the same model"
+            model: [{ value: "", label: "Helpers use the same model" }].concat(root.settings.models.map(function (m) { return { value: m.id, label: "Helpers: " + m.name } }))
+            selection: root.settings.helper ? 1 + root.settings.models.findIndex(function (m) { return m.id === root.settings.helper.id }) : 0
+            enabled: root.settings.models.length > 0
+            onPicked: (index, value) => root.run("choose_model", { model: value, helper: true })
+        }
+        Hint {
+            visible: root.usable
+            small: true
+            text: "Helpers read long footage and make drafts beside the agent. A cheaper model is often enough for reading."
+        }
         Hint {
             visible: root.settings.test.state === "failed" || root.settings.test.state === "ok"
             text: root.settings.test.state === "ok" ? "The connection works." : ChatText.failure(root.settings.test.code)

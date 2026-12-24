@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 enum Say {
     Words(&'static str),
     Call(&'static str, Value),
+    /// A call made up from the request, which may take a while.
+    Made(Duration, fn(&str) -> (&'static str, Value)),
     /// Nothing, for a long time.
     Wait,
     Status(u16),
@@ -35,11 +37,16 @@ struct Server {
 
 impl Server {
     fn start(script: Vec<Say>) -> Server {
+        Server::with_helpers(script, Vec::new())
+    }
+
+    /// Helpers get answers of their own, whoever asks first.
+    fn with_helpers(script: Vec<Say>, helpers: Vec<Say>) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/v1", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
         let theirs = Arc::clone(&asked);
-        let script = Arc::new(Mutex::new(script.into_iter()));
+        let script = Arc::new(Mutex::new([script.into_iter(), helpers.into_iter()]));
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (asked, script) = (Arc::clone(&theirs), Arc::clone(&script));
@@ -52,12 +59,37 @@ impl Server {
     fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
     }
+
+    /// What helpers sent.
+    fn asked_by_helpers(&self) -> Vec<Value> {
+        let asked = self.asked();
+        let theirs = asked.iter().filter(|body| from_helper(body));
+        theirs
+            .map(|body| serde_json::from_str(body).unwrap())
+            .collect()
+    }
+}
+
+fn from_helper(body: &str) -> bool {
+    body.contains("You are a helper of the editing agent")
+}
+
+/// The revision in the last answer of a tool. The descriptions of the tools speak of one, too.
+fn revision(body: &str) -> u64 {
+    let request: Value = serde_json::from_str(body).unwrap();
+    let messages = request["messages"].as_array().unwrap().iter().rev();
+    let mut answers = messages.filter(|message| message["role"] == "tool");
+    let answer = answers.next().unwrap()["content"].to_string();
+    let after = answer.rsplit("revision").next().unwrap();
+    let digits = after.trim_start_matches(|letter: char| !letter.is_ascii_digit());
+    let end = digits.find(|letter: char| !letter.is_ascii_digit());
+    digits[..end.unwrap()].parse().unwrap()
 }
 
 fn serve(
     mut stream: TcpStream,
     asked: &Mutex<Vec<String>>,
-    script: &Mutex<std::vec::IntoIter<Say>>,
+    script: &Mutex<[std::vec::IntoIter<Say>; 2]>,
 ) {
     let mut lines = BufReader::new(stream.try_clone().unwrap());
     let mut head = String::new();
@@ -78,17 +110,22 @@ fn serve(
             models.to_string(),
         )
     } else {
-        asked.lock().unwrap().push(String::from_utf8(body).unwrap());
-        let say = script
-            .lock()
-            .unwrap()
+        let body = String::from_utf8(body).unwrap();
+        asked.lock().unwrap().push(body.clone());
+        let say = script.lock().unwrap()[usize::from(from_helper(&body))]
             .next()
             .unwrap_or(Say::Words("The script is over."));
+        let call = |name: &str, arguments: Value| {
+            json!({ "tool_calls": [{ "index": 0, "id": "c", "type": "function",
+                "function": { "name": name, "arguments": arguments.to_string() } }] })
+        };
         let delta = match say {
             Say::Words(words) => json!({ "content": words }),
-            Say::Call(name, arguments) => {
-                json!({ "tool_calls": [{ "index": 0, "id": "c", "type": "function",
-                "function": { "name": name, "arguments": arguments.to_string() } }] })
+            Say::Call(name, arguments) => call(name, arguments),
+            Say::Made(time, make) => {
+                std::thread::sleep(time);
+                let (name, arguments) = make(&body);
+                call(name, arguments)
             }
             Say::Wait => {
                 std::thread::sleep(Duration::from_secs(30));
@@ -586,13 +623,13 @@ fn without_pictures_the_agent_has_no_eyes() {
     app.say("Hi");
     app.until(|app| app.ended(1));
     assert!(
-        !server.asked()[0].contains("\"look\""),
+        !server.asked()[0].contains("\"name\":\"look\""),
         "this model reads no pictures"
     );
     app.act("set_sending", json!({ "pictures": false, "media": false }));
     app.say("Hi");
     app.until(|app| app.ended(2));
-    assert!(!server.asked()[1].contains("\"look\""));
+    assert!(!server.asked()[1].contains("\"name\":\"look\""));
 }
 
 fn skill<'a>(settings: &'a Value, id: &str) -> Option<&'a Value> {
@@ -770,6 +807,190 @@ fn a_conversation_becomes_a_draft_of_a_skill() {
     app.say("Thanks");
     app.until(|app| app.ended(2));
     assert!(server.asked()[2].contains("Make an intro"));
+}
+
+fn send_drafter() -> Say {
+    let task = json!({ "agent": "drafter", "task": "Mark the start" });
+    Say::Call(
+        "delegate",
+        json!({ "context": "A beach video", "tasks": [task] }),
+    )
+}
+
+fn mark(body: &str) -> (&'static str, Value) {
+    let edit = json!({ "do": "add_marker", "at": "1", "label": "here" });
+    let batch = json!({ "label": "Mark it", "base_revision": revision(body), "edits": [edit] });
+    ("apply_edits", batch)
+}
+
+fn helper(app: &App) -> Value {
+    let row = app.chat.values().find(|item| item["kind"] == "helper");
+    row.cloned().unwrap_or_default()
+}
+
+#[test]
+fn a_helper_is_shown_and_its_draft_waits_for_the_user() {
+    let report = json!({ "made": "One marker at the start", "length": "10", "open": "" });
+    let server = Server::with_helpers(
+        vec![
+            send_drafter(),
+            Say::Words("I wait."),
+            Say::Words("There is a draft."),
+        ],
+        vec![
+            Say::Call("get_project", json!({})),
+            Say::Made(Duration::ZERO, mark),
+            Say::Call("report", report),
+            Say::Call(
+                "report",
+                json!({ "made": "Nothing more", "length": "10", "open": "" }),
+            ),
+        ],
+    );
+    let mut app = App::ready(&server);
+    let before = app.state.project().clone();
+    app.say("Make a version with a mark");
+    app.until(|app| app.ended(1));
+    let row = helper(&app);
+    assert_eq!(
+        (&row["name"], &row["state"], &row["task"]),
+        (
+            &json!("drafter-1"),
+            &json!("done"),
+            &json!("Mark the start")
+        )
+    );
+    assert!(
+        row["told"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("One marker at the start"))
+    );
+    assert_eq!(app.kinds().iter().filter(|k| **k == "helper").count(), 1);
+    // What helpers send is in the list of what was sent, too.
+    assert_eq!(server.asked_by_helpers().len(), 3);
+    let sent = app.act("sent", json!({}))["requests"].clone();
+    assert_eq!(sent.as_array().unwrap().len(), server.asked().len());
+
+    // It is not in the project before the user takes it.
+    assert_eq!(app.state.project(), &before);
+    let log = app.act("helper_chat", json!({ "helper": "drafter-1" }));
+    let edit = log.as_array().unwrap().iter();
+    let edit = edit
+        .clone()
+        .find(|item| item["label"] == "Mark it")
+        .unwrap();
+    assert_eq!(edit["state"], "done", "{log:#}");
+    assert_eq!(app.status()["drafts"], json!([row["draft"]]));
+    app.act("look_at_draft", json!({ "draft": row["draft"] }));
+    assert_eq!(app.status()["looking"], row["draft"]);
+    app.act(
+        "tell_helper",
+        json!({ "helper": "drafter-1", "text": "Is that all?" }),
+    );
+    assert!(app.assistant.is_working());
+    app.until(|app| !app.assistant.is_working());
+    assert_eq!(helper(&app)["told"][1], "Nothing more");
+    app.act("accept_draft", json!({ "draft": row["draft"] }));
+    assert_eq!(app.state.project().markers.len(), 1);
+    assert_eq!(
+        (&app.status()["drafts"], &app.status()["looking"]),
+        (&json!([]), &Value::Null)
+    );
+    let again = app.try_act("accept_draft", json!({ "draft": row["draft"] }));
+    assert!(again.is_err());
+    assert!(app.state.undo().unwrap());
+    assert_eq!(app.state.project(), &before);
+
+    // The next session still knows the helper, and shows what it did without a provider.
+    let id = app.status()["conversation"].clone();
+    app.act("new_conversation", json!({}));
+    assert_eq!(helper(&app), Value::Null);
+    app.act("open_conversation", json!({ "id": id }));
+    assert_eq!(helper(&app)["state"], "done");
+    let log = app.act("helper_chat", json!({ "helper": "drafter-1" }));
+    assert!(!log.as_array().unwrap().is_empty());
+    assert!(
+        app.try_act("helper_chat", json!({ "helper": "../x" }))
+            .is_err()
+    );
+}
+
+#[test]
+fn a_helper_sends_nothing_more_when_consent_is_gone() {
+    let slow = |body: &str| {
+        let _ = body;
+        ("get_project", json!({}))
+    };
+    let server = Server::with_helpers(
+        vec![send_drafter(), Say::Words("I wait.")],
+        vec![Say::Made(Duration::from_millis(400), slow)],
+    );
+    let mut app = App::ready(&server);
+    app.say("Make a version");
+    app.until(|_| server.asked_by_helpers().len() == 1);
+    app.until(|_| server.asked().len() == 3);
+    // The user agreed to one address. The helper is between two requests, and nothing stops it.
+    app.act(
+        "set_address",
+        json!({ "address": "https://elsewhere.example/v1" }),
+    );
+    app.until(|app| app.ended(1));
+    assert_eq!(helper(&app)["state"], "failed");
+    assert_eq!(app.last()["outcome"]["failed"]["code"], "not_allowed");
+    assert_eq!(server.asked().len(), 3);
+    let more = json!({ "helper": "drafter-1", "text": "Go on" });
+    assert_eq!(app.try_act("tell_helper", more).unwrap_err(), "no_consent");
+}
+
+#[test]
+fn a_helper_of_ones_own_uses_the_cheaper_model() {
+    let reader = "---\nname: reader\ndescription: Reads\ntools: get_project\nresult: |\n  { \"type\": \"object\", \"properties\": { \"answer\": { \"type\": \"string\" } } }\n---\nRead it.";
+    let task = json!({ "agent": "reader", "task": "Read" });
+    let send = || Say::Call("delegate", json!({ "tasks": [task.clone()] }));
+    let report = || Say::Call("report", json!({ "answer": "A beach" }));
+    let server = Server::with_helpers(
+        vec![
+            send(),
+            Say::Words("I wait."),
+            Say::Words("A beach."),
+            send(),
+            Say::Words("I wait."),
+            Say::Words("A beach."),
+        ],
+        vec![report(), report()],
+    );
+    let mut app = App::ready(&server);
+    let folder = app.config.path().join("helpers");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("reader.md"), reader).unwrap();
+    app.act("choose_model", json!({ "model": "large", "helper": true }));
+    app.say("What is it?");
+    app.until(|app| app.ended(1));
+    // Changed in the middle of the conversation.
+    app.act("choose_model", json!({ "model": "", "helper": true }));
+    app.say("Again");
+    app.until(|app| app.ended(2));
+    let theirs = server.asked_by_helpers();
+    let models: Vec<&Value> = theirs.iter().map(|body| &body["model"]).collect();
+    assert_eq!(models, ["large", "small"]);
+    let mine = server.asked();
+    let mut mine = mine.iter().filter(|body| !from_helper(body));
+    assert!(mine.all(|body| body.contains("\"model\":\"small\"")));
+}
+
+#[test]
+fn stop_ends_the_helpers_too() {
+    let server = Server::with_helpers(vec![send_drafter(), Say::Words("I wait.")], vec![Say::Wait]);
+    let mut app = App::ready(&server);
+    app.say("Make a version");
+    app.until(|_| server.asked_by_helpers().len() == 1 && server.asked().len() == 3);
+    app.act("stop", json!({}));
+    app.until(|app| app.ended(1));
+    assert_eq!(helper(&app)["state"], "stopped");
+    // It changed nothing, so nothing is left to decide.
+    assert_eq!(app.status()["drafts"], json!([]));
+    assert!(app.state.drafts().is_empty());
 }
 
 #[test]

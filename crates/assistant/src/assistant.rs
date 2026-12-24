@@ -1,24 +1,26 @@
 //! What the interface talks to. It lives on the thread that owns the project; the agent works on
 //! its own and reports back.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use reframe_agent::agent::{Agent, When};
-use reframe_agent::conversation::{Conversation, Listed};
+use reframe_agent::conversation::{Conversation, Listed, Record};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
-use reframe_agent::model::{Cancel, ModelError, ModelInfo, Provider, Usage, fetch_text};
-use reframe_agent::project::ProjectTools;
+use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff};
+use reframe_agent::model::{Cancel, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text};
+use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
 use reframe_session::state::EditorState;
 use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
-use reframe_tools::export;
 use reframe_tools::policy::{Decision, Mode, Policy};
+use reframe_tools::{Tool, export};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -33,12 +35,20 @@ use crate::skills::Skills;
 /// Words are drawn this often while they arrive, not one by one.
 const WORDS: Duration = Duration::from_millis(50);
 const FOLDER: &str = "conversations";
+/// In the settings folder: the user's own helpers.
+const HELPERS: &str = "helpers";
+const ROOM: Room = if cfg!(any(target_os = "ios", target_os = "android")) {
+    Room::PHONE
+} else {
+    Room::DESKTOP
+};
 const MAX_MESSAGE: usize = 50_000;
 const MAX_SKILL: usize = 64 * 1024;
 
 /// Every action [`Assistant::act`] knows.
 pub const ACTIONS: &[&str] = &[
     "accept",
+    "accept_draft",
     "answer",
     "change_waiting",
     "changes",
@@ -50,13 +60,16 @@ pub const ACTIONS: &[&str] = &[
     "delete_key",
     "delete_skill",
     "details",
+    "discard_draft",
     "draft_skill",
     "drop_draft",
     "edit_skill",
     "exported_file",
     "guess_key",
+    "helper_chat",
     "import_skill",
     "keep_for_session",
+    "look_at_draft",
     "new_conversation",
     "new_skill",
     "open_conversation",
@@ -74,9 +87,11 @@ pub const ACTIONS: &[&str] = &[
     "show_skill",
     "sign_in",
     "stop",
+    "stop_helper",
     "stop_sign_in",
     "switch_skill",
     "take_back",
+    "tell_helper",
     "test",
     "trust_skill",
     "undo_turn",
@@ -88,6 +103,12 @@ enum Done {
     SignedIn(Result<Zeroizing<String>, ModelError>),
     /// The text of a skill, or why there is none.
     Skill(Result<String, String>),
+}
+
+/// What the agent and its helpers say from their threads.
+enum Report {
+    Agent(Event),
+    Helper(Box<Helper>),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -125,10 +146,13 @@ pub struct Assistant {
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
+    helpers: Option<Helpers>,
+    /// The names of those that are not done.
+    at_work: BTreeSet<String>,
     conversation: Option<Conversation>,
     current: String,
     saved: Vec<Listed>,
-    events: Option<Receiver<Event>>,
+    events: Option<Receiver<Report>>,
     chat: Chat,
     /// The turn that runs, as the agent calls it.
     turn: Option<String>,
@@ -138,6 +162,10 @@ pub struct Assistant {
     /// Where the agent left the project.
     seen: Option<u64>,
     comparing: bool,
+    /// The draft the player shows.
+    looking: Option<u32>,
+    /// Drafts that wait for a decision.
+    drafts: Vec<u32>,
     /// The clips the last turn changed, for marking them.
     marked: Vec<u64>,
     drawn: Instant,
@@ -209,6 +237,8 @@ impl Assistant {
             project: None,
             caller: None,
             agent: None,
+            helpers: None,
+            at_work: BTreeSet::new(),
             conversation: None,
             current: String::new(),
             saved: Vec::new(),
@@ -219,6 +249,8 @@ impl Assistant {
             usage: (Usage::default(), None),
             seen: None,
             comparing: false,
+            looking: None,
+            drafts: Vec::new(),
             marked: Vec::new(),
             drawn: Instant::now(),
             words: false,
@@ -269,8 +301,11 @@ impl Assistant {
         {
             policy.set_mode(self.settings.mode);
         }
-        if let (Some(agent), Some((provider, settings))) = (&self.agent, self.turn_settings()) {
-            agent.change_model(provider, settings);
+        if let (Some(agent), Some(staff)) = (&self.agent, self.staff()) {
+            agent.change_model(Arc::clone(&staff.provider), staff.main.clone());
+            if let Some(helpers) = &self.helpers {
+                helpers.change_staff(staff);
+            }
         }
         self.settings_changed = true;
         self.status_changed = true;
@@ -310,14 +345,30 @@ impl Assistant {
 
     fn turn_settings(&self) -> Option<(SharedProvider, TurnSettings)> {
         let provider = Arc::new(self.chosen()?);
-        let model = self.settings.provider()?.1.model.clone()?;
-        let mut settings = TurnSettings::new(model.id, model.capabilities);
+        let model = self.settings.provider()?.1.model.as_ref()?;
+        Some((provider, self.settings_for(model)))
+    }
+
+    fn settings_for(&self, model: &Model) -> TurnSettings {
+        let mut settings = TurnSettings::new(&model.id, model.capabilities.clone());
         settings.capabilities.images &= self.settings.pictures;
         settings.effort = self.settings.effort;
         settings.price = model.price;
         // A cent is 10,000 millionths of a dollar.
         settings.limits.cost = self.settings.cents.map(|cents| u64::from(cents) * 10_000);
-        Some((provider, settings))
+        settings
+    }
+
+    /// The models of the agent and its helpers. One [`Paced`] provider sends for all of them, and
+    /// behind it stands the [`Gate`], so what holds for the agent holds for every helper.
+    fn staff(&self) -> Option<Staff> {
+        let (provider, main) = self.turn_settings()?;
+        let helper = self.settings.provider()?.1.helper.as_ref();
+        Some(Staff {
+            provider: Arc::new(Paced::new(provider)),
+            main,
+            helper: helper.map(|model| self.settings_for(model)),
+        })
     }
 
     fn look_for_key(&mut self) {
@@ -492,6 +543,11 @@ impl Assistant {
         self.project.as_ref().map(|folder| folder.join(FOLDER))
     }
 
+    /// Where the helpers of a conversation are kept.
+    fn helpers_place(&self, conversation: &str) -> Option<PathBuf> {
+        Conversation::helpers_folder(&self.place()?, conversation).ok()
+    }
+
     fn list(&mut self) {
         let place = self.place();
         self.saved = place
@@ -528,6 +584,7 @@ impl Assistant {
         self.caller = None;
         self.seen = None;
         self.comparing = false;
+        self.looking = None;
         let last = self.place().and_then(|place| {
             let id = Conversation::list(&place).into_iter().next()?.id;
             Conversation::open(&place, &id).ok()
@@ -537,6 +594,10 @@ impl Assistant {
 
     /// Ends the agent and takes its conversation back.
     fn close_agent(&mut self) {
+        if let Some(helpers) = self.helpers.take() {
+            helpers.stop_all();
+        }
+        self.at_work.clear();
         if let Some(agent) = self.agent.take() {
             // A running turn is stopped first; its calls are answered by the desk, which nobody
             // serves here. Dropping the seat answers them.
@@ -556,7 +617,10 @@ impl Assistant {
     fn show(&mut self, conversation: Option<Conversation>) {
         self.close_agent();
         let records = conversation.as_ref().map(Conversation::records);
-        self.chat = Chat::read(records.unwrap_or_default());
+        let id = conversation.as_ref().map(Conversation::id);
+        let helpers = id.and_then(|id| self.helpers_place(id));
+        let helpers = helpers.map(|place| Helper::load(&place));
+        self.chat = Chat::read(records.unwrap_or_default(), &helpers.unwrap_or_default());
         self.marked.clear();
         self.usage = conversation
             .as_ref()
@@ -611,7 +675,7 @@ impl Assistant {
         if self.agent.is_some() {
             return Ok(());
         }
-        let (provider, settings) = self.turn_settings().ok_or("no_model")?;
+        let staff = self.staff().ok_or("no_model")?;
         let conversation = match (self.conversation.take(), self.place()) {
             (Some(conversation), _) => conversation,
             (None, Some(place)) => Conversation::create(&place).map_err(|e| e.to_string())?,
@@ -619,12 +683,39 @@ impl Assistant {
         };
         conversation.id().clone_into(&mut self.current);
         let caller = self.desk.seat("reframe", Policy::new(self.settings.mode));
-        let pictures = settings.capabilities.images;
-        let tools = ProjectTools::new(caller.clone(), |tool| pictures || tool.name != "look");
-        let tools = Skilled::new(tools, self.skills.library().clone());
+        let offered: fn(&Tool) -> bool = if staff.main.capabilities.images {
+            |_| true
+        } else {
+            |tool| tool.name != "look"
+        };
+        let (provider, settings) = (Arc::clone(&staff.provider), staff.main.clone());
+        let place = match self.place() {
+            Some(_) => self.helpers_place(conversation.id()),
+            None => None,
+        };
+        let (report, events) = channel();
+        let (theirs, wake) = (report.clone(), Arc::clone(&self.wake));
+        let library = self.skills.library().clone();
+        let mut roster = Roster::built_in();
+        if let Some(folder) = &self.folder {
+            roster = roster.with_mine(&folder.join(HELPERS));
+        }
+        let helpers = Helpers::new(
+            staff,
+            roster,
+            ProjectWorkshop::new(caller.clone(), library.clone(), offered),
+            ROOM,
+            place,
+            move |helper| {
+                let _ = theirs.send(Report::Helper(Box::new(helper.clone())));
+                wake();
+            },
+        );
+        let tools = Skilled::new(ProjectTools::with_drafts(caller.clone(), offered), library);
+        let tools = Delegating::new(tools, helpers.clone());
+        self.helpers = Some(helpers);
         self.outdated = false;
         self.caller = Some(caller);
-        let (report, events) = channel();
         let wake = Arc::clone(&self.wake);
         let agent = Agent::start(
             provider,
@@ -634,7 +725,7 @@ impl Assistant {
             move |event| {
                 // Words are fetched at the pace they are drawn.
                 let words = matches!(event, Event::Text(_) | Event::Thought(_));
-                let _ = report.send(event);
+                let _ = report.send(Report::Agent(event));
                 if !words {
                     wake();
                 }
@@ -687,19 +778,44 @@ impl Assistant {
         }
         self.desk.serve(state);
         if let Some(events) = self.events.take() {
-            for event in events.try_iter() {
-                self.take(event, state);
+            for report in events.try_iter() {
+                match report {
+                    Report::Agent(event) => self.take(event, state),
+                    Report::Helper(helper) => self.hear_of(&helper),
+                }
             }
             self.events = Some(events);
         }
-        if self.chat.ask(&self.desk.questions()) {
+        // One is ready when its helper has left the desk, which nobody else tells.
+        let drafts = state.drafts().into_iter().filter(|draft| draft.finished);
+        let drafts: Vec<u32> = drafts.map(|draft| draft.number).collect();
+        if drafts != self.drafts {
+            self.drafts = drafts;
             self.status_changed = true;
         }
+        let questions = self.desk.questions();
+        if self.chat.ask(&questions) {
+            self.status_changed = true;
+        }
+        if let Some(helpers) = &self.helpers {
+            let asking: Vec<String> = questions.into_iter().map(|ask| ask.agent).collect();
+            helpers.waiting_for_user(&asking);
+        }
+    }
+
+    fn hear_of(&mut self, helper: &Helper) {
+        if helper.state.is_over() {
+            self.at_work.remove(&helper.name);
+        } else {
+            self.at_work.insert(helper.name.clone());
+        }
+        self.chat.helper(helper);
+        self.status_changed = true;
     }
 
     /// Whether the interface should look again soon, without being woken.
     pub fn is_working(&self) -> bool {
-        self.turn.is_some() || !self.texts.is_empty()
+        self.turn.is_some() || !self.texts.is_empty() || !self.at_work.is_empty()
     }
 
     pub fn wants_attention(&self) -> bool {
@@ -750,6 +866,9 @@ impl Assistant {
             "mode": self.settings.mode,
             "asking": self.wants_attention(),
             "comparing": self.comparing,
+            "drafts": self.drafts,
+            "looking": self.looking,
+            "helpers": self.at_work,
             "changed": self.marked,
             "conversation": self.current,
             "conversations": self.saved,
@@ -980,8 +1099,62 @@ impl Assistant {
                 }
                 let shown = state.look_at_version(version.as_ref().map(|v| v.id.as_str()));
                 shown.map_err(|error| error.to_string())?;
+                self.looking = None;
                 self.comparing = version.is_some();
                 self.status_changed = true;
+                Ok(Value::Null)
+            }
+            // ---- helpers
+            "helper_chat" => {
+                let records = self.helper_records(text(arguments, "helper")?)?;
+                let mut chat = Chat::read(&records, &[]);
+                if let Some(index) = arguments["details"].as_u64() {
+                    let index = usize::try_from(index).unwrap_or(usize::MAX);
+                    let details = chat.details(index);
+                    return details.ok_or_else(|| "there is no such step".to_owned());
+                }
+                serde_json::to_value(chat.delta().items).map_err(|error| error.to_string())
+            }
+            "tell_helper" => {
+                let (helper, words) = (text(arguments, "helper")?, text(arguments, "text")?);
+                let ready = self.readiness();
+                if ready != "ready" {
+                    return Err(ready.to_owned());
+                }
+                self.start_agent()?;
+                let helpers = self.helpers.as_ref().ok_or("there are no helpers")?;
+                helpers.tell(helper, None, words)?;
+                Ok(Value::Null)
+            }
+            "stop_helper" => {
+                let helper = text(arguments, "helper")?;
+                let stopped = self.helpers.as_ref().is_some_and(|all| all.stop(helper));
+                Ok(json!({ "stopped": stopped }))
+            }
+            "look_at_draft" => {
+                let draft = arguments["draft"].as_u64().map(u32::try_from).transpose();
+                let draft = draft.map_err(|_| "there is no such draft")?;
+                state
+                    .look_at_draft(draft)
+                    .map_err(|error| error.to_string())?;
+                self.looking = draft;
+                self.comparing = false;
+                self.status_changed = true;
+                Ok(Value::Null)
+            }
+            "accept_draft" | "discard_draft" => {
+                let draft = u32::try_from(number(arguments, "draft")?);
+                let draft = draft.map_err(|_| "there is no such draft")?;
+                let decided = if action == "accept_draft" {
+                    state.accept_draft(draft).map(|receipt| {
+                        self.marked = receipt.changes.clips.iter().map(|clip| clip.0).collect();
+                    })
+                } else {
+                    state.discard_draft(draft)
+                };
+                self.status_changed = true;
+                decided.map_err(|error| error.to_string())?;
+                self.looking = self.looking.filter(|shown| *shown != draft);
                 Ok(Value::Null)
             }
             // ---- skills
@@ -1103,9 +1276,27 @@ impl Assistant {
         Ok(())
     }
 
+    /// Everything a helper did. It can be read without a provider.
+    fn helper_records(&self, name: &str) -> Result<Vec<Record>, String> {
+        if let Some(helpers) = &self.helpers {
+            return Ok(helpers.records(name));
+        }
+        let place = self.helpers_place(&self.current);
+        let place = place.ok_or("this conversation is not saved")?;
+        let mut all = Helper::load(&place).into_iter();
+        let known = all.find(|helper| helper.name == name);
+        let id = known.and_then(|helper| helper.conversation);
+        let id = id.ok_or("there is no such helper")?;
+        Conversation::peek(&place, &id).map_err(|error| error.to_string())
+    }
+
     fn stop(&mut self) {
         if let Some(agent) = &self.agent {
             agent.stop();
+        }
+        // Also those the user asked something, which work for no turn.
+        if let Some(helpers) = &self.helpers {
+            helpers.stop_all();
         }
         self.status_changed = true;
     }

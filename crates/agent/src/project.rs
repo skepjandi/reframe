@@ -123,7 +123,12 @@ const IN_PROJECT: Effect = Effect::View;
 const IN_DRAFT: Effect = Effect::Edit;
 
 impl Workshop for ProjectWorkshop {
-    fn tools(&self, helper: &Helper, definition: &Definition) -> Result<Box<dyn Tools>, String> {
+    fn tools(
+        &self,
+        helper: &Helper,
+        definition: &Definition,
+        sees: bool,
+    ) -> Result<Box<dyn Tools>, String> {
         let known = reframe_tools::catalogue();
         let unknown = definition
             .tools
@@ -148,6 +153,7 @@ impl Workshop for ProjectWorkshop {
         let offered = |tool: &Tool| {
             definition.tools.iter().any(|wanted| wanted == tool.name)
                 && tool.effect <= most
+                && (sees || tool.name != "look")
                 && (self.offered)(tool)
         };
         let tools = ProjectTools::new(caller, offered);

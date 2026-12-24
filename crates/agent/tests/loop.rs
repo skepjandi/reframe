@@ -703,3 +703,31 @@ fn a_file_of_something_else_is_no_conversation() {
         assert!(Conversation::open(folder.path(), id).is_err(), "{id}");
     }
 }
+
+#[test]
+fn a_model_without_eyes_gets_words_in_place_of_pictures() {
+    let mut run = Run::new([
+        Step::call("look", json!({})),
+        Step::Say("A beach.".into()),
+        Step::Say("I cannot see it.".into()),
+    ]);
+    let pictures = |request: &Request| {
+        let blocks = request.turns.iter().flat_map(|turn| &turn.blocks);
+        let results = blocks.filter_map(|block| match block {
+            Block::ToolResult(result) => Some(&result.content),
+            _ => None,
+        });
+        let seen = results
+            .flatten()
+            .filter(|block| matches!(block, Block::Image(_)));
+        seen.count()
+    };
+    run.settings.capabilities.images = true;
+    run.say("What is there?");
+    // The user changes to a cheaper model, which would refuse the picture that is there already.
+    run.settings.capabilities.images = false;
+    assert_eq!(run.say("And now?"), Outcome::Finished);
+    let requests = run.fake.requests();
+    assert_eq!((pictures(&requests[1]), pictures(&requests[2])), (1, 0));
+    assert!(text(&requests[2]).contains("cannot see"));
+}

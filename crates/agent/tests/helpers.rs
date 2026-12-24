@@ -124,7 +124,7 @@ impl Tools for Hands {
 }
 
 impl Workshop for Hands {
-    fn tools(&self, _: &Helper, _: &Definition) -> Result<Box<dyn Tools>, String> {
+    fn tools(&self, _: &Helper, _: &Definition, _: bool) -> Result<Box<dyn Tools>, String> {
         Ok(Box::new(self.clone()))
     }
 }

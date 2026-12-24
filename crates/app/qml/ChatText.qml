@@ -51,6 +51,10 @@ QtObject {
         var words = name.replace(/_/g, " ")
         return words.charAt(0).toUpperCase() + words.slice(1)
     }
+    readonly property var _helpers: ({ queued: "waiting for its turn", running: "working", waiting: "asks you something", done: "done", failed: "failed", stopped: "stopped" })
+    function helper(item) {
+        return item.state === "done" && item.partial ? "ran out of budget" : _helpers[item.state] || ""
+    }
     function question(asked) {
         if (asked.effect === "file") return "Write a file?"
         if (asked.effect === "cost") return "This can cost money. Continue?"
