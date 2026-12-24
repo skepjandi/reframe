@@ -3505,8 +3505,12 @@ dependencies = [
 name = "reframe-vector"
 version = "1.1.2"
 dependencies = [
+ "base64 0.22.1",
+ "proptest",
  "reframe-core",
+ "serde_json",
  "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
