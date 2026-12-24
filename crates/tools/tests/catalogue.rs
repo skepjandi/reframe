@@ -112,9 +112,10 @@ fn schemas_use_only_what_every_provider_reads() {
         assert_eq!(tool.parameters["type"], "object", "{}", tool.name);
         check(tool.name, &tool.parameters);
     }
-    // It is sent with every request. About 4 letters make a token.
+    // It is sent with every request. About 4 letters make a token. Few models get `watch`.
     let all = tools
         .iter()
+        .filter(|t| t.name != "watch")
         .map(|t| t.parameters.to_string().len() + t.description.len());
     let all: usize = all.sum();
     assert!(all < 32_000, "the catalogue has grown to {all} letters");

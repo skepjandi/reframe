@@ -41,7 +41,7 @@ fn size(reply: &Reply) -> (u32, u32) {
 fn text(reply: &Reply) -> &str {
     match &reply.parts[0] {
         Part::Text(text) => text,
-        Part::Jpeg(_) => panic!("text comes first"),
+        Part::Jpeg(_) | Part::Mp4(_) => panic!("text comes first"),
     }
 }
 
