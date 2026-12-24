@@ -96,7 +96,7 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story.
 
 Effect: read.
 
