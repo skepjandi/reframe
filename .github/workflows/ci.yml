@@ -85,6 +85,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake libclang-dev
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: OpenTimelineIO, to read the timelines written for other editors
+        run: |
+          python3 -m venv "$RUNNER_TEMP/otio"
+          "$RUNNER_TEMP/otio/bin/pip" install --quiet --only-binary :all: opentimelineio==0.18.1
+          echo "OTIO_PYTHON=$RUNNER_TEMP/otio/bin/python" >> "$GITHUB_ENV"
       - name: Tests
         run: cargo test --locked --no-fail-fast
 

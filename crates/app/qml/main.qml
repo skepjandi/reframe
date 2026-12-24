@@ -1361,6 +1361,10 @@ ApplicationWindow {
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
+        onTimelineExportRequested: withFolder(function () {
+            timelineExportDialog.selectedFile = win.suggestedFile("otio")
+            timelineExportDialog.open()
+        })
         onSaveRequested: win.save()
         library: win.libraryFolder !== ""
         onSaveAsRequested: win.saveAs()
@@ -2136,6 +2140,51 @@ ApplicationWindow {
             act("export_captions", {
                 format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
             })
+        }
+    }
+    FileDialog {
+        id: timelineExportDialog
+        title: "Export the cut for another editor"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "otio"
+        nameFilters: ["OpenTimelineIO (*.otio)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            var result = act("export_timeline", { path: selectedFile.toString() })
+            if (result.ok) {
+                timelineReport.lost = result.data.lost
+                timelineReport.open()
+            }
+        }
+    }
+    Modal {
+        id: timelineReport
+        property var lost: []
+        title: "The cut is exported"
+        acceptText: "Done"
+        rejectText: ""
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: "The file points to the media in this project's folder. Keep the folder where it is."
+                      + (timelineReport.lost.length > 0 ? " The other editor does not get:" : "")
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Repeater {
+                model: timelineReport.lost
+                Txt {
+                    required property var modelData
+                    width: parent.width
+                    muted: true
+                    text: "• " + modelData.text + (modelData.count > 1 ? " (" + modelData.count + ")" : "")
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                }
+            }
         }
     }
     FileDialog {

@@ -176,6 +176,7 @@ pub const ACTIONS: &[&str] = &[
     // captions
     "import_captions",
     "export_captions",
+    "export_timeline",
     "add_cue",
     "update_cue",
     "remove_cue",
@@ -1165,6 +1166,7 @@ impl EditorState {
                 }
                 Ok(outcome)
             }
+            "export_timeline" => self.export_timeline(&path_from_url(a.str("path")?)),
             "add_cue" => {
                 let start = a
                     .opt_f64("start")?

@@ -72,6 +72,16 @@ Not verified: battery use on a real phone.
 
 Not verified: with a real model, and on a phone.
 
+### feat(app): take the cut to another editor
+
+**Area:** `feat(app)`, `feat(cli)`
+
+- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
+- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
+- The same from the command line: `reframe timeline <project> <file.otio>`.
+
+Not verified: opening the file in another editor.
+
 ### feat(app): continue a request that was cut off
 
 **Area:** `feat(app)`, `feat(agent)`

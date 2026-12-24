@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use reframe_core::camera;
 use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
+use reframe_core::otio;
 use reframe_core::store::{ProjectStore, StoreError};
 use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 
@@ -79,6 +80,8 @@ enum Command {
         #[command(subcommand)]
         command: OpsCommand,
     },
+    /// Write the cut for another editor, as an OpenTimelineIO file (.otio), and list what it lacks.
+    Timeline { folder: PathBuf, file: PathBuf },
     /// Import and export caption files (SRT, WebVTT, LRC, ASS).
     Captions {
         #[command(subcommand)]
@@ -344,6 +347,7 @@ fn run(command: Command) -> Result<(), String> {
                     dry_run,
                 },
         } => ops_apply(&folder, &ops, dry_run),
+        Command::Timeline { folder, file } => timeline_export(&folder, &file),
         Command::Captions { command } => match command {
             CaptionsCommand::Import {
                 folder,
@@ -731,6 +735,29 @@ fn captions_export(
         captions.cues.len(),
         file.display()
     );
+    Ok(())
+}
+
+fn timeline_export(folder: &Path, file: &Path) -> Result<(), String> {
+    let store = open(folder)?;
+    // Other programs start in another folder.
+    let root = std::path::absolute(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let written = otio::write(store.project(), &|asset| {
+        otio::file_url(&root.join(&asset.path))
+    });
+    let part = file.with_extension("otio.part");
+    fs::write(&part, format!("{:#}\n", written.timeline))
+        .map_err(|e| format!("{}: {e}", part.display()))?;
+    fs::rename(&part, file).map_err(|e| format!("{}: {e}", file.display()))?;
+    println!("wrote {}", file.display());
+    for lost in &written.lost {
+        println!(
+            "not included: {} ({}, first at {:.2} s)",
+            lost.what.text(),
+            lost.count,
+            lost.first.as_secs_f64()
+        );
+    }
     Ok(())
 }
 
