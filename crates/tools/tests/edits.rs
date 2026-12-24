@@ -393,6 +393,15 @@ fn the_brief_is_filled_in_and_what_the_user_set_stays() {
         let error = bench.edit_fails(json!([change]));
         assert!(error.message.contains(field), "{error:?}");
     }
+    // A video the user likes, which is no footage.
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "brief", "reference": video }]));
+    let brief = bench.ok("get_project", json!({}))["brief"].clone();
+    assert_eq!(brief["reference"]["media"], video);
+    bench.edit_fails(json!([{ "do": "brief", "reference": 999 }]));
+    let none = json!({ "reference": 0 });
+    assert!(bench.state.invoke("set_brief", &none).ok);
+    assert_eq!(bench.state.project().brief.reference, None);
     // The rest is still open to the agent, and one step takes it back.
     bench.edit(json!([{ "do": "brief", "tone": "Calm", "length": "0", "purpose": "Sell towels" }]));
     let brief = bench.ok("get_project", json!({}))["brief"].clone();
@@ -403,15 +412,6 @@ fn the_brief_is_filled_in_and_what_the_user_set_stays() {
     assert_eq!(brief["by_user"], json!(["purpose", "notes"]));
     bench.state.undo().unwrap();
     assert_eq!(bench.state.project().brief.tone, "");
-    // A video the user likes, which is no footage.
-    let video = bench.video.0;
-    bench.edit(json!([{ "do": "brief", "reference": video }]));
-    let brief = bench.ok("get_project", json!({}))["brief"].clone();
-    assert_eq!(brief["reference"]["media"], video);
-    bench.edit_fails(json!([{ "do": "brief", "reference": 999 }]));
-    let none = json!({ "reference": 0 });
-    assert!(bench.state.invoke("set_brief", &none).ok);
-    assert_eq!(bench.state.project().brief.reference, None);
     // It is in the file, and an empty one is not.
     bench.state.save_project().unwrap();
     let file = bench.folder.path().join("project/project.json");

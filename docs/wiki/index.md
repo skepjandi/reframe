@@ -35,6 +35,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Chat and AI Settings](./chat-and-ai-settings.md) | The Chat workspace, providers, keys, consent and what was sent |
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
 | [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
+| [Agent Evaluation](./agent-evaluation.md) | Tasks for the agent, graded by the project that comes out: running them, comparing, writing one |
 | [Footage Index](./footage-index.md) | What is known about media files (speech, shots, sound): how it is made, stored and read by the agent's tools |
 | [Edit Checks](./edit-checks.md) | Mistakes in an edit that can be measured, and numbers about its pace: `check_edit` and `reframe check` |
 | [Pointing at Things](./pointing-at-things.md) | Notes on the picture: how the user shows an agent what they mean |

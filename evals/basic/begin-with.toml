@@ -1,0 +1,24 @@
+ask = ["Begin with the sentence about the two days, then the rest as it is."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "order", texts = ["The bread needs two days before it is ready", "Welcome to our little bakery by the sea", "We bake everything by hand every single morning"] },
+  { check = "whole_words" },
+  { check = "says", texts = ["People drive for hours just to taste it"] },
+]
+solution = [[
+  { do = "split", clip = "@clip:interview", at = "16.8", as = "b" },
+  { do = "split", clip = "$b", at = "20.8", as = "c" },
+  { do = "move", clip = "$b", to = "0" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "split", clip = "@clip:interview", at = "16.8", as = "b" },
+  { do = "split", clip = "$b", at = "20.8", as = "c" },
+  { do = "move", clip = "$c", to = "0" },
+]
+fails = ["order"]

@@ -1230,9 +1230,7 @@ impl EditorState {
                     aspect: a.opt_str("aspect")?.map(brief_aspect).transpose()?,
                     must_include: list("must_include")?,
                     must_avoid: list("must_avoid")?,
-                    reference: a
-                        .opt_id("reference")?
-                        .map(|id| (id != Id(0)).then_some(id)),
+                    reference: a.opt_id("reference")?.map(|id| (id != Id(0)).then_some(id)),
                     notes: list("notes")?,
                 };
                 self.set_brief(change, Who::User)

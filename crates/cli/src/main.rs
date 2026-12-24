@@ -17,6 +17,8 @@ use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 mod agent_cmd;
 #[cfg(feature = "render")]
 mod check_cmd;
+#[cfg(feature = "agent")]
+mod eval;
 #[cfg(feature = "render")]
 mod render_cmd;
 mod skill_cmd;

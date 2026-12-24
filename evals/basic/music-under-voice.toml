@@ -1,0 +1,30 @@
+ask = ["Put the music quietly under it, so that the voice stays clear, and let it end with the video."]
+media = ["interview", "music"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "under", media = "music", below_db = 10 },
+  { check = "length", min = 25, max = 28 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "People drive for hours just to taste it"] },
+]
+solution = [[
+  { do = "add_media", media = "@music", to = "26", as = "m" },
+  { do = "set", clips = ["$m"], changes = [{ property = "audio.volume", value = -18 }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_media", media = "@music", to = "26", as = "m" },
+  { do = "set", clips = ["$m"], changes = [{ property = "audio.volume", value = -3 }] },
+]
+fails = ["under"]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_media", media = "@music", as = "m" },
+  { do = "set", clips = ["$m"], changes = [{ property = "audio.volume", value = -18 }] },
+]
+fails = ["length"]

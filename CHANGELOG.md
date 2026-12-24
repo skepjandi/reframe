@@ -19,6 +19,7 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+
 ### feat(render): layers on the graphics card
 
 **Area:** `gpu`, `render`, `session`
@@ -53,6 +54,7 @@ Not verified: a real update from an older version, and the size of the packages.
 **Area:** `fix(core)`
 
 - When a sound begins before its picture but both are equally long, a speed curve ran over different parts of the two, and they drifted apart. The curve is now refused with the reason, as it already was for clips of different lengths. Trim both to the same part first, or unlink them.
+
 ### feat(app): know the footage before you ask, and see the data used
 
 **Area:** `feat(app)`, `feat(mobile)`
@@ -103,6 +105,16 @@ Not verified: a full turn with a real, signed-in agent.
 
 Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
+### feat(cli): an evaluation for the editing agent
+
+**Area:** `feat(cli)`
+
+- `reframe agent eval` gives a model 20 editing tasks on generated footage, with your own key, and grades the projects that come out: what is heard, cut words, pauses, captions, cuts on the beat, loudness. It repeats each task and says how sure the result is.
+- `--no-skills`, `--no-helpers`, `--reviews` and `--helper-model` show what these are worth.
+- `reframe agent eval-check` proves the graders without a model: each task's solution passes, and each of its mistakes is found for the right reason.
+
+No results yet: nobody has run it with a real model.
+
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
 **Area:** `fix(core)`
@@ -147,7 +159,7 @@ Not measured: whether videos get better by it.
 **Area:** `feat(app)`, `feat(agent)`, `feat(assistant)`
 
 - *Brief* above the chat says what the video is for: purpose, audience, length, what must be in it. The agent fills in what it understood and leaves alone what you set.
-- Notes about your taste hold for every project and go with each new conversation. The agent may propose one when you state a rule, and shows your own words with it. Nothing is kept unless you press *Remember*.
+- Notes about your taste hold for every project and go with each new conversation. The agent may propose one when you state a rule, and shows your own words with it. It may also ask when your corrections by hand show the same taste again and again. Nothing is kept unless you press *Remember*.
 - The notes are plain text in the settings. Deleting all of them deletes the file.
 
 ### feat(agent): a scout for long footage
@@ -177,12 +189,14 @@ Not measured yet: how much a scout saves.
 - A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
 
 Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+
 ### feat(app): check the edit with one press, and see what an agent really did
 
 **Area:** `feat(app)`, `feat(session)`
 
 - *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
 - Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+
 ### feat(app): speak a message instead of typing it
 
 **Area:** `feat(app)`, `feat(session)`
@@ -190,6 +204,7 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
 
 Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+
 ### feat(app): point at things: notes on the picture, and names in a message
 
 **Area:** `feat(app)`, `feat(core)`, `feat(agent)`
@@ -255,6 +270,7 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+
 ### feat(app): download on-device models instead of copying files by hand
 
 **Area:** `feat(app)`, `feat(session)`, `feat(agent)`
@@ -265,6 +281,7 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+
 ### feat(app): brand kits
 
 **Area:** `feat(core)`, `feat(session)`, `feat(app)`
@@ -304,6 +321,7 @@ Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(session): look an edit over for mistakes
 
 **Area:** `feat(session)`, `feat(agent)`, `feat(cli)`
@@ -427,6 +445,7 @@ Not drawn yet: that is #108.
 - Every effect, filter, blend mode, transition and scaling step now also works on pictures with 16-bit samples, normal and HDR. Highlights brighter than white are kept.
 - Blurs, distortions and transparency can be calculated in linear light, which looks more natural.
 - Nothing changes in existing projects: 844 test pictures are the same, byte for byte. No project can choose the new pictures yet; that follows in the next step of #143.
+
 ### feat(core): animations that survive moving, stretching and splitting
 
 **Area:** `feat(core)`, `feat(render)`, `feat(session)`

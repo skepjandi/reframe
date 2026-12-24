@@ -1,0 +1,26 @@
+ask = ["Add captions for everything that is said."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "captioned", share = 0.95 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "People drive for hours just to taste it"] },
+]
+solution = [[
+  { do = "add_caption", from = "1.0", to = "4.2", text = "Welcome to our little bakery by the sea" },
+  { do = "add_caption", from = "7.2", to = "10.4", text = "We bake everything by hand every single morning" },
+  { do = "add_caption", from = "10.8", to = "13.6", text = "Um sorry let me start that again" },
+  { do = "add_caption", from = "17.0", to = "20.6", text = "The bread needs two days before it is ready" },
+  { do = "add_caption", from = "21.0", to = "24.2", text = "People drive for hours just to taste it" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "add_caption", from = "1.0", to = "4.2", text = "Welcome to our little bakery by the sea" },
+  { do = "add_caption", from = "7.2", to = "10.4", text = "We bake everything by hand every single morning" },
+  { do = "add_caption", from = "10.8", to = "13.6", text = "Um sorry let me start that again" },
+  { do = "add_caption", from = "17.0", to = "20.6", text = "The bread needs two days before it is ready" },
+]
+fails = ["captioned"]

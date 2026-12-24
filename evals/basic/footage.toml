@@ -1,0 +1,97 @@
+# Generated footage, made here (MPL-2.0). Everybody speaks at one word in 0.4 seconds, and every sentence
+# is a tone of its own pitch: what is said is known exactly, on every computer. No file is stored.
+
+# 1.0 to 4.2, 7.2 to 10.4, 10.8 to 13.6, 17.0 to 20.6 and 21.0 to 24.2
+[interview]
+scenes = [{ seconds = 13, color = "#8a5a3c" }, { seconds = 13, color = "#3c5a8a" }]
+voice = [
+  { at = 1.0, says = "Welcome to our little bakery by the sea" },
+  { at = 7.2, says = "We bake everything by hand every single morning" },
+  { at = 10.8, says = "Um sorry let me start that again" },
+  { at = 17.0, says = "The bread needs two days before it is ready" },
+  { at = 21.0, says = "People drive for hours just to taste it" },
+]
+
+# Much quieter than the interview
+[guest]
+scenes = [{ seconds = 8, color = "#5a7a4a" }]
+voice = [
+  { at = 0.5, says = "I was here when the first oven arrived", level = -29 },
+  { at = 4.2, says = "It took four of us to carry it", level = -29 },
+]
+
+[beach]
+scenes = [{ seconds = 6, color = "#d8b878" }]
+
+[street]
+scenes = [{ seconds = 6, color = "#787f88" }]
+
+[garden]
+scenes = [{ seconds = 6, color = "#4c8a4c" }]
+
+[night]
+scenes = [{ seconds = 6, color = "#101014" }]
+
+[music]
+seconds = 40
+beats = 120
+
+# Eleven minutes. The sentence somebody looks for begins at 421.
+[podcast]
+frames_per_second = 5
+scenes = [
+  { seconds = 60, color = "#4678b4" },
+  { seconds = 60, color = "#5797c1" },
+  { seconds = 60, color = "#68b6ce" },
+  { seconds = 60, color = "#79d5db" },
+  { seconds = 60, color = "#8a2c20" },
+  { seconds = 60, color = "#9b4b2d" },
+  { seconds = 60, color = "#ac6a3a" },
+  { seconds = 60, color = "#bd8947" },
+  { seconds = 60, color = "#cea854" },
+  { seconds = 60, color = "#dfc761" },
+  { seconds = 60, color = "#281e6e" },
+]
+voice = [
+  { at = 5, says = "Then we talked about the flour for a while" },
+  { at = 21, says = "Then we talked about the ovens for a while" },
+  { at = 37, says = "Then we talked about the salt for a while" },
+  { at = 53, says = "Then we talked about the water for a while" },
+  { at = 69, says = "Then we talked about the yeast for a while" },
+  { at = 85, says = "Then we talked about the summer for a while" },
+  { at = 101, says = "Then we talked about the winter for a while" },
+  { at = 117, says = "Then we talked about the rent for a while" },
+  { at = 133, says = "Then we talked about the paper for a while" },
+  { at = 149, says = "Then we talked about the bags for a while" },
+  { at = 165, says = "Then we talked about the neighbours for a while" },
+  { at = 181, says = "Then we talked about the holidays for a while" },
+  { at = 197, says = "Then we talked about the apprentices for a while" },
+  { at = 213, says = "Then we talked about the deliveries for a while" },
+  { at = 229, says = "Then we talked about the tourists for a while" },
+  { at = 245, says = "Then we talked about the bicycles for a while" },
+  { at = 261, says = "Then we talked about the windows for a while" },
+  { at = 277, says = "Then we talked about the cleaning for a while" },
+  { at = 293, says = "Then we talked about the taxes for a while" },
+  { at = 309, says = "Then we talked about the coffee for a while" },
+  { at = 325, says = "Then we talked about the butter for a while" },
+  { at = 341, says = "Then we talked about the sugar for a while" },
+  { at = 357, says = "Then we talked about the chairs for a while" },
+  { at = 373, says = "Then we talked about the music for a while" },
+  { at = 389, says = "Then we talked about the knives for a while" },
+  { at = 405, says = "Then we talked about the aprons for a while" },
+  { at = 421, says = "Never sell a loaf you would not eat yourself" },
+  { at = 437, says = "Then we talked about the timers for a while" },
+  { at = 453, says = "Then we talked about the cooling for a while" },
+  { at = 469, says = "Then we talked about the packing for a while" },
+  { at = 485, says = "Then we talked about the shelves for a while" },
+  { at = 501, says = "Then we talked about the invoices for a while" },
+  { at = 517, says = "Then we talked about the suppliers for a while" },
+  { at = 533, says = "Then we talked about the weather for a while" },
+  { at = 549, says = "Then we talked about the mornings for a while" },
+  { at = 565, says = "Then we talked about the evenings for a while" },
+  { at = 581, says = "Then we talked about the trucks for a while" },
+  { at = 597, says = "Then we talked about the licences for a while" },
+  { at = 613, says = "Then we talked about the paint for a while" },
+  { at = 629, says = "Then we talked about the signs for a while" },
+  { at = 645, says = "Then we talked about the tables for a while" },
+]

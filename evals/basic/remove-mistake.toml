@@ -1,0 +1,27 @@
+ask = ["At one point I made a mistake and started again. Take that out."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "silent", texts = ["Um sorry let me start that again"] },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "We bake everything by hand every single morning", "The bread needs two days before it is ready", "People drive for hours just to taste it"] },
+  { check = "whole_words" },
+  { check = "no_gaps" },
+]
+solution = [[
+  { do = "remove_range", from = "10.6", to = "13.8" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "remove_range", from = "10.6", to = "12.0" },
+]
+fails = ["silent"]
+
+[[defect]]
+edits = [
+  { do = "remove_range", from = "3.0", to = "3.4" },
+]
+fails = ["says"]

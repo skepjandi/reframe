@@ -165,7 +165,7 @@ pub struct Proposal {
 pub(crate) fn spec() -> ToolSpec {
     ToolSpec {
         name: REMEMBER.to_owned(),
-        description: "Propose to remember a lasting taste of the user, such as how captions should look, so that they need not say it again. Only when they state it as a rule or correct the same thing twice; not for what is about this one edit. The user sees the proposal and decides.".to_owned(),
+        description: "Propose to remember a lasting taste of the user, such as how captions should look, so that they need not say it again. Only when they state it as a rule or correct the same thing twice; not for what is about this one edit. When their changes by hand show the same taste again and again, ask in one sentence whether to remember it, and propose it only after a yes in their own words. The user sees the proposal and decides.".to_owned(),
         parameters: json!({
             "type": "object",
             "properties": {

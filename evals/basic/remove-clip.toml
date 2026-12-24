@@ -1,0 +1,23 @@
+ask = ["Remove the clip in the middle."]
+media = ["beach", "street", "garden"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "add_media", media = "@street" },
+  { do = "add_media", media = "@garden" },
+]
+expect = [
+  { check = "shows", media = "beach", min = 5.9, max = 6.1 },
+  { check = "shows", media = "street", min = 0, max = 0 },
+  { check = "shows", media = "garden", min = 5.9, max = 6.1 },
+  { check = "no_gaps" },
+]
+solution = [[
+  { do = "delete", clips = ["@clip:street"] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "delete", clips = ["@clip:garden"] },
+]
+fails = ["shows"]

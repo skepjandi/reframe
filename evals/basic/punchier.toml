@@ -1,0 +1,24 @@
+ask = ["Make it punchier."]
+media = ["interview"]
+setup = [
+  { do = "add_media", media = "@interview" },
+]
+expect = [
+  { check = "pauses", longest = 0.9 },
+  { check = "whole_words" },
+  { check = "length", min = 8, max = 20 },
+  { check = "no_gaps" },
+]
+solution = [[
+  { do = "remove_range", from = "24.4", to = "26" },
+  { do = "remove_range", from = "13.8", to = "16.8" },
+  { do = "remove_range", from = "10.6", to = "13.8" },
+  { do = "remove_range", from = "4.4", to = "7.0" },
+  { do = "remove_range", from = "0", to = "0.8" },
+]]
+
+[[defect]]
+edits = [
+  { do = "remove_range", from = "0.3", to = "0.5" },
+]
+fails = ["whole_words"]

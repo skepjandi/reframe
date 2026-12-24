@@ -1,0 +1,20 @@
+ask = ["The music goes on after the video. Let it end with the picture."]
+media = ["interview", "music"]
+setup = [
+  { do = "add_media", media = "@interview" },
+  { do = "add_media", media = "@music" },
+]
+expect = [
+  { check = "length", min = 25.9, max = 26.1 },
+  { check = "says", texts = ["Welcome to our little bakery by the sea", "People drive for hours just to taste it"] },
+]
+solution = [[
+  { do = "trim", clip = "@clip:music", end = "26" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "trim", clip = "@clip:music", end = "30" },
+]
+fails = ["length"]

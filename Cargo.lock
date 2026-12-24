@@ -3523,12 +3523,15 @@ dependencies = [
  "reframe-frame",
  "reframe-mcp",
  "reframe-media",
+ "reframe-neural",
  "reframe-render",
  "reframe-session",
  "reframe-skills",
  "reframe-tools",
+ "serde",
  "serde_json",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

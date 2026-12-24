@@ -1,0 +1,21 @@
+ask = ["Make the second clip two seconds long."]
+media = ["beach", "street"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "add_media", media = "@street" },
+]
+expect = [
+  { check = "shows", media = "street", min = 1.9, max = 2.1 },
+  { check = "shows", media = "beach", min = 5.9, max = 6.1 },
+  { check = "no_gaps" },
+]
+solution = [[
+  { do = "trim", clip = "@clip:street", end = "8" },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "trim", clip = "@clip:beach", end = "2" },
+]
+fails = ["shows"]

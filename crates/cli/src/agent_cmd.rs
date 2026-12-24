@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use clap::{Args, Subcommand};
 use reframe_agent::conversation::{Conversation, Outcome};
@@ -18,6 +19,8 @@ use reframe_skills::Library;
 use reframe_tools::desk::Desk;
 use reframe_tools::policy::{Mode, Policy};
 use reframe_tools::{DRAFT, Tool};
+
+use crate::eval;
 
 #[derive(Subcommand)]
 pub enum AgentCommand {
@@ -42,6 +45,10 @@ pub enum AgentCommand {
         #[command(flatten)]
         helpers: HelperArgs,
     },
+    /// Give an agent the tasks of a suite and grade what comes out. It uses your key and costs money.
+    Eval(eval::EvalArgs),
+    /// Hold the graders of a suite against its own solutions and mistakes. No model, no cost.
+    EvalCheck(eval::CheckArgs),
     /// The models a key can use.
     Models {
         #[command(flatten)]
@@ -83,6 +90,9 @@ pub struct HelperArgs {
     /// Work without helpers, to compare.
     #[arg(long, conflicts_with_all = ["helper_model", "helpers"])]
     no_helpers: bool,
+    /// Have a first full cut reviewed by a helper that did not make it.
+    #[arg(long, conflicts_with = "no_helpers")]
+    reviews: bool,
 }
 
 impl HelperArgs {
@@ -107,6 +117,32 @@ pub struct Crew {
     pub staff: Staff,
     pub skills: Library,
     pub roster: Roster,
+}
+
+impl ModelArgs {
+    /// Asks the provider about the models that were named.
+    pub fn crew(&self, helpers: &HelperArgs, skills: bool) -> Result<Crew, String> {
+        let provider: SharedProvider = Arc::new(Paced::new(self.service.connect()?));
+        let mut main = settings(&*provider, &self.model, self.rounds)?;
+        if helpers.reviews {
+            main = main.with_reviews();
+        }
+        let helper = helpers.helper_model.as_ref();
+        let helper = helper.map(|name| settings(&*provider, name, self.rounds));
+        Ok(Crew {
+            staff: Staff {
+                provider,
+                main,
+                helper: helper.transpose()?,
+            },
+            skills: if skills {
+                Library::built_in()
+            } else {
+                Library::default()
+            },
+            roster: helpers.roster(),
+        })
+    }
 }
 
 fn service(text: &str) -> Result<Service, String> {
@@ -135,6 +171,8 @@ impl ServiceArgs {
 
 pub fn run(command: AgentCommand) -> Result<(), String> {
     match command {
+        AgentCommand::Eval(args) => eval::run(args),
+        AgentCommand::EvalCheck(args) => eval::check(&args),
         AgentCommand::Models { service } => {
             let models = service.connect()?.models(&Cancel::new());
             for model in models.map_err(|error| error.to_string())? {
@@ -151,33 +189,14 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
             no_skills,
             helpers,
         } => {
-            let provider: SharedProvider = Arc::new(Paced::new(model.service.connect()?));
-            let main = settings(&*provider, &model.model, model.rounds)?;
-            let helper = helpers.helper_model.as_ref();
-            let helper = helper
-                .map(|name| settings(&*provider, name, model.rounds))
-                .transpose()?;
             let mode = if plan { Mode::Plan } else { Mode::Edit };
-            let library = if no_skills {
-                Library::default()
-            } else {
-                Library::built_in()
-            };
+            let crew = model.crew(&helpers, !no_skills)?;
             if let Some(name) = &skill {
-                library.find(name).map_err(|error| error.to_string())?;
+                crew.skills.find(name).map_err(|error| error.to_string())?;
             }
             let message = Message {
                 skill,
                 ..Message::new(request)
-            };
-            let crew = Crew {
-                staff: Staff {
-                    provider,
-                    main,
-                    helper,
-                },
-                skills: library,
-                roster: helpers.roster(),
             };
             let outcome = edit(&project, crew, mode, message)?;
             match outcome {
@@ -218,24 +237,52 @@ pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<O
     if summary.recoverable_ops > 0 {
         return Err("this project holds unsaved edits; run `reframe recover` first".to_owned());
     }
+    let place = folder.join("conversations");
+    let conversation = Conversation::create(&place).map_err(|error| error.to_string())?;
+    let mut seat = seat(&crew, mode, conversation, &place, vec![message], print)?;
+    seat.desk
+        .attend(&mut state, || seat.agent.is_finished())
+        .map_err(|error| error.to_string())?;
+    Ok(seat.end()?.0)
+}
+
+/// An agent at work. Whoever owns the project serves the desk until it is over.
+pub struct Seat {
+    pub desk: Desk,
+    pub agent: JoinHandle<(Outcome, Conversation)>,
+}
+
+impl Seat {
+    pub fn is_over(&self) -> bool {
+        self.agent.is_finished()
+    }
+
+    pub fn end(self) -> Result<(Outcome, Conversation), String> {
+        self.agent.join().map_err(|_| "the agent broke".to_owned())
+    }
+}
+
+/// Starts an agent that works off `messages`, one turn each, until one does not finish.
+pub fn seat(
+    crew: &Crew,
+    mode: Mode,
+    mut conversation: Conversation,
+    place: &Path,
+    messages: Vec<Message>,
+    mut on_event: impl FnMut(Event) + Send + 'static,
+) -> Result<Seat, String> {
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::alone(mode, ["export", DRAFT]));
     // Nobody sits at a screen.
     let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user");
-    let place = folder.join("conversations");
-    let mut conversation = Conversation::create(&place).map_err(|error| error.to_string())?;
-    let kept = Conversation::helpers_folder(&place, conversation.id());
+    let kept = Conversation::helpers_folder(place, conversation.id());
     let kept = kept.map_err(|error| error.to_string())?;
     let workshop = ProjectWorkshop::new(caller.clone(), crew.skills.clone(), offered);
     let drafts = crew.roster.all().iter().any(|helper| helper.drafts);
-    let Staff {
-        provider,
-        main: settings,
-        ..
-    } = crew.staff.clone();
+    let (provider, settings) = (Arc::clone(&crew.staff.provider), crew.staff.main.clone());
     let helpers = Helpers::new(
-        crew.staff,
-        crew.roster,
+        crew.staff.clone(),
+        crew.roster.clone(),
         workshop,
         Room::DESKTOP,
         Some(kept),
@@ -244,24 +291,29 @@ pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<O
     let tools = ProjectTools::with_drafts(caller, |tool| {
         offered(tool) && (drafts || tool.name != DRAFT)
     });
-    let tools = Skilled::new(tools, crew.skills);
+    let tools = Skilled::new(tools, crew.skills.clone());
     let tools = Delegating::new(tools, helpers);
     let agent = std::thread::Builder::new().name("agent".to_owned());
     let agent = agent.spawn(move || {
-        Engine {
-            provider: &*provider,
-            tools: &tools,
-            settings: &settings,
-            mailbox: &(),
-            cancel: &Cancel::new(),
-            on_event: &mut print,
+        let mut outcome = Outcome::Finished;
+        for message in messages {
+            outcome = Engine {
+                provider: &*provider,
+                tools: &tools,
+                settings: &settings,
+                mailbox: &(),
+                cancel: &Cancel::new(),
+                on_event: &mut on_event,
+            }
+            .run(&mut conversation, message);
+            if outcome != Outcome::Finished {
+                break;
+            }
         }
-        .run(&mut conversation, message)
+        (outcome, conversation)
     });
     let agent = agent.map_err(|error| error.to_string())?;
-    desk.attend(&mut state, || agent.is_finished())
-        .map_err(|error| error.to_string())?;
-    agent.join().map_err(|_| "the agent broke".to_owned())
+    Ok(Seat { desk, agent })
 }
 
 fn report(helper: &Helper) {
