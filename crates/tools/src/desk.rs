@@ -4,11 +4,13 @@
 //! [`Desk::questions`] holds.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use reframe_core::Made;
 use reframe_media::CancelToken;
 use reframe_session::downloads::Offer;
 use reframe_session::error::AppError;
@@ -16,7 +18,7 @@ use reframe_session::state::EditorState;
 use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
-use crate::policy::{Approval, Decision, Mode, Policy, Step};
+use crate::policy::{Approval, Decision, Mode, Outside, Policy, Step};
 use crate::{Effect, Footage, Job, Question, Reply, Started};
 
 /// An edit is saved when nothing happened for so long.
@@ -59,6 +61,14 @@ enum Order {
     Footage {
         answer: Sender<Footage>,
     },
+    /// Something from outside: a call to allow, or a file it brought.
+    Outside {
+        seat: u64,
+        turn: Turn,
+        what: FromOutside,
+        cancel: CancelToken,
+        answer: Sender<Result<Reply>>,
+    },
     EndTurn {
         seat: u64,
         name: String,
@@ -71,6 +81,11 @@ enum Order {
         call: Handed,
         error: ToolError,
     },
+}
+
+enum FromOutside {
+    Call(Outside),
+    File(PathBuf, Option<Made>),
 }
 
 /// One agent at the desk, with its own permissions.
@@ -111,6 +126,8 @@ enum Waits {
     Approval(Approval),
     Question(Question),
     Models(Lacking),
+    /// Whether something may be sent to a server of the user.
+    Outside(Approval, Outside),
     Job(Job),
 }
 
@@ -379,6 +396,34 @@ impl Desk {
                 let _ = answer.send(Footage::of(state));
             }
             Order::Lacks { call, error } => self.refused(call, error, state),
+            Order::Outside {
+                seat,
+                turn,
+                what,
+                cancel,
+                answer,
+            } => {
+                let Some(place) = self.seats.get_mut(&seat) else {
+                    return;
+                };
+                let turn = place.turn(&turn, state);
+                let call = Handed {
+                    seat,
+                    turn,
+                    tool: String::new(),
+                    arguments: Value::Null,
+                    cancel,
+                    answer,
+                };
+                match what {
+                    FromOutside::Call(outside) => match place.policy.outside(&outside) {
+                        Ok(None) => call.answer(Ok(Reply::text(""))),
+                        Ok(Some(approval)) => self.keep(call, Waits::Outside(approval, outside)),
+                        Err(error) => call.answer(Err(error)),
+                    },
+                    FromOutside::File(path, made) => call.answer(bring_in(state, path, made)),
+                }
+            }
             Order::EndTurn { seat, name } => {
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
@@ -523,6 +568,7 @@ impl Desk {
                 Waits::Approval(approval) => Asked::Approval(approval.clone()),
                 Waits::Question(question) => Asked::Question(question.clone()),
                 Waits::Models(lacking) if !lacking.agreed => Asked::Models(lacking.offer.clone()),
+                Waits::Outside(approval, _) => Asked::Approval(approval.clone()),
                 Waits::Models(_) | Waits::Job(_) => return None,
             };
             let agent = self.seats.get(&open.call.seat)?.agent.clone();
@@ -538,7 +584,7 @@ impl Desk {
         let fits = |open: &mut Open| {
             matches!(
                 (&open.waits, &answer),
-                (Waits::Approval(_), Answer::Decision(_))
+                (Waits::Approval(_) | Waits::Outside(..), Answer::Decision(_))
                     | (Waits::Question(_), Answer::Text(_))
                     | (
                         Waits::Models(Lacking { agreed: false, .. }),
@@ -563,6 +609,17 @@ impl Desk {
                     Err(error) => self.refused(call, error, state),
                 }
             }
+            (Waits::Outside(_, outside), Answer::Decision(decision)) => {
+                if decision == Decision::No {
+                    call.answer(Err(ToolError::new(Code::Refused, "the user said no")));
+                    return Ok(());
+                }
+                if decision == Decision::Conversation {
+                    let seat = self.seats.get_mut(&call.seat).ok_or_else(over)?;
+                    seat.policy.allow_outside(&outside);
+                }
+                call.answer(Ok(Reply::text("")));
+            }
             (Waits::Models(mut lacking), Answer::Decision(Decision::Once)) => {
                 match state.download_models(&lacking.offer.agreed()) {
                     Ok(()) => {
@@ -585,6 +642,17 @@ impl Desk {
         }
         Ok(())
     }
+}
+
+/// Takes a file into the project the way every other one comes in.
+fn bring_in(state: &mut EditorState, path: PathBuf, made: Option<Made>) -> Result<Reply> {
+    if let Some(made) = made {
+        return Ok(Reply::text(state.import_made(&path, made)?.to_string()));
+    }
+    let report = state.import_media(&[path])?;
+    let made = report.imported.first();
+    let made = made.ok_or_else(|| ToolError::invalid("this is no picture, sound or video"))?;
+    Ok(Reply::text(made.to_string()))
 }
 
 impl Lacking {
@@ -723,17 +791,55 @@ impl Caller {
         arguments: Value,
         cancel: &CancelToken,
     ) -> Result<Reply> {
-        let (answer, answers) = channel();
-        let gone = || ToolError::new(Code::Failed, "the project is not open any more");
-        let order = Order::Call {
+        self.ask(cancel, |answer| Order::Call {
             seat: self.seat.seat,
             turn: turn.clone(),
             tool: tool.to_owned(),
             arguments,
             cancel: cancel.clone(),
             answer,
-        };
-        if !self.send(order) {
+        })
+    }
+
+    /// Returns once the user allowed a call of a tool from outside. The caller carries it out.
+    ///
+    /// # Errors
+    /// [`Code::Refused`] when it may not, by the mode or by the user's word.
+    pub fn may_call_outside(&self, turn: &Turn, call: Outside, cancel: &CancelToken) -> Result<()> {
+        let asked = self.send_outside(turn, FromOutside::Call(call), cancel);
+        asked.map(|_| ())
+    }
+
+    /// Takes a file that a tool from outside brought into the project, and returns its number.
+    /// `made` says who generated it.
+    pub fn bring_in(
+        &self,
+        turn: &Turn,
+        file: PathBuf,
+        made: Option<Made>,
+        cancel: &CancelToken,
+    ) -> Result<Reply> {
+        self.send_outside(turn, FromOutside::File(file, made), cancel)
+    }
+
+    fn send_outside(&self, turn: &Turn, what: FromOutside, cancel: &CancelToken) -> Result<Reply> {
+        self.ask(cancel, |answer| Order::Outside {
+            seat: self.seat.seat,
+            turn: turn.clone(),
+            what,
+            cancel: cancel.clone(),
+            answer,
+        })
+    }
+
+    fn ask(
+        &self,
+        cancel: &CancelToken,
+        order: impl FnOnce(Sender<Result<Reply>>) -> Order,
+    ) -> Result<Reply> {
+        let (answer, answers) = channel();
+        let gone = || ToolError::new(Code::Failed, "the project is not open any more");
+        if !self.send(order(answer)) {
             return Err(gone());
         }
         let mut told = false;

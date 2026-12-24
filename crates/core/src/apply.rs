@@ -293,12 +293,15 @@ impl Run {
             O::Batch { .. } | O::Alone { .. } => Err(OpError::BatchTooLarge),
             O::Restore { patch } => restore(p, patch),
 
-            O::ImportAsset { kind, path } => {
+            O::ImportAsset { kind, path, made } => {
                 if p.assets.iter().any(|a| &a.path == path) {
                     return Err(OpError::DuplicateAsset(path.clone()));
                 }
                 let id = p.alloc_id();
-                p.assets.push(Asset::new(id, *kind, path.clone()));
+                p.assets.push(Asset {
+                    made: made.clone(),
+                    ..Asset::new(id, *kind, path.clone())
+                });
                 Ok(())
             }
             O::RemoveAsset { asset } => {

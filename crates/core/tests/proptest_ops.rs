@@ -238,6 +238,7 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
         35 => Operation::ImportAsset {
             kind: reframe_core::project::AssetKind::Video,
             path: format!("media/gen{}.mp4", s.x),
+            made: None,
         },
         36 => Operation::SetSpeedCurve {
             clip,

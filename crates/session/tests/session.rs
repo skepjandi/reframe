@@ -1349,6 +1349,14 @@ fn every_action_errors_typed() {
         // models
         ("model_offer", json!({ "models": ["none"] }).to_string()),
         (
+            "save_vector",
+            json!({ "clip": 999_999, "path": bogus_out.display().to_string() }).to_string(),
+        ),
+        (
+            "import_vector",
+            json!({ "path": missing.display().to_string() }).to_string(),
+        ),
+        (
             "download_models",
             json!({ "models": ["u2netp"], "bytes": 1, "hosts": [] }).to_string(),
         ),

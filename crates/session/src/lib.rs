@@ -40,5 +40,6 @@ pub mod templates;
 pub mod text;
 pub mod transcribe;
 pub mod turns;
+pub mod vector;
 pub mod voiceover;
 pub mod waveform;

@@ -73,6 +73,10 @@ impl Tools for ProjectTools {
                         mime: "image/jpeg".to_owned(),
                         data: Arc::from(bytes),
                     }),
+                    Part::Mp4(bytes) => Block::Video(Media {
+                        mime: "video/mp4".to_owned(),
+                        data: Arc::from(bytes),
+                    }),
                 });
                 ToolOutput {
                     content: content.collect(),
@@ -155,6 +159,8 @@ impl Workshop for ProjectWorkshop {
                 && tool.effect <= most
                 && (sees || tool.name != "look")
                 && (self.offered)(tool)
+                // Their model may not take video, and it costs more than the rest together.
+                && tool.name != "watch"
         };
         let tools = ProjectTools::new(caller, offered);
         Ok(Box::new(Skilled::new(

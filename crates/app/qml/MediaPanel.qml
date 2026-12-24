@@ -183,7 +183,7 @@ ColumnLayout {
             addable: Theme.phone
             source: modelData.poster || ""
             kind: modelData.kind
-            title: modelData.name
+            title: modelData.made_by ? "Generated: " + modelData.name : modelData.name
             duration: modelData.duration
             missing: modelData.missing
             onActivated: Theme.phone ? root.assetAdded(String(modelData.id)) : root.assetSelected(String(modelData.id))

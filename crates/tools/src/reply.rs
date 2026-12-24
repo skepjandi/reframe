@@ -13,6 +13,8 @@ pub const MAX_TEXT: usize = 24_000;
 pub enum Part {
     Text(String),
     Jpeg(Vec<u8>),
+    /// A short recording, with sound.
+    Mp4(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

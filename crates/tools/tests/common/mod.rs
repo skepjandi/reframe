@@ -111,7 +111,7 @@ impl Bench {
                 Part::Text(text) => {
                     serde_json::from_str(text).unwrap_or_else(|_| text.clone().into())
                 }
-                Part::Jpeg(_) => panic!("text comes first"),
+                Part::Jpeg(_) | Part::Mp4(_) => panic!("text comes first"),
             },
             Err(error) => panic!("{name}: {error:?}"),
         }

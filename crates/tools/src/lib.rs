@@ -27,6 +27,7 @@ mod smart;
 mod speech;
 pub mod time;
 mod view;
+mod watch;
 
 pub use apply::MAX_EDITS;
 pub use catalogue::{Call, Covered, DRAFT, Effect, Tool, catalogue, coverage, reference};

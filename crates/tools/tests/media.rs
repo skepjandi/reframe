@@ -43,6 +43,33 @@ fn a_file_is_seen_and_heard_before_it_is_placed() {
 }
 
 #[test]
+fn a_short_part_can_be_watched_with_its_sound() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let watched = bench.call("watch", json!({ "media": video, "from": "1", "to": "2.5" }));
+    let watched = watched.unwrap();
+    let Part::Mp4(file) = &watched.parts[1] else {
+        panic!("no video: {watched:?}");
+    };
+    let kept = tempfile::NamedTempFile::with_suffix(".mp4").unwrap();
+    std::fs::write(kept.path(), file).unwrap();
+    let info = reframe_media::probe(kept.path()).unwrap();
+    let seconds = info.duration.as_secs_f64();
+    assert!((1.4..=1.6).contains(&seconds), "{seconds}");
+    let picture = info.video.as_ref().unwrap();
+    assert!(picture.width.max(picture.height) <= 480 && info.audio.is_some());
+    let fails = |bench: &mut Bench, from, to| {
+        let error = bench.fails("watch", json!({ "media": video, "from": from, "to": to }));
+        error.field.unwrap()
+    };
+    assert_eq!(fails(&mut bench, "3", "3"), "from");
+    let whole = json!({ "do": "add_media", "media": video });
+    bench.edit(json!([whole, whole, whole, whole]));
+    let error = bench.fails("watch", json!({ "from": "0", "to": "31" }));
+    assert_eq!(error.field.as_deref(), Some("to"));
+}
+
+#[test]
 fn the_timeline_is_seen_as_it_is_cut() {
     let mut bench = Bench::new();
     let video = bench.video.0;

@@ -32,7 +32,7 @@ fn seconds(value: &Value) -> f64 {
 fn size(reply: &Reply) -> (u32, u32) {
     let pictures = reply.parts.iter().filter_map(|part| match part {
         Part::Jpeg(jpeg) => Some(ImageSource::from_bytes(jpeg).unwrap()),
-        Part::Text(_) => None,
+        Part::Text(_) | Part::Mp4(_) => None,
     });
     let pictures: Vec<ImageSource> = pictures.collect();
     assert_eq!(pictures.len(), 1);
@@ -42,7 +42,7 @@ fn size(reply: &Reply) -> (u32, u32) {
 fn text(reply: &Reply) -> &str {
     match &reply.parts[0] {
         Part::Text(text) => text,
-        Part::Jpeg(_) => panic!("text comes first"),
+        Part::Jpeg(_) | Part::Mp4(_) => panic!("text comes first"),
     }
 }
 

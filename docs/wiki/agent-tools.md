@@ -81,6 +81,18 @@ Effect: read.
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
 
+## `watch`
+
+Watch up to 30 seconds move, with sound, of the timeline or of a media file. For what still pictures cannot show: whether a movement is smooth, a cut falls on the beat, an animation looks right. It costs more than `look`, so find the place first.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string |  |
+| `media` | number or text, optional | Watch this file in its own time. Without it, the timeline |
+| `to` | string | At most 30 seconds later |
+
 ## `listen`
 
 Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music.
@@ -356,4 +368,6 @@ Effect: file.
 | `start_dictation` | only the user switches the microphone on |
 | `stop_dictation` | only the user switches the microphone on |
 | `close_dictation` | only the user switches the microphone on |
+| `import_vector` | only the user picks files |
+| `save_vector` | only the user picks files |
 | `cancel_export` | stopping the turn stops its tools |
