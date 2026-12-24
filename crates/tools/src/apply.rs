@@ -22,7 +22,9 @@ use reframe_session::state::EditorState;
 use reframe_session::{dispatch, props};
 use serde_json::{Map, Value, json};
 
-use crate::edit::{AgentEdit, Change, Ease, Key, Layer, NewTrack, Point, Ref, Setting, Side, Slot};
+use crate::edit::{
+    AgentEdit, Change, ControlValue, Ease, Key, Layer, NewTrack, Point, Ref, Setting, Side, Slot,
+};
 use crate::error::{Code, Result, ToolError};
 use crate::time::{Time, show};
 
@@ -309,6 +311,31 @@ impl Run<'_> {
                 self.act(None, |state| {
                     state.set_chart(Some(clip), data.as_deref(), &set)
                 })?;
+            }
+            AgentEdit::AddTemplate {
+                template,
+                values,
+                at,
+                duration,
+                r#as,
+            } => {
+                let at = self.time(at, "at")?;
+                let duration = self.opt_time(duration.as_ref(), "duration")?;
+                let values = values.iter().map(|v| (v.control.clone(), json!(v.value)));
+                let values = values.collect();
+                let made = self.act(None, |state| {
+                    state.add_template(template, &values, None, Some(at), duration)
+                })?;
+                let clip = self.new_clip(&made);
+                self.name(r#as.as_ref(), clip)?;
+            }
+            AgentEdit::SetControls { clip, values } => {
+                let clip = self.clip(clip)?.id;
+                for ControlValue { control, value } in values {
+                    self.act(None, |state| {
+                        state.set_control(Some(clip), control, json!(value))
+                    })?;
+                }
             }
             AgentEdit::AddSticker {
                 media,

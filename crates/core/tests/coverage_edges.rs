@@ -1,19 +1,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
-use std::collections::BTreeMap;
-
 use common::*;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{AnimationPreset, AnimationSlot};
 use reframe_core::op::{ChangeKind, ChangeSet, Edge};
-use reframe_core::project::{Asset, AssetKind, Id, Project, Track, TrackKind};
+use reframe_core::project::{AssetKind, Id, TrackKind};
 use reframe_core::property::{MaskParam, PropertyPath};
-use reframe_core::template::{Slot, SlotFill, SlotKind, Template};
 use reframe_core::text::TextContent;
 use reframe_core::visual::{Mask, MaskShape, Transition};
-use reframe_core::{Background, Canvas, Clip, ClipKind, FrameRate, Operation, Rgba, Ticks, apply};
+use reframe_core::{Background, Canvas, Clip, ClipKind, FrameRate, Operation, Rgba, Ticks};
 
 #[test]
 fn clip_asset_and_property_accessors_cover_every_kind() {
@@ -425,126 +422,6 @@ fn head_trim_with_a_speed_curve_moves_the_curve_offset() {
         },
     );
     assert_eq!(clip(&f.project, f.b).speed.curve_offset, Ticks::ZERO);
-}
-
-#[test]
-fn templates_reach_slots_inside_compounds_and_remap_stickers() {
-    let mut p = Project::untitled();
-    let img = p.alloc_id();
-    let vid = p.alloc_id();
-    p.assets
-        .push(Asset::new(img, AssetKind::Image, "media/i.png".into()));
-    p.assets
-        .push(Asset::new(vid, AssetKind::Video, "media/v.mp4".into()));
-    let inner_main = p.alloc_id();
-    let inner_clip = p.alloc_id();
-    let mut inner = reframe_core::project::Timeline::new(inner_main);
-    inner.main.clips.push(Clip::media(
-        inner_clip,
-        vid,
-        Ticks::ZERO,
-        secs(2),
-        Ticks::ZERO,
-    ));
-    let compound = p.alloc_id();
-    p.timeline.main.clips.push(Clip::new(
-        compound,
-        ClipKind::Compound {
-            timeline: Box::new(inner),
-        },
-        Ticks::ZERO,
-        secs(2),
-        Ticks::ZERO,
-    ));
-    let sticker = p.alloc_id();
-    let freeze = p.alloc_id();
-    let track = p.alloc_id();
-    p.timeline.overlay.push(Track {
-        id: track,
-        clips: vec![
-            Clip::new(
-                sticker,
-                ClipKind::Sticker { asset: img },
-                Ticks::ZERO,
-                secs(1),
-                Ticks::ZERO,
-            ),
-            Clip::new(
-                freeze,
-                ClipKind::Freeze {
-                    asset: vid,
-                    source_time: Ticks::ZERO,
-                },
-                secs(1),
-                secs(1),
-                Ticks::ZERO,
-            ),
-        ],
-        ..Track::new(track)
-    });
-    p.validate().unwrap();
-    let template = Template {
-        name: "Nested".into(),
-        project: p,
-        slots: vec![
-            Slot {
-                name: "inner".into(),
-                clip: inner_clip,
-                kind: SlotKind::Media,
-            },
-            Slot {
-                name: "sticker".into(),
-                clip: sticker,
-                kind: SlotKind::Media,
-            },
-            Slot {
-                name: "freeze".into(),
-                clip: freeze,
-                kind: SlotKind::Media,
-            },
-        ],
-    };
-    template.validate().unwrap();
-    let mut target = fixture().project;
-    let fixture_ids = fixture();
-    let fills: BTreeMap<_, _> = [
-        (
-            "inner".to_owned(),
-            SlotFill::Asset {
-                asset: fixture_ids.video2,
-            },
-        ),
-        (
-            "sticker".to_owned(),
-            SlotFill::Asset {
-                asset: fixture_ids.image,
-            },
-        ),
-    ]
-    .into();
-    apply(
-        &mut target,
-        Operation::ApplyTemplate {
-            template: Box::new(template),
-            fills,
-        },
-    )
-    .unwrap();
-    let ClipKind::Compound { timeline } = &target.timeline.main.clips[0].kind else {
-        panic!()
-    };
-    assert_eq!(timeline.main.clips[0].asset(), Some(fixture_ids.video2));
-    assert_eq!(
-        target.timeline.overlay[0].clips[0].asset(),
-        Some(fixture_ids.image)
-    );
-    let freeze_asset = target.timeline.overlay[0].clips[1].asset().unwrap();
-    assert_eq!(
-        target.asset(freeze_asset).unwrap().path,
-        "media/v.mp4",
-        "unfilled slots keep the template's own asset"
-    );
-    target.validate().unwrap();
 }
 
 #[test]

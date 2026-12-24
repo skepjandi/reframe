@@ -1,0 +1,190 @@
+{
+ "template_version": 1,
+ "name": "Callout",
+ "description": "An arrow with words that point at something",
+ "duration": 3528000000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 3,
+    "name": "Callout",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 24,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Arrow",
+       "kind": {
+        "type": "path",
+        "data": "M 10 130 C 60 30 170 10 250 60 M 205 20 L 252 61 L 196 88",
+        "view": [
+         260.0,
+         140.0
+        ]
+       },
+       "width": 300.0,
+       "height": 160.0,
+       "stroke": {
+        "paint": {
+         "type": "solid",
+         "color": "#FFB020FF accent"
+        },
+        "width": 12.0,
+        "cap": "round",
+        "join": "round"
+       }
+      },
+      {
+       "id": 2,
+       "name": "Words",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Look here",
+         "size": 60,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "background": {
+          "color": "#1E2733FF surface",
+          "padding": 20,
+          "corner_radius": 8
+         }
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Words",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Colour",
+    "kind": {
+     "type": "color"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/stroke/paint/color"
+     }
+    ]
+   },
+   {
+    "name": "Points to",
+    "kind": {
+     "type": "choice",
+     "options": [
+      {
+       "name": "Up right",
+       "set": [
+        {
+         "node": 1,
+         "field": "/scale_x",
+         "value": 1.0
+        },
+        {
+         "node": 1,
+         "field": "/scale_y",
+         "value": 1.0
+        }
+       ]
+      },
+      {
+       "name": "Up left",
+       "set": [
+        {
+         "node": 1,
+         "field": "/scale_x",
+         "value": -1.0
+        },
+        {
+         "node": 1,
+         "field": "/scale_y",
+         "value": 1.0
+        }
+       ]
+      },
+      {
+       "name": "Down right",
+       "set": [
+        {
+         "node": 1,
+         "field": "/scale_x",
+         "value": 1.0
+        },
+        {
+         "node": 1,
+         "field": "/scale_y",
+         "value": -1.0
+        }
+       ]
+      },
+      {
+       "name": "Down left",
+       "set": [
+        {
+         "node": 1,
+         "field": "/scale_x",
+         "value": -1.0
+        },
+        {
+         "node": 1,
+         "field": "/scale_y",
+         "value": -1.0
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "draw",
+   "slot": "in",
+   "duration": 423360000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 282240000,
+   "node": 2,
+   "delay": 282240000
+  },
+  {
+   "id": 1002,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

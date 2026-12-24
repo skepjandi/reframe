@@ -1,305 +1,249 @@
-//! Templates: a project plus named, replaceable slots. A template is data only (no scripts); it is
-//! applied through the `ApplyTemplate` operation, so it is validated like any other edit.
+//! Templates: a graphic with controls in a file of its own, ready to be put into any project.
 //!
-//! Applying a template replaces the target project's canvas, timeline, markers and captions with
-//! the template's, with every id re-allocated from the target project. The template's own assets
-//! are appended to the target's assets. Slots let the user drop their media or text into the
-//! template's clips; slots left unfilled keep the template's placeholder content.
+//! A template is data from anyone. It holds no assets and names none: its pictures are empty until
+//! somebody chooses one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::clip::{Clip, ClipKind};
-use crate::graphic::NodeKind;
-use crate::project::{Asset, AssetKind, Id, Project, ProjectError, Timeline};
+use crate::graphic::{Graphic, NodeKind, refresh_nodes};
+use crate::keyframe::{KeyValue, KeyframeTrack};
+use crate::motion::Animation;
+use crate::op::OpError;
+use crate::project::{Id, MAX_NAME_CHARS, Project};
+use crate::property::PropertyPath;
+use crate::time::{TICKS_PER_SECOND, Ticks};
+use crate::visual::{check, is_default};
 
-pub const MAX_SLOTS: usize = 256;
-pub const MAX_SLOT_NAME: usize = 64;
-pub const MAX_FILL_TEXT_CHARS: usize = crate::text::MAX_TEXT_CHARS;
+pub const MAX_TEMPLATE_BYTES: usize = 4 * 1024 * 1024;
+/// The format this build writes and the newest it reads.
+pub const TEMPLATE_VERSION: u32 = 1;
+const MAX_LENGTH: Ticks = Ticks(60 * 60 * TICKS_PER_SECOND);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum SlotKind {
-    /// A media, sticker or freeze clip whose asset the user replaces.
-    Media,
-    /// A text clip whose words the user replaces.
-    Text,
+/// The templates that come with reframe.
+const INCLUDED: [(&str, &str); 15] = [
+    (
+        "title",
+        include_str!("../../../assets/templates/title.json"),
+    ),
+    (
+        "kinetic-title",
+        include_str!("../../../assets/templates/kinetic-title.json"),
+    ),
+    (
+        "lower-third",
+        include_str!("../../../assets/templates/lower-third.json"),
+    ),
+    (
+        "name-tag",
+        include_str!("../../../assets/templates/name-tag.json"),
+    ),
+    (
+        "quote",
+        include_str!("../../../assets/templates/quote.json"),
+    ),
+    (
+        "big-number",
+        include_str!("../../../assets/templates/big-number.json"),
+    ),
+    ("list", include_str!("../../../assets/templates/list.json")),
+    (
+        "comparison",
+        include_str!("../../../assets/templates/comparison.json"),
+    ),
+    (
+        "call-to-action",
+        include_str!("../../../assets/templates/call-to-action.json"),
+    ),
+    (
+        "end-card",
+        include_str!("../../../assets/templates/end-card.json"),
+    ),
+    (
+        "logo-reveal",
+        include_str!("../../../assets/templates/logo-reveal.json"),
+    ),
+    (
+        "callout",
+        include_str!("../../../assets/templates/callout.json"),
+    ),
+    (
+        "highlight-box",
+        include_str!("../../../assets/templates/highlight-box.json"),
+    ),
+    (
+        "progress",
+        include_str!("../../../assets/templates/progress.json"),
+    ),
+    (
+        "chapter-card",
+        include_str!("../../../assets/templates/chapter-card.json"),
+    ),
+];
+
+pub fn template_ids() -> impl Iterator<Item = &'static str> {
+    INCLUDED.iter().map(|(id, _)| *id)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Slot {
-    pub name: String,
-    /// A clip of the template's project.
-    pub clip: Id,
-    pub kind: SlotKind,
-}
-
-/// What the user puts into a slot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum SlotFill {
-    /// An asset of the project the template is applied to.
-    Asset {
-        asset: Id,
-    },
-    Text {
-        text: String,
-    },
+pub fn template(id: &str) -> Option<Template> {
+    let (_, text) = INCLUDED.iter().find(|(known, _)| *known == id)?;
+    Template::parse(text.as_bytes()).ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Template {
+    pub template_version: u32,
     pub name: String,
-    pub project: Project,
-    pub slots: Vec<Slot>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// How long it is unless something else is asked for.
+    pub duration: Ticks,
+    pub graphic: Graphic,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<Animation>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyframes: BTreeMap<PropertyPath, KeyframeTrack<KeyValue>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum TemplateError {
-    #[error("template project is invalid: {0}")]
-    Project(ProjectError),
-    #[error("template has more than {MAX_SLOTS} slots")]
-    TooManySlots,
-    #[error("slot name {0:?} is empty, too long or used twice")]
-    BadSlotName(String),
-    #[error("slot {0:?} names a clip that is not in the template, or of the wrong kind")]
-    BadSlotClip(String),
-    #[error("there is no slot named {0:?}")]
-    UnknownSlot(String),
-    #[error("slot {0:?} cannot take that kind of fill")]
-    WrongFill(String),
-    #[error("slot {slot:?}: asset {asset:?} is missing or of the wrong kind")]
-    BadFillAsset { slot: String, asset: Id },
-    #[error("slot {0:?}: text is too long")]
-    FillTooLong(String),
-}
-
-pub(crate) fn visit_clips(timeline: &mut Timeline, f: &mut dyn FnMut(&mut Clip)) {
-    let tracks = std::iter::once(&mut timeline.main)
-        .chain(timeline.overlay.iter_mut())
-        .chain(timeline.audio.iter_mut());
-    for track in tracks {
-        for clip in &mut track.clips {
-            f(clip);
-            if let ClipKind::Compound { timeline } = &mut clip.kind {
-                visit_clips(timeline, f);
-            }
-        }
-    }
-}
-
-fn find_clip(timeline: &Timeline, id: Id) -> Option<&Clip> {
-    for (track, _) in timeline.tracks() {
-        for clip in &track.clips {
-            if clip.id == id {
-                return Some(clip);
-            }
-            if let ClipKind::Compound { timeline } = &clip.kind
-                && let Some(found) = find_clip(timeline, id)
-            {
-                return Some(found);
-            }
-        }
-    }
-    None
-}
-
-fn slot_fits(clip: &Clip, kind: SlotKind) -> bool {
-    match kind {
-        SlotKind::Media => matches!(
-            clip.kind,
-            ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Freeze { .. }
-        ),
-        SlotKind::Text => matches!(clip.kind, ClipKind::Text(_)),
-    }
+    #[error("a template has at most {MAX_TEMPLATE_BYTES} bytes")]
+    TooLarge,
+    #[error("this is not a template: {0}")]
+    Malformed(#[from] serde_json::Error),
+    #[error("the template needs a newer version of reframe")]
+    Newer,
+    #[error("the template has a value that is not allowed: {0}")]
+    Invalid(String),
 }
 
 impl Template {
+    /// Reads a template file, from anyone.
+    pub fn parse(data: &[u8]) -> Result<Template, TemplateError> {
+        if data.len() > MAX_TEMPLATE_BYTES {
+            return Err(TemplateError::TooLarge);
+        }
+        // The version first: a newer file may have fields that are not known here.
+        #[derive(Deserialize)]
+        struct Version {
+            template_version: u32,
+        }
+        let Version { template_version } = serde_json::from_slice(data)?;
+        if template_version > TEMPLATE_VERSION {
+            return Err(TemplateError::Newer);
+        }
+        let template: Template = serde_json::from_slice(data)?;
+        template.validate()?;
+        Ok(template)
+    }
+
+    /// Whether it can be put into a project, by doing so.
     pub fn validate(&self) -> Result<(), TemplateError> {
-        self.project.validate().map_err(TemplateError::Project)?;
-        if self.slots.len() > MAX_SLOTS {
-            return Err(TemplateError::TooManySlots);
-        }
-        let mut names = BTreeSet::new();
-        for slot in &self.slots {
-            let name_ok = !slot.name.is_empty()
-                && slot.name.chars().count() <= MAX_SLOT_NAME
-                && slot.name.chars().all(|c| !c.is_control());
-            if !name_ok || !names.insert(slot.name.as_str()) {
-                return Err(TemplateError::BadSlotName(slot.name.clone()));
-            }
-            let fits = find_clip(&self.project.timeline, slot.clip)
-                .is_some_and(|clip| slot_fits(clip, slot.kind));
-            if !fits {
-                return Err(TemplateError::BadSlotClip(slot.name.clone()));
-            }
-        }
-        Ok(())
+        let invalid = |field: &str| TemplateError::Invalid(field.to_owned());
+        let named = |text: &str| text.chars().count() <= MAX_NAME_CHARS && !text.contains('\0');
+        let good = !self.name.trim().is_empty() && named(&self.name) && named(&self.description);
+        check(good, "template.name").map_err(invalid)?;
+        let length = self.duration > Ticks::ZERO && self.duration <= MAX_LENGTH;
+        check(length, "template.duration").map_err(invalid)?;
+        let known = (1..=TEMPLATE_VERSION).contains(&self.template_version);
+        check(known, "template.version").map_err(invalid)?;
+        let assets = self.graphic.assets().is_empty();
+        check(assets, "template.graphic: it names a picture").map_err(invalid)?;
+        let mut tidy = self.graphic.clone();
+        tidy.tidy_controls();
+        let pointing = tidy.controls == self.graphic.controls;
+        check(pointing, "template.graphic: a control points at nothing").map_err(invalid)?;
+        let mut project = Project::scratch();
+        let track = project.timeline.main.id;
+        let add = crate::op::Operation::AddTemplate {
+            track,
+            start: Ticks::ZERO,
+            duration: None,
+            template: Box::new(self.clone()),
+            values: BTreeMap::new(),
+        };
+        let added = crate::apply::apply(&mut project, add);
+        added.map(drop).map_err(|e| invalid(&e.to_string()))
     }
 
-    fn slot(&self, name: &str) -> Result<&Slot, TemplateError> {
-        self.slots
-            .iter()
-            .find(|s| s.name == name)
-            .ok_or_else(|| TemplateError::UnknownSlot(name.to_owned()))
+    /// The clip for a project, with ids of that project and its controls set to `values`.
+    pub(crate) fn clip(
+        &self,
+        start: Ticks,
+        duration: Option<Ticks>,
+        values: &BTreeMap<String, Value>,
+        alloc: &mut dyn FnMut() -> Id,
+    ) -> Result<Clip, OpError> {
+        let mut graphic = self.graphic.clone();
+        let mut renames = BTreeMap::new();
+        let id = alloc();
+        refresh_nodes(&mut graphic.nodes, alloc, &mut renames);
+        graphic.rename_targets(&renames);
+        for (name, value) in values {
+            graphic.set_control(name, value)?;
+        }
+        let kind = ClipKind::Graphic(Box::new(graphic));
+        let duration = duration.unwrap_or(self.duration);
+        let mut clip = Clip::new(id, kind, start, duration, Ticks::ZERO);
+        let fresh = |node: Id| {
+            renames
+                .get(&node)
+                .copied()
+                .ok_or(OpError::MissingNode(node))
+        };
+        for (path, track) in &self.keyframes {
+            let path = match path.clone() {
+                PropertyPath::Node { node, property } => PropertyPath::Node {
+                    node: fresh(node)?,
+                    property,
+                },
+                other => other,
+            };
+            clip.keyframes.insert(path, track.clone());
+        }
+        let mut animations = self.animations.clone();
+        for animation in &mut animations {
+            if let Some(node) = animation.node {
+                animation.node = Some(fresh(node)?);
+            }
+        }
+        crate::motion::edit::add(&mut clip, &animations, alloc)?;
+        Ok(clip)
     }
-}
 
-/// Replace `target`'s canvas, timeline, markers and captions with the template's, filled from
-/// `fills`. Allocates ids from `target`; the caller validates the result and discards it on error.
-pub(crate) fn instantiate(
-    target: &mut Project,
-    template: &Template,
-    fills: &BTreeMap<String, SlotFill>,
-) -> Result<(), TemplateError> {
-    template.validate()?;
-    let mut timeline = template.project.timeline.clone();
-
-    let mut asset_map = BTreeMap::new();
-    let mut new_assets = Vec::new();
-    for asset in &template.project.assets {
-        let id = target.alloc_id();
-        asset_map.insert(asset.id, id);
-        new_assets.push(Asset {
-            id,
-            ..asset.clone()
+    /// A template of a graphic clip as it is now. Its pictures become empty ones.
+    pub fn of(clip: &Clip, name: &str) -> Option<Template> {
+        let ClipKind::Graphic(graphic) = &clip.kind else {
+            return None;
+        };
+        let mut graphic = (**graphic).clone();
+        graphic.visit_mut(&mut |node| {
+            if let NodeKind::Image { asset, .. } = &mut node.kind {
+                *asset = Id(0);
+            }
         });
-    }
-
-    // Fills are keyed by the template's own clip ids, before ids are replaced.
-    let mut asset_fills: BTreeMap<Id, Id> = BTreeMap::new();
-    let mut text_fills: BTreeMap<Id, String> = BTreeMap::new();
-    for (name, fill) in fills {
-        let slot = template.slot(name)?;
-        match (slot.kind, fill) {
-            (SlotKind::Media, SlotFill::Asset { asset }) => {
-                let usable = target
-                    .asset(*asset)
-                    .is_some_and(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image));
-                if !usable {
-                    return Err(TemplateError::BadFillAsset {
-                        slot: name.clone(),
-                        asset: *asset,
-                    });
-                }
-                asset_fills.insert(slot.clip, *asset);
-            }
-            (SlotKind::Text, SlotFill::Text { text }) => {
-                if text.chars().count() > MAX_FILL_TEXT_CHARS {
-                    return Err(TemplateError::FillTooLong(name.clone()));
-                }
-                text_fills.insert(slot.clip, text.clone());
-            }
-            _ => return Err(TemplateError::WrongFill(name.clone())),
+        if graphic.controls.is_empty() {
+            graphic.controls = graphic.suggested_controls();
         }
+        let of_nodes = |path: &PropertyPath| matches!(path, PropertyPath::Node { .. });
+        let keyframes = clip.keyframes.iter().filter(|(path, _)| of_nodes(path));
+        // Those that listen need a sound of this project.
+        let animations = clip.animations.iter().filter(|a| a.listen.is_none());
+        Some(Template {
+            template_version: TEMPLATE_VERSION,
+            name: name.to_owned(),
+            description: String::new(),
+            duration: clip.duration,
+            graphic,
+            animations: animations.cloned().collect(),
+            keyframes: keyframes
+                .map(|(path, track)| (path.clone(), track.clone()))
+                .collect(),
+        })
     }
-
-    let remap = |id: Id| asset_map.get(&id).copied().unwrap_or(id);
-    visit_clips(&mut timeline, &mut |clip| {
-        if let Some(asset) = asset_fills.get(&clip.id) {
-            // What was said in the template's own file is not said in the new one.
-            clip.captions = None;
-            match &mut clip.kind {
-                ClipKind::Media { asset: a }
-                | ClipKind::Sticker { asset: a }
-                | ClipKind::Freeze { asset: a, .. } => *a = *asset,
-                _ => {}
-            }
-        } else {
-            match &mut clip.kind {
-                ClipKind::Media { asset }
-                | ClipKind::Sticker { asset }
-                | ClipKind::Freeze { asset, .. } => *asset = remap(*asset),
-                ClipKind::Graphic(graphic) => graphic.visit_mut(&mut |node| {
-                    if let NodeKind::Image { asset, .. } = &mut node.kind {
-                        *asset = remap(*asset);
-                    }
-                }),
-                _ => {}
-            }
-        }
-        if let (Some(text), ClipKind::Text(content)) = (text_fills.get(&clip.id), &mut clip.kind) {
-            content.text.clone_from(text);
-        }
-        clip.lut = clip.lut.map(remap);
-    });
-
-    let mut old_ids = Vec::new();
-    timeline.collect_ids(&mut old_ids);
-    let main_id = target.timeline.main.id;
-    timeline.refresh_ids(&mut || target.alloc_id());
-    timeline.main.id = main_id;
-    let mut new_ids = Vec::new();
-    timeline.collect_ids(&mut new_ids);
-    let id_map: BTreeMap<Id, Id> = old_ids.into_iter().zip(new_ids).collect();
-    visit_clips(&mut timeline, &mut |clip| {
-        if let Some(from) = clip.audio.extracted_from {
-            clip.audio.extracted_from = id_map.get(&from).copied();
-        }
-    });
-
-    let mut markers = template.project.markers.clone();
-    for marker in &mut markers {
-        marker.id = target.alloc_id();
-    }
-    let mut captions = template.project.captions.clone();
-    let mut set_ids = BTreeMap::new();
-    for set in &mut captions.sets {
-        let id = target.alloc_id();
-        set_ids.insert(std::mem::replace(&mut set.id, id), id);
-    }
-    let in_sets = captions.sets.iter_mut().flat_map(|set| &mut set.cues);
-    for cue in captions.cues.iter_mut().chain(in_sets) {
-        cue.id = target.alloc_id();
-    }
-    let mut groups = template.project.groups.clone();
-    let mut group_ids = BTreeMap::new();
-    for group in &mut groups {
-        let id = target.alloc_id();
-        group_ids.insert(std::mem::replace(&mut group.id, id), id);
-    }
-    for group in &mut groups {
-        group.parent = group.parent.and_then(|id| group_ids.get(&id).copied());
-    }
-    let mut link_ids = BTreeMap::new();
-    visit_clips(&mut timeline, &mut |clip| {
-        clip.group = clip.group.and_then(|id| group_ids.get(&id).copied());
-        if let Some(link) = &mut clip.link {
-            link.id = *link_ids.entry(link.id).or_insert_with(|| target.alloc_id());
-        }
-        clip.captions = clip.captions.and_then(|set| set_ids.get(&set).copied());
-    });
-
-    target.assets.extend(new_assets);
-    target.canvas = template.project.canvas.clone();
-    target.timeline = timeline;
-    target.markers = markers;
-    // Notes are about the video that was there before.
-    target.pins = Vec::new();
-    target.captions = captions;
-    target.groups = groups;
-    Ok(())
-}
-
-/// Build the validated `ApplyTemplate` operation for `project`: the template is instantiated on a
-/// scratch copy first, so an operation returned here applies cleanly to this project state.
-pub fn apply_template(
-    project: &Project,
-    template: &Template,
-    fills: BTreeMap<String, SlotFill>,
-) -> Result<crate::op::Operation, crate::op::OpError> {
-    let operation = crate::op::Operation::ApplyTemplate {
-        template: Box::new(template.clone()),
-        fills,
-    };
-    let mut scratch = project.clone();
-    crate::apply::apply(&mut scratch, operation.clone())?;
-    Ok(operation)
 }

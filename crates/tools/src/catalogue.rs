@@ -195,12 +195,13 @@ impl Call {
             Call::GetTranscript(args) => speech::transcript(state, args)?,
             Call::ListCatalog(args) => {
                 let args = args.clone();
-                let kits = match args.of {
+                let own = match args.of {
                     read::Catalog::BrandKits => state.kits(),
+                    read::Catalog::Templates => state.templates(),
                     _ => Value::Null,
                 };
                 // Looking for fonts reads the disk.
-                Started::Work(Box::new(move |_| read::catalog(&args, &kits)))
+                Started::Work(Box::new(move |_| read::catalog(&args, &own)))
             }
             Call::Look(args) => Started::Work(look::look(state, args)?),
             Call::Watch(args) => Started::Work(watch::watch(state, args)?),
@@ -465,8 +466,26 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "cancel_transcription",
             Left("stopping the turn stops its tools"),
         ),
-        ("list_templates", Left(FILES)),
-        ("apply_template", Left(FILES)),
+        ("templates", By("list_catalog")),
+        ("add_template", By("apply_edits add_template")),
+        ("controls", By("get_clips")),
+        ("set_control", By("apply_edits set_controls")),
+        (
+            "detach_template",
+            Left("the controls are for the user to keep or give up"),
+        ),
+        (
+            "save_template",
+            Left("the templates of the user are theirs"),
+        ),
+        (
+            "delete_template",
+            Left("the templates of the user are theirs"),
+        ),
+        ("import_template", Left(FILES)),
+        ("export_template", Left(FILES)),
+        ("start_batch", Left(FILES)),
+        ("save_batch_table", Left(FILES)),
         ("generate_proxies", Left(SETTINGS)),
         ("cancel_proxies", Left(SETTINGS)),
         ("set_use_proxies", Left(SETTINGS)),

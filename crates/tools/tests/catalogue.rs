@@ -119,7 +119,7 @@ fn schemas_use_only_what_every_provider_reads() {
         .filter(|t| t.name != "watch")
         .map(|t| t.parameters.to_string().len() + t.description.len());
     let all: usize = all.sum();
-    assert!(all < 36_000, "the catalogue has grown to {all} letters");
+    assert!(all < 40_000, "the catalogue has grown to {all} letters");
 }
 
 #[test]

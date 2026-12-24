@@ -92,20 +92,6 @@ pub fn catalog_json() -> Value {
     json!({"installed": true, "packs": packs})
 }
 
-/// The files of every pack of `kind`, in catalog order.
-pub fn files_of_kind(kind: &str) -> Vec<PathBuf> {
-    let Some((_, catalog)) = catalog() else {
-        return Vec::new();
-    };
-    catalog
-        .packs
-        .iter()
-        .filter(|pack| pack.kind == kind)
-        .flat_map(|pack| &pack.assets)
-        .filter_map(|entry| asset_path(&entry.key).map(|(path, _)| path))
-        .collect()
-}
-
 /// Resolves a manifest key to its pack file and kind. Absolute paths, parent components and
 /// symlinks escaping the packs folder are rejected before the caller reaches the import path.
 pub fn asset_path(key: &str) -> Option<(PathBuf, String)> {
@@ -156,7 +142,7 @@ mod tests {
     fn catalog_lists_all_importable_packs_and_resolves_only_pack_paths() {
         let value = catalog_json();
         assert_eq!(value["installed"], true);
-        assert_eq!(value["packs"].as_array().map(Vec::len), Some(5));
+        assert_eq!(value["packs"].as_array().map(Vec::len), Some(4));
         for key in [
             "luts/warm-gold",
             "sfx/ding",

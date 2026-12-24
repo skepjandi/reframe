@@ -102,14 +102,6 @@ fn every_listed_asset_validates_with_its_real_format_parser() {
                         .unwrap_or_else(|e| panic!("{}: {e}", entry.key));
                     assert_eq!(lut.size, 17, "{}", entry.key);
                 }
-                "template" => {
-                    let template: reframe_core::template::Template =
-                        serde_json::from_slice(&fs::read(path).unwrap())
-                            .unwrap_or_else(|e| panic!("{}: {e}", entry.key));
-                    template
-                        .validate()
-                        .unwrap_or_else(|e| panic!("{}: {e}", entry.key));
-                }
                 "audio" => {
                     // The decode itself uses the real FFmpeg-backed AudioDecoder in
                     // crates/media/tests/bundled_packs.rs; here pin the PCM container header.
@@ -126,14 +118,14 @@ fn every_listed_asset_validates_with_its_real_format_parser() {
             }
         }
     }
-    assert_eq!(count, 26);
+    assert_eq!(count, 23);
 }
 
 #[test]
 fn provenance_is_present_per_pack_and_sizes_stay_in_budget() {
     let root = committed_packs();
     let manifest = manifest(&root);
-    assert_eq!(manifest.packs.len(), 5);
+    assert_eq!(manifest.packs.len(), 4);
     for pack in &manifest.packs {
         assert_eq!(pack.provenance.version, starter::VERSION, "{}", pack.id);
         assert!(pack.provenance.source.contains("crates/xtask/src/starter"));

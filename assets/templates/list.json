@@ -1,0 +1,115 @@
+{
+ "template_version": 1,
+ "name": "List",
+ "description": "A heading and points that come one by one",
+ "duration": 4939200000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 3,
+    "name": "List",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 40,
+      "align": "start"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Heading",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Three things to know",
+         "size": 84,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "left"
+        }
+       }
+      },
+      {
+       "id": 2,
+       "name": "Points",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "The first point\nThe second point\nThe third point",
+         "size": 56,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 400,
+         "role": "body",
+         "align": "left",
+         "line_spacing": 1.5
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Heading",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Points",
+    "kind": {
+     "type": "list"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "rise",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "slide_right",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 2,
+   "delay": 282240000,
+   "spread": {
+    "over": "lines",
+    "time": 1058400000
+   }
+  },
+  {
+   "id": 1002,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

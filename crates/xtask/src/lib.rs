@@ -71,7 +71,7 @@ pub enum Command {
         #[arg(long)]
         package: Option<PathBuf>,
     },
-    /// Regenerate the bundled starter-asset packs (LUTs, sounds, stickers, templates) in
+    /// Regenerate the bundled starter-asset packs (LUTs, sounds, stickers) in
     /// assets/packs/, byte-identical to the committed files.
     StarterAssets {
         /// Output directory (default: the repository's assets/packs).

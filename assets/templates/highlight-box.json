@@ -1,0 +1,113 @@
+{
+ "template_version": 1,
+ "name": "Highlight box",
+ "description": "A frame around something on the picture",
+ "duration": 2822400000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 1,
+    "name": "Frame",
+    "kind": {
+     "type": "rectangle",
+     "corner_radius": 16.0
+    },
+    "x": 610.0,
+    "y": 340.0,
+    "width": 700.0,
+    "height": 400.0,
+    "safe": true,
+    "stroke": {
+     "paint": {
+      "type": "solid",
+      "color": "#FFB020FF accent"
+     },
+     "width": 10.0,
+     "cap": "round",
+     "join": "round"
+    }
+   }
+  ],
+  "controls": [
+   {
+    "name": "Width",
+    "kind": {
+     "type": "number",
+     "min": 60.0,
+     "max": 1800.0
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/width"
+     }
+    ]
+   },
+   {
+    "name": "Height",
+    "kind": {
+     "type": "number",
+     "min": 60.0,
+     "max": 1000.0
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/height"
+     }
+    ]
+   },
+   {
+    "name": "Line",
+    "kind": {
+     "type": "number",
+     "min": 2.0,
+     "max": 40.0
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/stroke/width"
+     }
+    ]
+   },
+   {
+    "name": "Colour",
+    "kind": {
+     "type": "color"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/stroke/paint/color"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "draw",
+   "slot": "in",
+   "duration": 493919999,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "pulse",
+   "slot": "once",
+   "duration": 423360000,
+   "node": 1,
+   "delay": 705600000
+  },
+  {
+   "id": 1002,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

@@ -257,6 +257,9 @@ fn every_edit_works() {
         { "do": "brand_kit", "kit": "studio" },
         { "do": "add_chart", "data": "Day,Waves\nMon,3\nTue,5", "kind": "line", "at": "0", "duration": "2", "as": "chart" },
         { "do": "set_chart", "clip": "$chart", "data": "Day,Waves\nMon,4", "values": true },
+        { "do": "add_template", "template": "lower-third", "at": "2", "duration": "2", "as": "name",
+          "values": [{ "control": "Name", "value": "Ada" }] },
+        { "do": "set_controls", "clip": "$name", "values": [{ "control": "Role", "value": "Surfer" }] },
         { "do": "brief", "purpose": "Show the beach", "aspect": "vertical9x16" }
     ]"##;
     let batch: serde_json::Value =

@@ -60,6 +60,27 @@ pub struct Change {
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(inline)]
+pub struct ControlValue {
+    pub control: String,
+    /// A picture is the number of a media item
+    pub value: Given,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(inline)]
+pub enum Given {
+    Switch(bool),
+    // Before `Number`: the number of a media item is whole.
+    Whole(i64),
+    Number(f64),
+    Text(String),
+    Lines(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct Key {
     /// Timeline time
     pub at: Time,
@@ -179,7 +200,7 @@ pub enum AgentEdit {
         duration: Option<Time>,
         r#as: Option<String>,
     },
-    /// Other numbers, another kind or other words for a chart
+    /// Changes a chart
     SetChart {
         clip: Ref,
         data: Option<String>,
@@ -190,6 +211,21 @@ pub enum AgentEdit {
         values: Option<bool>,
         stacked: Option<bool>,
         horizontal: Option<bool>,
+    },
+    /// A finished graphic (`list_catalog` templates). `values` sets its controls; points of a list are an array. For a control marked
+    /// `fact` use what the user or the project says, or ask
+    AddTemplate {
+        template: String,
+        #[serde(default)]
+        values: Vec<ControlValue>,
+        at: Time,
+        duration: Option<Time>,
+        r#as: Option<String>,
+    },
+    /// Changes controls of a graphic (`get_clips` shows them)
+    SetControls {
+        clip: Ref,
+        values: Vec<ControlValue>,
     },
     /// An image or video as a sticker
     AddSticker {
@@ -522,7 +558,7 @@ pub enum AgentEdit {
         /// A video of the project the user wants this one to be like, 0 for none
         reference: Option<u64>,
     },
-    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when the user asked for another look
+    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for
     BrandKit {
         kit: String,
     },

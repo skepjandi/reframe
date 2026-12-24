@@ -1,0 +1,142 @@
+{
+ "template_version": 1,
+ "name": "Quote",
+ "description": "What somebody said, with their name",
+ "duration": 4233600000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 4,
+    "name": "Quote",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 36,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Mark",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "“",
+         "size": 220,
+         "color": "#FFB020FF accent",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "line_spacing": 0.6
+        }
+       }
+      },
+      {
+       "id": 2,
+       "name": "Quote",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "The words that were said, as they were said.",
+         "size": 76,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "balance": true
+        }
+       }
+      },
+      {
+       "id": 3,
+       "name": "Who",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Their name",
+         "size": 42,
+         "color": "#B8C2CFFF muted",
+         "font_family": "Inter",
+         "weight": 400,
+         "role": "body",
+         "align": "center"
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Quote",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ],
+    "fact": true
+   },
+   {
+    "name": "Who",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 3,
+      "field": "/kind/content/text"
+     }
+    ],
+    "fact": true
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 2,
+   "delay": 141120000,
+   "spread": {
+    "over": "words",
+    "time": 846720000
+   }
+  },
+  {
+   "id": 1002,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 3,
+   "delay": 1128960000
+  },
+  {
+   "id": 1003,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

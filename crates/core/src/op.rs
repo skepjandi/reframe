@@ -19,6 +19,7 @@ use crate::caption::{CaptionStyle, Cue};
 use crate::clip::{ClipKind, SourceColor};
 use crate::color::Rgba;
 use crate::effects::ParamValue;
+use crate::graphic::control::Control;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
@@ -30,7 +31,7 @@ use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
 use crate::teleprompter::Teleprompter;
-use crate::template::{SlotFill, Template, TemplateError};
+use crate::template::Template;
 use crate::text::TextContent;
 use crate::time::{Ticks, TimeError};
 use crate::visual::{
@@ -100,6 +101,10 @@ pub enum OpError {
     NotAGroup(Id),
     #[error("the node cannot be changed: {0}")]
     BadNode(String),
+    #[error("the graphic has no control {0:?}")]
+    MissingControl(String),
+    #[error("control {name:?}: {why}")]
+    BadControl { name: String, why: String },
     #[error("clip {clip} has no animation {animation}")]
     MissingAnimation { clip: Id, animation: Id },
     #[error("the animation cannot be changed: {0}")]
@@ -136,8 +141,6 @@ pub enum OpError {
     Speed(#[from] SpeedError),
     #[error(transparent)]
     Keyframe(#[from] KeyframeError),
-    #[error(transparent)]
-    Template(#[from] TemplateError),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -630,10 +633,26 @@ pub enum Operation {
     },
 
     // ---- composition ----
-    ApplyTemplate {
+    /// A graphic clip from a template, with its controls set to `values`.
+    AddTemplate {
+        track: Id,
+        start: Ticks,
+        #[serde(default)]
+        duration: Option<Ticks>,
         template: Box<Template>,
         #[serde(default)]
-        fills: BTreeMap<String, SlotFill>,
+        values: BTreeMap<String, serde_json::Value>,
+    },
+    /// Changes what a control of a graphic points at, and nothing else.
+    SetControl {
+        clip: Id,
+        name: String,
+        value: serde_json::Value,
+    },
+    /// Says what of a graphic is meant to be changed. Without any it is a plain graphic.
+    SetControls {
+        clip: Id,
+        controls: Vec<Control>,
     },
     /// All of `ops` or none; one undo step.
     Batch {
