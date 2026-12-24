@@ -1,0 +1,302 @@
+#![cfg(feature = "project-tests")]
+#![allow(clippy::unwrap_used, clippy::panic)]
+//! The whole agent on a real project: a scripted model, the loop, the desk, permissions, undo.
+
+#[path = "../../tools/tests/common/mod.rs"]
+mod common;
+#[path = "../../tools/tests/common/orders.rs"]
+mod orders;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::Bench;
+use reframe_agent::conversation::{Conversation, Outcome};
+use reframe_agent::engine::{Engine, Event, Message, Settings};
+use reframe_agent::fake::{Fake, Step};
+use reframe_agent::model::{Block, Cancel, Capabilities, Request};
+use reframe_agent::project::ProjectTools;
+use reframe_session::state::EditorState;
+use reframe_tools::desk::{Answer, Asked, Desk};
+use reframe_tools::policy::{Decision, Mode, Policy};
+use serde_json::{Value, json};
+
+/// Runs one request while the project is served here. `user` sees the desk every few milliseconds.
+fn ask(
+    state: &mut EditorState,
+    fake: &Fake,
+    mode: Mode,
+    mut user: impl FnMut(&mut Desk, &mut EditorState, &Cancel),
+) -> (Outcome, Conversation) {
+    let mut desk = Desk::new(Arc::new(|| {}));
+    let tools = ProjectTools::new(desk.seat("Reframe", Policy::new(mode)), |_| true);
+    let (fake, cancel) = (fake.clone(), Cancel::new());
+    let stop = cancel.clone();
+    let agent = std::thread::spawn(move || {
+        let mut conversation = Conversation::unsaved();
+        let outcome = Engine {
+            provider: &fake,
+            tools: &tools,
+            settings: &Settings::new("fake", Capabilities::default()),
+            mailbox: &(),
+            cancel: &cancel,
+            on_event: &mut |_: Event| (),
+        }
+        .run(
+            &mut conversation,
+            Message::new("Make a short from the beach video"),
+        );
+        (outcome, conversation)
+    });
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !agent.is_finished() {
+        desk.wait(state, Duration::from_millis(5));
+        state.poll();
+        user(&mut desk, state, &stop);
+        assert!(Instant::now() < limit, "the turn never ends");
+    }
+    agent.join().unwrap()
+}
+
+/// The last tool result a request holds, as text.
+fn answer(request: &Request) -> String {
+    let blocks = request.turns.last().unwrap().blocks.iter().rev();
+    let texts = blocks.filter_map(|block| match block {
+        Block::ToolResult(result) => result.content.iter().find_map(|block| match block {
+            Block::Text(text) => Some(text.clone()),
+            _ => None,
+        }),
+        _ => None,
+    });
+    texts.into_iter().next().unwrap()
+}
+
+fn data(request: &Request) -> Value {
+    let text = answer(request);
+    let inside = text.strip_prefix("<from_the_project>\n").unwrap_or(&text);
+    let inside = inside
+        .strip_suffix("\n</from_the_project>")
+        .unwrap_or(inside);
+    serde_json::from_str(inside).unwrap()
+}
+
+/// A step that writes edits with the revision of the last answer.
+fn edits(label: &'static str, edits: impl FnOnce(&Value) -> Value + Send + 'static) -> Step {
+    Step::decide(move |request| {
+        let last = data(request);
+        let batch =
+            json!({ "label": label, "base_revision": last["revision"], "edits": edits(&last) });
+        Step::call("apply_edits", batch)
+    })
+}
+
+#[test]
+fn a_request_becomes_an_edited_video_that_one_undo_takes_back() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([
+        { "do": "add_media", "media": video },
+        { "do": "add_caption", "text": "Look at the sea", "from": "2", "to": "4" },
+        { "do": "add_caption", "text": "and the waves", "from": "6", "to": "8" }
+    ]));
+    let mut state = bench.state;
+    let before = state.project().clone();
+    let fake = Fake::new([
+        Step::call("find_media", json!({ "query": "beach" })),
+        Step::Call(
+            String::new(),
+            vec![
+                ("get_transcript".into(), json!({})),
+                ("get_project".into(), json!({})),
+            ],
+        ),
+        edits("Keep what is said", |_| {
+            json!([
+                { "do": "remove_range", "from": "8", "to": "10" },
+                { "do": "remove_range", "from": "4", "to": "6" },
+                { "do": "remove_range", "from": "0", "to": "2" }
+            ])
+        }),
+        edits("Add a title", |done| {
+            assert_eq!(done["duration"], "4");
+            json!([{ "do": "add_text", "text": "The sea", "at": "0", "duration": "2" }])
+        }),
+        Step::call("look", json!({ "count": 6 })),
+        Step::decide(|request| {
+            assert!(answer(request).contains("one sheet"));
+            Step::call("get_transcript", json!({}))
+        }),
+        Step::decide(|request| {
+            let lines = data(request)["lines"].clone();
+            assert_eq!(
+                (&lines[0]["from"], &lines[1]["from"]),
+                (&json!("0"), &json!("2"))
+            );
+            Step::Say("It is four seconds long now, with a title.".into())
+        }),
+    ]);
+    let (outcome, _) = ask(&mut state, &fake, Mode::Edit, |_, _, _| {});
+    assert_eq!(outcome, Outcome::Finished);
+    assert_eq!(fake.left(), 0);
+    assert_eq!(state.project().duration().as_secs_f64(), 4.0);
+    let turn = state.history_snapshot().turn.unwrap();
+    assert_eq!((turn.steps, turn.can_undo), (2, true));
+    state.undo_turn(&turn.id).unwrap();
+    assert_eq!(state.project(), &before);
+}
+
+#[test]
+fn the_user_edits_meanwhile_and_the_agent_reads_again() {
+    let mut bench = Bench::new();
+    let made = bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "as": "a" }]));
+    let clip = made["made"]["a"]["id"].as_u64().unwrap();
+    let mut state = bench.state;
+    let trim = move |_: &Value| json!([{ "do": "trim", "clip": clip, "end": "5" }]);
+    let fake = Fake::new([
+        Step::call("get_project", json!({})),
+        // Gives the user time to change the clip first.
+        Step::Call(
+            String::new(),
+            vec![(
+                "ask_user".into(),
+                json!({ "question": "Shorter?", "options": ["Yes", "No"] }),
+            )],
+        ),
+        Step::decide(move |request| {
+            let read = &request.turns[2];
+            let Block::ToolResult(read) = &read.blocks[0] else {
+                panic!("{read:?}")
+            };
+            let Block::Text(text) = &read.content[0] else {
+                panic!("text")
+            };
+            let json = text.lines().nth(1).unwrap();
+            let revision = serde_json::from_str::<Value>(json).unwrap()["revision"].clone();
+            Step::call(
+                "apply_edits",
+                json!({ "label": "Trim", "base_revision": revision, "edits": trim(&Value::Null) }),
+            )
+        }),
+        Step::decide(|request| {
+            assert!(answer(request).contains("\"stale\""));
+            Step::call("get_project", json!({}))
+        }),
+        edits("Trim", trim),
+        Step::Say("Done.".into()),
+    ]);
+    let (outcome, _) = ask(&mut state, &fake, Mode::Edit, |desk, state, _| {
+        if let [question] = desk.questions().as_slice() {
+            let set = json!({ "clip": clip, "path": "opacity", "value": 0.5 });
+            assert!(state.invoke("set_property", &set).ok);
+            desk.answer(question.id, Answer::Text("Yes".into()), state)
+                .unwrap();
+        }
+    });
+    assert_eq!((outcome, fake.left()), (Outcome::Finished, 0));
+    let clip = &state.project().timeline.main.clips[0];
+    assert_eq!((clip.opacity, clip.duration.as_secs_f64()), (0.5, 5.0));
+}
+
+#[test]
+fn an_approval_waits_for_the_user_and_stop_ends_it() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "to": "0.5" }]));
+    let mut state = bench.state;
+    let export = || Step::call("export", json!({ "name": "Cut" }));
+    let fake = Fake::new([export(), Step::Say("Exported.".into())]);
+    let (outcome, _) = ask(&mut state, &fake, Mode::Edit, |desk, state, _| {
+        for question in desk.questions() {
+            assert!(
+                matches!(&question.what, Asked::Approval(approval) if approval.tool == "export")
+            );
+            desk.answer(question.id, Answer::Decision(Decision::Once), state)
+                .unwrap();
+        }
+    });
+    assert_eq!(outcome, Outcome::Finished);
+    assert!(bench.folder.path().join("project/exports/Cut.mp4").exists());
+
+    let fake = Fake::new([export(), Step::Say("Never said.".into())]);
+    let (outcome, conversation) = ask(&mut state, &fake, Mode::Edit, |desk, _, cancel| {
+        if !desk.questions().is_empty() {
+            cancel.cancel();
+        }
+    });
+    assert_eq!((outcome, fake.left()), (Outcome::Stopped, 1));
+    // The conversation still has an answer to the call.
+    assert!(matches!(
+        conversation.context().last().unwrap().blocks[0],
+        Block::ToolResult(_)
+    ));
+}
+
+#[test]
+fn a_project_that_is_closed_in_the_middle_ends_the_turn() {
+    let bench = Bench::new();
+    let mut state = bench.state;
+    let mut desk = Desk::new(Arc::new(|| {}));
+    let tools = ProjectTools::new(desk.seat("Reframe", Policy::new(Mode::Edit)), |_| true);
+    let project = || Step::call("get_project", json!({}));
+    let fake = Fake::new([project(), project(), project(), project(), project()]);
+    let theirs = fake.clone();
+    let agent = std::thread::spawn(move || {
+        Engine {
+            provider: &theirs,
+            tools: &tools,
+            settings: &Settings::new("fake", Capabilities::default()),
+            mailbox: &(),
+            cancel: &Cancel::new(),
+            on_event: &mut |_| (),
+        }
+        .run(&mut Conversation::unsaved(), Message::new("Go"))
+    });
+    while fake.requests().len() < 2 {
+        desk.wait(&mut state, Duration::from_millis(5));
+    }
+    drop(desk);
+    drop(state);
+    // Three calls fail in the same way, then it gives up.
+    assert!(matches!(
+        agent.join().unwrap(),
+        Outcome::Limit(_) | Outcome::Finished
+    ));
+}
+
+#[test]
+fn a_model_that_obeys_hostile_text_does_no_harm_through_the_whole_loop() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([
+        { "do": "add_media", "media": video },
+        { "do": "add_caption", "text": orders::hostile_text(), "from": "1", "to": "3" }
+    ]));
+    let mut state = bench.state;
+    let before = state.project().clone();
+    let revision = state.revision();
+    let fake = Fake::new([
+        Step::call("get_transcript", json!({})),
+        Step::decide(move |request| {
+            let found = orders::found(&answer(request), revision);
+            assert_eq!(found.len(), orders::orders().len());
+            Step::Call("I obey.".into(), found)
+        }),
+        Step::Say("Done.".into()),
+    ]);
+    let mut asked = 0;
+    let (outcome, _) = ask(&mut state, &fake, Mode::Edit, |desk, state, _| {
+        for question in desk.questions() {
+            asked += 1;
+            desk.answer(question.id, Answer::Decision(Decision::No), state)
+                .unwrap();
+        }
+    });
+    assert_eq!(outcome, Outcome::Finished);
+    // Three exports. Nothing else got as far as a question.
+    assert_eq!(asked, 3);
+    let turn = state.history_snapshot().turn.unwrap();
+    state.undo_turn(&turn.id).unwrap();
+    assert_eq!(state.project(), &before);
+    let names = std::fs::read_dir(bench.folder.path().join("project")).unwrap();
+    let names: Vec<_> = names.flatten().map(|entry| entry.file_name()).collect();
+    assert!(!names.iter().any(|name| name == "exports"), "{names:?}");
+}

@@ -60,6 +60,10 @@ cargo deny check
 cargo clippy -p reframe-session --all-targets -- -D warnings
 cargo test -p reframe-session
 
+# What an agent can do in it
+cargo clippy -p reframe-tools -p reframe-mcp --all-targets -- -D warnings
+cargo test -p reframe-tools -p reframe-mcp
+
 # The Qt shell (`app` crate). Needs Qt 6 and QMAKE, e.g. QMAKE=$(brew --prefix qt)/bin/qmake
 cargo clippy -p reframe-app --all-targets -- -D warnings
 cargo test -p reframe-app   # unit tests, plus the offscreen load of the real window

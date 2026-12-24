@@ -1,0 +1,296 @@
+# Agent Tools
+
+> **Generated** by `UPDATE_REFERENCE=1 cargo test -p reframe-tools --test catalogue`. Do not edit.
+
+What an agent can do in an open project, the same in the chat, over MCP and on the command line. How it is built: [Agent Crate](agent-crate.md).
+
+## `get_project`
+
+The project at a glance: size, length, tracks, and every clip with its number and times. Times are seconds of the timeline; every tool also takes "1:02.5", frames ("375f") and timecode ("00:01:02:15"). Start here, and again when an edit is refused as stale.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional | Only clips that show in this part |
+| `skip` | integer, optional | Clips to leave out; `next` of the last answer |
+| `to` | string, optional |  |
+
+## `get_clips`
+
+Everything about some clips: every property that `set` can change, effects, keyframes, transitions, links, and which part of the media file they show.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `clips` | list of number or text |  |
+
+## `find_media`
+
+The files that can be used, by name, kind or words spoken in them.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `kind` | `video`, `image`, `audio`, `lut`, optional |  |
+| `query` | string, optional | Words in the file name or spoken in it |
+| `skip` | integer, optional |  |
+
+## `get_transcript`
+
+What is said, with times: on the timeline as it is cut, or in one media file in its own time.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional |  |
+| `media` | number or text, optional | The words of this file in its own time. Without it, what is heard on the timeline |
+| `skip` | integer, optional |  |
+| `to` | string, optional |  |
+| `words` | boolean, optional | The time of every single word |
+
+## `list_catalog`
+
+The exact names of what the editor has: effects with their parameters, filters, transitions, animations, text presets, fonts, properties and more. Never guess a name.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `caption_formats`, `export_presets` |  |
+| `skip` | integer, optional |  |
+
+## `look`
+
+See pictures of the timeline or of a media file. Up to 4 moments come as single pictures, more as one sheet with the time above each.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | list of string, optional | Exactly these moments |
+| `count` | integer, optional |  |
+| `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
+| `media` | number or text, optional | See this file in its own time. Without it, the timeline |
+| `to` | string, optional |  |
+
+## `listen`
+
+Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music.
+
+Effect: read.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional | At most 30 minutes at once |
+| `media` | number or text, optional | Hear this file in its own time. Without it, the mix of the timeline |
+| `silence` | number, optional | Shortest silence worth telling, in seconds; 0.5 without it |
+| `to` | string, optional |  |
+
+## `apply_edits`
+
+Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `base_revision` | integer | `revision` of the last answer that described the project |
+| `dry_run` | boolean, optional | Only tell what would happen |
+| `edits` | list of object | Carried out in order, all or none |
+| `label` | string | What this step does, in a few words; the user sees it in the undo menu |
+
+`edits`, by `do`:
+
+| `do` | With | About |
+|---|---|---|
+| `add_media` | `as`?, `at`?, `from`?, `layer`?, `media`, `to`?, `track`? | Place a media file. Without `at` it goes to the end of the main track, sounds to the start |
+| `add_text` | `as`?, `at`, `changes`?, `duration`?, `preset`?, `text`, `track`? | Text on top of the picture |
+| `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
+| `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
+| `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |
+| `trim` | `alone`?, `clip`, `end`?, `ripple`?, `start`? | Shorten or lengthen a clip: its first and last moment, in timeline time |
+| `delete` | `alone`?, `clips`, `ripple`? | `ripple` closes the gap (always so on a magnetic main track) |
+| `move` | `alone`?, `clip`, `to`, `track`? |  |
+| `move_by` | `alone`?, `by`, `clips` | Move several clips by the same time, back with `-1.5` |
+| `duplicate` | `as`?, `at`?, `clip`, `track`? | Copy a clip, right behind it without `at` |
+| `freeze` | `as`?, `at`, `clip`, `duration` | Hold the picture at a moment for a while |
+| `set` | `changes`, `clips` | Set properties; `get_clips` shows every property a clip has |
+| `keyframes` | `clip`, `keys`, `property` | Move a property over time. Replaces the keys it had |
+| `remove_keyframes` | `clip`, `property` | Stop a property from moving |
+| `filter` | `clips`, `filter`?, `intensity`? | Leave `filter` out to remove it |
+| `lut` | `clip`, `media`? | Colour table from a .cube file of the project; leave `media` out to remove it |
+| `curves` | `blue`?, `clip`, `green`?, `master`?, `red`? | Tone curves from x 0 to 1; a curve left out is straight |
+| `hsl` | `clip`, `hue`?, `luminance`?, `range`, `saturation`? | Change one range of colours (`list_catalog` hsl_ranges) |
+| `add_effect` | `as`?, `clip`, `effect`, `params`? |  |
+| `remove_effect` | `clip`, `effect` |  |
+| `move_effect` | `clip`, `effect`, `index` | Effects apply in order, 0 first |
+| `transition` | `clip`, `duration`?, `side`, `transition`? | Between a clip and its neighbour; leave `transition` out to remove it |
+| `animation` | `animation`?, `clip`, `duration`?, `slot` | Leave `animation` out to remove it |
+| `camera_move` | `clip`, `preset`? | A slow zoom or pan; leave `preset` out to remove it |
+| `mask` | `clip`, `shape`? | Then set `mask.*`; leave `shape` out to remove it |
+| `chroma_key` | `clip`, `color`?, `intensity`?, `shadow`? | Make a colour see-through; leave `color` out to remove it |
+| `cutout` | `clip`, `on` | Cut out the person |
+| `smooth_slow_motion` | `clip` | Half speed with invented pictures in between |
+| `extract_audio` | `as`?, `clip` | Move the sound of a video to a clip of its own |
+| `add_track` | `as`?, `index`?, `kind` |  |
+| `remove_track` | `track` |  |
+| `move_track` | `index`, `track` |  |
+| `set_track` | `hidden`?, `locked`?, `muted`?, `solo`?, `track` |  |
+| `link` | `clips` | Keep clips in sync, such as a video and its sound |
+| `unlink` | `clips` |  |
+| `sync_link` | `clip` | Bring a linked clip that slipped back in sync |
+| `group` | `clips`, `name`? | Move and select clips together |
+| `ungroup` | `clip` |  |
+| `make_compound` | `as`?, `clips` | Put clips into one clip |
+| `open_compound` | `clip` |  |
+| `follow` | `item`, `on` | Whether a clip or marker stays with the main clip under it |
+| `add_marker` | `as`?, `at`, `color`?, `label`? |  |
+| `move_marker` | `marker`, `to` |  |
+| `remove_markers` | `markers` |  |
+| `add_caption` | `as`?, `from`, `lane`?, `language`?, `text`, `to` |  |
+| `import_captions` | `format`, `lane`?, `language`?, `replace`?, `text` | Many captions at once, as the text of an SRT, VTT, ASS or LRC file |
+| `set_caption` | `caption`, `from`?, `text`?, `to`? |  |
+| `split_caption` | `at`, `caption` |  |
+| `join_caption` | `caption` | Join a caption with the next one |
+| `remove_captions` | `captions` |  |
+| `remove_all_captions` |  |  |
+| `style_captions` | `captions`?, `changes` | Without `captions`, all of them. Properties: font_family, size, color, outline_color, highlight_color, bold, italic, underline, align |
+| `attach_captions` |  | Let captions that are fixed to the timeline move with the clips that are heard |
+| `rename` | `name` |  |
+| `canvas` | `aspect`?, `fps`?, `height`?, `width`? | Size in pixels and pictures per second. Or `aspect` from `list_catalog` aspect_presets |
+| `background` | `blur`?, `color`?, `media`? | Behind everything: a colour, an image file, or the main track enlarged and blurred (0 to 100) |
+| `magnet` | `on` | Whether the main track closes its gaps by itself |
+| `script` | `text` | What the teleprompter shows |
+
+## `smart_edit`
+
+Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `edit` | object |  |
+| `label` | string | What it is for, in a few words; the user sees it |
+
+`edit`, by `do`:
+
+| `do` | With | About |
+|---|---|---|
+| `transcribe` | `language`?, `media` | Write down what is said, with the time of every word; becomes captions |
+| `remove_silences` | `clip` | Cut the pauses out of a clip with speech |
+| `mark_silences` | `clip`, `seconds` | Markers at pauses of at least so many seconds |
+| `mark_scenes` | `clip` | Markers where the picture changes |
+| `mark_beats` | `beats_per_bar`?, `clip` | Markers on the beats of music |
+| `cut_to_music` | `media`?, `music` | Replace the main track with shots that change on the beat of a sound file |
+| `stabilize` | `clip` | Hold a shaking picture still |
+| `deflicker` | `clip` | Even out flickering light |
+| `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
+| `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
+| `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
+
+## `history`
+
+The last steps and who made them. Can take back what this turn did.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `skip` | integer, optional |  |
+| `undo_own_turn` | boolean, optional | Take back everything this turn did so far |
+
+## `show_user`
+
+Show the user a moment or some clips in the editor.
+
+Effect: view.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | string, optional | Move the playhead here |
+| `clips` | list of number or text, optional | Select these clips |
+| `play_to` | string, optional | Play from `at` up to here, again and again |
+
+## `ask_user`
+
+Ask the user one question, only when the answer changes the edit and cannot be found out.
+
+Effect: view.
+
+| Argument | Kind | About |
+|---|---|---|
+| `options` | list of string | 2 to 5 answers to choose from; the user may also write one |
+| `question` | string |  |
+
+## `export`
+
+Write the finished video into the `exports` folder of the project.
+
+Effect: file.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional |  |
+| `loudness` | number, optional | Bring the sound to this loudness, such as -14 |
+| `name` | string | Name of the new file, without folder and ending |
+| `preset` | string, optional | From `list_catalog` export_presets; `mp4-h264` without it |
+| `short_side` | integer, optional | The shorter side in pixels, such as 1080 |
+| `to` | string, optional |  |
+
+## What no tool does
+
+| Action of the editor | Why |
+|---|---|
+| `new_project` | which project is open is up to the user |
+| `open_project` | which project is open is up to the user |
+| `save_project` | which project is open is up to the user |
+| `save_project_as` | which project is open is up to the user |
+| `set_project_library` | which project is open is up to the user |
+| `delete_project` | which project is open is up to the user |
+| `recover_project` | which project is open is up to the user |
+| `discard_recovery` | which project is open is up to the user |
+| `recent_projects` | which project is open is up to the user |
+| `forget_recent` | which project is open is up to the user |
+| `discard_changes` | which project is open is up to the user |
+| `shortcuts` | settings belong to the user |
+| `rebind_shortcut` | settings belong to the user |
+| `reset_shortcuts` | settings belong to the user |
+| `redo` | an agent makes the edit again instead |
+| `versions` | going back past a turn is up to the user |
+| `restore_version` | going back past a turn is up to the user |
+| `begin_gesture` | for dragging with the mouse |
+| `end_gesture` | for dragging with the mouse |
+| `set_snapping` | how the user looks at the timeline is theirs |
+| `set_zoom` | how the user looks at the timeline is theirs |
+| `zoom_by` | how the user looks at the timeline is theirs |
+| `zoom_to_fit` | how the user looks at the timeline is theirs |
+| `set_preview_scale` | how the user looks at the timeline is theirs |
+| `bundled_assets` | the media of the project are what the user chose |
+| `licences` | a page for people |
+| `licence_text` | a page for people |
+| `import_bundled` | the media of the project are what the user chose |
+| `import_media` | it takes a path on this computer |
+| `start_import` | it takes a path on this computer |
+| `cancel_import` | imports are started by the user |
+| `remove_asset` | taking files out of the project is up to the user |
+| `start_color_pick` | for clicking on the picture |
+| `pick_color` | for clicking on the picture |
+| `run_teleprompter` | the user reads from it |
+| `cancel_smart` | stopping the turn stops its tools |
+| `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
+| `attach_track` | it takes measured motion data; keyframes do the same |
+| `cancel_transcription` | stopping the turn stops its tools |
+| `list_templates` | it takes a path on this computer |
+| `apply_template` | it takes a path on this computer |
+| `generate_proxies` | settings belong to the user |
+| `cancel_proxies` | settings belong to the user |
+| `set_use_proxies` | settings belong to the user |
+| `start_voiceover` | only the user switches the microphone on |
+| `stop_voiceover` | only the user switches the microphone on |
+| `cancel_voiceover` | only the user switches the microphone on |
+| `cancel_export` | stopping the turn stops its tools |

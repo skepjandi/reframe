@@ -397,6 +397,21 @@ pub struct HistoryJson {
     pub redo_label: Option<String>,
     pub undo_count: usize,
     pub redo_count: usize,
+    /// The newest turn of the agent that has edits here.
+    pub turn: Option<TurnJson>,
+}
+
+/// What a turn of the agent did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnJson {
+    pub id: String,
+    /// The name of its last edit.
+    pub label: String,
+    pub steps: usize,
+    /// The clips it made or changed that are still there.
+    pub clips: Vec<u64>,
+    /// Nothing was edited after it, so it can be taken back as a whole.
+    pub can_undo: bool,
 }
 
 // ---------------------------------------------------------------- export

@@ -13,6 +13,8 @@ use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
 use reframe_core::store::{ProjectStore, StoreError};
 use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 
+#[cfg(feature = "agent")]
+mod agent_cmd;
 #[cfg(feature = "render")]
 mod render_cmd;
 #[cfg(feature = "render")]
@@ -31,6 +33,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// The built-in editing agent, with your own key for a model provider.
+    #[cfg(feature = "agent")]
+    Agent {
+        #[command(subcommand)]
+        command: agent_cmd::AgentCommand,
+    },
+    /// Let an agent (Claude Code, Codex, Cursor and others) edit a project: a Model Context
+    /// Protocol server over standard input and output.
+    #[cfg(feature = "mcp")]
+    Mcp {
+        /// The project folder. It is locked while the server runs.
+        #[arg(long)]
+        project: PathBuf,
+        /// The agent can look at everything and change nothing.
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Create an empty project folder.
     New {
         folder: PathBuf,
@@ -270,6 +289,14 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        #[cfg(feature = "agent")]
+        Command::Agent { command } => agent_cmd::run(command),
+        #[cfg(feature = "mcp")]
+        Command::Mcp { project, read_only } => {
+            use reframe_tools::policy::Mode;
+            let mode = if read_only { Mode::Plan } else { Mode::Edit };
+            reframe_mcp::serve_folder(&project, mode).map_err(|error| error.to_string())
+        }
         Command::New {
             folder,
             name,

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::clip::Clip;
-use crate::op::{ChangeKind, ChangeSet, Layout, OpError, Patch, TrackPatch};
+use crate::op::{ChangeKind, ChangeSet, Layout, OpError, Operation, Patch, TrackPatch};
 use crate::project::{Id, Project, Track};
 use crate::time::Ticks;
 
@@ -179,6 +179,14 @@ fn collect_clip_changes(
 }
 
 /// Put back what `patch` recorded. The caller validates the result.
+/// The operation that turns `current` into `target`, for example into an earlier version of it.
+pub(crate) fn change_into(current: &Project, target: &Project) -> Operation {
+    let (patch, _) = diff(target, current);
+    Operation::Restore {
+        patch: Box::new(patch),
+    }
+}
+
 pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpError> {
     if patch.next_id == 0 {
         return Err(OpError::BadPatch);

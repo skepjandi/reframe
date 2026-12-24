@@ -85,7 +85,9 @@ impl AudioExport {
             codec,
             sample_rate,
             channels,
-            bitrate: 192_000,
+            // As much for each channel. FFmpeg 9.1's AAC encoder also never returns from some
+            // mono sounds at twice that.
+            bitrate: 96_000 * u32::from(channels.clamp(1, 2)),
         }
     }
 }

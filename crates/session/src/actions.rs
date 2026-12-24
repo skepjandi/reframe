@@ -310,6 +310,17 @@ impl EditorState {
         track: Option<Id>,
         start: Option<Ticks>,
     ) -> Result<Outcome> {
+        self.place_asset(asset, None, track, start)
+    }
+
+    /// The same with only the span `part` of the file.
+    pub fn place_asset(
+        &mut self,
+        asset: Id,
+        part: Option<std::ops::Range<Ticks>>,
+        track: Option<Id>,
+        start: Option<Ticks>,
+    ) -> Result<Outcome> {
         let info = self
             .assets
             .get(asset)
@@ -331,9 +342,19 @@ impl EditorState {
         if start < Ticks::ZERO {
             return Err(AppError::invalid("a clip cannot start before 0"));
         }
-        let duration = info.default_duration();
-        if duration <= Ticks::ZERO {
+        let whole = info.default_duration();
+        if whole <= Ticks::ZERO {
             return Err(AppError::state(format!("{} has no length", info.name)));
+        }
+        let part = part.unwrap_or(Ticks::ZERO..whole);
+        let (trim_in, duration) = (part.start, Ticks(part.end.0.saturating_sub(part.start.0)));
+        let too_long = info.kind != AssetKind::Image && part.end > whole;
+        if trim_in < Ticks::ZERO || duration <= Ticks::ZERO || too_long {
+            return Err(AppError::invalid(format!(
+                "that part is not in {}, which lasts {:.3} seconds",
+                info.name,
+                whole.as_secs_f64()
+            )));
         }
         let kind = ClipKind::Media { asset };
         if let Some(target) = track
@@ -353,7 +374,7 @@ impl EditorState {
                     kind,
                     start,
                     duration,
-                    trim_in: Ticks::ZERO,
+                    trim_in,
                 }])
             }
             AssetKind::Audio => {
@@ -366,7 +387,7 @@ impl EditorState {
                         kind,
                         start,
                         duration,
-                        trim_in: Ticks::ZERO,
+                        trim_in,
                     }]);
                 }
                 let new_track = Id(self.project().next_id());
@@ -380,7 +401,7 @@ impl EditorState {
                         kind,
                         start,
                         duration,
-                        trim_in: Ticks::ZERO,
+                        trim_in,
                     },
                 ])
             }
@@ -440,7 +461,7 @@ impl EditorState {
 
     /// An overlay track where the span is free (the topmost such track), else a new one on top
     /// created inside the same batch. Returns the track id and the ops that must run first.
-    fn overlay_for(
+    pub fn overlay_for(
         &self,
         start: Ticks,
         duration: Ticks,

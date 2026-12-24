@@ -17,6 +17,8 @@ The invariant: **every project change goes through `EditorState::apply(Operation
 
 History coalescing: one action is normally one undo step. A slider drag is bracketed with `begin_gesture` / `end_gesture`, and edits inside a gesture merge into one step; typing coalesces without a gesture when consecutive edits carry the same key (successive `set_property` calls on the same clip+path merge into one step, for example). `undo`/`redo` end the active gesture first.
 
+**Turns of the agent** (`turns.rs`). `begin_turn` returns an id; `agent_edit` runs any editing actions for it on a copy of the project and applies the difference as one undo step, so a batch happens completely or not at all. The batch names the revision the agent last read. The session remembers the last 500 changes and who made them. If someone else changed a clip the batch touches, or the same captions, canvas, markers or track order, the batch is refused with `AppError::Stale`, which says what changed; edits elsewhere are no conflict. The project is kept before the turn's first edit (`versions`). Undo, redo and restoring a version stop the running turn: its later edits are refused.
+
 ## The `Editor` QObject
 
 Registered as a QML element `Editor` in the module `org.reframe.app` (`#[qml_element]` in `editor.rs`). cxx-qt gives every property a change signal, so QML binds with `onProjectChanged`-style handlers or plain property assignments.
@@ -126,6 +128,9 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|----------------|-------|
 | `undo` | — | data: `{done: bool}` | `done` is false when the history was empty; also ends an active gesture |
 | `redo` | — | data: `{done: bool}` | |
+| `undo_turn` | `turn` | data: `{steps}` | Takes a whole turn of the agent back; refused when something was edited after it |
+| `versions` | — | data: `{versions: [{id, turn, label, made_at}]}` | The project before each turn, newest first; still there after a restart |
+| `restore_version` | `version` | — | Goes back to one of them, as one undoable step |
 | `begin_gesture` | — | data: `{gesture: id}` | Every edit until `end_gesture` merges into one undo step |
 | `end_gesture` | — | — | |
 
@@ -445,7 +450,7 @@ Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; e
 
 ### `history`
 
-`{can_undo, can_redo, undo_label, redo_label, undo_count, redo_count}` — labels are the action names ("Split", "Trim", …), counts for badges.
+`{can_undo, can_redo, undo_label, redo_label, undo_count, redo_count, turn}` — labels are the action names ("Split", "Trim", …) or what the agent called its edit, counts for badges. `turn` is the agent's newest turn with edits: `{id, label, steps, clips, can_undo}`, where `clips` are those it made or changed.
 
 ### `exportStatus`
 

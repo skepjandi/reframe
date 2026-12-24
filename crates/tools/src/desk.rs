@@ -1,0 +1,442 @@
+//! Where agents and the open project meet. A project belongs to one thread, the interface's for
+//! example, and agents run on others. They hand their calls in through a [`Caller`] and wait; the
+//! owner of the project calls [`Desk::serve`] whenever it is woken, and shows the user what
+//! [`Desk::questions`] holds.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use reframe_media::CancelToken;
+use reframe_session::error::AppError;
+use reframe_session::state::EditorState;
+use serde_json::Value;
+
+use crate::error::{Code, Result, ToolError};
+use crate::policy::{Approval, Decision, Policy, Step};
+use crate::{Job, Question, Reply, Started};
+
+/// An edit is saved when nothing happened for so long.
+const QUIET: Duration = Duration::from_millis(500);
+const TICK: Duration = Duration::from_millis(50);
+
+/// Wakes the owner of the desk so that it serves.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The turn a call belongs to, as the caller names it. The first call with a name begins it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    pub name: String,
+    /// What the user asked for.
+    pub label: String,
+}
+
+enum Order {
+    Call {
+        seat: u64,
+        turn: Turn,
+        tool: String,
+        arguments: Value,
+        cancel: CancelToken,
+        answer: Sender<Result<Reply>>,
+    },
+    EndTurn {
+        seat: u64,
+        name: String,
+    },
+    Leave {
+        seat: u64,
+    },
+}
+
+/// One agent at the desk, with its own permissions.
+struct Seat {
+    agent: String,
+    policy: Policy,
+    /// The caller's name of its turn, and the session's.
+    turn: Option<(String, String)>,
+}
+
+/// A call that was handed in and not answered.
+struct Handed {
+    seat: u64,
+    turn: String,
+    cancel: CancelToken,
+    answer: Sender<Result<Reply>>,
+}
+
+impl Handed {
+    /// Hands the answer over. Nobody waits any more? Then nobody misses it.
+    fn answer(self, reply: Result<Reply>) {
+        let _ = self.answer.send(reply.map(Reply::marked));
+    }
+}
+
+struct Open {
+    call: Handed,
+    waits: Waits,
+}
+
+enum Waits {
+    Approval(Approval),
+    Question(Question),
+    Job(Job),
+}
+
+/// Something only the user can answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    /// Names it for [`Desk::answer`].
+    pub id: u64,
+    pub agent: String,
+    pub what: Asked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    Approval(Approval),
+    Question(Question),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Decision(Decision),
+    Text(String),
+}
+
+pub struct Desk {
+    inbox: Receiver<Order>,
+    outbox: Sender<Order>,
+    wake: Wake,
+    seats: BTreeMap<u64, Seat>,
+    open: BTreeMap<u64, Open>,
+    next: u64,
+}
+
+impl Desk {
+    pub fn new(wake: Wake) -> Desk {
+        let (outbox, inbox) = channel();
+        Desk {
+            inbox,
+            outbox,
+            wake,
+            seats: BTreeMap::new(),
+            open: BTreeMap::new(),
+            next: 0,
+        }
+    }
+
+    fn number(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    /// Lets an agent work in the project. `agent` is what the user reads.
+    pub fn seat(&mut self, agent: &str, policy: Policy) -> Caller {
+        let seat = self.number();
+        let agent = agent.to_owned();
+        let entry = Seat {
+            agent,
+            policy,
+            turn: None,
+        };
+        self.seats.insert(seat, entry);
+        Caller {
+            seat: Arc::new(Place {
+                seat,
+                outbox: self.outbox.clone(),
+                wake: Arc::clone(&self.wake),
+            }),
+        }
+    }
+
+    pub fn policy_mut(&mut self, caller: &Caller) -> Option<&mut Policy> {
+        let seat = self.seats.get_mut(&caller.seat.seat);
+        seat.map(|seat| &mut seat.policy)
+    }
+
+    /// Takes in what was handed in and hands out what is ready. Never waits.
+    pub fn serve(&mut self, state: &mut EditorState) {
+        while let Ok(order) = self.inbox.try_recv() {
+            self.take(order, state);
+        }
+        self.follow(state);
+    }
+
+    /// Waits up to `limit` for a call. For a program that does nothing else.
+    pub fn wait(&mut self, state: &mut EditorState, limit: Duration) {
+        if let Ok(order) = self.inbox.recv_timeout(limit) {
+            self.take(order, state);
+        }
+        self.serve(state);
+    }
+
+    /// Serves until `over`, for a program that does nothing else, and saves the project whenever it
+    /// is quiet for a moment.
+    ///
+    /// # Errors
+    /// When the project cannot be saved.
+    pub fn attend(
+        &mut self,
+        state: &mut EditorState,
+        mut over: impl FnMut() -> bool,
+    ) -> Result<(), AppError> {
+        let (mut seen, mut since) = (state.revision(), Instant::now());
+        while !over() {
+            self.wait(state, TICK);
+            state.poll();
+            if state.revision() != seen {
+                (seen, since) = (state.revision(), Instant::now());
+            }
+            if state.is_dirty() && !self.is_busy() && since.elapsed() > QUIET {
+                state.save_project()?;
+                seen = state.revision();
+            }
+        }
+        if state.is_dirty() {
+            state.save_project()?;
+        }
+        Ok(())
+    }
+
+    /// Whether calls wait for the user or for a tool in the background.
+    pub fn is_busy(&self) -> bool {
+        !self.open.is_empty()
+    }
+
+    fn take(&mut self, order: Order, state: &mut EditorState) {
+        match order {
+            Order::Call {
+                seat,
+                turn,
+                tool,
+                arguments,
+                cancel,
+                answer,
+            } => {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                let Some(place) = self.seats.get_mut(&seat) else {
+                    return;
+                };
+                let turn = place.turn(&turn, state);
+                let step = place.policy.start(state, &turn, &tool, &arguments);
+                let call = Handed {
+                    seat,
+                    turn,
+                    cancel,
+                    answer,
+                };
+                match step {
+                    Ok(Step::Started(started)) => self.started(started, call),
+                    Ok(Step::Ask(approval)) => self.keep(call, Waits::Approval(approval)),
+                    Err(error) => call.answer(Err(error)),
+                }
+            }
+            Order::EndTurn { seat, name } => {
+                let Some(place) = self.seats.get_mut(&seat) else {
+                    return;
+                };
+                if let Some((_, turn)) = place.turn.take_if(|(known, _)| *known == name) {
+                    place.policy.drop_questions();
+                    state.end_turn(&turn);
+                }
+            }
+            Order::Leave { seat } => {
+                if let Some((_, turn)) = self.seats.remove(&seat).and_then(|seat| seat.turn) {
+                    state.end_turn(&turn);
+                }
+                for open in self.open.values().filter(|open| open.call.seat == seat) {
+                    open.call.cancel.cancel();
+                }
+            }
+        }
+    }
+
+    fn keep(&mut self, call: Handed, waits: Waits) {
+        let id = self.number();
+        self.open.insert(id, Open { call, waits });
+    }
+
+    fn started(&mut self, started: Started, call: Handed) {
+        match started {
+            Started::Done(reply) => call.answer(Ok(reply)),
+            Started::Ask(question) => self.keep(call, Waits::Question(question)),
+            Started::Job(job) => self.keep(call, Waits::Job(job)),
+            Started::Work(work) => {
+                let run = move || {
+                    let result = work(&call.cancel);
+                    call.answer(result);
+                };
+                // Without a thread the call is dropped, which the caller is told.
+                let thread = std::thread::Builder::new().name("agent-tool".to_owned());
+                let _ = thread.spawn(run);
+            }
+        }
+    }
+
+    /// Looks after calls that are under way.
+    fn follow(&mut self, state: &mut EditorState) {
+        let mut over = Vec::new();
+        for (id, open) in &self.open {
+            let call = &open.call;
+            let stopped = call.cancel.is_cancelled() || state.turn_stopped(&call.turn);
+            if stopped {
+                if let Waits::Job(job) = open.waits {
+                    job.cancel(state);
+                }
+                over.push((*id, Err(ToolError::new(Code::Cancelled, "cancelled"))));
+            } else if let Waits::Job(job) = open.waits
+                && let Ok(result) = job.result(state)
+            {
+                over.push((*id, result));
+            }
+        }
+        for (id, result) in over {
+            if let Some(open) = self.open.remove(&id) {
+                open.call.answer(result);
+            }
+        }
+    }
+
+    /// What waits for the user, oldest first.
+    pub fn questions(&self) -> Vec<Ask> {
+        let open = self.open.iter().filter_map(|(id, open)| {
+            let what = match &open.waits {
+                Waits::Approval(approval) => Asked::Approval(approval.clone()),
+                Waits::Question(question) => Asked::Question(question.clone()),
+                Waits::Job(_) => return None,
+            };
+            let agent = self.seats.get(&open.call.seat)?.agent.clone();
+            let id = *id;
+            Some(Ask { id, agent, what })
+        });
+        open.collect()
+    }
+
+    /// The user answered. This is the only way to allow something.
+    pub fn answer(&mut self, id: u64, answer: Answer, state: &mut EditorState) -> Result<()> {
+        let over = || ToolError::not_now("this question is over");
+        let fits = |open: &mut Open| {
+            matches!(
+                (&open.waits, &answer),
+                (Waits::Approval(_), Answer::Decision(_)) | (Waits::Question(_), Answer::Text(_))
+            )
+        };
+        let std::collections::btree_map::Entry::Occupied(mut entry) = self.open.entry(id) else {
+            return Err(over());
+        };
+        if !fits(entry.get_mut()) {
+            return Err(ToolError::invalid("this answer does not fit the question"));
+        }
+        let Open { call, waits } = entry.remove();
+        match (waits, answer) {
+            (Waits::Approval(approval), Answer::Decision(decision)) => {
+                let seat = self.seats.get_mut(&call.seat).ok_or_else(over)?;
+                let policy = &mut seat.policy;
+                match policy.decide(approval.id, decision, state, &call.turn) {
+                    Ok(started) => self.started(started, call),
+                    Err(error) => call.answer(Err(error)),
+                }
+            }
+            (_, Answer::Text(text)) => {
+                let text: String = text.chars().take(4000).collect();
+                call.answer(Ok(Reply::text(text)));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl Seat {
+    /// The session's turn for the caller's name; a new name ends the one before.
+    fn turn(&mut self, turn: &Turn, state: &mut EditorState) -> String {
+        if let Some((name, id)) = &self.turn
+            && *name == turn.name
+        {
+            return id.clone();
+        }
+        if let Some((_, before)) = self.turn.take() {
+            state.end_turn(&before);
+        }
+        let id = state.begin_turn(&self.agent, &turn.label);
+        self.turn = Some((turn.name.clone(), id.clone()));
+        id
+    }
+}
+
+struct Place {
+    seat: u64,
+    outbox: Sender<Order>,
+    wake: Wake,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = self.outbox.send(Order::Leave { seat: self.seat });
+        (self.wake)();
+    }
+}
+
+/// An agent's side of the desk. Dropping the last copy gives up the seat.
+#[derive(Clone)]
+pub struct Caller {
+    seat: Arc<Place>,
+}
+
+impl Caller {
+    fn send(&self, order: Order) -> bool {
+        let sent = self.seat.outbox.send(order).is_ok();
+        (self.seat.wake)();
+        sent
+    }
+
+    /// Hands a call in and waits for the answer.
+    pub fn call(
+        &self,
+        turn: &Turn,
+        tool: &str,
+        arguments: Value,
+        cancel: &CancelToken,
+    ) -> Result<Reply> {
+        let (answer, answers) = channel();
+        let gone = || ToolError::new(Code::Failed, "the project is not open any more");
+        let order = Order::Call {
+            seat: self.seat.seat,
+            turn: turn.clone(),
+            tool: tool.to_owned(),
+            arguments,
+            cancel: cancel.clone(),
+            answer,
+        };
+        if !self.send(order) {
+            return Err(gone());
+        }
+        let mut told = false;
+        loop {
+            match answers.recv_timeout(Duration::from_millis(100)) {
+                Ok(reply) => return reply,
+                Err(RecvTimeoutError::Disconnected) if cancel.is_cancelled() => {
+                    return Err(ToolError::new(Code::Cancelled, "cancelled"));
+                }
+                Err(RecvTimeoutError::Disconnected) => return Err(gone()),
+                // The desk looks for that only when it serves.
+                Err(RecvTimeoutError::Timeout) if cancel.is_cancelled() && !told => {
+                    told = true;
+                    (self.seat.wake)();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    pub fn end_turn(&self, name: &str) {
+        self.send(Order::EndTurn {
+            seat: self.seat.seat,
+            name: name.to_owned(),
+        });
+    }
+}

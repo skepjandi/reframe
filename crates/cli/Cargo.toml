@@ -16,6 +16,10 @@ path = "src/main.rs"
 [features]
 # `render` and `export` need the vendored FFmpeg (`cargo xtask ffmpeg`), so they are opt-in:
 # `cargo build -p reframe-cli --features render`.
+# `reframe mcp`, for agents. Brings the official MCP SDK and tokio.
+mcp = ["render", "dep:reframe-mcp", "dep:reframe-tools"]
+# `reframe agent`, the built-in agent without the app.
+agent = ["render", "dep:reframe-agent", "dep:reframe-tools"]
 render = ["dep:reframe-render", "dep:reframe-media", "dep:reframe-frame", "dep:reframe-session", "dep:png"]
 
 [dependencies]
@@ -24,6 +28,9 @@ reframe-frame = { path = "../frame", optional = true }
 reframe-media = { path = "../media", optional = true }
 reframe-render = { path = "../render", optional = true }
 reframe-session = { path = "../session", optional = true }
+reframe-agent = { path = "../agent", features = ["project"], optional = true }
+reframe-mcp = { path = "../mcp", optional = true }
+reframe-tools = { path = "../tools", optional = true }
 png = { version = "0.18", optional = true }
 clap.workspace = true
 serde_json.workspace = true

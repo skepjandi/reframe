@@ -820,6 +820,7 @@ impl EditorState {
             redo_label: history.redo_label(),
             undo_count: history.undo_len(),
             redo_count: history.redo_len(),
+            turn: self.last_turn(),
         }
     }
 

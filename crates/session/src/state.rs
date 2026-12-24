@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reframe_core::history::{GestureId, History, HistoryLimits, Step};
+use reframe_core::origin::{Entered, Origin};
 use reframe_core::store::{ProjectStore, RecoveryReport};
 use reframe_core::{
     Applied, Asset, AssetKind, Canvas, ClipKind, FrameRate, Id, Operation, Project,
@@ -38,6 +39,7 @@ use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
+use crate::turns::{ActiveTurn, ChangeLog};
 use crate::voiceover::{InputFactory, default_input_factory};
 
 /// Zoom limits in pixels per second.
@@ -67,7 +69,7 @@ pub(crate) enum Doc {
 }
 
 impl Doc {
-    fn scratch(project: Project) -> Doc {
+    pub(crate) fn scratch(project: Project) -> Doc {
         Doc::Memory(Box::new(Scratch {
             project,
             history: History::new(HistoryLimits::default()),
@@ -75,7 +77,7 @@ impl Doc {
         }))
     }
 
-    fn project(&self) -> &Project {
+    pub(crate) fn project(&self) -> &Project {
         match self {
             Doc::Memory(s) => &s.project,
             Doc::Stored(store) => store.project(),
@@ -103,16 +105,16 @@ impl Doc {
         }
     }
 
-    fn apply(&mut self, op: Operation, gesture: Option<GestureId>) -> Result<Applied> {
+    fn apply(&mut self, op: Operation, entered: Entered) -> Result<Applied> {
         match self {
             Doc::Memory(s) => {
-                let applied = s.history.apply(&mut s.project, op, gesture)?;
+                let applied = s.history.apply(&mut s.project, op, entered)?;
                 if !applied.changes.is_empty() {
                     s.dirty = true;
                 }
                 Ok(applied)
             }
-            Doc::Stored(store) => Ok(store.apply(op, gesture)?),
+            Doc::Stored(store) => Ok(store.apply(op, entered)?),
         }
     }
 
@@ -280,6 +282,13 @@ pub struct EditorState {
     /// The U²-Net-P cutout resolver, loaded once the model is installed.
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
     pub(crate) revision: u64,
+    pub(crate) log: ChangeLog,
+    pub(crate) turns: Vec<ActiveTurn>,
+    pub(crate) turns_begun: u64,
+    /// The open document is a copy for the moment: nothing is shown or recorded.
+    pub(crate) on_copy: bool,
+    /// The turn, and its label, that asked for the running tool.
+    pub(crate) job_turn: Option<(String, String)>,
     gestures: Gestures,
     pub(crate) assets: AssetCache,
     pub(crate) worker: MediaWorker,
@@ -392,6 +401,11 @@ impl EditorState {
             use_proxies: false,
             cutout: None,
             revision: 0,
+            log: ChangeLog::default(),
+            turns: Vec::new(),
+            turns_begun: 0,
+            on_copy: false,
+            job_turn: None,
             gestures: Gestures::default(),
             assets: AssetCache::default(),
             worker,
@@ -562,6 +576,10 @@ impl EditorState {
         project
     }
 
+    pub(crate) fn forget_snapshot(&mut self) {
+        self.snapshot = None;
+    }
+
     fn sync_context(&mut self) {
         let project = self.project_arc();
         let root = self.root();
@@ -652,6 +670,8 @@ impl EditorState {
         self.missing_media.clear();
         self.last_preview_frame = None;
         self.revision += 1;
+        self.log.restart(self.revision);
+        self.turns.clear();
         self.changed = Changed::all();
     }
 
@@ -785,6 +805,7 @@ impl EditorState {
         let report = store.recover()?;
         self.recovery_pending = 0;
         self.after_project_replaced();
+        self.log.restart(self.revision);
         Ok(report)
     }
 
@@ -957,29 +978,53 @@ impl EditorState {
 
     fn apply_with(&mut self, op: Operation, key: Option<&str>) -> Result<Applied> {
         let gesture = self.gesture_for(key);
-        let applied = self.doc.apply(op, gesture)?;
-        if !applied.changes.is_empty() {
+        self.record(op, gesture.into())
+    }
+
+    /// Applies an operation as an edit of its own that says who made it.
+    pub(crate) fn apply_from(&mut self, op: Operation, origin: Origin) -> Result<Applied> {
+        self.record(op, origin.into())
+    }
+
+    fn record(&mut self, op: Operation, entered: Entered) -> Result<Applied> {
+        let (name, origin) = (op.name(), entered.origin.clone());
+        let applied = self.doc.apply(op, entered)?;
+        if self.on_copy {
+            self.revision += 1;
+        } else if !applied.changes.is_empty() {
             self.after_project_replaced();
+            self.log.add(self.revision, &origin, name, &applied.changes);
         }
         Ok(applied)
     }
 
     pub fn undo(&mut self) -> Result<bool> {
+        self.stop_turns();
+        self.step_back()
+    }
+
+    pub(crate) fn step_back(&mut self) -> Result<bool> {
         self.end_gesture();
         let step = self.doc.undo()?;
-        if step.is_some() {
-            self.after_project_replaced();
-        }
+        self.after_step(step.as_ref(), "undo");
         Ok(step.is_some())
     }
 
     pub fn redo(&mut self) -> Result<bool> {
         self.end_gesture();
+        self.stop_turns();
         let step = self.doc.redo()?;
-        if step.is_some() {
-            self.after_project_replaced();
-        }
+        self.after_step(step.as_ref(), "redo");
         Ok(step.is_some())
+    }
+
+    fn after_step(&mut self, step: Option<&Step>, name: &str) {
+        if let Some(step) = step {
+            self.after_project_replaced();
+            let changes = &step.applied.changes;
+            self.log
+                .add(self.revision, &Origin::default(), name.to_owned(), changes);
+        }
     }
 
     /// Imports files through the project store (copy into `media/`, register the asset), probes
@@ -1638,6 +1683,7 @@ impl EditorState {
             self.events.sink(),
         )?;
         self.transcribe = Some(job);
+        self.job_turn = None;
         self.transcribe_status = TranscribeStatus {
             state: TranscribeState::Running,
             done: 0,
@@ -1860,7 +1906,7 @@ impl EditorState {
                         } else {
                             Operation::CaptionClips { clips, cues }
                         };
-                        match self.apply(op) {
+                        match self.apply_job(|state| state.apply(op)) {
                             Ok(_) => {
                                 self.transcribe_status.state = TranscribeState::Finished;
                                 self.transcribe_status.cues = count;
@@ -1892,6 +1938,7 @@ impl EditorState {
         }
         self.refuse_when_busy()?;
         self.smart = Some(self.spawn_smart(request)?);
+        self.job_turn = None;
         self.smart_status = SmartStatus {
             state: SmartState::Running,
             tool: tool.to_owned(),
@@ -1926,7 +1973,10 @@ impl EditorState {
     }
 
     fn finish_smart(&mut self, result: std::result::Result<Box<SmartPlan>, String>) {
-        let applied = result.and_then(|plan| self.apply_smart(*plan).map_err(|e| e.to_string()));
+        let applied = result.and_then(|plan| {
+            self.apply_job(|state| state.apply_smart(*plan))
+                .map_err(|e| e.to_string())
+        });
         match applied {
             Ok(outcome) => {
                 self.smart_status.state = SmartState::Finished;
@@ -1977,6 +2027,14 @@ impl EditorState {
     }
 
     /// The export worker's latest word.
+    pub fn smart_status(&self) -> &SmartStatus {
+        &self.smart_status
+    }
+
+    pub fn transcribe_status(&self) -> &TranscribeStatus {
+        &self.transcribe_status
+    }
+
     pub fn export_status(&self) -> &ExportStatus {
         &self.export_status
     }

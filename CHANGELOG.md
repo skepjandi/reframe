@@ -8,6 +8,43 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): an agent that edits by request, from the command line
+
+**Area:** `feat(agent)`, `feat(cli)`
+
+- `reframe agent run "Shorten the intro and add captions" --project <folder>` edits a project with a model of your choice and your own key: Anthropic, OpenAI, Google Gemini, OpenRouter, or a model on your own computer.
+- Everything it does for a request can be undone together. It stops at limits for time, steps and money.
+- The app does not have it yet.
+
+Not verified: with a real provider. All tests use a scripted model and a local server.
+
+### feat(cli): `reframe mcp` lets other agents edit a project
+
+**Area:** `feat(cli)`
+
+- Claude Code, Codex, Gemini CLI, opencode and others can edit a project folder: look at it, cut, add text, transcribe and export. Each of their turns can be undone as one thing.
+- They reach only the project. They cannot name other files, and what they export goes into the project's `exports` folder.
+- How to set it up: *Connect an Agent* in the wiki.
+
+Not verified: a full edit by a real client. Claude Code, Gemini CLI and opencode connect and read the tools.
+
+### feat(agent): the tools an agent edits with
+
+**Area:** `feat(agent)`
+
+- Groundwork for the built-in agent and for connecting other agents: 13 tools to read a project, look at pictures, listen, edit, transcribe and export. The wiki lists them in *Agent Tools*.
+
+Nothing uses this in the app yet.
+
+### feat(core): edits remember who made them
+
+**Area:** `feat(core)`, `feat(session)`
+
+- Groundwork for the built-in agent. Everything it does for one request can be undone together, and the project as it was before is kept in the project folder, also after a restart.
+- The agent cannot overwrite something you changed while it worked.
+
+Nothing uses this in the app yet.
+
 ### perf(render): exports are about three times as fast
 
 **Area:** `perf(render)`, `perf(media)`

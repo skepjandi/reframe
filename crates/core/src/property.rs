@@ -92,6 +92,34 @@ pub struct PathError(pub String);
 pub const EFFECT_PARAM_RANGE: (f64, f64) = (-1.0e9, 1.0e9);
 
 impl PropertyPath {
+    /// Every property that may move over time, except the parameters of effects.
+    pub fn fixed() -> Vec<PropertyPath> {
+        let mut paths = vec![
+            PropertyPath::Opacity,
+            PropertyPath::PositionX,
+            PropertyPath::PositionY,
+            PropertyPath::ScaleX,
+            PropertyPath::ScaleY,
+            PropertyPath::Rotation,
+            PropertyPath::CropLeft,
+            PropertyPath::CropTop,
+            PropertyPath::CropRight,
+            PropertyPath::CropBottom,
+            PropertyPath::Volume,
+            PropertyPath::Pan,
+            PropertyPath::FlipH,
+            PropertyPath::FlipV,
+            PropertyPath::TextColor,
+        ];
+        paths.extend(
+            AdjustmentParam::ALL
+                .into_iter()
+                .map(PropertyPath::Adjustment),
+        );
+        paths.extend(MaskParam::ALL.into_iter().map(PropertyPath::Mask));
+        paths
+    }
+
     /// The legal `[min, max]` of the property (effect parameters get the wide range; a registry
     /// narrows it).
     pub fn range(&self) -> (f64, f64) {
@@ -214,33 +242,11 @@ mod tests {
     use super::*;
 
     fn all_paths() -> Vec<PropertyPath> {
-        let mut paths = vec![
-            PropertyPath::Opacity,
-            PropertyPath::PositionX,
-            PropertyPath::PositionY,
-            PropertyPath::ScaleX,
-            PropertyPath::ScaleY,
-            PropertyPath::Rotation,
-            PropertyPath::CropLeft,
-            PropertyPath::CropTop,
-            PropertyPath::CropRight,
-            PropertyPath::CropBottom,
-            PropertyPath::Volume,
-            PropertyPath::Pan,
-            PropertyPath::FlipH,
-            PropertyPath::FlipV,
-            PropertyPath::TextColor,
-            PropertyPath::Effect {
-                uid: Id(12),
-                param: "radius".into(),
-            },
-        ];
-        paths.extend(
-            AdjustmentParam::ALL
-                .into_iter()
-                .map(PropertyPath::Adjustment),
-        );
-        paths.extend(MaskParam::ALL.into_iter().map(PropertyPath::Mask));
+        let mut paths = PropertyPath::fixed();
+        paths.push(PropertyPath::Effect {
+            uid: Id(12),
+            param: "radius".into(),
+        });
         paths
     }
 

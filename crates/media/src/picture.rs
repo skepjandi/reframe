@@ -275,6 +275,24 @@ pub(crate) fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Encodes `frame` as a JPEG; what is transparent becomes black. `quality` goes from 1 to 100.
+pub fn encode_jpeg(frame: &Frame, quality: u8) -> Result<Vec<u8>> {
+    let failed = |e: image::ImageError| MediaError::Image("<memory>".into(), e.to_string());
+    let shown = |value: u8, alpha: u8| (u16::from(value) * u16::from(alpha) / 255) as u8;
+    let (pixels, _) = frame.data().as_chunks::<4>();
+    let rgb = pixels
+        .iter()
+        .flat_map(|p| [shown(p[0], p[3]), shown(p[1], p[3]), shown(p[2], p[3])]);
+    let rgb: Vec<u8> = rgb.collect();
+    let mut out = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    let (width, height) = (frame.width(), frame.height());
+    encoder
+        .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
+        .map_err(failed)?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

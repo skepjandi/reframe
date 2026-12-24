@@ -1,0 +1,246 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+//! Agents on their own threads, one project, and a user who answers.
+
+mod common;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::Bench;
+use reframe_media::CancelToken;
+use reframe_session::state::EditorState;
+use reframe_tools::desk::{Answer, Asked, Caller, Desk, Turn};
+use reframe_tools::policy::{Decision, Mode, Policy};
+use reframe_tools::{Code, Part, Reply, Result};
+use serde_json::{Value, json};
+
+fn desk() -> Desk {
+    Desk::new(Arc::new(|| {}))
+}
+
+fn turn(name: &str) -> Turn {
+    Turn {
+        name: name.to_owned(),
+        label: "Test".to_owned(),
+    }
+}
+
+fn mark(revision: u64) -> Value {
+    json!({ "label": "Mark", "base_revision": revision, "edits": [{ "do": "add_marker", "at": "1" }] })
+}
+
+/// Serves until `calls`, which run on a thread of their own, are done. `user` sees the desk.
+fn during<T: Send + 'static>(
+    state: &mut EditorState,
+    desk: &mut Desk,
+    calls: impl FnOnce() -> T + Send + 'static,
+    mut user: impl FnMut(&mut Desk, &mut EditorState),
+) -> T {
+    let thread = std::thread::spawn(calls);
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !thread.is_finished() {
+        desk.wait(state, Duration::from_millis(5));
+        state.poll();
+        user(desk, state);
+        assert!(Instant::now() < limit, "a call never ends");
+    }
+    thread.join().unwrap()
+}
+
+fn call(caller: &Caller, name: &str, tool: &str, arguments: Value) -> Result<Reply> {
+    caller.call(&turn(name), tool, arguments, &CancelToken::new())
+}
+
+fn code<T>(result: Result<T>) -> Option<Code> {
+    result.err().map(|error| error.code)
+}
+
+#[test]
+fn calls_of_one_name_are_one_turn() {
+    let Bench { mut state, .. } = Bench::new();
+    let mut desk = desk();
+    let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+    let revision = state.revision();
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            [
+                ("one", mark(revision)),
+                ("one", mark(revision)),
+                ("two", mark(revision)),
+            ]
+            .map(|(name, edit)| call(&caller, name, "apply_edits", edit).is_ok())
+        },
+        |_, _| {},
+    );
+    // The turn before made the project another one than "two" says it read; markers overlap.
+    assert_eq!(results, [true, true, false]);
+    let shown = state.history_snapshot().turn.unwrap();
+    assert_eq!(shown.steps, 2);
+}
+
+#[test]
+fn two_agents_work_side_by_side_without_overwriting_each_other() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let made = bench.edit(json!([
+        { "do": "add_media", "media": video, "as": "a" },
+        { "do": "add_text", "text": "Hi", "at": "1", "as": "b" }
+    ]));
+    let (a, b) = (
+        made["made"]["a"]["id"].clone(),
+        made["made"]["b"]["id"].clone(),
+    );
+    let mut state = bench.state;
+    let mut desk = desk();
+    let first = desk.seat("One", Policy::new(Mode::Edit));
+    let second = desk.seat("Two", Policy::new(Mode::Edit));
+    let revision = state.revision();
+    let set = move |clip: &Value, value: f64| {
+        json!({ "label": "Fade", "base_revision": revision, "edits": [
+            { "do": "set", "clips": [clip], "changes": [{ "property": "opacity", "value": value }] }] })
+    };
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            [
+                call(&first, "x", "apply_edits", set(&a, 0.5)),
+                call(&second, "x", "apply_edits", set(&b, 0.4)),
+                call(&second, "x", "apply_edits", set(&a, 0.3)),
+            ]
+            .map(code)
+        },
+        |_, _| {},
+    );
+    assert_eq!(results, [None, None, Some(Code::Stale)]);
+}
+
+#[test]
+fn the_user_answers_and_the_call_goes_on() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video, "to": "0.5" }]));
+    let mut state = bench.state;
+    let mut desk = desk();
+    let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+    let question = json!({ "question": "Which?", "options": ["Long", "Short"] });
+    let mut seen = Vec::new();
+    let results = during(
+        &mut state,
+        &mut desk,
+        move || {
+            let told = call(&caller, "x", "ask_user", question).unwrap();
+            let refused = call(&caller, "x", "export", json!({ "name": "No" }));
+            let done = call(&caller, "x", "export", json!({ "name": "Yes" })).unwrap();
+            (told, code(refused), done)
+        },
+        |desk, state| {
+            for ask in desk.questions() {
+                assert_eq!(ask.agent, "Claude");
+                let answer = match &ask.what {
+                    Asked::Question(question) => Answer::Text(question.options[1].clone()),
+                    Asked::Approval(approval) if approval.arguments[0].1 == "No" => {
+                        // An answer of the wrong kind leaves the question open.
+                        let wrong = Answer::Text("yes".to_owned());
+                        assert!(desk.answer(ask.id, wrong, state).is_err());
+                        Answer::Decision(Decision::No)
+                    }
+                    Asked::Approval(_) => Answer::Decision(Decision::Once),
+                };
+                desk.answer(ask.id, answer, state).unwrap();
+                assert!(
+                    desk.answer(ask.id, Answer::Text(String::new()), state)
+                        .is_err()
+                );
+                seen.push(ask.id);
+            }
+        },
+    );
+    assert_eq!(results.0.parts, [Part::Text("Short".to_owned())]);
+    assert_eq!(results.1, Some(Code::Refused));
+    assert!(matches!(&results.2.parts[0], Part::Text(text) if text.contains("Yes.mp4")));
+    assert_eq!(seen.len(), 3);
+    assert!(!desk.is_busy());
+}
+
+#[test]
+fn stopping_ends_whatever_a_call_waits_for() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0 }]));
+    let mut state = bench.state;
+    let mut desk = desk();
+    let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+    for (tool, arguments) in [
+        ("export", json!({ "name": "x" })),
+        (
+            "ask_user",
+            json!({ "question": "Which?", "options": ["A", "B"] }),
+        ),
+    ] {
+        let cancel = CancelToken::new();
+        let (theirs, ours) = (caller.clone(), cancel.clone());
+        let result = during(
+            &mut state,
+            &mut desk,
+            move || theirs.call(&turn("x"), tool, arguments, &ours),
+            |desk, _| {
+                if !desk.questions().is_empty() {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert_eq!(code(result), Some(Code::Cancelled), "{tool}");
+        assert!(desk.questions().is_empty());
+    }
+    // The user takes something back: that stops the turn, also while it asks.
+    let result = during(
+        &mut state,
+        &mut desk,
+        {
+            let caller = caller.clone();
+            move || call(&caller, "y", "export", json!({ "name": "x" }))
+        },
+        |desk, state| {
+            if !desk.questions().is_empty() {
+                state.undo().unwrap();
+            }
+        },
+    );
+    assert_eq!(code(result), Some(Code::Cancelled));
+}
+
+#[test]
+fn a_project_that_was_closed_answers_nobody() {
+    let desk_gone = {
+        let mut desk = desk();
+        desk.seat("Claude", Policy::new(Mode::Edit))
+    };
+    let result = call(&desk_gone, "x", "get_project", json!({}));
+    assert_eq!(code(result), Some(Code::Failed));
+}
+
+#[test]
+fn an_agent_that_leaves_takes_its_questions_along() {
+    let Bench { mut state, .. } = Bench::new();
+    let mut desk = desk();
+    let caller = desk.seat("Claude", Policy::new(Mode::Edit));
+    let other = caller.clone();
+    let cancel = CancelToken::new();
+    let theirs = cancel.clone();
+    let result = during(
+        &mut state,
+        &mut desk,
+        move || other.call(&turn("x"), "export", json!({ "name": "x" }), &theirs),
+        |desk, _| {
+            if !desk.questions().is_empty() {
+                cancel.cancel();
+            }
+        },
+    );
+    assert_eq!(code(result), Some(Code::Cancelled));
+    drop(caller);
+    desk.serve(&mut state);
+    assert!(desk.questions().is_empty() && !desk.is_busy());
+}

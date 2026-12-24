@@ -1,6 +1,6 @@
 # Agent Crate
 
-> **Status: Implemented (model layer only).** Crate `reframe-agent` (`reframe_agent`), module `model`. It talks to a model provider the user set up with their own key. Nothing in the app uses it yet: the agent itself, its tools and its settings are [epic #83](https://github.com/skepjandi/reframe/issues/83).
+> **Status: Implemented (model layer, tools and loop).** Crate `reframe-agent` (`reframe_agent`) talks to a model provider the user set up with their own key and runs the agent; crate `reframe-tools` is what an agent can do in a project. `reframe agent run` uses them; the app does not yet: its settings and the chat are [epic #83](https://github.com/skepjandi/reframe/issues/83).
 
 No Qt, no async runtime, no server of ours. The crate builds for every platform, because it is the only way to use an agent on a phone.
 
@@ -34,7 +34,54 @@ One `Effort` (low, medium, high, max) maps to each provider's own setting. `Effo
 
 Differences between OpenAI-compatible servers are rows in `model/quirks.rs`, not branches in the code.
 
+## Tools (`crates/tools`)
+
+`reframe-tools` holds what an agent can do in an open project. The chat, the MCP server and the command line use the same list, so they cannot differ. [Agent Tools](./agent-tools.md) shows every argument and is generated from the code.
+
+- **Few tools, many edits.** 13 tools; `apply_edits` takes a batch of about 60 kinds of edit. All schemas together are under 32,000 letters (a test holds that), because they are sent with every request.
+- **A batch happens completely or not at all.** `EditorState::agent_edit` runs it on a copy of the project through the same actions the buttons use, and records the difference as one undo step. The answer names the edit that failed.
+- **Nothing depends on the screen.** Every edit names its clips and times; the selection and the playhead are the user's.
+- **Times are text** (`"12.5"`, `"1:02.5"`, `"375f"`, `"00:01:02:15"`), read with whole-number arithmetic and set on a frame. A time that was shown names the same frame when it comes back.
+- **Errors tell what would be right:** a stable code, the argument, and the closest names or numbers that exist.
+- **No tool takes a path.** Media comes from the user. An export goes to `exports/` in the project, under a new name.
+- **`Call::effect`** says before anything runs whether a call reads, shows, edits or writes a file. Permissions go by that.
+- **Long work** comes back as `Work`, to run on another thread, or as a `Job` of the session. A job's changes belong to the turn that asked.
+- **Schemas** come from the Rust types and are reduced to the part every provider reads: no references, no `oneOf`, no null.
+
+Every action of the editor is either reachable or on a list with the reason why not (`coverage`); a test fails when a new one is neither.
+
+## The loop (`engine`, `agent`, `conversation`)
+
+```mermaid
+flowchart LR
+  U[User message + context] --> M[Model]
+  M -->|calls| P[Policy, at the desk]
+  P -->|allowed| S[Open project]
+  P -->|ask| A[The user]
+  A --> S
+  S -->|results| M
+  M -->|text| R[Answer]
+```
+
+One model, one conversation, one loop. `Engine::run` carries out one turn: ask the model, run its calls, give it the results, until it asks for nothing more. `Agent` puts that on a thread of its own, with a queue of messages and a stop button. Tools are a trait, so the loop is tested without a project; `project::ProjectTools` connects it to one (feature `project`).
+
+- **Limits are code.** Times it may use tools (60), minutes (30), tokens (1.5 million, those from the provider's cache count a tenth), money (set by the user), and the same failure three times. At a limit the turn ends and says which; the next message goes on from there.
+- **Reading calls run side by side**, up to four. Everything else runs one after the other, in the order the model wrote it.
+- **Stop** shuts the connection down, cancels the running tool and answers every open call with an error, so that the conversation stays valid.
+- **Messages during a turn** reach the model after the tools that run now, or after the turn (`When`). They can be changed or taken back until then. After a turn that did not finish, they wait for the user.
+- **A conversation only grows.** Providers keep what a request starts with and refuse reasoning whose history changed. A test checks that every request starts with the whole one before it.
+- **When it gets too long** (80% of what the model reads), the same model writes a summary with fixed headings, and goes on from that plus the user's last words. This also happens between two calls. If the summary still fills half, the turn ends; it is never summed up twice in a row. Another provider starts from the words of the conversation, because reasoning cannot be handed over.
+- **`plan`** shows the user a short list of steps; it is the only tool of the loop itself.
+
+Conversations are files in `conversations/` in the project folder, one line for each step, written before the next step begins. If the program ends in the middle, the last turn shows as interrupted and is not run again by itself; a call without a result gets one that says so. 96 MiB is the most for one. Copying a project with *Duplicate* leaves them out.
+
+`service` lists the providers a user can choose. `reframe agent run "<request>" --project <folder> --service <id> --model <id>` runs the same loop without the app; the key comes from the variable that service usually uses.
+
 ## Evidence
+
+`cargo test -p reframe-agent --features project-tests`: the loop with a model that follows a script. Stop while the model answers, while a tool runs and while the user is asked; an error in the middle of an answer; every limit; messages in between; a summary in the middle of a turn; the program ending after every single line of the file; a whole request on a real project that one undo takes back; the user's own edit in between; the project closed in the middle; a model that obeys hostile text.
+
+`cargo test -p reframe-tools`: every kind of edit on a real project, batches that fail half-way, edits of the user in between, 1,500 batches of odd but well-formed edits, pictures and sound of a real file, exports, and links in place of the export folder.
 
 `cargo test -p reframe-agent`: every adapter runs against synthetic streams from a loopback server. The tests cover text cut in the middle of a character, events cut anywhere, parallel tool calls, a connection dropped mid-answer, answers that never end, and reasoning that must return unchanged. No test uses a key or leaves the computer.
 

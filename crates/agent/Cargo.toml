@@ -12,7 +12,21 @@ publish.workspace = true
 [lib]
 name = "reframe_agent"
 
+[features]
+# The tools of an open project. They need the vendored FFmpeg.
+project = ["dep:reframe-media", "dep:reframe-tools"]
+# A model that follows a script, for tests of other crates.
+fake = []
+# Only for `tests/project.rs`: development dependencies cannot be optional, and without this the
+# crate's other tests would need FFmpeg.
+project-tests = ["project", "fake", "dep:reframe-core", "dep:reframe-frame", "dep:reframe-session"]
+
 [dependencies]
+reframe-core = { path = "../core", optional = true }
+reframe-frame = { path = "../frame", optional = true }
+reframe-media = { path = "../media", optional = true }
+reframe-session = { path = "../session", optional = true }
+reframe-tools = { path = "../tools", optional = true }
 base64 = "0.22"
 serde.workspace = true
 # `raw_value` keeps a provider's opaque items byte for byte.
@@ -23,6 +37,9 @@ thiserror.workspace = true
 ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 zeroize = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

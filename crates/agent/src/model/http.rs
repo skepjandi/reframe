@@ -8,7 +8,7 @@ use serde_json::Value;
 use ureq::http::{HeaderValue, Request as HttpRequest};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-use super::{ApiKey, Cancel, Endpoint, MAX_ANSWER_BYTES, ModelError, Result};
+use super::{ApiKey, Cancel, Endpoint, Hooked, MAX_ANSWER_BYTES, ModelError, Result};
 
 const USER_AGENT: &str = concat!("reframe/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -44,6 +44,8 @@ pub(crate) struct Reply {
     reader: ureq::BodyReader<'static>,
     left: u64,
     cancel: Cancel,
+    /// Shuts the connection down while the answer is read.
+    _closes: Hooked,
 }
 
 impl std::fmt::Debug for Reply {
@@ -71,7 +73,7 @@ pub(crate) fn send_within(
     }
     let agent = agent(call.endpoint, idle);
     let closer = agent.clone();
-    cancel.on_cancel(move || closer.shutdown());
+    let closes = cancel.on_cancel(move || closer.shutdown());
 
     let request = build(&call)?;
     let response = match call.body {
@@ -91,6 +93,7 @@ pub(crate) fn send_within(
         reader: response.into_body().into_reader(),
         left: MAX_ANSWER_BYTES,
         cancel: cancel.clone(),
+        _closes: closes,
     };
     match status {
         200..=299 => Ok(reply),
@@ -207,12 +210,6 @@ impl Source for Reply {
             .checked_sub(n as u64)
             .ok_or(ModelError::TooLarge("the whole answer"))?;
         Ok(n)
-    }
-}
-
-impl Drop for Reply {
-    fn drop(&mut self) {
-        self.cancel.clear_hook();
     }
 }
 

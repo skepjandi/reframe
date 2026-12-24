@@ -49,6 +49,9 @@ pub const ACTIONS: &[&str] = &[
     // history
     "undo",
     "redo",
+    "undo_turn",
+    "versions",
+    "restore_version",
     "begin_gesture",
     "end_gesture",
     // selection
@@ -440,7 +443,8 @@ fn interpolation(args: &Args<'_>) -> Result<Option<Interpolation>> {
     }
 }
 
-fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
+/// An effect parameter as the kind the effect wants.
+pub fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
     let spec = effects::get(effect)
         .and_then(|d| d.params.iter().find(|p| p.name == name))
         .ok_or_else(|| AppError::missing(format!("{effect} has no parameter {name:?}")))?;
@@ -664,6 +668,15 @@ impl EditorState {
             // ---------------- history
             "undo" => Ok(Outcome::data(json!({ "done": self.undo()? }))),
             "redo" => Ok(Outcome::data(json!({ "done": self.redo()? }))),
+            "undo_turn" => {
+                let steps = self.undo_turn(a.str("turn")?)?;
+                Ok(Outcome::data(json!({ "steps": steps })))
+            }
+            "versions" => Ok(Outcome::data(json!({ "versions": self.versions() }))),
+            "restore_version" => {
+                self.restore_version(a.str("version")?)?;
+                none
+            }
             "begin_gesture" => Ok(Outcome::data(json!({ "gesture": self.begin_gesture() }))),
             "end_gesture" => {
                 self.end_gesture();

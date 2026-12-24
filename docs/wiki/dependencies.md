@@ -12,7 +12,11 @@
 | `clap` | 4.6.10 | MIT/Apache-2.0 | 307M | 2026-11 | CLI |
 | `tempfile` (dev) | 3.27.0 | MIT/Apache-2.0 | 278M | 2026-03 | Tests |
 | `proptest` (dev) | 1.12.0 | MIT/Apache-2.0 | 86M | 2026-10 | Property tests (random operation sequences, hostile input) |
-| `schemars` (tooling) | 1.2.3 | MIT | 326M | 2026-10 | Generates the project's JSON Schema. Only behind `reframe-core`'s `schema` feature, which only `xtask` turns on |
+| `schemars` | 1.2.3 | MIT | 326M | 2026-10 | Generates the project's JSON Schema (behind `reframe-core`'s `schema` feature, which only `xtask` turns on) and the schemas of the agent's tools from their Rust types |
+| `rmcp` | 3.17.0 | Apache-2.0 | 71M (all time) | 2026-12 | The official SDK of the Model Context Protocol, in `reframe-mcp` only (desktop). Speaks 2026-07-28 and every version before it; its checks of `Host` and `Origin` are on. Without `macros` and `client` |
+| `tokio` | 1.55.0 | MIT | 1.4B (all time) | 2026-12 | Needed by `rmcp`. One thread, in `reframe-mcp` only; nothing else in reframe is async |
+| `hyper`, `hyper-util`, `http-body-util` | 1.13.1, 0.1.22, 0.1.5 | MIT | 1.3B (all time) | 2026-12 | HTTP/1 server for the running app, in `reframe-mcp` only |
+| `getrandom` | 0.4.3 | MIT/Apache-2.0 | 3.2B (all time) | 2026-12 | The token of the local server; already in the tree |
 | `jsonschema` (dev) | 0.67.0 | MIT | 64M | 2026-12 | Checks the published schema against the example projects (`crates/xtask/tests/schema.rs`); no default features, so no HTTP |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `ureq` | 3.5.2 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only) and for model providers (`reframe-agent`, every platform; `Agent::shutdown` cancels a blocked stream). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |

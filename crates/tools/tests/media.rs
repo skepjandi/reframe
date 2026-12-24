@@ -1,0 +1,172 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+//! Tools that look, listen, run in the background and write files.
+
+mod common;
+
+use common::Bench;
+use reframe_tools::{Call, Code, Effect, Part, Started};
+use serde_json::{Value, json};
+
+fn seconds(value: &Value) -> f64 {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_file_is_seen_and_heard_before_it_is_placed() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let few = bench
+        .call("look", json!({ "media": video, "at": ["1", "9"] }))
+        .unwrap();
+    let pictures = few
+        .parts
+        .iter()
+        .filter(|p| matches!(p, Part::Jpeg(jpeg) if jpeg.starts_with(&[0xff, 0xd8])));
+    assert_eq!(pictures.count(), 2);
+    let many = bench
+        .call("look", json!({ "media": video, "count": 30 }))
+        .unwrap();
+    assert_eq!(many.parts.len(), 2);
+    assert!(many.untrusted, "pictures may show words");
+
+    let heard = bench.ok("listen", json!({ "media": video }));
+    assert!(heard["loudness_lufs"].as_f64().unwrap() < 0.0);
+    assert_eq!(heard["to"], "10");
+    let part = bench.ok(
+        "listen",
+        json!({ "media": video, "from": "4.5", "to": "5.5" }),
+    );
+    assert_eq!(part["loudness_lufs"], Value::Null);
+    // Nothing of this touched the project.
+    assert_eq!(bench.state.project().clip_count(), 0);
+    assert_eq!(bench.fails("look", json!({})).code, Code::NotNow);
+}
+
+#[test]
+fn the_timeline_is_seen_as_it_is_cut() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video, "from": "8", "to": "10" }]));
+    let error = bench.fails("look", json!({ "at": ["2.5"] }));
+    assert_eq!(error.field.as_deref(), Some("at"));
+    assert_eq!(
+        bench.fails("look", json!({ "count": 37 })).field.as_deref(),
+        Some("count")
+    );
+    assert_eq!(
+        bench
+            .call("look", json!({ "count": 3 }))
+            .unwrap()
+            .parts
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn a_tool_that_takes_long_belongs_to_the_turn() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let made = bench.edit(json!([{ "do": "add_media", "media": video, "as": "a" }]));
+    let clip = &made["made"]["a"]["id"];
+    let marks = json!({ "label": "Mark pauses", "edit": { "do": "mark_silences", "clip": clip, "seconds": 0.5 } });
+    bench.ok("smart_edit", marks);
+    let history = bench.ok("history", json!({}));
+    assert_eq!(history["newest_first"][0]["step"], "Mark pauses");
+    assert_eq!(history["newest_first"][0]["by"], "this turn");
+    let turn = bench.turn.clone();
+    assert_eq!(bench.state.undo_turn(&turn).unwrap(), 2);
+    // The user stopped the turn with that.
+    let error = bench.fails(
+        "smart_edit",
+        json!({ "label": "x", "edit": { "do": "find_shorts", "media": video } }),
+    );
+    assert_eq!(error.code, Code::NotNow);
+}
+
+#[test]
+fn speech_needs_a_model_and_the_answer_says_so_without_a_path() {
+    let mut bench = Bench::new();
+    let models = tempfile::tempdir().unwrap();
+    bench.state.set_models_dir(models.path().to_path_buf());
+    let video = bench.video.0;
+    let error = bench.fails("get_transcript", json!({ "media": video }));
+    assert_eq!(error.code, Code::Missing);
+    let ask = json!({ "label": "Write down", "edit": { "do": "transcribe", "media": video } });
+    let error = bench.fails("smart_edit", ask);
+    assert_eq!(error.code, Code::Missing);
+    let place = models.path().display().to_string();
+    assert!(!format!("{error:?}").contains(&place), "{error:?}");
+}
+
+#[test]
+fn an_export_lands_in_the_project() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video, "to": "1" }]));
+    let done = bench.ok("export", json!({ "name": "Cut 1" }));
+    assert_eq!(done["exported"], "exports/Cut 1.mp4");
+    let file = bench.folder.path().join("project/exports/Cut 1.mp4");
+    assert!(file.metadata().unwrap().len() > 1000);
+    let done = bench.ok("export", json!({ "name": "Cut 1", "preset": "wav" }));
+    assert_eq!(done["exported"], "exports/Cut 1.wav");
+    let error = bench.fails("export", json!({ "name": "../out" }));
+    assert_eq!(error.field.as_deref(), Some("name"));
+}
+
+#[test]
+fn media_and_captions_are_found_by_what_is_in_them() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let found = bench.ok("find_media", json!({ "query": "BEACH", "kind": "video" }));
+    assert_eq!(found["media"][0]["media"], video);
+    assert_eq!(seconds(&found["media"][0]["duration"]), 10.0);
+    assert!(
+        bench.ok("find_media", json!({ "query": "forest" }))["media"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    bench.edit(json!([
+        { "do": "add_media", "media": video },
+        { "do": "add_caption", "text": "Down to the water", "from": "3", "to": "5" }
+    ]));
+    let lines = bench.ok("get_transcript", json!({ "from": "4", "to": "6" }));
+    assert_eq!(lines["lines"][0]["text"], "Down to the water");
+    // The caption stays with the clip that is heard, so it is found through the file as well.
+    let found = bench.ok("find_media", json!({ "query": "water" }));
+    assert_eq!(found["media"][0]["said"][0]["from"], "3");
+    let project = bench.ok("get_project", json!({ "from": "2", "to": "3" }));
+    assert_eq!(project["clips"][0]["name"], "beach.mp4");
+    assert_eq!(project["duration"], "10");
+}
+
+#[test]
+fn the_user_is_shown_things_and_asked() {
+    let mut bench = Bench::new();
+    let made = bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "as": "a" }]));
+    let clip = &made["made"]["a"]["id"];
+    let revision = bench.state.revision();
+    bench.ok("show_user", json!({ "at": "4", "clips": [clip] }));
+    assert_eq!(bench.state.playhead().as_secs_f64(), 4.0);
+    assert_eq!(bench.state.revision(), revision, "showing is no edit");
+    let question = json!({ "question": "Which?", "options": ["A", "B"] });
+    let asked = bench.start("ask_user", &question).ok();
+    assert!(matches!(asked, Some(Started::Ask(question)) if question.options == ["A", "B"]));
+    assert!(Call::parse("ask_user", &json!({ "question": "Which?" })).is_err());
+}
+
+#[test]
+fn the_effect_of_a_call_is_known_before_it_runs() {
+    let effect = |name: &str, arguments: Value| Call::parse(name, &arguments).unwrap().effect();
+    let edits = json!({ "label": "x", "base_revision": 0, "edits": [] });
+    assert_eq!(effect("apply_edits", edits), Effect::Edit);
+    let trial = json!({ "label": "x", "base_revision": 0, "edits": [], "dry_run": true });
+    assert_eq!(effect("apply_edits", trial), Effect::Read);
+    assert_eq!(effect("history", json!({})), Effect::Read);
+    assert_eq!(
+        effect("history", json!({ "undo_own_turn": true })),
+        Effect::Edit
+    );
+    assert_eq!(effect("export", json!({ "name": "x" })), Effect::File);
+}
