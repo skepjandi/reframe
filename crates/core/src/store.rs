@@ -10,11 +10,13 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::analysis::{ANALYSIS_DIR, AnalysisKey};
 use crate::apply::apply;
+use crate::checkpoint::{self, Checkpoint};
 use crate::facts::AssetFacts;
-use crate::history::{GestureId, History, HistoryLimits, Step};
+use crate::history::{History, HistoryLimits, Step};
 use crate::import::{self, ImportError, ImportPlan, Imported};
-use crate::journal::{self, Journal, crc32};
+use crate::journal::{self, Journal, Logged, crc32};
 use crate::op::{Applied, OpError, Operation};
+use crate::origin::{Entered, Origin};
 use crate::project::{
     AssetKind, FORMAT_VERSION, Id, MAX_PROJECT_JSON_BYTES, Project, ProjectError,
 };
@@ -115,7 +117,7 @@ pub struct ProjectStore {
     base_crc: u32,
     /// The format the file on disk still has, when it was upgraded in memory.
     older_format: Option<u32>,
-    pending: Option<Vec<Operation>>,
+    pending: Option<Vec<Logged>>,
     dirty: bool,
     limits: StoreLimits,
     // Held for its advisory lock; released when the store drops.
@@ -495,17 +497,34 @@ impl ProjectStore {
     pub fn apply(
         &mut self,
         op: Operation,
-        gesture: Option<GestureId>,
+        entered: impl Into<Entered>,
     ) -> Result<Applied, StoreError> {
         if self.pending.is_some() {
             return Err(StoreError::RecoveryPending);
         }
-        let applied = self.history.apply(&mut self.project, op.clone(), gesture)?;
+        let entered = entered.into();
+        let origin = entered.origin.clone();
+        let applied = self.history.apply(&mut self.project, op.clone(), entered)?;
         if !applied.changes.is_empty() {
             self.dirty = true;
-            self.log(&op)?;
+            self.log(&op, &origin)?;
         }
         Ok(applied)
+    }
+
+    /// Keeps the project as it is before `turn` of the agent changes it.
+    pub fn checkpoint(&self, turn: &str, label: &str) -> Result<Checkpoint, StoreError> {
+        checkpoint::save(&self.root, &self.project, turn, label)
+    }
+
+    /// The kept versions, newest first.
+    pub fn checkpoints(&self) -> Vec<Checkpoint> {
+        checkpoint::list(&self.root)
+    }
+
+    /// A kept version, to look at.
+    pub fn checkpoint_project(&self, id: &str) -> Result<Project, StoreError> {
+        checkpoint::load(&self.root, id)
     }
 
     pub fn undo(&mut self) -> Result<Option<Step>, StoreError> {
@@ -521,12 +540,12 @@ impl ProjectStore {
     fn after_step(&mut self, step: Option<Step>) -> Result<Option<Step>, StoreError> {
         if let Some(step) = &step {
             self.dirty = true;
-            self.log(&step.op)?;
+            self.log(&step.op, &Origin::default())?;
         }
         Ok(step)
     }
 
-    fn log(&mut self, op: &Operation) -> Result<(), StoreError> {
+    fn log(&mut self, op: &Operation, origin: &Origin) -> Result<(), StoreError> {
         let path = self.journal_path();
         let context = || "autosave journal".to_owned();
         if self.journal.is_none() {
@@ -535,7 +554,7 @@ impl ProjectStore {
             self.journal = Some(journal);
         }
         match self.journal.as_mut() {
-            Some(journal) => journal.append(op).map_err(io_error(context())),
+            Some(journal) => journal.append(op, origin).map_err(io_error(context())),
             None => Ok(()),
         }
     }
@@ -551,7 +570,7 @@ impl ProjectStore {
         report.journal_damaged = contents.damaged;
         let mut working = self.project.clone();
         for op in &ops {
-            if apply(&mut working, op.clone()).is_err() {
+            if apply(&mut working, op.op.clone()).is_err() {
                 report.stopped_early = true;
                 break;
             }

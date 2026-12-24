@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(core): edits remember who made them
+
+**Area:** `feat(core)`, `feat(session)`
+
+- Groundwork for the built-in agent. Everything it does for one request can be undone together, and the project as it was before is kept in the project folder, also after a restart.
+- The agent cannot overwrite something you changed while it worked.
+
+Nothing uses this in the app yet.
+
 ### perf(render): exports are about three times as fast
 
 **Area:** `perf(render)`, `perf(media)`

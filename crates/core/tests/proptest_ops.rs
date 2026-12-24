@@ -5,9 +5,10 @@ use common::*;
 use proptest::prelude::*;
 use reframe_core::caption::Cue;
 use reframe_core::effects::ParamValue;
-use reframe_core::history::History;
+use reframe_core::history::{History, TurnSteps};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::origin::Origin;
 use reframe_core::project::{Id, Project, TrackKind};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::TextContent;
@@ -579,6 +580,37 @@ proptest! {
             history.redo(&mut project).unwrap().unwrap();
             prop_assert_eq!(&project.to_json().unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn a_turn_taken_back_leaves_the_project_as_it_was(
+        by_hand in proptest::collection::vec(step(), 0..10),
+        by_agent in proptest::collection::vec(step(), 1..30),
+    ) {
+        let mut project = base().project;
+        let mut history = History::default();
+        for s in &by_hand {
+            if let Some(op) = materialize(&project, s) {
+                let _ = history.apply(&mut project, op, None);
+            }
+        }
+        let (before, steps) = (project.clone(), history.undo_len());
+        for s in &by_agent {
+            if let Some(op) = materialize(&project, s) {
+                let _ = history.apply(&mut project, op, Origin::agent("t", "a", None));
+            }
+        }
+        // The kept version leads to the same project as undoing the turn.
+        let mut restored = project.clone();
+        apply(&mut restored, project.change_into(&before)).unwrap();
+        prop_assert_eq!(&restored, &before);
+        if let TurnSteps::OnTop(count) = history.turn_steps("t") {
+            for _ in 0..count {
+                history.undo(&mut project).unwrap();
+            }
+        }
+        prop_assert_eq!(&project, &before);
+        prop_assert_eq!(history.undo_len(), steps);
     }
 
     #[test]

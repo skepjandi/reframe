@@ -49,6 +49,9 @@ pub const ACTIONS: &[&str] = &[
     // history
     "undo",
     "redo",
+    "undo_turn",
+    "versions",
+    "restore_version",
     "begin_gesture",
     "end_gesture",
     // selection
@@ -664,6 +667,15 @@ impl EditorState {
             // ---------------- history
             "undo" => Ok(Outcome::data(json!({ "done": self.undo()? }))),
             "redo" => Ok(Outcome::data(json!({ "done": self.redo()? }))),
+            "undo_turn" => {
+                let steps = self.undo_turn(a.str("turn")?)?;
+                Ok(Outcome::data(json!({ "steps": steps })))
+            }
+            "versions" => Ok(Outcome::data(json!({ "versions": self.versions() }))),
+            "restore_version" => {
+                self.restore_version(a.str("version")?)?;
+                none
+            }
             "begin_gesture" => Ok(Outcome::data(json!({ "gesture": self.begin_gesture() }))),
             "end_gesture" => {
                 self.end_gesture();

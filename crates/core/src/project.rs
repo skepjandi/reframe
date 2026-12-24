@@ -463,6 +463,16 @@ impl Project {
         self.timeline.clip(id)
     }
 
+    /// The operation that turns this project into `other`, another version of it.
+    pub fn change_into(&self, other: &Project) -> crate::op::Operation {
+        crate::diff::change_into(self, other)
+    }
+
+    /// What differs between this project and `other`, another version of it.
+    pub fn changes_to(&self, other: &Project) -> crate::op::ChangeSet {
+        crate::diff::diff(self, other).1
+    }
+
     /// Points a clip's setting, also inside a compound clip, at its measurement.
     pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
         crate::template::visit_clips(&mut self.timeline, &mut |c| {

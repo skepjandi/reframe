@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::op::Operation;
+use crate::origin::Origin;
 
 pub const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -49,8 +50,21 @@ pub fn crc32(bytes: &[u8]) -> u32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "record", rename_all = "snake_case")]
 enum Record {
-    Header { base_crc: u32 },
-    Op { op: Box<Operation> },
+    Header {
+        base_crc: u32,
+    },
+    Op {
+        op: Box<Operation>,
+        #[serde(default, skip_serializing_if = "Origin::is_plain")]
+        origin: Origin,
+    },
+}
+
+/// An operation as it was logged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Logged {
+    pub op: Operation,
+    pub origin: Origin,
 }
 
 /// What a journal file held.
@@ -58,7 +72,7 @@ enum Record {
 pub struct JournalContents {
     /// CRC-32 of the project file the operations apply to; `None` if the header is unreadable.
     pub base_crc: Option<u32>,
-    pub ops: Vec<Operation>,
+    pub ops: Vec<Logged>,
     /// The file ended in a partial or corrupt record that was dropped.
     pub damaged: bool,
 }
@@ -92,9 +106,10 @@ impl Journal {
         Ok(Journal { file })
     }
 
-    pub fn append(&mut self, op: &Operation) -> io::Result<()> {
+    pub fn append(&mut self, op: &Operation, origin: &Origin) -> io::Result<()> {
         let bytes = line(&Record::Op {
             op: Box::new(op.clone()),
+            origin: origin.clone(),
         })?;
         self.file.write_all(&bytes)?;
         self.file.sync_data()
@@ -128,7 +143,9 @@ pub(crate) fn parse(bytes: &[u8]) -> JournalContents {
         rest = after;
         match decode(raw) {
             Some(Record::Header { base_crc }) if first => contents.base_crc = Some(base_crc),
-            Some(Record::Op { op }) if !first => contents.ops.push(*op),
+            Some(Record::Op { op, origin }) if !first => {
+                contents.ops.push(Logged { op: *op, origin });
+            }
             _ => {
                 contents.damaged = true;
                 break;

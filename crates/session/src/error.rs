@@ -21,6 +21,9 @@ pub enum AppError {
     /// The action cannot run in the editor's current state (no project folder, export running...).
     #[error("{0}")]
     State(String),
+    /// Edits of the agent that would overwrite something changed meanwhile. Read again, then retry.
+    #[error("{0}")]
+    Stale(String),
     /// A locally installed model is required; Reframe does not download models.
     #[error("model {model:?} is not installed; place {file} in {directory}")]
     ModelMissing {

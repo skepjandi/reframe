@@ -1131,6 +1131,11 @@ fn every_action_errors_typed() {
             "save_project_as",
             json!({ "folder": taken.display().to_string() }).to_string(),
         ),
+        ("undo_turn", json!({ "turn": "never" }).to_string()),
+        (
+            "restore_version",
+            json!({ "version": "../project" }).to_string(),
+        ),
         ("recover_project", String::new()),  // nothing to recover
         ("discard_recovery", String::new()), // nothing to discard
         (
@@ -1402,6 +1407,7 @@ fn every_action_errors_typed() {
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
+        "versions",
         "undo",
         "redo",
         "begin_gesture",

@@ -29,5 +29,6 @@ pub mod state;
 pub mod templates;
 pub mod text;
 pub mod transcribe;
+pub mod turns;
 pub mod voiceover;
 pub mod waveform;

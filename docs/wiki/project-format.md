@@ -13,7 +13,8 @@ my-video.reframe/
 ├── analysis/           # what was measured in the videos (disposable; see Analysis)
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/
-│   └── journal.log     # append-only operation log with checksums (see Autosave)
+│   ├── journal.log     # append-only operation log with checksums (see Autosave)
+│   └── checkpoints/    # the project before each of the agent's turns (see Autosave)
 └── .reframe.lock       # advisory lock so two processes cannot edit one project
 ```
 
@@ -257,11 +258,15 @@ Compound clips' inner clips are edited by ungrouping first.
 
 `History::apply(project, op, gesture)` applies and records; `undo`/`redo` walk the stacks and return the `Step` applied (so callers can log it and read its `ChangeSet`). Entries pair an operation with the `Restore` that reverses it; undoing yields the redo patch, so redo is exact too. A **gesture id** (chosen by the caller, not a clock) merges consecutive operations into one step (`seal()` ends it), including relative ones such as trims. Merging combines the inverses with `Patch::absorb`: every part of the project the gesture touched keeps its value from before the gesture, whichever operation touched it first. Operations that change nothing are not recorded; a new operation clears redo; the history is bounded by entry count (default 500) and total patch weight.
 
+**Authors.** A step records who made it (`Origin`: the user, or the agent with the id of its turn) and an optional label for the undo menu. `History::apply` takes a gesture or an origin. Steps of different authors never merge. `turn_steps(turn)` says whether a turn's steps are the last ones and can be undone together.
+
 ## Autosave, saving and recovery (`ProjectStore`)
 
 - `ProjectStore::create / open` take the advisory lock (`std::fs::File::try_lock`), validate, and report missing media as a typed list (`OpenReport.missing_media`; clips are never dropped), a migration (`migrated_from`) and any recoverable journal (`recoverable_ops`).
 - `save()` writes `project.json.part`, fsyncs, renames over `project.json`, fsyncs the folder and starts a fresh journal: a crash leaves the old or the new file, never a mix.
 - `apply/undo/redo` append every applied operation (undo and redo as their `Restore`) to `autosave/journal.log`: one record per line, `<crc32 hex> <json>`, fsynced. The first record carries the CRC-32 of the `project.json` the log builds on, so a journal that outlived a successful save is recognised as stale and ignored.
+- A record of the agent also names its turn. Records of the user look as they always did, so older journals replay unchanged.
+- `checkpoint(turn, label)` writes the project to `autosave/checkpoints/<id>.json`: a line that describes the version, then the project. `Project::change_into(earlier)` makes the operation that goes back to it, which is an edit like any other. The newest 30 are kept, 64 MB at most, and never any media. Deleting the folder loses only the way back.
 - After a crash `open` reports `recoverable_ops`; editing or saving is refused (`RecoveryPending`) until `recover()` replays the journal (a truncated or corrupt final record is dropped; replay stops at the first operation that no longer applies) or `discard_recovery()` deletes it.
 - Paths: asset paths are validated syntactically and by canonicalization; anything that resolves outside the project's `media/`, including through symlinks, is `PathEscape` (an escaping asset in `project.json` refuses to open).
 - `import_media(path)` brings a regular file into `media/` under a sanitized, collision-safe name (`name.ext`, `name-1.ext`, …; the name is reserved with `create_new`, so races cannot overwrite). It is split so the copy can run without the store: `plan_import(source, kind)` checks the file, the size limit (default 64 GiB, `StoreLimits`), the kind and the `media/` containment and returns a `Send` `ImportPlan`; `ImportPlan::run(progress)` clones the file where the platform allows it (`clonefile` on macOS, `FICLONE` on Linux) and otherwise copies it after a free-space check (unix), reports progress and can be cancelled; `finish_import` applies `import_asset`. Nothing is published until the final check passes, and a leftover `.import-*.part` is removed on open. The source is never modified and undo never deletes user media.

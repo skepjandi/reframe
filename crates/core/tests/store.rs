@@ -6,6 +6,7 @@ use std::path::Path;
 
 use common::*;
 use reframe_core::journal::{self, crc32};
+use reframe_core::origin::Origin;
 use reframe_core::project::{AssetKind, Project};
 use reframe_core::store::{
     AUTOSAVE_DIR, JOURNAL_FILE, LOCK_FILE, MissingMedia, PROJECT_FILE, ProjectStore, StoreError,
@@ -639,7 +640,7 @@ fn replay_stops_at_an_operation_that_no_longer_applies() {
     let contents = journal::read(&journal_path).unwrap();
     let mut fresh = journal::Journal::create(&journal_path, crc32(json.as_bytes())).unwrap();
     for op in &contents.ops {
-        fresh.append(op).unwrap();
+        fresh.append(&op.op, &op.origin).unwrap();
     }
     drop(fresh);
     let (mut store, report) = ProjectStore::open(&folder).unwrap();
@@ -669,8 +670,8 @@ fn journal_reading_edge_cases() {
     assert!(journal::read(&path).unwrap().damaged);
     // An op record before the header is not trusted.
     let mut j = journal::Journal::create(&path, 1).unwrap();
-    j.append(&Operation::RenameProject { name: "x".into() })
-        .unwrap();
+    let rename = Operation::RenameProject { name: "x".into() };
+    j.append(&rename, &Origin::default()).unwrap();
     drop(j);
     let good = fs::read_to_string(&path).unwrap();
     let mut lines = good.lines();

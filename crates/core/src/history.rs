@@ -3,6 +3,7 @@
 
 use crate::apply::apply;
 use crate::op::{Applied, ChangeSet, OpError, Operation};
+use crate::origin::{Entered, Origin};
 use crate::project::Project;
 
 /// Identifies one continuous user gesture (a drag, a scrub). Chosen by the caller.
@@ -32,6 +33,7 @@ struct Entry {
     inverse: Operation,
     changes: ChangeSet,
     gesture: Option<GestureId>,
+    origin: Origin,
     weight: usize,
 }
 
@@ -56,6 +58,32 @@ pub struct History {
     limits: HistoryLimits,
 }
 
+impl Entry {
+    fn label(&self) -> String {
+        let label = self.origin.label.clone();
+        label.unwrap_or_else(|| self.op.name())
+    }
+}
+
+/// A step that can be undone.
+#[derive(Debug, Clone)]
+pub struct Recorded<'a> {
+    pub label: String,
+    pub origin: &'a Origin,
+    pub changes: &'a ChangeSet,
+}
+
+/// Where the steps of a turn are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnSteps {
+    /// They are the last ones: so many undos take the turn back.
+    OnTop(usize),
+    /// Somebody edited after some of them.
+    Buried,
+    /// There are none: undone already, or from an earlier session.
+    Gone,
+}
+
 impl History {
     pub fn new(limits: HistoryLimits) -> History {
         History {
@@ -72,14 +100,16 @@ impl History {
         &mut self,
         project: &mut Project,
         op: Operation,
-        gesture: Option<GestureId>,
+        entered: impl Into<Entered>,
     ) -> Result<Applied, OpError> {
+        let Entered { gesture, origin } = entered.into();
         let applied = apply(project, op.clone())?;
         if applied.changes.is_empty() {
             return Ok(applied);
         }
         self.redo.clear();
-        let merge = gesture.is_some() && self.undo.last().is_some_and(|e| e.gesture == gesture);
+        let merges = |e: &Entry| gesture.is_some() && e.gesture == gesture && e.origin == origin;
+        let merge = self.undo.last().is_some_and(merges);
         if merge {
             if let Some(last) = self.undo.last_mut() {
                 last.op = op;
@@ -98,6 +128,7 @@ impl History {
                 inverse: applied.inverse.clone(),
                 changes: applied.changes.clone(),
                 gesture,
+                origin,
             });
         }
         self.enforce_limits();
@@ -123,6 +154,7 @@ impl History {
                     inverse: applied.inverse.clone(),
                     changes: applied.changes.clone(),
                     gesture: None,
+                    origin: entry.origin,
                 });
                 Ok(Some(Step {
                     op: entry.inverse,
@@ -148,6 +180,7 @@ impl History {
                     inverse: applied.inverse.clone(),
                     changes: applied.changes.clone(),
                     gesture: None,
+                    origin: entry.origin,
                 });
                 Ok(Some(Step {
                     op: entry.inverse,
@@ -177,13 +210,34 @@ impl History {
         self.redo.len()
     }
 
-    /// Name of the operation the next undo reverts.
+    /// What the next undo reverts: the label its author gave, or the operation's name.
     pub fn undo_label(&self) -> Option<String> {
-        self.undo.last().map(|e| e.op.name())
+        self.undo.last().map(Entry::label)
     }
 
     pub fn redo_label(&self) -> Option<String> {
-        self.redo.last().map(|e| e.op.name())
+        self.redo.last().map(Entry::label)
+    }
+
+    /// The steps that can be undone, newest first.
+    pub fn steps(&self) -> impl Iterator<Item = Recorded<'_>> {
+        self.undo.iter().rev().map(|entry| Recorded {
+            label: entry.label(),
+            origin: &entry.origin,
+            changes: &entry.changes,
+        })
+    }
+
+    /// Whether the steps of `turn` can be undone together.
+    pub fn turn_steps(&self, turn: &str) -> TurnSteps {
+        let of_turn = |step: &Recorded<'_>| step.origin.turn() == Some(turn);
+        let on_top = self.steps().take_while(of_turn).count();
+        let all = self.steps().filter(of_turn).count();
+        match (on_top, all) {
+            (_, 0) => TurnSteps::Gone,
+            (top, all) if top == all => TurnSteps::OnTop(all),
+            _ => TurnSteps::Buried,
+        }
     }
 
     /// What the next undo would change (for highlighting before the user commits).
