@@ -19,6 +19,7 @@ use crate::color::Rgba;
 use crate::effects::ParamValue;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
+use crate::motion::{Animation, AnimationPreset, AnimationSlot};
 use crate::pin::Pin;
 use crate::project::{Asset, AssetKind, Group, Id, Made, Marker, ProjectError, Track, TrackKind};
 use crate::property::PropertyPath;
@@ -29,7 +30,7 @@ use crate::template::{SlotFill, Template, TemplateError};
 use crate::text::TextContent;
 use crate::time::{Ticks, TimeError};
 use crate::visual::{
-    Adjustments, Animation, BlendMode, ChromaKey, CropRect, Filter, Mask, Transform, Transition,
+    Adjustments, BlendMode, ChromaKey, CropRect, Filter, Mask, Transform, Transition,
 };
 
 /// The most operations one `Batch` may hold, and how deep batches may nest.
@@ -44,14 +45,6 @@ pub enum Edge {
     Head,
     /// The end of the clip (transition-out).
     Tail,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnimationSlot {
-    In,
-    Out,
-    Loop,
 }
 
 /// A track's on/off switch. Locked and muted fit any track; hidden is for picture tracks (an
@@ -103,6 +96,10 @@ pub enum OpError {
     NotAGroup(Id),
     #[error("the node cannot be changed: {0}")]
     BadNode(String),
+    #[error("clip {clip} has no animation {animation}")]
+    MissingAnimation { clip: Id, animation: Id },
+    #[error("the animation cannot be changed: {0}")]
+    BadAnimation(String),
     #[error("the main track cannot be added, removed or reordered")]
     MainTrack,
     #[error("track {0} is locked")]
@@ -279,11 +276,34 @@ pub enum Operation {
         #[serde(default)]
         transition: Option<Transition>,
     },
+    /// How the clip as a whole comes, goes or moves: one preset per slot, in place of what is there.
     SetAnimation {
         clip: Id,
         slot: AnimationSlot,
         #[serde(default)]
-        animation: Option<Animation>,
+        animation: Option<AnimationPreset>,
+    },
+    /// Adds to what is there. Ids in the list only tell its members apart, for `after`.
+    AddAnimations {
+        clip: Id,
+        animations: Vec<Animation>,
+    },
+    /// Changes the fields that are named, as in the project file; `null` returns one to its
+    /// default.
+    UpdateAnimation {
+        clip: Id,
+        animation: Id,
+        changes: serde_json::Map<String, serde_json::Value>,
+    },
+    RemoveAnimation {
+        clip: Id,
+        animation: Id,
+    },
+    /// Replaces one animation, or all that can be, by keyframes that look the same.
+    AnimationsToKeyframes {
+        clip: Id,
+        #[serde(default)]
+        animation: Option<Id>,
     },
 
     // ---- speed ----

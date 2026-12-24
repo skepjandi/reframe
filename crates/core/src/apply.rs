@@ -15,9 +15,8 @@ use crate::effects::{EffectInstance, EffectRegistry, SyntaxOnly};
 use crate::graphic::edit as nodes;
 use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::links::{self, Ties};
-use crate::op::{
-    AnimationSlot, Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch,
-};
+use crate::motion::{edit as motions, to_keyframes};
+use crate::op::{Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch};
 use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, TimeMap};
@@ -424,9 +423,22 @@ impl Run {
                 self.placed(p, target, copy)
             }
 
-            O::SetTransform { clip, transform } => {
-                with_clip(p, *clip, |c| c.transform = *transform)
-            }
+            O::SetTransform { clip, transform } => with_clip(p, *clip, |c| {
+                let moved = [
+                    (
+                        PropertyPath::PositionX,
+                        transform.position_x - c.transform.position_x,
+                    ),
+                    (
+                        PropertyPath::PositionY,
+                        transform.position_y - c.transform.position_y,
+                    ),
+                ];
+                for (path, by) in moved {
+                    c.shift_keys(&path, [by, 0.0]);
+                }
+                c.transform = *transform;
+            }),
             O::SetOpacity { clip, opacity } => with_clip(p, *clip, |c| c.opacity = *opacity),
             O::SetBlend { clip, blend } => with_clip(p, *clip, |c| c.blend = *blend),
             O::SetCrop { clip, crop } => with_clip(p, *clip, |c| c.transform.crop = *crop),
@@ -461,11 +473,28 @@ impl Run {
                 clip,
                 slot,
                 animation,
-            } => with_clip(p, *clip, |c| match slot {
-                AnimationSlot::In => c.animation_in = animation.clone(),
-                AnimationSlot::Out => c.animation_out = animation.clone(),
-                AnimationSlot::Loop => c.animation_loop = animation.clone(),
-            }),
+            } => {
+                let mut set = get_clip(&p.timeline, *clip)?.clone();
+                motions::set(&mut set, *slot, animation.as_ref(), &mut || p.alloc_id());
+                with_clip(p, *clip, |c| *c = set)
+            }
+            O::AddAnimations { clip, animations } => {
+                let mut added = get_clip(&p.timeline, *clip)?.clone();
+                motions::add(&mut added, animations, &mut || p.alloc_id())?;
+                with_clip(p, *clip, |c| *c = added)
+            }
+            O::UpdateAnimation {
+                clip,
+                animation,
+                changes,
+            } => with_clip_result(p, *clip, |c| motions::update(c, *animation, changes)),
+            O::RemoveAnimation { clip, animation } => {
+                with_clip_result(p, *clip, |c| motions::remove(c, *animation))
+            }
+            O::AnimationsToKeyframes { clip, animation } => {
+                let canvas = p.canvas.clone();
+                with_clip_result(p, *clip, |c| to_keyframes(c, &canvas, *animation))
+            }
 
             O::SetSpeed { clip, rate } => {
                 let speed = Speed::constant(*rate);

@@ -79,6 +79,22 @@
       },
       "type": "object"
     },
+    "After": {
+      "additionalProperties": false,
+      "properties": {
+        "animation": {
+          "$ref": "#/$defs/Id",
+          "description": "An exit can only go by another exit, everything else only by what is not an exit."
+        },
+        "at": {
+          "$ref": "#/$defs/Mark"
+        }
+      },
+      "required": [
+        "animation"
+      ],
+      "type": "object"
+    },
     "Align": {
       "enum": [
         "left",
@@ -94,21 +110,141 @@
     },
     "Animation": {
       "additionalProperties": false,
-      "description": "An in, out or loop animation preset: an id the engine defines plus how long it runs.",
       "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/After"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Begins with, or after, another animation of the clip that is before it in the list."
+        },
+        "delay": {
+          "description": "How long after the start of the clip it begins, or how long before the end an exit is over.\nWith `after` it is counted from there and may be negative.",
+          "format": "int64",
+          "type": "integer"
+        },
         "duration": {
+          "description": "Of one part, or of one round of a loop.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "ease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interpolation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How it gets there; an exit is the entrance backwards. Absent: what suits the preset."
+        },
+        "hold": {
+          "description": "Shows each pose for this long, like drawings made for every second or third frame.",
           "format": "int64",
           "type": "integer"
         },
         "id": {
+          "$ref": "#/$defs/Id",
+          "default": 0,
+          "description": "Given out by the project; left out in an operation that adds one."
+        },
+        "listen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Listen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sound to follow, for the `sound_` presets."
+        },
+        "node": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The node of the graphic that moves. Absent: the whole clip."
+        },
+        "path": {
+          "description": "SVG path data. For `path` the way to follow, in canvas pixels or the units of the graphic;\nonly its shape counts, not where it is. For `morph` the other shape, in the node's own\nunits.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "preset": {
           "type": "string"
+        },
+        "seed": {
+          "description": "Another number gives other random movements.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot": {
+          "$ref": "#/$defs/AnimationSlot"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Animates parts one after the other instead of the whole."
+        },
+        "strength": {
+          "description": "How far it moves, turns and grows; 1 is the usual amount.",
+          "format": "double",
+          "type": "number"
+        },
+        "turn": {
+          "description": "Turns along the path.",
+          "type": "boolean"
         }
       },
       "required": [
-        "id",
+        "preset",
+        "slot",
         "duration"
       ],
       "type": "object"
+    },
+    "AnimationSlot": {
+      "oneOf": [
+        {
+          "const": "in",
+          "description": "Ends where the thing rests. Counted from the start of the clip.",
+          "type": "string"
+        },
+        {
+          "const": "out",
+          "description": "Starts where the thing rests. Counted back from the end of the clip.",
+          "type": "string"
+        },
+        {
+          "const": "loop",
+          "description": "Goes on until the end of the clip.",
+          "type": "string"
+        },
+        {
+          "const": "once",
+          "description": "Starts and ends where the thing rests. Counted from the start of the clip.",
+          "type": "string"
+        }
+      ]
     },
     "Area": {
       "additionalProperties": false,
@@ -301,6 +437,11 @@
         {
           "const": "lut",
           "description": "A `.cube` or Hald LUT used by color-grade clips.",
+          "type": "string"
+        },
+        {
+          "const": "font",
+          "description": "A font of the user, kept in the project so that it looks the same elsewhere.",
           "type": "string"
         }
       ]
@@ -730,35 +871,15 @@
         "adjustments": {
           "$ref": "#/$defs/Adjustments"
         },
-        "animation_in": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Animation"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "animation_cut": {
+          "$ref": "#/$defs/Cut"
         },
-        "animation_loop": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Animation"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "animation_out": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Animation"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "animations": {
+          "description": "How it, or a part of it, comes, goes and moves.",
+          "items": {
+            "$ref": "#/$defs/Animation"
+          },
+          "type": "array"
         },
         "audio": {
           "$ref": "#/$defs/AudioProps"
@@ -985,6 +1106,16 @@
               "$ref": "#/$defs/Align",
               "default": "center"
             },
+            "area": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextArea"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "background": {
               "anyOf": [
                 {
@@ -995,8 +1126,8 @@
                 }
               ]
             },
-            "bold": {
-              "default": false,
+            "balance": {
+              "description": "Breaks lines so that they are about as long as each other.",
               "type": "boolean"
             },
             "char_animation": {
@@ -1012,6 +1143,17 @@
             "color": {
               "$ref": "#/$defs/Rgba",
               "default": "#FFFFFFFF"
+            },
+            "fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Paint"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A gradient over the whole text, in place of `color`."
             },
             "font_family": {
               "default": "sans-serif",
@@ -1032,6 +1174,33 @@
               "description": "Multiplier on the font's line height.",
               "format": "double",
               "type": "number"
+            },
+            "max_lines": {
+              "description": "What does not fit into this many lines ends in an ellipsis.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "outlines": {
+              "description": "More outlines around `stroke`, each outside of the one before.",
+              "items": {
+                "$ref": "#/$defs/Stroke"
+              },
+              "type": "array"
+            },
+            "path": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextPath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "preset": {
               "type": [
@@ -1055,6 +1224,13 @@
               "format": "double",
               "type": "number"
             },
+            "spans": {
+              "description": "In their order, without overlaps.",
+              "items": {
+                "$ref": "#/$defs/Span"
+              },
+              "type": "array"
+            },
             "stroke": {
               "anyOf": [
                 {
@@ -1075,6 +1251,12 @@
             "underline": {
               "default": false,
               "type": "boolean"
+            },
+            "weight": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [
@@ -1334,6 +1516,15 @@
       ],
       "type": "object"
     },
+    "CurveEnd": {
+      "description": "Where a curve shows its character: at its start, at its end, or at both.",
+      "enum": [
+        "in",
+        "out",
+        "in_out"
+      ],
+      "type": "string"
+    },
     "CurvePoint": {
       "additionalProperties": false,
       "properties": {
@@ -1379,6 +1570,21 @@
             "$ref": "#/$defs/CurvePoint"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Cut": {
+      "additionalProperties": false,
+      "description": "How much of the length that the animations of a clip were made for was cut away with the clip.\nA split leaves both halves looking as before. An edge that was not cut is 0, and what is\nanchored to it moves with it.",
+      "properties": {
+        "head": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "tail": {
+          "format": "int64",
+          "type": "integer"
         }
       },
       "type": "object"
@@ -1559,6 +1765,22 @@
       ],
       "type": "object"
     },
+    "Heard": {
+      "oneOf": [
+        {
+          "enum": [
+            "loudness",
+            "bass"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "beats",
+          "description": "1 on a beat, falling to 0 before the next.",
+          "type": "string"
+        }
+      ]
+    },
     "Hold": {
       "description": "What one side of a node holds on to when its parent is wider or narrower than designed.",
       "oneOf": [
@@ -1710,6 +1932,235 @@
             "cubic"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`t` raised to `exponent`, 1 to 8.",
+          "properties": {
+            "power": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                },
+                "exponent": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "exponent",
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "power"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "sine": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                }
+              },
+              "required": [
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expo": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                }
+              },
+              "required": [
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "expo"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "circ": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                }
+              },
+              "required": [
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "circ"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Passes its end and comes back; `overshoot` is 0 to 5, 1.7 is the usual one.",
+          "properties": {
+            "back": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                },
+                "overshoot": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "overshoot",
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "back"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rings like a plucked string; `amplitude` 1 to 5, `period` 0.05 to 2.",
+          "properties": {
+            "elastic": {
+              "additionalProperties": false,
+              "properties": {
+                "amplitude": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                },
+                "period": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "amplitude",
+                "period",
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "elastic"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Like a dropped ball.",
+          "properties": {
+            "bounce": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/CurveEnd"
+                }
+              },
+              "required": [
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "bounce"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "That many poses, 2 to 64, each held for the same time.",
+          "properties": {
+            "steps": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A spring that is mostly there after `duration`, 0.05 to 5 seconds. `bounce` is -0.9 (heavy)\nto 0.95 (very bouncy); 0 does not pass the end.",
+          "properties": {
+            "spring": {
+              "additionalProperties": false,
+              "properties": {
+                "bounce": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "duration": {
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "duration",
+                "bounce"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "spring"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "anticipate",
+          "description": "Pulls back a little before it goes.",
+          "type": "string"
         }
       ]
     },
@@ -1809,6 +2260,30 @@
         "id"
       ],
       "type": "object"
+    },
+    "Listen": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/Id",
+          "description": "A clip with sound. Nothing moves while it does not play, or when it is gone."
+        },
+        "to": {
+          "$ref": "#/$defs/Heard"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "Mark": {
+      "description": "For exits, which are counted backwards, the end is where the other one begins to leave.",
+      "enum": [
+        "start",
+        "end"
+      ],
+      "type": "string"
     },
     "Marker": {
       "additionalProperties": false,
@@ -2330,6 +2805,17 @@
         }
       ]
     },
+    "Order": {
+      "description": "Which part goes first.",
+      "enum": [
+        "first",
+        "last",
+        "center",
+        "edges",
+        "random"
+      ],
+      "type": "string"
+    },
     "Outline": {
       "additionalProperties": false,
       "properties": {
@@ -2550,6 +3036,23 @@
         }
       ]
     },
+    "Parts": {
+      "oneOf": [
+        {
+          "enum": [
+            "letters",
+            "words",
+            "lines"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "children",
+          "description": "The nodes directly in a group, or in the graphic.",
+          "type": "string"
+        }
+      ]
+    },
     "PathPoint": {
       "additionalProperties": false,
       "description": "A vertex of a custom mask path, in clip-normalized coordinates (0..1 spans the clip). Handles\nare offsets from the vertex; a vertex with neither handle is a corner.",
@@ -2747,6 +3250,91 @@
         }
       ]
     },
+    "Span": {
+      "additionalProperties": false,
+      "description": "Letters that look different from the rest. What is absent is as in the rest of the text.",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The first letter and the one after the last, counted in Unicode characters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A box behind these letters on every line they are on."
+        },
+        "italic": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "letter_spacing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scale": {
+          "description": "Times the size of the rest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "to": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "underline": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "Speed": {
       "additionalProperties": false,
       "description": "A constant rate or a curve, plus the reverse flag.",
@@ -2811,6 +3399,27 @@
       "required": [
         "time",
         "speed"
+      ],
+      "type": "object"
+    },
+    "Spread": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Order"
+        },
+        "over": {
+          "$ref": "#/$defs/Parts"
+        },
+        "time": {
+          "description": "From the start of the first part to the start of the last one, however many there are.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "over",
+        "time"
       ],
       "type": "object"
     },
@@ -2926,6 +3535,34 @@
       },
       "type": "object"
     },
+    "TextArea": {
+      "additionalProperties": false,
+      "description": "The box of a text clip, in canvas pixels. A text in a graphic has the box of its node instead.",
+      "properties": {
+        "fit": {
+          "$ref": "#/$defs/TextFit"
+        },
+        "height": {
+          "description": "Absent: as high as the text.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vertical": {
+          "$ref": "#/$defs/Place"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "width"
+      ],
+      "type": "object"
+    },
     "TextBox": {
       "additionalProperties": false,
       "properties": {
@@ -2955,6 +3592,16 @@
           "$ref": "#/$defs/Align",
           "default": "center"
         },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextArea"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "background": {
           "anyOf": [
             {
@@ -2965,8 +3612,8 @@
             }
           ]
         },
-        "bold": {
-          "default": false,
+        "balance": {
+          "description": "Breaks lines so that they are about as long as each other.",
           "type": "boolean"
         },
         "char_animation": {
@@ -2982,6 +3629,17 @@
         "color": {
           "$ref": "#/$defs/Rgba",
           "default": "#FFFFFFFF"
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A gradient over the whole text, in place of `color`."
         },
         "font_family": {
           "default": "sans-serif",
@@ -3002,6 +3660,33 @@
           "description": "Multiplier on the font's line height.",
           "format": "double",
           "type": "number"
+        },
+        "max_lines": {
+          "description": "What does not fit into this many lines ends in an ellipsis.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outlines": {
+          "description": "More outlines around `stroke`, each outside of the one before.",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "type": "array"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "preset": {
           "type": [
@@ -3025,6 +3710,13 @@
           "format": "double",
           "type": "number"
         },
+        "spans": {
+          "description": "In their order, without overlaps.",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "type": "array"
+        },
         "stroke": {
           "anyOf": [
             {
@@ -3041,6 +3733,12 @@
         "underline": {
           "default": false,
           "type": "boolean"
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -3061,6 +3759,25 @@
           "type": "string"
         }
       ]
+    },
+    "TextPath": {
+      "additionalProperties": false,
+      "description": "A line that the text stands on.",
+      "properties": {
+        "data": {
+          "description": "SVG path data, in canvas pixels or the units of the graphic.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Moves the text along, in parts of the length. `align` says where it is without this.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object"
     },
     "Timeline": {
       "additionalProperties": false,

@@ -7,7 +7,7 @@
 # QT_QPA_PLATFORM=offscreen, exactly as scripts/package-macos.sh does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-QT_PREFIX="${QT_PREFIX:-$HOME/Qt/6.9.3/gcc_64}"
+QT_PREFIX="${QT_PREFIX:-$HOME/Qt/$(cat .qt-version)/gcc_64}"
 export QMAKE="$QT_PREFIX/bin/qmake"
 cargo build --release --locked -p reframe-app
 env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software target/release/reframe-app --selftest

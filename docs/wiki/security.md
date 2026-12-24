@@ -49,6 +49,7 @@ Local-first ([AGENTS.md](../../AGENTS.md#architecture-invariants) invariant 1). 
 | Google's Gemini API, for generated media | The user switched it on and gave a key; then for each file, after a question with the words and the price | HTTPS to `generativelanguage.googleapis.com`. The words, nothing of the project. The request asks Google to store nothing ([AI Features](./ai-features.md#generative)) |
 | Sources the user chose (optional asset libraries) | User action, destination shown first | Phase 6; needs this page updated first |
 | Nothing: `reframe mcp` and the app's local server | A program on this computer connects to reframe, after the user set it up | Incoming, `127.0.0.1` only, token, no web pages ([Connect an Agent](./connect-an-agent.md)). What that program sends to its own provider is up to that program |
+| Nothing from reframe itself: an agent the user already has | The user chose it for the chat and sends a message | reframe starts that program and hands it the message and a way to its tools. The program sends them, and what the tools answer, to its own provider ([Agents You Already Have](./outside-agents.md)) |
 | Nothing: signing in to OpenRouter | While the user signs in in the browser | Incoming, `127.0.0.1` only, for one answer with the right secret, 15 minutes at most |
 | The OS share sheet / file manager | User action | Not a network call by us |
 

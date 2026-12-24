@@ -20,9 +20,6 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  QT_VERSION: 6.9.3
-
 jobs:
   # The same checks as every pull request (ci.yml), run on the tagged commit first. A failing test, a broken
   # build or a broken QML file stops the release before anything is packaged.
@@ -68,10 +65,13 @@ jobs:
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
             libdbus-1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2-dev
+      - id: qt-version
+        shell: bash
+        run: echo "version=$(cat .qt-version)" >> "$GITHUB_OUTPUT"
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ steps.qt-version.outputs.version }}
           host: linux
           target: desktop
           arch: linux_gcc_64
@@ -84,7 +84,7 @@ jobs:
           key: ffmpeg-linux-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        run: cargo xtask ffmpeg --jobs "$(nproc)"
+        run: cargo xtask ffmpeg --build --jobs "$(nproc)"
       - name: FFmpeg configure log
         if: failure()
         run: tail -n 60 .cache/ffmpeg-build/x86_64-unknown-linux-gnu/ffmpeg-*/ffbuild/config.log || true
@@ -136,7 +136,7 @@ jobs:
         run: |
           export PATH="$PATH:$(cygpath "$USERPROFILE")/.cargo/bin"
           echo "tools: $(command -v curl tar make gcc cmake nasm rustc)"
-          target/release/xtask.exe ffmpeg --target "$TARGET" --jobs "$(nproc)" || {
+          target/release/xtask.exe ffmpeg --build --target "$TARGET" --jobs "$(nproc)" || {
             tail -n 60 .cache/ffmpeg-build/$TARGET/ffmpeg-*/ffbuild/config.log || true
             exit 1
           }
@@ -152,10 +152,13 @@ jobs:
             package="$(pacman -Qqo "/ucrt64/bin/$dll")"
             pacman -Qlq "$package" | grep "/share/licenses/.*[^/]\$" | xargs -r cat > "../share/licenses/system/$dll.txt"
           done
+      - id: qt-version
+        shell: bash
+        run: echo "version=$(cat .qt-version)" >> "$GITHUB_OUTPUT"
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ steps.qt-version.outputs.version }}
           host: windows
           target: desktop
           arch: win64_msvc2022_64

@@ -13,17 +13,17 @@ use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
-use reframe_core::op::{AnimationSlot, Edge, TrackSwitch};
+use reframe_core::motion::{AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
+use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
-use reframe_core::visual::{Animation, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
+use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
     TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
-use reframe_render::anim::{IN_OUT, LOOPS};
 use serde_json::{Value, json};
 
 use crate::error::{AppError, Result};
@@ -367,6 +367,9 @@ impl EditorState {
             AssetKind::Lut => Err(AppError::invalid(
                 "a LUT is applied to a clip's color settings, it is not placed on the timeline",
             )),
+            AssetKind::Font => Err(AppError::invalid(
+                "a font is chosen in the settings of a text, it is not placed on the timeline",
+            )),
             AssetKind::Video | AssetKind::Image => {
                 let track = track.unwrap_or(self.project().timeline.main.id);
                 let start = self.place_on(track, start, duration);
@@ -429,7 +432,7 @@ impl EditorState {
         let mut failure = None;
         for &asset in assets {
             let kind = self.assets.get(asset).map(|i| i.kind);
-            if kind == Some(AssetKind::Lut) {
+            if matches!(kind, Some(AssetKind::Lut | AssetKind::Font)) {
                 continue;
             }
             let sound = kind == Some(AssetKind::Audio);
@@ -1131,6 +1134,7 @@ impl EditorState {
         let known = match slot {
             AnimationSlot::In | AnimationSlot::Out => IN_OUT.contains(&animation),
             AnimationSlot::Loop => LOOPS.contains(&animation),
+            AnimationSlot::Once => ONCE.contains(&animation),
         };
         if !known {
             return Err(AppError::missing(format!(
@@ -1141,7 +1145,7 @@ impl EditorState {
         self.batch(vec![Operation::SetAnimation {
             clip: id,
             slot,
-            animation: Some(Animation {
+            animation: Some(AnimationPreset {
                 id: animation.to_owned(),
                 duration: duration.unwrap_or(default),
             }),

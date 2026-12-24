@@ -1546,6 +1546,86 @@ fn hostile_imports() {
     );
 }
 
+/// A font comes into the project like other media, unless its licence says it must not be copied.
+#[test]
+fn fonts_are_imported_when_their_licence_allows_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("project");
+    let mut state = new_state();
+    stored_project(&mut state, "Fonts", &folder);
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../fx/tests/fonts/sinhala.ttf");
+    let good = tmp.path().join("good.ttf");
+    fs::copy(source, &good).unwrap();
+    let mut bytes = fs::read(source).unwrap();
+    let table = bytes.windows(4).position(|tag| tag == b"OS/2").unwrap();
+    let at = u32::from_be_bytes(bytes[table + 8..table + 12].try_into().unwrap()) as usize;
+    bytes[at + 9] = 2;
+    let forbidden = tmp.path().join("forbidden.ttf");
+    fs::write(&forbidden, bytes).unwrap();
+    let garbage = tmp.path().join("garbage.ttf");
+    fs::write(&garbage, b"not a font").unwrap();
+
+    let report = state.import_media(&[forbidden, garbage, good]).unwrap();
+    assert_eq!(report.failed.len(), 2);
+    assert!(
+        report.failed[0].1.contains("licence"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.imported.len(), 1);
+    assert_eq!(fs::read_dir(folder.join("media")).unwrap().count(), 1);
+
+    let fonts = must(&mut state, "fonts", "{}").data;
+    let families = fonts["families"].as_array().unwrap();
+    assert!(families.contains(&json!("Noto Sans Sinhala")));
+    let place = json!({ "asset": report.imported[0].0 }).to_string();
+    assert!(!call(&mut state, "add_to_timeline", &place).ok);
+}
+
+#[test]
+fn a_text_gets_a_box_and_a_weight() {
+    let mut state = new_state();
+    let title = json!({ "text": "Title" }).to_string();
+    let clip = Id(*must(&mut state, "add_text", &title).created.last().unwrap());
+    let set = |path: &str, value: Value| json!({ "path": path, "value": value }).to_string();
+    // A height or smaller letters mean nothing without a width.
+    for (path, value) in [
+        ("text.box_height", json!(100)),
+        ("text.box_shrink", json!(true)),
+    ] {
+        assert!(!call(&mut state, "set_property", &set(path, value)).ok);
+    }
+    for (path, value) in [
+        ("text.box_width", json!(300)),
+        ("text.box_height", json!(100)),
+        ("text.box_shrink", json!(true)),
+        ("text.weight", json!(550)),
+        ("text.max_lines", json!(2)),
+        ("text.balance", json!(true)),
+    ] {
+        must(&mut state, "set_property", &set(path, value));
+    }
+    let content = |state: &EditorState| {
+        let clip = state.project().timeline.clip(clip).unwrap();
+        let reframe_core::clip::ClipKind::Text(content) = &clip.kind else {
+            panic!("a text");
+        };
+        content.clone()
+    };
+    let text = content(&state);
+    let area = text.area.unwrap();
+    assert_eq!((area.width, area.height), (300.0, Some(100.0)));
+    assert_eq!(area.fit, reframe_core::graphic::TextFit::Shrink);
+    assert_eq!(
+        (text.weight, text.max_lines, text.balance),
+        (550, Some(2), true)
+    );
+    must(&mut state, "set_property", &set("text.bold", json!(true)));
+    assert_eq!(content(&state).weight, 700);
+    must(&mut state, "set_property", &set("text.box_width", json!(0)));
+    assert!(content(&state).area.is_none());
+}
+
 // ---------------------------------------------------------------------------------------------- 10
 
 /// The recent-projects list: creating and opening projects moves them to the front, in a

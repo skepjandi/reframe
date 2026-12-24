@@ -439,7 +439,7 @@ impl SmartContext {
                 Ok(VideoDecoder::open(path, DecodeOptions::default())?.frame_at(Ticks::ZERO)?)
             }
             AssetKind::Image => Ok(Frame::clone(ImageSource::open(path)?.frame_at(Ticks::ZERO))),
-            AssetKind::Audio | AssetKind::Lut => Err(AppError::invalid(format!(
+            AssetKind::Audio | AssetKind::Lut | AssetKind::Font => Err(AppError::invalid(format!(
                 "{} is not a video or picture",
                 info.name
             ))),

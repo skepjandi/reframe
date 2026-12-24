@@ -10,13 +10,14 @@ use crate::effects::EffectInstance;
 use crate::extensions::Extensions;
 use crate::graphic::{Graphic, refresh_nodes};
 use crate::keyframe::{KeyValue, KeyframeTrack};
+use crate::motion::{Animation, Cut};
 use crate::project::{Id, Timeline};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, SpeedError, TimeMap};
 use crate::text::TextContent;
 use crate::time::{TICKS_PER_SECOND, Ticks, TimeError};
 use crate::visual::{
-    Adjustments, Animation, BlendMode, ChromaKey, Filter, Mask, Transform, Transition, is_default,
+    Adjustments, BlendMode, ChromaKey, Filter, Mask, Transform, Transition, is_default, is_one, one,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,14 +75,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-fn one() -> f64 {
-    1.0
-}
-
-fn is_one(v: &f64) -> bool {
-    *v == 1.0
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -122,12 +115,11 @@ pub struct Clip {
     pub transition_in: Option<Transition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_out: Option<Transition>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub animation_in: Option<Animation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub animation_out: Option<Animation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub animation_loop: Option<Animation>,
+    /// How it, or a part of it, comes, goes and moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<Animation>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub animation_cut: Cut,
     #[serde(default, skip_serializing_if = "AudioProps::is_default")]
     pub audio: AudioProps,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,9 +203,8 @@ impl Clip {
             lut: None,
             transition_in: None,
             transition_out: None,
-            animation_in: None,
-            animation_out: None,
-            animation_loop: None,
+            animations: Vec::new(),
+            animation_cut: Cut::default(),
             audio: AudioProps::default(),
             stabilization: None,
             deflicker: None,
@@ -287,7 +278,7 @@ impl Clip {
                 .effect(*uid)
                 .is_some_and(|e| e.params.get(param).is_some_and(|v| v.as_f64().is_some())),
             PropertyPath::Mask(_) => self.mask.is_some(),
-            PropertyPath::TextColor | PropertyPath::Node { .. } => {
+            PropertyPath::TextColor | PropertyPath::TextWeight | PropertyPath::Node { .. } => {
                 self.base_key_value(path).is_some()
             }
             _ => true,
@@ -301,6 +292,10 @@ impl Clip {
             PropertyPath::FlipV => Some(self.transform.flip_v.into()),
             PropertyPath::TextColor => match &self.kind {
                 ClipKind::Text(content) => Some(content.color.into()),
+                _ => None,
+            },
+            PropertyPath::TextWeight => match &self.kind {
+                ClipKind::Text(content) => Some(f64::from(content.weight).into()),
                 _ => None,
             },
             PropertyPath::Node { node, property } => match &self.kind {
@@ -318,6 +313,7 @@ impl Clip {
             PropertyPath::FlipH
             | PropertyPath::FlipV
             | PropertyPath::TextColor
+            | PropertyPath::TextWeight
             | PropertyPath::Node { .. } => return self.base_key_value(path)?.number(),
             PropertyPath::Opacity => self.opacity,
             PropertyPath::PositionX => self.transform.position_x,
@@ -364,10 +360,25 @@ impl Clip {
         self.key_value_at(path, relative)?.number()
     }
 
+    /// Moves the keys of a position with the place it is animated around.
+    pub(crate) fn shift_keys(&mut self, path: &PropertyPath, by: [f64; 2]) {
+        if by == [0.0, 0.0] {
+            return;
+        }
+        if let Some(track) = self.keyframes.get_mut(path) {
+            track.map(|value| match value {
+                KeyValue::Number(number) => *number += by[0],
+                KeyValue::Point { point } => *point = [point[0] + by[0], point[1] + by[1]],
+                KeyValue::Switch(_) | KeyValue::Color { .. } => {}
+            });
+        }
+    }
+
     /// Append every id owned by this clip (its own, effect uids, nested timeline and node ids).
     pub fn collect_ids(&self, out: &mut Vec<Id>) {
         out.push(self.id);
         out.extend(self.effects.iter().map(|e| e.uid));
+        out.extend(self.animations.iter().map(|a| a.id));
         match &self.kind {
             ClipKind::Compound { timeline } => timeline.collect_ids(out),
             ClipKind::Graphic(graphic) => graphic.visit(&mut |node| out.push(node.id)),
@@ -385,12 +396,23 @@ impl Clip {
             renames.insert(effect.uid, fresh);
             effect.uid = fresh;
         }
+        for animation in &mut self.animations {
+            let fresh = alloc();
+            renames.insert(animation.id, fresh);
+            animation.id = fresh;
+        }
         match &mut self.kind {
             ClipKind::Compound { timeline } => timeline.refresh_ids(alloc),
             ClipKind::Graphic(graphic) => {
                 refresh_nodes(&mut graphic.nodes, alloc, &mut renames);
             }
             _ => {}
+        }
+        for animation in &mut self.animations {
+            let after = animation.after.as_mut().map(|after| &mut after.animation);
+            for id in after.into_iter().chain(&mut animation.node) {
+                *id = renames.get(id).copied().unwrap_or(*id);
+            }
         }
         if !renames.is_empty() {
             let old = std::mem::take(&mut self.keyframes);

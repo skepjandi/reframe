@@ -1,0 +1,12 @@
+# FFmpeg builds that `cargo xtask ffmpeg` downloads instead of compiling for half an hour. They are made by
+# `.github/workflows/ffmpeg.yml` from vendor/ffmpeg.toml and published as a release of their own.
+#
+# The checksum here is what is trusted, not the download. `stamp` says which sources and switches the build was
+# made with: after a change of vendor/ffmpeg.toml an old build does not match any more, and FFmpeg is compiled
+# until new builds are listed. The workflow prints the entries.
+#
+# [[build]]
+# target = "x86_64-unknown-linux-gnu"
+# url = "https://github.com/skepjandi/reframe/releases/download/ffmpeg-9.1-1/ffmpeg-x86_64-unknown-linux-gnu.tar.gz"
+# sha256 = "<64 hex digits>"
+# stamp = "<64 hex digits>"

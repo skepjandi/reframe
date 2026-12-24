@@ -83,6 +83,8 @@ pub enum PropertyPath {
     FlipV,
     /// The colour of a text clip's letters.
     TextColor,
+    /// How heavy they are, from 100 to 900.
+    TextWeight,
     /// A value of a node of a graphic clip.
     Node {
         node: Id,
@@ -116,6 +118,7 @@ impl PropertyPath {
             PropertyPath::FlipH,
             PropertyPath::FlipV,
             PropertyPath::TextColor,
+            PropertyPath::TextWeight,
         ];
         paths.extend(
             AdjustmentParam::ALL
@@ -144,6 +147,7 @@ impl PropertyPath {
             PropertyPath::Effect { .. } => EFFECT_PARAM_RANGE,
             PropertyPath::Mask(param) => param.range(),
             PropertyPath::Node { property, .. } => property.range(),
+            PropertyPath::TextWeight => (100.0, 900.0),
             PropertyPath::FlipH | PropertyPath::FlipV | PropertyPath::TextColor => (0.0, 1.0),
         }
     }
@@ -180,6 +184,7 @@ impl fmt::Display for PropertyPath {
             PropertyPath::FlipH => f.write_str("transform.flip_h"),
             PropertyPath::FlipV => f.write_str("transform.flip_v"),
             PropertyPath::TextColor => f.write_str("text.color"),
+            PropertyPath::TextWeight => f.write_str("text.weight"),
             PropertyPath::Node { node, property } => write!(f, "node.{}.{property}", node.0),
         }
     }
@@ -210,6 +215,7 @@ impl FromStr for PropertyPath {
             "transform.flip_h" => PropertyPath::FlipH,
             "transform.flip_v" => PropertyPath::FlipV,
             "text.color" => PropertyPath::TextColor,
+            "text.weight" => PropertyPath::TextWeight,
             _ => {
                 if let Some(name) = text.strip_prefix("adjust.") {
                     PropertyPath::Adjustment(AdjustmentParam::from_name(name).ok_or_else(bad)?)

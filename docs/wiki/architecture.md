@@ -68,6 +68,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `assistant` | What the chat and the AI settings do, without Qt: keys, consent, the conversation as a list of changes ([Chat and AI Settings](./chat-and-ai-settings.md)) | no |
 | `skills` | Editing know-how as text, in the open Agent Skills format: reading, trust, handing out ([Agent Skills](./agent-skills.md)) | no |
 | `mcp` | The same tools for other programs, over the Model Context Protocol; desktop only ([Connect an Agent](./connect-an-agent.md)) | no |
+| `acp` | Starts an agent the user already has and turns what it reports into the events of the built-in one; desktop only ([Agents You Already Have](./outside-agents.md)) | no |
 | `agent` | The built-in agent's connection to the user's own model provider ([Agent Crate](./agent-crate.md)) | no |
 | `update` | Signed self-updates for Windows and Linux ([Update Crate](./update-crate.md)) | no |
 | `cli` | The `reframe` command, on `core` and, with the `render` feature, on `render` and `session` | no |

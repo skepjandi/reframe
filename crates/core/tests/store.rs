@@ -750,3 +750,27 @@ fn projects_can_be_listed_duplicated_and_deleted() {
         vec![folder]
     );
 }
+
+#[test]
+fn the_licence_of_a_font_is_read_from_its_file() {
+    use reframe_core::font::{Embedding, embedding};
+    let read = |file: &str| {
+        let folder = env!("CARGO_MANIFEST_DIR");
+        std::fs::read(format!("{folder}/../fx/tests/fonts/{file}")).unwrap()
+    };
+    let mut font = read("tamil.ttf");
+    assert_eq!(embedding(&font), Some(Embedding::Allowed));
+    let table = font.windows(4).position(|tag| tag == b"OS/2").unwrap();
+    let at = u32::from_be_bytes(font[table + 8..table + 12].try_into().unwrap()) as usize;
+    font[at + 9] = 2;
+    assert_eq!(embedding(&font), Some(Embedding::Forbidden));
+    for bad in [
+        &b""[..],
+        b"OS/2",
+        b"ttcf\0\0\0\0",
+        &font[..20],
+        &read("README.md"),
+    ] {
+        assert_eq!(embedding(bad), None);
+    }
+}

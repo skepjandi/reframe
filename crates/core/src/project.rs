@@ -120,6 +120,8 @@ pub enum AssetKind {
     Image,
     /// A `.cube` or Hald LUT used by color-grade clips.
     Lut,
+    /// A font of the user, kept in the project so that it looks the same elsewhere.
+    Font,
 }
 
 /// That a file was generated, and by whom.
@@ -800,7 +802,7 @@ fn allowed_on_track(ctx: &Ctx<'_>, clip: &Clip, kind: TrackKind) -> Result<bool,
             match ctx.asset_of(clip.id, *asset)?.kind {
                 AssetKind::Audio => true,
                 AssetKind::Video => clip.audio.extracted_from.is_some(),
-                AssetKind::Image | AssetKind::Lut => false,
+                AssetKind::Image | AssetKind::Lut | AssetKind::Font => false,
             }
         }
         (ClipKind::Freeze { asset, .. }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,
@@ -894,14 +896,6 @@ fn validate_timing_props(clip: &Clip) -> Result<(), ProjectError> {
         clip.transition_out.as_ref().map(|t| t.duration),
     );
     field(id, check(sum(ti, to) <= d.0, "transition"))?;
-    let (ai, ao) = (
-        clip.animation_in.as_ref().map(|a| a.duration),
-        clip.animation_out.as_ref().map(|a| a.duration),
-    );
-    field(id, check(sum(ai, ao) <= d.0, "animation"))?;
-    if let Some(l) = &clip.animation_loop {
-        field(id, check(l.duration <= d, "animation"))?;
-    }
     field(id, clip.audio.validate(d))
 }
 
@@ -963,16 +957,7 @@ fn validate_visual_props(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError>
     {
         field(id, transition.validate())?;
     }
-    for animation in [
-        &clip.animation_in,
-        &clip.animation_out,
-        &clip.animation_loop,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        field(id, animation.validate())?;
-    }
+    field(id, crate::motion::validate(clip))?;
     if let Some(lut) = clip.lut {
         let asset = ctx.asset_of(id, lut)?;
         if asset.kind != AssetKind::Lut {
@@ -1032,6 +1017,7 @@ pub(crate) fn validate_asset_path(path: &str) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::motion::{Animation, AnimationSlot};
     use crate::visual::Transition;
 
     fn canvas() -> Canvas {
@@ -1365,27 +1351,18 @@ mod tests {
             field_of(&|c| c.transition_in = tr(0)),
             "transition.duration"
         );
-        let an = |d| {
-            Some(crate::visual::Animation {
-                id: "pop".into(),
-                duration: Ticks(d),
-            })
-        };
-        assert_eq!(
-            field_of(&|c| {
-                c.animation_in = an(c.duration.0);
-                c.animation_out = an(1);
-            }),
-            "animation"
-        );
-        assert_eq!(
-            field_of(&|c| c.animation_loop = an(c.duration.0 + 1)),
-            "animation"
-        );
-        assert_eq!(
-            field_of(&|c| c.animation_loop = an(0)),
-            "animation.duration"
-        );
+        let fade = |d| Animation::new("fade", AnimationSlot::In, Ticks(d));
+        let mut waits = fade(1);
+        waits.delay = Ticks(-1);
+        let mut lost = fade(1);
+        lost.node = Some(Id(99));
+        for (animation, field) in [
+            (fade(0), "animation.duration"),
+            (waits, "animation.delay"),
+            (lost, "animation.node"),
+        ] {
+            assert_eq!(field_of(&|c| c.animations = vec![animation.clone()]), field);
+        }
     }
 
     #[test]

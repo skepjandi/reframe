@@ -13,12 +13,14 @@ use reframe_core::audio::{Duck, VocalIsolation};
 use reframe_core::clip::{Deflicker, SourceColor, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
+use reframe_core::graphic::{Place, TextFit};
 use reframe_core::keyframe::{KeyValue, ValueKind};
-use reframe_core::op::{AnimationSlot, Edge};
+use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::op::Edge;
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::rational::Rational;
 use reframe_core::speed::{SpeedCurve, SpeedPreset};
-use reframe_core::text::CharAnimation;
+use reframe_core::text::{BOLD, CharAnimation, REGULAR, TextArea};
 use reframe_core::visual::{AdjustmentParam, Filter, Mask, MaskShape, Transition};
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, TICKS_PER_SECOND, Ticks};
 use reframe_fx::effects::{self, ParamKind};
@@ -246,10 +248,7 @@ fn timed(clip: &Clip, path: &str) -> Option<Ticks> {
     match path {
         "transition_in.duration" => clip.transition_in.as_ref().map(|t| t.duration),
         "transition_out.duration" => clip.transition_out.as_ref().map(|t| t.duration),
-        "animation_in.duration" => clip.animation_in.as_ref().map(|t| t.duration),
-        "animation_out.duration" => clip.animation_out.as_ref().map(|t| t.duration),
-        "animation_loop.duration" => clip.animation_loop.as_ref().map(|t| t.duration),
-        _ => None,
+        _ => clip.animation(animation_slot(path)?).map(|a| a.duration),
     }
 }
 
@@ -345,7 +344,13 @@ fn get_text(clip: &Clip, path: &str, name: &str) -> Result<Value> {
         "animation" => json!(text.char_animation.as_ref().map_or(NONE, |a| a.id.as_str())),
         "size" => json!(text.size),
         "color" => json!(text.color.to_string()),
-        "bold" => json!(text.bold),
+        "bold" => json!(text.is_bold()),
+        "weight" => json!(text.weight),
+        "max_lines" => json!(text.max_lines.unwrap_or(0)),
+        "balance" => json!(text.balance),
+        "box_width" => json!(text.area.map_or(0.0, |area| area.width)),
+        "box_height" => json!(text.area.and_then(|area| area.height).unwrap_or(0.0)),
+        "box_shrink" => json!(text.area.is_some_and(|area| area.fit == TextFit::Shrink)),
         "italic" => json!(text.italic),
         "underline" => json!(text.underline),
         "align" => json!(match text.align {
@@ -597,18 +602,14 @@ pub fn set_operation(
                 }),
             }
         }
-        "animation_in.duration" | "animation_out.duration" | "animation_loop.duration" => {
-            let (slot, current) = match path {
-                "animation_in.duration" => (AnimationSlot::In, clip.animation_in.as_ref()),
-                "animation_out.duration" => (AnimationSlot::Out, clip.animation_out.as_ref()),
-                _ => (AnimationSlot::Loop, clip.animation_loop.as_ref()),
-            };
-            let current = current.ok_or_else(|| unknown(path))?;
+        path if animation_slot(path).is_some() => {
+            let slot = animation_slot(path).ok_or_else(|| unknown(path))?;
+            let current = clip.animation(slot).ok_or_else(|| unknown(path))?;
             Operation::SetAnimation {
                 clip: c,
                 slot,
-                animation: Some(reframe_core::visual::Animation {
-                    id: current.id.clone(),
+                animation: Some(AnimationPreset {
+                    id: current.preset.clone(),
                     duration: secs_to_ticks(number(path, value)?)?,
                 }),
             }
@@ -616,6 +617,15 @@ pub fn set_operation(
         p if p.starts_with("effect.") => set_effect(clip, p, value)?,
         p if p.starts_with("text.") => set_text(clip, p, value)?,
         _ => return Err(unknown(path)),
+    })
+}
+
+fn animation_slot(path: &str) -> Option<AnimationSlot> {
+    Some(match path {
+        "animation_in.duration" => AnimationSlot::In,
+        "animation_out.duration" => AnimationSlot::Out,
+        "animation_loop.duration" => AnimationSlot::Loop,
+        _ => return None,
     })
 }
 
@@ -692,6 +702,38 @@ fn set_effect(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
     })
 }
 
+/// The box of a text after one of its settings changed. Without a width there is none, and only one
+/// with a height can make letters smaller.
+fn text_area(
+    area: Option<TextArea>,
+    name: &str,
+    path: &str,
+    value: &Value,
+) -> Result<Option<TextArea>> {
+    let mut area = area.unwrap_or(TextArea {
+        width: 0.0,
+        height: None,
+        vertical: Place::Center,
+        fit: TextFit::Grow,
+    });
+    match name {
+        "box_width" => area.width = number(path, value)?,
+        "box_height" => area.height = Some(number(path, value)?).filter(|height| *height > 0.0),
+        _ if boolean(path, value)? => area.fit = TextFit::Shrink,
+        _ => area.fit = TextFit::Grow,
+    }
+    if area.width > 0.0 && area.fit == TextFit::Shrink && area.height.is_none() {
+        if name == "box_shrink" {
+            return Err(AppError::state("give the text a box with a height first"));
+        }
+        area.fit = TextFit::Grow;
+    }
+    if area.width <= 0.0 && name != "box_width" {
+        return Err(AppError::state("give the text a box with a width first"));
+    }
+    Ok(Some(area).filter(|area| area.width > 0.0))
+}
+
 fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
     let ClipKind::Text(text) = &clip.kind else {
         return Err(unknown(path));
@@ -714,7 +756,7 @@ fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
         corner_radius: 0.0,
     });
     match name {
-        "text" => t.text = string(path, value)?.to_owned(),
+        "text" => t.set_text(string(path, value)?),
         "font_family" => t.font_family = string(path, value)?.to_owned(),
         "animation" => {
             t.char_animation = match string(path, value)? {
@@ -732,7 +774,14 @@ fn set_text(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
         }
         "size" => t.size = number(path, value)?,
         "color" => t.color = color(path, value)?,
-        "bold" => t.bold = boolean(path, value)?,
+        "bold" => t.weight = if boolean(path, value)? { BOLD } else { REGULAR },
+        "weight" => t.weight = number(path, value)?.round().clamp(100.0, 900.0) as u16,
+        "max_lines" => {
+            let lines = number(path, value)?.round().clamp(0.0, 1000.0) as u16;
+            t.max_lines = (lines > 0).then_some(lines);
+        }
+        "balance" => t.balance = boolean(path, value)?,
+        "box_width" | "box_height" | "box_shrink" => t.area = text_area(t.area, name, path, value)?,
         "italic" => t.italic = boolean(path, value)?,
         "underline" => t.underline = boolean(path, value)?,
         "align" => {
@@ -1191,6 +1240,7 @@ fn text_defs() -> Vec<Def> {
         num("text.size", "Size", (1.0, 4000.0), 1.0, 64.0, Some("px")),
         def("text.color", "Color", "color", json!("#FFFFFFFF")),
         flag("text.bold", "Bold", false),
+        num("text.weight", "Weight", (100.0, 900.0), 50.0, 400.0, None),
         flag("text.italic", "Italic", false),
         flag("text.underline", "Underline", false),
         choice(
@@ -1270,6 +1320,25 @@ fn text_defs() -> Vec<Def> {
             "color",
             json!("#000000FF"),
         ),
+        num("text.max_lines", "Most lines", (0.0, 50.0), 1.0, 0.0, None),
+        flag("text.balance", "Even lines", false),
+        num(
+            "text.box_width",
+            "Box width",
+            (0.0, 32_768.0),
+            1.0,
+            0.0,
+            Some("px"),
+        ),
+        num(
+            "text.box_height",
+            "Box height",
+            (0.0, 32_768.0),
+            1.0,
+            0.0,
+            Some("px"),
+        ),
+        flag("text.box_shrink", "Shrink to fit the box", false),
         def(
             "text.background_color",
             "Box color",

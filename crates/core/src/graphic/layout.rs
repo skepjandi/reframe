@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use super::affine::Affine;
 use super::{Direction, Fit, Graphic, Hold, Node, NodeKind, NodeProperty, Place, Stack, TextFit};
 use crate::keyframe::{KeyValue, KeyframeTrack};
+use crate::motion::{Motion, Motions, Pieces};
+use crate::project::Id;
 use crate::property::PropertyPath;
 use crate::text::TextContent;
 use crate::time::Ticks;
@@ -27,6 +29,7 @@ pub type Measure<'m> = &'m dyn Fn(&TextContent, f64, f64) -> [f64; 2];
 pub struct Moment<'a> {
     pub keyframes: &'a BTreeMap<PropertyPath, KeyframeTrack<KeyValue>>,
     pub time: Ticks,
+    pub motions: &'a Motions<'a>,
 }
 
 impl Moment<'_> {
@@ -56,6 +59,10 @@ pub struct Placed<'a> {
     pub text_scale: f64,
     /// Where the lines of a text break, in the units of its box.
     pub wrap: f64,
+    /// What animations do to it. The place, size and turn are in `local` already.
+    pub motion: Motion,
+    /// Those that move the parts of a text.
+    pub pieces: Vec<Pieces<'a>>,
     pub children: Vec<Placed<'a>>,
 }
 
@@ -75,7 +82,7 @@ impl Graphic {
     pub fn layout<'a>(
         &'a self,
         canvas: [f64; 2],
-        moment: Moment<'_>,
+        moment: Moment<'a>,
         measure: Measure<'_>,
     ) -> Vec<Placed<'a>> {
         let (frame, _) = self.frame(canvas);
@@ -83,10 +90,11 @@ impl Graphic {
             designed: Some([Some(self.width), Some(self.height)]),
             actual: frame,
             top: true,
+            frame,
         };
-        let shown = self.nodes.iter().filter(|node| !node.hidden);
-        shown
-            .map(|node| place(node, &room, moment, measure).placed())
+        place_all(&self.nodes, None, &room, moment, measure)
+            .into_iter()
+            .map(Loose::placed)
             .collect()
     }
 }
@@ -98,6 +106,8 @@ struct Room {
     designed: Option<[Option<f64>; 2]>,
     actual: [f64; 2],
     top: bool,
+    /// The whole graphic, which animations go by.
+    frame: [f64; 2],
 }
 
 /// A node whose size is known and whose corner can still be moved.
@@ -105,6 +115,8 @@ struct Loose<'a> {
     corner: [f64; 2],
     shrink: f64,
     turn: Affine,
+    /// How far animations have moved it. Its neighbours do not make room for that.
+    offset: [f64; 2],
     placed: Placed<'a>,
 }
 
@@ -114,7 +126,8 @@ impl<'a> Loose<'a> {
     }
 
     fn placed(self) -> Placed<'a> {
-        let local = Affine::translate(self.corner[0], self.corner[1])
+        let [x, y] = [0, 1].map(|i| self.corner[i] + self.offset[i]);
+        let local = Affine::translate(x, y)
             .after(Affine::scale(self.shrink, self.shrink))
             .after(self.turn);
         Placed {
@@ -152,7 +165,32 @@ fn hold(
     }
 }
 
-fn place<'a>(node: &'a Node, room: &Room, moment: Moment<'_>, measure: Measure<'_>) -> Loose<'a> {
+/// The children of a group, or of the graphic, that are not hidden.
+fn place_all<'a>(
+    nodes: &'a [Node],
+    group: Option<Id>,
+    room: &Room,
+    moment: Moment<'a>,
+    measure: Measure<'_>,
+) -> Vec<Loose<'a>> {
+    let shown = || nodes.iter().filter(|node| !node.hidden);
+    let count = shown().count();
+    let children = shown().enumerate().map(|(index, node)| {
+        let part = moment.motions.child(group, index, count);
+        place(node, part, room, moment, measure)
+    });
+    children.collect()
+}
+
+/// `part` is what moves it as one of the children of its group.
+fn place<'a>(
+    node: &'a Node,
+    part: Motion,
+    room: &Room,
+    moment: Moment<'a>,
+    measure: Measure<'_>,
+) -> Loose<'a> {
+    let motion = part.then(moment.motions.of(Some(node.id)));
     let number = |property| moment.number(node, property);
     let point = match moment.value(node, NodeProperty::Position) {
         Some(KeyValue::Point { point }) => point,
@@ -198,12 +236,9 @@ fn place<'a>(node: &'a Node, room: &Room, moment: Moment<'_>, measure: Measure<'
                     height.unwrap_or(room.actual[1]),
                 ],
                 top: false,
+                frame: room.frame,
             };
-            let mut loose: Vec<Loose<'_>> = children
-                .iter()
-                .filter(|child| !child.hidden)
-                .map(|child| place(child, &inside, moment, measure))
-                .collect();
+            let mut loose = place_all(children, Some(node.id), &inside, moment, measure);
             if let Some(stack) = stack {
                 line_up(&mut loose, stack, [width, height]);
             }
@@ -255,29 +290,33 @@ fn place<'a>(node: &'a Node, room: &Room, moment: Moment<'_>, measure: Measure<'
     }
 
     let pivot = [node.pivot_x * size[0], node.pivot_y * size[1]];
-    let turn = Affine::rotate(number(NodeProperty::Rotation).unwrap_or_default())
+    let rotation = number(NodeProperty::Rotation).unwrap_or_default() + motion.rotation;
+    let turn = Affine::rotate(rotation)
         .after(Affine::scale(
-            number(NodeProperty::ScaleX).unwrap_or(1.0),
-            number(NodeProperty::ScaleY).unwrap_or(1.0),
+            number(NodeProperty::ScaleX).unwrap_or(1.0) * motion.scale,
+            number(NodeProperty::ScaleY).unwrap_or(1.0) * motion.scale,
         ))
         .about(pivot);
     Loose {
         corner,
         shrink,
         turn,
+        offset: motion.offset(room.frame),
         placed: Placed {
             node,
             size,
             local: Affine::IDENTITY,
             text_scale,
             wrap,
+            motion,
+            pieces: moment.motions.pieces(Some(node.id)),
             children,
         },
     }
 }
 
 /// The largest scale up to 1 at which the text fits the box.
-fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
+pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
     let fits = |scale: f64| {
         let size = size_at(scale);
         size[0] <= room[0] + 0.5 && size[1] <= room[1] + 0.5
@@ -294,7 +333,8 @@ fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
             high = middle;
         }
     }
-    low
+    // Not right at the size where a line breaks: rounding would break it at one scale only.
+    low * 0.998
 }
 
 fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {
@@ -322,7 +362,6 @@ fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {
 mod tests {
     use super::*;
     use crate::graphic::{Pin, Place};
-    use crate::project::Id;
 
     /// Letters half as wide as high, lines broken between words.
     fn measure(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
@@ -356,6 +395,7 @@ mod tests {
         let moment = Moment {
             keyframes: &keyframes,
             time: Ticks::ZERO,
+            motions: &Motions::rest(),
         };
         let placed = graphic.layout(canvas, moment, &measure);
         placed.iter().map(span).collect()
@@ -505,6 +545,7 @@ mod tests {
         let moment = Moment {
             keyframes: &keyframes,
             time: Ticks::ZERO,
+            motions: &Motions::rest(),
         };
         let placed = graphic.layout([1920.0, 1080.0], moment, &measure);
         assert_eq!(placed[0].text_scale, 1.0);
@@ -538,6 +579,7 @@ mod tests {
         let moment = Moment {
             keyframes: &keyframes,
             time: Ticks::ZERO,
+            motions: &Motions::rest(),
         };
         let placed = graphic.layout([1920.0, 1080.0], moment, &measure);
         near(span(&placed[0].children[0]), [0.0, 0.0, 50.0, 40.0]);
@@ -558,6 +600,7 @@ mod tests {
         let moment = Moment {
             keyframes: &keyframes,
             time: Ticks::ZERO,
+            motions: &Motions::rest(),
         };
         let placed = graphic.layout([1080.0, 1920.0], moment, &measure);
         assert_eq!(placed[0].size, [1060.0, 100.0]);
@@ -594,6 +637,7 @@ mod tests {
         let moment = Moment {
             keyframes: &keyframes,
             time: Ticks(5),
+            motions: &Motions::rest(),
         };
         let placed = graphic.layout([1920.0, 1080.0], moment, &measure);
         let middle = placed[0].local.apply([50.0, 50.0]);

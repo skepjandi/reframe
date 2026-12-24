@@ -2,6 +2,13 @@
 
 > **Status: Implemented for what exists.** The editor was run on macOS arm64 (Apple Silicon) with Rust 1.98 and Qt 6.12.0 from Homebrew. Windows and Linux desktop builds are produced by `.github/workflows/release.yml`; Android and iOS build through `scripts/android-build.sh` and `scripts/ios-build.sh` ([Mobile Build](./mobile-build.md)). Only macOS has had interactive editing sessions. There is no CMake project and no hand-written C++: Cargo builds the whole app and `cxx-qt-build` generates and compiles the Qt glue.
 
+
+## Start here
+
+`cargo xtask setup` lists what this computer needs, with a command for everything that is missing; `--level core` and `--level video` ask for less. `cargo xtask run` builds and starts the app (`--release`, and `-- <project folder>` for the app itself). The Qt version for every script, workflow and platform is in `.qt-version`; a test fails when it is written anywhere else.
+
+`cargo xtask ffmpeg` downloads a ready-made build when `vendor/ffmpeg-prebuilt.toml` lists one for this platform that was made from the present `vendor/ffmpeg.toml`. It checks the SHA-256 from that list and rewrites the folder names inside. Otherwise, and with `--build`, it compiles. Releases of the app always compile. When `vendor/ffmpeg` is a link to another checkout, the command never replaces that build unless `--force` says so. `vendor/ffmpeg/host` is a link to the build for this computer, which `.cargo/config.toml` uses; after an update from an older checkout run `cargo xtask ffmpeg` once, it only makes the link.
+
 ## Prerequisites
 
 | Tool | Needed for |
