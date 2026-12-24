@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::brief::Brief;
 use crate::canvas::{Background, Canvas};
 use crate::caption::Captions;
 use crate::caption::{CaptionStyle, Cue};
@@ -559,6 +560,10 @@ pub enum Operation {
     SetTeleprompter {
         teleprompter: Teleprompter,
     },
+    /// Sets what the video is for. Whoever builds it goes by [`Brief::change`].
+    SetBrief {
+        brief: Box<Brief>,
+    },
 
     // ---- composition ----
     ApplyTemplate {
@@ -721,6 +726,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleprompter: Option<Teleprompter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<Brief>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
@@ -757,6 +764,7 @@ impl Patch {
             captions,
             groups,
             teleprompter,
+            brief,
             magnet,
             layout,
             tracks,
@@ -769,6 +777,7 @@ impl Patch {
         keep_older(&mut self.captions, captions);
         keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);
+        keep_older(&mut self.brief, brief);
         keep_older(&mut self.magnet, magnet);
         keep_older(&mut self.layout, layout);
         for entry in tracks {

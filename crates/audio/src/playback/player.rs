@@ -1062,26 +1062,35 @@ mod tests {
 
     #[test]
     fn background_pump_thread_keeps_the_ring_full() {
-        let (mut p, dev) = make(48_000, 4096, 512);
+        let (mut p, dev) = make(480_000, 4096, 512);
         p.spawn_pump_thread(Duration::from_millis(1)).unwrap();
         assert!(p.spawn_pump_thread(Duration::from_millis(1)).is_err());
         p.play().unwrap();
-        let mut got: Vec<f32> = Vec::new();
+        // On a busy machine the pump may be late. That is silence in the place of what is missing,
+        // counted as an underrun, and never a shift of what follows.
+        let (mut position, mut heard, mut silent, mut late) = (0, 0, 0, 0);
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        while got.len() < 20_000 && std::time::Instant::now() < deadline {
-            // Only keep frames that were real audio (skip underrun silence at the start).
-            let before = p.stats().frames_played;
+        while heard < 20_000 && std::time::Instant::now() < deadline {
+            let before = p.stats();
             let out = dev.run(256);
-            let real = (p.stats().frames_played - before) as usize;
-            got.extend_from_slice(&out[..real]);
+            let after = p.stats();
+            let played = (after.frames_played - before.frames_played) as usize;
+            for &v in &out[..played] {
+                if position > 0 && v == 0.0 {
+                    silent += 1;
+                } else {
+                    assert_eq!(frame_of(v), position);
+                    heard += 1;
+                }
+                position += 1;
+            }
+            if played > 0 {
+                late += after.underrun_frames - before.underrun_frames;
+            }
             std::thread::sleep(Duration::from_micros(200));
         }
-        assert!(got.len() >= 20_000, "only {} frames", got.len());
-        assert!(
-            got.iter()
-                .enumerate()
-                .all(|(i, &v)| frame_of(v) == i as i64)
-        );
+        assert!(heard >= 20_000, "only {heard} frames");
+        assert_eq!(silent, late);
     }
 
     #[test]

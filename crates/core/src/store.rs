@@ -8,7 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
-use crate::analysis::{ANALYSIS_DIR, AnalysisKey};
+use crate::analysis::{ANALYSIS_DIR, AnalysisKey, INDEX_DIR};
 use crate::apply::apply;
 use crate::checkpoint::{self, Checkpoint};
 use crate::facts::AssetFacts;
@@ -282,7 +282,8 @@ impl ProjectStore {
                     .map_err(io_error(destination.display().to_string()))?;
             }
             let copy = Self::create(folder, self.project.clone())?;
-            self.copy_analysis(folder);
+            self.copy_made(ANALYSIS_DIR, folder);
+            self.copy_made(INDEX_DIR, folder);
             Ok(copy)
         };
         match copy() {
@@ -303,12 +304,12 @@ impl ProjectStore {
         }
     }
 
-    /// Saves measuring the copy again; what cannot be copied is measured when it is needed.
-    fn copy_analysis(&self, folder: &Path) {
-        let Ok(entries) = fs::read_dir(self.root.join(ANALYSIS_DIR)) else {
+    /// Saves working the copy's media out again; what cannot be copied is made when it is needed.
+    fn copy_made(&self, name: &str, folder: &Path) {
+        let Ok(entries) = fs::read_dir(self.root.join(name)) else {
             return;
         };
-        let to = folder.join(ANALYSIS_DIR);
+        let to = folder.join(name);
         if fs::create_dir_all(&to).is_err() {
             return;
         }

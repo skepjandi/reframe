@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use reframe_core::Project;
 use reframe_neural::error::NeuralError;
 use reframe_neural::matte::{Matte, TemporalSmoother, U2NetpMatte};
 use reframe_neural::models::{Manifest, ModelStatus, ModelStore};
@@ -39,6 +40,7 @@ impl EditorState {
 
     pub fn set_models_dir(&mut self, dir: PathBuf) {
         self.models_dir = Some(dir);
+        self.use_speech_engine();
     }
 
     /// The model store over the configured models directory.
@@ -54,6 +56,16 @@ impl EditorState {
             return Err(model_missing(CUTOUT_MODEL, &self.models_dir()?));
         }
         cutout_resolver(&self.model_store()?, smooth)
+    }
+
+    /// What cuts out people in `project`, for a renderer outside of the session. `None` when it has
+    /// no cutout, or the model is not installed.
+    pub fn cutout_for(&self, project: &Project) -> Option<Arc<dyn CutoutResolver>> {
+        if !crate::state::uses_cutout(&project.timeline) {
+            return None;
+        }
+        let known = self.cutout.clone();
+        known.or_else(|| self.installed_cutout(false).ok())
     }
 
     /// A fresh resolver per export: smoothing starts at its first frame.

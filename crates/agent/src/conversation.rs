@@ -220,6 +220,16 @@ impl Conversation {
         Ok(conversation)
     }
 
+    /// The same conversation in memory only, for reading it on another thread.
+    pub fn copy(&self) -> Conversation {
+        Conversation {
+            id: self.id.clone(),
+            file: None,
+            bytes: self.bytes,
+            records: self.records.clone(),
+        }
+    }
+
     /// Everything a saved conversation holds, without touching it: somebody may be writing.
     pub fn peek(folder: &Path, id: &str) -> Result<Vec<Record>> {
         Ok(read(&path(folder, id)?)?.0)

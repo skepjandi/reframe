@@ -206,7 +206,15 @@ impl Run {
             | Operation::Reverse { .. } => {
                 for id in partners {
                     let clip = get_clip(&p.timeline, *id)?;
-                    let same = clip.duration == before.duration && clip.speed == before.speed;
+                    let begins = |clip: &Clip| {
+                        let link = clip.link?;
+                        clip.trim_in.0.checked_sub(link.sync.0)
+                    };
+                    let same = clip.duration == before.duration
+                        && clip.speed == before.speed
+                        && begins(clip)
+                            .zip(begins(before))
+                            .is_some_and(|(a, b)| a.abs_diff(b) <= links::IN_SYNC.0.unsigned_abs());
                     // A curve runs over the whole clip, so different parts would drift.
                     let curved = match op {
                         Operation::SetSpeedCurve { curve, .. } => curve.is_some(),
@@ -841,6 +849,10 @@ impl Run {
 
             O::SetTeleprompter { teleprompter } => {
                 p.teleprompter = teleprompter.clone();
+                Ok(())
+            }
+            O::SetBrief { brief } => {
+                p.brief = (**brief).clone();
                 Ok(())
             }
 

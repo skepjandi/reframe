@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use reframe_core::brief::{BriefChange, Who};
 use reframe_core::canvas::Background;
 use reframe_core::caption::CaptionStyle;
 use reframe_core::keyframe::Interpolation;
@@ -14,8 +15,9 @@ use reframe_core::visual::{CurvePoint, Curves, HslQualifier};
 use reframe_core::{Clip, FrameRate, Id, Operation, Project, Rgba, Ticks, TrackKind};
 use reframe_session::actions::Outcome;
 use reframe_session::error::AppError;
+use reframe_session::registries::{self, brief_aspect};
 use reframe_session::state::EditorState;
-use reframe_session::{dispatch, props, registries};
+use reframe_session::{dispatch, props};
 use serde_json::{Value, json};
 
 use crate::edit::{AgentEdit, Change, Ease, Key, Layer, NewTrack, Point, Ref, Setting, Side, Slot};
@@ -786,6 +788,33 @@ impl Run<'_> {
                     state.set_teleprompter(Some(text), None, None, None, None)
                 })?;
             }
+            AgentEdit::Brief {
+                purpose,
+                audience,
+                platform,
+                tone,
+                length,
+                aspect,
+                must_include,
+                must_avoid,
+            } => {
+                if let Some(aspect) = aspect.as_deref().filter(|aspect| !aspect.is_empty()) {
+                    listed_aspect(aspect)?;
+                }
+                let length = length.as_ref().map(|length| self.time(length, "length"));
+                let change = BriefChange {
+                    purpose: purpose.clone(),
+                    audience: audience.clone(),
+                    platform: platform.clone(),
+                    tone: tone.clone(),
+                    length: length.transpose()?,
+                    aspect: aspect.as_deref().map(brief_aspect).transpose()?,
+                    must_include: must_include.clone(),
+                    must_avoid: must_avoid.clone(),
+                    notes: None,
+                };
+                self.act(None, |state| state.set_brief(change, Who::Agent))?;
+            }
         }
         Ok(())
     }
@@ -998,9 +1027,7 @@ impl Run<'_> {
         aspect: Option<&str>,
     ) -> Result<()> {
         if let Some(aspect) = aspect {
-            listed("aspect", aspect, "aspect", |r| {
-                r.aspect_presets.iter().map(|a| a.id.clone()).collect()
-            })?;
+            listed_aspect(aspect)?;
             self.act(None, |state| state.set_aspect(aspect, None))?;
         }
         let now = self.project().canvas.clone();
@@ -1014,6 +1041,12 @@ impl Run<'_> {
 }
 
 type Registries = reframe_session::schema::RegistriesJson;
+
+fn listed_aspect(aspect: &str) -> Result<()> {
+    listed("aspect", aspect, "aspect", |r| {
+        r.aspect_presets.iter().map(|a| a.id.clone()).collect()
+    })
+}
 
 /// Refuses a name that the catalogue does not have, with the closest ones it has.
 fn listed(

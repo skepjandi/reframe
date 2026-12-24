@@ -214,7 +214,9 @@ jobs:
   macos-core:
     name: macOS, default members
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    # Not on pull requests: GitHub often has no macOS machine free, and then every one of them waits. It runs
+    # after the merge, and a release needs it.
+    if: needs.changes.outputs.core == 'true' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
