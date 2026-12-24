@@ -1,0 +1,20 @@
+[package]
+name = "reframe-vector"
+description = "SVG and Lottie files as graphics that can be edited. No network, no Qt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_vector"
+
+[dependencies]
+reframe-core = { path = "../core" }
+thiserror.workspace = true
+
+[lints]
+workspace = true
