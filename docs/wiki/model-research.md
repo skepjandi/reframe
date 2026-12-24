@@ -178,6 +178,7 @@
 **MediaPipe**
 - Maintainer statement (`google-ai-edge/mediapipe` #6355, 2026-10-05): "Our source and the models (unless otherwise noted) are licensed under Apache2." Earlier (`mediapipe-samples` #407): "The underlying models are all apache 2.0 licensed."
 - **Gap:** no explicit licence statement exists for the combined `.task` bundles. Component model cards say Apache-2.0. Another user asked this on 2026-10-21 with no answer. Mark the `.task` bundles as **UNVERIFIED**.
+- **Closed for the face landmarker (2026-12-25):** [litert-community/MediaPipe-FaceLandmarker](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) states Apache-2.0 for `face_landmarker.task` itself, the same file as Google's by its SHA-256. It was put there on 2026-11-19 by a maintainer of MediaPipe. The organisation is not marked as verified by Hugging Face. **The owner's yes is still missing** (section 12), so the app does not offer it.
 - The Web SDK has telemetry and privacy-notice issues. The raw model files do not.
 - **Files** (`https://storage.googleapis.com/mediapipe-models/<path>`). GCS publishes MD5, not SHA-256.
 
@@ -192,7 +193,7 @@
 | `face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite` | 1,083,786 | — |
 
 - `.task` is a zip containing TFLite files. The formats are TFLite, not ONNX.
-- **Rust integration gap:** no first-party Rust MediaPipe exists. The options are LiteRT/TFLite C bindings or a TFLite→ONNX conversion (tooling not verified). **[INFERENCE]**
+- **Rust integration:** no first-party Rust MediaPipe exists. `tract-tflite` 0.23.12 runs the face detector and the landmark network, with the same results as TensorFlow Lite to about five digits (measured 2026-12-25). The hand and pose models were not tried.
 - All are real-time on phones by design.
 
 **Alternatives (all Apache-2.0 repos per GitHub API)**
@@ -202,7 +203,32 @@
 - mmpose (RTMPose): Apache-2.0 repo. Weight and training-data licences (COCO and others) are UNVERIFIED.
 - OpenCV Zoo: repo is Apache-2.0, but each model has its own licence. YuNet's licence file was not read: UNVERIFIED.
 - **Avoid:** Ultralytics YOLO (AGPL). InsightFace/SCRFD weights are non-commercial from my background knowledge, not verified here.
+- YuNet (MIT) was trained on WIDER FACE, whose terms of the 2018 and 2019 challenges say "for academic research only". Not used, also because of the numbers below.
 - COCO caveat: annotations are CC BY, but the images are Flickr content under mixed licences. Treat any COCO-trained detector as having some data risk.
+
+---
+
+### Are the eyes open? A measurement (2026-12-25)
+
+The question for *Thumbnail from this moment* ([#121](https://github.com/skepjandi/reframe/issues/121)): can a small model keep frames with closed eyes out of the suggestions?
+
+**Pictures.** 25 seconds from each of 123 freely licensed videos on Wikimedia Commons, mostly people who talk to the camera: glasses, bad light, turned heads, faces from about 18 pixels wide on. The page number decided which one in five was for choosing the settings. From each video came the four moments in which both eyes changed most against the rest of the face, a calm one near each, and two at random; no model for eyes had a say in that. YuNet found the faces and the places of the eyes for this, so a face it misses is not in the test. One person's eyes, an AI agent's, labelled the enlarged faces without seeing a score: open, closed, or neither (half open, dark, blurred, looking down). Neither was left out of the rates.
+
+**Order.** Bar, settings and threshold were fixed first. Then the held-out part was measured: 480 pictures, and because they had only 59 closed faces, the other 412 too, with the same settings. Both parts passed on their own (1/59 and 1/42 closed, 20/194 and 25/194 open).
+
+| Held out: 101 closed and 388 open faces, 75 videos | Bar | Face Landmarker, distance of the lids | YuNet and OCEC-s |
+|---|---|---|---|
+| Closed eyes offered as open | at most 5% | **2.0%** (0.5 to 6.9) | 7.9% (4.1 to 14.9) |
+| Open eyes refused | under 15% | **11.6%** (8.8 to 15.2) | 25.3% (21.2 to 29.8) |
+| The open one of two pictures within 2 seconds comes first | at least 95% | **90 of 90** | 89 of 90 |
+
+In brackets: 95% intervals, which take the pictures as independent. Pictures of one person are not, so the real ones are wider.
+
+- **Small faces are the weak side.** 36 of the 45 refused ones were not found. Of faces wider than 120 pixels in a picture 854 wide, 1.8% are refused; of those between 60 and 120, 26%; under 60, all.
+- Both closed ones that passed wear glasses or stand in the dark.
+- Half open eyes were not measured.
+
+**Decision:** good enough for both uses. The numbers are those of Google's own Python package. The reader in `crates/neural/src/faces.rs` gives the same ones on the held-out part (2 of 101 and 45 of 388) and differs by 0.0008 in the median; a picture takes it about 30 ms on an Apple laptop. The videos and pictures are not in the repository; the held-out videos are the Commons pages with these numbers (`https://commons.wikimedia.org/?curid=<number>`): 18601234, 56455197, 56459518, 57516040, 58555307, 58557175, 58795075, 58795210, 58795289, 58795390, 59275179, 70279665, 70279828, 72639968, 73999247, 75677614, 75686232, 75686464, 75739632, 75743088, 75743091, 75743097, 75743104, 75743108, 75743111, 75743113, 75743117, 75743121, 75744126, 75744127, 75744129, 75744132, 75744135, 75744836, 75744842, 75746091, 75746096, 75746101, 75746104, 75746106, 75746107, 75746110, 75746111, 75746112, 75746116, 75746122, 75746124, 75746130, 75746131, 75746133, 75746134, 75746138, 75746139, 75746140, 75746141, 75746142, 75746144, 77564335, 80043508, 81854386, 81856049, 82296832, 84767781, 84767783, 86750056, 91104755, 92467674, 120147532, 123205342, 137783610, 138005002, 138258487, 141352870, 141532680, 145307152, 150297593, 150543377, 150553276, 150554352, 151429127, 152676871, 154776875, 173368164, 173515040, 173687379, 173968081, 173996755, 180872169, 181260428, 185829191, 193654377, 203533461.
 
 ---
 
@@ -347,7 +373,7 @@
 
 **Store size limits (concepts only):** keep the installer small and treat everything marked Optional as an on-demand download pack. The platform mechanisms are Android Play Asset Delivery and iOS On-Demand Resources. Models over ~100 MB (BiRefNet fp16, Demucs, Kokoro fp16, Supertonic, whisper-small or larger, SAM 2) must be packs or user-placed.
 
-**Do not ship without legal sign-off:** Piper voices (the lessac chain), any MUSDB-trained stem model, any espeak-ng-linked TTS path, RIFE/FILM/IFRNet weights (Vimeo-90K provenance unverified), MediaPipe `.task` bundles (no explicit bundle licence), and Supertonic (OpenRAIL-M).
+**Do not ship without legal sign-off:** Piper voices (the lessac chain), any MUSDB-trained stem model, any espeak-ng-linked TTS path, RIFE/FILM/IFRNet weights (Vimeo-90K provenance unverified), MediaPipe `.task` bundles (no explicit bundle licence; the face landmarker has one now, see section 6, and waits for the owner's yes), and Supertonic (OpenRAIL-M).
 
 ## Gaps
 - Sizes: Piper voices, YOLOX, RT-DETR, RTMPose, RIFE ncnn `.bin`, FILM, DA3 ONNX, nnnoiseless `weights.rnn`.

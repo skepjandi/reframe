@@ -73,6 +73,7 @@
 |---------|---------|---------|-------:|---------|-------|
 | `ort` | 2.0.0-rc.15 | MIT/Apache-2.0 | 11.1M | 2026-10 | **Release candidate**: exception and `tract` exit plan required |
 | `tract-onnx` | 0.23.11 | MIT/Apache-2.0 | 1.8M | 2026-11 | Pure-Rust ONNX (Sonos) |
+| `tract-tflite` | 0.23.12 | MIT/Apache-2.0 | 95k | 2026-12 | The same project as `tract-onnx`, for TensorFlow Lite files: faces and open eyes (`crates/neural`). Brings `flatbuffers` (Apache-2.0, 147M) |
 | `candle-core` | 0.11.1 | MIT/Apache-2.0 | 5.3M | 2026-10 | Hugging Face |
 | `whisper-rs` | 0.16.0 | **Unlicense** | 1.2M | 2026-03 | whisper.cpp bindings; Unlicense is not in the allowlist: exception required |
 | `opencv` | 0.102.0 | MIT | 1.4M | 2026-11 | Heavy; only if classical vision is not worth writing in-house |
