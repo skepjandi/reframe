@@ -109,10 +109,12 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var otherEditorEntry: ({ id: "timeline", label: "Export the cut for another editor", icon: "upload" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
+    signal timelineExportRequested
     signal undoRequested
     signal redoRequested
     signal playToggled(bool playing)
@@ -245,6 +247,7 @@ FocusScope {
         else if (id === "open") root.openRequested()
         else if (id === "save") root.saveRequested()
         else if (id === "saveas") root.saveAsRequested()
+        else if (id === "timeline") root.timelineExportRequested()
         else if (id === "licences") root.licencesRequested()
         else if (id === "agent") root.agentSettingsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
@@ -841,7 +844,8 @@ FocusScope {
             { id: "new", label: "New project", icon: "folder-plus" }
         ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
             { id: "save", label: "Save project", icon: "save" },
-            saveAsEntry,
+            saveAsEntry
+        ], root.library ? [] : [otherEditorEntry], [
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
                  [agentEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))

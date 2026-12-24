@@ -4,6 +4,7 @@
 //! readable message. Nothing here panics on input.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::str::FromStr;
 
 use reframe_core::brief::{BriefChange, Who};
@@ -15,11 +16,12 @@ use reframe_core::effects::ParamValue;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
 use reframe_core::op::{Edge, TrackSwitch};
+use reframe_core::otio;
 use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
-    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
+    AspectPreset, Asset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
     TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
@@ -1613,6 +1615,32 @@ impl EditorState {
         Ok(Outcome::data(
             json!({ "format": format.extension(), "text": text }),
         ))
+    }
+
+    /// The cut as an OpenTimelineIO file for other editors. The answer lists what did not go along.
+    pub fn export_timeline(&self, path: &Path) -> Result<Outcome> {
+        let folder = self.folder().ok_or_else(|| {
+            AppError::state("save the project first: the other editor reads its media folder")
+        })?;
+        // Other programs start in another folder.
+        let folder = std::path::absolute(folder)
+            .map_err(|e| AppError::io(folder.display().to_string(), e))?;
+        let url = |asset: &Asset| otio::file_url(&folder.join(&asset.path));
+        let written = otio::write(self.project(), &url);
+        let failed = |e| AppError::io(path.display().to_string(), e);
+        // Beside it first, so that a full disk leaves the old file as it was.
+        let part = path.with_extension("otio.part");
+        std::fs::write(&part, format!("{:#}\n", written.timeline))
+            .and_then(|()| std::fs::rename(&part, path))
+            .inspect_err(|_| drop(std::fs::remove_file(&part)))
+            .map_err(failed)?;
+        let lost = written.lost.iter().map(|lost| {
+            json!({ "text": lost.what.text(), "count": lost.count, "first": lost.first.0.to_string() })
+        });
+        Ok(Outcome::data(json!({
+            "path": path.display().to_string(),
+            "lost": lost.collect::<Vec<_>>(),
+        })))
     }
 
     /// Changes parts of the brief. An agent cannot replace what the user set.

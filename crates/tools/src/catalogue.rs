@@ -367,6 +367,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("remove_marker", By("apply_edits remove_markers")),
         ("import_captions", By("apply_edits import_captions")),
         ("export_captions", By("get_transcript")),
+        (
+            "export_timeline",
+            Left("the user takes the cut to another program"),
+        ),
         ("add_cue", By("apply_edits add_caption")),
         ("update_cue", By("apply_edits set_caption")),
         ("remove_cue", By("apply_edits remove_captions")),

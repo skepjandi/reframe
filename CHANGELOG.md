@@ -114,6 +114,16 @@ The app has controls for the weight, the box and the number of lines. The other 
 
 Not verified: on a fresh computer, and the workflow that makes the FFmpeg builds.
 
+### feat(app): take the cut to another editor
+
+**Area:** `feat(app)`, `feat(cli)`
+
+- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
+- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
+- The same from the command line: `reframe timeline <project> <file.otio>`.
+
+Not verified: opening the file in another editor.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
