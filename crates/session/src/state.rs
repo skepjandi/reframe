@@ -26,6 +26,7 @@ use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{ExportJob, ExportSettings, ExportState, ExportStatus, build_request};
+use crate::footage::{Footage, FootageIndex, InstalledModels, Part, Source, SpeechEngine};
 use crate::import_job::Imports;
 use crate::library;
 use crate::measure::Measuring;
@@ -312,6 +313,11 @@ pub struct EditorState {
     pub(crate) jobs: u64,
     transcribe: Option<TranscribeJob>,
     pub(crate) transcribe_status: TranscribeStatus,
+    footage: Footage,
+    /// Speech is written down by this instead of the installed models.
+    speech_engine: Option<Arc<dyn SpeechEngine>>,
+    /// Media files are looked through ahead of time.
+    index_ahead: bool,
     /// See [`EditorState::alone`].
     pub(crate) alone: bool,
     pub(crate) input_factory: InputFactory,
@@ -434,6 +440,9 @@ impl EditorState {
             jobs: 0,
             transcribe: None,
             transcribe_status: TranscribeStatus::idle(),
+            footage: Footage::new(),
+            speech_engine: None,
+            index_ahead: false,
             alone: false,
             input_factory: default_input_factory(),
             recorder: None,
@@ -454,6 +463,7 @@ impl EditorState {
             last_error: None,
             error_count: 0,
         };
+        state.use_speech_engine();
         state.sync_context();
         state
     }
@@ -472,6 +482,7 @@ impl EditorState {
             .as_deref()
             .map(shortcuts::Keymap::load)
             .unwrap_or_default();
+        self.use_speech_engine();
         self.changed.shortcuts = true;
         // the recent list is published with the project snapshot and now has a place to be read from
         self.changed.project = true;
@@ -604,6 +615,7 @@ impl EditorState {
         ctx.project = Some(project);
         ctx.analyses = self.worker.results();
         drop(ctx);
+        self.follow_footage();
         self.find_unmeasured();
     }
 
@@ -1700,6 +1712,62 @@ impl EditorState {
         self.input_factory = factory;
     }
 
+    /// Shots, sound and speech of the media files.
+    pub fn footage(&self) -> FootageIndex {
+        self.footage.index()
+    }
+
+    /// Whether media files are looked through ahead of time, while the editor rests, and not only
+    /// when something asks for it.
+    pub fn set_index_ahead(&mut self, on: bool) {
+        self.index_ahead = on;
+        self.pace_footage();
+    }
+
+    /// Writes speech down with `engine` instead of the installed models.
+    pub fn set_speech_engine(&mut self, engine: Arc<dyn SpeechEngine>) {
+        self.speech_engine = Some(engine);
+        self.use_speech_engine();
+    }
+
+    pub(crate) fn use_speech_engine(&self) {
+        let installed = || Arc::new(InstalledModels(self.models_dir().ok())) as Arc<_>;
+        let engine = self.speech_engine.clone().unwrap_or_else(installed);
+        self.footage.set_engine(engine);
+    }
+
+    fn pace_footage(&self) {
+        let busy = self.playing
+            || self.is_recording()
+            || self.is_importing()
+            || self.export_status.state == ExportState::Running
+            || self.proxy_status.state == ProxyState::Running
+            || self.smart_status.state == SmartState::Running;
+        self.footage.pace(self.index_ahead, busy);
+    }
+
+    fn follow_footage(&mut self) {
+        let Doc::Stored(store) = &self.doc else {
+            self.footage.follow(None, Vec::new());
+            return;
+        };
+        let root = store.folder();
+        let assets = store.project().assets.iter();
+        let sources = assets.filter_map(|asset| {
+            let info = self.assets.get(asset.id)?;
+            let timed = matches!(asset.kind, AssetKind::Video | AssetKind::Audio);
+            let usable = timed && !info.missing && info.error.is_none();
+            (usable && info.duration > Ticks::ZERO).then(|| Source {
+                id: asset.id,
+                file: root.join(&asset.path),
+                duration: info.duration,
+                has_picture: asset.kind == AssetKind::Video && info.has_video,
+                has_sound: info.has_audio,
+            })
+        });
+        self.footage.follow(Some(root), sources.collect());
+    }
+
     pub fn start_transcription(
         &mut self,
         asset: Id,
@@ -1710,28 +1778,16 @@ impl EditorState {
             return Err(AppError::state("a transcription is already running"));
         }
         self.refuse_when_busy()?;
-        let models_dir = self.models_dir()?;
-        let store = self.model_store()?;
-        for id in [crate::models::TRANSCRIBE_MODEL, crate::models::VAD_MODEL] {
-            if !matches!(
-                store
-                    .status(id)
-                    .map_err(|e| AppError::state(e.to_string()))?,
-                reframe_neural::models::ModelStatus::Installed
-            ) {
-                return Err(crate::models::model_missing(id, &models_dir));
-            }
+        self.media_path(asset)?;
+        let index = self.footage();
+        if index.known(asset).speech.is_none()
+            && let Some(missing) = index.speech_missing()
+        {
+            return Err(missing);
         }
+        let ask = index.ask(asset, Part::Speech, language)?;
         self.jobs += 1;
-        let job = TranscribeJob::start(
-            self.jobs,
-            asset,
-            self.media_path(asset)?,
-            range,
-            models_dir,
-            language,
-            self.events.sink(),
-        )?;
+        let job = TranscribeJob::start(self.jobs, asset, ask, range, self.events.sink())?;
         self.transcribe = Some(job);
         self.job_turn = None;
         self.transcribe_status = TranscribeStatus {
@@ -1775,6 +1831,7 @@ impl EditorState {
         }
         self.measure_missing();
         self.continue_importing();
+        self.pace_footage();
         // The device writes into a small ring; what is not collected in time is lost.
         if let Some(recorder) = &mut self.recorder {
             recorder.poll();
@@ -2174,7 +2231,7 @@ pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, Strin
 }
 
 /// Whether any clip, nested ones included, has its background cut out.
-fn uses_cutout(timeline: &Timeline) -> bool {
+pub(crate) fn uses_cutout(timeline: &Timeline) -> bool {
     timeline.tracks().any(|(track, _)| {
         track.clips.iter().any(|clip| {
             clip.cutout

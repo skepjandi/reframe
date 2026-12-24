@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): skills in the chat
+
+**Area:** `feat(app)`, `feat(assistant)`
+
+- Start a message with `/rough-cut`, `/captions` or another skill, and the agent works by it. The chat offers names while you type.
+- *Skills* shows what each one tells the agent. Switch them on and off, write your own, import one from a file or an address, or let the agent turn a conversation into a draft that you change and save.
+- A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
+
+Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+
 ### feat(app): edit by chatting, with your own AI provider
 
 **Area:** `feat(app)`, `feat(assistant)`
@@ -29,6 +39,14 @@ Not verified: with a real provider or a paid key, on a real phone, and with the 
 
 No helper is part of reframe yet.
 
+### feat(core): a brief says what the video is for
+
+**Area:** `feat(core)`, `feat(agent)`
+
+- A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
+- What you set yourself the agent cannot change. Every change can be undone.
+- The app has no screen for it yet.
+
 ### feat(agent): skills that teach an agent how to edit well
 
 **Area:** `feat(agent)`, `feat(cli)`
@@ -38,6 +56,7 @@ No helper is part of reframe yet.
 - A skill that comes with a shared project does nothing until you have read and trusted it.
 
 Not measured yet: how much each skill helps. The app has no settings for skills yet.
+
 ### feat(app): HDR projects and scopes
 
 **Area:** `feat(app)`, `feat(engine)`
@@ -62,6 +81,18 @@ Not verified: on a phone or a tablet, and by eye on real HDR footage.
 - A project can calculate in more than 8 bits, blend by light instead of by stored values, or be an HDR project that keeps the highlights of HLG and PQ video. It is one step to undo, and no clip changes.
 - A 10-bit gradient keeps its 1,024 levels. Text and photos in HDR projects have the 203 nits of a white sheet.
 - Existing projects look the same. HDR files and HDR on screen follow in #144 and #146; until then HDR projects are shown and exported in normal colours.
+
+### feat(session): footage is read once and remembered
+
+**Area:** `feat(session)`, `feat(agent)`, `feat(ai)`
+
+- What is said in a media file, its shots and what can be measured in its sound are worked out on the device and kept in the project's cache. Captions for a file that was read before appear at once.
+- For agents: `get_transcript` reads speech without adding captions and names words that a cut goes through, `find_media` finds spoken words with times to cut at, `look` can show one picture of every shot, enlarge a part of the picture and be more or less detailed.
+- `listen` has no limit of 30 minutes any more and needs far less memory.
+- The language of a file is found out once instead of for every sentence, so a short sentence is no longer taken for another language.
+- Long work goes on where it stopped.
+
+Not verified: on a phone, and with the installed speech model on long recordings. The app does not look through footage ahead of time yet.
 
 ### feat(agent): an agent that edits by request, from the command line
 

@@ -862,6 +862,10 @@ impl Run {
                 p.teleprompter = teleprompter.clone();
                 Ok(())
             }
+            O::SetBrief { brief } => {
+                p.brief = (**brief).clone();
+                Ok(())
+            }
 
             O::ApplyTemplate { template, fills } => {
                 crate::template::instantiate(p, template, fills)?;

@@ -24,6 +24,9 @@ pub enum AppError {
     /// Edits of the agent that would overwrite something changed meanwhile. Read again, then retry.
     #[error("{0}")]
     Stale(String),
+    /// The work was done and did not succeed; trying again changes nothing.
+    #[error("{0}")]
+    Failed(String),
     /// A locally installed model is required; Reframe does not download models.
     #[error("model {model:?} is not installed; place {file} in {directory}")]
     ModelMissing {

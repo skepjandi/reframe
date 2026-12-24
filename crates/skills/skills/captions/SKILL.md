@@ -8,7 +8,7 @@ metadata:
 
 # Captions
 
-1. **Text.** `smart_edit` `transcribe` with the `language` if you know it. Then read every line of `get_transcript`: names, numbers and technical words are often wrong. Correct them with `set_caption`; what you cannot know, name to the user.
+1. **Text.** `smart_edit` `transcribe` with the `language` if you know it. Then read every line of `get_transcript` with `captions`: names, numbers and technical words are often wrong. Correct them with `set_caption`; what you cannot know, name to the user.
 2. **Length.** One line of up to 42 letters in a wide video, 25 in a vertical one; two lines at most.
 3. **Breaks.** Break where a speaker would breathe: after punctuation, before "and", "but", "that". Never between an article and its noun, a first and a last name, or a number and its unit. Use `split_caption` and `join_caption`.
 4. **Time.** At least 1 second, at most 6, and no faster than 17 letters a second; children need 13. When people speak faster, shorten the text without changing what it says. A caption begins with its first word and does not reach over a cut to another scene.

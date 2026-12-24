@@ -30,6 +30,7 @@ pub mod unavailable;
 
 pub use audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP, NORMALIZE_LUFS};
 pub use cache::FrameCache;
+pub use cache_files::file_stamp;
 pub use error::{RenderError, Result};
 #[cfg(feature = "neural")]
 pub use export::export_with_cutout_resolver;

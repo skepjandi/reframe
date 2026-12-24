@@ -8,6 +8,7 @@ pub mod dispatch;
 pub mod error;
 pub mod events;
 pub mod export_job;
+pub mod footage;
 pub mod import_job;
 pub mod library;
 pub mod licenses;

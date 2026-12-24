@@ -35,6 +35,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Chat and AI Settings](./chat-and-ai-settings.md) | The Chat workspace, providers, keys, consent and what was sent |
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
 | [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
+| [Footage Index](./footage-index.md) | What is known about media files (speech, shots, sound): how it is made, stored and read by the agent's tools |
 | [Agent Security](./agent-security.md) | What an agent may do without asking, and what a fooled one can do at worst |
 | [Connect an Agent](./connect-an-agent.md) | `reframe mcp`: Claude Code, Codex, Gemini CLI and others edit a project |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |

@@ -37,6 +37,7 @@ pub struct ProjectJson {
     pub tried_color: Option<ColorSettings>,
     /// How many videos of the project have highlights only an HDR project keeps.
     pub hdr_video_count: usize,
+    pub brief: BriefJson,
     /// The folder the project lives in; `None` for an unsaved scratch project.
     pub folder: Option<String>,
     /// There are edits that are not in `project.json` yet.
@@ -46,6 +47,24 @@ pub struct ProjectJson {
     /// Edits from a crashed session wait for `recover_project` or `discard_recovery`.
     pub recovery_pending: usize,
     pub missing_media: Vec<MissingMediaJson>,
+}
+
+/// What the video is for. Empty parts are not known.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BriefJson {
+    pub purpose: String,
+    pub audience: String,
+    pub platform: String,
+    pub tone: String,
+    /// In ticks; 0 without one.
+    pub length: i64,
+    /// An id of the aspect presets, or empty.
+    pub aspect: String,
+    pub must_include: Vec<String>,
+    pub must_avoid: Vec<String>,
+    pub notes: Vec<String>,
+    /// The parts the user set, which an agent leaves alone.
+    pub by_user: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

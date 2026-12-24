@@ -21,6 +21,9 @@ Item {
     readonly property bool empty: list.count === 0
     property bool projectEmpty: false
     signal mediaRequested
+    signal skillsRequested
+    readonly property var skillList: settings.skills ? settings.skills.list : []
+    readonly property int unread: skillList.filter(function (skill) { return skill.state === "untrusted" }).length
     signal setupRequested
     signal changesRequested(string turn)
     signal linkRequested(string address)
@@ -66,8 +69,15 @@ Item {
             onActivated: menu.openAt(conversations)
         }
         IconBtn {
-            id: fresh
+            id: know
             anchors.right: options.left
+            icon: "file-text"
+            name: "Skills"
+            onActivated: root.skillsRequested()
+        }
+        IconBtn {
+            id: fresh
+            anchors.right: know.left
             icon: "plus"
             name: "New conversation"
             enabled: !root.status.working && !root.empty
@@ -166,6 +176,13 @@ Item {
         width: parent.width
         spacing: Theme.space1
         Btn {
+            visible: root.ready && root.unread > 0
+            width: parent.width
+            variant: "ghost"
+            text: root.unread === 1 ? "This project brings a skill. Read it" : "This project brings " + root.unread + " skills. Read them"
+            onActivated: root.skillsRequested()
+        }
+        Btn {
             visible: root.missing !== null && !root.empty
             width: parent.width
             text: root.missing ? root.missing.title : ""
@@ -178,6 +195,7 @@ Item {
             ready: root.ready
             chips: root.status.chips || []
             waiting: root.status.waiting || []
+            skills: root.skillList.filter(function (skill) { return skill.state === "on" })
             text: root.store ? root.store.draft : ""
             onTextChanged: if (root.store) root.store.draft = text
             onSent: (text, without) => {

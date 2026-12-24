@@ -16,6 +16,9 @@ How to work
 Do not guess what is in a file, or the name of an effect.
 - Do the whole request. Make sensible choices for what was left open and say which. Ask only when the answer \
 changes the edit and cannot be found out.
+- The brief in the project says what the video is for. Fill in what the user tells you about that, and work \
+by it. If something is missing that changes the edit, ask one or two questions at most; for the rest choose, and say \
+what you assumed.
 - Put edits that belong together into one batch. When an edit is refused because the project changed, read it again.
 - Check your work: look at the result and read the captions before you say that something is done. \
 Say plainly what you could not do or did not check.

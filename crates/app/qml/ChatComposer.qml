@@ -11,6 +11,19 @@ Column {
     property var chips: []
     property var waiting: []
     property var without: []
+    // what can be started with /name: [{call, description}]
+    property var skills: []
+    readonly property var offered: {
+        var typed = /^\/([a-z0-9\/-]*)$/.exec(input.text)
+        if (!typed || !ready)
+            return []
+        return skills.filter(function (skill) { return skill.call.indexOf(typed[1]) >= 0 && skill.call !== typed[1] }).slice(0, 5)
+    }
+    function complete(skill) {
+        input.text = "/" + skill.call + " "
+        input.cursorPosition = input.length
+        input.forceActiveFocus()
+    }
     property alias text: input.text
     readonly property Item field: input
     readonly property bool canSend: ready && input.text.trim() !== ""
@@ -49,6 +62,23 @@ Column {
                 icon: "pencil"
                 name: "Take this message back and change it"
                 onActivated: root.takenBack(queued.modelData.id, queued.modelData.text)
+            }
+        }
+    }
+    Column {
+        width: parent.width
+        visible: root.offered.length > 0
+        Accessible.role: Accessible.List
+        Accessible.name: "Skills"
+        Repeater {
+            model: root.offered
+            ActionRow {
+                required property var modelData
+                width: root.width
+                title: "/" + modelData.call
+                subtitle: modelData.description
+                chevron: false
+                onActivated: root.complete(modelData)
             }
         }
     }
@@ -111,6 +141,9 @@ Column {
                     var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                     if (enter && !Theme.phone && !(event.modifiers & Qt.ShiftModifier) && !inputMethodComposing) {
                         root.send()
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Tab && root.offered.length > 0) {
+                        root.complete(root.offered[0])
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape && root.working) {
                         root.stopped()

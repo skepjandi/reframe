@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
-use reframe_agent::model::{Cancel, ModelError, ModelInfo, Provider, Usage};
+use reframe_agent::model::{Cancel, ModelError, ModelInfo, Provider, Usage, fetch_text};
 use reframe_agent::project::ProjectTools;
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
+use reframe_agent::skills::{Skilled, draft};
 use reframe_session::state::EditorState;
+use reframe_skills::hand;
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
 use reframe_tools::export;
 use reframe_tools::policy::{Decision, Mode, Policy};
@@ -26,14 +28,16 @@ use crate::context;
 use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
 use crate::settings::{Model, Settings};
+use crate::skills::Skills;
 
 /// Words are drawn this often while they arrive, not one by one.
 const WORDS: Duration = Duration::from_millis(50);
 const FOLDER: &str = "conversations";
 const MAX_MESSAGE: usize = 50_000;
+const MAX_SKILL: usize = 64 * 1024;
 
 /// Every action [`Assistant::act`] knows.
-pub const ACTIONS: [&str; 32] = [
+pub const ACTIONS: &[&str] = &[
     "accept",
     "answer",
     "change_waiting",
@@ -44,14 +48,21 @@ pub const ACTIONS: [&str; 32] = [
     "connect",
     "delete_conversation",
     "delete_key",
+    "delete_skill",
     "details",
+    "draft_skill",
+    "drop_draft",
+    "edit_skill",
     "exported_file",
     "guess_key",
+    "import_skill",
     "keep_for_session",
     "new_conversation",
+    "new_skill",
     "open_conversation",
     "renew_token",
     "revoke",
+    "save_skill",
     "send",
     "sent",
     "set_address",
@@ -60,11 +71,14 @@ pub const ACTIONS: [&str; 32] = [
     "set_mode",
     "set_price",
     "set_sending",
+    "show_skill",
     "sign_in",
     "stop",
     "stop_sign_in",
+    "switch_skill",
     "take_back",
     "test",
+    "trust_skill",
     "undo_turn",
 ];
 
@@ -72,6 +86,8 @@ pub const ACTIONS: [&str; 32] = [
 enum Done {
     Models(Service, Result<Vec<ModelInfo>, ModelError>),
     SignedIn(Result<Zeroizing<String>, ModelError>),
+    /// The text of a skill, or why there is none.
+    Skill(Result<String, String>),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -95,12 +111,17 @@ pub struct Assistant {
 
     models: Vec<ModelInfo>,
     test: Test,
+    /// Why no skill arrived.
+    problem: Option<String>,
     signing: Option<(Cancel, String)>,
     done: (Sender<Done>, Receiver<Done>),
 
     desk: Desk,
     /// The project these belong to: [`EditorState::opened`].
     opened: u64,
+    skills: Skills,
+    /// The agent goes by skills or tools that are not the current ones.
+    outdated: bool,
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
@@ -178,10 +199,13 @@ impl Assistant {
             wake: Arc::clone(&wake),
             models: Vec::new(),
             test: Test::None,
+            problem: None,
             signing: None,
             done: channel(),
             desk: Desk::new(wake),
             opened: 0,
+            skills: Skills::default(),
+            outdated: false,
             project: None,
             caller: None,
             agent: None,
@@ -209,11 +233,19 @@ impl Assistant {
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
         self.folder = Some(folder.to_path_buf());
+        self.skills.set_settings(folder);
+        self.outdated = true;
         self.look_for_key();
         self.after_settings();
         #[cfg(feature = "connect")]
         self.connection
             .set(self.settings.connect, &mut self.desk, Some(folder));
+    }
+
+    /// `~/.agents/skills`, which agents on a desktop share.
+    pub fn set_shared_skills(&mut self, folder: PathBuf) {
+        self.skills.set_shared(folder);
+        self.settings_changed = true;
     }
 
     // ------------------------------------------------------------ settings
@@ -360,6 +392,8 @@ impl Assistant {
             }),
             "signing_in": self.signing.as_ref().map(|(_, url)| url),
             "connect": connect,
+            "skills": self.skills.json(),
+            "skill_problem": self.problem,
         })
         .to_string()
     }
@@ -428,6 +462,10 @@ impl Assistant {
                 Err(error) => self.test = Test::Failed(error.code()),
             },
             Done::Models(..) => {}
+            Done::Skill(result) => {
+                self.problem = result.as_ref().err().cloned();
+                self.skills.arrived(result.ok());
+            }
             Done::SignedIn(result) => {
                 self.signing = None;
                 match result {
@@ -468,6 +506,8 @@ impl Assistant {
         if state.opened() == self.opened {
             if folder != self.project {
                 // It was in memory only and got a folder, or another one.
+                self.skills.set_project(folder.as_deref());
+                self.settings_changed = true;
                 self.project = folder;
                 self.status_changed = true;
                 self.close_agent();
@@ -482,6 +522,8 @@ impl Assistant {
         }
         self.opened = state.opened();
         self.close_agent();
+        self.skills.set_project(folder.as_deref());
+        self.settings_changed = true;
         self.project = folder;
         self.caller = None;
         self.seen = None;
@@ -536,10 +578,18 @@ impl Assistant {
         if words.is_empty() || words.len() > MAX_MESSAGE {
             return Err("a message has 1 to 50,000 letters".to_owned());
         }
+        let skill = match hand::command(self.skills.library(), words) {
+            Some(found) => Some(found.map_err(|error| error.to_string())?.id()),
+            None => None,
+        };
+        if self.outdated && !self.is_working() {
+            self.close_agent();
+        }
         self.start_agent()?;
         let chips = context::chips(state, self.seen);
         let sent = Message {
             context: context::text(&chips, &message.without),
+            skill,
             ..Message::new(words)
         };
         let when = if message.after {
@@ -571,6 +621,8 @@ impl Assistant {
         let caller = self.desk.seat("reframe", Policy::new(self.settings.mode));
         let pictures = settings.capabilities.images;
         let tools = ProjectTools::new(caller.clone(), |tool| pictures || tool.name != "look");
+        let tools = Skilled::new(tools, self.skills.library().clone());
+        self.outdated = false;
         self.caller = Some(caller);
         let (report, events) = channel();
         let wake = Arc::clone(&self.wake);
@@ -809,10 +861,8 @@ impl Assistant {
                 self.change_settings(|settings| {
                     (settings.pictures, settings.media) = (pictures, media);
                 })?;
-                if tools_change && !self.is_working() {
-                    // The agent gets other tools with the next message.
-                    self.close_agent();
-                }
+                // The agent gets other tools with the next turn.
+                self.outdated |= tools_change;
                 Ok(Value::Null)
             }
             "set_limit" => {
@@ -934,6 +984,67 @@ impl Assistant {
                 self.status_changed = true;
                 Ok(Value::Null)
             }
+            // ---- skills
+            "show_skill" => self.skills.show(text(arguments, "id")?),
+            "switch_skill" => {
+                let on = flag(arguments, "on")?;
+                self.skills.switch(text(arguments, "id")?, on)?;
+                self.after_skills()
+            }
+            "trust_skill" => {
+                let digest = text(arguments, "digest")?;
+                self.skills.trust(text(arguments, "id")?, digest)?;
+                self.after_skills()
+            }
+            "delete_skill" => {
+                self.skills.delete(text(arguments, "id")?)?;
+                self.after_skills()
+            }
+            "new_skill" => {
+                self.skills.begin();
+                self.after_skills()
+            }
+            "edit_skill" => {
+                self.skills.edit(text(arguments, "id")?)?;
+                self.after_skills()
+            }
+            "drop_draft" => {
+                self.skills.drop_draft();
+                self.after_skills()
+            }
+            "save_skill" => {
+                let replace = arguments["replace"].as_bool().unwrap_or(false);
+                let name = self.skills.save(text(arguments, "text")?, replace)?;
+                self.after_skills()?;
+                Ok(json!({ "name": name }))
+            }
+            "import_skill" => {
+                if let Some(path) = arguments["path"].as_str() {
+                    let path = reframe_session::dispatch::path_from_url(path);
+                    self.skills.import(&path)?;
+                    return self.after_skills();
+                }
+                let address = text(arguments, "address")?.to_owned();
+                self.load_skill("skill-import", move || {
+                    let text = fetch_text(&address, MAX_SKILL, &Cancel::new());
+                    text.map_err(|error| error.to_string())
+                })
+            }
+            "draft_skill" => {
+                self.refuse_while_working()?;
+                if self.readiness() != "ready" {
+                    return Err(self.readiness().to_owned());
+                }
+                let (provider, settings) = self.turn_settings().ok_or("no_model")?;
+                self.close_agent();
+                let conversation = self.conversation.as_ref();
+                let conversation = conversation.filter(|c| !c.records().is_empty());
+                let conversation = conversation.ok_or("there is no conversation yet")?.copy();
+                self.load_skill("skill-draft", move || {
+                    let text = draft(&*provider, &settings, &conversation, &Cancel::new());
+                    text.map_err(|error| error.to_string())
+                })
+            }
             "new_conversation" => {
                 self.refuse_while_working()?;
                 self.show(None);
@@ -962,6 +1073,27 @@ impl Assistant {
             }
             other => Err(format!("there is no action {other:?}")),
         }
+    }
+
+    fn after_skills(&mut self) -> Outcome {
+        self.outdated = true;
+        self.settings_changed = true;
+        Ok(Value::Null)
+    }
+
+    fn load_skill(
+        &mut self,
+        name: &str,
+        work: impl FnOnce() -> Result<String, String> + std::marker::Send + 'static,
+    ) -> Outcome {
+        if self.skills.is_busy() {
+            return Err("another skill is being loaded".to_owned());
+        }
+        self.problem = None;
+        self.skills.wait();
+        self.settings_changed = true;
+        self.on_thread(name, move || Done::Skill(work()));
+        Ok(Value::Null)
     }
 
     fn refuse_while_working(&self) -> Result<(), String> {

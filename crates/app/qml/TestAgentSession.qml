@@ -108,6 +108,12 @@ QtObject {
         win.agent("accept", {})
         drv.wait(100)
 
+        type("/rough")
+        until(function () { return control(shell, "/rough-cut") !== null }, "the offer of a skill")
+        press("/rough-cut")
+        check(store.draft === "/rough-cut ", "the skill was not completed: " + store.draft)
+        store.draft = ""
+        field(shell).text = ""
         type("Mark it")
         check(store.draft === "Mark it", "the message was not typed: " + store.draft)
         // the draft outlives a look at the editor
@@ -136,6 +142,13 @@ QtObject {
         var picker = control(shell, "Model")
         check(picker !== null && picker.model.length === 1 && picker.current === 0, "the model cannot be chosen in the chat")
 
+        win.agent("new_skill", {})
+        var skills = win.agentSettings.skills
+        check(win.agent("save_skill", { text: skills.draft.text }).ok, "a new skill was not saved")
+        check(win.agentSettings.skills.list.some(function (skill) { return skill.id === "mine/my-skill" }), "the new skill is not listed")
+        press("Skills")
+        drv.wait(300)
+        check(names().indexOf("Use my-skill") >= 0 && names().indexOf("Read rough-cut") >= 0, "the skills are not shown")
         press("Undo everything from this turn")
         check(win.timelineData.markers.length === 0, "the turn was not undone")
 

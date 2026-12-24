@@ -179,6 +179,10 @@ impl EditorState {
         Ok(())
     }
 
+    pub(crate) fn is_importing(&self) -> bool {
+        self.imports.job.is_some()
+    }
+
     pub(crate) fn stop_importing(&mut self) {
         self.imports = Imports::default();
         self.changed.import = true;
