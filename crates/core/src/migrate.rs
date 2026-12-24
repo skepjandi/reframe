@@ -17,6 +17,7 @@
 //!   which a split, trim or re-time made wrong. Only the setting stays; the app measures the video
 //!   again and keeps the values beside the project ([`crate::analysis`]).
 //!   `animation_in`, `animation_out` and `animation_loop` become the list `animations`.
+//!   The `bold` switch of text becomes `weight`.
 
 use serde_json::{Value, json};
 
@@ -58,6 +59,7 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     }
     // Also for files of version 7 that builds between two releases have written.
     list_animations(value);
+    weigh_text(value);
     Ok(())
 }
 
@@ -192,6 +194,42 @@ fn list_animations(value: &mut Value) {
         }
     });
     value["next_id"] = json!(next);
+}
+
+/// The bold switch of text became a weight.
+fn weigh_text(value: &mut Value) {
+    fn content(text: &mut Value) {
+        let Some(text) = text.as_object_mut() else {
+            return;
+        };
+        if text.remove("bold") == Some(Value::Bool(true)) {
+            text.insert("weight".into(), json!(crate::text::BOLD));
+        }
+    }
+    fn nodes(list: Option<&mut Value>) {
+        for node in list.and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(kind) = node.get_mut("kind") else {
+                continue;
+            };
+            if let Some(text) = kind.get_mut("content") {
+                content(text);
+            }
+            nodes(kind.get_mut("children"));
+        }
+    }
+    let Some(timeline) = value.get_mut("timeline") else {
+        return;
+    };
+    each_clip(timeline, &mut |clip| {
+        let Some(kind) = clip.get_mut("kind") else {
+            return;
+        };
+        match kind.get("type").and_then(Value::as_str) {
+            Some("text") => content(kind),
+            Some("graphic") => nodes(kind.get_mut("nodes")),
+            _ => {}
+        }
+    });
 }
 
 fn upgrade_track(track: &mut Value) {
@@ -354,6 +392,35 @@ mod tests {
         let json = project.to_json().unwrap();
         assert!(json.contains(&format!("\"format_version\": {FORMAT_VERSION}")));
         assert_eq!(Project::from_json(&json).unwrap(), project);
+    }
+
+    #[test]
+    fn bold_text_becomes_heavy_text() {
+        let mut value: Value = serde_json::from_str(V6).unwrap();
+        let clip = json!({
+            "id": 901, "start": 0, "duration": 100, "trim_in": 0,
+            "kind": {"type": "text", "text": "Hi", "bold": true}
+        });
+        let node = json!({
+            "id": 902, "x": 0.0, "y": 0.0,
+            "kind": {"type": "text", "content": {"text": "Hi", "bold": false}}
+        });
+        let mut graphic = clip.clone();
+        graphic["id"] = json!(903);
+        graphic["start"] = json!(100);
+        graphic["kind"] = json!({"type": "graphic", "width": 9.0, "height": 9.0, "nodes": [node]});
+        value["next_id"] = json!(1000);
+        let track = json!({"id": 904, "clips": [clip, graphic]});
+        value["timeline"]["overlay"]
+            .as_array_mut()
+            .unwrap()
+            .push(track);
+        let project = Project::from_json(&value.to_string()).unwrap();
+        let clips = &project.timeline.overlay.last().unwrap().clips;
+        let crate::clip::ClipKind::Text(content) = &clips[0].kind else {
+            panic!("a text")
+        };
+        assert_eq!(content.weight, 700);
     }
 
     #[test]

@@ -53,8 +53,9 @@ pub const LOOPS: [&str; 8] = [
 ];
 /// Presets that draw attention once and leave things as they were.
 pub const ONCE: [&str; 4] = ["pulse", "shake", "highlight", "spin"];
-/// More ways in and out: letters appear one after another, or an outline is drawn.
-pub const IN_OUT_PARTS: [&str; 2] = ["type", "draw"];
+/// More ways in and out: letters appear one after another, an outline is drawn, or the numbers in a
+/// text count up.
+pub const IN_OUT_PARTS: [&str; 3] = ["type", "draw", "count"];
 /// Presets that follow a sound, which they name.
 pub const SOUND: [&str; 4] = ["sound_size", "sound_glow", "sound_move", "sound_opacity"];
 /// Presets with a path of their own: a way to follow, or a shape to turn into.
@@ -301,7 +302,7 @@ impl Animation {
                 end: CurveEnd::Out,
             },
             "type" => Interpolation::Linear,
-            "draw" | "path" | "morph" => Interpolation::EaseInOut,
+            "draw" | "path" | "morph" | "count" => Interpolation::EaseInOut,
             _ => Interpolation::Power {
                 exponent: 3.0,
                 end: CurveEnd::Out,
@@ -376,16 +377,18 @@ impl Kinds {
             None => self.clip,
         };
         let morphs = animation.preset == "morph";
+        let counts = animation.preset == "count";
         if let Some(spread) = &animation.spread {
             let children = spread.over == Parts::Children;
             let wanted = match children {
                 true => Thing::Group,
                 false => Thing::Text,
             };
-            let whole = animation.listen.is_some() || morphs;
+            let whole = animation.listen.is_some() || morphs || counts;
             return check(thing == wanted && (children || !whole), "animation.spread");
         }
-        check(!morphs || thing == Thing::Shape, "animation.node")
+        let fits = (!morphs || thing == Thing::Shape) && (!counts || thing == Thing::Text);
+        check(fits, "animation.node")
     }
 }
 
@@ -407,6 +410,8 @@ pub struct Motion {
     pub wipe: Option<Wipe>,
     /// How much of an outline is drawn, 1 for all of it.
     pub drawn: f64,
+    /// The part of its value that every number in a text has reached.
+    pub count: f64,
     pub morph: Option<Morph>,
 }
 
@@ -443,6 +448,7 @@ impl Motion {
         glow: 0.0,
         wipe: None,
         drawn: 1.0,
+        count: 1.0,
         morph: None,
     };
 
@@ -462,6 +468,7 @@ impl Motion {
                 (a, b) => b.or(a),
             },
             drawn: self.drawn * other.drawn,
+            count: self.count * other.count,
             morph: other.morph.or(self.morph),
         }
     }
