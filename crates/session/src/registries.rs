@@ -278,10 +278,16 @@ pub fn unit_prefix(unit: Unit) -> &'static str {
     }
 }
 
+/// The registries, built once.
+pub fn registries() -> &'static RegistriesJson {
+    static BUILT: OnceLock<RegistriesJson> = OnceLock::new();
+    BUILT.get_or_init(build)
+}
+
 /// The registries as a JSON string, built once.
 pub fn registries_json() -> &'static str {
     static JSON: OnceLock<String> = OnceLock::new();
-    JSON.get_or_init(|| serde_json::to_string(&build()).unwrap_or_else(|_| "{}".to_owned()))
+    JSON.get_or_init(|| serde_json::to_string(registries()).unwrap_or_else(|_| "{}".to_owned()))
 }
 
 #[cfg(test)]

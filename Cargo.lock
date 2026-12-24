@@ -2520,6 +2520,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "reframe-tools"
+version = "1.1.2"
+dependencies = [
+ "proptest",
+ "reframe-ai",
+ "reframe-audio",
+ "reframe-core",
+ "reframe-frame",
+ "reframe-fx",
+ "reframe-media",
+ "reframe-render",
+ "reframe-session",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "reframe-update"
 version = "1.1.2"
 dependencies = [

@@ -1,0 +1,35 @@
+[package]
+name = "reframe-tools"
+description = "What an agent can do in an open project: one typed catalogue for the chat, the MCP server and the command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_tools"
+
+[dependencies]
+reframe-core = { path = "../core" }
+reframe-frame = { path = "../frame" }
+reframe-media = { path = "../media" }
+reframe-render = { path = "../render" }
+reframe-audio = { path = "../audio" }
+reframe-ai = { path = "../ai" }
+reframe-fx = { path = "../fx" }
+reframe-session = { path = "../session" }
+# Tool schemas are generated from the argument types, as the project schema is.
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

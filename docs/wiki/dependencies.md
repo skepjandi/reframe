@@ -12,7 +12,7 @@
 | `clap` | 4.6.10 | MIT/Apache-2.0 | 307M | 2026-11 | CLI |
 | `tempfile` (dev) | 3.27.0 | MIT/Apache-2.0 | 278M | 2026-03 | Tests |
 | `proptest` (dev) | 1.12.0 | MIT/Apache-2.0 | 86M | 2026-10 | Property tests (random operation sequences, hostile input) |
-| `schemars` (tooling) | 1.2.3 | MIT | 326M | 2026-10 | Generates the project's JSON Schema. Only behind `reframe-core`'s `schema` feature, which only `xtask` turns on |
+| `schemars` | 1.2.3 | MIT | 326M | 2026-10 | Generates the project's JSON Schema (behind `reframe-core`'s `schema` feature, which only `xtask` turns on) and the schemas of the agent's tools from their Rust types |
 | `jsonschema` (dev) | 0.67.0 | MIT | 64M | 2026-12 | Checks the published schema against the example projects (`crates/xtask/tests/schema.rs`); no default features, so no HTTP |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `ureq` | 3.5.2 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only) and for model providers (`reframe-agent`, every platform; `Agent::shutdown` cancels a blocked stream). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |

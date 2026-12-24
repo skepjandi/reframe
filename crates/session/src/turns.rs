@@ -210,6 +210,37 @@ impl EditorState {
         Ok((done, receipt))
     }
 
+    /// Starts a tool that takes its time (`start`) for the running turn. What it changes when it is
+    /// done belongs to the turn.
+    pub fn start_for_turn(
+        &mut self,
+        turn: &str,
+        label: &str,
+        start: impl FnOnce(&mut EditorState) -> Result<()>,
+    ) -> Result<()> {
+        self.running_turn(turn)?;
+        start(self)?;
+        self.job_turn = Some((turn.to_owned(), label.to_owned()));
+        Ok(())
+    }
+
+    /// Applies what the running tool worked out, for whoever asked for it.
+    pub(crate) fn apply_job<T>(
+        &mut self,
+        apply: impl FnOnce(&mut EditorState) -> Result<T>,
+    ) -> Result<T> {
+        let Some((turn, label)) = self.job_turn.take() else {
+            return apply(self);
+        };
+        let edits = AgentEdits {
+            turn,
+            label: Some(label),
+            base_revision: self.revision,
+            dry_run: false,
+        };
+        Ok(self.agent_edit(edits, apply)?.0)
+    }
+
     fn running_turn(&self, id: &str) -> Result<ActiveTurn> {
         let turn = self.turn.clone().filter(|turn| turn.id == id);
         let turn = turn.ok_or_else(|| AppError::state("this turn is over"))?;
@@ -250,10 +281,21 @@ impl EditorState {
     /// Takes a whole turn back. Refused when something was edited after it, because undo goes
     /// backwards only; the version before the turn can be restored then.
     pub fn undo_turn(&mut self, turn: &str) -> Result<usize> {
+        self.stop_turn();
+        self.take_back(turn)
+    }
+
+    /// The same for the agent itself, which goes on afterwards.
+    pub fn undo_own_turn(&mut self, turn: &str) -> Result<usize> {
+        self.running_turn(turn)?;
+        self.take_back(turn)
+    }
+
+    fn take_back(&mut self, turn: &str) -> Result<usize> {
         match self.history().turn_steps(turn) {
             TurnSteps::OnTop(steps) => {
                 for _ in 0..steps {
-                    self.undo()?;
+                    self.step_back()?;
                 }
                 Ok(steps)
             }

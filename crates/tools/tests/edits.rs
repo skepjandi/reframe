@@ -1,0 +1,354 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+//! Batches of edits as a model writes them, on a real project.
+
+mod common;
+
+use common::Bench;
+use reframe_core::project::TrackKind;
+use reframe_tools::Code;
+use serde_json::json;
+
+#[test]
+fn a_batch_builds_a_video_with_names() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let done = bench.edit(json!([
+        { "do": "add_media", "media": video, "from": "2", "to": "4", "as": "first" },
+        { "do": "add_media", "media": video, "from": "6", "to": "8", "as": "second" },
+        { "do": "transition", "clip": "$second", "side": "start", "transition": "fade", "duration": "0.5" },
+        { "do": "add_text", "text": "Hello", "at": "1", "duration": "2", "as": "title",
+          "changes": [{ "property": "text.size", "value": 12 }, { "property": "transform.position_y", "value": 5 }] },
+        { "do": "keyframes", "clip": "$title", "property": "opacity",
+          "keys": [{ "at": 1, "value": 0 }, { "at": "1.5", "value": 1, "ease": "ease_out" }] },
+        { "do": "add_marker", "at": "30f", "label": "here" }
+    ]));
+    assert_eq!(done["duration"], "4");
+    assert_eq!(done["made"]["second"]["from"], "2");
+    assert_eq!(bench.spans(0).len(), 2);
+    let title = done["made"]["title"]["id"].as_u64().unwrap();
+    let read = bench.ok("get_clips", json!({ "clips": [title] }));
+    let clip = &read["clips"][0];
+    assert_eq!(clip["properties"]["text.size"], 12.0);
+    assert_eq!(clip["properties"]["transform.position_y"], 5.0);
+    assert_eq!(clip["keyframes"]["opacity"][1]["at"], "1.5");
+    // One step of the history for all of it.
+    let history = bench.ok("history", json!({}));
+    assert_eq!(history["newest_first"][0]["by"], "this turn");
+    assert_eq!(history["newest_first"][1]["by"], "the user");
+    let back = bench.ok("history", json!({ "undo_own_turn": true }));
+    assert_eq!(back["undone"], 1);
+    assert_eq!(bench.state.project().clip_count(), 0);
+    // The turn goes on after it took itself back.
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+}
+
+#[test]
+fn a_batch_that_fails_changes_nothing_and_says_where() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let marker = json!({ "do": "add_marker", "at": "1" });
+    let error = bench.edit_fails(json!([
+        { "do": "add_media", "media": video, "as": "a" },
+        marker, marker, marker, marker, marker,
+        { "do": "split", "clip": "$a", "at": "10" },
+        marker
+    ]));
+    assert_eq!((error.edit, error.field.as_deref()), (Some(7), Some("at")));
+    assert!(error.message.contains("from 0 to 10"), "{}", error.message);
+}
+
+#[test]
+fn mistakes_come_with_what_would_have_been_right() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let made = bench.edit(json!([{ "do": "add_media", "media": video, "as": "a" }]));
+    let clip = made["made"]["a"]["id"].as_u64().unwrap();
+    let cases = [
+        (
+            json!({ "do": "delete", "clips": [clip + 1] }),
+            "clips",
+            clip.to_string(),
+        ),
+        (
+            json!({ "do": "delete", "clips": ["$b"] }),
+            "clips",
+            String::new(),
+        ),
+        (
+            json!({ "do": "add_media", "media": 999 }),
+            "media",
+            video.to_string(),
+        ),
+        (
+            json!({ "do": "transition", "clip": clip, "side": "end", "transition": "fadde" }),
+            "transition",
+            "fade".to_owned(),
+        ),
+        (
+            json!({ "do": "filter", "clips": [clip], "filter": "no such" }),
+            "filter",
+            String::new(),
+        ),
+        (
+            json!({ "do": "set", "clips": [clip], "changes": [{ "property": "opacty", "value": 1 }] }),
+            "opacty",
+            "opacity".to_owned(),
+        ),
+        (
+            json!({ "do": "keyframes", "clip": clip, "property": "blend", "keys": [{ "at": 1, "value": 1 }] }),
+            "property",
+            String::new(),
+        ),
+        (json!({ "do": "canvas", "fps": 31.0 }), "fps", String::new()),
+    ];
+    for (edit, field, choice) in cases {
+        let error = bench.edit_fails(json!([edit]));
+        assert_eq!(error.field.as_deref(), Some(field), "{edit}: {error:?}");
+        if !choice.is_empty() {
+            assert_eq!(error.choices[0], choice, "{edit}");
+        }
+    }
+    let error = bench.fails("aply_edits", json!({}));
+    assert_eq!(
+        (error.code, error.choices[0].as_str()),
+        (Code::UnknownTool, "apply_edits")
+    );
+    let error = bench.fails("get_clips", json!({ "clip": 1 }));
+    assert_eq!(error.code, Code::InvalidArguments);
+    assert!(error.message.contains("clip"));
+}
+
+#[test]
+fn removing_a_part_closes_the_gap_on_every_track() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+    bench.edit(json!([
+        { "do": "add_text", "text": "before", "at": "1", "duration": "1" },
+        { "do": "add_text", "text": "across", "at": "3", "duration": "2" },
+        { "do": "add_text", "text": "after", "at": "7", "duration": "1" },
+        { "do": "add_caption", "text": "gone", "from": "4.2", "to": "4.8" },
+        { "do": "add_marker", "at": "4.5", "label": "gone" },
+        { "do": "add_marker", "at": "9", "label": "kept" }
+    ]));
+    bench.edit(json!([{ "do": "remove_range", "from": "4", "to": "6" }]));
+    assert_eq!(bench.spans(0), [(0.0, 4.0), (4.0, 8.0)]);
+    let project = bench.state.project();
+    let texts = project.timeline.tracks();
+    let texts = texts
+        .into_iter()
+        .filter(|(_, kind)| *kind == TrackKind::Overlay);
+    let mut spans: Vec<(f64, f64)> = texts
+        .flat_map(|(track, _)| &track.clips)
+        .map(|c| (c.start.as_secs_f64(), c.duration.as_secs_f64()))
+        .collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(spans, [(1.0, 1.0), (3.0, 1.0), (5.0, 1.0)]);
+    assert!(project.placed_cues().is_empty());
+    let markers: Vec<f64> = project
+        .markers
+        .iter()
+        .map(|m| m.time.as_secs_f64())
+        .collect();
+    assert_eq!(markers, [7.0]);
+}
+
+#[test]
+fn a_dry_run_tells_and_does_not_do() {
+    let mut bench = Bench::new();
+    let before = bench.state.project().clone();
+    let told = bench.ok(
+        "apply_edits",
+        json!({
+            "label": "Try", "base_revision": bench.state.revision(), "dry_run": true,
+            "edits": [{ "do": "add_media", "media": bench.video.0 }]
+        }),
+    );
+    assert_eq!(
+        (&told["duration"], &told["dry_run"]),
+        (&json!("10"), &json!(true))
+    );
+    assert_eq!(bench.state.project(), &before);
+}
+
+#[test]
+fn an_edit_of_the_user_in_between_is_told() {
+    let mut bench = Bench::new();
+    let made = bench.edit(json!([{ "do": "add_media", "media": bench.video.0, "as": "a" }]));
+    let clip = made["made"]["a"]["id"].as_u64().unwrap();
+    let seen = bench.state.revision();
+    let set = json!({ "clip": clip, "path": "opacity", "value": 0.5 });
+    assert!(bench.state.invoke("set_property", &set).ok);
+    let error = bench.fails(
+        "apply_edits",
+        json!({ "label": "x", "base_revision": seen, "edits": [{ "do": "delete", "clips": [clip] }] }),
+    );
+    assert_eq!(error.code, Code::Stale);
+}
+
+/// Every edit of the vocabulary once, so that none is only a schema.
+#[test]
+fn every_edit_works() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let batch = r##"[
+        { "do": "rename", "name": "Beach" },
+        { "do": "canvas", "aspect": "landscape16x9" },
+        { "do": "canvas", "width": 128, "height": 72, "fps": 29.97 },
+        { "do": "canvas", "fps": 30 },
+        { "do": "background", "color": "#102030" },
+        { "do": "background", "blur": 20 },
+        { "do": "magnet", "on": true },
+        { "do": "script", "text": "Read this" },
+        { "do": "add_media", "media": VIDEO, "as": "a" },
+        { "do": "split", "clip": "$a", "at": "5", "as": "b" },
+        { "do": "trim", "clip": "$b", "start": "6", "end": "9" },
+        { "do": "duplicate", "clip": "$b", "as": "c" },
+        { "do": "freeze", "clip": "$a", "at": "2", "duration": "1", "as": "still" },
+        { "do": "delete", "clips": ["$still"] },
+        { "do": "add_track", "kind": "overlay", "as": "top" },
+        { "do": "add_media", "media": VIDEO, "at": "0", "to": "3", "track": "$top", "as": "over" },
+        { "do": "move", "clip": "$over", "to": "1" },
+        { "do": "move_by", "clips": ["$over"], "by": "-0.5" },
+        { "do": "move_track", "track": "$top", "index": 0 },
+        { "do": "set_track", "track": "$top", "muted": true, "hidden": false },
+        { "do": "set", "clips": ["$over", "$a"], "changes": [
+            { "property": "blend", "value": "screen" }, { "property": "audio.fade_in", "value": 0.2 },
+            { "property": "adjust.exposure", "value": 10 } ] },
+        { "do": "keyframes", "clip": "$over", "property": "transform.scale_x",
+          "keys": [{ "at": "0.5", "value": 1 }, { "at": "2", "value": 1.5 }] },
+        { "do": "remove_keyframes", "clip": "$over", "property": "transform.scale_x" },
+        { "do": "curves", "clip": "$a", "master": [{ "x": 0, "y": 0.1 }, { "x": 1, "y": 0.9 }] },
+        { "do": "hsl", "clip": "$a", "range": "red", "saturation": 20 },
+        { "do": "mask", "clip": "$over", "shape": "circle" },
+        { "do": "mask", "clip": "$over" },
+        { "do": "chroma_key", "clip": "$over", "color": "#00ff00" },
+        { "do": "chroma_key", "clip": "$over" },
+        { "do": "animation", "clip": "$over", "slot": "in", "animation": "fade" },
+        { "do": "animation", "clip": "$over", "slot": "in" },
+        { "do": "transition", "clip": "$a", "side": "end", "transition": "fade" },
+        { "do": "transition", "clip": "$a", "side": "end" },
+        { "do": "extract_audio", "clip": "$over", "as": "sound" },
+        { "do": "sync_link", "clip": "$over" },
+        { "do": "unlink", "clips": ["$over", "$sound"] },
+        { "do": "link", "clips": ["$over", "$sound"] },
+        { "do": "add_text", "text": "One", "at": "0", "duration": "1", "as": "one" },
+        { "do": "add_text", "text": "Two", "at": "4", "duration": "1", "as": "two" },
+        { "do": "group", "clips": ["$one", "$two"], "name": "titles" },
+        { "do": "ungroup", "clip": "$one" },
+        { "do": "follow", "item": "$one", "on": true },
+        { "do": "make_compound", "clips": ["$one", "$two"], "as": "both" },
+        { "do": "open_compound", "clip": "$both" },
+        { "do": "add_marker", "at": "1", "label": "m", "color": "#ff0000", "as": "m" },
+        { "do": "move_marker", "marker": "$m", "to": "2" },
+        { "do": "remove_markers", "markers": ["$m"] },
+        { "do": "remove_range", "from": "6", "to": "6.5" },
+        { "do": "import_captions", "format": "srt", "text": "1\n00:00:00,000 --> 00:00:01,000\nHi\n" },
+        { "do": "add_caption", "text": "There is more", "from": "1", "to": "3", "as": "cue" },
+        { "do": "set_caption", "caption": "$cue", "text": "Said twice", "to": "2.5" },
+        { "do": "split_caption", "caption": "$cue", "at": "2" },
+        { "do": "join_caption", "caption": "$cue" },
+        { "do": "style_captions", "changes": [{ "property": "color", "value": "#ffff00" }, { "property": "outline_color", "value": "none" }] },
+        { "do": "attach_captions" },
+        { "do": "remove_captions", "captions": ["$cue"] },
+        { "do": "remove_all_captions" },
+        { "do": "add_track", "kind": "audio", "as": "spare" },
+        { "do": "remove_track", "track": "$spare" }
+    ]"##;
+    let batch: serde_json::Value =
+        serde_json::from_str(&batch.replace("VIDEO", &video.to_string())).unwrap();
+    bench.edit(batch.clone());
+    let used: std::collections::BTreeSet<&str> = batch
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|edit| edit["do"].as_str().unwrap())
+        .collect();
+    // These need a picture file, a colour table, a catalogue entry or a model, and are tested below.
+    let apart = [
+        "add_sticker",
+        "lut",
+        "add_effect",
+        "remove_effect",
+        "move_effect",
+        "filter",
+        "camera_move",
+        "cutout",
+        "smooth_slow_motion",
+    ];
+    let page = reframe_tools::reference();
+    let section = page.split("`edits`, by `do`:").nth(1).unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    let words = section
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `")?.split('`').next());
+    for word in words.filter(|word| *word != "do") {
+        assert!(
+            used.contains(word) || apart.contains(&word),
+            "{word} is not tested"
+        );
+    }
+}
+
+#[test]
+fn looks_from_the_catalogue_can_be_put_on_a_clip() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let first = |bench: &mut Bench, of: &str| {
+        let list = bench.ok("list_catalog", json!({ "of": of }));
+        let item = list["items"][0].clone();
+        item["id"].as_str().or(item.as_str()).unwrap().to_owned()
+    };
+    let (effect, filter, camera) = (
+        first(&mut bench, "effects"),
+        first(&mut bench, "filters"),
+        first(&mut bench, "camera_moves"),
+    );
+    let made = bench.edit(json!([
+        { "do": "add_media", "media": video, "as": "a" },
+        { "do": "add_effect", "clip": "$a", "effect": effect, "as": "one" },
+        { "do": "add_effect", "clip": "$a", "effect": effect, "as": "two" },
+        { "do": "move_effect", "clip": "$a", "effect": "$two", "index": 0 },
+        { "do": "remove_effect", "clip": "$a", "effect": "$one" },
+        { "do": "filter", "clips": ["$a"], "filter": filter, "intensity": 0.5 },
+        { "do": "camera_move", "clip": "$a", "preset": camera },
+        { "do": "camera_move", "clip": "$a" },
+        { "do": "smooth_slow_motion", "clip": "$a" },
+        { "do": "lut", "clip": "$a" }
+    ]));
+    let read = bench.ok("get_clips", json!({ "clips": [made["made"]["a"]["id"]] }));
+    assert_eq!(
+        read["clips"][0]["effects"][0]["effect"],
+        made["made"]["two"]["id"]
+    );
+    assert_eq!(read["clips"][0]["filter"], json!(filter));
+    assert_eq!(read["clips"][0]["properties"]["speed"], 0.5);
+}
+
+#[test]
+fn every_part_of_the_catalogue_answers() {
+    let mut bench = Bench::new();
+    for of in [
+        "properties",
+        "effects",
+        "filters",
+        "transitions",
+        "animations",
+        "camera_moves",
+        "text_presets",
+        "text_animations",
+        "fonts",
+        "voices",
+        "adjustments",
+        "blend_modes",
+        "mask_shapes",
+        "hsl_ranges",
+        "speed_curves",
+        "aspect_presets",
+        "caption_formats",
+        "export_presets",
+    ] {
+        let list = bench.ok("list_catalog", json!({ "of": of }));
+        assert!(!list["items"].as_array().unwrap().is_empty(), "{of}");
+    }
+}

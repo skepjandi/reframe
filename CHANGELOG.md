@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): the tools an agent edits with
+
+**Area:** `feat(agent)`
+
+- Groundwork for the built-in agent and for connecting other agents: 13 tools to read a project, look at pictures, listen, edit, transcribe and export. The wiki lists them in *Agent Tools*.
+
+Nothing uses this in the app yet.
+
 ### feat(core): edits remember who made them
 
 **Area:** `feat(core)`, `feat(session)`

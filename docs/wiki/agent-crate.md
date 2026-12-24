@@ -1,6 +1,6 @@
 # Agent Crate
 
-> **Status: Implemented (model layer only).** Crate `reframe-agent` (`reframe_agent`), module `model`. It talks to a model provider the user set up with their own key. Nothing in the app uses it yet: the agent itself, its tools and its settings are [epic #83](https://github.com/skepjandi/reframe/issues/83).
+> **Status: Implemented (model layer and tools).** Crate `reframe-agent` (`reframe_agent`), module `model`, talks to a model provider the user set up with their own key; crate `reframe-tools` is what an agent can do in a project. Nothing in the app uses them yet: the agent itself and its settings are [epic #83](https://github.com/skepjandi/reframe/issues/83).
 
 No Qt, no async runtime, no server of ours. The crate builds for every platform, because it is the only way to use an agent on a phone.
 
@@ -34,7 +34,25 @@ One `Effort` (low, medium, high, max) maps to each provider's own setting. `Effo
 
 Differences between OpenAI-compatible servers are rows in `model/quirks.rs`, not branches in the code.
 
+## Tools (`crates/tools`)
+
+`reframe-tools` holds what an agent can do in an open project. The chat, the MCP server and the command line use the same list, so they cannot differ. [Agent Tools](./agent-tools.md) shows every argument and is generated from the code.
+
+- **Few tools, many edits.** 13 tools; `apply_edits` takes a batch of about 60 kinds of edit. All schemas together are under 32,000 letters (a test holds that), because they are sent with every request.
+- **A batch happens completely or not at all.** `EditorState::agent_edit` runs it on a copy of the project through the same actions the buttons use, and records the difference as one undo step. The answer names the edit that failed.
+- **Nothing depends on the screen.** Every edit names its clips and times; the selection and the playhead are the user's.
+- **Times are text** (`"12.5"`, `"1:02.5"`, `"375f"`, `"00:01:02:15"`), read with whole-number arithmetic and set on a frame. A time that was shown names the same frame when it comes back.
+- **Errors tell what would be right:** a stable code, the argument, and the closest names or numbers that exist.
+- **No tool takes a path.** Media comes from the user. An export goes to `exports/` in the project, under a new name.
+- **`Call::effect`** says before anything runs whether a call reads, shows, edits or writes a file. Permissions go by that.
+- **Long work** comes back as `Work`, to run on another thread, or as a `Job` of the session. A job's changes belong to the turn that asked.
+- **Schemas** come from the Rust types and are reduced to the part every provider reads: no references, no `oneOf`, no null.
+
+Every action of the editor is either reachable or on a list with the reason why not (`coverage`); a test fails when a new one is neither.
+
 ## Evidence
+
+`cargo test -p reframe-tools`: every kind of edit on a real project, batches that fail half-way, edits of the user in between, 1,500 batches of odd but well-formed edits, pictures and sound of a real file, exports, and links in place of the export folder.
 
 `cargo test -p reframe-agent`: every adapter runs against synthetic streams from a loopback server. The tests cover text cut in the middle of a character, events cut anywhere, parallel tool calls, a connection dropped mid-answer, answers that never end, and reasoning that must return unchanged. No test uses a key or leaves the computer.
 

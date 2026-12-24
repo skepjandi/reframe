@@ -443,7 +443,8 @@ fn interpolation(args: &Args<'_>) -> Result<Option<Interpolation>> {
     }
 }
 
-fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
+/// An effect parameter as the kind the effect wants.
+pub fn param_value(effect: &str, name: &str, v: &Value) -> Result<ParamValue> {
     let spec = effects::get(effect)
         .and_then(|d| d.params.iter().find(|p| p.name == name))
         .ok_or_else(|| AppError::missing(format!("{effect} has no parameter {name:?}")))?;

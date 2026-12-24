@@ -64,6 +64,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `neural` | On-device models the user installs: transcription, cutout ([Neural Crate](./neural-crate.md)) | no |
 | `render` | Turns a project and a time into a picture or sound, for the preview and for export alike ([Render Crate](./render-crate.md)) | no |
 | `session` | The editor session: the open project, its named actions, snapshots, previews, exports and jobs ([App Session](./app-session.md)) | no |
+| `tools` | What an agent can do in an open project: the typed tools and edits ([Agent Tools](./agent-tools.md)) | no |
 | `agent` | The built-in agent's connection to the user's own model provider ([Agent Crate](./agent-crate.md)) | no |
 | `update` | Signed self-updates for Windows and Linux ([Update Crate](./update-crate.md)) | no |
 | `cli` | The `reframe` command, on `core` and, with the `render` feature, on `render` and `session` | no |

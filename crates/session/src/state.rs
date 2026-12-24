@@ -286,6 +286,8 @@ pub struct EditorState {
     pub(crate) turn: Option<ActiveTurn>,
     /// The open document is a copy for the moment: nothing is shown or recorded.
     pub(crate) on_copy: bool,
+    /// The turn, and its label, that asked for the running tool.
+    pub(crate) job_turn: Option<(String, String)>,
     gestures: Gestures,
     pub(crate) assets: AssetCache,
     pub(crate) worker: MediaWorker,
@@ -401,6 +403,7 @@ impl EditorState {
             log: ChangeLog::default(),
             turn: None,
             on_copy: false,
+            job_turn: None,
             gestures: Gestures::default(),
             assets: AssetCache::default(),
             worker,
@@ -994,8 +997,12 @@ impl EditorState {
     }
 
     pub fn undo(&mut self) -> Result<bool> {
-        self.end_gesture();
         self.stop_turn();
+        self.step_back()
+    }
+
+    pub(crate) fn step_back(&mut self) -> Result<bool> {
+        self.end_gesture();
         let step = self.doc.undo()?;
         self.after_step(step.as_ref(), "undo");
         Ok(step.is_some())
@@ -1674,6 +1681,7 @@ impl EditorState {
             self.events.sink(),
         )?;
         self.transcribe = Some(job);
+        self.job_turn = None;
         self.transcribe_status = TranscribeStatus {
             state: TranscribeState::Running,
             done: 0,
@@ -1896,7 +1904,7 @@ impl EditorState {
                         } else {
                             Operation::CaptionClips { clips, cues }
                         };
-                        match self.apply(op) {
+                        match self.apply_job(|state| state.apply(op)) {
                             Ok(_) => {
                                 self.transcribe_status.state = TranscribeState::Finished;
                                 self.transcribe_status.cues = count;
@@ -1928,6 +1936,7 @@ impl EditorState {
         }
         self.refuse_when_busy()?;
         self.smart = Some(self.spawn_smart(request)?);
+        self.job_turn = None;
         self.smart_status = SmartStatus {
             state: SmartState::Running,
             tool: tool.to_owned(),
@@ -1962,7 +1971,10 @@ impl EditorState {
     }
 
     fn finish_smart(&mut self, result: std::result::Result<Box<SmartPlan>, String>) {
-        let applied = result.and_then(|plan| self.apply_smart(*plan).map_err(|e| e.to_string()));
+        let applied = result.and_then(|plan| {
+            self.apply_job(|state| state.apply_smart(*plan))
+                .map_err(|e| e.to_string())
+        });
         match applied {
             Ok(outcome) => {
                 self.smart_status.state = SmartState::Finished;
@@ -2013,6 +2025,14 @@ impl EditorState {
     }
 
     /// The export worker's latest word.
+    pub fn smart_status(&self) -> &SmartStatus {
+        &self.smart_status
+    }
+
+    pub fn transcribe_status(&self) -> &TranscribeStatus {
+        &self.transcribe_status
+    }
+
     pub fn export_status(&self) -> &ExportStatus {
         &self.export_status
     }
