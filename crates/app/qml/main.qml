@@ -331,6 +331,32 @@ ApplicationWindow {
     property bool pickingColor: false
     readonly property bool canCrop: inspectorData.stage !== null && ["video", "image"].indexOf(inspectorData.kind) >= 0
     onCanCropChanged: if (!canCrop) cropping = false
+    // The scopes cost time for every picture, so they are measured only while they can be seen.
+    property bool scopesWanted: false
+    function _toolShown(id) { return shell.tool === id && !shell.chatting && (!Theme.phone || shell.toolPanel.opened) }
+    readonly property bool measuring: scopesWanted && _toolShown("color")
+    onMeasuringChanged: act("set_scopes", { on: measuring })
+    readonly property bool hdrProject: !!project.color && project.color.range === "hdr"
+    property bool hdrWindowWanted: false
+    readonly property string previewGeneration: backend.previewUrl.toString().split("/").pop()
+    property bool markingHighlights: false
+    readonly property var hdrView: ({ window: hdrWindowWanted && hdrProject, marks: markingHighlights && hdrProject })
+    onHdrViewChanged: act("set_hdr_view", hdrView)
+    Loader {
+        id: hdrWindow
+        // it is made anew on another screen
+        function renew() { active = false; active = Qt.binding(() => win.hdrView.window) }
+        active: win.hdrView.window
+        sourceComponent: HdrWindow {
+            visible: true
+            generation: win.previewGeneration
+            aspect: win.project.width / win.project.height
+            onScreenMoved: Qt.callLater(hdrWindow.renew)
+            onDismissed: win.hdrWindowWanted = false
+        }
+    }
+    readonly property bool canvasShown: _toolShown("canvas")
+    onCanvasShownChanged: if (!canvasShown && project.tried_color) act("try_color", {})
     property bool windowedMaximized: false
     function setFullscreen(on) {
         if (on)
@@ -482,6 +508,7 @@ ApplicationWindow {
         if (pick !== null)
             act("select", { clips: [String(pick.id)] })
     }
+    property var exportColors: ({})
     function uniqueExportPath(extension) {
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
@@ -1067,6 +1094,12 @@ ApplicationWindow {
                     cache: false
                     asynchronous: true
                 }
+                Badge {
+                    visible: win.hdrProject && !backend.playing && !shell.fullscreen
+                    text: win.markingHighlights ? "Stripes: brighter than white" : "HDR shown in normal colours"
+                    x: Theme.space2
+                    y: Theme.space2
+                }
                 TransformOverlay {
                     visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip
                              && inspectorData.kind !== "audio"
@@ -1155,8 +1188,11 @@ ApplicationWindow {
                 shell.toasts.show("Add something to the timeline before exporting", "info")
             else if (exportData.state === "running" && !Theme.touch)
                 shell.toasts.show("An export is already running", "info")
-            else
+            else {
+                // asked now and not at the start: it opens every encoder once
+                win.exportColors = act("export_colors", {}).data
                 Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
+            }
         }
         magnet: project.magnet
         previewScale: timelineData.preview_scale
@@ -1504,6 +1540,14 @@ ApplicationWindow {
             onRatePicked: (num, den) => act("set_canvas", { width: win.project.width, height: win.project.height, fps_num: num, fps_den: den })
             onAspectPicked: id => act("set_aspect", { preset: id })
             onBackgroundPicked: background => act("set_background", { background: background })
+            onColorTried: color => act("try_color", color === null ? {} : { color: color })
+            onColorPicked: color => act("set_color", { color: color })
+            canShowHdr: ["osx", "ios", "windows"].indexOf(Qt.platform.os) >= 0
+            hdrWindow: win.hdrWindowWanted
+            hdrOnScreen: hdrWindow.item !== null && hdrWindow.item.showsHdr
+            onHdrWindowToggled: on => win.hdrWindowWanted = on
+            marking: win.markingHighlights
+            onMarkingToggled: on => win.markingHighlights = on
         }
     }
     Component {
@@ -1565,6 +1609,12 @@ ApplicationWindow {
                     act("set_lut", { lut: asset })
             })
             onLutCleared: act("set_lut", {})
+            onLutColorsEdited: (id, colors) => act("set_lut_colors", { lut: id, colors: colors })
+            scales: registriesData.scopes
+            hdr: (win.project.tried_color || win.project.color).range === "hdr"
+            generation: win.previewGeneration
+            measuring: win.scopesWanted
+            onMeasuringToggled: on => win.scopesWanted = on
             onImportRequested: win.requestImport()
             onCurvesEdited: curves => act("set_curves", { curves: curves })
             onHslEdited: shift => act("set_hsl", { shift: shift })
@@ -1701,6 +1751,8 @@ ApplicationWindow {
         canvasFps: project.fps
         playheadTicks: String(playheadData.playhead)
         ranges: win.exportRanges
+        hdrProject: win.project.color.range === "hdr"
+        available: win.exportColors
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
@@ -1725,6 +1777,8 @@ ApplicationWindow {
             canvasFps: project.fps
             playheadTicks: String(playheadData.playhead)
             ranges: win.exportRanges
+            hdrProject: project.color.range === "hdr"
+            available: win.exportColors
         }
     }
     TemplateDialog {

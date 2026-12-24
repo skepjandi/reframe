@@ -129,6 +129,10 @@ enum Command {
         /// mp4-h264, mov-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg or gif.
         #[arg(long, value_parser = render_cmd::parse_preset)]
         preset: Option<reframe_render::Preset>,
+        /// How a video file stores colours: normal (8-bit), deep (10-bit), hlg or pq. HDR (hlg, pq)
+        /// needs an HDR project. H.264 has normal only.
+        #[arg(long, value_parser = render_cmd::parse_colors)]
+        colors: Option<reframe_media::VideoColors>,
         /// Output size as WIDTHxHEIGHT (default: the canvas).
         #[arg(long, value_parser = parse_size)]
         size: Option<(u32, u32)>,
@@ -380,6 +384,7 @@ fn run(command: Command) -> Result<(), String> {
             start,
             end,
             loudness,
+            colors,
             crf,
             bitrate,
             upscale,
@@ -392,6 +397,7 @@ fn run(command: Command) -> Result<(), String> {
             &out,
             &render_cmd::ExportArgs {
                 preset,
+                colors,
                 size,
                 fps,
                 start,

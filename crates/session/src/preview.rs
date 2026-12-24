@@ -20,7 +20,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reframe_core::{Id, Project, Ticks};
-use reframe_frame::Frame;
+use reframe_engine::{Scope, Scopes};
+use reframe_frame::{Frame, HdrFrame, Picture};
 use reframe_media::Peak;
 use reframe_render::{Quality, RenderOptions, Renderer};
 
@@ -66,6 +67,10 @@ pub struct Published {
     pub load: PreviewLoad,
     pub time: Ticks,
     pub frame: std::result::Result<Arc<Frame>, String>,
+    /// When the request asked for them.
+    pub scopes: Option<Arc<Scopes>>,
+    /// The picture with its light, when the request asked for it and the project is HDR.
+    pub hdr: Option<Arc<HdrFrame>>,
 }
 
 /// What to show.
@@ -79,6 +84,12 @@ pub struct Request {
     pub use_proxies: bool,
     /// Pictures follow each other at the project's frame rate.
     pub playing: bool,
+    /// Measure the picture too.
+    pub scopes: bool,
+    /// Keep the light of an HDR picture, for `frames/hdr/<generation>`.
+    pub hdr: bool,
+    /// Stripes where an HDR picture is brighter than a normal screen shows.
+    pub marks: bool,
     pub cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
 }
 
@@ -224,6 +235,34 @@ impl Shared {
     }
 }
 
+/// A picture for the screen, and what is only known before it is made ready for a normal one.
+#[derive(Default)]
+struct Extras {
+    scopes: Option<Arc<Scopes>>,
+    hdr: Option<Arc<HdrFrame>>,
+}
+
+fn drawn(renderer: &Renderer, request: &Request, quality: Quality) -> Result<(Arc<Frame>, Extras)> {
+    let (project, time) = (&request.project, request.time);
+    if !(request.scopes || request.hdr || request.marks) {
+        let frame = renderer.render_frame_with(project, time, quality)?;
+        return Ok((Arc::new(frame), Extras::default()));
+    }
+    let invalid = |e: reframe_frame::FrameError| AppError::invalid(e.to_string());
+    let picture = renderer.render_picture_with(project, time, quality)?;
+    let scopes = request.scopes.then(|| Scopes::of(&picture)).transpose();
+    let scopes = scopes.map_err(invalid)?.map(Arc::new);
+    let mut frame = picture.to_normal().map_err(invalid)?;
+    let Picture::Hdr(light) = picture else {
+        return Ok((frame, Extras { scopes, hdr: None }));
+    };
+    if request.marks {
+        light.mark_highlights(Arc::make_mut(&mut frame));
+    }
+    let hdr = request.hdr.then_some(light);
+    Ok((frame, Extras { scopes, hdr }))
+}
+
 fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
     let mut cached: Option<Cached> = None;
     let mut pace = Pace::default();
@@ -262,16 +301,20 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
             use_proxies: newest.use_proxies,
         };
         let draw = |generation, quality, load| {
-            let frame = renderer.clone().and_then(|renderer| {
-                let frame = renderer.render_frame_with(&newest.project, newest.time, quality);
-                frame.map(Arc::new).map_err(|e| e.to_string())
+            let picture = renderer.clone().and_then(|renderer| {
+                drawn(&renderer, &newest, quality).map_err(|error| error.to_string())
             });
-            let time = newest.time;
+            let (frame, Extras { scopes, hdr }) = match picture {
+                Ok((frame, extras)) => (Ok(frame), extras),
+                Err(error) => (Err(error), Extras::default()),
+            };
             Published {
                 generation,
                 load,
-                time,
+                time: newest.time,
                 frame,
+                scopes,
+                hdr,
             }
         };
         // A picture that a newer request overtook is still newer than the one on screen: showing it
@@ -455,6 +498,10 @@ type ProjectRenderer = (PathBuf, Arc<Renderer>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageId {
     Frame(u64),
+    /// The signal of the newest picture of an HDR project ([`HdrFrame::to_signal_bytes`]).
+    HdrFrame,
+    /// Of the newest picture.
+    Scope(Scope),
     ClipStrip {
         clip: Id,
         count: usize,
@@ -470,7 +517,7 @@ pub enum ImageId {
     },
 }
 
-/// Parses `frames/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
+/// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
 /// `thumbs/asset/<id>[/<anything>]` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
@@ -481,6 +528,19 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
     let number = |s: &str| s.parse::<u64>().map_err(|_| bad());
     match parts.as_slice() {
         ["frames", generation] => Ok(ImageId::Frame(number(generation)?)),
+        ["frames", "hdr", generation] => {
+            number(generation)?;
+            Ok(ImageId::HdrFrame)
+        }
+        ["scopes", scope, generation] => {
+            number(generation)?;
+            Ok(ImageId::Scope(match *scope {
+                "waveform" => Scope::Waveform,
+                "vectorscope" => Scope::Vectorscope,
+                "histogram" => Scope::Histogram,
+                _ => return Err(bad()),
+            }))
+        }
         ["thumbs", "clip", clip, count, height, ..] => Ok(ImageId::ClipStrip {
             clip: Id(number(clip)?),
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
@@ -608,6 +668,19 @@ impl ProviderHub {
                     .ok_or_else(|| AppError::state("no preview picture yet"))?;
                 published.frame.map_err(AppError::State)
             }
+            ImageId::HdrFrame => {
+                let light = self.frames.latest().and_then(|published| published.hdr);
+                let light = light.ok_or_else(|| AppError::state("no HDR picture"))?;
+                let bytes = light.to_signal_bytes();
+                Ok(Arc::new(
+                    bytes.map_err(|e| AppError::invalid(e.to_string()))?,
+                ))
+            }
+            ImageId::Scope(scope) => {
+                let scopes = self.frames.latest().and_then(|published| published.scopes);
+                let scopes = scopes.ok_or_else(|| AppError::state("no scopes yet"))?;
+                Ok(Arc::new(scopes.diagram(scope).clone()))
+            }
             ImageId::ClipStrip {
                 clip,
                 count,
@@ -671,6 +744,10 @@ mod tests {
     fn image_ids_parse() {
         assert_eq!(parse_image_id("frames/12").unwrap(), ImageId::Frame(12));
         assert_eq!(
+            parse_image_id("scopes/histogram/12").unwrap(),
+            ImageId::Scope(Scope::Histogram)
+        );
+        assert_eq!(
             parse_image_id("thumbs/clip/5/8/60/7?x").unwrap(),
             ImageId::ClipStrip {
                 clip: Id(5),
@@ -701,6 +778,8 @@ mod tests {
             "frames",
             "frames/x",
             "frames/-1",
+            "scopes/waveform",
+            "scopes/parade/1",
             "thumbs/clip/1/2",
             "thumbs/clip/a/2/3",
             "thumbs/asset/x",
@@ -744,6 +823,9 @@ mod tests {
             scale,
             use_proxies: false,
             playing: false,
+            scopes: false,
+            hdr: false,
+            marks: false,
             cutout: None,
         }
     }
@@ -756,6 +838,69 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         provider.latest().unwrap()
+    }
+
+    #[test]
+    fn scopes_measure_the_picture_before_it_is_made_normal() {
+        let provider = FrameProvider::start(crate::events::Events::new().sink());
+        let reader = provider.reader();
+        let hub = ProviderHub::new(reader, Arc::default());
+        let mut project = Project::untitled();
+        project.canvas.background = reframe_core::Background::Solid(reframe_core::Rgba::WHITE);
+        let show = |project: &Project, scopes| {
+            let request = Request {
+                scopes,
+                ..still(&Arc::new(project.clone()), 0.1)
+            };
+            let generation = provider.request(request).unwrap();
+            let limit = Duration::from_secs(20);
+            provider.wait_for(generation, limit).unwrap()
+        };
+        assert!(show(&project, false).scopes.is_none());
+        assert!(hub.image("scopes/waveform/1").is_err());
+        let normal = show(&project, true);
+        assert!(!normal.scopes.unwrap().hdr);
+        // White is the top line of a normal project, and 203 nits of 10,000 in HDR.
+        let top = |hub: &ProviderHub| {
+            let waveform = hub.image("scopes/waveform/1").unwrap();
+            let lit = |row: &u32| waveform.pixel(0, *row).unwrap()[3] > 0;
+            (0..waveform.height()).find(lit).unwrap()
+        };
+        assert_eq!(top(&hub), 0);
+        project.canvas.color.range = reframe_core::ColorRange::Hdr;
+        let hdr = show(&project, true);
+        assert!(hdr.scopes.unwrap().hdr);
+        assert!(top(&hub).abs_diff(107) <= 2, "{}", top(&hub));
+    }
+
+    #[test]
+    fn the_light_of_an_hdr_picture_is_kept_when_asked_for() {
+        let provider = FrameProvider::start(crate::events::Events::new().sink());
+        let hub = ProviderHub::new(provider.reader(), Arc::default());
+        let mut project = Project::untitled();
+        project.canvas.background = reframe_core::Background::Solid(reframe_core::Rgba::WHITE);
+        let show = |project: &Project, hdr| {
+            let request = Request {
+                hdr,
+                marks: true,
+                ..still(&Arc::new(project.clone()), 0.1)
+            };
+            let generation = provider.request(request).unwrap();
+            let limit = Duration::from_secs(20);
+            provider.wait_for(generation, limit).unwrap()
+        };
+        assert!(show(&project, true).hdr.is_none(), "not an HDR project");
+        assert!(hub.image("frames/hdr/1").is_err());
+        project.canvas.color.range = reframe_core::ColorRange::Hdr;
+        assert!(show(&project, false).hdr.is_none(), "nobody looks at it");
+        let shown = show(&project, true);
+        // White is not a highlight, so nothing is marked.
+        let normal = shown.frame.unwrap();
+        assert_eq!(normal.pixel(0, 0), normal.pixel(9, 9));
+        let signal = hub.image("frames/hdr/1").unwrap();
+        assert_eq!(signal.width(), 2 * normal.width());
+        // 203 nits are 58% of PQ.
+        assert!((147..=149).contains(&signal.pixel(0, 0).unwrap()[0]));
     }
 
     #[test]

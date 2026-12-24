@@ -99,6 +99,8 @@ pub enum ColourMatrix {
     Bt709,
     Bt601,
     Bt2020Ncl,
+    /// Red, green and blue are stored as they are.
+    Rgb,
     Unspecified,
     Other,
 }
@@ -160,6 +162,7 @@ impl ColourInfo {
             ColourMatrix::Bt709 => 1,
             ColourMatrix::Bt601 => 6,
             ColourMatrix::Bt2020Ncl => 9,
+            ColourMatrix::Rgb => 0,
             ColourMatrix::Unspecified | ColourMatrix::Other => 2,
         };
         (primaries, transfer, matrix)

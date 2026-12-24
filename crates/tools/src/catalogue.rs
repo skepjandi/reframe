@@ -291,6 +291,13 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("set_canvas", By("apply_edits canvas")),
         ("set_aspect", By("apply_edits canvas")),
         ("set_background", By("apply_edits background")),
+        (
+            "set_color",
+            Left("HDR changes the look of the whole project; a person who sees it decides"),
+        ),
+        ("try_color", Left(SETTINGS)),
+        ("set_scopes", Left(SETTINGS)),
+        ("set_hdr_view", Left(SETTINGS)),
         ("set_magnet", By("apply_edits magnet")),
         (
             "bundled_assets",
@@ -341,6 +348,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("apply_filter", By("apply_edits filter")),
         ("remove_filter", By("apply_edits filter")),
         ("set_lut", By("apply_edits lut")),
+        (
+            "set_lut_colors",
+            Left("only the person who has the table knows what it was made for"),
+        ),
         ("set_curves", By("apply_edits curves")),
         ("set_hsl", By("apply_edits hsl")),
         ("add_effect", By("apply_edits add_effect")),
@@ -427,6 +438,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "cancel_voiceover",
             Left("only the user switches the microphone on"),
         ),
+        ("export_colors", By("export")),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

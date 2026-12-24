@@ -24,7 +24,7 @@ flowchart LR
 | Module | Role |
 |---|---|
 | `release` | `Platform` (asset names), `parse_offer`, `checksum_for`. Only the tag, the draft/prerelease flags, asset sizes and notes are read from the API JSON; the package and checksum URLs are **built** from the pinned repository and the validated `v<MAJOR.MINOR.PATCH>` tag, never copied from the response. |
-| `fetch` | `Fetch` trait (open an https URL, read bytes), `get` with a size cap, and `Http` (feature `http`): `ureq` over `rustls` (ring) with the operating system's trust store (`rustls-platform-verifier`), https only, five redirects, one-hour overall timeout. |
+| `fetch` | `Fetch` trait (open an https URL, read bytes), `get` with a size cap, and `Http` (feature `http`): `ureq` over `rustls` (`aws-lc-rs`) with the operating system's trust store (`rustls-platform-verifier`), https only, five redirects, one-hour overall timeout. |
 | `apply` | `check` and `apply`: the two jobs. `apply` refuses a download longer or shorter than the published size or whose SHA-256 differs from `SHA256SUMS.txt`, and the downloaded file never outlives the call. |
 | `signature` | The compiled-in public keys, the signed message and `verify`. |
 | `install` | `Target::detect/install/relaunch/clean_leftovers`. |
@@ -54,7 +54,7 @@ An update is installed only when all of these hold, in this order:
 
 The private key is only on the owner's computer, never on GitHub. So someone who takes over the repository, its workflows or a maintainer's account can publish a release but cannot make an installed app accept it. Because the version is signed too, an old, genuinely signed release cannot be offered again as a new one. What remains: a stolen private key together with the right to publish, and holding updates back (an app simply sees no newer version). Two keys are compiled in, so a lost one can be replaced: [Store Release](./store-release.md#signing-a-release).
 
-`ring` checks the signature. It was already part of the build through `rustls`. Windows Authenticode signing is a separate question and not done ([options](./store-release.md#windows-code-signing-not-decided)).
+`aws-lc-rs` checks the signature. It is already part of the build through `rustls`. Windows Authenticode signing is a separate question and not done ([options](./store-release.md#windows-code-signing-not-decided)).
 
 
 ## Tests

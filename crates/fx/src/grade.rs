@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use reframe_frame::{Raster, Sample};
+use reframe_frame::{Raster, Sample, hdr};
 
 use crate::adjust::{Adjustments, unsharp};
 use crate::color::{clamp01, linear_to_srgb, luma, noise, smoothstep, srgb_to_linear};
@@ -114,12 +114,30 @@ impl ColorBalance {
     }
 }
 
+/// How the numbers in a table are meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableColors {
+    /// The values of a normal video file. For log footage these are the camera's log values.
+    Normal,
+    Hlg,
+    Pq,
+}
+
+/// What a table expects and what it gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LutColors {
+    pub input: TableColors,
+    pub output: TableColors,
+}
+
 /// A LUT applied at `intensity` (0 leaves the image alone, 1 is the full LUT).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LutLayer {
     pub lut: Arc<Lut>,
     pub intensity: f32,
     pub interpolation: Interpolation,
+    /// `None` for a table made for the values of the picture itself, whichever kind it is.
+    pub colors: Option<LutColors>,
 }
 
 impl LutLayer {
@@ -128,7 +146,60 @@ impl LutLayer {
             lut: Arc::new(lut),
             intensity,
             interpolation: Interpolation::default(),
+            colors: None,
         }
+    }
+
+    /// The conversions this table needs in a picture that is `wide` (HDR) or not.
+    fn conversion(&self, wide: bool) -> Option<LutColors> {
+        let normal = LutColors {
+            input: TableColors::Normal,
+            output: TableColors::Normal,
+        };
+        self.colors.filter(|colors| wide || *colors != normal)
+    }
+
+    fn mapped(&self, rgb: [f32; 3], wide: bool) -> [f32; 3] {
+        let sample = |rgb| self.lut.sample(rgb, self.interpolation);
+        let Some(colors) = self.conversion(wide) else {
+            return below_white(rgb, sample);
+        };
+        // In between: the light of an HDR project.
+        let light = rgb.map(srgb_to_linear);
+        let light = if wide {
+            light
+        } else {
+            hdr::convert(&hdr::BT709_TO_BT2020, light)
+        };
+        let signal = match colors.input {
+            TableColors::Normal => {
+                hdr::convert(&hdr::BT2020_TO_BT709, light).map(|v| linear_to_srgb(v.max(0.0)))
+            }
+            TableColors::Hlg => hdr::hlg_from_light(light),
+            TableColors::Pq => hdr::pq_from_light(light),
+        };
+        let light = match colors.output {
+            TableColors::Normal => {
+                let out = if colors.input == TableColors::Normal {
+                    below_white(signal, sample)
+                } else {
+                    sample(signal)
+                };
+                if !wide {
+                    return out;
+                }
+                let light = out.map(|v| srgb_to_linear(v.max(0.0)));
+                hdr::convert(&hdr::BT709_TO_BT2020, light)
+            }
+            TableColors::Hlg => hdr::light_from_hlg(sample(signal).map(clamp01)),
+            TableColors::Pq => hdr::light_from_pq(sample(signal).map(clamp01)),
+        };
+        let light = if wide {
+            light
+        } else {
+            hdr::light_to_normal(light)
+        };
+        light.map(|v| linear_to_srgb(v.max(0.0)))
     }
 }
 
@@ -168,7 +239,10 @@ enum Stage {
     Saturation(f32),
     Vibrance(f32),
     Curves(Box<CompiledCurves>),
-    Lut(LutLayer),
+    Lut {
+        layer: LutLayer,
+        wide: bool,
+    },
     Fade(f32),
     Vignette(f32),
     Grain {
@@ -217,15 +291,15 @@ impl Stage {
                 scale_chroma(rgb, 1.0 + v * (1.0 - chroma))
             }),
             Stage::Curves(c) => below_white(rgb, |rgb| c.apply(rgb)),
-            Stage::Lut(layer) => below_white(rgb, |rgb| {
-                let mapped = layer.lut.sample(rgb, layer.interpolation);
+            Stage::Lut { layer, wide } => {
+                let mapped = layer.mapped(rgb, *wide);
                 let k = layer.intensity;
                 [
                     rgb[0] + (mapped[0] - rgb[0]) * k,
                     rgb[1] + (mapped[1] - rgb[1]) * k,
                     rgb[2] + (mapped[2] - rgb[2]) * k,
                 ]
-            }),
+            }
             Stage::Fade(f) => rgb.map(|v| f * 0.25 + v * (1.0 - f * 0.25)),
             Stage::Vignette(a) => {
                 let dx = (pos.x + 0.5 - pos.w * 0.5) / (pos.w * 0.5);
@@ -300,7 +374,7 @@ impl Look {
         Ok(())
     }
 
-    fn stages(&self) -> Vec<Stage> {
+    fn stages(&self, wide: bool) -> Vec<Stage> {
         let a = &self.adjustments;
         let mut s = Vec::new();
         if !self.levels.is_neutral() {
@@ -355,7 +429,10 @@ impl Look {
             s.push(Stage::Curves(Box::new(self.curves.compile())));
         }
         if let Some(layer) = self.lut.as_ref().filter(|l| l.intensity != 0.0) {
-            s.push(Stage::Lut(layer.clone()));
+            s.push(Stage::Lut {
+                layer: layer.clone(),
+                wide,
+            });
         }
         if a.fade != 0.0 {
             s.push(Stage::Fade(a.fade));
@@ -378,7 +455,8 @@ impl Look {
         if self.is_neutral() {
             return Ok(frame.clone());
         }
-        let stages = self.stages();
+        // Only the samples of HDR pictures go above white, and only their colours are BT.2020.
+        let stages = self.stages(S::CEILING > 1.0);
         let (w, h) = (frame.width() as f32, frame.height() as f32);
         let graded = if stages.is_empty() {
             frame.clone()
@@ -719,6 +797,70 @@ mod tests {
         let o = px(&gamma, [128, 128, 128]);
         assert!(o[0] > 128 && o[1] == 128 && o[2] < 128);
         assert!(!gamma.balance.is_neutral());
+    }
+
+    fn table(input: TableColors, output: TableColors, f: fn([f32; 3]) -> [f32; 3]) -> Look {
+        let mut layer = LutLayer::new(Lut::from_fn_3d(33, f).unwrap(), 1.0);
+        layer.colors = Some(LutColors { input, output });
+        Look {
+            lut: Some(layer),
+            ..Look::default()
+        }
+    }
+
+    fn close(a: &[f32], b: &[f32], tolerance: f32) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tolerance)
+    }
+
+    #[test]
+    fn a_table_for_normal_video_gives_the_same_in_an_hdr_project() {
+        // A curve and a mix of channels, as in the tables for camera log.
+        let camera = |[r, g, b]: [f32; 3]| [r * r, 0.8 * g * g + 0.2 * r, b.sqrt()];
+        let look = table(TableColors::Normal, TableColors::Normal, camera);
+        let normal = test_image();
+        let expected = look.apply(&normal).unwrap().to_hdr().unwrap();
+        let hdr = look.apply(&normal.to_hdr().unwrap()).unwrap();
+        let pixels = expected.data().as_chunks::<4>().0.iter();
+        for (a, b) in pixels.zip(hdr.data().as_chunks::<4>().0) {
+            let (a, b) = (a.map(Sample::unit), b.map(Sample::unit));
+            assert!(close(&a, &b, 0.012), "{a:?} {b:?}");
+        }
+        let mut undeclared = look.clone();
+        undeclared.lut.as_mut().unwrap().colors = None;
+        assert_eq!(look.apply(&normal), undeclared.apply(&normal));
+    }
+
+    #[test]
+    fn tables_get_and_give_the_signal_they_are_made_for() {
+        let bright = |light: [f32; 3]| {
+            let [r, g, b] = light.map(reframe_frame::Bright::from_linear);
+            Raster::from_rgba(1, 1, vec![r, g, b, Sample::FULL]).unwrap()
+        };
+        let light_of = |picture: &Raster<reframe_frame::Bright>| {
+            let px = picture.pixel(0, 0).unwrap();
+            [px[0], px[1], px[2]].map(Sample::to_linear)
+        };
+        let same = |rgb| rgb;
+        let light = [3.5, 1.0, 0.2];
+        for colors in [TableColors::Hlg, TableColors::Pq] {
+            let after = light_of(&table(colors, colors, same).apply(&bright(light)).unwrap());
+            assert!(close(&after, &light, 0.05), "{colors:?}: {after:?}");
+        }
+        // 1,000 nits are the end of the HLG signal, and that becomes the white of normal video.
+        let peak = [1000.0 / 203.0; 3];
+        let look = table(TableColors::Hlg, TableColors::Normal, same);
+        assert!(close(
+            &light_of(&look.apply(&bright(peak)).unwrap()),
+            &[1.0; 3],
+            0.02
+        ));
+        // White of a normal project is 75% HLG.
+        let white = Frame::from_rgba(1, 1, vec![255; 4]).unwrap();
+        let [r, g, b, a] = look.apply(&white).unwrap().pixel(0, 0).unwrap();
+        assert!(
+            (190..=193).contains(&r) && r == g && g == b && a == 255,
+            "{r} {g} {b}"
+        );
     }
 
     #[test]

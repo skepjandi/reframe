@@ -21,8 +21,8 @@ use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
-    AspectPreset, Asset, AssetKind, Background, Canvas, Clip, ClipKind, FrameRate, Id, Operation,
-    TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    AspectPreset, Asset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate,
+    Id, LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -183,6 +183,7 @@ impl EditorState {
             height,
             frame_rate: fps.unwrap_or(old.frame_rate),
             background: old.background,
+            color: old.color,
         };
         self.batch(vec![Operation::SetCanvas { canvas }])
     }
@@ -200,6 +201,11 @@ impl EditorState {
 
     pub fn set_background(&mut self, background: Background) -> Result<Outcome> {
         self.batch(vec![Operation::SetBackground { background }])
+    }
+
+    pub fn set_color(&mut self, color: ColorSettings) -> Result<Outcome> {
+        self.try_color(None);
+        self.batch(vec![Operation::SetColor { color }])
     }
 
     pub fn set_magnet(&mut self, on: bool) -> Result<Outcome> {
@@ -1015,6 +1021,11 @@ impl EditorState {
     pub fn set_lut(&mut self, clip: Option<Id>, lut: Option<Id>) -> Result<Outcome> {
         let clip = self.primary_or(clip)?;
         self.batch(vec![Operation::SetLut { clip, lut }])
+    }
+
+    /// States which colours a look from the media pool expects and gives.
+    pub fn set_lut_colors(&mut self, asset: Id, colors: LutColors) -> Result<Outcome> {
+        self.batch(vec![Operation::SetLutColors { asset, colors }])
     }
 
     /// Replaces the clip's tone curves. One undo step per drag, like a property.

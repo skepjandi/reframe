@@ -13,10 +13,13 @@
 //! The sample type carries range and colours, so pictures of different kinds cannot be mixed by
 //! mistake. Code that works on all of them is generic over [`Sample`].
 
+pub mod hdr;
+mod picture;
 mod sample;
 mod transfer;
 
 pub use half::f16;
+pub use picture::{Picture, PictureKind, PictureSample};
 pub use sample::{Bright, Fine, HalfSample, MAX_SIGNAL, Sample};
 pub use transfer::{Light, linear_to_srgb, srgb_to_linear};
 
