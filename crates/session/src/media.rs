@@ -165,7 +165,7 @@ pub fn probe_asset(root: &Path, asset: &Asset) -> AssetInfo {
 }
 
 /// Probed facts for every asset of the open project.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct AssetCache {
     infos: HashMap<Id, AssetInfo>,
 }

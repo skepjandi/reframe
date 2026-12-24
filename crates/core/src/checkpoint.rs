@@ -29,7 +29,7 @@ pub struct Checkpoint {
     pub made_at: u64,
 }
 
-fn failed(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
+pub(crate) fn failed(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
     move |source| StoreError::Io {
         context: path.display().to_string(),
         source,
@@ -46,6 +46,21 @@ fn file(root: &Path, id: &str) -> Option<PathBuf> {
     (plain && !id.is_empty() && id.len() <= 64).then(|| folder(root).join(format!("{id}.json")))
 }
 
+/// Writes a file whole or not at all, and its folder when there is none.
+pub(crate) fn write_whole(path: &Path, text: &str) -> Result<(), StoreError> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(failed(folder))?;
+    }
+    let part = path.with_extension("part");
+    let written = fs::File::create(&part)
+        .and_then(|mut out| out.write_all(text.as_bytes()).and_then(|()| out.sync_all()))
+        .and_then(|()| fs::rename(&part, path));
+    written.map_err(|error| {
+        let _ = fs::remove_file(&part);
+        failed(path)(error)
+    })
+}
+
 /// Keeps `project` as it is before `turn`. The oldest versions go when there are too many.
 pub(crate) fn save(
     root: &Path,
@@ -53,8 +68,6 @@ pub(crate) fn save(
     turn: &str,
     label: &str,
 ) -> Result<Checkpoint, StoreError> {
-    let folder = folder(root);
-    fs::create_dir_all(&folder).map_err(failed(&folder))?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |since| since.as_nanos());
     let checkpoint = Checkpoint {
@@ -63,18 +76,10 @@ pub(crate) fn save(
         label: label.chars().take(200).collect(),
         made_at: (now / 1_000_000_000) as u64,
     };
-    let head = serde_json::to_string(&checkpoint).map_err(|e| failed(&folder)(e.into()))?;
+    let head = serde_json::to_string(&checkpoint).map_err(|e| failed(root)(e.into()))?;
     // The description comes first, on a line of its own, so that a list reads no project.
     let text = format!("{head}\n{}", project.to_json()?);
-    let path = folder.join(format!("{}.json", checkpoint.id));
-    let part = folder.join(format!("{}.part", checkpoint.id));
-    let written = fs::File::create(&part)
-        .and_then(|mut out| out.write_all(text.as_bytes()).and_then(|()| out.sync_all()))
-        .and_then(|()| fs::rename(&part, &path));
-    if let Err(error) = written {
-        let _ = fs::remove_file(&part);
-        return Err(failed(&path)(error));
-    }
+    write_whole(&folder(root).join(format!("{}.json", checkpoint.id)), &text)?;
     forget_oldest(root);
     Ok(checkpoint)
 }

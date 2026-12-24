@@ -5,6 +5,7 @@ pub mod actions;
 pub mod audio_engine;
 pub mod bundled;
 pub mod dispatch;
+pub mod drafts;
 pub mod error;
 pub mod events;
 pub mod export_job;
