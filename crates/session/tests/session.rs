@@ -1302,6 +1302,7 @@ fn every_action_errors_typed() {
         ("release_group", String::new()),
         ("set_follow", json!({ "marker": 999_999 }).to_string()),
         // prompter
+        ("set_brief", json!({ "aspect": "7:3" }).to_string()),
         ("set_teleprompter", json!({ "speed": 2_001 }).to_string()), // faster than the cap
         ("run_teleprompter", json!({ "play": "yes" }).to_string()),
         ("set_project_library", String::new()),

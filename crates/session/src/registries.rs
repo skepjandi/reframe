@@ -16,6 +16,7 @@ use reframe_fx::text::{Effect as TextEffect, Unit, presets};
 use reframe_render::anim::{IN_OUT, LOOPS};
 use reframe_render::{ExportKind, Preset};
 
+use crate::error::{AppError, Result};
 use crate::schema::*;
 
 /// Resolutions offered for export, as the shorter side in pixels.
@@ -82,6 +83,15 @@ pub fn aspect_from_id(id: &str) -> Option<AspectPreset> {
     AspectPreset::NAMED
         .into_iter()
         .find(|p| aspect_id(*p) == id)
+}
+
+/// The aspect of a brief: an id of the list above, or nothing to clear it.
+pub fn brief_aspect(id: &str) -> Result<Option<AspectPreset>> {
+    if id.is_empty() {
+        return Ok(None);
+    }
+    let known = aspect_from_id(id).map(Some);
+    known.ok_or_else(|| AppError::invalid(format!("there is no aspect {id:?}")))
 }
 
 pub fn aspect_label(preset: AspectPreset) -> String {

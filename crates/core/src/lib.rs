@@ -6,6 +6,7 @@ pub mod apply;
 pub(crate) mod apply_captions;
 mod apply_helpers;
 pub mod audio;
+pub mod brief;
 pub mod camera;
 pub mod canvas;
 pub mod caption;
@@ -43,6 +44,7 @@ pub mod time;
 pub mod visual;
 
 pub use apply::{apply, apply_with};
+pub use brief::{Brief, BriefChange, BriefField};
 pub use canvas::{AspectPreset, Background, Canvas};
 pub use clip::{Clip, ClipKind, Deflicker, Link, SourceColor, Stabilization};
 pub use color::Rgba;

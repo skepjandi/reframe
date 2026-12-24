@@ -165,6 +165,7 @@ Effect: edit.
 | `background` | `blur`?, `color`?, `media`? | Behind everything: a colour, an image file, or the main track enlarged and blurred (0 to 100) |
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
+| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 
 ## `smart_edit`
 

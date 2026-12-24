@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use reframe_core::brief::{BriefChange, Who};
 use reframe_core::camera;
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::caption_io::{self, CaptionFormat};
@@ -1608,6 +1609,23 @@ impl EditorState {
         Ok(Outcome::data(
             json!({ "format": format.extension(), "text": text }),
         ))
+    }
+
+    /// Changes parts of the brief. An agent cannot replace what the user set.
+    pub fn set_brief(&mut self, change: BriefChange, who: Who) -> Result<Outcome> {
+        let brief = self.project().brief.change(change, who);
+        let brief = brief.map_err(|field| {
+            AppError::state(format!(
+                "`{}` of the brief is up to the user; leave it, or tell them what you suggest",
+                field.name()
+            ))
+        })?;
+        if brief == self.project().brief {
+            return Ok(Outcome::none());
+        }
+        let brief = Box::new(brief);
+        let applied = self.apply_keyed(Operation::SetBrief { brief }, "brief")?;
+        Ok(Outcome::created(&applied.created))
     }
 
     /// Saves partial teleprompter settings as one undoable project operation.
