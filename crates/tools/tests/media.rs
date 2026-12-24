@@ -150,11 +150,8 @@ fn the_user_is_shown_things_and_asked() {
     bench.ok("show_user", json!({ "at": "4", "clips": [clip] }));
     assert_eq!(bench.state.playhead().as_secs_f64(), 4.0);
     assert_eq!(bench.state.revision(), revision, "showing is no edit");
-    let ask = Call::parse(
-        "ask_user",
-        &json!({ "question": "Which?", "options": ["A", "B"] }),
-    );
-    let asked = ask.unwrap().start(&mut bench.state, &bench.turn).ok();
+    let question = json!({ "question": "Which?", "options": ["A", "B"] });
+    let asked = bench.start("ask_user", &question).ok();
     assert!(matches!(asked, Some(Started::Ask(question)) if question.options == ["A", "B"]));
     assert!(Call::parse("ask_user", &json!({ "question": "Which?" })).is_err());
 }

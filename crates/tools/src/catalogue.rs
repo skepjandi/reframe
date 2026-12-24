@@ -25,7 +25,8 @@ const MAX_ARGUMENTS: usize = 1 << 20;
 const MAX_LABEL: usize = 120;
 
 /// What carrying out a call can lead to. Permissions go by this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Effect {
     /// Reads the project and its media.
     Read,
@@ -166,8 +167,9 @@ impl Call {
         }
     }
 
-    /// Carries the call out for `turn`, the running turn of the session.
-    pub fn start(&self, state: &mut EditorState, turn: &str) -> Result<Started> {
+    /// Carries the call out for `turn`, the running turn of the session. Only
+    /// [`crate::policy::Policy`] may ask for that.
+    pub(crate) fn start(&self, state: &mut EditorState, turn: &str) -> Result<Started> {
         Ok(match self {
             Call::GetProject(args) => Started::Done(read::project(state, args)?),
             Call::GetClips(args) => Started::Done(read::clips(state, args)?),

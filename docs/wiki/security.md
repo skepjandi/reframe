@@ -22,6 +22,7 @@ reframe has no server and no account, so the attack surface is **files the user 
 | Effect, transition and filter packs | **Untrusted** | Data plus WGSL shaders from a pinned schema; shaders are validated by the GPU compiler, run with no access to anything but their inputs; no native code. A pack format with code is a separate, sandboxed, user-approved design with its own wiki page (Phase 6) |
 | Model files | **Untrusted until checked** | Downloaded only on user action, SHA-256 pinned in a repository manifest, refused on mismatch; a model runs only inside the ONNX or whisper runtime |
 | Network responses (updates, model downloads, optional asset sources) | **Untrusted** | TLS with the OS trust store; hash or signature checked before use |
+| What an agent asks for | **Untrusted** | Only through `Policy` in `crates/tools`: tools without paths or network, permissions by effect, everything undoable. Threat model: [Agent Security](./agent-security.md) |
 | Operations from the UI and CLI | Trusted caller, validated anyway | `core` validates every operation regardless of source |
 
 ## Project and media files

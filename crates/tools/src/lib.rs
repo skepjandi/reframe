@@ -3,6 +3,8 @@
 //! [`catalogue`] lists them with their schemas. [`Call::parse`] checks a request and says what kind
 //! of effect it has, and [`Call::start`] carries it out on an open project. What takes long comes
 //! back as [`Started::Work`], to run beside the session, or as [`Started::Job`], to wait for.
+//!
+//! An agent never calls these itself: [`policy::Policy`] stands in between.
 
 mod apply;
 mod catalogue;
@@ -12,6 +14,7 @@ pub mod error;
 mod export;
 mod listen;
 mod look;
+pub mod policy;
 mod read;
 mod reply;
 mod schema;

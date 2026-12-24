@@ -12,13 +12,15 @@ use reframe_media::{
 };
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
-use reframe_tools::{Call, Part, Reply, Result, Started, ToolError};
+use reframe_tools::policy::{Decision, Mode, Policy, Step};
+use reframe_tools::{Part, Reply, Result, Started, ToolError};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 pub struct Bench {
     pub state: EditorState,
     pub turn: String,
+    pub policy: Policy,
     pub video: Id,
     pub folder: TempDir,
 }
@@ -63,14 +65,28 @@ impl Bench {
         Bench {
             state,
             turn,
+            policy: Policy::new(Mode::Edit),
             video,
             folder,
         }
     }
 
     pub fn call(&mut self, name: &str, arguments: Value) -> Result<Reply> {
-        let call = Call::parse(name, &arguments)?;
-        match call.start(&mut self.state, &self.turn)? {
+        let started = self.start(name, &arguments)?;
+        self.finish(name, started)
+    }
+
+    /// Allows whatever is asked.
+    pub fn start(&mut self, name: &str, arguments: &Value) -> Result<Started> {
+        let (state, turn) = (&mut self.state, &self.turn);
+        match self.policy.start(state, turn, name, arguments)? {
+            Step::Started(started) => Ok(started),
+            Step::Ask(approval) => self.policy.decide(approval.id, Decision::Once, state, turn),
+        }
+    }
+
+    pub fn finish(&mut self, name: &str, started: Started) -> Result<Reply> {
+        match started {
             Started::Done(reply) => Ok(reply),
             Started::Work(work) => work(&CancelToken::new()),
             Started::Job(job) => {
