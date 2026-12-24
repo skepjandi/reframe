@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use reframe_core::brief::Brief;
+use reframe_core::motion::AnimationSlot;
 use reframe_core::pin::Pin;
 use reframe_core::property::PropertyPath;
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Project, Ticks, TrackKind};
@@ -426,6 +427,7 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
         let effects = effects.map(|e| json!({ "effect": e.uid.0, "id": e.id, "on": e.enabled }));
         out.insert("effects".into(), effects.collect());
     }
+    let animation = |slot| clip.animation(slot).map(|a| a.preset.clone());
     let looks = [
         ("filter", clip.filter.as_ref().map(|f| f.id.clone())),
         (
@@ -436,18 +438,9 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
             "transition_out",
             clip.transition_out.as_ref().map(|t| t.kind.clone()),
         ),
-        (
-            "animation_in",
-            clip.animation_in.as_ref().map(|a| a.id.clone()),
-        ),
-        (
-            "animation_out",
-            clip.animation_out.as_ref().map(|a| a.id.clone()),
-        ),
-        (
-            "animation_loop",
-            clip.animation_loop.as_ref().map(|a| a.id.clone()),
-        ),
+        ("animation_in", animation(AnimationSlot::In)),
+        ("animation_out", animation(AnimationSlot::Out)),
+        ("animation_loop", animation(AnimationSlot::Loop)),
     ];
     for (name, id) in looks {
         if let Some(id) = id {

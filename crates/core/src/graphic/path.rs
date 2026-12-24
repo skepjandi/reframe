@@ -128,13 +128,13 @@ impl Extent {
     }
 }
 
-fn quad_at(p0: Point, c: Point, p1: Point, t: f64) -> Point {
+pub(super) fn quad_at(p0: Point, c: Point, p1: Point, t: f64) -> Point {
     let u = 1.0 - t;
     let f = |i: usize| u * u * p0[i] + 2.0 * u * t * c[i] + t * t * p1[i];
     [f(0), f(1)]
 }
 
-fn cubic_at(p0: Point, c1: Point, c2: Point, p1: Point, t: f64) -> Point {
+pub(super) fn cubic_at(p0: Point, c1: Point, c2: Point, p1: Point, t: f64) -> Point {
     let u = 1.0 - t;
     let f = |i: usize| {
         u * u * u * p0[i] + 3.0 * u * u * t * c1[i] + 3.0 * u * t * t * c2[i] + t * t * t * p1[i]

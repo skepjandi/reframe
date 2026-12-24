@@ -382,7 +382,7 @@ fn show_as_the_key_sees_it(project: &mut Project, clip: Id) {
             clip.mask = None;
             clip.opacity = 1.0;
             clip.blend = Default::default();
-            (clip.animation_in, clip.animation_out, clip.animation_loop) = (None, None, None);
+            clip.animations.clear();
             (clip.transition_in, clip.transition_out) = (None, None);
             clip.keyframes.retain(|path, _| {
                 !matches!(

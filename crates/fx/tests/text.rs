@@ -1073,3 +1073,133 @@ fn keyword_highlight_changes_only_highlighted_word_pixels() {
     }
     assert_ne!(normal, highlighted);
 }
+
+mod pieces {
+    use reframe_frame::Frame;
+    use reframe_fx::text::{
+        Edge, Effect, Piece, Pieces, TextAnimation, TextStyle, Unit, element_state,
+        render_text_animated_detailed, render_text_detailed, render_text_in_pieces,
+    };
+
+    fn style() -> TextStyle {
+        TextStyle {
+            size: 40.0,
+            ..TextStyle::default()
+        }
+    }
+
+    /// How much of the picture is covered, in the columns from `from` to `to` of the text.
+    fn covered(frame: &Frame, from: i64, to: i64) -> f64 {
+        let mut sum = 0.0;
+        for y in 0..frame.height() {
+            for x in from.max(0)..to.min(i64::from(frame.width())) {
+                sum += f64::from(frame.pixel(x as u32, y).unwrap()[3]);
+            }
+        }
+        sum
+    }
+
+    #[test]
+    fn pieces_at_rest_are_the_text_itself() {
+        for italic in [false, true] {
+            let style = TextStyle { italic, ..style() };
+            let plain = render_text_detailed(&style, "Two words").unwrap();
+            let rest = |_: usize, _: usize| Piece::REST;
+            let layer = Pieces {
+                unit: Unit::Word,
+                at: &rest,
+            };
+            let moved = render_text_in_pieces(&style, "Two words", &[layer]).unwrap();
+            assert_eq!(moved.text_box, plain.text_box);
+            assert_eq!(moved.at_rest, plain.at_rest);
+            let pairs = moved.frame.data().iter().zip(plain.frame.data());
+            let worst = pairs.map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(1), "{worst:?}");
+        }
+    }
+
+    #[test]
+    fn each_word_moves_alone_and_the_picture_grows_with_it() {
+        let second = |i: usize, count: usize| {
+            assert_eq!(count, 2);
+            Piece {
+                offset: [0.0, if i == 1 { 300.0 } else { 0.0 }],
+                ..Piece::REST
+            }
+        };
+        let layer = Pieces {
+            unit: Unit::Word,
+            at: &second,
+        };
+        let plain = render_text_detailed(&style(), "Two words").unwrap();
+        let moved = render_text_in_pieces(&style(), "Two words", &[layer]).unwrap();
+        assert!(moved.frame.height() >= plain.frame.height() + 250);
+        let sides = |rect: reframe_fx::text::Rect| (rect.width, rect.height);
+        assert_eq!(sides(moved.at_rest), sides(plain.at_rest));
+        let all = |frame: &Frame| covered(frame, 0, i64::from(frame.width()));
+        let (before, after) = (all(&plain.frame), all(&moved.frame));
+        assert!((before / after - 1.0).abs() < 0.01, "{before} {after}");
+    }
+
+    #[test]
+    fn layers_add_up_and_what_is_wiped_away_is_gone() {
+        let halves = |_: usize, _: usize| Piece {
+            alpha: 0.5,
+            ..Piece::REST
+        };
+        let wipe = |_: usize, _: usize| Piece {
+            wipe: Some((Edge::Left, 0.5)),
+            ..Piece::REST
+        };
+        let layers = [
+            Pieces {
+                unit: Unit::Character,
+                at: &halves,
+            },
+            Pieces {
+                unit: Unit::Line,
+                at: &wipe,
+            },
+        ];
+        let plain = render_text_detailed(&style(), "HHHHHHHH").unwrap();
+        let shown = render_text_in_pieces(&style(), "HHHHHHHH", &layers).unwrap();
+        let start = i64::from(shown.text_box.x);
+        let middle = start + i64::from(shown.text_box.width) / 2;
+        assert_eq!(covered(&shown.frame, middle + 1, i64::MAX), 0.0);
+        let left = covered(&shown.frame, start, middle) / covered(&plain.frame, start, middle);
+        assert!((left - 0.5).abs() < 0.03, "{left}");
+    }
+
+    #[test]
+    fn a_character_animation_is_the_same_as_pieces() {
+        let animation = TextAnimation::new(Unit::Character, Effect::Pop);
+        for progress in [0.2f32, 0.5, 0.8] {
+            let old = render_text_animated_detailed(&style(), "Pop", &animation, progress).unwrap();
+            let at = |i: usize, n: usize| element_state(&animation, i, n, progress).piece(40.0);
+            let layer = Pieces {
+                unit: Unit::Character,
+                at: &at,
+            };
+            let new = render_text_in_pieces(&style(), "Pop", &[layer]).unwrap();
+            let sums = [&old.frame, &new.frame].map(|f| covered(f, 0, i64::from(f.width())));
+            assert!((sums[0] / sums[1] - 1.0).abs() < 0.02, "{sums:?}");
+        }
+    }
+
+    #[test]
+    fn wild_pieces_are_cut_off_and_do_not_fail() {
+        for bad in [f32::NAN, f32::INFINITY, 1e30, -1e6] {
+            let at = |_: usize, _: usize| Piece {
+                offset: [bad, 0.0],
+                rotation: bad,
+                scale: bad,
+                ..Piece::REST
+            };
+            let layer = Pieces {
+                unit: Unit::Character,
+                at: &at,
+            };
+            render_text_in_pieces(&style(), "Wild", &[layer]).unwrap();
+        }
+    }
+}

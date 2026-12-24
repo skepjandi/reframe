@@ -17,7 +17,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  QT_VERSION: 6.9.3
   PROPTEST_FACTOR: 50
 
 jobs:
@@ -66,10 +65,13 @@ jobs:
           for dll in *.dll; do
             ldd "$dll" | awk '/\/ucrt64\/bin\//{print $3}'
           done | sort -u | xargs -r -I{} cp -v {} .
+      - id: qt-version
+        shell: bash
+        run: echo "version=$(cat .qt-version)" >> "$GITHUB_OUTPUT"
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ steps.qt-version.outputs.version }}
           host: windows
           target: desktop
           arch: win64_msvc2022_64
@@ -103,10 +105,13 @@ jobs:
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: cargo xtask ffmpeg --jobs "$(sysctl -n hw.ncpu)"
+      - id: qt-version
+        shell: bash
+        run: echo "version=$(cat .qt-version)" >> "$GITHUB_OUTPUT"
       - name: Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ steps.qt-version.outputs.version }}
           host: mac
           target: desktop
           arch: clang_64
@@ -116,6 +121,7 @@ jobs:
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
           # Qt 6.9.3's qyieldcpu.h needs this header with the clang of Xcode 26, as in scripts/package-macos.sh.
           export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
+          export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig"
           cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   android:
@@ -148,7 +154,7 @@ jobs:
         id: qt-cache
         with:
           path: ~/Qt
-          key: qt-kits-linux-${{ hashFiles('scripts/install-qt.sh', 'scripts/qt-env.sh') }}
+          key: qt-kits-linux-${{ hashFiles('scripts/install-qt.sh', 'scripts/qt-env.sh', '.qt-version') }}
       - name: Install Qt kits
         if: steps.qt-cache.outputs.cache-hit != 'true'
         run: scripts/install-qt.sh android

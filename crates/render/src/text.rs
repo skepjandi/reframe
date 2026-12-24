@@ -1,10 +1,17 @@
 //! Text clips: the project's [`TextContent`] as an fx [`TextStyle`] and character animation.
 
+use reframe_core::motion::{Motion, Parts, Pieces as MovingParts, Side};
 use reframe_core::text::{Align, TextContent};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
+use reframe_frame::Frame;
 use reframe_fx::text::{
-    Background, Effect, FontSource, Shadow, Stroke, TextAlign, TextAnimation, TextStyle, Unit,
+    Background, Edge, Effect, FontSource, Piece, Pieces, RenderedText, Shadow, Stroke, TextAlign,
+    TextAnimation, TextStyle, Unit, element_state, render_text_animated_detailed,
+    render_text_detailed, render_text_in_pieces,
 };
+
+use crate::error::Result;
+use crate::look;
 
 /// The family name that selects the bundled font (also used for anything unset).
 pub const GENERIC_FAMILY: &str = "sans-serif";
@@ -111,6 +118,114 @@ pub fn animation(
         },
         progress,
     ))
+}
+
+/// How big one letter counts as for its movements: a slide of half a frame is five letters long.
+const LETTER_FRAME: f64 = 10.0;
+
+fn unit(over: Parts) -> Unit {
+    match over {
+        Parts::Letters | Parts::Children => Unit::Character,
+        Parts::Words => Unit::Word,
+        Parts::Lines => Unit::Line,
+    }
+}
+
+/// `size` is that of the letters and `scale` that of the canvas, both in pixels.
+fn piece(motion: &Motion, size: f64, scale: f64) -> Piece {
+    let frame = size * LETTER_FRAME;
+    let along = motion.along.map(|v| v * scale);
+    let shift = motion.shift.map(|v| v * frame);
+    // Farther than this nothing is seen of it.
+    let far = frame * 2.0;
+    Piece {
+        alpha: motion.opacity as f32,
+        offset: [0, 1].map(|i| (shift[i] + along[i]).clamp(-far, far) as f32),
+        scale: motion.scale.clamp(0.0, 20.0) as f32,
+        rotation: motion.rotation as f32,
+        blur: (motion.blur * frame).min(size) as f32,
+        wipe: look::wiped(motion).map(|wipe| {
+            let edge = match wipe.from {
+                Side::Left => Edge::Left,
+                Side::Right => Edge::Right,
+                Side::Top => Edge::Top,
+                Side::Bottom => Edge::Bottom,
+            };
+            (edge, wipe.shown as f32)
+        }),
+    }
+}
+
+/// Draws text with what moves its letters, words and lines at this moment.
+pub(crate) fn draw(
+    style: &TextStyle,
+    text: &str,
+    animation: Option<(TextAnimation, f32)>,
+    pieces: &[MovingParts<'_>],
+    scale: f64,
+) -> Result<RenderedText> {
+    if pieces.is_empty() {
+        return Ok(match animation {
+            Some((animation, progress)) => {
+                render_text_animated_detailed(style, text, &animation, progress)?
+            }
+            None => render_text_detailed(style, text)?,
+        });
+    }
+    let size = f64::from(style.size);
+    let of_text = animation.map(|(animation, progress)| {
+        let at = move |i, n| element_state(&animation, i, n, progress).piece(style.size);
+        (
+            animation.unit,
+            Box::new(at) as Box<dyn Fn(usize, usize) -> Piece>,
+        )
+    });
+    let of_clip = pieces.iter().map(|parts| {
+        let at = move |i, n| piece(&parts.motion(i, n), size, scale);
+        (
+            unit(parts.over),
+            Box::new(at) as Box<dyn Fn(usize, usize) -> Piece>,
+        )
+    });
+    let layers: Vec<_> = of_text.into_iter().chain(of_clip).collect();
+    let layers: Vec<Pieces<'_>> = layers
+        .iter()
+        .map(|(unit, at)| Pieces { unit: *unit, at })
+        .collect();
+    Ok(render_text_in_pieces(style, text, &layers)?)
+}
+
+/// A picture whose middle is that of the text at rest, because a clip is placed by its middle.
+/// `whole` keeps the letters that are outside of the resting text's picture.
+pub(crate) fn about_its_middle(drawn: &RenderedText, whole: bool) -> Result<Frame> {
+    let (frame, rest) = (&drawn.frame, drawn.at_rest);
+    let room = |before: i32, own: u32, side: u32| {
+        let after = i64::from(side) - i64::from(before) - i64::from(own);
+        match whole {
+            true => i64::from(before).max(after).max(0),
+            false => 0,
+        }
+    };
+    let across = room(rest.x, rest.width, frame.width());
+    let down = room(rest.y, rest.height, frame.height());
+    let width = i64::from(rest.width) + 2 * across;
+    let mut out = Frame::new(width as u32, (i64::from(rest.height) + 2 * down) as u32)?;
+    let (left, top) = (across - i64::from(rest.x), down - i64::from(rest.y));
+    let columns = left.max(0)..(left + i64::from(frame.width())).min(width);
+    if columns.is_empty() {
+        return Ok(out);
+    }
+    let bytes = |x: i64| x as usize * 4;
+    let rows = out.data_mut().chunks_exact_mut(bytes(width)).enumerate();
+    for (y, row) in rows {
+        let from = y as i64 - top;
+        if (0..i64::from(frame.height())).contains(&from) {
+            let start = bytes(from * i64::from(frame.width()) + columns.start - left);
+            let row = &mut row[bytes(columns.start)..bytes(columns.end)];
+            row.copy_from_slice(&frame.data()[start..start + row.len()]);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
