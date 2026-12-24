@@ -14,6 +14,7 @@ All notable changes to reframe are documented here.
 
 - The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
 - The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
 
