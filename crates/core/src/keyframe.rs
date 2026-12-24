@@ -8,7 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::color::Rgba;
-use crate::time::Ticks;
+use crate::ease;
+pub use crate::ease::CurveEnd;
+use crate::time::{TICKS_PER_SECOND, Ticks};
 
 pub const MAX_KEYFRAMES: usize = 4096;
 
@@ -22,8 +24,8 @@ pub enum KeyframeError {
     BadValue,
     #[error("keyframe value is of the wrong kind for this property")]
     WrongKind,
-    #[error("keyframe bezier control points are invalid")]
-    BadBezier,
+    #[error("the numbers of the ease are out of range")]
+    BadEase,
     #[error("keyframe time is negative")]
     NegativeTime,
 }
@@ -46,25 +48,85 @@ pub enum Interpolation {
         x2: f64,
         y2: f64,
     },
+    /// `t` raised to `exponent`, 1 to 8.
+    Power {
+        exponent: f64,
+        end: CurveEnd,
+    },
+    Sine {
+        end: CurveEnd,
+    },
+    Expo {
+        end: CurveEnd,
+    },
+    Circ {
+        end: CurveEnd,
+    },
+    /// Passes its end and comes back; `overshoot` is 0 to 5, 1.7 is the usual one.
+    Back {
+        overshoot: f64,
+        end: CurveEnd,
+    },
+    /// Rings like a plucked string; `amplitude` 1 to 5, `period` 0.05 to 2.
+    Elastic {
+        amplitude: f64,
+        period: f64,
+        end: CurveEnd,
+    },
+    /// Like a dropped ball.
+    Bounce {
+        end: CurveEnd,
+    },
+    /// That many poses, 2 to 64, each held for the same time.
+    Steps {
+        count: u8,
+    },
+    /// A spring that is mostly there after `duration`, 0.05 to 5 seconds. `bounce` is -0.9 (heavy)
+    /// to 0.95 (very bouncy); 0 does not pass the end.
+    Spring {
+        duration: Ticks,
+        bounce: f64,
+    },
+    /// Pulls back a little before it goes.
+    Anticipate,
 }
 
 impl Interpolation {
     pub fn validate(self) -> Result<(), KeyframeError> {
-        if let Interpolation::Cubic { x1, y1, x2, y2 } = self {
-            let ok = [x1, y1, x2, y2].iter().all(|v| v.is_finite())
-                && (0.0..=1.0).contains(&x1)
-                && (0.0..=1.0).contains(&x2)
-                && y1.abs() <= 4.0
-                && y2.abs() <= 4.0;
-            if !ok {
-                return Err(KeyframeError::BadBezier);
+        let ok = match self {
+            Interpolation::Cubic { x1, y1, x2, y2 } => {
+                (0.0..=1.0).contains(&x1)
+                    && (0.0..=1.0).contains(&x2)
+                    && y1.abs() <= 4.0
+                    && y2.abs() <= 4.0
             }
+            Interpolation::Power { exponent, .. } => (1.0..=8.0).contains(&exponent),
+            Interpolation::Back { overshoot, .. } => (0.0..=5.0).contains(&overshoot),
+            Interpolation::Elastic {
+                amplitude, period, ..
+            } => (1.0..=5.0).contains(&amplitude) && (0.05..=2.0).contains(&period),
+            Interpolation::Steps { count } => (2..=64).contains(&count),
+            Interpolation::Spring { duration, bounce } => {
+                (TICKS_PER_SECOND / 20..=TICKS_PER_SECOND * 5).contains(&duration.0)
+                    && (-0.9..=0.95).contains(&bounce)
+            }
+            _ => true,
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err(KeyframeError::BadEase)
         }
-        Ok(())
     }
 
-    /// Map a linear time fraction in `[0, 1]` to eased progress.
+    /// Eased progress for a linear time fraction in `[0, 1]` of a stretch as long as the ease
+    /// itself. Only a spring has a length.
     pub fn progress(self, fraction: f64) -> f64 {
+        self.progress_over(fraction, self.length().unwrap_or(Ticks::ZERO))
+    }
+
+    /// Eased progress for a linear time fraction in `[0, 1]` of a stretch that lasts `span`.
+    pub fn progress_over(self, fraction: f64, span: Ticks) -> f64 {
         let f = fraction.clamp(0.0, 1.0);
         match self {
             Interpolation::Linear => f,
@@ -73,8 +135,87 @@ impl Interpolation {
             Interpolation::EaseOut => cubic_bezier(0.0, 0.0, 0.58, 1.0, f),
             Interpolation::EaseInOut => cubic_bezier(0.42, 0.0, 0.58, 1.0, f),
             Interpolation::Cubic { x1, y1, x2, y2 } => cubic_bezier(x1, y1, x2, y2, f),
+            Interpolation::Power { exponent, end } => ease::at_end(end, f, |t| t.powf(exponent)),
+            Interpolation::Sine { end } => ease::at_end(end, f, ease::sine),
+            Interpolation::Expo { end } => ease::at_end(end, f, ease::expo),
+            Interpolation::Circ { end } => ease::at_end(end, f, ease::circ),
+            Interpolation::Back { overshoot, end } => {
+                ease::at_end(end, f, |t| ease::back(t, overshoot))
+            }
+            Interpolation::Elastic {
+                amplitude,
+                period,
+                end,
+            } => ease::at_end(end, f, |t| ease::elastic(t, amplitude, period)),
+            Interpolation::Bounce { end } => ease::at_end(end, f, ease::bounce),
+            Interpolation::Steps { count } => ease::steps(f, count),
+            Interpolation::Spring { duration, bounce } => {
+                ease::spring(f, seconds(span), seconds(duration), bounce)
+            }
+            Interpolation::Anticipate => ease::anticipate(f),
         }
     }
+
+    /// How long the ease takes by itself, for those that have a length.
+    pub fn length(self) -> Option<Ticks> {
+        match self {
+            Interpolation::Spring { duration, bounce } => {
+                let secs = ease::settles(seconds(duration), bounce);
+                Some(Ticks((secs * TICKS_PER_SECOND as f64) as i64))
+            }
+            _ => None,
+        }
+    }
+
+    /// The ones with a name of their own, for menus and for people who write files by hand.
+    pub const NAMED: [(&'static str, Interpolation); 14] = [
+        ("linear", Interpolation::Linear),
+        ("hold", Interpolation::Hold),
+        ("ease_in", Interpolation::EaseIn),
+        ("ease_out", Interpolation::EaseOut),
+        ("ease_in_out", Interpolation::EaseInOut),
+        ("anticipate", Interpolation::Anticipate),
+        (
+            "back",
+            Interpolation::Back {
+                overshoot: 1.70158,
+                end: CurveEnd::Out,
+            },
+        ),
+        (
+            "elastic",
+            Interpolation::Elastic {
+                amplitude: 1.0,
+                period: 0.3,
+                end: CurveEnd::Out,
+            },
+        ),
+        ("bounce", Interpolation::Bounce { end: CurveEnd::Out }),
+        ("steps", Interpolation::Steps { count: 4 }),
+        ("spring_snappy", spring(250, 0.0)),
+        ("spring_smooth", spring(400, 0.0)),
+        ("spring_playful", spring(450, 0.3)),
+        ("spring_bouncy", spring(500, 0.5)),
+    ];
+
+    pub fn named(name: &str) -> Option<Interpolation> {
+        let named = Interpolation::NAMED.iter();
+        named
+            .copied()
+            .find(|(n, _)| *n == name)
+            .map(|(_, ease)| ease)
+    }
+}
+
+const fn spring(milliseconds: i64, bounce: f64) -> Interpolation {
+    Interpolation::Spring {
+        duration: Ticks(TICKS_PER_SECOND / 1000 * milliseconds),
+        bounce,
+    }
+}
+
+fn seconds(ticks: Ticks) -> f64 {
+    ticks.0 as f64 / TICKS_PER_SECOND as f64
 }
 
 fn bezier_axis(a: f64, b: f64, s: f64) -> f64 {
@@ -83,7 +224,7 @@ fn bezier_axis(a: f64, b: f64, s: f64) -> f64 {
 }
 
 /// Solve `x(s) = fraction` by bisection (monotone for `x1, x2` in `[0, 1]`), then return `y(s)`.
-fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, fraction: f64) -> f64 {
+pub(crate) fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, fraction: f64) -> f64 {
     if fraction <= 0.0 {
         return 0.0;
     }
@@ -316,10 +457,16 @@ impl<T: Clone> KeyframeTrack<T> {
         }
         let span = (i128::from(b.time.0) - i128::from(a.time.0)) as f64;
         let elapsed = (i128::from(time.0) - i128::from(a.time.0)) as f64;
-        Some(
-            a.value
-                .lerp(&b.value, a.interpolation.progress(elapsed / span)),
-        )
+        let stretch = Ticks(b.time.0.saturating_sub(a.time.0));
+        let progress = a.interpolation.progress_over(elapsed / span, stretch);
+        Some(a.value.lerp(&b.value, progress))
+    }
+
+    /// Changes every value, with the times and eases left as they are.
+    pub fn map(&mut self, change: impl Fn(&mut T)) {
+        for key in &mut self.keys {
+            change(&mut key.value);
+        }
     }
 
     /// Move every key by `delta` ticks.
@@ -500,7 +647,7 @@ mod tests {
                     y2: 1.0
                 }
             )]),
-            Err(KeyframeError::BadBezier)
+            Err(KeyframeError::BadEase)
         );
         let many: Vec<_> = (0..=MAX_KEYFRAMES as i64)
             .map(|i| key(i, 0.0, Interpolation::Linear))

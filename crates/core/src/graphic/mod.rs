@@ -9,6 +9,7 @@ pub mod affine;
 pub(crate) mod edit;
 pub mod layout;
 pub mod path;
+pub mod trace;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -20,7 +21,7 @@ use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
-use crate::visual::{BlendMode, FieldResult, check, in_range, is_default};
+use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
 
 pub const MAX_NODES: usize = 2_000;
 /// How deep groups nest.
@@ -361,14 +362,6 @@ pub enum Join {
 
 fn unset() -> Id {
     Id(0)
-}
-
-fn one() -> f64 {
-    1.0
-}
-
-fn is_one(v: &f64) -> bool {
-    *v == 1.0
 }
 
 fn half() -> f64 {

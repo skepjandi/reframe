@@ -4,11 +4,11 @@
 
 use reframe_core::effects::EffectInstance;
 use reframe_core::graphic::NodeKind;
+use reframe_core::motion;
 use reframe_core::{Clip, ClipKind, Id, Project, Timeline};
 use reframe_fx::effects::{self, EffectDef};
 use reframe_fx::filters;
 
-use crate::anim::{self, Slot};
 use crate::{audio, convert, text};
 
 /// The newest meaning of an effect's settings this build knows ([`EffectInstance::version`]).
@@ -74,18 +74,9 @@ fn of_clip(clip: &Clip, shown: Id, found: &mut Vec<Unavailable>) {
             convert::transition_kind(&cut.kind).is_some(),
         );
     }
-    for (slot, animation) in [
-        (Slot::In, &clip.animation_in),
-        (Slot::Out, &clip.animation_out),
-        (Slot::Loop, &clip.animation_loop),
-    ] {
-        if let Some(animation) = animation {
-            missing(
-                "animation",
-                &animation.id,
-                anim::is_known(slot, &animation.id),
-            );
-        }
+    for animation in &clip.animations {
+        let known = motion::is_known(animation.slot, &animation.preset);
+        missing("animation", &animation.preset, known);
     }
     if let Some(voice) = &clip.audio.voice_effect {
         missing("voice", voice, audio::voice(voice).is_some());
