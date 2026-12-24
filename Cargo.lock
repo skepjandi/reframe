@@ -3573,6 +3573,7 @@ dependencies = [
  "reframe-media",
  "reframe-neural",
  "reframe-render",
+ "reframe-vector",
  "serde",
  "serde_json",
  "tempfile",
@@ -3631,12 +3632,14 @@ dependencies = [
 name = "reframe-vector"
 version = "1.1.2"
 dependencies = [
+ "base64 0.22.1",
  "proptest",
  "reframe-core",
  "resvg",
  "serde_json",
  "thiserror 2.0.21",
  "usvg",
+ "zip",
 ]
 
 [[package]]

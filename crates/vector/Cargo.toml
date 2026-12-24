@@ -13,11 +13,13 @@ publish.workspace = true
 name = "reframe_vector"
 
 [dependencies]
+base64 = { version = "0.22", default-features = false, features = ["std"] }
 reframe-core = { path = "../core" }
 resvg = { version = "0.51", default-features = false }
 serde_json.workspace = true
 thiserror.workspace = true
 usvg = { version = "0.51", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 proptest.workspace = true
