@@ -1291,6 +1291,9 @@ fn every_action_errors_typed() {
         ("extract_audio", String::new()), // nothing is selected
         // markers
         ("add_marker", json!({ "time": "abc" }).to_string()),
+        ("add_pin", json!({ "text": " " }).to_string()),
+        ("set_pin", json!({ "pin": 999_999 }).to_string()),
+        ("remove_pin", json!({ "pin": 999_999 }).to_string()),
         (
             "move_marker",
             json!({ "marker": 999_999, "time": 0 }).to_string(),
@@ -1362,9 +1365,20 @@ fn every_action_errors_typed() {
         ("apply_template", json!({}).to_string()),
         ("generate_proxies", String::new()),
         ("cancel_proxies", String::new()),
+        ("check_edit", String::new()),      // the timeline is empty
+        ("start_dictation", String::new()), // no speech model
+        ("stop_dictation", String::new()),
         ("start_voiceover", String::new()),
         ("stop_voiceover", String::new()),
         ("cancel_voiceover", String::new()),
+        // models
+        ("model_offer", json!({ "models": ["none"] }).to_string()),
+        (
+            "download_models",
+            json!({ "models": ["u2netp"], "bytes": 1, "hosts": [] }).to_string(),
+        ),
+        ("cancel_download", json!({ "model": "u2netp" }).to_string()),
+        ("delete_model", json!({ "model": "u2netp" }).to_string()),
         // export
         (
             "start_export",
@@ -1419,6 +1433,7 @@ fn every_action_errors_typed() {
     // The actions that take no arguments and have no failure path cannot produce a typed
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
+        "close_check",
         "versions",
         "undo",
         "redo",
@@ -1435,6 +1450,7 @@ fn every_action_errors_typed() {
         "shortcuts",
         "reset_shortcuts",
         "set_use_proxies",
+        "close_dictation",
         "export_colors",
     ];
     for action in ACTIONS {

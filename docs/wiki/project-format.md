@@ -32,7 +32,7 @@ All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates ar
 ## Model (format version 7)
 
 ```
-Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], captions, teleprompter, brief?,
+Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], pins?[], captions, teleprompter, brief?,
             extensions?, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background, color? { range: normal|hdr, precision: standard|high, blending: classic|light } }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
@@ -42,6 +42,7 @@ Facts     { width?, height?, duration?, frame_rate?, rotation, has_audio, bytes 
 Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magnet: bool (default true) }
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
+Pin       { id, text, from, to, area?: {x, y, width, height}, clips?: id[], answer? }   // a note on the picture (v7); area in fractions of it
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
 Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent
@@ -231,6 +232,7 @@ A property test checks after random edits that linked clips play the same source
 | Keyframe paths exist on the clip; keys sorted, non-negative, in range | `BadKeyframePath`, `Keyframes` |
 | At most 32 effects per clip; compound nesting at most 4 deep | `TooManyEffects`, `NestingTooDeep` |
 | Markers sorted and at most 10,000; cues sorted | `InvalidField` |
+| At most 500 notes with text of 1 to 1,000 characters; the area is inside of the picture | `InvalidField` |
 | Extensions: 64 per object, namespaced names, 16 levels deep, 1 MiB for the project | `InvalidField` |
 | File no larger than 16 MiB | `TooLarge` |
 

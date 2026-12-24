@@ -145,7 +145,7 @@ impl Span {
     }
 }
 
-/// A clip or marker that holds on to a main-track clip.
+/// A clip, marker or note that holds on to a main-track clip.
 struct Hold {
     item: Id,
     on: Id,
@@ -170,7 +170,8 @@ impl Ties {
     /// `None` when nothing in the project is tied, so most projects do no work here.
     pub(crate) fn of(p: &Project, moves: Option<Id>) -> Option<Ties> {
         let tied = |clip: &Clip| clip.link.is_some() || clip.group.is_some() || clip.follow;
-        if !clips(&p.timeline).any(tied) && !p.markers.iter().any(|marker| marker.follow) {
+        let follows = !p.pins.is_empty() || p.markers.iter().any(|marker| marker.follow);
+        if !clips(&p.timeline).any(tied) && !follows {
             return None;
         }
         let spans = clips(&p.timeline)
@@ -182,6 +183,7 @@ impl Ties {
         let markers = p.markers.iter().filter(|marker| marker.follow);
         let holds = followers
             .chain(markers.map(|marker| (marker.id, marker.time)))
+            .chain(p.pins.iter().map(|pin| (pin.id, pin.from)))
             .filter_map(|(item, at)| {
                 let under = p.timeline.main.clips.iter().find(|clip| {
                     clip.start <= at && clip.end().is_ok_and(|end| at < end) && clip.id != item
@@ -231,6 +233,12 @@ impl Ties {
             };
             if let Some(marker) = p.markers.iter_mut().find(|marker| marker.id == hold.item) {
                 marker.time = Ticks(marker.time.0.saturating_add(delta).max(0));
+                continue;
+            }
+            if let Some(pin) = p.pins.iter_mut().find(|pin| pin.id == hold.item) {
+                let length = pin.to.0 - pin.from.0;
+                pin.from = Ticks(pin.from.0.saturating_add(delta).max(0));
+                pin.to = Ticks(pin.from.0.saturating_add(length));
                 continue;
             }
             let led = |clip: &Clip| {

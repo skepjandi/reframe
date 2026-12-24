@@ -53,6 +53,28 @@ Not verified: a real update from an older version, and the size of the packages.
 - A skill that comes with somebody else's project stays unread by the agent until you have opened it and agreed. If its text changes, you are asked again.
 
 Not verified: on a real phone, where a skill can be written, pasted or loaded from an address, but not picked as a file.
+### feat(app): check the edit with one press, and see what an agent really did
+
+**Area:** `feat(app)`, `feat(session)`
+
+- *Check the edit* in the project menu lists mistakes that can be measured, with their place and what usually helps. Picking one goes there. It needs no provider.
+- Under every turn of the agent the chat tells what was recorded: the number of changes, whether the agent looked at or checked the result after its last change, and what it left open.
+### feat(app): speak a message instead of typing it
+
+**Area:** `feat(app)`, `feat(session)`
+
+- The microphone in the message field writes down what you say, with the speech model on this device. The recording is not stored and not sent.
+
+Not verified with a real microphone. Phones have no recording yet, so the button is not there.
+### feat(app): point at things: notes on the picture, and names in a message
+
+**Area:** `feat(app)`, `feat(core)`, `feat(agent)`
+
+- Point at a place in the video, or drag a box, and write what should change there. Notes are saved with the project, can be undone, stay with their clip and are never in the export.
+- Agents read the open notes and say what they did about each. You can open one again.
+- `@` in a message names clips, media files, tracks, markers and notes. *Ask the agent about this clip* is in the clip's menu, and dragging over the ruler with Shift picks a part to ask or write a note about.
+
+Not verified: touch on a real phone.
 
 ### feat(app): edit by chatting, with your own AI provider
 
@@ -101,6 +123,16 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+### feat(app): download on-device models instead of copying files by hand
+
+**Area:** `feat(app)`, `feat(session)`, `feat(agent)`
+
+- Captions and cutouts ask to download the model they need, with its size and server. After a yes the download runs and what you wanted goes on by itself. Nothing is requested before.
+- *On-device models* in the project menu lists every model, with its licence, and downloads, stops and deletes them. Whisper base, which makes fewer mistakes, is used when it is installed.
+- When an agent needs a model, the chat shows the same question and the agent goes on after the install. The agent cannot answer it.
+- A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
+
+Not verified: phones.
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`

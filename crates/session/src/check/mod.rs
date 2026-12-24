@@ -4,6 +4,7 @@
 //! The limits are cautious. A finding should be worth a look every time, because a list full of
 //! false alarms is not read.
 
+mod job;
 mod measure;
 mod picture;
 mod sound;
@@ -20,6 +21,7 @@ use reframe_media::{CancelToken, MediaError};
 use reframe_render::CutoutResolver;
 use serde::Serialize;
 
+pub(crate) use job::CheckJob;
 pub use measure::Measures;
 
 use crate::error::{AppError, Result};

@@ -7,9 +7,10 @@ Rectangle {
     property var item: ({})
     readonly property var asked: item.question || ({})
     readonly property bool choice: asked.asks === "choice"
+    readonly property bool models: asked.asks === "models"
     readonly property bool open: item.answer === null
     readonly property string title: choice ? asked.question : ChatText.question(asked)
-    readonly property var answers: ({ once: "Allowed", conversation: "Allowed for this conversation", no: "Not allowed", over: "No longer needed" })
+    readonly property var answers: models ? ({ once: "Downloading", no: "Not now", over: "No longer needed" }) : ({ once: "Allowed", conversation: "Allowed for this conversation", no: "Not allowed", over: "No longer needed" })
     signal decided(string decision)
     signal replied(string text)
 
@@ -54,8 +55,17 @@ Rectangle {
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
+        Txt {
+            visible: root.models
+            width: parent.width
+            text: root.models ? ModelText.offer(root.asked) : ""
+            textFormat: Text.PlainText
+            muted: true
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
         Repeater {
-            model: root.choice ? [] : root.asked.arguments
+            model: root.choice || root.models ? [] : root.asked.arguments
             Txt {
                 required property var modelData
                 width: body.width
@@ -70,9 +80,9 @@ Rectangle {
         Flow {
             width: parent.width
             spacing: Theme.gap
-            Btn { visible: !root.choice; text: "Allow"; variant: "primary"; onActivated: root.decided("once") }
-            Btn { visible: !root.choice; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
-            Btn { visible: !root.choice; text: "Do not allow"; onActivated: root.decided("no") }
+            Btn { visible: !root.choice; text: root.models ? "Download" : "Allow"; variant: "primary"; onActivated: root.decided("once") }
+            Btn { visible: !root.choice && !root.models; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
+            Btn { visible: !root.choice; text: root.models ? "Not now" : "Do not allow"; onActivated: root.decided("no") }
             Repeater {
                 model: root.choice ? root.asked.options : []
                 Btn {

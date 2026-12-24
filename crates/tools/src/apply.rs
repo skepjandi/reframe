@@ -680,6 +680,15 @@ impl Run<'_> {
                     self.op(Operation::RemoveMarker { marker })?;
                 }
             }
+            AgentEdit::AnswerNote { note, answer } => {
+                let known = self.project().pins.iter().map(|pin| pin.id);
+                let known = known.collect();
+                let note = self.known(note, "note", "note", known)?;
+                if answer.trim().is_empty() {
+                    return Err(ToolError::invalid("say what was done").at("answer"));
+                }
+                self.act(None, |state| state.set_pin(note, None, Some(Some(answer))))?;
+            }
             AgentEdit::AddCaption {
                 text,
                 from,

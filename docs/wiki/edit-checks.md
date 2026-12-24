@@ -1,11 +1,12 @@
 # Edit Checks
 
-> **Status: Implemented (checks, numbers, tool and command).** `crates/session/src/check/`. There is no panel in the app yet, and no reviewer ([#100](https://github.com/skepjandi/reframe/issues/100)). The limits were chosen by reasoning and generated test videos, not measured on real edits.
+> **Status: Implemented (checks, numbers, panel, tool and command).** `crates/session/src/check/`. There is no reviewer yet ([#100](https://github.com/skepjandi/reframe/issues/100)). The limits were chosen by reasoning and generated test videos, not measured on real edits.
 
 Agents say that an edit is good when it is not, and people miss a black frame at 0:47. The checks look for what can be measured. They run on the device, cost nothing, need no provider and change nothing.
 
+- A person: *Check the edit* in the project menu, or the button under each answer of the agent. Picking a finding goes there.
 - An agent: the tool `check_edit`.
-- A script or a person: `reframe check <folder>`, with `--json`, `--duration`, `--shape` and `--loudness`. It fails when it found an error.
+- A script: `reframe check <folder>`, with `--json`, `--duration`, `--shape` and `--loudness`. It fails when it found an error.
 
 ## Findings
 
@@ -40,6 +41,10 @@ A list full of false alarms is not read, so the limits are cautious, and at most
 Cuts and cuts per minute, also over time; the longest and the middle time without a cut; the first cut and the first words; the share of speech and of silence; the share of cuts on a beat, going by the music clips themselves, because a voice hides the beats of a mix; how many files and shots are seen. Cuts inside of the footage count like those of the timeline, and what a clip on top hides does not.
 
 They are no verdict. What is right depends on the video, so they are given beside those of a `reference` video when there is one.
+
+## What an agent really did
+
+Under each turn the chat says what was recorded, not what the agent claims (`Facts` in `crates/assistant/src/chat.rs`): how many changes there were; whether it checked the result after the last one and what that found, only looked at it, or did neither; and which steps of its plan are open. A look before the last change does not count.
 
 ## What is not checked
 

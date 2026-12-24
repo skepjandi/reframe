@@ -760,6 +760,27 @@ impl Run {
                 p.markers.sort_by_key(|m| (m.time, m.id));
                 Ok(())
             }
+            O::AddPin { pin } => {
+                let id = p.alloc_id();
+                let mut pin = (**pin).clone();
+                pin.id = id;
+                p.pins.push(pin);
+                Ok(())
+            }
+            O::SetPin { pin } => {
+                let mut pins = p.pins.iter_mut();
+                let old = pins.find(|old| old.id == pin.id);
+                *old.ok_or(OpError::MissingPin(pin.id))? = (**pin).clone();
+                Ok(())
+            }
+            O::RemovePin { pin } => {
+                let before = p.pins.len();
+                p.pins.retain(|old| old.id != *pin);
+                match p.pins.len() == before {
+                    true => Err(OpError::MissingPin(*pin)),
+                    false => Ok(()),
+                }
+            }
             O::RemoveMarker { marker } => {
                 let before = p.markers.len();
                 p.markers.retain(|m| m.id != *marker);

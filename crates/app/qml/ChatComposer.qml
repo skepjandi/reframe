@@ -24,6 +24,32 @@ Column {
         input.cursorPosition = input.length
         input.forceActiveFocus()
     }
+    // speaking instead of typing: the session's {state, text, error, number}
+    property bool canDictate: false
+    property var dictation: ({ state: "idle" })
+    readonly property bool listening: dictation.state === "listening"
+    signal dictationToggled(bool on)
+    signal dictationTaken
+    onDictationChanged: {
+        if (dictation.state !== "finished")
+            return
+        var before = input.text.slice(0, input.cursorPosition)
+        if (dictation.text !== "")
+            input.insert(input.cursorPosition, (before === "" || /\s$/.test(before) ? "" : " ") + dictation.text)
+        dictationTaken()
+    }
+    // what the word at the cursor may name with @: [{token, kind, at}], asked from the host
+    property var find: function (typed) { return [] }
+    readonly property var named: {
+        var typed = /(?:^|\s)@([^\s@#]*)$/.exec(input.text.slice(0, input.cursorPosition))
+        return typed && ready ? find(typed[1]) : []
+    }
+    function mention(thing) {
+        var at = input.text.slice(0, input.cursorPosition).lastIndexOf("@")
+        input.remove(at, input.cursorPosition)
+        input.insert(at, thing.token + " ")
+        input.forceActiveFocus()
+    }
     property alias text: input.text
     readonly property Item field: input
     readonly property bool canSend: ready && input.text.trim() !== ""
@@ -79,6 +105,24 @@ Column {
                 subtitle: modelData.description
                 chevron: false
                 onActivated: root.complete(modelData)
+            }
+        }
+    }
+    Column {
+        width: parent.width
+        visible: root.named.length > 0
+        Accessible.role: Accessible.List
+        Accessible.name: "Things in the project"
+        Repeater {
+            model: root.named
+            ActionRow {
+                required property var modelData
+                width: root.width
+                title: modelData.token
+                subtitle: ({ clip: "Clip", media: "Media file", track: "Track", marker: "Marker", note: "Note" })[modelData.kind]
+                          + (modelData.at !== null ? " at " + modelData.at + " s" : "")
+                chevron: false
+                onActivated: root.mention(modelData)
             }
         }
     }
@@ -145,6 +189,9 @@ Column {
                     } else if (event.key === Qt.Key_Tab && root.offered.length > 0) {
                         root.complete(root.offered[0])
                         event.accepted = true
+                    } else if (event.key === Qt.Key_Tab && root.named.length > 0) {
+                        root.mention(root.named[0])
+                        event.accepted = true
                     } else if (event.key === Qt.Key_Escape && root.working) {
                         root.stopped()
                         event.accepted = true
@@ -153,7 +200,8 @@ Column {
                 Txt {
                     visible: input.text === "" && !input.preeditText
                     width: parent.width
-                    text: root.working ? "Add something for the agent" : "Say what you want to change"
+                    text: root.listening ? "Listening" : root.dictation.state === "writing" ? "Writing down what you said"
+                          : root.working ? "Add something for the agent" : "Say what you want to change"
                     muted: true
                     Accessible.ignored: true
                 }
@@ -171,6 +219,16 @@ Column {
                 name: "Add media to the project"
                 round: true
                 onActivated: root.mediaRequested()
+            }
+            IconBtn {
+                visible: root.canDictate
+                icon: "mic"
+                name: root.listening ? "Stop listening" : "Speak instead of typing"
+                round: true
+                checkable: true
+                follows: root.listening
+                enabled: root.ready && root.dictation.state !== "writing"
+                onToggled: on => root.dictationToggled(on)
             }
             IconBtn {
                 visible: root.working

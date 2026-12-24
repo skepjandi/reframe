@@ -22,7 +22,7 @@ All fallible functions return `NeuralError`; nothing panics on hostile input (em
 
 `install_from_file(id, path)`: the source must be a regular file (symlinks refused), its size must equal the manifest size, and bytes are streamed into a private `<file>.<pid>.part` while hashed (reading at most size + 1 bytes, so a growing file is caught). Only a matching SHA-256 is `fsync`ed and renamed atomically over the final name; every failure removes the part file and leaves an existing installation untouched. `status` is cheap (existence and size; a symlink or directory at the destination is `Corrupt`); `verify` re-hashes. `attributions()` returns the About-screen text for installed models plus the notices.
 
-The crate never downloads. The product's download flow (rule 3 in [AI Features](./ai-features.md)) belongs in the app shell and must feed `install_from_file`, so the same verification applies.
+The crate never downloads. The session collects a download at `part_path` and hands it over with `install_part`, which applies the same verification ([AI Features](./ai-features.md#model-manager)).
 
 ### Manifest contents
 

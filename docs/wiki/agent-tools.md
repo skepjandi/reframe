@@ -96,7 +96,7 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words that a cut goes through, distorted sound, music over speech, text that is too small, too short, cut off or hard to see, and whether length and shape are what was asked for. Also numbers about pace and rhythm, which are no verdict. Use it after a batch of edits and before you say that you are done; it does not judge the story.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story.
 
 Effect: read.
 
@@ -169,6 +169,7 @@ Effect: edit.
 | `add_marker` | `as`?, `at`, `color`?, `label`? |  |
 | `move_marker` | `marker`, `to` |  |
 | `remove_markers` | `markers` |  |
+| `answer_note` | `answer`, `note` | Marks a note of the user as done |
 | `add_caption` | `as`?, `from`, `lane`?, `language`?, `text`, `to` |  |
 | `import_captions` | `format`, `lane`?, `language`?, `replace`?, `text` | Many captions at once, as the text of an SRT, VTT, ASS or LRC file |
 | `set_caption` | `caption`, `from`?, `text`?, `to`? |  |
@@ -305,6 +306,8 @@ Effect: file.
 | `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
+| `add_pin` | notes are what the user tells the agent |
+| `remove_pin` | only the user deletes a note |
 | `run_teleprompter` | the user reads from it |
 | `cancel_smart` | stopping the turn stops its tools |
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
@@ -318,4 +321,12 @@ Effect: file.
 | `start_voiceover` | only the user switches the microphone on |
 | `stop_voiceover` | only the user switches the microphone on |
 | `cancel_voiceover` | only the user switches the microphone on |
+| `model_offer` | only the user allows a download |
+| `download_models` | only the user allows a download |
+| `cancel_download` | only the user allows a download |
+| `delete_model` | settings belong to the user |
+| `close_check` | stopping the turn stops its tools |
+| `start_dictation` | only the user switches the microphone on |
+| `stop_dictation` | only the user switches the microphone on |
+| `close_dictation` | only the user switches the microphone on |
 | `cancel_export` | stopping the turn stops its tools |

@@ -1,6 +1,7 @@
 //! Errors a model can act on: a stable code, where the mistake is, and what would have been valid.
 
 use reframe_core::OpError;
+use reframe_session::downloads::together;
 use reframe_session::error::AppError;
 use serde::Serialize;
 
@@ -42,6 +43,9 @@ pub struct ToolError {
     /// Valid values close to the one given.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
+    /// Models that have to be installed first. For the desk, which can ask the user.
+    #[serde(skip)]
+    pub models: Vec<String>,
 }
 
 pub type Result<T, E = ToolError> = std::result::Result<T, E>;
@@ -56,6 +60,7 @@ impl ToolError {
             field: None,
             edit: None,
             choices: Vec::new(),
+            models: Vec::new(),
         }
     }
 
@@ -137,7 +142,14 @@ impl From<AppError> for ToolError {
             AppError::Store(_) => "the project folder could not be read or written".to_owned(),
             other => other.to_string(),
         };
-        ToolError::new(code, message)
+        let models = match &error {
+            AppError::ModelMissing { model, .. } => together(model),
+            _ => Vec::new(),
+        };
+        ToolError {
+            models: models.into_iter().map(str::to_owned).collect(),
+            ..ToolError::new(code, message)
+        }
     }
 }
 

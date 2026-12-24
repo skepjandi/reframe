@@ -48,7 +48,7 @@ pub fn default_input_factory() -> InputFactory {
 
 /// A voice is one channel. Interfaces deliver every input they have, usually with the microphone on
 /// one of them, so the channels that carry sound are averaged and silent ones do not count.
-fn one_voice(audio: Audio) -> Result<Audio> {
+pub(crate) fn one_voice(audio: Audio) -> Result<Audio> {
     const SILENT: f32 = 0.001;
     let channels = usize::from(audio.channels());
     if channels == 1 {
@@ -87,6 +87,9 @@ impl EditorState {
     pub fn start_voiceover(&mut self) -> Result<Outcome> {
         if self.recorder.is_some() {
             return Err(AppError::state("a voice-over is already recording"));
+        }
+        if self.dictation.is_listening() {
+            return Err(AppError::state("the microphone is in use already"));
         }
         if self.folder().is_none() {
             return Err(AppError::state(
