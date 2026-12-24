@@ -17,7 +17,9 @@ use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::links::{self, Ties};
 use crate::motion::{edit as motions, to_keyframes};
 use crate::op::{Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch};
-use crate::project::{Asset, AssetKind, Id, Marker, Project, Timeline, Track, TrackKind};
+use crate::project::{
+    Asset, AssetKind, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
+};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, TimeMap};
 use crate::time::Ticks;
@@ -458,6 +460,19 @@ impl Run {
             }
             O::SetFilter { clip, filter } => with_clip(p, *clip, |c| c.filter = filter.clone()),
             O::SetLut { clip, lut } => with_clip(p, *clip, |c| c.lut = *lut),
+            O::SetLutColors { asset, colors } => {
+                let found = p.assets.iter_mut().find(|a| a.id == *asset);
+                let lut = found.ok_or(OpError::MissingAsset(*asset))?;
+                if lut.kind != AssetKind::Lut {
+                    return Err(ProjectError::WrongAssetKind {
+                        owner: asset.0,
+                        asset: asset.0,
+                    }
+                    .into());
+                }
+                lut.lut_colors = *colors;
+                Ok(())
+            }
             O::SetTransition {
                 clip,
                 edge,
@@ -760,6 +775,10 @@ impl Run {
             }
             O::SetBackground { background } => {
                 p.canvas.background = *background;
+                Ok(())
+            }
+            O::SetColor { color } => {
+                p.canvas.color = *color;
                 Ok(())
             }
             O::RenameProject { name } => {

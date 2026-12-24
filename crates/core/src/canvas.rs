@@ -39,6 +39,70 @@ impl Background {
     }
 }
 
+/// The brightness and colours a project can hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ColorRange {
+    /// What every screen shows (BT.709).
+    #[default]
+    Normal,
+    /// Highlights brighter than white, and more saturated colours (BT.2020).
+    Hdr,
+}
+
+/// How finely colours are calculated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ColorPrecision {
+    /// 256 levels per channel.
+    #[default]
+    Standard,
+    /// More than 1,024 levels, for 10-bit video and strong grading. Slower, and twice the memory.
+    High,
+}
+
+/// How pictures are averaged: in transparency, blurs and resizing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ColorBlending {
+    /// By their stored values, as most editors do.
+    #[default]
+    Classic,
+    /// By their light, as a camera would see it.
+    Light,
+}
+
+/// The colours of a project. HDR and blending by light always use [`ColorPrecision::High`]; see
+/// [`ColorSettings::is_high_precision`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ColorSettings {
+    #[serde(default)]
+    pub range: ColorRange,
+    #[serde(default)]
+    pub precision: ColorPrecision,
+    #[serde(default)]
+    pub blending: ColorBlending,
+}
+
+impl ColorSettings {
+    /// Whether pictures are calculated in more than 8 bits. Bytes have too few dark levels for
+    /// blending by light, and no room for highlights.
+    pub fn is_high_precision(&self) -> bool {
+        self.range == ColorRange::Hdr
+            || self.precision == ColorPrecision::High
+            || self.blending == ColorBlending::Light
+    }
+
+    fn is_default(&self) -> bool {
+        *self == ColorSettings::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -48,6 +112,8 @@ pub struct Canvas {
     pub frame_rate: FrameRate,
     #[serde(default, skip_serializing_if = "is_default_background")]
     pub background: Background,
+    #[serde(default, skip_serializing_if = "ColorSettings::is_default")]
+    pub color: ColorSettings,
 }
 
 fn is_default_background(background: &Background) -> bool {
@@ -149,6 +215,7 @@ impl Canvas {
             height,
             frame_rate,
             background: Background::default(),
+            color: ColorSettings::default(),
         }
     }
 
@@ -288,6 +355,38 @@ mod tests {
                 .is_err()
         );
         assert!(Canvas::from_aspect(AspectPreset::Square1x1, 5, FrameRate::FPS_30).is_err());
+    }
+
+    #[test]
+    fn normal_colours_are_not_written_and_hdr_comes_back() {
+        let mut canvas = Canvas::new(1080, 1920, FrameRate::FPS_30);
+        assert!(!serde_json::to_string(&canvas).unwrap().contains("color"));
+        canvas.color.range = ColorRange::Hdr;
+        let json = serde_json::to_string(&canvas).unwrap();
+        assert_eq!(serde_json::from_str::<Canvas>(&json).unwrap(), canvas);
+        let unknown = json.replace("\"hdr\"", "\"dolby\"");
+        assert!(serde_json::from_str::<Canvas>(&unknown).is_err());
+    }
+
+    #[test]
+    fn hdr_and_light_need_high_precision() {
+        let normal = ColorSettings::default();
+        assert!(!normal.is_high_precision());
+        let settings = [
+            ColorSettings {
+                range: ColorRange::Hdr,
+                ..normal
+            },
+            ColorSettings {
+                precision: ColorPrecision::High,
+                ..normal
+            },
+            ColorSettings {
+                blending: ColorBlending::Light,
+                ..normal
+            },
+        ];
+        assert!(settings.iter().all(ColorSettings::is_high_precision));
     }
 
     #[test]

@@ -12,7 +12,7 @@ Pictures are `reframe_frame::Raster<S>`: four samples per pixel, straight alpha,
 | `DeepFrame` | `Fine`, a half float | BT.709 | 0 to 1, ends at white like bytes | 10-bit video and strong grading in normal projects: the same look, finer |
 | `HdrFrame` | `Bright`, a half float | BT.2020 | 0 to 64 (`MAX_SIGNAL`), white of text and graphics at 1.0 | HDR projects |
 
-Every operation here and in [`fx`](./fx-crate.md) is one function, generic over `Sample`. For bytes it calculates exactly what it did before the other kinds existed. **The render graph still draws on `Frame` only**; choosing another kind for a project is the next step of [#143](https://github.com/skepjandi/reframe/issues/143).
+Every operation here and in [`fx`](./fx-crate.md) is one function, generic over `Sample`. For bytes it calculates exactly what it did before the other kinds existed. The render graph draws in the kind the project asks for ([Render Crate](./render-crate.md#colours-of-a-project)).
 
 - **Blend modes and alpha compositing** follow the W3C Compositing and Blending Level 1 formulas evaluated on the sRGB-encoded values (what browsers and the GPU path do), straight alpha in and out.
 - **Transform resampling** interpolates premultiplied sRGB-encoded values, so transparent texels never bleed colour.
@@ -31,6 +31,7 @@ Every operation here and in [`fx`](./fx-crate.md) is one function, generic over 
 | `transition` | `transition(a, b, kind, progress, ease)`, 34 `TransitionKind`s (fade, dips, slides, pushes, wipes, iris, clock, radial, zooms, cross-zoom, blur dissolve, seeded glitch slice, barn doors, splits, flip, checkerboard, blinds, luma), `luma_wipe`, `Ease` incl. CSS cubic-bezier. Progress 0 returns `a` and 1 returns `b` exactly for every kind. |
 | `background` | `Background` (solid, gradient, blurred scaled copy, image), `letterbox`, `blur` (box / three-pass Gaussian). |
 | `resize` | `resize` with `Area` or `Lanczos3`. |
+| `scopes` | `Scopes::of(&Picture)`: waveform, vectorscope and histogram as pictures of 256 pixels square, from about 150,000 pixels; `levels` and `targets` for the lines over them. Percent of the stored values, or nits on the PQ scale for HDR. |
 | `generate` | `solid`, `linear_gradient`, `radial_gradient`, `checkerboard`, `noise` (seeded). |
 | `color` | premultiply/unpremultiply (frame and pixel). The sRGB curve and its tables are in `reframe-frame`. |
 | `layers` | `Layer { frame, transform, opacity, blend, mask, order }`, `render_layers(w, h, background, layers)`; transform and blend run fused per pixel and equal transform-then-composite (asserted). |
@@ -64,4 +65,4 @@ The 25 ms target for 1080p was not met on the loaded machine; it was not re-meas
 ## Known limitations
 
 - CPU only; the GPU path does not exist yet, and speed is below real-time headroom at 4K.
-- The render graph blends sRGB-encoded values (W3C default). Linear light exists (`composite_in`) but no project can choose it yet.
+- Blending uses sRGB-encoded values (W3C default) unless the project blends by light.

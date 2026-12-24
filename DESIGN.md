@@ -104,6 +104,8 @@ One family, everywhere.
 - **Start page.** The phone opens on the project list: the brand, one primary New project action, recent projects as cards. Nothing asks for an account.
 - **Inspector.** Sections with one header style; each row is a muted label left, value right, numbers in the mono face.
 - **Empty states.** Icon on a raised disc, one title, one hint, at most one action. Every empty surface has one; nothing is a dead rectangle.
+- **Scopes.** Waveform, vectorscope or histogram on the black of the player stage, above the colour tools. Levels are 1 px `outline` lines with their value in the mono face: percent, or nits in an HDR project. The channels add up to white; no other colour is used.
+- **Trying a setting.** What changes the look of the whole project (HDR) is shown in the player first. A card on `raised` with a 1 px `outline` says what changes, with *keep as it was* and one `primary`.
 
 ### Chat
 

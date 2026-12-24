@@ -1,8 +1,15 @@
-//! Conversion of HDR (PQ, HLG) and wide-gamut frames to 8-bit sRGB. Every decode path that
-//! produces pixels for the app, the render graph, exports, proxies and analysis uses this.
+//! Colours of decoded video, from the labels of its stream to the colours of a project. Every decode
+//! path that produces pixels for the app, the render graph, exports, proxies and analysis uses this.
 
 use rayon::prelude::*;
-use reframe_frame::Frame;
+use reframe_frame::hdr::{
+    BT709_TO_BT2020, BT2020_TO_BT709, DISPLAY_P3_TO_BT709, DISPLAY_P3_TO_BT2020, HDR_WHITE_NITS,
+    HLG_PEAK_NITS, IDENTITY, LUMA_BT709, LUMA_BT2020, LUMA_DISPLAY_P3, Matrix, PQ_PEAK_NITS,
+    RollOff, SDR_WHITE_NITS, dot, hlg_inverse_oetf, hlg_system_gamma, pq_eotf,
+};
+use reframe_frame::{
+    Bright, DeepFrame, Fine, HdrFrame, Raster, Sample, linear_to_srgb, srgb_to_linear,
+};
 
 use crate::error::{MediaError, Result};
 use crate::ffi::sys;
@@ -12,45 +19,15 @@ use crate::types::{ColourInfo, ColourMatrix, ColourPrimaries, ColourRange, Colou
 const LUT_SIZE: usize = 4096;
 /// Bytes per pixel of the `RGB48LE` frame the decoder hands over.
 const RGB48_PIXEL: usize = 6;
-/// SDR reference white in nits; output 1.0 is this luminance.
-const SDR_WHITE_NITS: f32 = 100.0;
-/// A PQ signal of 1.0 is this many nits.
-const PQ_PEAK_NITS: f32 = 10_000.0;
 
-const PQ_M1: f32 = 2610.0 / 16384.0;
-const PQ_M2: f32 = 2523.0 / 4096.0 * 128.0;
-const PQ_C1: f32 = 3424.0 / 4096.0;
-const PQ_C2: f32 = 2413.0 / 4096.0 * 32.0;
-const PQ_C3: f32 = 2392.0 / 4096.0 * 32.0;
-
-const HLG_A: f32 = 0.178_832_77;
-const HLG_B: f32 = 0.284_668_92;
-const HLG_C: f32 = 0.559_910_7;
-
-const LUMA_BT709: [f32; 3] = [0.2126, 0.7152, 0.0722];
-const LUMA_BT2020: [f32; 3] = [0.2627, 0.6780, 0.0593];
-const LUMA_DISPLAY_P3: [f32; 3] = [0.2290, 0.6917, 0.0793];
-
-const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-const BT2020_TO_BT709: [[f32; 3]; 3] = [
-    [1.6605, -0.5876, -0.0728],
-    [-0.1246, 1.1329, -0.0083],
-    [-0.0182, -0.1006, 1.1187],
-];
-pub(crate) const DISPLAY_P3_TO_BT709: [[f32; 3]; 3] = [
-    [1.2249, -0.2247, 0.0],
-    [-0.0420, 1.0419, 0.0],
-    [-0.0197, -0.0786, 1.0979],
-];
-
-/// A decode conversion for one stream, built once when the decoder opens.
+/// A conversion of one stream to normal pictures, built once when the decoder opens.
 pub(crate) struct Conversion {
     decode: Box<[f32]>,
     encode: Box<[u8]>,
     tone: Tone,
     output_scale: f32,
     weights: [f32; 3],
-    gamut: [[f32; 3]; 3],
+    gamut: Matrix,
     colorspace: i32,
     full_range: bool,
 }
@@ -59,13 +36,6 @@ enum Tone {
     Sdr,
     Hlg { gamma: f32 },
     Pq(Option<RollOff>),
-}
-
-/// BT.2390-3 PQ roll-off to a 100-nit target, applied as a luminance ratio.
-struct RollOff {
-    max_pq: f32,
-    ratio: f32,
-    knee: f32,
 }
 
 impl Conversion {
@@ -90,7 +60,7 @@ impl Conversion {
                 hlg_inverse_oetf,
                 1.0,
             ),
-            ColourTransfer::Srgb => (Tone::Sdr, srgb_eotf, 1.0),
+            ColourTransfer::Srgb => (Tone::Sdr, srgb_to_linear, 1.0),
             ColourTransfer::Bt709 => (Tone::Sdr, bt709_eotf, 1.0),
             ColourTransfer::Other => return None,
         };
@@ -98,6 +68,7 @@ impl Conversion {
             ColourMatrix::Bt709 => sys::AVCOL_SPC_BT709 as i32,
             ColourMatrix::Bt601 => sys::AVCOL_SPC_SMPTE170M as i32,
             ColourMatrix::Bt2020Ncl => sys::AVCOL_SPC_BT2020_NCL as i32,
+            ColourMatrix::Rgb => sys::AVCOL_SPC_RGB as i32,
             ColourMatrix::Unspecified | ColourMatrix::Other => return None,
         };
         Some(Conversion {
@@ -121,53 +92,35 @@ impl Conversion {
         self.full_range
     }
 
-    /// Converts `height` rows of `RGB48LE` pixels (`width` per row, `stride` bytes apart) to
-    /// an 8-bit sRGB [`Frame`].
-    pub(crate) fn convert(
+    /// Converts `height` rows of `RGB48LE` pixels (`width` per row, `stride` bytes apart).
+    pub(crate) fn convert<S: Sample>(
         &self,
         src: &[u8],
         stride: usize,
         width: u32,
         height: u32,
-    ) -> Result<Frame> {
-        let (w, h) = (width as usize, height as usize);
-        let row_in = w * RGB48_PIXEL;
-        if w == 0 || h == 0 || stride < row_in || src.len() < stride * h {
-            return Err(MediaError::InvalidArgument(
-                "HDR frame has no pixels".to_owned(),
-            ));
-        }
-        let mut out = vec![0u8; w * h * 4];
-        out.par_chunks_mut(w * 4)
-            .zip(src.par_chunks(stride))
-            .for_each(|(dst, line)| self.convert_row(&line[..row_in], dst));
-        Ok(Frame::from_rgba(width, height, out)?)
+        store: impl Fn(&Conversion, f32) -> S + Sync,
+    ) -> Result<Raster<S>> {
+        map_rgb48(src, stride, width, height, |code| {
+            let light = self.light(code);
+            [
+                store(self, light[0]),
+                store(self, light[1]),
+                store(self, light[2]),
+            ]
+        })
     }
 
-    fn convert_row(&self, line: &[u8], out: &mut [u8]) {
-        let (pixels, _) = line.as_chunks::<RGB48_PIXEL>();
-        let (out_pixels, _) = out.as_chunks_mut::<4>();
-        for (pixel, dst) in pixels.iter().zip(out_pixels.iter_mut()) {
-            *dst = self.convert_pixel(pixel);
-        }
+    /// Linear light, 0 to 1, as a byte.
+    pub(crate) fn byte(&self, light: f32) -> u8 {
+        self.encode[(light * (LUT_SIZE - 1) as f32 + 0.5) as usize]
     }
 
-    fn convert_pixel(&self, pixel: &[u8]) -> [u8; 4] {
-        let mut lin = [0.0f32; 3];
-        for (value, sample) in lin.iter_mut().zip(pixel.as_chunks::<2>().0) {
-            let code = u16::from_le_bytes(*sample);
-            *value = self.decode[usize::from(code >> 4)];
-        }
+    /// The linear BT.709 light of a decoded pixel, within what a normal screen shows.
+    fn light(&self, code: [u16; 3]) -> [f32; 3] {
+        let mut lin = code.map(|code| self.decode[usize::from(code >> 4)]);
         self.tone_map(&mut lin);
-        let mut linear = [0.0f32; 3];
-        for (out, row) in linear.iter_mut().zip(self.gamut.iter()) {
-            *out = dot(row, &lin).clamp(0.0, 1.0);
-        }
-        let mut rgba = [255u8; 4];
-        for (dst, value) in rgba.iter_mut().zip(linear) {
-            *dst = self.encode[(value * (LUT_SIZE - 1) as f32 + 0.5) as usize];
-        }
-        rgba
+        reframe_frame::hdr::convert(&self.gamut, lin).map(|value| value.clamp(0.0, 1.0))
     }
 
     fn tone_map(&self, lin: &mut [f32; 3]) {
@@ -186,86 +139,130 @@ impl Conversion {
     }
 }
 
-impl RollOff {
-    /// `None` when the source peak is at or below the 100-nit target: nothing to roll off.
-    fn new(peak_nits: f32) -> Option<RollOff> {
-        if peak_nits <= SDR_WHITE_NITS {
-            return None;
+/// A conversion of one stream to the pictures of an HDR project: BT.2020 light with the white of text
+/// at 1.0. Nothing is rolled off.
+pub(crate) struct HdrConversion {
+    /// Light for every code.
+    decode: Box<[f32]>,
+    /// HLG stores the light of the scene. Its look on a screen depends on the brightness.
+    scene_gamma: Option<f32>,
+    scale: f32,
+    weights: [f32; 3],
+    gamut: Matrix,
+}
+
+impl HdrConversion {
+    pub(crate) fn new(colour: &ColourInfo, white: f32) -> HdrConversion {
+        // A stream without usable labels is shown like a normal one, as in a normal project.
+        let (primaries, transfer) = if colour.needs_conversion() {
+            (colour.primaries, colour.transfer)
+        } else {
+            (ColourPrimaries::Bt709, ColourTransfer::Srgb)
+        };
+        let (weights, gamut) = match primaries {
+            ColourPrimaries::Bt2020 => (LUMA_BT2020, IDENTITY),
+            ColourPrimaries::DisplayP3 => (LUMA_DISPLAY_P3, DISPLAY_P3_TO_BT2020),
+            ColourPrimaries::Bt709 | ColourPrimaries::Other => (LUMA_BT709, BT709_TO_BT2020),
+        };
+        let (eotf, scene_gamma, scale): (fn(f32) -> f32, _, _) = match transfer {
+            ColourTransfer::Pq => (pq_eotf, None, PQ_PEAK_NITS / HDR_WHITE_NITS),
+            ColourTransfer::Hlg => (
+                hlg_inverse_oetf,
+                Some(hlg_system_gamma(HLG_PEAK_NITS)),
+                HLG_PEAK_NITS / HDR_WHITE_NITS,
+            ),
+            ColourTransfer::Bt709 => (bt709_eotf, None, 1.0),
+            ColourTransfer::Srgb | ColourTransfer::Other => (srgb_to_linear, None, 1.0),
+        };
+        HdrConversion {
+            decode: (0..=u16::MAX)
+                .map(|code| eotf((f32::from(code) / white).min(1.0)))
+                .collect(),
+            scene_gamma,
+            scale,
+            weights,
+            gamut,
         }
-        let max_pq = pq_oetf(peak_nits / PQ_PEAK_NITS);
-        let ratio = pq_oetf(SDR_WHITE_NITS / PQ_PEAK_NITS) / max_pq;
-        Some(RollOff {
-            max_pq,
-            ratio,
-            knee: 1.5 * ratio - 0.5,
-        })
     }
 
-    /// The output-to-input luminance ratio for a normalised (1.0 = 10,000 nits) luminance `luma`.
-    fn gain(&self, luma: f32) -> f32 {
-        let relative = (pq_oetf(luma) / self.max_pq).min(1.0);
-        let mapped = if relative < self.knee {
-            relative
-        } else {
-            let t = (relative - self.knee) / (1.0 - self.knee);
-            let (t2, t3) = (t * t, t * t * t);
-            (2.0 * t3 - 3.0 * t2 + 1.0) * self.knee
-                + (t3 - 2.0 * t2 + t) * (1.0 - self.knee)
-                + (3.0 * t2 - 2.0 * t3) * self.ratio
-        };
-        pq_eotf(mapped * self.max_pq) / luma
+    pub(crate) fn convert(
+        &self,
+        src: &[u8],
+        stride: usize,
+        width: u32,
+        height: u32,
+    ) -> Result<HdrFrame> {
+        map_rgb48(src, stride, width, height, |code| {
+            let light = code.map(|code| self.decode[usize::from(code)]);
+            let gain = match self.scene_gamma {
+                Some(gamma) => dot(&self.weights, &light).max(1e-6).powf(gamma - 1.0),
+                None => 1.0,
+            } * self.scale;
+            let light = light.map(|value| value * gain);
+            reframe_frame::hdr::convert(&self.gamut, light).map(Bright::from_linear)
+        })
     }
 }
 
-fn primaries_terms(primaries: ColourPrimaries) -> Option<([f32; 3], [[f32; 3]; 3])> {
+/// The code `libswscale` writes for white in `RGB48LE`. It puts the bits of a sample at the top and
+/// leaves the rest empty, so white is a little under 65,535, by an amount that depends on the video.
+pub(crate) fn white_code(range: ColourRange, bit_depth: u8) -> f32 {
+    let depth = match range {
+        // Stretched to the full range on the scale of 8 bits, whatever the depth.
+        ColourRange::Limited => 8,
+        ColourRange::Full => u32::from(bit_depth).clamp(8, 16),
+    };
+    (((1u32 << depth) - 1) << (16 - depth)) as f32
+}
+
+/// A plain normal stream in fine samples: its signal is used as it is, like bytes are.
+pub(crate) fn fine_signal(
+    src: &[u8],
+    stride: usize,
+    width: u32,
+    height: u32,
+    white: f32,
+) -> Result<DeepFrame> {
+    map_rgb48(src, stride, width, height, |code| {
+        code.map(|code| Fine::from_unit(f32::from(code) / white))
+    })
+}
+
+/// Opaque pixels from rows of `RGB48LE` that lie `stride` bytes apart.
+fn map_rgb48<S: Sample>(
+    src: &[u8],
+    stride: usize,
+    width: u32,
+    height: u32,
+    pixel: impl Fn([u16; 3]) -> [S; 3] + Sync,
+) -> Result<Raster<S>> {
+    let (w, h) = (width as usize, height as usize);
+    let row = w * RGB48_PIXEL;
+    if w == 0 || h == 0 || stride < row || src.len() < stride * h {
+        return Err(MediaError::InvalidArgument(
+            "the decoded picture has no pixels".to_owned(),
+        ));
+    }
+    let mut out = vec![S::default(); w * h * 4];
+    out.par_chunks_mut(w * 4)
+        .zip(src.par_chunks(stride))
+        .for_each(|(out, line)| {
+            let pixels = line[..row].as_chunks::<RGB48_PIXEL>().0;
+            for (out, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
+                let code = |at: usize| u16::from_le_bytes([from[at], from[at + 1]]);
+                let [r, g, b] = pixel([code(0), code(2), code(4)]);
+                *out = [r, g, b, S::FULL];
+            }
+        });
+    Ok(Raster::from_rgba(width, height, out)?)
+}
+
+fn primaries_terms(primaries: ColourPrimaries) -> Option<([f32; 3], Matrix)> {
     match primaries {
         ColourPrimaries::Bt709 => Some((LUMA_BT709, IDENTITY)),
         ColourPrimaries::Bt2020 => Some((LUMA_BT2020, BT2020_TO_BT709)),
         ColourPrimaries::DisplayP3 => Some((LUMA_DISPLAY_P3, DISPLAY_P3_TO_BT709)),
         ColourPrimaries::Other => None,
-    }
-}
-
-fn dot(a: &[f32; 3], b: &[f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-/// BT.2100 HLG system gamma for a display of `white_nits` peak: 1.2 * 1.111^log2(white / 1000).
-fn hlg_system_gamma(white_nits: f32) -> f32 {
-    (1.2 * 1.111f64.powf(f64::from(white_nits / 1000.0).log2())) as f32
-}
-
-fn pq_eotf(value: f32) -> f32 {
-    let p = value.max(0.0).powf(1.0 / PQ_M2);
-    ((p - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * p)).powf(1.0 / PQ_M1)
-}
-
-fn pq_oetf(luminance: f32) -> f32 {
-    let y = luminance.max(0.0).powf(PQ_M1);
-    ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
-}
-
-fn hlg_inverse_oetf(value: f32) -> f32 {
-    if value <= 0.5 {
-        value * value / 3.0
-    } else {
-        (((value - HLG_C) / HLG_A).exp() + HLG_B) / 12.0
-    }
-}
-
-pub(crate) fn srgb_eotf(value: f32) -> f32 {
-    if value <= 0.040_45 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-pub(crate) fn srgb_oetf(linear: f32) -> f32 {
-    if linear <= 0.003_130_8 {
-        12.92 * linear
-    } else {
-        1.055 * linear.powf(1.0 / 2.4) - 0.055
     }
 }
 
@@ -289,7 +286,7 @@ fn encode_table() -> Box<[u8]> {
     (0..LUT_SIZE)
         .map(|index| {
             let linear = index as f32 / (LUT_SIZE - 1) as f32;
-            (srgb_oetf(linear) * 255.0).round() as u8
+            (linear_to_srgb(linear) * 255.0).round() as u8
         })
         .collect()
 }
@@ -336,7 +333,7 @@ mod tests {
     fn convert_pixels(conv: &Conversion, pixels: &[[u16; 3]]) -> Vec<[u8; 4]> {
         let row: Vec<u8> = pixels.iter().flat_map(|p| pixel_bytes(*p)).collect();
         let frame = conv
-            .convert(&row, row.len(), pixels.len() as u32, 1)
+            .convert(&row, row.len(), pixels.len() as u32, 1, Conversion::byte)
             .unwrap();
         frame.data().as_chunks::<4>().0.to_vec()
     }
@@ -459,7 +456,7 @@ mod tests {
         let mut src = vec![0xFFu8; 16];
         src[..6].copy_from_slice(&pixel_bytes(grey(0.5)));
         src[8..14].copy_from_slice(&pixel_bytes(grey(1.0)));
-        let frame = conv.convert(&src, 8, 1, 2).unwrap();
+        let frame = conv.convert(&src, 8, 1, 2, Conversion::byte).unwrap();
         let data = frame.data();
         assert!((97..=99).contains(&data[0]));
         assert!(data[4] >= 254);
@@ -468,7 +465,7 @@ mod tests {
     #[test]
     fn short_buffers_are_rejected() {
         let conv = Conversion::new(&hlg_bt2020()).unwrap();
-        assert!(conv.convert(&[0u8; 5], 6, 1, 1).is_err());
-        assert!(conv.convert(&[0u8; 6], 6, 0, 1).is_err());
+        assert!(conv.convert(&[0u8; 5], 6, 1, 1, Conversion::byte).is_err());
+        assert!(conv.convert(&[0u8; 6], 6, 0, 1, Conversion::byte).is_err());
     }
 }

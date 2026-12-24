@@ -322,6 +322,10 @@
         "kind": {
           "$ref": "#/$defs/AssetKind"
         },
+        "lut_colors": {
+          "$ref": "#/$defs/LutColors",
+          "description": "Only LUTs have colours of their own to state."
+        },
         "path": {
           "description": "Relative, forward-slash path under `media/` inside the project folder.",
           "type": "string"
@@ -662,6 +666,9 @@
       "properties": {
         "background": {
           "$ref": "#/$defs/Background"
+        },
+        "color": {
+          "$ref": "#/$defs/ColorSettings"
         },
         "frame_rate": {
           "$ref": "#/$defs/FrameRate"
@@ -1346,6 +1353,21 @@
         }
       ]
     },
+    "ColorBlending": {
+      "description": "How pictures are averaged: in transparency, blurs and resizing.",
+      "oneOf": [
+        {
+          "const": "classic",
+          "description": "By their stored values, as most editors do.",
+          "type": "string"
+        },
+        {
+          "const": "light",
+          "description": "By their light, as a camera would see it.",
+          "type": "string"
+        }
+      ]
+    },
     "ColorFacts": {
       "additionalProperties": false,
       "description": "The colour labels of a video, as the numbers of ITU-T H.273, which every video format uses.",
@@ -1370,7 +1392,7 @@
           "type": "boolean"
         },
         "matrix": {
-          "description": "1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
+          "description": "0 is RGB, 1 is BT.709, 6 is BT.601, 9 is BT.2020, 2 is not known.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -1397,6 +1419,55 @@
         "matrix",
         "bit_depth"
       ],
+      "type": "object"
+    },
+    "ColorPrecision": {
+      "description": "How finely colours are calculated.",
+      "oneOf": [
+        {
+          "const": "standard",
+          "description": "256 levels per channel.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "More than 1,024 levels, for 10-bit video and strong grading. Slower, and twice the memory.",
+          "type": "string"
+        }
+      ]
+    },
+    "ColorRange": {
+      "description": "The brightness and colours a project can hold.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "What every screen shows (BT.709).",
+          "type": "string"
+        },
+        {
+          "const": "hdr",
+          "description": "Highlights brighter than white, and more saturated colours (BT.2020).",
+          "type": "string"
+        }
+      ]
+    },
+    "ColorSettings": {
+      "additionalProperties": false,
+      "description": "The colours of a project. HDR and blending by light always use [`ColorPrecision::High`]; see\n[`ColorSettings::is_high_precision`].",
+      "properties": {
+        "blending": {
+          "$ref": "#/$defs/ColorBlending",
+          "default": "classic"
+        },
+        "precision": {
+          "$ref": "#/$defs/ColorPrecision",
+          "default": "standard"
+        },
+        "range": {
+          "$ref": "#/$defs/ColorRange",
+          "default": "normal"
+        }
+      },
       "type": "object"
     },
     "CropRect": {
@@ -2246,6 +2317,21 @@
       "required": [
         "clip"
       ],
+      "type": "object"
+    },
+    "LutColors": {
+      "additionalProperties": false,
+      "description": "What a LUT expects and what it gives.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        },
+        "output": {
+          "$ref": "#/$defs/TableColors",
+          "default": "normal"
+        }
+      },
       "type": "object"
     },
     "Mark": {
@@ -3418,6 +3504,23 @@
         "width"
       ],
       "type": "object"
+    },
+    "TableColors": {
+      "description": "How the numbers in a LUT are meant.",
+      "oneOf": [
+        {
+          "enum": [
+            "hlg",
+            "pq"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "The values of a normal video file. Log footage counts as one: a camera's LUT gets the log\nvalues the camera recorded.",
+          "type": "string"
+        }
+      ]
     },
     "Teleprompter": {
       "additionalProperties": false,

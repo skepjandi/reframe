@@ -534,6 +534,33 @@ pub(crate) struct Output {
 // SAFETY: owned exclusively, no thread affinity (see `Input`).
 unsafe impl Send for Output {}
 
+/// Copies `size` bytes at `from` into side data of the stream.
+///
+/// # Safety
+/// `par` must be valid codec parameters and `from` must have `size` readable bytes.
+unsafe fn set_side_data(
+    par: *mut sys::AVCodecParameters,
+    kind: sys::AVPacketSideDataType,
+    from: *const u8,
+    size: usize,
+) -> Result<()> {
+    // SAFETY: the caller's; the new buffer has `size` bytes and is owned by the parameters.
+    unsafe {
+        let side = sys::av_packet_side_data_new(
+            &mut (*par).coded_side_data,
+            &mut (*par).nb_coded_side_data,
+            kind,
+            size,
+            0,
+        );
+        if side.is_null() {
+            return Err(ffmpeg_error(sys::AVERROR(12), "av_packet_side_data_new"));
+        }
+        std::ptr::copy_nonoverlapping(from, (*side).data, size);
+    }
+    Ok(())
+}
+
 impl Output {
     pub(crate) fn create(format_name: &str, path: &Path) -> Result<Output> {
         super::init();
@@ -653,6 +680,57 @@ impl Output {
             sys::av_display_rotation_set((*side).data.cast::<i32>(), -ccw_degrees);
         }
         Ok(())
+    }
+
+    /// Sets the brightness data of HDR10 for muxers that write it at the end: the brightest pixel
+    /// and the highest average of a picture (CTA-861.3), and the screen the picture is meant for
+    /// (SMPTE ST 2086): BT.2020 with at least 1,000 nits.
+    pub(crate) fn set_brightness(&mut self, stream: usize, peak: u32, average: u32) -> Result<()> {
+        // SAFETY: ctx is valid; nb_streams bounds the streams array.
+        if stream >= unsafe { self.ctx.as_ref().nb_streams } as usize {
+            return Err(MediaError::InvalidArgument(format!("no stream {stream}")));
+        }
+        let rational = |num: i32, den: i32| sys::AVRational { num, den };
+        // SAFETY: stream < nb_streams, so the entry is a valid stream with allocated codecpar. The
+        // alloc functions return null or a zeroed struct of the size they report. It is copied into
+        // a buffer of that size, owned by the parameters, and freed.
+        unsafe {
+            let par = (**self.ctx.as_ref().streams.add(stream)).codecpar;
+            let mut size = 0usize;
+            let level = sys::av_content_light_metadata_alloc(&mut size);
+            if level.is_null() {
+                return Err(ffmpeg_error(
+                    sys::AVERROR(12),
+                    "av_content_light_metadata_alloc",
+                ));
+            }
+            (*level).MaxCLL = peak as _;
+            (*level).MaxFALL = average as _;
+            let kind = sys::AV_PKT_DATA_CONTENT_LIGHT_LEVEL;
+            let set = set_side_data(par, kind, level.cast(), size);
+            sys::av_free(level.cast());
+            set?;
+
+            let screen = sys::av_mastering_display_metadata_alloc_size(&mut size);
+            if screen.is_null() {
+                return Err(ffmpeg_error(
+                    sys::AVERROR(12),
+                    "av_mastering_display_metadata",
+                ));
+            }
+            let (red, green, blue) = ((708, 292), (170, 797), (131, 46));
+            (*screen).display_primaries =
+                [red, green, blue].map(|(x, y)| [rational(x, 1000), rational(y, 1000)]);
+            (*screen).white_point = [rational(3127, 10_000), rational(3290, 10_000)];
+            (*screen).min_luminance = rational(1, 10_000);
+            (*screen).max_luminance = rational(peak.clamp(1_000, 10_000) as i32, 1);
+            (*screen).has_primaries = 1;
+            (*screen).has_luminance = 1;
+            let kind = sys::AV_PKT_DATA_MASTERING_DISPLAY_METADATA;
+            let set = set_side_data(par, kind, screen.cast(), size);
+            sys::av_free(screen.cast());
+            set
+        }
     }
 
     /// Overrides the stream's codec tag (e.g. `hvc1` so Apple players accept HEVC in MP4).
