@@ -5,6 +5,7 @@
 //! [`Helpers`] runs them, [`Delegating`] gives the main agent the tools for it, and a [`Workshop`]
 //! says what a helper may do, which is never more than the agent that started it.
 
+mod built_in;
 mod definition;
 mod runtime;
 mod saved;

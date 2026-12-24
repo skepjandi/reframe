@@ -1,10 +1,22 @@
 # Agent Helpers
 
-> **Status: Implemented** as a runtime in `crates/agent/src/helpers/`. The first helpers are [#100](https://github.com/skepjandi/reframe/issues/100), helpers that edit are [#126](https://github.com/skepjandi/reframe/issues/126), and the app does not show them yet.
+> **Status: Implemented** in `crates/agent/src/helpers/`, with one built-in helper, the scout. `reframe agent run` uses it; the app does not show helpers yet. A reviewer is [#100](https://github.com/skepjandi/reframe/issues/100), helpers that edit are [#126](https://github.com/skepjandi/reframe/issues/126).
 
 A helper is an agent that the main agent starts for a part of its work: reading three hours of footage, for example. It runs the same loop with a conversation of its own and brings back a short result of a fixed shape. The main conversation grows by the results only.
 
 The idea and many of the rules come from [oh-my-pi](https://github.com/can1357/oh-my-pi) (MIT), rebuilt in Rust for an app that also runs on phones. No code was taken over.
+
+## The scout
+
+`scout` reads and watches long footage and brings back at most twelve moments: file, start, end, quote and reason. The transcript of an hour is about 15,000 tokens `[INFERENCE]`; without a scout it stays in the main conversation and is sent again with every request.
+
+- **Every range it cites is held against the files** before the main agent sees it (`Footage::check`). A file that does not exist, or a time past its end, goes back to the scout with the reason.
+- **It is refused for little footage:** below ten minutes in the whole project the main agent reads faster itself. Ten is a guess until [#94](https://github.com/skepjandi/reframe/issues/94) measured it.
+- Whether a quote was really said is not checked.
+
+There is no "director", "colourist" or "sound designer". Their decisions depend on each other, so the main agent makes them, with [skills](./agent-skills.md).
+
+On the command line, `--helper-model <id>` gives helpers a cheaper model, `--helpers <folder>` adds your own, and `--no-helpers` works without.
 
 ## How it goes
 
@@ -70,7 +82,8 @@ What to do, and how to know that it is done.
 | `skills` | The only [skills](./agent-skills.md) it sees |
 | `model` | `helper` (usual): the model the user chose for helpers, or the main one without a choice. `main`: always the main one |
 | `limits` | At most 40 rounds, 15 minutes and 500,000 tokens |
-| `result` | JSON Schema of an object, in the part all providers read |
+| `least-footage` | Minutes of footage in the project below which it is not started |
+| `result` | JSON Schema of an object, in the part all providers read. Where an object has `media`, `from` and `to`, they are checked against the files |
 
 A file that came with a project does nothing until the user read and trusts its exact text, as with skills.
 
@@ -80,6 +93,6 @@ A file that came with a project does nothing until the user read and trusts its 
 
 ## Evidence
 
-`cargo test -p reframe-agent --features project-tests`: three at once with one that fails and one that reports the wrong shape, the same on a phone's single place, one that never reports, a budget that runs out, stop during requests, a limit reached by helpers alone, the program closed in the middle, messages that arrive at any moment, a helper that tries to start helpers or to edit, and a question of a helper in a real project.
+`cargo test -p reframe-agent --features project-tests`: three at once with one that fails and one that reports the wrong shape, the same on a phone's single place, one that never reports, a budget that runs out, stop during requests, a limit reached by helpers alone, the program closed in the middle, messages that arrive at any moment, a helper that tries to start helpers or to edit, and a question of a helper in a real project. The built-in scout runs against a real file: it cites a time past the end and a file that is not there, and has to correct both.
 
 Not run on Android; the crate has no code for a single platform. When starting a helper is cheaper than doing the work directly is for [#94](https://github.com/skepjandi/reframe/issues/94) to measure.

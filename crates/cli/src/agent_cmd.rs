@@ -7,13 +7,15 @@ use std::sync::Arc;
 use clap::{Args, Subcommand};
 use reframe_agent::conversation::{Conversation, Outcome};
 use reframe_agent::engine::{Engine, Event, Message, Settings, SharedProvider};
-use reframe_agent::model::{ApiKey, Cancel, Capabilities, ModelInfo};
-use reframe_agent::project::ProjectTools;
+use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff, State};
+use reframe_agent::model::{ApiKey, Cancel, Capabilities, ModelInfo, Paced};
+use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
 use reframe_agent::skills::Skilled;
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
 use reframe_skills::Library;
+use reframe_tools::Tool;
 use reframe_tools::desk::Desk;
 use reframe_tools::policy::{Mode, Policy};
 
@@ -37,6 +39,8 @@ pub enum AgentCommand {
         /// Work without skills, to compare.
         #[arg(long)]
         no_skills: bool,
+        #[command(flatten)]
+        helpers: HelperArgs,
     },
     /// The models a key can use.
     Models {
@@ -66,6 +70,43 @@ pub struct ModelArgs {
     /// How often the model may use tools.
     #[arg(long, default_value_t = 60)]
     rounds: u32,
+}
+
+#[derive(Args)]
+pub struct HelperArgs {
+    /// Another, usually cheaper model of the same service for the agent's helpers.
+    #[arg(long)]
+    helper_model: Option<String>,
+    /// A folder with helpers of your own, one .md file each.
+    #[arg(long)]
+    helpers: Option<PathBuf>,
+    /// Work without helpers, to compare.
+    #[arg(long, conflicts_with_all = ["helper_model", "helpers"])]
+    no_helpers: bool,
+}
+
+impl HelperArgs {
+    fn roster(&self) -> Roster {
+        if self.no_helpers {
+            return Roster::default();
+        }
+        let roster = Roster::built_in();
+        let Some(folder) = &self.helpers else {
+            return roster;
+        };
+        let roster = roster.with_mine(folder);
+        for left in roster.left() {
+            eprintln!("  helper {}: {}", left.file, left.reason);
+        }
+        roster
+    }
+}
+
+/// Who does the work, with which know-how.
+pub struct Crew {
+    pub staff: Staff,
+    pub skills: Library,
+    pub roster: Roster,
 }
 
 fn service(text: &str) -> Result<Service, String> {
@@ -108,9 +149,14 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
             plan,
             skill,
             no_skills,
+            helpers,
         } => {
-            let provider = model.service.connect()?;
-            let settings = settings(&*provider, &model)?;
+            let provider: SharedProvider = Arc::new(Paced::new(model.service.connect()?));
+            let main = settings(&*provider, &model.model, model.rounds)?;
+            let helper = helpers.helper_model.as_ref();
+            let helper = helper
+                .map(|name| settings(&*provider, name, model.rounds))
+                .transpose()?;
             let mode = if plan { Mode::Plan } else { Mode::Edit };
             let library = if no_skills {
                 Library::default()
@@ -124,7 +170,16 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
                 skill,
                 ..Message::new(request)
             };
-            let outcome = edit(&project, provider, settings, mode, library, message)?;
+            let crew = Crew {
+                staff: Staff {
+                    provider,
+                    main,
+                    helper,
+                },
+                skills: library,
+                roster: helpers.roster(),
+            };
+            let outcome = edit(&project, crew, mode, message)?;
             match outcome {
                 Outcome::Finished => Ok(()),
                 other => Err(format!("the agent stopped before it was done: {other:?}")),
@@ -136,32 +191,26 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
 /// Asks the provider what the model can do. One that does not say gets the usual.
 fn settings(
     provider: &dyn reframe_agent::model::Provider,
-    args: &ModelArgs,
+    name: &str,
+    rounds: u32,
 ) -> Result<Settings, String> {
     let models = provider
         .models(&Cancel::new())
         .map_err(|error| error.to_string())?;
     let known = models
         .into_iter()
-        .find(|model: &ModelInfo| model.id == args.model);
+        .find(|model: &ModelInfo| model.id == name);
     let capabilities = known.map_or_else(Capabilities::default, |model| model.capabilities);
     if !capabilities.tools {
-        return Err("this model cannot use tools, which editing needs".to_owned());
+        return Err(format!("{name} cannot use tools, which editing needs"));
     }
-    let mut settings = Settings::new(&args.model, capabilities);
-    settings.limits.rounds = args.rounds;
+    let mut settings = Settings::new(name, capabilities);
+    settings.limits.rounds = rounds;
     Ok(settings)
 }
 
 /// One request on the project in `folder`. The agent runs on a thread, the project stays here.
-pub fn edit(
-    folder: &Path,
-    provider: SharedProvider,
-    settings: Settings,
-    mode: Mode,
-    library: Library,
-    message: Message,
-) -> Result<Outcome, String> {
+pub fn edit(folder: &Path, crew: Crew, mode: Mode, message: Message) -> Result<Outcome, String> {
     let mut state = EditorState::with_audio(silent_factory());
     let summary = state
         .open_project(folder, false)
@@ -171,12 +220,32 @@ pub fn edit(
     }
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::alone(mode, ["export"]));
-    let tools = ProjectTools::new(caller, |tool| {
-        !matches!(tool.name, "ask_user" | "show_user")
-    });
-    let tools = Skilled::new(tools, library);
-    let conversation = Conversation::create(&folder.join("conversations"));
-    let mut conversation = conversation.map_err(|error| error.to_string())?;
+    // Nobody sits at a screen.
+    let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user");
+    let place = folder.join("conversations");
+    let mut conversation = Conversation::create(&place).map_err(|error| error.to_string())?;
+    let kept = Conversation::helpers_folder(&place, conversation.id());
+    let kept = kept.map_err(|error| error.to_string())?;
+    let workshop = ProjectWorkshop {
+        caller: caller.clone(),
+        skills: crew.skills.clone(),
+        offered,
+    };
+    let Staff {
+        provider,
+        main: settings,
+        ..
+    } = crew.staff.clone();
+    let helpers = Helpers::new(
+        crew.staff,
+        crew.roster,
+        workshop,
+        Room::DESKTOP,
+        Some(kept),
+        report,
+    );
+    let tools = Skilled::new(ProjectTools::new(caller, offered), crew.skills);
+    let tools = Delegating::new(tools, helpers);
     let agent = std::thread::Builder::new().name("agent".to_owned());
     let agent = agent.spawn(move || {
         Engine {
@@ -193,6 +262,18 @@ pub fn edit(
     desk.attend(&mut state, || agent.is_finished())
         .map_err(|error| error.to_string())?;
     agent.join().map_err(|_| "the agent broke".to_owned())
+}
+
+fn report(helper: &Helper) {
+    let how = match (helper.state, &helper.reason) {
+        (State::Queued | State::Waiting, _) => return,
+        (State::Running, _) => "begins".to_owned(),
+        (State::Done, _) if helper.partial => "ran out of budget and told what it had".to_owned(),
+        (State::Done, _) => "is done".to_owned(),
+        (_, Some(reason)) => format!("could not do it: {reason}"),
+        (_, None) => "was stopped".to_owned(),
+    };
+    eprintln!("  {} {how}", helper.name);
 }
 
 /// Words go to standard output; what the agent does goes beside it.

@@ -16,10 +16,12 @@ use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
 use crate::policy::{Approval, Decision, Policy, Step};
-use crate::{Effect, Job, Question, Reply, Started};
+use crate::{Effect, Footage, Job, Question, Reply, Started};
 
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
+/// For a question the owner of the project answers at once.
+const PATIENCE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(50);
 const MAX_TURNS: usize = 200;
 
@@ -50,6 +52,9 @@ enum Order {
         agent: String,
         tools: Vec<String>,
         effect: Effect,
+    },
+    Footage {
+        answer: Sender<Footage>,
     },
     EndTurn {
         seat: u64,
@@ -304,6 +309,9 @@ impl Desk {
                 };
                 self.seats.insert(seat, entry);
             }
+            Order::Footage { answer } => {
+                let _ = answer.send(Footage::of(state));
+            }
             Order::EndTurn { seat, name } => {
                 let Some(place) = self.seats.get_mut(&seat) else {
                     return;
@@ -484,6 +492,15 @@ impl Caller {
                 numbers: Arc::clone(&self.seat.numbers),
             }),
         }
+    }
+
+    /// The files of the project and their lengths. `None` when the project is not open any more.
+    pub fn footage(&self) -> Option<Footage> {
+        let (answer, answers) = channel();
+        if !self.send(Order::Footage { answer }) {
+            return None;
+        }
+        answers.recv_timeout(PATIENCE).ok()
     }
 
     /// Hands a call in and waits for the answer.

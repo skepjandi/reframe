@@ -63,6 +63,23 @@ pub trait Workshop: Send + Sync {
     /// # Errors
     /// In words for the main agent.
     fn tools(&self, name: &str, definition: &Definition) -> Result<Box<dyn Tools>, String>;
+
+    /// Whether there is enough to do for it. A helper that is started for little costs more than it
+    /// saves.
+    ///
+    /// # Errors
+    /// In words for the main agent, which does the work itself then.
+    fn is_worth_it(&self, _: &Definition) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Holds what a helper reports against what is really there.
+    ///
+    /// # Errors
+    /// In words for the helper, which corrects itself.
+    fn check(&self, _result: &Value) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 type OnChange = Arc<dyn Fn(&Helper) + Send + Sync>;
@@ -101,7 +118,7 @@ struct Shared {
     inner: Mutex<Inner>,
     changed: Condvar,
     roster: Roster,
-    workshop: Box<dyn Workshop>,
+    workshop: Arc<dyn Workshop>,
     room: Room,
     place: Option<PathBuf>,
     on_change: OnChange,
@@ -149,7 +166,7 @@ impl Helpers {
                 }),
                 changed: Condvar::new(),
                 roster,
-                workshop: Box::new(workshop),
+                workshop: Arc::new(workshop),
                 room,
                 place,
                 on_change: Arc::new(on_change),
@@ -229,13 +246,11 @@ impl Helpers {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        if self.roster().get(agent).is_none() {
-            return Err(format!(
-                "there is no helper {agent:?}; there are: {}",
-                known()
-            ));
-        }
+        let definition = self.roster().get(agent);
+        let definition = definition
+            .ok_or_else(|| format!("there is no helper {agent:?}; there are: {}", known()))?;
         fits(task)?;
+        self.shared.workshop.is_worth_it(definition)?;
         let changes = self.changes();
         let mut inner = self.inner();
         let of_turn = |entry: &&Entry| entry.helper.turn.as_deref() == Some(turn);
@@ -583,7 +598,7 @@ impl Helpers {
         drop(changes);
 
         let tools = match self.shared.workshop.tools(name, definition) {
-            Ok(tools) => Reporting::new(tools, definition.result.clone()),
+            Ok(tools) => Reporting::new(tools, definition, Arc::clone(&self.shared.workshop)),
             Err(reason) => return End::failed(&reason),
         };
         let run = Run {

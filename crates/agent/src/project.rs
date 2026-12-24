@@ -6,6 +6,7 @@ use reframe_media::CancelToken;
 use reframe_skills::Library;
 use reframe_tools::desk::{Caller, Turn as DeskTurn};
 use reframe_tools::{Call, Effect, Part, Tool, ToolError};
+use serde_json::Value;
 
 use crate::engine::{ToolOutput, Tools, TurnTag};
 use crate::helpers::{Definition, Workshop};
@@ -18,7 +19,7 @@ pub struct ProjectTools {
 }
 
 impl ProjectTools {
-    /// Offers the tools `offered` lets through; the desk checks each call again.
+    /// Offers the tools `offered` lets through, and no others. What a call may do, the desk checks.
     pub fn new(caller: Caller, offered: impl Fn(&Tool) -> bool) -> ProjectTools {
         let tools = reframe_tools::catalogue().into_iter();
         let specs = tools.filter(offered).map(|tool| ToolSpec {
@@ -44,6 +45,10 @@ impl Tools for ProjectTools {
     }
 
     fn call(&self, turn: &TurnTag, call: &ToolCall, cancel: &Cancel) -> ToolOutput {
+        // A question to a user who is not there would wait for ever.
+        if !self.specs.iter().any(|spec| spec.name == call.name) {
+            return ToolOutput::error(format!("the tool {:?} was not given to you", call.name));
+        }
         let token = CancelToken::new();
         let theirs = token.clone();
         let _hook = cancel.on_cancel(move || theirs.cancel());
@@ -86,8 +91,8 @@ fn told(error: &ToolError) -> String {
 pub struct ProjectWorkshop {
     pub caller: Caller,
     pub skills: Library,
-    /// Whether the user lets pictures be sent.
-    pub pictures: bool,
+    /// What the main agent is offered. A helper is not offered more.
+    pub offered: fn(&Tool) -> bool,
 }
 
 const MOST: Effect = Effect::View;
@@ -109,7 +114,7 @@ impl Workshop for ProjectWorkshop {
         let offered = |tool: &Tool| {
             definition.tools.iter().any(|wanted| wanted == tool.name)
                 && tool.effect <= MOST
-                && (self.pictures || tool.name != "look")
+                && (self.offered)(tool)
         };
         let tools = ProjectTools::new(caller, offered);
         Ok(Box::new(Skilled::new(
@@ -117,4 +122,22 @@ impl Workshop for ProjectWorkshop {
             self.skills.only(&definition.skills),
         )))
     }
+
+    fn is_worth_it(&self, definition: &Definition) -> Result<(), String> {
+        let least = f64::from(definition.least_footage) * 60.0;
+        let footage = self.caller.footage().ok_or(GONE)?;
+        if footage.seconds() < least {
+            return Err(format!(
+                "all footage together is shorter than {} minutes; read it yourself, which costs less",
+                definition.least_footage
+            ));
+        }
+        Ok(())
+    }
+
+    fn check(&self, result: &Value) -> Result<(), String> {
+        self.caller.footage().ok_or(GONE)?.check(result)
+    }
 }
+
+const GONE: &str = "the project is not open any more";

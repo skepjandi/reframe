@@ -56,6 +56,15 @@ Not verified: on a real phone, where a skill can be written, pasted or loaded fr
 - **New permissions:** the Android app asks for internet access, and the Mac App Store build may connect to the network. Both are for the provider you set up. There is still no server of ours, no account and no tracking.
 
 Not verified: with a real provider or a paid key, on a real phone, and with the key stores of Windows and Linux.
+### feat(agent): a scout for long footage
+
+**Area:** `feat(agent)`, `feat(cli)`
+
+- For projects with ten minutes of footage or more, the agent can send scouts through the files. They bring back moments with exact times, and a time that does not exist in the file is sent back to them.
+- `reframe agent run --helper-model <id>` gives them a cheaper model, `--helpers <folder>` adds helpers of your own.
+- Fixed: a model that called a tool it was not offered, such as a question where nobody sits at the screen, could wait for ever.
+
+Not measured yet: how much a scout saves.
 
 ### feat(agent): a runtime for helpers
 
