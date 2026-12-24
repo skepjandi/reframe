@@ -12,6 +12,7 @@ my-video.reframe/
 ├── media/              # imported sources; the only place assets may live
 ├── analysis/           # what was measured in the videos (disposable; see Analysis)
 ├── conversations/      # what was said to the agent, and what it did (not copied by Duplicate)
+│   └── <id>.helpers/   # the same for the helpers of one conversation
 ├── exports/            # videos the agent exported
 ├── cache/              # thumbnails, waveforms, proxies (disposable; created by the engine)
 ├── autosave/

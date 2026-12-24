@@ -14,9 +14,11 @@ use common::Bench;
 use reframe_agent::conversation::{Conversation, Outcome};
 use reframe_agent::engine::{Engine, Event, Message, Settings};
 use reframe_agent::fake::{Fake, Step};
+use reframe_agent::helpers::{Definition, Delegating, Helpers, Room, Roster, Staff, State};
 use reframe_agent::model::{Block, Cancel, Capabilities, Request};
-use reframe_agent::project::ProjectTools;
+use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_session::state::EditorState;
+use reframe_skills::Library;
 use reframe_tools::desk::{Answer, Asked, Desk};
 use reframe_tools::policy::{Decision, Mode, Policy};
 use serde_json::{Value, json};
@@ -299,4 +301,115 @@ fn a_model_that_obeys_hostile_text_does_no_harm_through_the_whole_loop() {
     let names = std::fs::read_dir(bench.folder.path().join("project")).unwrap();
     let names: Vec<_> = names.flatten().map(|entry| entry.file_name()).collect();
     assert!(!names.iter().any(|name| name == "exports"), "{names:?}");
+}
+
+#[test]
+fn a_helper_reads_the_open_project_and_cannot_change_it() {
+    let mut bench = Bench::new();
+    bench.edit(json!([{ "do": "add_media", "media": bench.video.0 }]));
+    let mut state = bench.state;
+    let before = state.project().clone();
+    let revision = state.revision();
+    let scout = "---\nname: scout\ndescription: d\ntools: get_project apply_edits export ask_user\nskills: rough-cut\nresult: |\n  { \"type\": \"object\", \"properties\": { \"answer\": { \"type\": \"string\" } } }\n---\nLook.";
+    let one = |tool: &str, arguments: Value| (tool.to_owned(), arguments);
+    let mark = json!({ "label": "x", "base_revision": revision, "edits": [{ "do": "add_marker", "at": "1" }] });
+    let theirs = Fake::new([
+        Step::decide(move |request| {
+            let tools: Vec<&str> = request
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            assert_eq!(
+                tools,
+                ["get_project", "ask_user", "use_skill", "report", "plan"]
+            );
+            assert!(!request.tools[2].description.contains("captions"));
+            Step::Call(
+                String::new(),
+                vec![
+                    one("get_project", json!({})),
+                    one("apply_edits", mark),
+                    one("export", json!({ "name": "x" })),
+                    one("look", json!({})),
+                    one(
+                        "ask_user",
+                        json!({ "question": "Which sea?", "options": ["North", "South"] }),
+                    ),
+                ],
+            )
+        }),
+        Step::decide(|request| {
+            let results =
+                request
+                    .turns
+                    .last()
+                    .unwrap()
+                    .blocks
+                    .iter()
+                    .filter_map(|block| match block {
+                        Block::ToolResult(result) => Some(result.is_error),
+                        _ => None,
+                    });
+            assert_eq!(
+                results.collect::<Vec<_>>(),
+                [false, true, true, true, false]
+            );
+            Step::call("report", json!({ "answer": answer(request) }))
+        }),
+    ]);
+    let mine = Fake::new([
+        Step::call(
+            "delegate",
+            json!({ "tasks": [{ "agent": "scout", "task": "Look at it" }] }),
+        ),
+        Step::Say("I wait.".into()),
+        Step::Say("Thanks.".into()),
+    ]);
+    let mut desk = Desk::new(Arc::new(|| {}));
+    let caller = desk.seat("Reframe", Policy::new(Mode::Edit));
+    let settings = Settings::new("fake", Capabilities::default());
+    let staff = Staff {
+        provider: Arc::new(theirs.clone()),
+        main: settings.clone(),
+        helper: None,
+    };
+    let roster = Roster::new(vec![Definition::parse(scout, None).unwrap()]).unwrap();
+    let workshop = ProjectWorkshop {
+        caller: caller.clone(),
+        skills: Library::built_in(),
+        pictures: true,
+    };
+    let helpers = Helpers::new(staff, roster, workshop, Room::DESKTOP, None, |_| ());
+    let tools = Delegating::new(ProjectTools::new(caller, |_| true), helpers.clone());
+    let agent = std::thread::spawn(move || {
+        Engine {
+            provider: &mine,
+            tools: &tools,
+            settings: &settings,
+            mailbox: &(),
+            cancel: &Cancel::new(),
+            on_event: &mut |_| (),
+        }
+        .run(&mut Conversation::unsaved(), Message::new("Go"))
+    });
+    let limit = Instant::now() + Duration::from_secs(60);
+    let mut waited = false;
+    while !agent.is_finished() {
+        desk.wait(&mut state, Duration::from_millis(5));
+        let asks = desk.questions();
+        let names: Vec<String> = asks.iter().map(|ask| ask.agent.clone()).collect();
+        helpers.waiting_for_user(&names);
+        for ask in asks {
+            assert_eq!(ask.agent, "scout-1");
+            waited |= helpers.list()[0].state == State::Waiting;
+            desk.answer(ask.id, Answer::Text("North".into()), &mut state)
+                .unwrap();
+        }
+        assert!(Instant::now() < limit, "{:?}", helpers.list());
+    }
+    assert_eq!(agent.join().unwrap(), Outcome::Finished);
+    assert!(waited);
+    assert_eq!(helpers.list()[0].result, Some(json!({ "answer": "North" })));
+    assert_eq!(state.project(), &before);
 }
