@@ -860,7 +860,7 @@ fn last_words(conversation: &Conversation) -> String {
 }
 
 /// The conversation as plain words, for a model that did not take part in it. Long results are cut.
-pub(crate) fn retell(turns: &[Turn]) -> String {
+pub fn retell(turns: &[Turn]) -> String {
     const LONGEST: usize = 1_500;
     const WHOLE: usize = 60_000;
     let mut lines = Vec::new();

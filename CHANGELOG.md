@@ -8,6 +8,33 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): know the footage before you ask, and see the data used
+
+**Area:** `feat(app)`, `feat(mobile)`
+
+- Once an agent is set up, reframe looks through your media files on this device while the editor rests, so the first question about them is answered sooner. Nothing is sent for this. It waits while you play, record or export, and while a phone is warm or saves power.
+- On phones and tablets the chat shows how much data went to and from the provider since the app started.
+
+Not verified: battery use on a real phone.
+
+### feat(app): continue a request that was cut off
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- If the app was closed, the connection broke or you pressed *Stop*, the chat says what was not finished and offers *Continue*, also after a restart. The agent then looks at what is there already before it goes on.
+
+Not verified: on a phone whose system ended the app.
+
+### feat(app): use an agent you already have in the chat
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- On a computer, Claude Code, Codex, Gemini CLI, opencode or another agent that speaks the Agent Client Protocol can work in reframe's chat. It uses the account you have there, so reframe needs no key.
+- It edits only through reframe's own tools: you see every step, and one undo takes back everything it did for a message. After *Stop* it cannot change anything more.
+- It is a program of its own with your access to the computer. reframe says so before it starts one, and never starts anything named in a project.
+
+Not verified: a full turn with a real, signed-in agent.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
@@ -93,6 +120,7 @@ Not measured yet: how much a scout saves.
 - A draft is a copy of the project that somebody else works in while you go on editing. It comes into the project as one undo step, together with what you did meanwhile.
 - When both changed the same thing, nothing is applied, and you read what clashes. Nothing is ever merged by guessing.
 - Unfinished drafts are still there after a crash. A project has 8 at most. Media files are never copied for them.
+
 ### fix(agent): lose nothing when the app is closed in the middle of a request
 
 **Area:** `fix(agent)`, `fix(ui)`
@@ -128,6 +156,7 @@ No helper is part of reframe yet.
 - A project can hold its purpose, audience, platform, length, format, tone, and what must or must not be in it. The agent fills in what it understands and works by it.
 - What you set yourself the agent cannot change. Every change can be undone.
 - The app has no screen for it yet.
+
 ### feat(fx): rich text
 
 **Area:** `feat(fx)`, `feat(core)`, `feat(render)`

@@ -42,7 +42,7 @@ What a phone reports about itself reaches the app through `crates/app/src/device
 
 | Reported | Android | iOS | What the app does |
 |---|---|---|---|
-| Warm, or saving power | Thermal status *moderate*; battery saver | `thermalState` *fair*; low power mode | Looking through footage ahead of time waits |
+| Warm, or saving power | Thermal status *moderate*; battery saver | `thermalState` *fair*; low power mode | Looking through footage ahead of time waits, and the chat says so |
 | Hot | *Severe* and above | *Serious* and above | the same |
 | Memory runs short, or the app is out of sight | `onTrimMemory` | Memory warning; entering the background | Cached pictures and idle decoders of the preview and the thumbnails are given back |
 

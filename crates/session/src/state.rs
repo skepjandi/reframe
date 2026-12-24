@@ -1716,8 +1716,10 @@ impl EditorState {
     /// Whether media files are looked through ahead of time, while the editor rests, and not only
     /// when something asks for it.
     pub fn set_index_ahead(&mut self, on: bool) {
-        self.index_ahead = on;
-        self.pace_footage();
+        if self.index_ahead != on {
+            self.index_ahead = on;
+            self.pace_footage();
+        }
     }
 
     /// How much the device can take at the moment. Work ahead of time waits until it is calm.
@@ -1726,6 +1728,11 @@ impl EditorState {
             self.strain = strain;
             self.pace_footage();
         }
+    }
+
+    /// Work ahead of time would go on if the device were not warm or saving power.
+    pub fn rests_for_the_device(&self) -> bool {
+        self.index_ahead && self.strain != Strain::Calm
     }
 
     /// Writes speech down with `engine` instead of the installed models.

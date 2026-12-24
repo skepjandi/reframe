@@ -8,7 +8,11 @@ Modal {
     property var settings: ({ services: [], models: [], test: { state: "none" }, connect: { available: false } })
     property var run: function (action, args) { return ({ ok: false }) }
     property var requests: null
+    // the user's own agent does the work instead of a provider
+    readonly property bool own: !!settings.agent
     readonly property var service: {
+        if (own)
+            return null
         for (var i = 0; i < settings.services.length; i++)
             if (settings.services[i].id === settings.service)
                 return settings.services[i]
@@ -40,9 +44,18 @@ Modal {
         width: parent.width - 2 * Theme.space4
         spacing: Theme.space2
 
-        Heading { text: "Provider" }
-        Hint { text: "Your messages go from this device straight to the provider you choose. It charges your account there. Without one, everything else in the app works as before." }
+        OwnAgent {
+            visible: root.settings.connect.available
+            width: parent.width
+            settings: root.settings
+            run: root.run
+            onLinkRequested: address => root.linkRequested(address)
+        }
+
+        Heading { visible: !root.own; text: "Provider"; topPadding: Theme.space2 }
+        Hint { visible: !root.own; text: "Your messages go from this device straight to the provider you choose. It charges your account there. Without one, everything else in the app works as before." }
         Dropdown {
+            visible: !root.own
             width: parent.width
             name: "Provider"
             placeholder: "Choose a provider"
@@ -74,14 +87,14 @@ Modal {
             }
         }
         Hint {
-            visible: !!root.settings.key_store
+            visible: !root.own && !!root.settings.key_store
             color: Theme.danger
             text: root.settings.key_store === "locked"
                   ? "The system's key store is locked or refused access. Unlock it and choose the provider again."
                   : "This system has no key store. On Linux, install and start a Secret Service such as GNOME Keyring or KWallet. The app never writes keys to a file."
         }
         Btn {
-            visible: !!root.settings.key_store
+            visible: !root.own && !!root.settings.key_store
             text: "Keep keys until the app closes"
             onActivated: root.run("keep_for_session", {})
         }

@@ -27,14 +27,19 @@ use zeroize::Zeroizing;
 
 use crate::chat::Chat;
 use crate::context;
+#[cfg(feature = "connect")]
+use crate::outside::{self, Heard, Opening, Outside};
 use crate::provider::{Chosen, Gate, Rules};
 use crate::secrets::{SecretError, SecretStore, SessionStore};
-use crate::settings::{Model, Settings};
+use crate::settings::{Choice, Model, Settings};
 use crate::skills::Skills;
 
 /// Words are drawn this often while they arrive, not one by one.
 const WORDS: Duration = Duration::from_millis(50);
 const FOLDER: &str = "conversations";
+/// In the settings folder: where the user's own agents start. Empty, and never the project's folder.
+#[cfg(feature = "connect")]
+const OUTSIDE: &str = "outside-agents";
 /// In the settings folder: the user's own helpers.
 const HELPERS: &str = "helpers";
 const ROOM: Room = if cfg!(any(target_os = "ios", target_os = "android")) {
@@ -49,9 +54,11 @@ const MAX_SKILL: usize = 64 * 1024;
 pub const ACTIONS: &[&str] = &[
     "accept",
     "accept_draft",
+    "agree_agent",
     "answer",
     "change_waiting",
     "changes",
+    "choose_agent",
     "choose_model",
     "choose_service",
     "compare",
@@ -65,10 +72,12 @@ pub const ACTIONS: &[&str] = &[
     "drop_draft",
     "edit_skill",
     "exported_file",
+    "find_agents",
     "guess_key",
     "helper_chat",
     "import_skill",
     "keep_for_session",
+    "leave_agent",
     "look_at_draft",
     "new_conversation",
     "new_skill",
@@ -79,6 +88,7 @@ pub const ACTIONS: &[&str] = &[
     "send",
     "sent",
     "set_address",
+    "set_agent_option",
     "set_key",
     "set_limit",
     "set_mode",
@@ -171,9 +181,17 @@ pub struct Assistant {
     drawn: Instant,
     words: bool,
     status_changed: bool,
+    /// Work ahead of time waits for the device to cool down.
+    resting: bool,
     settings_changed: bool,
     #[cfg(feature = "connect")]
     connection: crate::connect::Connection,
+    /// The user's own agent, while it runs.
+    #[cfg(feature = "connect")]
+    outside: Option<Outside>,
+    /// The last thing it wanted to be known, apart from the conversation.
+    #[cfg(feature = "connect")]
+    notice: Option<String>,
 }
 
 type Outcome = Result<Value, String>;
@@ -255,9 +273,14 @@ impl Assistant {
             drawn: Instant::now(),
             words: false,
             status_changed: true,
+            resting: false,
             settings_changed: true,
             #[cfg(feature = "connect")]
             connection: crate::connect::Connection::default(),
+            #[cfg(feature = "connect")]
+            outside: None,
+            #[cfg(feature = "connect")]
+            notice: None,
         }
     }
 
@@ -377,8 +400,24 @@ impl Assistant {
         self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
     }
 
-    /// Why the agent cannot work yet: `no_provider`, `no_key`, `no_model`, `no_consent`, or `ready`.
+    /// The user's own agent, if one is chosen and this build and system can start it.
+    fn own_agent(&self) -> Option<&Choice> {
+        // The Mac App Store's sandbox would hold the program too.
+        let boxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+        let choice = self.settings.outside.as_ref();
+        choice.filter(|_| cfg!(feature = "connect") && !boxed)
+    }
+
+    /// Why the agent cannot work yet: `no_provider`, `no_key`, `no_model`, `no_consent`,
+    /// `no_agent_consent`, or `ready`.
     fn readiness(&self) -> &'static str {
+        if let Some(choice) = self.own_agent() {
+            return if choice.agreed {
+                "ready"
+            } else {
+                "no_agent_consent"
+            };
+        }
         let Some(service) = self.settings.service else {
             return "no_provider";
         };
@@ -443,6 +482,7 @@ impl Assistant {
             }),
             "signing_in": self.signing.as_ref().map(|(_, url)| url),
             "connect": connect,
+            "agent": self.own_agent(),
             "skills": self.skills.json(),
             "skill_problem": self.problem,
         })
@@ -548,6 +588,12 @@ impl Assistant {
         Conversation::helpers_folder(&self.place()?, conversation).ok()
     }
 
+    /// What the last request was about, if it did not get to its end and nothing runs.
+    fn unfinished(&self) -> Option<String> {
+        let idle = self.turn.is_none();
+        idle.then(|| self.chat.unfinished()).flatten()
+    }
+
     fn list(&mut self) {
         let place = self.place();
         self.saved = place
@@ -598,6 +644,11 @@ impl Assistant {
             helpers.stop_all();
         }
         self.at_work.clear();
+        #[cfg(feature = "connect")]
+        if let Some(outside) = self.outside.take() {
+            self.caller = None;
+            self.conversation = Some(outside.close());
+        }
         if let Some(agent) = self.agent.take() {
             // A running turn is stopped first; its calls are answered by the desk, which nobody
             // serves here. Dropping the seat answers them.
@@ -643,16 +694,22 @@ impl Assistant {
             return Err("a message has 1 to 50,000 letters".to_owned());
         }
         let skill = match hand::command(self.skills.library(), words) {
+            // The user's own agent has commands of its own that look the same.
+            Some(Err(_)) if self.own_agent().is_some() => None,
             Some(found) => Some(found.map_err(|error| error.to_string())?.id()),
             None => None,
         };
+        #[cfg(feature = "connect")]
+        if self.own_agent().is_some() {
+            return self.send_outside(state, words, &message.without, skill.as_deref());
+        }
         if self.outdated && !self.is_working() {
             self.close_agent();
         }
         self.start_agent()?;
         let chips = context::chips(state, self.seen);
         let sent = Message {
-            context: context::text(&chips, &message.without),
+            context: context::text(&chips, &message.without, self.unfinished().is_some()),
             skill,
             ..Message::new(words)
         };
@@ -671,9 +728,117 @@ impl Assistant {
         Ok(json!({ "message": id }))
     }
 
+    /// Says something to the user's own agent, and starts it for the first message.
+    #[cfg(feature = "connect")]
+    fn send_outside(
+        &mut self,
+        state: &EditorState,
+        words: &str,
+        without: &[String],
+        skill: Option<&str>,
+    ) -> Outcome {
+        self.start_outside()?;
+        let chips = context::chips(state, self.seen);
+        let mut context: Vec<String> = context::text(&chips, without, self.unfinished().is_some())
+            .into_iter()
+            .collect();
+        if let Some(skill) = skill {
+            // The user's own ones are not on the server, so the text goes along.
+            let library = self.skills.library();
+            let skill = library.find(skill).map_err(|error| error.to_string())?;
+            context.push(hand::give(library, skill, None)?.text);
+        }
+        let outside = self.outside.as_mut();
+        let outside = outside.ok_or("the agent could not be started")?;
+        let id = outside.send(Message {
+            context: (!context.is_empty()).then(|| context.join("\n\n")),
+            ..Message::new(words)
+        });
+        self.texts.push((id, words.to_owned()));
+        self.notice = None;
+        self.status_changed = true;
+        Ok(json!({ "message": id }))
+    }
+
+    #[cfg(feature = "connect")]
+    fn start_outside(&mut self) -> Result<(), String> {
+        if self.outside.is_some() {
+            return Ok(());
+        }
+        let choice = self.own_agent().ok_or("choose an agent first")?;
+        let places = reframe_acp::Places::of_this_computer();
+        let (name, command) = outside::command(choice, &places)?;
+        let folder = match &self.folder {
+            Some(folder) => folder.join(OUTSIDE).join(&choice.id),
+            None => std::env::temp_dir().join("reframe-agent").join(&choice.id),
+        };
+        self.close_agent();
+        let conversation = match (self.conversation.take(), self.place()) {
+            (Some(conversation), _) => conversation,
+            (None, Some(place)) => Conversation::create(&place).map_err(|e| e.to_string())?,
+            (None, None) => Conversation::unsaved(),
+        };
+        conversation.id().clone_into(&mut self.current);
+        let caller = self.desk.seat(&name, Policy::new(self.settings.mode));
+        let opened = Outside::open(Opening {
+            name,
+            command,
+            places,
+            folder,
+            caller: caller.clone(),
+            conversation,
+            wake: Arc::clone(&self.wake),
+        });
+        match opened {
+            Ok(outside) => {
+                self.caller = Some(caller);
+                self.outside = Some(outside);
+                Ok(())
+            }
+            Err((reason, conversation)) => {
+                self.conversation = Some(conversation);
+                Err(reason)
+            }
+        }
+    }
+
+    /// Takes in what the user's own agent said, and lets it go on.
+    #[cfg(feature = "connect")]
+    fn hear_outside(&mut self, state: &EditorState) {
+        let Some(outside) = &mut self.outside else {
+            return;
+        };
+        // What waits begins first: if the program is gone already, that turn says why.
+        let mut heard = outside.go_on();
+        heard.extend(outside.hear());
+        heard.extend(outside.go_on());
+        if !heard.is_empty() {
+            self.status_changed = true;
+        }
+        for heard in heard {
+            match heard {
+                Heard::Event(event) => self.take(event, state),
+                Heard::Notice(text) => self.notice = Some(text),
+                Heard::Ended => {
+                    // The next message starts it again. What waited is not lost without a word.
+                    let unsaid: Vec<String> =
+                        self.texts.iter().map(|(_, text)| text.clone()).collect();
+                    if !unsaid.is_empty() {
+                        self.notice = Some(format!("Not sent: {}", unsaid.join(" / ")));
+                    }
+                    self.close_agent();
+                    return;
+                }
+            }
+        }
+    }
+
     fn start_agent(&mut self) -> Result<(), String> {
         if self.agent.is_some() {
             return Ok(());
+        }
+        if self.own_agent().is_some() {
+            return Err("the agent you chose has helpers of its own".to_owned());
         }
         let staff = self.staff().ok_or("no_model")?;
         let conversation = match (self.conversation.take(), self.place()) {
@@ -773,6 +938,12 @@ impl Assistant {
     /// Does what others left to do: calls of agents, their reports, results for the settings.
     pub fn poll(&mut self, state: &mut EditorState) {
         self.follow(state);
+        // Only for someone who works with an agent: it takes time and power.
+        state.set_index_ahead(self.readiness() == "ready");
+        if self.resting != state.rests_for_the_device() {
+            self.resting = !self.resting;
+            self.status_changed = true;
+        }
         while let Ok(done) = self.done.1.try_recv() {
             self.finish(done);
         }
@@ -786,6 +957,8 @@ impl Assistant {
             }
             self.events = Some(events);
         }
+        #[cfg(feature = "connect")]
+        self.hear_outside(state);
         // One is ready when its helper has left the desk, which nobody else tells.
         let drafts = state.drafts().into_iter().filter(|draft| draft.finished);
         let drafts: Vec<u32> = drafts.map(|draft| draft.number).collect();
@@ -793,7 +966,7 @@ impl Assistant {
             self.drafts = drafts;
             self.status_changed = true;
         }
-        let questions = self.desk.questions();
+        let questions = self.questions();
         if self.chat.ask(&questions) {
             self.status_changed = true;
         }
@@ -819,7 +992,16 @@ impl Assistant {
     }
 
     pub fn wants_attention(&self) -> bool {
-        !self.desk.questions().is_empty()
+        !self.questions().is_empty()
+    }
+
+    /// Everything somebody waits for the user to answer.
+    fn questions(&self) -> Vec<reframe_tools::desk::Ask> {
+        #[allow(unused_mut)]
+        let mut questions = self.desk.questions();
+        #[cfg(feature = "connect")]
+        questions.extend(self.outside.iter().flat_map(Outside::asks));
+        questions
     }
 
     // ------------------------------------------------------------ what the interface shows
@@ -857,11 +1039,43 @@ impl Assistant {
         let waiting = waiting.iter().map(|waiting| {
             json!({ "id": waiting.id, "text": waiting.text, "after": waiting.when == When::After })
         });
+        #[allow(unused_mut)]
+        let mut waiting: Vec<Value> = waiting.collect();
+        #[allow(unused_mut)]
+        let mut own = Value::Null;
+        #[cfg(feature = "connect")]
+        if let Some(outside) = &self.outside {
+            waiting.extend(outside.waiting());
+            let settings = outside.settings.iter().map(|setting| {
+                let choices = setting.choices.iter();
+                let choices = choices.map(|c| json!({ "value": c.value, "label": c.name }));
+                json!({ "id": setting.id, "name": setting.name, "current": setting.current,
+                    "choices": choices.collect::<Vec<_>>() })
+            });
+            let commands = outside.commands.iter();
+            let commands =
+                commands.map(|c| json!({ "call": c.name, "description": c.description }));
+            let used = outside.used.as_ref();
+            own = json!({
+                "name": outside.name,
+                "settings": settings.collect::<Vec<_>>(),
+                "commands": commands.collect::<Vec<_>>(),
+                "context": used.map(|(tokens, _)| tokens),
+                "cost": used.and_then(|(_, cost)| cost.as_ref()),
+            });
+        }
+        #[cfg(feature = "connect")]
+        let notice = self.notice.as_deref();
+        #[cfg(not(feature = "connect"))]
+        let notice: Option<&str> = None;
         let (usage, cost) = self.usage;
         json!({
+            "own_agent": own,
+            "notice": notice,
             "ready": self.readiness(),
             "working": self.turn.is_some(),
-            "waiting": waiting.collect::<Vec<_>>(),
+            "unfinished": self.unfinished().filter(|_| waiting.is_empty()),
+            "waiting": waiting,
             "chips": context::chips(state, self.seen),
             "mode": self.settings.mode,
             "asking": self.wants_attention(),
@@ -875,6 +1089,8 @@ impl Assistant {
             "tokens": usage.input + usage.output,
             "cached": usage.cached_input,
             "cost": cost,
+            "resting": self.resting,
+            "traffic": reframe_agent::model::traffic(),
         })
         .to_string()
     }
@@ -997,6 +1213,46 @@ impl Assistant {
                 Ok(Value::Null)
             }
             "sent" => Ok(json!({ "requests": self.gate.sent() })),
+            // ---- an agent the user already has
+            #[cfg(feature = "connect")]
+            "find_agents" => Ok(outside::list(&reframe_acp::Places::of_this_computer())),
+            #[cfg(feature = "connect")]
+            "choose_agent" => {
+                self.refuse_while_working()?;
+                let choice = Choice {
+                    id: text(arguments, "id")?.to_owned(),
+                    command: arguments["command"].as_str().map(str::to_owned),
+                    agreed: false,
+                };
+                // Says now what is missing, not with the first message.
+                let places = reframe_acp::Places::of_this_computer();
+                let (name, command) = outside::command(&choice, &places)?;
+                self.close_agent();
+                self.change_settings(|settings| settings.outside = Some(choice))?;
+                Ok(json!({ "name": name, "command": command.to_string() }))
+            }
+            #[cfg(feature = "connect")]
+            "agree_agent" => {
+                self.change_settings(|settings| {
+                    if let Some(choice) = &mut settings.outside {
+                        choice.agreed = true;
+                    }
+                })?;
+                Ok(Value::Null)
+            }
+            #[cfg(feature = "connect")]
+            "leave_agent" => {
+                self.refuse_while_working()?;
+                self.close_agent();
+                self.change_settings(|settings| settings.outside = None)?;
+                Ok(Value::Null)
+            }
+            #[cfg(feature = "connect")]
+            "set_agent_option" => {
+                let outside = self.outside.as_ref().ok_or("the agent does not run")?;
+                outside.set(text(arguments, "id")?, text(arguments, "value")?);
+                Ok(Value::Null)
+            }
             // ---- other programs
             #[cfg(feature = "connect")]
             "connect" => {
@@ -1024,10 +1280,15 @@ impl Assistant {
             }
             "change_waiting" => {
                 let (id, words) = (number(arguments, "id")?, text(arguments, "text")?);
-                let changed = self
+                #[allow(unused_mut)]
+                let mut changed = self
                     .agent
                     .as_ref()
                     .is_some_and(|agent| agent.change(id, words));
+                #[cfg(feature = "connect")]
+                if let Some(outside) = &mut self.outside {
+                    changed |= outside.change(id, words);
+                }
                 if changed && let Some(known) = self.texts.iter_mut().find(|(at, ..)| *at == id) {
                     words.clone_into(&mut known.1);
                 }
@@ -1036,7 +1297,12 @@ impl Assistant {
             }
             "take_back" => {
                 let id = number(arguments, "id")?;
-                let taken = self.agent.as_ref().is_some_and(|agent| agent.take_back(id));
+                #[allow(unused_mut)]
+                let mut taken = self.agent.as_ref().is_some_and(|agent| agent.take_back(id));
+                #[cfg(feature = "connect")]
+                if let Some(outside) = &mut self.outside {
+                    taken |= outside.take_back(id);
+                }
                 if taken {
                     self.texts.retain(|(at, ..)| *at != id);
                 }
@@ -1045,6 +1311,15 @@ impl Assistant {
             }
             "answer" => {
                 let id = number(arguments, "ask")?;
+                #[cfg(feature = "connect")]
+                if Outside::asked(id) {
+                    let given = text(arguments, "text")?;
+                    let outside = self.outside.as_mut().ok_or("the agent is gone")?;
+                    outside.answer(id, given)?;
+                    self.chat.answered(id, given);
+                    self.status_changed = true;
+                    return Ok(Value::Null);
+                }
                 let (answer, given) = match arguments["decision"].as_str() {
                     Some(decision) => {
                         let known: Decision = read(&arguments["decision"])?;
@@ -1293,6 +1568,10 @@ impl Assistant {
     fn stop(&mut self) {
         if let Some(agent) = &self.agent {
             agent.stop();
+        }
+        #[cfg(feature = "connect")]
+        if let Some(outside) = &self.outside {
+            outside.stop();
         }
         // Also those the user asked something, which work for no turn.
         if let Some(helpers) = &self.helpers {

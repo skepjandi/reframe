@@ -15,6 +15,8 @@ Item {
     property bool atEnd: true
     property string compared: ""
     readonly property bool ready: status.ready === "ready"
+    // what the user's own agent reports about itself; null for a provider's model
+    readonly property var ownAgent: status.own_agent || null
     readonly property var missing: ChatText.setup[status.ready] || null
     readonly property alias composer: composer
     readonly property alias list: list
@@ -192,6 +194,51 @@ Item {
             text: root.missing ? root.missing.title : ""
             onActivated: root.setupRequested()
         }
+        Txt {
+            visible: root.ready && root.status.resting === true
+            width: parent.width
+            text: "This device is warm or saves power. Looking through your footage ahead of time waits."
+            muted: true
+            small: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+        }
+        // the last request was cut off, by the user, an error or the end of the app
+        Item {
+            visible: root.ready && !!root.status.unfinished
+            width: parent.width
+            height: Math.max(stopped.implicitHeight, Theme.controlHeight)
+            Txt {
+                id: stopped
+                anchors.left: parent.left
+                anchors.right: goOn.left
+                anchors.rightMargin: Theme.space2
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Not finished: " + (root.status.unfinished || "")
+                textFormat: Text.PlainText
+                muted: true
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+            }
+            Btn {
+                id: goOn
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Continue"
+                Accessible.description: "An answer that was cut off is asked for again and may be billed again"
+                onActivated: root.call("send", { text: "Continue" })
+            }
+        }
+        Txt {
+            visible: !!root.status.notice
+            width: parent.width
+            text: root.status.notice || ""
+            textFormat: Text.PlainText
+            muted: true
+            small: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+        }
         ChatComposer {
             id: composer
             width: parent.width
@@ -199,7 +246,7 @@ Item {
             ready: root.ready
             chips: root.status.chips || []
             waiting: root.status.waiting || []
-            skills: root.skillList.filter(function (skill) { return skill.state === "on" })
+            skills: root.skillList.filter(function (skill) { return skill.state === "on" }).concat(root.ownAgent !== null ? root.ownAgent.commands : [])
             text: root.store ? root.store.draft : ""
             onTextChanged: if (root.store) root.store.draft = text
             onSent: (text, without) => {
@@ -231,7 +278,7 @@ Item {
                 // the provider's list is fetched when somebody wants to choose
                 readonly property var known: root.settings.models || []
                 readonly property var chosen: root.settings.model || null
-                visible: root.ready
+                visible: root.ready && !root.settings.agent
                 anchors.left: mode.right
                 anchors.leftMargin: Theme.space2
                 anchors.right: parent.right
@@ -243,6 +290,25 @@ Item {
                 onPicked: (index, value) => root.call("choose_model", { model: value })
             }
         }
+        Flow {
+            visible: root.ownAgent !== null && root.ownAgent.settings.length > 0
+            width: parent.width
+            spacing: Theme.space1
+            Accessible.role: Accessible.Grouping
+            Accessible.name: root.ownAgent !== null ? "Settings of " + root.ownAgent.name : ""
+            Repeater {
+                model: root.ownAgent !== null ? root.ownAgent.settings : []
+                Dropdown {
+                    required property var modelData
+                    width: Math.min(below.width, Theme.controlHeight * 5)
+                    name: modelData.name
+                    placeholder: modelData.name
+                    model: modelData.choices
+                    selection: modelData.choices.findIndex(function (choice) { return choice.value === modelData.current })
+                    onPicked: (index, value) => root.call("set_agent_option", { id: modelData.id, value: value })
+                }
+            }
+        }
         Item {
             visible: root.status.tokens > 0
             width: parent.width
@@ -251,7 +317,8 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.status.tokens > 0 ? Math.max(1, Math.round(root.status.tokens / 1000)) + "k tokens"
-                      + (ChatText.cost(root.status.cost) !== "" ? " · " + ChatText.cost(root.status.cost) : "") : ""
+                      + (ChatText.cost(root.status.cost) !== "" ? " · " + ChatText.cost(root.status.cost) : "")
+                      + (LayoutClass.touchPrimary && root.status.traffic > 0 ? " · " + ChatText.data(root.status.traffic) : "") : ""
                 muted: true
                 small: true
             }

@@ -36,6 +36,7 @@ pub use compatible::OpenAiCompatible;
 pub use endpoint::Endpoint;
 pub use error::ModelError;
 pub use gemini::{GEMINI_ENDPOINT, Gemini};
+pub use http::traffic;
 pub use key::ApiKey;
 pub use openai::{OPENAI_ENDPOINT, OpenAi};
 pub use pace::Paced;

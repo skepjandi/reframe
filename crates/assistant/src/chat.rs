@@ -7,7 +7,7 @@ use reframe_agent::conversation::{Outcome, Record, Speaker};
 use reframe_agent::engine::{Event, Shown};
 use reframe_agent::helpers::{DELEGATE, Helper, State};
 use reframe_agent::model::{Block as Part, ToolCall};
-use reframe_agent::plan::{PLAN, PlanStep};
+use reframe_agent::plan::{self, PLAN, PlanStep};
 use reframe_tools::Effect;
 use reframe_tools::desk::{Ask, Asked};
 use serde::Serialize;
@@ -17,6 +17,10 @@ use crate::markdown::{self, Block};
 
 const MAX_ARGUMENTS: usize = 20_000;
 const MAX_TOLD: usize = 600;
+const MAX_ABOUT: usize = 80;
+
+/// What the button for going on says for the user.
+pub const GO_ON: &str = "Continue";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -377,6 +381,38 @@ impl Chat {
         }
     }
 
+    /// What the last request was about, if it did not get to its end: the step of its plan, or the
+    /// user's words. Read from what is shown, so it is the same after a restart.
+    pub fn unfinished(&self) -> Option<String> {
+        let mut cut = false;
+        for entry in self.entries.iter().rev() {
+            match &entry.what {
+                ItemKind::Note {
+                    note: "interrupted",
+                } => cut = true,
+                ItemKind::End { outcome, .. } if !cut => {
+                    if *outcome == Outcome::Finished {
+                        return None;
+                    }
+                    cut = true;
+                }
+                ItemKind::Plan { steps } if cut => {
+                    let doing = |step: &&PlanStep| step.state == plan::StepState::Doing;
+                    if let Some(step) = steps.iter().find(doing) {
+                        return Some(step.text.clone());
+                    }
+                }
+                // Going on may have been cut off too.
+                ItemKind::User { text, .. } if text != GO_ON => {
+                    return cut.then(|| text.chars().take(MAX_ABOUT).collect());
+                }
+                ItemKind::User { .. } if !cut => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
     fn note(&mut self, note: &'static str) {
         self.push(ItemKind::Note { note });
     }
@@ -557,6 +593,36 @@ mod tests {
             name: name.into(),
             arguments: json!({ "label": "Cut the intro" }),
         }
+    }
+
+    #[test]
+    fn what_did_not_get_to_its_end_can_be_named() {
+        let ended = |chat: &mut Chat, outcome| chat.end("t".into(), outcome);
+        let mut chat = Chat::default();
+        assert_eq!(chat.unfinished(), None);
+        chat.user("Make it short".into(), 0);
+        assert_eq!(chat.unfinished(), None, "it runs");
+        ended(&mut chat, Outcome::Stopped);
+        assert_eq!(chat.unfinished().unwrap(), "Make it short");
+        // Cut off once more while it goes on: it is still about the same.
+        chat.user(GO_ON.into(), 0);
+        assert_eq!(chat.unfinished(), None, "it runs again");
+        chat.note("interrupted");
+        assert_eq!(chat.unfinished().unwrap(), "Make it short");
+        let step = |text: &str, state| PlanStep {
+            text: text.into(),
+            state,
+        };
+        chat.user(GO_ON.into(), 0);
+        chat.plan(vec![
+            step("Find the pauses", plan::StepState::Done),
+            step("Cut the intro", plan::StepState::Doing),
+        ]);
+        ended(&mut chat, Outcome::Stopped);
+        assert_eq!(chat.unfinished().unwrap(), "Cut the intro");
+        chat.user(GO_ON.into(), 0);
+        ended(&mut chat, Outcome::Finished);
+        assert_eq!(chat.unfinished(), None);
     }
 
     #[test]

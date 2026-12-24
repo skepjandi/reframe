@@ -503,12 +503,20 @@ fn stop_and_errors_are_shown_as_what_they_are() {
     app.act("stop", json!({}));
     app.until(|app| app.ended(1));
     assert_eq!(app.last()["outcome"], "stopped");
-    app.say("Go");
+    assert_eq!(app.status()["unfinished"], "Go");
+    app.say("Continue");
     app.until(|app| app.ended(2));
     assert_eq!(app.last()["outcome"]["failed"]["code"], "no_credit");
-    app.say("Go");
+    assert_eq!(app.status()["unfinished"], "Go");
+    app.say("Continue");
     app.until(|app| app.ended(3));
     assert_eq!(app.last()["outcome"], "finished");
+    assert_eq!(app.status()["unfinished"], Value::Null);
+    // It is told to look before it repeats anything.
+    let asked = server.asked();
+    assert!(
+        !asked[0].contains("did not get to its end") && asked[2].contains("did not get to its end")
+    );
 }
 
 #[test]

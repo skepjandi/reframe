@@ -3258,6 +3258,7 @@ dependencies = [
  "base64 0.22.1",
  "keyring-core",
  "proptest",
+ "reframe-acp",
  "reframe-agent",
  "reframe-core",
  "reframe-frame",

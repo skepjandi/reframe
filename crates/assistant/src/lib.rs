@@ -7,6 +7,8 @@ mod chat;
 mod connect;
 mod context;
 pub mod markdown;
+#[cfg(feature = "connect")]
+mod outside;
 mod provider;
 pub mod secrets;
 pub mod settings;
