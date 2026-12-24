@@ -425,7 +425,15 @@ fn accepted(mut imported: Imported) {
     for number in 0..imported.pictures.len() {
         let kind = reframe_core::AssetKind::Image;
         let path = format!("media/{number}.png");
-        let added = apply(&mut project, Operation::ImportAsset { kind, path }).unwrap();
+        let added = apply(
+            &mut project,
+            Operation::ImportAsset {
+                kind,
+                path,
+                made: None,
+            },
+        )
+        .unwrap();
         assets.push(added.created[0]);
     }
     give(&mut imported.graphic.nodes, &assets);
