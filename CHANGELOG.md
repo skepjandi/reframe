@@ -38,6 +38,12 @@ All notable changes to reframe are documented here.
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+### feat(neural): the model that sees whether eyes are open can be downloaded
+
+**Area:** `feat(neural)`
+
+- *MediaPipe Face Landmarker* (Google, Apache-2.0, 3.8 MB) is in the list of on-device models. It is for suggesting moments for a still image in which nobody has their eyes closed.
+- As with every model, nothing is downloaded before you agree, the file is checked, and pictures stay on the device. It finds faces and does not recognise who somebody is.
 
 ### feat(app): SVG and Lottie files as graphics you can edit
 
