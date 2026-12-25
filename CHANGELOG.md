@@ -19,6 +19,14 @@ All notable changes to reframe are documented here.
 - A check that got no machine from GitHub starts again by itself, at most three times. One that ran and failed does not.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
+### fix(media): a video goes on when the system takes its decoder away
+
+**Area:** `fix(media)`, `fix(build)`
+
+- After sleep, or with many videos open, a system can stop decoding in hardware. The preview or an export then ended with "Unknown error occurred". The video is read on in software now, at the same picture.
+- Windows builds with optimisation work without the NASM assembler. The nightly check and a release stopped at their first step.
+- The nightly check can run one job alone, and tells all tests that fail, not only those of the first program.
+
 ### feat(app): SVG and Lottie files as graphics you can edit
 
 **Area:** `feat(vector)`, `feat(session)`, `feat(app)`

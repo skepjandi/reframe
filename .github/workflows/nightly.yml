@@ -8,12 +8,17 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: One job alone
+        type: choice
+        options: [all, windows-qt, macos-qt, android, proptest-long]
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ github.ref }}
+  group: nightly-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: false
 
 env:
@@ -22,6 +27,7 @@ env:
 jobs:
   windows-qt:
     name: Windows, Qt app and media tests
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'windows-qt'
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -83,10 +89,11 @@ jobs:
           export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
           source scripts/windows-ffmpeg-env.sh
           export PATH="$FFMPEG_PREFIX/bin:$PATH"
-          cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
+          cargo test --locked --no-fail-fast -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   macos-qt:
     name: macOS, Qt app and media tests
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'macos-qt'
     runs-on: macos-latest
     timeout-minutes: 180
     steps:
@@ -122,10 +129,11 @@ jobs:
           # Qt 6.9.3's qyieldcpu.h needs this header with the clang of Xcode 26, as in scripts/package-macos.sh.
           export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
           export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig"
-          cargo test --locked -p reframe-media -p reframe-render -p reframe-session -p reframe-app
+          cargo test --locked --no-fail-fast -p reframe-media -p reframe-render -p reframe-session -p reframe-app
 
   android:
     name: Android arm64 build (no APK published)
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'android'
     # Not on macOS: GitHub often has no machine free, and then the job ends without a single step.
     runs-on: ubuntu-22.04
     timeout-minutes: 180
@@ -173,6 +181,7 @@ jobs:
 
   proptest-long:
     name: Property and hostile-input tests, many more cases
+    if: inputs.only == null || inputs.only == 'all' || inputs.only == 'proptest-long'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
