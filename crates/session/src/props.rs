@@ -565,7 +565,6 @@ pub fn set_operation(
     value: &Value,
 ) -> Result<Operation> {
     let clip = project
-        .timeline
         .clip(clip_id)
         .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip_id.0)))?;
     let path = &*resolved(clip, path);

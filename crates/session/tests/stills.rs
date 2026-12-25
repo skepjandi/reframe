@@ -393,14 +393,40 @@ fn a_still_is_edited_by_hand_in_its_own_size() {
     let nodes = shown.graphic.unwrap().sections;
     let all = shown.sections.iter().chain(&nodes);
     assert!(all.flat_map(|s| &s.properties).all(|p| !p.keyframable));
-    must(
-        &mut state,
-        "set_property",
-        json!({ "path": "opacity", "value": 0.5 }),
-    );
-    assert_eq!(still(&state).clip.opacity, 0.5);
+    let faint = json!({ "path": "opacity", "value": 0.5 });
+    must(&mut state, "set_property", faint);
+    let moved = json!({ "path": "transform.position_x", "value": 40.0 });
+    must(&mut state, "set_property", moved);
+    let clip = still(&state).clip;
+    assert_eq!((clip.opacity, clip.transform.position_x), (0.5, 40.0));
     must(&mut state, "open_still", json!({}));
     assert!(state.inspector_snapshot().graphic.is_none());
+}
+
+#[test]
+fn what_moves_in_the_video_is_pasted_into_a_still_at_rest() {
+    let (_dir, mut state) = bench();
+    let corners = json!({ "tool": "rectangle", "x": 100, "y": 100, "x2": 500, "y2": 400 });
+    must(&mut state, "draw_node", corners);
+    let video = state.inspector_snapshot().clip.unwrap();
+    must(&mut state, "toggle_node_key", json!({ "path": "opacity" }));
+    let fade = json!({ "preset": "fade", "slot": "in" });
+    must(&mut state, "add_motion", fade);
+    must(&mut state, "arrange_nodes", json!({ "how": "copy" }));
+
+    must(&mut state, "add_still", json!({ "purpose": "youtube" }));
+    for how in ["paste", "duplicate"] {
+        must(&mut state, "arrange_nodes", json!({ "how": how }));
+    }
+    let still = &state.project().stills[0];
+    assert_eq!(still.graphic().unwrap().nodes.len(), 2);
+    assert!(still.clip.keyframes.is_empty() && still.clip.animations.is_empty());
+
+    must(&mut state, "open_still", json!({}));
+    must(&mut state, "open_graphic", json!({ "clip": video }));
+    must(&mut state, "arrange_nodes", json!({ "how": "paste" }));
+    let clip = state.project().timeline.clip(Id(video)).unwrap();
+    assert_eq!((clip.keyframes.len(), clip.animations.len()), (2, 2));
 }
 
 #[test]

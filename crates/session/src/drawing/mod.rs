@@ -542,6 +542,14 @@ impl EditorState {
     /// Adds nodes on top of what is open, and selects them. One undo step.
     fn put_nodes(&mut self, copied: &Copied, by: [f64; 2]) -> Result<Outcome> {
         let clip = self.open_clip()?;
+        // Into a still they come without what moves them.
+        let is_still = self.project().still_of(clip).is_some();
+        let at_rest = is_still.then(|| Copied {
+            nodes: copied.nodes.clone(),
+            animations: Vec::new(),
+            keyframes: Default::default(),
+        });
+        let copied = at_rest.as_ref().unwrap_or(copied);
         let fresh = Id(self.project().next_id());
         let (ops, made) = self.arranger(|arranger, _| arranger.paste(copied, by, fresh))?;
         if ops.is_empty() {
