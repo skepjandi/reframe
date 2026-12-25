@@ -10,8 +10,8 @@ Modal {
     property var entries: []
     property string problem: ""
 
-    title: "What " + helper + " did"
-    acceptText: "Close"
+    title: qsTr("What %1 did").arg(helper)
+    acceptText: qsTr("Close")
     rejectText: ""
 
     function read(name) {
@@ -23,11 +23,11 @@ Modal {
     function load() {
         var result = run("helper_chat", { helper: helper })
         entries = result.ok ? result.result.map(function (item) { return JSON.stringify(item) }) : []
-        problem = result.ok ? "" : "Nothing is kept of what it did."
+        problem = result.ok ? "" : qsTr("Nothing is kept of what it did.")
     }
     function ask() {
         var result = run("tell_helper", { helper: helper, text: question.text })
-        problem = result.ok ? "" : (ChatText.setup[result.error] ? ChatText.setup[result.error].title : result.error)
+        problem = result.ok ? "" : (ChatText.setup[result.error] ? ChatText.setup[result.error].title : Format.told(result.error))
         if (result.ok)
             question.text = ""
     }
@@ -69,13 +69,13 @@ Modal {
             Field {
                 id: question
                 width: parent.width - send.width - parent.spacing
-                name: "Ask " + root.helper
-                placeholder: "Ask it something more"
+                name: qsTr("Ask %1").arg(root.helper)
+                placeholder: qsTr("Ask it something more")
                 onAccepted: if (send.enabled) root.ask()
             }
             Btn {
                 id: send
-                text: "Ask"
+                text: qsTr("Ask")
                 enabled: question.text.trim() !== ""
                 onActivated: root.ask()
             }

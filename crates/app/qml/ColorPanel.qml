@@ -25,7 +25,7 @@ ColumnLayout {
                 return luts[i]
         return null
     }
-    readonly property var _tableColors: [{ value: "normal", label: "Normal" }, { value: "hlg", label: "HLG" }, { value: "pq", label: "PQ" }]
+    readonly property var _tableColors: [{ value: "normal", label: qsTr("Normal") }, { value: "hlg", label: qsTr("HLG") }, { value: "pq", label: qsTr("PQ") }]
     function _tableIndex(key) {
         return look === null ? 0 : Math.max(0, _tableColors.findIndex(function (c) { return c.value === look.lut_colors[key] }))
     }
@@ -81,7 +81,7 @@ ColumnLayout {
     spacing: Theme.space2
     Check {
         Layout.fillWidth: true
-        text: "Show scopes"
+        text: qsTr("Show scopes")
         follows: root.measuring
         onToggled: on => root.measuringToggled(on)
     }
@@ -97,14 +97,14 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: "pipette"
-        title: "No clip selected"
-        hint: "Select a clip to grade its colour"
+        title: qsTr("No clip selected")
+        hint: qsTr("Select a clip to grade its colour")
     }
     Segmented {
         visible: root.hasClip
         Layout.fillWidth: true
-        name: "Colour tools"
-        model: [{ value: "looks", label: "Looks" }, { value: "curves", label: "Curves" }, { value: "ranges", label: "Ranges" }]
+        name: qsTr("Colour tools")
+        model: [{ value: "looks", label: qsTr("Looks") }, { value: "curves", label: qsTr("Curves") }, { value: "ranges", label: qsTr("Ranges") }]
         selection: root.page
         onPicked: index => root.page = index
     }
@@ -112,9 +112,9 @@ ColumnLayout {
         visible: root.hasClip && root.page === 0
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: "Colour looks"
+        name: qsTr("Colour looks")
         icon: "pipette"
-        noneLabel: "None"
+        noneLabel: qsTr("None")
         model: root.luts.map(function (l) { return { id: String(l.id), name: l.name } })
                 .concat(root.included.map(function (l) { return { id: "key:" + l.key, name: l.name } }))
         current: root.inspector.lut === null || root.inspector.lut === undefined ? "" : String(root.inspector.lut)
@@ -124,12 +124,12 @@ ColumnLayout {
     Btn {
         visible: root.hasClip && root.page === 0
         Layout.fillWidth: true
-        text: "Import a .cube look"
+        text: qsTr("Import a .cube look")
         icon: "plus"
         onActivated: root.importRequested()
     }
     Repeater {
-        model: [{ key: "input", label: "Look is made for", normal: "Normal, camera log" }, { key: "output", label: "Look gives", normal: "Normal" }]
+        model: [{ key: "input", label: qsTr("Look is made for"), normal: qsTr("Normal, camera log") }, { key: "output", label: qsTr("Look gives"), normal: qsTr("Normal") }]
         delegate: RowLayout {
             id: tableRow
             required property var modelData
@@ -156,13 +156,13 @@ ColumnLayout {
     Dropdown {
         visible: root.hasClip && root.page === 2
         Layout.fillWidth: true
-        name: "Colour range"
+        name: qsTr("Colour range")
         model: root.ranges.map(function (r) { return { value: r, label: Format.label(r) } })
         selection: root.rangeIndex
         onPicked: index => root.rangeIndex = index
     }
     Repeater {
-        model: [{ key: "hue", label: "Hue" }, { key: "saturation", label: "Saturation" }, { key: "luminance", label: "Luminance" }]
+        model: [{ key: "hue", label: qsTr("Hue") }, { key: "saturation", label: qsTr("Saturation") }, { key: "luminance", label: qsTr("Luminance") }]
         delegate: ParamSlider {
             required property var modelData
             visible: root.hasClip && root.page === 2

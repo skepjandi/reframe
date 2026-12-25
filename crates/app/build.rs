@@ -127,13 +127,27 @@ fn embed_windows_resources() {
 #[cfg(not(windows))]
 fn embed_windows_resources() {}
 
+/// The compiled catalogues of all languages (`scripts/update-translations.sh`).
+fn catalogues() -> Vec<String> {
+    println!("cargo::rerun-if-changed=i18n");
+    let files = fs::read_dir("i18n").into_iter().flatten();
+    let names = files.filter_map(|file| file.ok()?.file_name().into_string().ok());
+    let mut names: Vec<_> = names.filter(|name| name.ends_with(".qm")).collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| format!("i18n/{name}"))
+        .collect()
+}
+
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_windows_resources();
     }
     let module = QmlModule::new("org.reframe.app").qml_files(qml_files());
     let mut builder = CxxQtBuilder::new_qml_module(module)
-        .qrc_resources(FONTS.iter().chain(BRAND).chain(SHADERS).copied());
+        .qrc_resources(FONTS.iter().chain(BRAND).chain(SHADERS).copied())
+        .qrc_resources(catalogues());
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }
@@ -156,9 +170,11 @@ fn main() {
         .files([
             "src/editor.rs",
             "src/app_args.rs",
+            "src/language.rs",
             "src/ui_driver.rs",
             "src/updater.rs",
         ])
+        .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/ui_driver.cpp")
         .cpp_file("cpp/frame_provider.cpp")
         .cpp_file("cpp/hdr_window.cpp")

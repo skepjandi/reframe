@@ -47,7 +47,7 @@ Rectangle {
             id: toggle
             visible: root.collapsible
             icon: root.collapsed ? "chevron-down" : "chevron-up"
-            name: (root.collapsed ? "Expand " : "Collapse ") + root.title
+            name: (root.collapsed ? qsTr("Expand %1") : qsTr("Collapse %1")).arg(root.title)
             size: Theme.controlHeight
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

@@ -30,7 +30,7 @@ Item {
         y: Math.max(-root.y, Math.min(root.picture.height - root.y - height, root.boxed ? 0 : -height / 2))
         width: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
         height: width
-        name: "Note " + root.number + ": " + root.pin.text
+        name: qsTr("Note %1: %2").arg(root.number).arg(root.pin.text)
         tip: root.pin.text
         Accessible.role: Accessible.Button
         onActivated: root.activated()

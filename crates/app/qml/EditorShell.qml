@@ -23,7 +23,7 @@ import QtQuick.Layouts
 //   sheet. The phone's Back key closes the panel, then leaves for the projects.
 FocusScope {
     id: root
-    property string projectName: "Untitled"
+    property string projectName: qsTr("Untitled")
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
     property bool canExport: false
@@ -51,28 +51,28 @@ FocusScope {
     property Component barsSlot: null
     property bool stageTaken: false // taps on the picture are for what is on it
     property var tools: [
-        { id: "media", icon: "folder", label: "Media" },
-        { id: "audio", icon: "audio-lines", label: "Audio" },
-        { id: "text", icon: "type", label: "Text" },
-        { id: "library", icon: "package", label: "Library" },
-        { id: "stickers", icon: "sticker", label: "Stickers" },
-        { id: "draw", icon: "square-pen", label: "Draw" },
-        { id: "templates", icon: "layout-list", label: "Templates" },
-        { id: "charts", icon: "chart-spline", label: "Charts" },
-        { id: "effects", icon: "sparkles", label: "Effects" },
-        { id: "transitions", icon: "split", label: "Transitions" },
-        { id: "animations", icon: "wand-sparkles", label: "Animations" },
-        { id: "filters", icon: "blend", label: "Filters" },
-        { id: "mask", icon: "vector-square", label: "Mask" },
-        { id: "chroma", icon: "droplet", label: "Chroma key" },
-        { id: "canvas", icon: "ratio", label: "Canvas" },
-        { id: "brand", icon: "brush", label: "Brand" },
-        { id: "color", icon: "palette", label: "Colour" },
-        { id: "adjust", icon: "sliders-horizontal", label: "Adjust" },
-        { id: "captions", icon: "captions", label: "Captions" },
-        { id: "teleprompter", icon: "monitor-play", label: "Prompter" },
-        { id: "smart", icon: "sparkles", label: "Smart tools" },
-        { id: "chat", icon: "bot", label: "Chat" }
+        { id: "media", icon: "folder", label: qsTr("Media") },
+        { id: "audio", icon: "audio-lines", label: qsTr("Audio") },
+        { id: "text", icon: "type", label: qsTr("Text") },
+        { id: "library", icon: "package", label: qsTr("Library") },
+        { id: "stickers", icon: "sticker", label: qsTr("Stickers") },
+        { id: "draw", icon: "square-pen", label: qsTr("Draw") },
+        { id: "templates", icon: "layout-list", label: qsTr("Templates") },
+        { id: "charts", icon: "chart-spline", label: qsTr("Charts") },
+        { id: "effects", icon: "sparkles", label: qsTr("Effects") },
+        { id: "transitions", icon: "split", label: qsTr("Transitions") },
+        { id: "animations", icon: "wand-sparkles", label: qsTr("Animations") },
+        { id: "filters", icon: "blend", label: qsTr("Filters") },
+        { id: "mask", icon: "vector-square", label: qsTr("Mask") },
+        { id: "chroma", icon: "droplet", label: qsTr("Chroma key") },
+        { id: "canvas", icon: "ratio", label: qsTr("Canvas") },
+        { id: "brand", icon: "brush", label: qsTr("Brand") },
+        { id: "color", icon: "palette", label: qsTr("Colour") },
+        { id: "adjust", icon: "sliders-horizontal", label: qsTr("Adjust") },
+        { id: "captions", icon: "captions", label: qsTr("Captions") },
+        { id: "teleprompter", icon: "monitor-play", label: qsTr("Prompter") },
+        { id: "smart", icon: "sparkles", label: qsTr("Smart tools") },
+        { id: "chat", icon: "bot", label: qsTr("Chat") }
     ]
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
@@ -97,6 +97,7 @@ FocusScope {
     signal checkRequested
     signal rangeActionRequested(string action, real from, real to)
     signal notesRequested
+    signal languageRequested
     signal stillsRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
@@ -121,14 +122,15 @@ FocusScope {
     signal saveRequested
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
-    readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
-    readonly property var otherEditorEntry: ({ id: "timeline", label: "Export the cut for another editor", icon: "upload" })
-    readonly property var notesEntry: ({ id: "notes", label: "Notes on the picture", icon: "pencil" })
-    readonly property var stillsEntry: ({ id: "stills", label: "Thumbnails and pictures", icon: "images" })
-    readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
-    readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
-    readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
-    readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
+    readonly property var saveAsEntry: ({ id: "saveas", label: library ? qsTr("Save a copy") : qsTr("Save project as"), icon: "file-text" })
+    readonly property var otherEditorEntry: ({ id: "timeline", label: qsTr("Export the cut for another editor"), icon: "upload" })
+    readonly property var notesEntry: ({ id: "notes", label: qsTr("Notes on the picture"), icon: "pencil" })
+    readonly property var stillsEntry: ({ id: "stills", label: qsTr("Thumbnails and pictures"), icon: "images" })
+    readonly property var agentEntry: ({ id: "agent", label: qsTr("AI settings"), icon: "bot" })
+    readonly property var checkEntry: ({ id: "check", label: qsTr("Check the edit"), icon: "list-checks" })
+    readonly property var modelsEntry: ({ id: "models", label: qsTr("On-device models"), icon: "download" })
+    readonly property var languageEntry: ({ id: "language", label: qsTr("Language"), icon: "languages" })
+    readonly property var licencesEntry: ({ id: "licences", label: qsTr("Licences"), icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
     signal timelineExportRequested
@@ -159,39 +161,39 @@ FocusScope {
         var many = timelineView.selection.length > 1
         var media = kind === "video" || kind === "audio"
         var list = [
-            { action: "split", label: "Split at playhead", icon: "scissors" },
-            { action: "duplicate", label: "Duplicate", icon: "copy" },
-            { action: "ask_agent", label: many ? "Ask the agent about these clips" : "Ask the agent about this clip", icon: "bot" }
+            { action: "split", label: qsTr("Split at playhead"), icon: "scissors" },
+            { action: "duplicate", label: qsTr("Duplicate"), icon: "copy" },
+            { action: "ask_agent", label: many ? qsTr("Ask the agent about these clips") : qsTr("Ask the agent about this clip"), icon: "bot" }
         ]
         if (kind === "video" && !many) {
-            list.push({ action: "freeze", label: "Freeze the frame at the playhead", icon: "pause" })
-            list.push({ action: "extract_audio", label: "Extract audio", icon: "audio-lines", enabled: selectedClip.has_audio === true })
+            list.push({ action: "freeze", label: qsTr("Freeze the frame at the playhead"), icon: "pause" })
+            list.push({ action: "extract_audio", label: qsTr("Extract audio"), icon: "audio-lines", enabled: selectedClip.has_audio === true })
         }
         if (media && !many)
-            list.push({ action: "reverse", label: "Play backwards", icon: "rewind", checked: selectedClip.reversed === true })
+            list.push({ action: "reverse", label: qsTr("Play backwards"), icon: "rewind", checked: selectedClip.reversed === true })
         if (kind === "graphic" && !many)
-            list.push({ action: "save_vector", label: "Save as SVG", icon: "download" })
+            list.push({ action: "save_vector", label: qsTr("Save as SVG"), icon: "download" })
         if ((kind === "text" || kind === "sticker") && !many)
-            list.push({ action: "follow_motion", label: "Track the motion under it", icon: "crosshair" })
+            list.push({ action: "follow_motion", label: qsTr("Track the motion under it"), icon: "crosshair" })
         if (kind === "compound" && !many)
-            list.push({ action: "ungroup", label: "Take the compound clip apart", icon: "ungroup" })
+            list.push({ action: "ungroup", label: qsTr("Take the compound clip apart"), icon: "ungroup" })
         if (many) {
-            list.push({ action: "link_clips", label: "Keep these clips in sync", icon: "link" })
-            list.push({ action: "make_group", label: "Move these clips together", icon: "group" })
-            list.push({ action: "group", label: "Make a compound clip", icon: "layers" })
+            list.push({ action: "link_clips", label: qsTr("Keep these clips in sync"), icon: "link" })
+            list.push({ action: "make_group", label: qsTr("Move these clips together"), icon: "group" })
+            list.push({ action: "group", label: qsTr("Make a compound clip"), icon: "layers" })
         }
         if (selectedClip && selectedClip.out_of_sync !== undefined)
-            list.push({ action: "sync_link", label: "Bring back in sync", icon: "refresh-cw" })
+            list.push({ action: "sync_link", label: qsTr("Bring back in sync"), icon: "refresh-cw" })
         if (selectedClip && selectedClip.link !== undefined)
-            list.push({ action: "unlink_clips", label: kind === "audio" ? "Unlink from the picture" : "Unlink from the sound", icon: "unlink" })
+            list.push({ action: "unlink_clips", label: kind === "audio" ? qsTr("Unlink from the picture") : qsTr("Unlink from the sound"), icon: "unlink" })
         if (selectedClip && selectedClip.group !== undefined)
-            list.push({ action: "release_group", label: "Take the group apart", icon: "ungroup" })
+            list.push({ action: "release_group", label: qsTr("Take the group apart"), icon: "ungroup" })
         if (selectedClip && selectedClip.on_main === false)
-            list.push({ action: "set_follow", label: "Keep its place on the main clip", icon: "crosshair", checked: selectedClip.follow === true })
+            list.push({ action: "set_follow", label: qsTr("Keep its place on the main clip"), icon: "crosshair", checked: selectedClip.follow === true })
         return list.concat([
             { separator: true },
-            { action: "delete", label: "Delete", icon: "trash", danger: true },
-            { action: "ripple_delete", label: "Delete and close the gap", icon: "trash", danger: true }
+            { action: "delete", label: qsTr("Delete"), icon: "trash", danger: true },
+            { action: "ripple_delete", label: qsTr("Delete and close the gap"), icon: "trash", danger: true }
         ])
     }
     function _clipMenuPicked(action) {
@@ -210,28 +212,28 @@ FocusScope {
         var audio = kind === "audio"
         var picture = kind !== "audio"
         var media = kind === "video" || kind === "audio" || kind === "image"
-        var list = [{ id: "back", icon: "chevron-left", label: "Tools" },
-                    { id: "split", icon: "scissors", label: "Split" }]
+        var list = [{ id: "back", icon: "chevron-left", label: qsTr("Tools") },
+                    { id: "split", icon: "scissors", label: qsTr("Split") }]
         if (!audio)
-            list.push({ id: "adjust", icon: "sliders-horizontal", label: "Adjust" })
+            list.push({ id: "adjust", icon: "sliders-horizontal", label: qsTr("Adjust") })
         if (media)
-            list.push({ id: "speed", icon: "gauge", label: "Speed" })
+            list.push({ id: "speed", icon: "gauge", label: qsTr("Speed") })
         if (kind === "video" || audio)
-            list.push({ id: "volume", icon: "volume-2", label: "Volume" })
+            list.push({ id: "volume", icon: "volume-2", label: qsTr("Volume") })
         if (picture) {
-            list.push({ id: "color", icon: "palette", label: "Colour" })
-            list.push({ id: "filters", icon: "blend", label: "Filters" })
-            list.push({ id: "effects", icon: "sparkles", label: "Effects" })
-            list.push({ id: "transitions", icon: "split", label: "Transitions" })
-            list.push({ id: "animations", icon: "wand-sparkles", label: "Animations" })
-            list.push({ id: "mask", icon: "vector-square", label: "Mask" })
-            list.push({ id: "chroma", icon: "droplet", label: "Chroma key" })
+            list.push({ id: "color", icon: "palette", label: qsTr("Colour") })
+            list.push({ id: "filters", icon: "blend", label: qsTr("Filters") })
+            list.push({ id: "effects", icon: "sparkles", label: qsTr("Effects") })
+            list.push({ id: "transitions", icon: "split", label: qsTr("Transitions") })
+            list.push({ id: "animations", icon: "wand-sparkles", label: qsTr("Animations") })
+            list.push({ id: "mask", icon: "vector-square", label: qsTr("Mask") })
+            list.push({ id: "chroma", icon: "droplet", label: qsTr("Chroma key") })
         }
-        list.push({ id: "duplicate", icon: "copy", label: "Duplicate" })
+        list.push({ id: "duplicate", icon: "copy", label: qsTr("Duplicate") })
         if (kind === "video" || kind === "image")
-            list.push({ id: "crop", icon: "crop", label: "Crop" })
-        list.push({ id: "more", icon: "ellipsis", label: "More" })
-        list.push({ id: "delete", icon: "trash", label: "Delete" })
+            list.push({ id: "crop", icon: "crop", label: qsTr("Crop") })
+        list.push({ id: "more", icon: "ellipsis", label: qsTr("More") })
+        list.push({ id: "delete", icon: "trash", label: qsTr("Delete") })
         return list
     }
     function toolLabel(id) {
@@ -273,6 +275,7 @@ FocusScope {
         else if (id === "models") root.modelSettingsRequested()
         else if (id === "check") root.checkRequested()
         else if (id === "notes") root.notesRequested()
+        else if (id === "language") root.languageRequested()
         else if (id === "stills") root.stillsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
@@ -407,52 +410,52 @@ FocusScope {
                 spacing: Theme.space1
                 // Six 44 px controls plus a divider fit within the phone timeline action row.
                 readonly property int toolSize: Theme.phone ? Theme.hitMinTouch : Theme.controlHeight
-                IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: "Undo"; enabled: root.canUndo; onActivated: root.undoRequested() }
-                IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: "Redo"; enabled: root.canRedo; onActivated: root.redoRequested() }
+                IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: qsTr("Undo"); enabled: root.canUndo; onActivated: root.undoRequested() }
+                IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: qsTr("Redo"); enabled: root.canRedo; onActivated: root.redoRequested() }
                 Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
-                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: "Split at playhead"; onActivated: timelineView.splitAt(timelineView.playhead) }
+                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: qsTr("Split at playhead"); onActivated: timelineView.splitAt(timelineView.playhead) }
                 IconBtn {
                     size: timelineTools.toolSize
                     icon: "trash"
-                    name: "Delete selection"
+                    name: qsTr("Delete selection")
                     enabled: root.hasSelection
                     onActivated: timelineView.deleteRequested(timelineView.selection.slice())
                 }
-                IconBtn { size: timelineTools.toolSize; icon: "copy"; name: "Duplicate selection"; enabled: root.hasSelection
+                IconBtn { size: timelineTools.toolSize; icon: "copy"; name: qsTr("Duplicate selection"); enabled: root.hasSelection
                           onActivated: root.duplicateRequested() }
                 IconBtn {
                     id: moreClipActions
                     size: timelineTools.toolSize
                     icon: "ellipsis"
-                    name: "More clip actions"
+                    name: qsTr("More clip actions")
                     enabled: root.hasSelection
                     onActivated: clipMenuPopup.openAt(moreClipActions)
                 }
                 Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
-                IconBtn { size: timelineTools.toolSize; icon: "bookmark"; name: "Add a marker at the playhead"
+                IconBtn { size: timelineTools.toolSize; icon: "bookmark"; name: qsTr("Add a marker at the playhead")
                           onActivated: timelineView.markerRequested(TimelineMath.quantize(timelineView.playhead, timelineView.frameTicks)) }
                 IconBtn {
                     id: addTrackButton
                     size: timelineTools.toolSize
                     icon: "list-plus"
-                    name: "Add a track"
+                    name: qsTr("Add a track")
                     onActivated: addTrackMenu.openAt(addTrackButton)
                 }
-                IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: "Snapping"; checkable: true; follows: timelineView.snapping
+                IconBtn { size: timelineTools.toolSize; icon: "magnet"; name: qsTr("Snapping"); checkable: true; follows: timelineView.snapping
                           onToggled: v => timelineView.snapping = v }
-                IconBtn { size: timelineTools.toolSize; icon: "chevrons-left"; name: "Keep the main track packed"; checkable: true; follows: root.magnet
+                IconBtn { size: timelineTools.toolSize; icon: "chevrons-left"; name: qsTr("Keep the main track packed"); checkable: true; follows: root.magnet
                           onToggled: v => root.magnetToggled(v) }
-                IconBtn { size: timelineTools.toolSize; icon: "link"; name: "Edit linked clips together"; checkable: true; follows: timelineView.linkedEditing
+                IconBtn { size: timelineTools.toolSize; icon: "link"; name: qsTr("Edit linked clips together"); checkable: true; follows: timelineView.linkedEditing
                           onToggled: v => timelineView.linkedEditing = v }
                 Item { Layout.fillWidth: true }
-                IconBtn { icon: "minus"; name: "Zoom out"; visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
-                IconBtn { icon: "plus"; name: "Zoom in"; visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
-                IconBtn { size: timelineTools.toolSize; icon: "scan-line"; name: "Fit timeline"; onActivated: timelineView.zoomToFit() }
+                IconBtn { icon: "minus"; name: qsTr("Zoom out"); visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
+                IconBtn { icon: "plus"; name: qsTr("Zoom in"); visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
+                IconBtn { size: timelineTools.toolSize; icon: "scan-line"; name: qsTr("Fit timeline"); onActivated: timelineView.zoomToFit() }
             }
             ScrollArea {
                 id: bars
                 visible: root.barsSlot !== null && barsLoader.implicitHeight > 0
-                name: "Animations of the graphic"
+                name: qsTr("Animations of the graphic")
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(barsLoader.implicitHeight, 3.5 * (Theme.touch ? Theme.hitMinTouch : Theme.controlHeight))
                 Loader {
@@ -507,16 +510,16 @@ FocusScope {
             id: nameButton
             text: root.projectName
             icon: "pencil"
-            name: "Rename project"
-            tip: "Rename project"
+            name: qsTr("Rename project")
+            tip: qsTr("Rename project")
             variant: "ghost"
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
             onActivated: root.openRename()
         }
         Segmented {
-            name: "Workspace"
-            model: [{ value: "chat", label: "Chat" }, { value: "edit", label: "Edit" }]
+            name: qsTr("Workspace")
+            model: [{ value: "chat", label: qsTr("Chat") }, { value: "edit", label: qsTr("Edit") }]
             selection: root.chatting ? 0 : 1
             onPicked: (index, value) => root.workspacePicked(value)
         }
@@ -524,7 +527,7 @@ FocusScope {
             visible: root.exportStatus.state === "running"
             Layout.preferredWidth: Theme.space6 * 4
             value: root.exportStatus.fraction
-            label: "Exporting"
+            label: qsTr("Exporting")
             cancellable: true
             onCanceled: root.exportCancelRequested()
         }
@@ -532,11 +535,11 @@ FocusScope {
         IconBtn {
             id: projectActionsButton
             icon: "menu"
-            name: "More actions"
+            name: qsTr("More actions")
             onActivated: projectActions.openAt(projectActionsButton)
         }
         Btn {
-            text: "Export"
+            text: qsTr("Export")
             icon: "upload"
             variant: "primary"
             enabled: root.canExport
@@ -561,13 +564,13 @@ FocusScope {
             anchors.fill: parent
             orientation: Qt.Horizontal
             storeKey: "shell.chat." + LayoutClass.name
-            name: "Chat divider"
+            name: qsTr("Chat divider")
             Item {
                 SplitView.preferredWidth: chatLayout.stored(0, 400)
                 SplitView.minimumWidth: 300
                 Panel {
                     anchors.fill: parent
-                    title: "Chat"
+                    title: qsTr("Chat")
                     SlotHost {
                         slot: !Theme.phone && root.chatting ? root.chatSlot : null
                         emptyIcon: "bot"
@@ -581,7 +584,7 @@ FocusScope {
                 Panel {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    title: "Player"
+                    title: qsTr("Player")
                     Item {
                         id: chatPlayerHost
                         anchors.fill: parent
@@ -603,14 +606,14 @@ FocusScope {
             anchors.fill: parent
             orientation: Qt.Vertical
             storeKey: "shell.vertical"
-            name: "Timeline divider"
+            name: qsTr("Timeline divider")
             SplitPane {
                 id: top
                 SplitView.fillHeight: true
                 SplitView.minimumHeight: 160
                 orientation: Qt.Horizontal
                 storeKey: "shell.top." + LayoutClass.name
-                name: "Panel divider"
+                name: qsTr("Panel divider")
                 RowLayout {
                     SplitView.preferredWidth: top.stored(0, Theme.phone ? 0 : 360)
                     SplitView.minimumWidth: 220
@@ -630,8 +633,8 @@ FocusScope {
                             id: tabs
                             visible: LayoutClass.tablet
                             width: parent.width
-                            model: [{ label: root.toolLabel(root.tool) }, { label: "Details" }]
-                            name: "Panel tabs"
+                            model: [{ label: root.toolLabel(root.tool) }, { label: qsTr("Details") }]
+                            name: qsTr("Panel tabs")
                         }
                         Item {
                             anchors.fill: parent
@@ -643,18 +646,18 @@ FocusScope {
                                 SlotHost {
                                     slot: root.toolPanelSlot
                                     emptyTitle: root.toolLabel(root.tool)
-                                    emptyHint: "Import media to begin"
+                                    emptyHint: qsTr("Import media to begin")
                                 }
                             }
                             Panel {
                                 anchors.fill: parent
                                 visible: LayoutClass.tablet && tabs.current === 1
-                                title: "Details"
+                                title: qsTr("Details")
                                 SlotHost {
                                     slot: root.detailsSlot
                                     emptyIcon: "sliders-horizontal"
-                                    emptyTitle: root.hasSelection ? "Details" : "Nothing selected"
-                                    emptyHint: root.hasSelection ? "" : "Select a clip to edit it"
+                                    emptyTitle: root.hasSelection ? qsTr("Details") : qsTr("Nothing selected")
+                                    emptyHint: root.hasSelection ? "" : qsTr("Select a clip to edit it")
                                 }
                             }
                         }
@@ -665,7 +668,7 @@ FocusScope {
                     SplitView.minimumWidth: 320 // the time and the buttons to play, with room around
                     Panel {
                         anchors.fill: parent
-                        title: "Player"
+                        title: qsTr("Player")
                         Item {
                             id: deskPlayerHost
                             anchors.fill: parent
@@ -679,12 +682,12 @@ FocusScope {
                     SplitView.minimumWidth: LayoutClass.desktop ? 240 : 0
                     Panel {
                         anchors.fill: parent
-                        title: "Details"
+                        title: qsTr("Details")
                         SlotHost {
                             slot: root.detailsSlot
                             emptyIcon: "sliders-horizontal"
-                            emptyTitle: root.hasSelection ? "Details" : "Nothing selected"
-                            emptyHint: root.hasSelection ? "" : "Select a clip to edit it"
+                            emptyTitle: root.hasSelection ? qsTr("Details") : qsTr("Nothing selected")
+                            emptyHint: root.hasSelection ? "" : qsTr("Select a clip to edit it")
                         }
                     }
                 }
@@ -805,7 +808,7 @@ FocusScope {
                     sticky: false
                     model: root.hasSelection ? root.clipTools : root.tools
                     current: ""
-                    name: "Tools"
+                    name: qsTr("Tools")
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
@@ -823,7 +826,7 @@ FocusScope {
                     SlotHost {
                         slot: root.toolPanelSlot
                         emptyTitle: root.toolLabel(root.tool)
-                        emptyHint: "Import media to begin"
+                        emptyHint: qsTr("Import media to begin")
                     }
                 }
             }
@@ -839,7 +842,7 @@ FocusScope {
     }
     PopupMenu {
         id: clipMenuPopup
-        name: "Clip"
+        name: qsTr("Clip")
         model: root.hasSelection ? root.clipMenu() : []
         onTriggered: (index, entry) => root._clipMenuPicked(entry.action)
     }
@@ -847,72 +850,72 @@ FocusScope {
         id: markerMenu
         property string marker: ""
         readonly property var shown: root.markers.find(function (m) { return m.id === marker })
-        name: "Marker"
-        model: [{ action: "follow", label: "Keep its place on the main clip", icon: "crosshair", checked: !!shown && shown.follow === true },
-                { action: "move", label: "Move to the playhead", icon: "arrow-left-right" },
-                { action: "remove", label: "Remove marker", icon: "trash", danger: true }]
+        name: qsTr("Marker")
+        model: [{ action: "follow", label: qsTr("Keep its place on the main clip"), icon: "crosshair", checked: !!shown && shown.follow === true },
+                { action: "move", label: qsTr("Move to the playhead"), icon: "arrow-left-right" },
+                { action: "remove", label: qsTr("Remove marker"), icon: "trash", danger: true }]
         onTriggered: (index, entry) => root.markerActionRequested(entry.action, marker)
     }
     PopupMenu {
         id: rangeMenu
         property real from: 0
         property real to: 0
-        name: "This part of the timeline"
-        model: [{ action: "ask", label: "Ask the agent about this part", icon: "bot" },
-                { action: "note", label: "Write a note about this part", icon: "pencil" }]
+        name: qsTr("This part of the timeline")
+        model: [{ action: "ask", label: qsTr("Ask the agent about this part"), icon: "bot" },
+                { action: "note", label: qsTr("Write a note about this part"), icon: "pencil" }]
         onTriggered: (index, entry) => root.rangeActionRequested(entry.action, from, to)
     }
     PopupMenu {
         id: addTrackMenu
-        name: "Add a track"
-        model: [{ kind: "overlay", label: "Picture and text track", icon: "layers" },
-                { kind: "audio", label: "Sound track", icon: "audio-lines" }]
+        name: qsTr("Add a track")
+        model: [{ kind: "overlay", label: qsTr("Picture and text track"), icon: "layers" },
+                { kind: "audio", label: qsTr("Sound track"), icon: "audio-lines" }]
         onTriggered: (index, entry) => root.trackAddRequested(entry.kind)
     }
-    readonly property var previewEntries: [{ scale: 1, label: "Full" }, { scale: 0.5, label: "Half" }, { scale: 0.25, label: "Quarter" }]
-            .map(function (s) { return { id: "scale:" + s.scale, label: "Preview quality: " + s.label, icon: "monitor",
+    readonly property var previewEntries: [{ scale: 1, label: qsTr("Full") }, { scale: 0.5, label: qsTr("Half") }, { scale: 0.25, label: qsTr("Quarter") }]
+            .map(function (s) { return { id: "scale:" + s.scale, label: qsTr("Preview quality: %1").arg(s.label), icon: "monitor",
                                          checked: root.previewScale === s.scale ? true : undefined } })
-    readonly property var updatesEntry: ({ id: "updates", label: "Check for updates", icon: "download" })
+    readonly property var updatesEntry: ({ id: "updates", label: qsTr("Check for updates"), icon: "download" })
     PopupMenu {
         id: projectActions
-        name: Theme.phone ? "Project" : "More actions"
+        name: Theme.phone ? qsTr("Project") : qsTr("More actions")
         model: Theme.phone ? [
-            { id: "canvas", label: "Canvas", icon: "ratio" },
-            { id: "brand", label: "Brand", icon: "brush" },
-            { id: "save", label: "Save project", icon: "save" },
+            { id: "canvas", label: qsTr("Canvas"), icon: "ratio" },
+            { id: "brand", label: qsTr("Brand"), icon: "brush" },
+            { id: "save", label: qsTr("Save project"), icon: "save" },
             saveAsEntry,
             checkEntry,
             notesEntry,
             stillsEntry,
             { separator: true },
-            { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
-            { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
-            { id: "marker", label: "Add a marker at the playhead", icon: "bookmark" },
-            { id: "overlay", label: "Add a picture and text track", icon: "layers" },
-            { id: "audio", label: "Add a sound track", icon: "audio-lines" },
-            { id: "snap", label: "Snapping", icon: "magnet", checked: timelineView.snapping },
-            { id: "magnet", label: "Keep the main track packed", icon: "chevrons-left", checked: root.magnet },
-            { id: "linked", label: "Edit linked clips together", icon: "link", checked: timelineView.linkedEditing },
-            { id: "fit", label: "Fit timeline to screen", icon: "scan-line" }
-        ].concat(previewEntries, [{ separator: true }, { id: "new", label: "New project", icon: "folder-plus" }],
-                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
-            { id: "new", label: "New project", icon: "folder-plus" }
-        ].concat(root.library ? [] : [{ id: "open", label: "Open project", icon: "folder-open" }], [
-            { id: "save", label: "Save project", icon: "save" },
+            { id: "fullscreen", label: qsTr("Full-screen preview"), icon: "maximize" },
+            { id: "loop", label: qsTr("Loop playback"), icon: "repeat", checked: playerFrame.looping },
+            { id: "marker", label: qsTr("Add a marker at the playhead"), icon: "bookmark" },
+            { id: "overlay", label: qsTr("Add a picture and text track"), icon: "layers" },
+            { id: "audio", label: qsTr("Add a sound track"), icon: "audio-lines" },
+            { id: "snap", label: qsTr("Snapping"), icon: "magnet", checked: timelineView.snapping },
+            { id: "magnet", label: qsTr("Keep the main track packed"), icon: "chevrons-left", checked: root.magnet },
+            { id: "linked", label: qsTr("Edit linked clips together"), icon: "link", checked: timelineView.linkedEditing },
+            { id: "fit", label: qsTr("Fit timeline to screen"), icon: "scan-line" }
+        ].concat(previewEntries, [{ separator: true }, { id: "new", label: qsTr("New project"), icon: "folder-plus" }],
+                 [agentEntry, modelsEntry, languageEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
+            { id: "new", label: qsTr("New project"), icon: "folder-plus" }
+        ].concat(root.library ? [] : [{ id: "open", label: qsTr("Open project"), icon: "folder-open" }], [
+            { id: "save", label: qsTr("Save project"), icon: "save" },
             saveAsEntry,
             checkEntry,
             notesEntry,
             stillsEntry
         ], root.library ? [] : [otherEditorEntry], [
             { separator: true }
-        ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
-                 [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
+        ], previewEntries, [{ separator: true }, { id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard" }],
+                 [agentEntry, modelsEntry, languageEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {
         id: renameDialog
-        title: "Rename project"
-        acceptText: "Rename"
+        title: qsTr("Rename project")
+        acceptText: qsTr("Rename")
         onAboutToShow: renameField.forceActiveFocus()
         onAccepted: if (renameField.text !== "") root.renameRequested(renameField.text)
         Field {
@@ -920,7 +923,7 @@ FocusScope {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: Theme.space4
-            name: "Project name"
+            name: qsTr("Project name")
             text: root.projectName
         }
     }

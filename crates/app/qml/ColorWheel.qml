@@ -34,8 +34,8 @@ FocusScope {
     implicitWidth: 160
     implicitHeight: 160 + (showLuma ? Theme.controlHeight : 0) + (label !== "" ? Theme.controlHeight : 0)
     Accessible.role: Accessible.Slider
-    Accessible.name: label !== "" ? label + " wheel" : "Color wheel"
-    Accessible.description: "Hue " + Math.round(hue * 360) + " degrees, strength " + Math.round(sat * 100) + " percent"
+    Accessible.name: label !== "" ? qsTr("%1 wheel").arg(label) : qsTr("Color wheel")
+    Accessible.description: qsTr("Hue %1 degrees, strength %2 percent").arg(Math.round(hue * 360)).arg(Math.round(sat * 100))
     Accessible.focusable: true
     Keys.onPressed: event => {
         var d = (event.modifiers & Qt.ShiftModifier) ? 0.1 : 0.01
@@ -125,7 +125,7 @@ FocusScope {
         visible: root.showLuma
         anchors.top: wheel.bottom
         width: parent.width
-        label: "Luma"
+        label: qsTr("Luma")
         from: -100
         to: 100
         value: root.luma * 100

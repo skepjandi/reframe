@@ -22,7 +22,7 @@ QtObject {
             else
                 rows.append(row)
             if (!delta.reset && item.kind === "ask" && item.answer === null)
-                announced("The agent asks for your answer")
+                announced(qsTr("The agent asks for your answer"))
             else if (!delta.reset && item.kind === "end")
                 announced(ChatText.outcome(item.outcome))
         }

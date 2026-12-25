@@ -25,7 +25,7 @@ Rectangle {
 
     color: Theme.panel
     Accessible.role: Accessible.Pane
-    Accessible.name: title + " track"
+    Accessible.name: qsTr("%1 track").arg(title)
 
     Rectangle {
         anchors.right: parent.right
@@ -62,7 +62,7 @@ Rectangle {
         }
         IconBtn {
             icon: root.locked ? "lock" : "lock-open"
-            name: root.locked ? "Unlock " + root.title : "Lock " + root.title
+            name: root.locked ? qsTr("Unlock %1").arg(root.title) : qsTr("Lock %1").arg(root.title)
             size: root.switchSize
             checkable: true
             follows: root.locked
@@ -71,8 +71,8 @@ Rectangle {
         }
         IconBtn {
             icon: root.isAudio ? (root.muted ? "volume-x" : "volume-2") : (root.hidden ? "eye-off" : "eye")
-            name: root.isAudio ? (root.muted ? "Unmute " + root.title : "Mute " + root.title)
-                               : (root.hidden ? "Show " + root.title : "Hide " + root.title)
+            name: root.isAudio ? (root.muted ? qsTr("Unmute %1").arg(root.title) : qsTr("Mute %1").arg(root.title))
+                               : (root.hidden ? qsTr("Show %1").arg(root.title) : qsTr("Hide %1").arg(root.title))
             size: root.switchSize
             checkable: true
             follows: root.isAudio ? root.muted : root.hidden
@@ -82,7 +82,7 @@ Rectangle {
         IconBtn {
             visible: root.isAudio
             icon: "headphones"
-            name: root.solo ? "Unsolo " + root.title : "Solo " + root.title
+            name: root.solo ? qsTr("Unsolo %1").arg(root.title) : qsTr("Solo %1").arg(root.title)
             size: root.switchSize
             checkable: true
             follows: root.solo
@@ -97,8 +97,8 @@ Rectangle {
         visible: root.compact
         anchors.centerIn: parent
         icon: root.isAudio ? (root.muted ? "volume-x" : root.kindIcon) : (root.hidden ? "eye-off" : root.kindIcon)
-        name: root.isAudio ? (root.muted ? "Unmute " + root.title : "Mute " + root.title)
-                           : (root.hidden ? "Show " + root.title : "Hide " + root.title)
+        name: root.isAudio ? (root.muted ? qsTr("Unmute %1").arg(root.title) : qsTr("Mute %1").arg(root.title))
+                           : (root.hidden ? qsTr("Show %1").arg(root.title) : qsTr("Hide %1").arg(root.title))
         size: Theme.hitMinTouch
         checkable: true
         follows: root.isAudio ? root.muted : root.hidden
@@ -107,17 +107,17 @@ Rectangle {
 
     ContextMenu {
         target: root
-        name: root.title + " track menu"
+        name: qsTr("%1 track menu").arg(root.title)
         model: [
-            { label: root.locked ? "Unlock track" : "Lock track", icon: root.locked ? "lock-open" : "lock" },
-            { label: root.isAudio ? (root.muted ? "Unmute track" : "Mute track") : (root.hidden ? "Show track" : "Hide track"),
+            { label: root.locked ? qsTr("Unlock track") : qsTr("Lock track"), icon: root.locked ? "lock-open" : "lock" },
+            { label: root.isAudio ? (root.muted ? qsTr("Unmute track") : qsTr("Mute track")) : (root.hidden ? qsTr("Show track") : qsTr("Hide track")),
               icon: root.isAudio ? "volume-x" : "eye-off" },
-            { label: root.solo ? "Unsolo track" : "Solo track", icon: "headphones", enabled: root.isAudio }
+            { label: root.solo ? qsTr("Unsolo track") : qsTr("Solo track"), icon: "headphones", enabled: root.isAudio }
         ].concat(root.kind === "main" ? [] : [
             { separator: true },
-            { label: "Move track up", icon: "arrow-up", enabled: root.canMoveUp },
-            { label: "Move track down", icon: "arrow-down", enabled: root.canMoveDown },
-            { label: "Remove track", icon: "trash", danger: true, enabled: !root.locked }
+            { label: qsTr("Move track up"), icon: "arrow-up", enabled: root.canMoveUp },
+            { label: qsTr("Move track down"), icon: "arrow-down", enabled: root.canMoveDown },
+            { label: qsTr("Remove track"), icon: "trash", danger: true, enabled: !root.locked }
         ])
         onTriggered: (i, entry) => {
             if (i === 0) root.switched("locked", !root.locked)

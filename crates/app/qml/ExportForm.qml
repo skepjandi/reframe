@@ -24,12 +24,12 @@ Column {
     property bool hdrProject: false
     property var available: ({})
     readonly property var colorChoices: [
-        { value: "normal", label: "Normal", hint: "Plays everywhere." },
-        { value: "deep", label: "Normal, 10-bit", hint: "Smoother skies and gradients. Not every older player shows it." },
-        { value: "hlg", label: "HDR (HLG)", hint: "For phones, televisions and YouTube. Normal screens show it well too." },
-        { value: "pq", label: "HDR10 (PQ)", hint: "For televisions and YouTube. It needs an HDR screen to look right." }]
-    readonly property var qualities: [{ value: 18, label: "High" }, { value: 23, label: "Balanced" }, { value: 28, label: "Smaller" }]
-    readonly property var upscales: [{ value: 1, label: "Off" }, { value: 1.5, label: "1.5x" }, { value: 2, label: "2x" },
+        { value: "normal", label: qsTr("Normal"), hint: qsTr("Plays everywhere.") },
+        { value: "deep", label: qsTr("Normal, 10-bit"), hint: qsTr("Smoother skies and gradients. Not every older player shows it.") },
+        { value: "hlg", label: qsTr("HDR (HLG)"), hint: qsTr("For phones, televisions and YouTube. Normal screens show it well too.") },
+        { value: "pq", label: qsTr("HDR10 (PQ)"), hint: qsTr("For televisions and YouTube. It needs an HDR screen to look right.") }]
+    readonly property var qualities: [{ value: 18, label: qsTr("High") }, { value: 23, label: qsTr("Balanced") }, { value: 28, label: qsTr("Smaller") }]
+    readonly property var upscales: [{ value: 1, label: qsTr("Off") }, { value: 1.5, label: "1.5x" }, { value: 2, label: "2x" },
                                      { value: 3, label: "3x" }, { value: 4, label: "4x" }]
 
     property int presetIndex: 0
@@ -130,35 +130,35 @@ Column {
         font.weight: Font.Medium
     }
 
-    Caption { text: "Format" }
+    Caption { text: qsTr("Format") }
     Dropdown {
         width: parent.width
-        name: "Format"
+        name: qsTr("Format")
         selection: root.presetIndex
         model: root.presets.map(function (p) { return { value: p.id, label: p.label } })
         onPicked: index => root.presetIndex = index
     }
     Check {
         visible: root.preset.alpha === true
-        text: "No background"
+        text: qsTr("No background")
         follows: root.transparent
         onToggled: on => root.transparent = on
     }
     Txt {
         visible: text !== ""
         width: parent.width
-        text: root.preset.kind === "pictures" ? "Writes a folder with one PNG for every frame, without sound."
-            : root.preset.alpha === true && root.transparent && root.preset.id === "gif" ? "A GIF knows no half-transparent edges. WebP does." : ""
+        text: root.preset.kind === "pictures" ? qsTr("Writes a folder with one PNG for every frame, without sound.")
+            : root.preset.alpha === true && root.transparent && root.preset.id === "gif" ? qsTr("A GIF knows no half-transparent edges. WebP does.") : ""
         small: true
         muted: true
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
     }
-    Caption { visible: root.colorOptions.length > 1 && root.preset.kind === "video"; text: "Colours" }
+    Caption { visible: root.colorOptions.length > 1 && root.preset.kind === "video"; text: qsTr("Colours") }
     Dropdown {
         visible: root.colorOptions.length > 1 && root.preset.kind === "video"
         width: parent.width
-        name: "Colours of the file"
+        name: qsTr("Colours of the file")
         selection: root.colorIndex
         model: root.colorOptions.map(function (c) { return { value: c.value, label: c.label } })
         onPicked: (index, value) => root.pickedColors = value
@@ -167,8 +167,8 @@ Column {
         visible: text !== ""
         width: parent.width
         text: root.preset.kind !== "video" ? ""
-            : root.losesHdr ? "This format cannot keep the HDR of the project here; highlights are rolled off."
-                              + (root.hdrFormats !== "" ? " HDR works with " + root.hdrFormats + "." : "")
+            : root.losesHdr ? qsTr("This format cannot keep the HDR of the project here; highlights are rolled off.")
+                              + (root.hdrFormats !== "" ? " " + qsTr("HDR works with %1.").arg(root.hdrFormats) : "")
             : root.colorOptions.length > 1 ? root.colorChoice.hint : ""
         small: true
         muted: true
@@ -177,44 +177,44 @@ Column {
     }
     Check {
         visible: root.hdrFile
-        text: "Also write a normal version"
+        text: qsTr("Also write a normal version")
         follows: root.alsoNormal
         onToggled: on => root.alsoNormal = on
     }
-    Caption { visible: root.picture; text: root.canUpscale && root.upscale > 1 ? "Size (the upscale sets it)" : "Size" }
+    Caption { visible: root.picture; text: root.canUpscale && root.upscale > 1 ? qsTr("Size (the upscale sets it)") : qsTr("Size") }
     Dropdown {
         visible: root.picture
         width: parent.width
         enabled: !root.canUpscale || root.upscale === 1
-        name: "Output resolution"
+        name: qsTr("Output resolution")
         selection: root.resolutionIndex + 1
-        model: [{ value: 0, label: "Canvas size (" + Math.min(root.canvasWidth, root.canvasHeight) + "p)" }]
-                .concat(root.resolutions.map(function (h) { return { value: h, label: h >= 2160 ? "4K (2160p)" : h + "p" } }))
+        model: [{ value: 0, label: qsTr("Canvas size (%1p)").arg(Math.min(root.canvasWidth, root.canvasHeight)) }]
+                .concat(root.resolutions.map(function (h) { return { value: h, label: h >= 2160 ? qsTr("4K (2160p)") : h + "p" } }))
         onPicked: index => root.resolutionIndex = index - 1
     }
-    Caption { visible: root.picture; text: "Frame rate" }
+    Caption { visible: root.picture; text: qsTr("Frame rate") }
     Dropdown {
         visible: root.picture
         width: parent.width
-        name: "Frame rate"
+        name: qsTr("Frame rate")
         selection: root.rateIndex + 1
-        model: [{ value: 0, label: "Canvas rate (" + Format.number(root.canvasFps) + " fps)" }]
-                .concat(root.frameRates.map(function (r) { return { value: r.label, label: r.label + " fps" } }))
+        model: [{ value: 0, label: qsTr("Canvas rate (%1 fps)").arg(Format.number(root.canvasFps)) }]
+                .concat(root.frameRates.map(function (r) { return { value: r.label, label: qsTr("%1 fps").arg(r.label) } }))
         onPicked: index => root.rateIndex = index - 1
     }
-    Caption { visible: root.lossy; text: "Quality" }
+    Caption { visible: root.lossy; text: qsTr("Quality") }
     Segmented {
         visible: root.lossy
         width: parent.width
-        name: "Rate control"
+        name: qsTr("Rate control")
         selection: root.byBitrate ? 1 : 0
-        model: [{ value: "crf", label: "By look" }, { value: "bitrate", label: "By bitrate" }]
+        model: [{ value: "crf", label: qsTr("By look") }, { value: "bitrate", label: qsTr("By bitrate") }]
         onPicked: index => root.byBitrate = index === 1
     }
     Segmented {
         visible: root.lossy && !root.byBitrate
         width: parent.width
-        name: "Export quality (CRF)"
+        name: qsTr("Export quality (CRF)")
         selection: root.qualities.findIndex(function (q) { return q.value === root.crf })
         model: root.qualities
         onPicked: (index, value) => root.crf = value
@@ -222,7 +222,7 @@ Column {
     ParamSlider {
         visible: root.lossy && root.byBitrate
         width: parent.width
-        label: "Target bitrate"
+        label: qsTr("Target bitrate")
         from: 1
         to: 60
         step: 1
@@ -231,47 +231,47 @@ Column {
         suffix: " Mbps"
         onMoved: value => root.bitrateMbps = value
     }
-    Caption { visible: root.canUpscale; text: "Upscale (Lanczos and sharpening)" }
+    Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
     Dropdown {
         visible: root.canUpscale
         width: parent.width
-        name: "Classical upscale"
+        name: qsTr("Classical upscale")
         selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
         model: root.upscales
         onPicked: (index, value) => root.upscale = value
     }
-    Caption { visible: root.ranges.length > 1; text: "Part" }
+    Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
     Dropdown {
         visible: root.ranges.length > 1
         width: parent.width
-        name: "Part to export"
+        name: qsTr("Part to export")
         selection: root.rangeIndex
         model: root.ranges.map(function (r) { return r.label })
         onPicked: index => root.rangeIndex = index
     }
     Check {
         visible: root.sound
-        text: "Even out loudness (-14 LUFS)"
+        text: qsTr("Even out loudness (-14 LUFS)")
         follows: root.normalize
         onToggled: on => root.normalize = on
     }
     Check {
         visible: root.canCover
-        text: "Embed a cover frame"
+        text: qsTr("Embed a cover frame")
         follows: root.includeCover
         onToggled: on => root.includeCover = on
     }
     Segmented {
         visible: root.canCover && root.includeCover
         width: parent.width
-        name: "Cover frame time"
+        name: qsTr("Cover frame time")
         selection: root.coverAtPlayhead ? 1 : 0
-        model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
+        model: [{ value: "first", label: qsTr("First frame") }, { value: "playhead", label: qsTr("Playhead") }]
         onPicked: index => root.coverAtPlayhead = index === 1
     }
     Check {
         visible: !!root.credits.text
-        text: "Write a file with the credits beside it"
+        text: qsTr("Write a file with the credits beside it")
         follows: root.writeCredits
         onToggled: on => root.writeCredits = on
     }
@@ -279,9 +279,9 @@ Column {
         visible: root.restricted.length > 0
         width: parent.width
         color: Theme.danger
-        text: "Check the licence before you publish: " + root.restricted.map(function (one) {
-            return one.name + (one.terms === "non_commercial" ? " (not for commercial use)" : " (no changes allowed)")
-        }).join(", ")
+        text: qsTr("Check the licence before you publish: %1").arg(root.restricted.map(function (one) {
+            return (one.terms === "non_commercial" ? qsTr("%1 (not for commercial use)") : qsTr("%1 (no changes allowed)")).arg(one.name)
+        }).join(", "))
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         elide: Text.ElideNone

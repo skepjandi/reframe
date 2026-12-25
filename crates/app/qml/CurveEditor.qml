@@ -13,12 +13,15 @@ import QtQuick.Shapes
 // Keys: [ / ] choose a handle, arrows nudge it by 1% (Shift 10%), Delete removes (points mode).
 FocusScope {
     id: root
+    // A graph is not mirrored.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property string mode: "bezier"
     property var values: [0.25, 0.1, 0.25, 1]
     property real minY: 0
     property real maxY: 1
     property int selectedHandle: -1
-    property string name: "Curve"
+    property string name: qsTr("Curve")
     readonly property int pad: Theme.space3
     readonly property real _hit: Theme.touch ? 28 : 14
     signal edited(var values)

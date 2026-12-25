@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool models: asked.asks === "models"
     readonly property bool open: item.answer === null
     readonly property string title: choice ? asked.question : ChatText.question(asked)
-    readonly property var answers: models ? ({ once: "Downloading", no: "Not now", over: "No longer needed" }) : ({ once: "Allowed", conversation: "Allowed for this conversation", no: "Not allowed", over: "No longer needed" })
+    readonly property var answers: models ? ({ once: qsTr("Downloading"), no: qsTr("Not now"), over: qsTr("No longer needed") }) : ({ once: qsTr("Allowed"), conversation: qsTr("Allowed for this conversation"), no: qsTr("Not allowed"), over: qsTr("No longer needed") })
     property bool comparable: false
     signal decided(string decision)
     signal compareRequested
@@ -41,7 +41,7 @@ Rectangle {
         anchors.top: over.bottom
         variant: "ghost"
         icon: "eye"
-        text: "Compare again or choose another"
+        text: qsTr("Compare again or choose another")
         onActivated: root.compareRequested()
     }
     Column {
@@ -54,7 +54,7 @@ Rectangle {
         Txt {
             visible: root.item.agent !== "reframe"
             width: parent.width
-            text: "Asked by " + root.item.agent
+            text: qsTr("Asked by %1").arg(root.item.agent)
             textFormat: Text.PlainText
             muted: true
             small: true
@@ -79,7 +79,7 @@ Rectangle {
         Txt {
             visible: !!root.asked.server
             width: parent.width
-            text: "Tool: " + (root.asked.tool || "")
+            text: qsTr("Tool: %1").arg(root.asked.tool || "")
             textFormat: Text.PlainText
             muted: true
             wrapMode: Text.WrapAnywhere
@@ -104,15 +104,15 @@ Rectangle {
             width: parent.width
             variant: "primary"
             icon: "eye"
-            text: "Compare them"
+            text: qsTr("Compare them")
             onActivated: root.compareRequested()
         }
         Flow {
             width: parent.width
             spacing: Theme.gap
-            Btn { visible: !root.choice; text: root.models ? "Download" : "Allow"; variant: "primary"; onActivated: root.decided("once") }
-            Btn { visible: !root.choice && root.asked.may_repeat === true; text: "Allow for this conversation"; onActivated: root.decided("conversation") }
-            Btn { visible: !root.choice; text: root.models ? "Not now" : "Do not allow"; onActivated: root.decided("no") }
+            Btn { visible: !root.choice; text: root.models ? qsTr("Download") : qsTr("Allow"); variant: "primary"; onActivated: root.decided("once") }
+            Btn { visible: !root.choice && root.asked.may_repeat === true; text: qsTr("Allow for this conversation"); onActivated: root.decided("conversation") }
+            Btn { visible: !root.choice; text: root.models ? qsTr("Not now") : qsTr("Do not allow"); onActivated: root.decided("no") }
             Repeater {
                 model: root.choice ? root.asked.options : []
                 Btn {
@@ -125,8 +125,8 @@ Rectangle {
         Field {
             visible: root.choice
             width: parent.width
-            name: "Your answer"
-            placeholder: "Or answer in your own words"
+            name: qsTr("Your answer")
+            placeholder: qsTr("Or answer in your own words")
             onAccepted: if (text.trim() !== "") root.replied(text.trim())
         }
     }

@@ -47,8 +47,8 @@ Popup {
         Keys.onSpacePressed: root.playRequested(!root.playing, root.lines)
         RowLayout {
             Layout.fillWidth: true
-            Txt { Layout.fillWidth: true; text: "Teleprompter"; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
-            IconBtn { icon: "x"; name: "Close teleprompter"; onActivated: root.close() }
+            Txt { Layout.fillWidth: true; text: qsTr("Teleprompter"); font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+            IconBtn { icon: "x"; name: qsTr("Close teleprompter"); onActivated: root.close() }
         }
         Item {
             Layout.fillWidth: true
@@ -84,29 +84,29 @@ Popup {
                 color: Theme.text
                 font.pixelSize: Math.min(root.fontSize * 2, 180)
                 font.weight: Font.Bold
-                Accessible.name: "Countdown"
+                Accessible.name: qsTr("Countdown")
             }
         }
         RowLayout {
             Layout.fillWidth: true
             Btn {
-                text: root.playing ? "Pause" : "Play"
+                text: root.playing ? qsTr("Pause") : qsTr("Play")
                 icon: root.playing ? "pause" : "play"
-                name: root.playing ? "Pause teleprompter scroll" : "Play teleprompter scroll"
+                name: root.playing ? qsTr("Pause teleprompter scroll") : qsTr("Play teleprompter scroll")
                 onActivated: root.playRequested(!root.playing, root.lines)
             }
             Btn {
                 visible: root.canRecord
-                text: root.recording ? "Stop" : "Record"
+                text: root.recording ? qsTr("Stop") : qsTr("Record")
                 icon: root.recording ? "square" : "mic"
-                name: root.recording ? "Stop and add the voice-over" : "Record while reading"
+                name: root.recording ? qsTr("Stop and add the voice-over") : qsTr("Record while reading")
                 onActivated: root.recordRequested(!root.recording)
             }
             Scrubber {
                 Layout.fillWidth: true
                 value: root.live.time || 0
                 duration: root.live.duration || 0
-                name: "Scrub teleprompter position"
+                name: qsTr("Scrub teleprompter position")
                 onSeekRequested: ticks => root.seekRequested(ticks)
             }
         }

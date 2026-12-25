@@ -8,6 +8,9 @@ import QtQuick
 //   changed(animation, from, to), picked(node), removed(animation), seekRequested(ticks).
 Item {
     id: root
+    // Time runs from left to right everywhere.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property var animations: []
     property real duration: 0
     property real playhead: 0
@@ -23,7 +26,7 @@ Item {
 
     implicitHeight: animations.length * rowHeight
     Accessible.role: Accessible.List
-    Accessible.name: "Animations of the graphic"
+    Accessible.name: qsTr("Animations of the graphic")
 
     // The new first and last moment for a pointer that moved by `ticks`; `part` is what is held.
     function moved(from, to, part, ticks) {
@@ -62,7 +65,7 @@ Item {
                 y: Theme.space1 / 2
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Slider
-                Accessible.name: Format.label(row.item.preset) + " of " + row.item.name
+                Accessible.name: qsTr("%1 of %2").arg(Format.label(row.item.preset)).arg(row.item.name)
                 Accessible.focusable: true
                 Keys.onPressed: event => {
                     var by = Format.secondsToTicks(0.05) * (event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0)

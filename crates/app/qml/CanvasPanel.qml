@@ -12,7 +12,7 @@ import QtQuick.Layouts
 //   shows HDR), marking; hdrWindowToggled(bool), markingToggled(bool).
 ScrollArea {
     id: root
-    name: "Canvas"
+    name: qsTr("Canvas")
     property var presets: []
     property var project: ({})
     property var assets: []
@@ -42,12 +42,12 @@ ScrollArea {
         var videos = project.hdr_video_count || 0
         if (tried.range !== "hdr")
             return ["Highlights brighter than white are rolled off again, as before."]
-        return [videos === 1 ? "1 HDR video keeps its full highlights."
-                : videos > 1 ? videos + " HDR videos keep their full highlights."
-                : "There is no HDR video in this project yet. Nothing gets brighter.",
-                "Titles, photos and normal video keep the brightness of a white page.",
-                "Playback needs more power and memory.",
-                "The player still shows normal colours. The export can keep the HDR."]
+        return [videos === 1 ? qsTr("1 HDR video keeps its full highlights.")
+                : videos > 1 ? qsTr("%1 HDR videos keep their full highlights.").arg(videos)
+                : qsTr("There is no HDR video in this project yet. Nothing gets brighter."),
+                qsTr("Titles, photos and normal video keep the brightness of a white page."),
+                qsTr("Playback needs more power and memory."),
+                qsTr("The player still shows normal colours. The export can keep the HDR.")]
     }
     function _with(key, value) {
         var next = Object.assign({}, colors)
@@ -73,11 +73,11 @@ ScrollArea {
     ColumnLayout {
         width: root.width - (Theme.phone ? 0 : Theme.space3)
         spacing: Theme.space2
-        Txt { text: "Canvas ratio"; font.weight: Font.Medium }
+        Txt { text: qsTr("Canvas ratio"); font.weight: Font.Medium }
         OptionGrid {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.rowTall * 4
-            name: "Canvas ratio"
+            name: qsTr("Canvas ratio")
             icon: "ratio"
             model: root.presets.map(function(preset) { return {id: preset.id, name: preset.label} })
             current: {
@@ -90,9 +90,9 @@ ScrollArea {
         }
         RowLayout {
             Layout.fillWidth: true
-            Txt { text: "Size"; muted: true; Layout.fillWidth: true }
+            Txt { text: qsTr("Size"); muted: true; Layout.fillWidth: true }
             Dropdown {
-                name: "Canvas size"
+                name: qsTr("Canvas size")
                 model: root._sizes.map(function (s) { return { value: s, label: s + "p" } })
                 selection: root._sizes.indexOf(root.shortSide)
                 onPicked: (index, value) => root.sizePicked(value)
@@ -100,19 +100,19 @@ ScrollArea {
         }
         RowLayout {
             Layout.fillWidth: true
-            Txt { text: "Frame rate"; muted: true; Layout.fillWidth: true }
+            Txt { text: qsTr("Frame rate"); muted: true; Layout.fillWidth: true }
             Dropdown {
-                name: "Canvas frame rate"
-                model: root._rates.map(function (r) { return { value: r.num + "/" + r.den, label: r.label + " fps" } })
+                name: qsTr("Canvas frame rate")
+                model: root._rates.map(function (r) { return { value: r.num + "/" + r.den, label: qsTr("%1 fps").arg(r.label) } })
                 selection: root._rateIndex(root._rates)
                 onPicked: index => root.ratePicked(root._rates[index].num, root._rates[index].den)
             }
         }
-        Txt { text: "Colours"; font.weight: Font.Medium }
+        Txt { text: qsTr("Colours"); font.weight: Font.Medium }
         Segmented {
             Layout.fillWidth: true
-            name: "Brightness range"
-            model: [{ value: "normal", label: "Normal" }, { value: "hdr", label: "HDR" }]
+            name: qsTr("Brightness range")
+            model: [{ value: "normal", label: qsTr("Normal") }, { value: "hdr", label: qsTr("HDR") }]
             selection: (root.tried || root.colors).range === "hdr" ? 1 : 0
             onPicked: (index, value) => root.colorTried(value === root.colors.range ? null : root._with("range", value))
         }
@@ -132,7 +132,7 @@ ScrollArea {
                 spacing: Theme.space2
                 Txt {
                     Layout.fillWidth: true
-                    text: root.tried && root.tried.range === "hdr" ? "Trying HDR in the player" : "Trying normal colours in the player"
+                    text: root.tried && root.tried.range === "hdr" ? qsTr("Trying HDR in the player") : qsTr("Trying normal colours in the player")
                     font.weight: Font.Medium
                     wrapMode: Text.WordWrap
                 }
@@ -151,12 +151,12 @@ ScrollArea {
                     Layout.fillWidth: true
                     Btn {
                         Layout.fillWidth: true
-                        text: "Keep as it was"
+                        text: qsTr("Keep as it was")
                         onActivated: root.colorTried(null)
                     }
                     Btn {
                         Layout.fillWidth: true
-                        text: root.tried && root.tried.range === "hdr" ? "Use HDR" : "Use normal"
+                        text: root.tried && root.tried.range === "hdr" ? qsTr("Use HDR") : qsTr("Use normal")
                         variant: "primary"
                         onActivated: root.colorPicked(root.tried)
                     }
@@ -166,29 +166,29 @@ ScrollArea {
         Check {
             visible: root.hdr
             Layout.fillWidth: true
-            text: "Mark what is brighter than white"
+            text: qsTr("Mark what is brighter than white")
             follows: root.marking
             onToggled: on => root.markingToggled(on)
         }
         Check {
             visible: root.hdr && root.canShowHdr
             Layout.fillWidth: true
-            text: "HDR picture in its own window"
+            text: qsTr("HDR picture in its own window")
             follows: root.hdrWindow
             onToggled: on => root.hdrWindowToggled(on)
         }
         Txt {
             visible: root.hdr && root.hdrWindow
             Layout.fillWidth: true
-            text: root.hdrOnScreen ? "Drag across the picture to compare it with a normal screen."
-                                   : "This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings."
+            text: root.hdrOnScreen ? qsTr("Drag across the picture to compare it with a normal screen.")
+                                   : qsTr("This screen shows normal colours. Move the window to an HDR screen, or switch HDR on in the system settings.")
             small: true
             muted: true
             wrapMode: Text.WordWrap
         }
         Check {
             Layout.fillWidth: true
-            text: "Finer steps, for 10-bit video"
+            text: qsTr("Finer steps, for 10-bit video")
             // HDR and mixing by light need them.
             enabled: !root.hdr && root.colors.blending !== "light"
             follows: !enabled || root.colors.precision === "high"
@@ -196,15 +196,15 @@ ScrollArea {
         }
         Check {
             Layout.fillWidth: true
-            text: "Mix by light, like a camera"
+            text: qsTr("Mix by light, like a camera")
             follows: root.colors.blending === "light"
             onToggled: on => root.colorPicked(root._with("blending", on ? "light" : "classic"))
         }
-        Txt { text: "Background"; font.weight: Font.Medium }
+        Txt { text: qsTr("Background"); font.weight: Font.Medium }
         Segmented {
             Layout.fillWidth: true
-            name: "Canvas background"
-            model: [{value: "solid", label: "Colour"}, {value: "blur", label: "Blur"}, {value: "image", label: "Image"}]
+            name: qsTr("Canvas background")
+            model: [{value: "solid", label: qsTr("Colour")}, {value: "blur", label: qsTr("Blur")}, {value: "image", label: qsTr("Image")}]
             selection: root.backgroundIndex
             onPicked: (index, value) => {
                 if (value === "blur") root.backgroundPicked({blur_main: {radius: Theme.defaultCanvasBlurRadius}})
@@ -215,7 +215,7 @@ ScrollArea {
         Txt {
             visible: root.images.length === 0
             Layout.fillWidth: true
-            text: "Import an image into the media pool to use it as the background"
+            text: qsTr("Import an image into the media pool to use it as the background")
             small: true
             muted: true
             wrapMode: Text.WordWrap
@@ -229,7 +229,7 @@ ScrollArea {
         ParamSlider {
             visible: root.background.blur_main !== undefined
             Layout.fillWidth: true
-            label: "Blur radius"
+            label: qsTr("Blur radius")
             from: 0
             to: 100
             step: 1
@@ -241,7 +241,7 @@ ScrollArea {
         Dropdown {
             visible: root.background.image !== undefined
             Layout.fillWidth: true
-            name: "Background image"
+            name: qsTr("Background image")
             model: root.images.map(function(asset) { return asset.name })
             selection: root.background.image === undefined ? -1 : root.images.findIndex(function(asset) {
                 return String(asset.id) === String(root.background.image.asset)

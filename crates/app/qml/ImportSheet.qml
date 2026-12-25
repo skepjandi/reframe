@@ -7,7 +7,7 @@ BottomSheet {
     signal photosRequested
     signal filesRequested
 
-    title: "Import media"
+    title: qsTr("Import media")
     autoHeight: true
 
     Column {
@@ -18,8 +18,8 @@ BottomSheet {
             x: Theme.space2
             width: parent.width - 2 * Theme.space2
             icon: "images"
-            title: "Photos & videos"
-            subtitle: "From your photo library"
+            title: qsTr("Photos & videos")
+            subtitle: qsTr("From your photo library")
             onActivated: {
                 root.close()
                 root.photosRequested()
@@ -29,8 +29,8 @@ BottomSheet {
             x: Theme.space2
             width: parent.width - 2 * Theme.space2
             icon: "folder-open"
-            title: "Files"
-            subtitle: "From this device or a cloud drive"
+            title: qsTr("Files")
+            subtitle: qsTr("From this device or a cloud drive")
             onActivated: {
                 root.close()
                 root.filesRequested()

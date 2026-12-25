@@ -40,6 +40,8 @@ pub enum XtaskError {
     NotLgpl(Vec<String>),
     #[error("cannot determine the host target from `rustc -vV`")]
     UnknownHost,
+    #[error("{0} texts cannot be translated; see `cargo xtask translations --help`")]
+    Untranslated(usize),
     #[error(
         "{0} is a link to the FFmpeg of another checkout, and that build does not fit this one; replacing it would break the others. Run `cargo xtask ffmpeg` in the checkout that owns it, or add --force"
     )]

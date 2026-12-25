@@ -7,7 +7,7 @@ ColumnLayout {
     id: root
     property alias model: strip.model
     property alias current: strip.current
-    property string name: "Tabs"
+    property string name: qsTr("Tabs")
     default property alias pages: stack.data
     signal picked(int index)
 

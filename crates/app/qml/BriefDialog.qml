@@ -17,14 +17,14 @@ Modal {
     // a length the agent set is in the list, whatever it is
     readonly property var _lengths: lengths.indexOf(brief.length || 0) >= 0 ? lengths : lengths.concat([brief.length])
     readonly property var parts: [
-        { key: "purpose", label: "What it is for", hint: "Show the new collection" },
-        { key: "audience", label: "Who watches it", hint: "People who follow the shop" },
-        { key: "platform", label: "Where it is shown", hint: "Instagram" },
-        { key: "tone", label: "How it feels", hint: "Calm, with room to breathe" }
+        { key: "purpose", label: qsTr("What it is for"), hint: qsTr("Show the new collection") },
+        { key: "audience", label: qsTr("Who watches it"), hint: qsTr("People who follow the shop") },
+        { key: "platform", label: qsTr("Where it is shown"), hint: qsTr("Instagram") },
+        { key: "tone", label: qsTr("How it feels"), hint: qsTr("Calm, with room to breathe") }
     ]
 
-    title: "Brief"
-    acceptText: "Done"
+    title: qsTr("Brief")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     function set(key, value) {
@@ -54,14 +54,14 @@ Modal {
         width: parent.width - 2 * Theme.space4
         spacing: Theme.space2
 
-        Hint { text: "The agent reads this before it edits, and fills in what it understood. What you set yourself it leaves alone." }
+        Hint { text: qsTr("The agent reads this before it edits, and fills in what it understood. What you set yourself it leaves alone.") }
         Repeater {
             model: root.parts
             Column {
                 required property var modelData
                 width: parent.width
                 spacing: Theme.space1
-                Txt { text: modelData.label + (root.mine(modelData.key) ? "" : root.brief[modelData.key] ? " · from the agent" : ""); muted: true; small: true }
+                Txt { text: modelData.label + (root.mine(modelData.key) ? "" : root.brief[modelData.key] ? qsTr(" · from the agent") : ""); muted: true; small: true }
                 Field {
                     width: parent.width
                     name: modelData.label
@@ -76,64 +76,64 @@ Modal {
             spacing: Theme.gap
             Dropdown {
                 width: (parent.width - parent.spacing) / 2
-                name: "Length"
-                model: root._lengths.map(function (ticks) { return { value: ticks, label: ticks === 0 ? "Any length" : "About " + Format.duration(ticks) } })
+                name: qsTr("Length")
+                model: root._lengths.map(function (ticks) { return { value: ticks, label: ticks === 0 ? qsTr("Any length") : qsTr("About %1").arg(Format.duration(ticks)) } })
                 selection: root._lengths.indexOf(root.brief.length || 0)
                 onPicked: (index, value) => root.set("length", String(value))
             }
             Dropdown {
                 width: (parent.width - parent.spacing) / 2
-                name: "Shape"
-                model: [{ value: "", label: "Any shape" }].concat(root.presets.map(function (preset) { return { value: preset.id, label: preset.label } }))
+                name: qsTr("Shape")
+                model: [{ value: "", label: qsTr("Any shape") }].concat(root.presets.map(function (preset) { return { value: preset.id, label: preset.label } }))
                 selection: 1 + root.presets.findIndex(function (preset) { return preset.id === root.brief.aspect })
                 onPicked: (index, value) => root.set("aspect", value)
             }
         }
-        Heading { text: "A video you like" }
-        Hint { text: root.videos.length > 0 ? "The agent measures how fast it is cut, how long its shots are and how loud it is, on this device, and works towards that. It does not use its pictures or its music."
-                                            : "Add a video you like to the project, then choose it here." }
+        Heading { text: qsTr("A video you like") }
+        Hint { text: root.videos.length > 0 ? qsTr("The agent measures how fast it is cut, how long its shots are and how loud it is, on this device, and works towards that. It does not use its pictures or its music.")
+                                            : qsTr("Add a video you like to the project, then choose it here.") }
         Dropdown {
             visible: root.videos.length > 0
             width: parent.width
-            name: "A video you like"
-            model: [{ value: 0, label: "None" }].concat(root.videos.map(function (file) { return { value: file.id, label: file.name } }))
+            name: qsTr("A video you like")
+            model: [{ value: 0, label: qsTr("None") }].concat(root.videos.map(function (file) { return { value: file.id, label: file.name } }))
             selection: 1 + root.videos.findIndex(function (file) { return file.id === root.brief.reference })
             onPicked: (index, value) => root.set("reference", value)
         }
-        Heading { text: "Must be in it" }
+        Heading { text: qsTr("Must be in it") }
         TextList {
             width: parent.width
-            name: "what must be in it"
-            placeholder: "The logo at the end"
+            name: qsTr("what must be in it")
+            placeholder: qsTr("The logo at the end")
             items: root.brief.must_include || []
             onAdded: text => root.set("must_include", items.concat([text]))
             onRemoved: index => root.set("must_include", root.without(items, index))
         }
-        Heading { text: "Must not be in it" }
+        Heading { text: qsTr("Must not be in it") }
         TextList {
             width: parent.width
-            name: "what must not be in it"
-            placeholder: "Faces of children"
+            name: qsTr("what must not be in it")
+            placeholder: qsTr("Faces of children")
             items: root.brief.must_avoid || []
             onAdded: text => root.set("must_avoid", items.concat([text]))
             onRemoved: index => root.set("must_avoid", root.without(items, index))
         }
-        Heading { text: "Style of this project" }
+        Heading { text: qsTr("Style of this project") }
         TextList {
             width: parent.width
-            name: "the style of this project"
-            placeholder: "Yellow captions"
+            name: qsTr("the style of this project")
+            placeholder: qsTr("Yellow captions")
             items: root.brief.notes || []
             onAdded: text => root.set("notes", items.concat([text]))
             onRemoved: index => root.set("notes", root.without(items, index))
         }
 
-        Heading { text: "Your taste, in every project" }
-        Hint { text: "Kept on this device and sent with every new conversation. The agent can propose one, and only you keep it." }
+        Heading { text: qsTr("Your taste, in every project") }
+        Hint { text: qsTr("Kept on this device and sent with every new conversation. The agent can propose one, and only you keep it.") }
         TextList {
             width: parent.width
-            name: "your taste"
-            placeholder: "No music under speech"
+            name: qsTr("your taste")
+            placeholder: qsTr("No music under speech")
             items: root.notes
             onAdded: text => root.run("add_note", { text: text })
             onRemoved: index => root.run("delete_note", { index: index })
@@ -141,7 +141,7 @@ Modal {
         }
         Btn {
             visible: root.notes.length > 1
-            text: "Delete all of them"
+            text: qsTr("Delete all of them")
             variant: "destructive"
             onActivated: root.run("delete_notes", {})
         }

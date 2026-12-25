@@ -18,22 +18,22 @@ Modal {
     readonly property string phase: status.phase
     readonly property string summary: {
         if (phase === "checking")
-            return "Looking for a newer release\u2026"
+            return qsTr("Looking for a newer release\u2026")
         if (phase === "up_to_date")
-            return "reframe " + status.current + " is the latest version."
+            return qsTr("reframe %1 is the latest version.").arg(status.current)
         if (phase === "available")
-            return "reframe " + status.latest + " is available. You are running " + status.current + "."
+            return qsTr("reframe %1 is available. You are running %2.").arg(status.latest).arg(status.current)
         if (phase === "downloading")
-            return "Downloading reframe " + status.latest + "\u2026"
+            return qsTr("Downloading reframe %1\u2026").arg(status.latest)
         if (phase === "ready")
-            return "reframe " + status.latest + " is installed. Restart to start using it."
+            return qsTr("reframe %1 is installed. Restart to start using it.").arg(status.latest)
         if (phase === "failed")
-            return "The update did not finish."
-        return "You are running reframe " + status.current + "."
+            return qsTr("The update did not finish.")
+        return qsTr("You are running reframe %1.").arg(status.current)
     }
 
-    title: "Updates"
-    acceptText: "Close"
+    title: qsTr("Updates")
+    acceptText: qsTr("Close")
     rejectText: ""
 
     Column {
@@ -59,7 +59,7 @@ Modal {
         Txt {
             visible: root.status.error !== ""
             width: parent.width
-            text: root.status.error
+            text: Format.told(root.status.error)
             color: Theme.danger
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -67,14 +67,14 @@ Modal {
         Progress {
             visible: root.phase === "downloading"
             width: parent.width
-            label: "Downloading"
+            label: qsTr("Downloading")
             indeterminate: root.status.total <= 0
             value: root.status.total > 0 ? root.status.downloaded / root.status.total : 0
         }
         Btn {
             visible: root.phase === "available"
             width: parent.width
-            text: "Install " + root.status.latest
+            text: qsTr("Install %1").arg(root.status.latest)
             icon: "download"
             variant: "primary"
             onActivated: root.installRequested()
@@ -82,7 +82,7 @@ Modal {
         Btn {
             visible: root.phase === "ready"
             width: parent.width
-            text: "Restart now"
+            text: qsTr("Restart now")
             icon: "refresh-cw"
             variant: "primary"
             onActivated: root.restartRequested()
@@ -90,19 +90,19 @@ Modal {
         Btn {
             visible: root.phase === "idle" || root.phase === "up_to_date" || root.phase === "failed"
             width: parent.width
-            text: root.phase === "failed" ? "Try again" : "Check for updates"
+            text: root.phase === "failed" ? qsTr("Try again") : qsTr("Check for updates")
             icon: "refresh-cw"
             onActivated: root.checkRequested()
         }
         Toggle {
             width: parent.width
-            text: "Check for updates when reframe starts"
+            text: qsTr("Check for updates when reframe starts")
             follows: root.status.auto_check
             onToggled: on => root.autoCheckToggled(on)
         }
         Txt {
             width: parent.width
-            text: "Checking reads the latest release from github.com/skepjandi/reframe. Nothing about you or your projects is sent."
+            text: qsTr("Checking reads the latest release from github.com/skepjandi/reframe. Nothing about you or your projects is sent.")
             muted: true
             small: true
             wrapMode: Text.WordWrap

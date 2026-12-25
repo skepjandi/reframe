@@ -6,7 +6,7 @@ Item {
     id: root
     property Item target: parent
     property var model: []
-    property string name: "Context menu"
+    property string name: qsTr("Context menu")
     signal triggered(int index, var entry)
 
     function open(x, y) {

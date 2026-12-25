@@ -40,11 +40,11 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 Toggle {
                     visible: !row.plain
-                    name: "Use “" + row.words + "”"
+                    name: qsTr("Use “%1”").arg(row.words)
                     follows: !row.plain && row.modelData.on === true
                     onToggled: on => root.switched(row.index, on)
                 }
-                IconBtn { icon: "trash"; name: "Delete “" + row.words + "”"; onActivated: root.removed(row.index) }
+                IconBtn { icon: "trash"; name: qsTr("Delete “%1”").arg(row.words); onActivated: root.removed(row.index) }
             }
         }
     }
@@ -60,8 +60,8 @@ Column {
         }
         Btn {
             id: add
-            text: "Add"
-            name: "Add to " + root.name
+            text: qsTr("Add")
+            name: qsTr("Add to %1").arg(root.name)
             enabled: fresh.text.trim() !== ""
             onActivated: {
                 if (!enabled)

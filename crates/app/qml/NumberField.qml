@@ -34,17 +34,14 @@ Interactive {
     Accessible.focusable: true
 
     function format(v) {
-        return v.toFixed(decimals) + suffix
+        return Format.local(v.toFixed(decimals)) + suffix
     }
     // Parses typed text; returns NaN when it is not a finite number.
     function parse(text) {
         var t = String(text).trim()
         if (suffix !== "" && t.endsWith(suffix))
             t = t.slice(0, t.length - suffix.length).trim()
-        t = t.replace(",", ".")
-        if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t))
-            return NaN
-        return Number(t)
+        return Format.parseNumber(t)
     }
     function setValue(v) {
         var c = Format.clamp(v, from, to)

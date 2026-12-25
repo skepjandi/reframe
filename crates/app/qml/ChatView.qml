@@ -39,7 +39,7 @@ Item {
     signal helperRequested(string name)
     signal versionsRequested(int ask)
     Accessible.role: Accessible.Pane
-    Accessible.name: "Chat"
+    Accessible.name: qsTr("Chat")
 
     function call(action, args) {
         var result = run(action, args)
@@ -65,7 +65,7 @@ Item {
                 for (var i = 0; i < all.length; i++)
                     if (all[i].id === root.status.conversation)
                         return all[i].title
-                return "New conversation"
+                return qsTr("New conversation")
             }
             textFormat: Text.PlainText
             muted: true
@@ -74,7 +74,7 @@ Item {
             id: conversations
             anchors.right: about.left
             icon: "list-checks"
-            name: "Conversations of this project"
+            name: qsTr("Conversations of this project")
             enabled: !root.status.working && (root.status.conversations || []).length > 0
             onActivated: menu.openAt(conversations)
         }
@@ -82,21 +82,21 @@ Item {
             id: about
             anchors.right: fresh.left
             icon: "target"
-            name: "Brief"
+            name: qsTr("Brief")
             onActivated: root.briefRequested()
         }
         IconBtn {
             id: know
             anchors.right: options.left
             icon: "file-text"
-            name: "Skills"
+            name: qsTr("Skills")
             onActivated: root.skillsRequested()
         }
         IconBtn {
             id: fresh
             anchors.right: know.left
             icon: "plus"
-            name: "New conversation"
+            name: qsTr("New conversation")
             enabled: !root.status.working && !root.empty
             onActivated: root.call("new_conversation", {})
         }
@@ -104,20 +104,20 @@ Item {
             id: options
             anchors.right: parent.right
             icon: "settings"
-            name: "AI settings"
+            name: qsTr("AI settings")
             onActivated: root.setupRequested()
         }
     }
     PopupMenu {
         id: menu
-        name: "Conversations"
+        name: qsTr("Conversations")
         model: {
             var out = []
             var all = root.status.conversations || []
             for (var i = 0; i < all.length; i++)
-                out.push({ label: all[i].title || "Without a title", icon: "", id: all[i].id, checked: all[i].id === root.status.conversation ? true : undefined })
+                out.push({ label: all[i].title || qsTr("Without a title"), icon: "", id: all[i].id, checked: all[i].id === root.status.conversation ? true : undefined })
             if (root.status.conversation && !root.empty)
-                out.push({ separator: true }, { label: "Delete this conversation", icon: "trash", danger: true, remove: true })
+                out.push({ separator: true }, { label: qsTr("Delete this conversation"), icon: "trash", danger: true, remove: true })
             return out
         }
         onTriggered: (index, entry) => entry.remove ? root.call("delete_conversation", { id: root.status.conversation })
@@ -141,7 +141,7 @@ Item {
         activeFocusOnTab: true
         keyNavigationEnabled: false
         Accessible.role: Accessible.List
-        Accessible.name: "Messages"
+        Accessible.name: qsTr("Messages")
         ScrollBar.vertical: ThemedScrollBar {}
         delegate: ChatRow {
             width: list.width - Theme.space2
@@ -177,8 +177,8 @@ Item {
         anchors.fill: list
         visible: root.empty
         icon: "bot"
-        title: root.missing ? root.missing.title : (root.projectEmpty ? "What do you want to make?" : "What do you want to change?")
-        hint: root.missing ? root.missing.hint : root.projectEmpty ? "Add your videos, then say what they should become." : "Try “cut the pauses”, “add captions” or “make a 30 second version”. Every turn can be undone."
+        title: root.missing ? root.missing.title : (root.projectEmpty ? qsTr("What do you want to make?") : qsTr("What do you want to change?"))
+        hint: root.missing ? root.missing.hint : root.projectEmpty ? qsTr("Add your videos, then say what they should become.") : qsTr("Try “cut the pauses”, “add captions” or “make a 30 second version”. Every turn can be undone.")
         Btn {
             visible: root.missing !== null
             text: root.missing ? root.missing.action : ""
@@ -187,7 +187,7 @@ Item {
         }
         Btn {
             visible: root.missing === null && root.projectEmpty
-            text: "Add media"
+            text: qsTr("Add media")
             icon: "folder-plus"
             variant: "primary"
             onActivated: root.mediaRequested()
@@ -202,7 +202,7 @@ Item {
             visible: root.ready && root.unread > 0
             width: parent.width
             variant: "ghost"
-            text: root.unread === 1 ? "This project brings a skill. Read it" : "This project brings " + root.unread + " skills. Read them"
+            text: root.unread === 1 ? qsTr("This project brings a skill. Read it") : qsTr("This project brings %n skills. Read them", "", root.unread)
             onActivated: root.skillsRequested()
         }
         Btn {
@@ -214,7 +214,7 @@ Item {
         Txt {
             visible: root.ready && root.status.resting === true
             width: parent.width
-            text: "This device is warm or saves power. Looking through your footage ahead of time waits."
+            text: qsTr("This device is warm or saves power. Looking through your footage ahead of time waits.")
             muted: true
             small: true
             wrapMode: Text.Wrap
@@ -231,7 +231,7 @@ Item {
                 anchors.right: goOn.left
                 anchors.rightMargin: Theme.space2
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Not finished: " + (root.status.unfinished || "")
+                text: qsTr("Not finished: %1").arg(root.status.unfinished || "")
                 textFormat: Text.PlainText
                 muted: true
                 wrapMode: Text.Wrap
@@ -241,9 +241,9 @@ Item {
                 id: goOn
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Continue"
-                Accessible.description: "An answer that was cut off is asked for again and may be billed again"
-                onActivated: root.call("send", { text: "Continue" })
+                text: qsTr("Continue")
+                Accessible.description: qsTr("An answer that was cut off is asked for again and may be billed again")
+                onActivated: root.call("send", { text: qsTr("Continue") })
             }
         }
         Txt {
@@ -293,8 +293,8 @@ Item {
             Segmented {
                 id: mode
                 anchors.left: parent.left
-                name: "What the agent may do"
-                model: [{ value: "plan", label: "Plan" }, { value: "edit", label: "Edit" }, { value: "ask", label: "Ask first" }]
+                name: qsTr("What the agent may do")
+                model: [{ value: "plan", label: qsTr("Plan") }, { value: "edit", label: qsTr("Edit") }, { value: "ask", label: qsTr("Ask first") }]
                 selection: ["plan", "edit", "ask"].indexOf(root.status.mode)
                 onPicked: (index, value) => root.call("set_mode", { mode: value })
             }
@@ -307,8 +307,8 @@ Item {
                 anchors.left: mode.right
                 anchors.leftMargin: Theme.space2
                 anchors.right: parent.right
-                name: "Model"
-                placeholder: chosen ? chosen.name : "Choose a model"
+                name: qsTr("Model")
+                placeholder: chosen ? chosen.name : qsTr("Choose a model")
                 model: known.map(function (m) { return { value: m.id, label: m.name } })
                 selection: known.findIndex(function (m) { return picker.chosen !== null && m.id === picker.chosen.id })
                 onActivated: if (known.length === 0) root.call("test", {})
@@ -320,7 +320,7 @@ Item {
             width: parent.width
             spacing: Theme.space1
             Accessible.role: Accessible.Grouping
-            Accessible.name: root.ownAgent !== null ? "Settings of " + root.ownAgent.name : ""
+            Accessible.name: root.ownAgent !== null ? qsTr("Settings of %1").arg(root.ownAgent.name) : ""
             Repeater {
                 model: root.ownAgent !== null ? root.ownAgent.settings : []
                 Dropdown {
@@ -341,7 +341,7 @@ Item {
             Txt {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.status.tokens > 0 ? Math.max(1, Math.round(root.status.tokens / 1000)) + "k tokens"
+                text: root.status.tokens > 0 ? qsTr("%1k tokens").arg(Math.max(1, Math.round(root.status.tokens / 1000)))
                       + (ChatText.cost(root.status.cost) !== "" ? " · " + ChatText.cost(root.status.cost) : "")
                       + (LayoutClass.touchPrimary && root.status.traffic > 0 ? " · " + ChatText.data(root.status.traffic) : "") : ""
                 muted: true

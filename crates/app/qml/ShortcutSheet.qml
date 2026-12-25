@@ -15,8 +15,8 @@ Modal {
     property string capture: ""
     signal rebindRequested(string action, string keys)
     signal resetRequested
-    title: "Keyboard shortcuts"
-    acceptText: "Close"
+    title: qsTr("Keyboard shortcuts")
+    acceptText: qsTr("Close")
     rejectText: ""
     onAboutToShow: capture = ""
 
@@ -49,7 +49,7 @@ Modal {
             width: parent.width
             height: visible ? Theme.controlHeight : 0
             Accessible.role: Accessible.StaticText
-            Accessible.name: "Press keys for " + root.labelOf(root.capture) + ", Escape cancels"
+            Accessible.name: qsTr("Press keys for %1, Escape cancels").arg(root.labelOf(root.capture))
             Keys.onPressed: event => {
                 event.accepted = true
                 if (event.key === Qt.Key_Escape) {
@@ -71,7 +71,7 @@ Modal {
                 border.color: Theme.accent
                 Txt {
                     anchors.centerIn: parent
-                    text: "Press keys for “" + root.labelOf(root.capture) + "”"
+                    text: qsTr("Press keys for “%1”").arg(root.labelOf(root.capture))
                     Accessible.ignored: true
                 }
             }
@@ -81,7 +81,7 @@ Modal {
             implicitHeight: Math.min(Theme.rowTall * 6, column.implicitHeight)
             anchors.left: parent.left
             anchors.right: parent.right
-            name: "Shortcut list"
+            name: qsTr("Shortcut list")
             visible: root.capture === ""
             Column {
                 id: column
@@ -110,8 +110,8 @@ Modal {
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: row.modelData.label + ", "
                                                  + (row.modelData.keys.length
-                                                    ? row.modelData.keys.map(k => KeyMatch.caps(k).join(" plus ")).join(" or ")
-                                                    : "Unassigned")
+                                                    ? row.modelData.keys.map(k => KeyMatch.caps(k).join(" " + qsTr("plus") + " ")).join(" " + qsTr("or") + " ")
+                                                    : qsTr("Unassigned"))
                                 Txt {
                                     text: row.modelData.label
                                     anchors.left: parent.left
@@ -124,7 +124,7 @@ Modal {
                                     spacing: Theme.space1
                                     Txt {
                                         visible: row.modelData.keys.length === 0
-                                        text: "Unassigned"
+                                        text: qsTr("Unassigned")
                                         muted: true
                                         Layout.alignment: Qt.AlignVCenter
                                     }
@@ -149,13 +149,13 @@ Modal {
                                     }
                                     Badge {
                                         Layout.alignment: Qt.AlignVCenter
-                                        text: "Custom"
+                                        text: qsTr("Custom")
                                         visible: row.modelData.custom
                                     }
                                     IconBtn {
                                         Layout.alignment: Qt.AlignVCenter
                                         icon: "keyboard"
-                                        name: "Rebind " + row.modelData.label
+                                        name: qsTr("Rebind %1").arg(row.modelData.label)
                                         size: Theme.iconSize + Theme.space2
                                         visible: !Theme.phone
                                         onActivated: {
@@ -175,7 +175,7 @@ Modal {
         Btn {
             visible: !Theme.phone
             width: parent.width
-            text: "Reset all to defaults"
+            text: qsTr("Reset all to defaults")
             icon: "rotate-ccw"
             onActivated: root.resetRequested()
         }

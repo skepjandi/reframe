@@ -14,8 +14,8 @@ Item {
     implicitHeight: Theme.controlHeight
     implicitWidth: 280
     Accessible.role: Accessible.ProgressBar
-    Accessible.name: label !== "" ? label : "Progress"
-    Accessible.description: indeterminate ? "Working" : Math.round(value * 100) + " percent"
+    Accessible.name: label !== "" ? label : qsTr("Progress")
+    Accessible.description: indeterminate ? qsTr("Working") : qsTr("%1 percent").arg(Math.round(value * 100))
 
     TextMetrics { id: captionMetrics; text: root.label; font: caption.font }
     Txt {
@@ -72,7 +72,7 @@ Item {
         id: cancel
         visible: root.cancellable
         icon: "x"
-        name: "Cancel"
+        name: qsTr("Cancel")
         size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         width: visible ? size : 0
         anchors.right: parent.right

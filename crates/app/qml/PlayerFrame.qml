@@ -18,6 +18,9 @@ import QtQuick.Layouts
 //   sequences, the session's `shortcuts` snapshot) drives the keys; the defaults are the session's.
 FocusScope {
     id: root
+    // A picture is not mirrored, and neither are the buttons of a player.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property real aspect: 16 / 9
     property bool playing: false
     property real position: 0
@@ -28,7 +31,7 @@ FocusScope {
     property bool fullscreen: false
     property bool stageEmpty: true
     property bool hasMedia: false
-    property string name: "Player"
+    property string name: qsTr("Player")
     property bool compact: false
     // the keymap the keys below dispatch against; the defaults are the session's
     property var keySequences: ({ play: ["Space"], prev_frame: ["Left"], next_frame: ["Right"],
@@ -132,7 +135,7 @@ FocusScope {
                 width: canvas.width
                 height: canvas.height
                 Accessible.role: Accessible.Button
-                Accessible.name: "Pick a colour from the picture"
+                Accessible.name: qsTr("Pick a colour from the picture")
                 HoverHandler { cursorShape: Qt.CrossCursor }
                 TapHandler {
                     gesturePolicy: TapHandler.WithinBounds
@@ -166,8 +169,8 @@ FocusScope {
                 height: canvas.height
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
-                Accessible.name: "Point at what the note is about"
-                Accessible.description: "Tap a point, drag a box, or press Enter for the whole picture"
+                Accessible.name: qsTr("Point at what the note is about")
+                Accessible.description: qsTr("Tap a point, drag a box, or press Enter for the whole picture")
                 onVisibleChanged: if (visible) forceActiveFocus()
                 Keys.onReturnPressed: root.areaPicked(null)
                 Keys.onEnterPressed: root.areaPicked(null)
@@ -209,7 +212,7 @@ FocusScope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.top: parent.top
                     anchors.topMargin: Theme.space2
-                    text: "Tap a point or drag a box"
+                    text: qsTr("Tap a point or drag a box")
                 }
             }
             EmptyState {
@@ -217,14 +220,14 @@ FocusScope {
                 visible: root.stageEmpty
                 width: Math.min(parent.width - Theme.space4, 320)
                 icon: "film"
-                title: root.hasMedia ? "Nothing on the timeline" : "No media yet"
-                hint: !root.hasMedia ? "Import a video to start editing"
-                      : Theme.touch ? "Tap Media and add what you imported" : "Drag media to the timeline, or double-click it"
+                title: root.hasMedia ? qsTr("Nothing on the timeline") : qsTr("No media yet")
+                hint: !root.hasMedia ? qsTr("Import a video to start editing")
+                      : Theme.touch ? qsTr("Tap Media and add what you imported") : qsTr("Drag media to the timeline, or double-click it")
                 Btn {
-                    text: "Import media"
+                    text: qsTr("Import media")
                     icon: "download"
                     variant: "primary"
-                    name: "Import media"
+                    name: qsTr("Import media")
                     onActivated: root.importRequested()
                 }
             }
@@ -234,7 +237,7 @@ FocusScope {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: Theme.space2
-                text: root.load !== "smooth" ? "Lower quality to keep up" : "Preparing sound effects"
+                text: root.load !== "smooth" ? qsTr("Lower quality to keep up") : qsTr("Preparing sound effects")
             }
             Rectangle {
                 visible: root.offerCopies && !root.playing
@@ -257,12 +260,12 @@ FocusScope {
                     spacing: Theme.space2
                     Txt {
                         Layout.fillWidth: true
-                        text: "This video is too heavy to play smoothly."
+                        text: qsTr("This video is too heavy to play smoothly.")
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
                     }
-                    Btn { text: "Make small copies"; name: "Make small copies of the videos"; onActivated: root.copiesRequested() }
-                    IconBtn { icon: "x"; name: "Not now"; onActivated: root.copiesDeclined() }
+                    Btn { text: qsTr("Make small copies"); name: qsTr("Make small copies of the videos"); onActivated: root.copiesRequested() }
+                    IconBtn { icon: "x"; name: qsTr("Not now"); onActivated: root.copiesDeclined() }
                 }
             }
             TapHandler {
@@ -278,7 +281,7 @@ FocusScope {
             duration: root.duration
             fpsNum: root.fpsNum
             fpsDen: root.fpsDen
-            name: root.name + " seek"
+            name: qsTr("%1 seek").arg(root.name)
             keySequences: root.keySequences
             onSeekRequested: ticks => root.seekRequested(ticks)
         }
@@ -320,26 +323,26 @@ FocusScope {
                 Item { Layout.fillWidth: true }
                 IconBtn {
                     icon: "skip-back"
-                    name: "Go to start"
+                    name: qsTr("Go to start")
                     visible: !Theme.phone && root.width >= transport.least + transport.skips
                     onActivated: root.seekRequested(0)
                 }
-                IconBtn { id: stepBack; icon: "step-back"; name: "Previous frame"; onActivated: root.stepRequested(-1) }
+                IconBtn { id: stepBack; icon: "step-back"; name: qsTr("Previous frame"); onActivated: root.stepRequested(-1) }
                 Btn {
                     id: play
                     icon: root.playing ? "pause" : "play"
                     text: ""
                     variant: "primary"
-                    name: root.playing ? "Pause" : "Play"
+                    name: root.playing ? qsTr("Pause") : qsTr("Play")
                     tip: name
                     implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
                     implicitHeight: implicitWidth
                     onActivated: root.playToggled(!root.playing)
                 }
-                IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }
+                IconBtn { icon: "step-forward"; name: qsTr("Next frame"); onActivated: root.stepRequested(1) }
                 IconBtn {
                     icon: "skip-forward"
-                    name: "Go to end"
+                    name: qsTr("Go to end")
                     visible: !Theme.phone && root.width >= transport.least + transport.skips
                     onActivated: root.seekRequested(root.duration)
                 }
@@ -351,7 +354,7 @@ FocusScope {
                 spacing: Theme.space1
                 IconBtn {
                     icon: "repeat"
-                    name: "Loop playback"
+                    name: qsTr("Loop playback")
                     visible: !Theme.phone
                     checkable: true
                     follows: root.looping
@@ -359,7 +362,7 @@ FocusScope {
                 }
                 IconBtn {
                     icon: "crop"
-                    name: "Crop the clip"
+                    name: qsTr("Crop the clip")
                     visible: !Theme.phone && root.canCrop
                     checkable: true
                     follows: root.cropping
@@ -367,7 +370,7 @@ FocusScope {
                 }
                 IconBtn {
                     icon: "pencil"
-                    name: "Add a note on the picture"
+                    name: qsTr("Add a note on the picture")
                     visible: !Theme.phone && !root.stageEmpty
                     checkable: true
                     follows: root.pinning
@@ -375,7 +378,7 @@ FocusScope {
                 }
                 IconBtn {
                     icon: "frame"
-                    name: "Safe areas"
+                    name: qsTr("Safe areas")
                     visible: !Theme.phone
                     checkable: true
                     follows: root.showSafeAreas
@@ -383,7 +386,7 @@ FocusScope {
                 }
                 IconBtn {
                     icon: root.fullscreen ? "minimize" : "maximize"
-                    name: root.fullscreen ? "Exit full screen" : "Full screen"
+                    name: root.fullscreen ? qsTr("Exit full screen") : qsTr("Full screen")
                     visible: !Theme.phone || root.fullscreen
                     onActivated: root.fullscreenToggled(!root.fullscreen)
                 }

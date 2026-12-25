@@ -74,7 +74,7 @@ Popup {
     contentItem: FocusScope {
         focus: true
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Licences"
+        Accessible.name: qsTr("Licences")
         Keys.onEscapePressed: event => root.leaveText(event)
         Keys.onBackPressed: event => root.leaveText(event)
 
@@ -89,7 +89,7 @@ Popup {
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Licences"
+                text: qsTr("Licences")
                 color: Theme.text
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeTitle
@@ -100,8 +100,8 @@ Popup {
                 id: closeBtn
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Close"
-                name: "Close licences"
+                text: qsTr("Close")
+                name: qsTr("Close licences")
                 icon: "x"
                 variant: "ghost"
                 height: root.docked ? Theme.hitMinTouch : Theme.controlHeight
@@ -118,8 +118,8 @@ Popup {
             visible: !root.catalog.installed || !!root.catalog.error
             wrapMode: Text.WordWrap
             text: root.catalog.error
-                ? "The licence folder could not be read. " + root.catalog.error
-                : "The full licence folder is not installed with this copy. Showing the reframe licence only."
+                ? qsTr("The licence folder could not be read. %1").arg(Format.told(root.catalog.error))
+                : qsTr("The full licence folder is not installed with this copy. Showing the reframe licence only.")
             color: Theme.muted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall
@@ -148,8 +148,8 @@ Popup {
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    name: "Search licences"
-                    placeholder: "Search"
+                    name: qsTr("Search licences")
+                    placeholder: qsTr("Search")
                     icon: "search"
                     clearable: true
                     onEdited: t => root.query = t
@@ -165,7 +165,7 @@ Popup {
                     clip: true
                     model: root.shown
                     Accessible.role: Accessible.List
-                    Accessible.name: "Licence components"
+                    Accessible.name: qsTr("Licence components")
                     section.property: "kind"
                     section.criteria: ViewSection.FullString
                     section.delegate: Text {
@@ -212,8 +212,8 @@ Popup {
                     id: backBtn
                     anchors.top: parent.top
                     anchors.left: parent.left
-                    text: "Back"
-                    name: "Back to licence list"
+                    text: qsTr("Back")
+                    name: qsTr("Back to licence list")
                     icon: "arrow-left"
                     variant: "ghost"
                     visible: root.docked
@@ -227,7 +227,7 @@ Popup {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    name: "Licence text"
+                    name: qsTr("Licence text")
 
                     Column {
                         width: scroll.width
@@ -257,7 +257,7 @@ Popup {
                             font.family: Theme.monoFamily
                             font.pixelSize: Theme.fontSizeMono
                             Accessible.role: Accessible.StaticText
-                            Accessible.name: "Licence text"
+                            Accessible.name: qsTr("Licence text")
                         }
                     }
                 }

@@ -5,7 +5,9 @@ pub mod app_args;
 pub mod background;
 pub mod device;
 pub mod editor;
+pub mod language;
 pub mod media_picker;
+pub mod messages;
 pub mod providers;
 pub mod ui_driver;
 pub mod updater;
@@ -23,6 +25,8 @@ unsafe extern "C" {
     fn reframe_set_window_icon();
     /// Defined in `cpp/hdr_window.cpp`.
     fn reframe_watch_hdr_windows();
+    /// Defined in `cpp/language.cpp`: the engine whose texts change with the language.
+    fn reframe_language_engine(engine: *mut core::ffi::c_void);
 }
 
 #[cfg(target_os = "android")]
@@ -160,6 +164,8 @@ where
     // SAFETY: the pointer is the live engine owned by `engine` for the whole call; the C++ side
     // only calls `addImageProvider` on it.
     unsafe { reframe_register_image_providers(engine.as_mut_ptr().cast()) };
+    // SAFETY: the pointer is the live engine; the C++ side forgets it when it is destroyed.
+    unsafe { reframe_language_engine(engine.as_mut_ptr().cast()) };
     if let Some(mut engine) = engine.as_mut() {
         engine
             .as_mut()

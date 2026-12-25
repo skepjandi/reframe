@@ -36,26 +36,26 @@ Item {
             Dropdown {
                 visible: root.languages.length > 1
                 width: 96
-                name: "Language"
-                model: root.languages.map(function (language) { return { value: language, label: language === "" ? "First" : language } })
+                name: qsTr("Language")
+                model: root.languages.map(function (language) { return { value: language, label: language === "" ? qsTr("First") : language } })
                 selection: root.still ? root.languages.indexOf(root.still.language) : 0
                 onPicked: (index, value) => root.languagePicked(value)
             }
-            IconBtn { icon: "languages"; name: "Words in other languages"; onActivated: root.wordsRequested() }
+            IconBtn { icon: "languages"; name: qsTr("Words in other languages"); onActivated: root.wordsRequested() }
             IconBtn {
                 icon: "minimize-2"
-                name: "As small as people see it"
+                name: qsTr("As small as people see it")
                 checked: root.small
                 onActivated: root.small = !root.small
             }
             IconBtn {
                 visible: root.still !== null && root.still.covered.length > 0
                 icon: "panel-top"
-                name: "What the app covers"
+                name: qsTr("What the app covers")
                 checked: root.covered
                 onActivated: root.covered = !root.covered
             }
-            Btn { text: "Done"; onActivated: root.closed() }
+            Btn { text: qsTr("Done"); onActivated: root.closed() }
         }
     }
     Rectangle {
@@ -77,7 +77,7 @@ Item {
             asynchronous: true
             source: parent.visible && root.still ? "image://thumbs/still/" + root.still.id + "/" + Math.max(16, Math.round(height * 2)) + "/" + root.revision : ""
             Accessible.role: Accessible.Graphic
-            Accessible.name: "The picture as small as in a list"
+            Accessible.name: qsTr("The picture as small as in a list")
         }
     }
 }

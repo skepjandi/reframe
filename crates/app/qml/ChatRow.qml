@@ -45,11 +45,11 @@ Item {
                     x: Theme.pad
                     y: Theme.space2
                     width: bubble.width - 2 * Theme.pad
-                    text: root.item.text + (root.item.pictures > 0 ? "\n" + root.item.pictures + (root.item.pictures === 1 ? " picture" : " pictures") : "")
+                    text: root.item.text + (root.item.pictures > 0 ? "\n" + (root.item.pictures === 1 ? qsTr("1 picture") : qsTr("%n pictures", "", root.item.pictures)) : "")
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     elide: Text.ElideNone
-                    Accessible.name: "You: " + text
+                    Accessible.name: qsTr("You: %1").arg(text)
                 }
             }
         }
@@ -134,7 +134,7 @@ Item {
             radius: Theme.radius
             color: Theme.raised
             Accessible.role: Accessible.List
-            Accessible.name: "Plan"
+            Accessible.name: qsTr("Plan")
             Column {
                 id: list
                 x: Theme.pad
@@ -226,35 +226,35 @@ Item {
                 width: root.width
                 spacing: Theme.space1
                 Btn {
-                    text: "Undo"
+                    text: qsTr("Undo")
                     icon: "undo-2"
                     variant: "ghost"
-                    name: "Undo everything from this turn"
+                    name: qsTr("Undo everything from this turn")
                     enabled: !root.working
                     onActivated: root.run("undo_turn", { turn: root.item.turn })
                 }
                 IconBtn {
                     icon: "eye"
-                    name: "Compare with before"
+                    name: qsTr("Compare with before")
                     checkable: true
                     follows: root.comparing === root.item.turn
                     onToggled: on => root.run("compare", on ? { turn: root.item.turn } : ({}))
                 }
                 IconBtn {
                     icon: "scan-line"
-                    name: "Show what changed on the timeline"
+                    name: qsTr("Show what changed on the timeline")
                     onActivated: root.changesRequested(root.item.turn)
                 }
                 IconBtn {
                     icon: "list-checks"
-                    name: "Check the edit for mistakes"
+                    name: qsTr("Check the edit for mistakes")
                     onActivated: root.checkRequested()
                 }
                 IconBtn {
                     icon: "users"
-                    name: "Have the video reviewed with fresh eyes"
+                    name: qsTr("Have the video reviewed with fresh eyes")
                     enabled: !root.working
-                    onActivated: root.run("send", { text: "Have the video reviewed with fresh eyes, then improve what convinces you.", without: [] })
+                    onActivated: root.run("send", { text: qsTr("Have the video reviewed with fresh eyes, then improve what convinces you."), without: [] })
                 }
             }
         }
@@ -262,7 +262,7 @@ Item {
     Component {
         id: note
         Txt {
-            text: root.item.note === "shortened" ? "Earlier messages were summed up for the model" : "The app was closed while the agent worked"
+            text: root.item.note === "shortened" ? qsTr("Earlier messages were summed up for the model") : qsTr("The app was closed while the agent worked")
             muted: true
             small: true
             wrapMode: Text.WordWrap

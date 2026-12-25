@@ -47,7 +47,7 @@ Rectangle {
         }
         IconBtn {
             icon: "x"
-            name: "Dismiss"
+            name: qsTr("Dismiss")
             size: Theme.controlHeight - 4
             anchors.verticalCenter: parent.verticalCenter
             onActivated: root.dismissed()

@@ -44,7 +44,7 @@ Interactive {
         Interactive {
             id: removeButton
             visible: root.removable
-            name: "Remove " + root.text
+            name: qsTr("Remove %1").arg(root.text)
             width: Theme.touch ? Theme.hitMinTouch : 20
             height: width
             activeFocusOnTab: false

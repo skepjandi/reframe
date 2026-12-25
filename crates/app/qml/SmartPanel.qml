@@ -10,7 +10,7 @@ import QtQuick.Layouts
 //   cutoutToggled(bool), proxiesToggled(bool).
 ScrollArea {
     id: root
-    name: "Smart tools"
+    name: qsTr("Smart tools")
     property bool hasClip: false
     property bool hasPicture: false
     property bool hasPhoto: false
@@ -25,9 +25,9 @@ ScrollArea {
     property var candidates: []
     readonly property bool busy: status.state === "running"
     readonly property var labels: ({
-        stabilize: "Stabilizing", deflicker: "Removing flicker", auto_reframe: "Reframing", living_photo: "Taking the photo apart", color_match: "Matching colour",
-        beat_markers: "Finding beats", remove_silences: "Finding silences", auto_cut: "Cutting to the music",
-        find_shorts: "Looking for shorts"
+        stabilize: qsTr("Stabilizing"), deflicker: qsTr("Removing flicker"), auto_reframe: qsTr("Reframing"), living_photo: qsTr("Taking the photo apart"), color_match: qsTr("Matching colour"),
+        beat_markers: qsTr("Finding beats"), remove_silences: qsTr("Finding silences"), auto_cut: qsTr("Cutting to the music"),
+        find_shorts: qsTr("Looking for shorts")
     })
     signal startRequested(string tool)
     signal cancelRequested
@@ -54,48 +54,48 @@ ScrollArea {
         spacing: Theme.space2
         Job {
             visible: root.busy
-            message: root.labels[root.status.tool] || "Working"
+            message: root.labels[root.status.tool] || qsTr("Working")
             value: root.status.fraction
             onCanceled: root.cancelRequested()
         }
-        Heading { text: root.hasClip ? "Selected clip" : "Select a clip on the timeline to use these" }
+        Heading { text: root.hasClip ? qsTr("Selected clip") : qsTr("Select a clip on the timeline to use these") }
         Txt {
             objectName: "measuring"
             readonly property var states: [root.measuring.stabilize, root.measuring.deflicker]
             visible: states.indexOf("running") >= 0 || states.indexOf("failed") >= 0
             Layout.fillWidth: true
-            text: states.indexOf("failed") >= 0 ? "This clip could not be measured, so it is shown as it was taken. Run the tool again."
-                                                : "Measuring this clip. Until that is done it is shown as it was taken."
+            text: states.indexOf("failed") >= 0 ? qsTr("This clip could not be measured, so it is shown as it was taken. Run the tool again.")
+                                                : qsTr("Measuring this clip. Until that is done it is shown as it was taken.")
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
-        Btn { Layout.fillWidth: true; text: root.measuring.stabilize === "failed" ? "Stabilize again" : "Stabilize"; name: "Stabilize selected clip"; enabled: root.hasPicture && !root.busy
+        Btn { Layout.fillWidth: true; text: root.measuring.stabilize === "failed" ? qsTr("Stabilize again") : qsTr("Stabilize"); name: qsTr("Stabilize selected clip"); enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("stabilize") }
-        Btn { Layout.fillWidth: true; text: root.measuring.deflicker === "failed" ? "Remove flicker again" : "Remove flicker"; name: "Deflicker selected clip"; enabled: root.hasPicture && !root.busy
+        Btn { Layout.fillWidth: true; text: root.measuring.deflicker === "failed" ? qsTr("Remove flicker again") : qsTr("Remove flicker"); name: qsTr("Deflicker selected clip"); enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("deflicker") }
-        Btn { Layout.fillWidth: true; text: "Follow the subject in this canvas"; name: "Auto reframe selected clip"; enabled: root.hasPicture && !root.busy
+        Btn { Layout.fillWidth: true; text: qsTr("Follow the subject in this canvas"); name: qsTr("Auto reframe selected clip"); enabled: root.hasPicture && !root.busy
             onActivated: root.startRequested("auto_reframe") }
-        Btn { Layout.fillWidth: true; text: "Bring the photo to life"; name: "Living photo from selected clip"; enabled: root.hasPhoto && !root.busy
+        Btn { Layout.fillWidth: true; text: qsTr("Bring the photo to life"); name: qsTr("Living photo from selected clip"); enabled: root.hasPhoto && !root.busy
             onActivated: root.startRequested("living_photo") }
-        Btn { Layout.fillWidth: true; text: "Show it on a device"; name: "Put selected clip on a device"; enabled: root.hasClip && !root.onDevice
+        Btn { Layout.fillWidth: true; text: qsTr("Show it on a device"); name: qsTr("Put selected clip on a device"); enabled: root.hasClip && !root.onDevice
             onActivated: root.actionRequested("put_on_device") }
-        Btn { Layout.fillWidth: true; text: "Half speed"; name: "Half-speed selected clip"; enabled: root.hasClip
+        Btn { Layout.fillWidth: true; text: qsTr("Half speed"); name: qsTr("Half-speed selected clip"); enabled: root.hasClip
             onActivated: root.actionRequested("slowmo") }
-        Btn { Layout.fillWidth: true; text: "Remove silences"; enabled: root.hasSound && !root.busy
+        Btn { Layout.fillWidth: true; text: qsTr("Remove silences"); enabled: root.hasSound && !root.busy
             onActivated: root.startRequested("remove_silences") }
-        Btn { Layout.fillWidth: true; text: "Add beat markers"; enabled: root.hasSound && !root.busy
+        Btn { Layout.fillWidth: true; text: qsTr("Add beat markers"); enabled: root.hasSound && !root.busy
             onActivated: root.startRequested("beat_markers") }
-        Toggle { text: "Cut out the background"; enabled: root.hasPicture; follows: root.cutout
+        Toggle { text: qsTr("Cut out the background"); enabled: root.hasPicture; follows: root.cutout
             onToggled: on => root.cutoutToggled(on) }
 
-        Heading { text: root.mediaName !== "" ? "With “" + root.mediaName + "”" : "Choose media in the Media tab to use these" }
-        Btn { Layout.fillWidth: true; text: "Match the clip's colour to it"; name: "Match colour to selected media"
+        Heading { text: root.mediaName !== "" ? qsTr("With “%1”").arg(root.mediaName) : qsTr("Choose media in the Media tab to use these") }
+        Btn { Layout.fillWidth: true; text: qsTr("Match the clip's colour to it"); name: qsTr("Match colour to selected media")
             enabled: root.hasPicture && root.mediaName !== "" && !root.busy
             onActivated: root.startRequested("color_match") }
-        Btn { Layout.fillWidth: true; text: "Cut the project's videos to its beat"; name: "Auto-cut to selected media"
+        Btn { Layout.fillWidth: true; text: qsTr("Cut the project's videos to its beat"); name: qsTr("Auto-cut to selected media")
             enabled: root.mediaName !== "" && !root.busy
             onActivated: root.startRequested("auto_cut") }
-        Btn { Layout.fillWidth: true; text: "Find shorts in it"; name: "Find shorts in selected media"
+        Btn { Layout.fillWidth: true; text: qsTr("Find shorts in it"); name: qsTr("Find shorts in selected media")
             enabled: root.mediaName !== "" && !root.busy
             onActivated: root.startRequested("find_shorts") }
         Repeater {
@@ -104,51 +104,51 @@ ScrollArea {
                 required property var modelData
                 Layout.fillWidth: true
                 icon: "plus"
-                text: Format.duration(modelData.start) + " to " + Format.duration(modelData.end)
+                text: qsTr("%1 to %2").arg(Format.duration(modelData.start)).arg(Format.duration(modelData.end))
                       + " · " + Math.round(modelData.score * 100) + "%"
-                name: "Add short " + text
+                name: qsTr("Add short %1").arg(text)
                 onActivated: root.shortPicked(String(modelData.start), String(modelData.end))
             }
         }
 
-        Heading { text: "Captions" }
-        Btn { Layout.fillWidth: true; text: "Caption the speech"; name: "Transcribe selected clip or media"
+        Heading { text: qsTr("Captions") }
+        Btn { Layout.fillWidth: true; text: qsTr("Caption the speech"); name: qsTr("Transcribe selected clip or media")
             enabled: (root.hasSound || root.mediaName !== "") && root.transcription.state !== "running"
             onActivated: root.actionRequested("transcribe") }
         Job {
             visible: root.transcription.state === "running"
-            message: "Transcribing"
+            message: qsTr("Transcribing")
             value: root.transcription.fraction
             onCanceled: root.actionRequested("cancel_transcription")
         }
         Txt {
             visible: root.transcription.state === "failed"
             Layout.fillWidth: true
-            text: root.transcription.error || ""
+            text: Format.told(root.transcription.error)
             color: Theme.danger
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
 
-        Heading { text: "Smoother editing" }
-        Btn { Layout.fillWidth: true; text: "Make small copies of the videos"; name: "Generate proxies"
+        Heading { text: qsTr("Smoother editing") }
+        Btn { Layout.fillWidth: true; text: qsTr("Make small copies of the videos"); name: qsTr("Generate proxies")
             enabled: root.proxies.state !== "running"
             onActivated: root.actionRequested("generate_proxies") }
         Job {
             visible: root.proxies.state === "running"
-            message: "Making copies, " + root.proxies.count + " of " + root.proxies.totalAssets + " done"
+            message: qsTr("Making copies, %1 of %2 done").arg(root.proxies.count).arg(root.proxies.totalAssets)
             value: root.proxies.fraction
             onCanceled: root.actionRequested("cancel_proxies")
         }
         Txt {
             visible: root.proxies.state === "failed"
             Layout.fillWidth: true
-            text: root.proxies.error || ""
+            text: Format.told(root.proxies.error)
             color: Theme.danger
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
-        Toggle { text: "Use them in the player"; name: "Use proxies"; follows: root.proxies.useProxies === true
+        Toggle { text: qsTr("Use them in the player"); name: qsTr("Use proxies"); follows: root.proxies.useProxies === true
             onToggled: on => root.proxiesToggled(on) }
     }
 }

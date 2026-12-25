@@ -15,6 +15,9 @@ import QtQuick.Shapes
 //   Ctrl+Alt with C and V copies a style.
 FocusScope {
     id: root
+    // It lies on the picture.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property var graphic: null
     property var run: function (action, args) { return ({ ok: false, data: ({}) }) }
     property real canvasScale: 1
@@ -40,7 +43,7 @@ FocusScope {
     readonly property real catching: Theme.space2 / canvasScale
 
     Accessible.role: Accessible.Grouping
-    Accessible.name: "Graphic on the picture"
+    Accessible.name: qsTr("Graphic on the picture")
     activeFocusOnTab: true
 
     function toCanvas(x, y) {
@@ -239,7 +242,7 @@ FocusScope {
     }
     PopupMenu {
         id: selectionMenu
-        name: "Selection"
+        name: qsTr("Selection")
         model: root.menu
         onTriggered: (index, entry) => root.menuPicked(entry)
     }
@@ -302,7 +305,7 @@ FocusScope {
                 enabled: visible
                 reference: root
                 arbiter: frame
-                name: "Size " + modelData.id.replace("-", " ")
+                name: qsTr("Size %1").arg(Format.side(modelData.id))
                 shape: corner ? "square" : "diamond"
                 cursor: corner ? ((modelData.sx * modelData.sy > 0) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                                : (modelData.sx !== 0 ? Qt.SizeHorCursor : Qt.SizeVerCursor)
@@ -318,7 +321,7 @@ FocusScope {
             id: turner
             reference: root
             arbiter: frame
-            name: "Turn"
+            name: qsTr("Turn")
             shape: "circle"
             cursor: Qt.CrossCursor
             x: (frame.width - width) / 2
@@ -335,7 +338,7 @@ FocusScope {
         visible: root.showPivot && frame.visible && at !== null && root.single !== null
         reference: root
         arbiter: frame
-        name: "Point it turns about"
+        name: qsTr("Point it turns about")
         shape: "circle"
         knob: Theme.space2
         cursor: Qt.SizeAllCursor
@@ -452,7 +455,7 @@ FocusScope {
                 forceActiveFocus()
                 selectAll()
             }
-            Accessible.name: "Text"
+            Accessible.name: qsTr("Text")
             horizontalAlignment: !typer.words || typer.words.align === "center" ? TextArea.AlignHCenter
                                  : typer.words.align === "right" ? TextArea.AlignRight : TextArea.AlignLeft
             wrapMode: TextArea.Wrap
@@ -485,16 +488,16 @@ FocusScope {
                 onActivated: root.run("style_words", { from: Array.from(editor.text.slice(0, editor.selectionStart)).length,
                                                        to: Array.from(editor.text.slice(0, editor.selectionEnd)).length, set: look })
             }
-            Look { text: "Bold"; look: ({ weight: 700 }) }
-            Look { text: "Italic"; look: ({ italic: true }) }
-            Look { text: "Underline"; look: ({ underline: true }) }
-            Look { text: "Larger"; look: ({ scale: 1.4 }) }
+            Look { text: qsTr("Bold"); look: ({ weight: 700 }) }
+            Look { text: qsTr("Italic"); look: ({ italic: true }) }
+            Look { text: qsTr("Underline"); look: ({ underline: true }) }
+            Look { text: qsTr("Larger"); look: ({ scale: 1.4 }) }
             ColorField {
-                name: "Colour of these letters"
+                name: qsTr("Colour of these letters")
                 onPicked: hex => root.run("style_words", { from: Array.from(editor.text.slice(0, editor.selectionStart)).length,
                                                            to: Array.from(editor.text.slice(0, editor.selectionEnd)).length, set: { color: hex } })
             }
-            Look { text: "Plain"; look: ({ weight: null, italic: null, underline: null, scale: null, color: null }) }
+            Look { text: qsTr("Plain"); look: ({ weight: null, italic: null, underline: null, scale: null, color: null }) }
         }
     }
 }

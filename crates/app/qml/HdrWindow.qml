@@ -20,7 +20,7 @@ Window {
     visibility: _phone ? Window.FullScreen : Window.Windowed
     signal screenMoved
     signal dismissed
-    title: showsHdr ? "HDR picture" : "HDR picture (this screen shows normal colours)"
+    title: showsHdr ? qsTr("HDR picture") : qsTr("HDR picture (this screen shows normal colours)")
     width: Theme.dialogWidth * 1.5
     height: width / aspect
     color: Theme.stage
@@ -61,7 +61,7 @@ Window {
     IconBtn {
         visible: root._phone
         icon: "x"
-        name: "Close"
+        name: qsTr("Close")
         x: Theme.space3
         y: Theme.space3 + parent.SafeArea.margins.top
         onActivated: root.close()

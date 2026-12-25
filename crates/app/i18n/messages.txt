@@ -1,0 +1,572 @@
+%1 cannot be %2
+%1 cannot be animated
+%1 cannot be decoded: %2
+%1 cannot be read: %2
+%1 contains no audio stream
+%1 contains no video stream
+%1 folders are the most
+%1 frames is more than the offline renderer will allocate
+%1 grew past the import limit of %2 bytes while it was copied
+%1 has an unknown key
+%1 has more than one key
+%1 has no key (a modifier alone is not a shortcut)
+%1 has no keyframe at the playhead
+%1 has no length
+%1 has no parameter %2
+%1 has no sound
+%1 is %2 bytes; the import limit is %3
+%1 is bound twice in the same action
+%1 is degenerate (it would cover no pixels)
+%1 is larger than 2 MiB
+%1 is larger than the %2 byte limit
+%1 is missing
+%1 is missing from the project's media folder
+%1 is no language; write it like de or pt-BR
+%1 is not a bindable action
+%1 is not a blend mode
+%1 is not a file of at most %2 bytes
+%1 is not a font that can be read
+%1 is not a key sequence (write Ctrl+Plus, not Ctrl++)
+%1 is not a property of this clip
+%1 is not a property path
+%1 is not a reframe project folder (no %2)
+%1 is not a regular file
+%1 is not a sound file; pick the music track to cut to
+%1 is not a text the licence index lists
+%1 is not a usable speed
+%1 is not a video
+%1 is not a video or picture
+%1 is not a width
+%1 is not a zoom
+%1 is not a zoom factor
+%1 is not an alignment
+%1 is outside the licences folder
+%1 is shorter than %2 seconds, so it is a short already
+%1 must be finite
+%1 must be off, isolate or remove
+%1 must be within %2 to %3
+%1 needs a number
+%1 needs a whole number
+%1 needs at least one input
+%1 needs at least one key (an empty list unbinds nothing)
+%1 needs text
+%1 needs true or false
+%1 samples is not a whole number of %2-channel frames
+%1 seconds is not a usable duration
+%1: %2 (FFmpeg error %3)
+%1x%2 frame needs %3 samples, got %4
+%1x%2 is larger than the decoder will allocate
+CRF must be from 0 to 51
+FFT size %1 is not a power of two of at least 2
+FFmpeg build is not LGPL-clean: %1
+SHA-256 mismatch: expected %1, found %2
+SKILL.md is longer than 64 KB
+SKILL.md is not text
+`%1` is not a regular file (symlinks are refused)
+`%1` of the brief is up to the user; leave it, or tell them what you suggest
+a LUT is applied to a clip's color settings, it is not placed on the timeline
+a batch has at most %1 rows and %2 columns
+a brand kit has at most %1 bytes
+a chart has at most %1 rows and %2 columns of numbers
+a chart has no setting %1; it has %2
+a clip cannot start before 0
+a clip could not be %1; switch that off or run it again, then export
+a clip is still being %1; export again when that is done
+a font is chosen in the settings of a text, it is not placed on the timeline
+a layer has no %1
+a look has no place of its own
+a note has 1 to %1 letters on one line
+a path has 2 to %1 points
+a picture in it is damaged
+a project already exists in %1
+a project in no folder has no versions
+a quote is not closed
+a reversed or speed-ramped clip cannot be listened to
+a smart tool is already running
+a speed curve replaces the constant rate; the rate must be 1
+a sticker is an image or a video
+a table for a chart has at most %1 bytes
+a template has at most %1 bytes
+a template needs a name
+a time is in ticks
+a transcription is already running
+a voice-over is already recording
+add this file to hear it
+an asset with path %1 already exists
+an export is already running
+an operation batch holds at most %1 operations and nests %2 deep
+argument %1 must be %2
+asset %1 does not exist
+asset %1 has no poster
+asset %1 has no waveform yet
+asset %1 is missing: %2 does not exist
+asset %1 is the wrong kind for %2
+asset %1: %2 resolves outside the project folder
+asset path %1 must be a relative path under media/ without `..`
+audio device error: %1
+audio has no samples
+audio is silent: loudness is undefined
+audio needs sample rate > 0 and 1 to 8 channels
+base_revision is not one of this project
+bitrate must be positive
+buffer of %1 elements does not match %2x%3
+buffer of %1 samples is not a whole number of %2-channel frames
+cannot open %1: %2
+cannot tell the format from %1; choose a preset
+cannot tell what kind of media %1 is
+canvas %1x%2 is not allowed: sides are even and 16 to 8192
+caption cue %1 does not exist
+caption file is %1 bytes; the limit is %2
+caption lane is out of range
+choose a folder
+choose a folder to save the project in
+choose a picture first
+choose a place outside of the project folder
+choose either CRF or bitrate, not both
+choose some letters first
+clip %1 cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track
+clip %1 does not exist
+clip %1 has a non-positive duration
+clip %1 has no animation %2
+clip %1 has no effect %2
+clip %1 has no media
+clip %1 has no picture
+clip %1 has too many effects
+clip %1 is gone
+clip %1 is linked to or grouped with this one and held in place by the main track: move that clip instead, unlink it, or move this one alone
+clip %1 is not a graphic
+clip %1 is on a track of the wrong kind for its content
+clip %1 names asset %2, which does not exist
+clip %1 received a cutout mask of %2x%3, expected %4x%5
+clip %1 requests cutout but no neural cutout resolver was supplied
+clip %1 speed: %2
+clip %1 starts or trims before zero
+clip %1 would overlap clip %2 on track %3
+clip %1: asset %2 is not %3
+clip %1: keyframe path %2 does not apply to this clip
+clip %1: keyframes for %2: %3
+clip %1: speed: %2
+clip too long
+clips %1 and %2 overlap on track %3
+color must be #RRGGBB or #RRGGBBAA, with a role of the brand kit after it or not, got %1
+compound clips nest more than %1 deep
+could not reach the release server: %1
+could not start proxy generation: %1
+could not start transcription: %1
+cube file is %1 bytes; the limit is %2
+cube file is not valid UTF-8
+cue times overflow
+denominator must be non-zero
+domain minimum must be below domain maximum on every channel
+expected %1 Hz / %2 ch, got %3 Hz / %4 ch
+feature unavailable in this build: %1
+font error: %1
+fps_den needs fps_num
+frame %1 is %2x%3, expected %4x%5
+frame %1 was pushed after frame %2; indices must increase
+frame dimensions %1x%2 are not allowed (1 to 16384 per side)
+frame rate %1/%2 is not a whole number of ticks per frame
+frame rate numerator and denominator must be non-zero
+frame timestamp overflow
+give both start and end, or neither
+give both width and height
+give text or path
+give the text a box with a height first
+give the text a box with a width first
+hardware %1 is required but not available: %2
+id %1 is not below the project's next id
+id %1 is used more than once
+invalid argument: %1
+invalid buffer: %1
+invalid export request: %1
+invalid export settings: %1
+invalid input: %1
+invalid model manifest: %1
+invalid parameter `%1`: %2
+invalid render options: %1
+invalid shape: %1
+it could not be read: %1
+it does not begin with a front matter between two lines of ---
+it does not say what it is for: the description is missing
+it has no SKILL.md
+it has no usable name
+it holds too much: more than 64 texts, 1 MB, 1,000 files or 4 folders inside each other
+it is a link to another place
+keeping a picture
+keyframe time is negative
+keyframe times must be strictly increasing
+keyframe value is not finite or out of range
+keyframe value is of the wrong kind for this property
+line %1: `%2` is not a finite number
+line %1: a data row needs exactly three numbers
+line %1: size %2 outside %3..=%4
+line %1: table size declared twice
+line %1: unknown or malformed keyword `%2`
+looking for moments
+malformed peak data: %1
+marker %1 does not exist
+missing argument %1
+model %1 is not installed; place %2 in %3
+model `%1` is not installed
+more than %1 cues
+more than %1 keyframes
+more than %1 tracks
+more than one skill has this name; choose one of %1
+move the playhead inside the clip to add a keyframe
+move the playhead onto the keyframe to remove it
+move the playhead to where the text or sticker shows
+no %1 codec %2 in this FFmpeg build
+no HDR picture
+no LUT_1D_SIZE or LUT_3D_SIZE before the data
+no beats were found in that clip
+no caption lies on a clip with sound
+no clip %1 in the project
+no clip on the timeline plays that caption
+no control at all
+no conversion from %1 to %2 channels (supported layouts: 1, 2 and 6)
+no cues found
+no export is running
+no model %1
+no picture was made
+no preview picture yet
+no project
+no project is open
+no purpose %1; there are %2
+no scopes yet
+no smart tool is running
+no speech was found in that clip
+no still can have %1 × %2 pixels
+no still can have %1 × %2 pixels in %3 slices
+no style was copied
+no such background
+no track %1 in the project
+no voice-over is recording
+nobody is dictating
+node %1 is not a group
+not a background: %1
+not a brand kit: %1
+not a caption style: %1
+not a chart: %1
+not a colour range: %1
+not a look for letters: %1
+not colour settings: %1
+not the colours of a look: %1
+not tone curves: %1
+note %1 does not exist
+nothing in the project can be changed by a table; add a template first
+nothing in the project is named %1; there is %2
+nothing is being dragged
+nothing is being imported
+nothing to stack
+nothing was added
+nothing was copied
+only a clip of a video or sound can be tightened
+only a clip of a video or sound has sound
+only a grouped clip can be ungrouped
+only a project kept in the app's own storage can be deleted here
+only a video media clip can be tracked
+only travel goes from or to a node
+open a graphic first
+opening the file
+parameter %1 needs a number
+parameter %1 needs a whole number
+parameter `%1` is out of range or not finite
+part %1 is no text of this still
+path %1 leaves the project folder
+playback is not set up
+preview scale must be %1 to %2, got %3
+project file is %1 bytes; the limit is %2
+project file is not valid: %1
+project name must be 1 to %1 characters
+proxy generation is already running
+proxy generation is not running
+range is empty or reversed
+rational out of range
+reading the file
+region %1,%2 %3x%4 does not lie inside the %5x%6 frame
+remove silences before changing the speed
+resampler failure: %1
+row %1, column %2 is not a number: %3
+runtime error: %1
+sample rate %1 Hz is not a whole number of ticks per sample
+save the project before recording a voice-over
+save the project first: the other editor reads its media folder
+save the project to a folder before adding this
+save the project to a folder before importing media
+saving the analysis
+select a chart first
+select a clip first
+select a graphic first
+select a graphic, a text or a sticker first
+select a group first
+select a text in the graphic first
+select a text or sticker placed over the thing it should follow
+select something in the graphic first
+select three or more to spread them
+sequence too long for the time base
+set the app's config directory first
+sign-in failed: %1
+size mismatch: expected %1 bytes, found %2
+size mismatch: expected %1x%2, got %3x%4
+slow motion applies to a clip at its recorded speed
+sound longer than two hours cannot be analysed
+speed %1 is outside 1/100 to 100 or too precise
+speed curve handle %1 is too large or too precise
+speed curve leaves the 1/100 to 100 range between points
+speed curve needs 1 to %1 points
+speed curve point times must be non-negative and strictly increasing
+starting the analysis thread
+starting the check
+starting the download
+starting the export thread
+starting the import thread
+still %1 does not exist
+stop or cancel the voice-over before switching projects
+stop the download first
+strip too wide
+table has %1 rows, expected %2
+that caption file is too large
+that clip cannot be timed
+that clip has no picture to match
+that clip has no video to analyse
+that clip has no visible frame
+that clip has too many frames to analyse
+that clip is not a photo
+that clip is too long to analyse in one go; split it into shorter clips
+that clip makes no sound
+that is not a graphic
+that is not a picture of this project
+that is too long to analyse
+that is too many frames
+that part is not in %1, which lasts %2 seconds
+that project is already open
+that track does not exist
+that video has too many frames to analyse
+the %1 preset has no colours to choose
+the %1 preset has no video stream to rate-control
+the address is not allowed
+the address is not usable: %1
+the animation cannot be changed: %1
+the animation is gone
+the answer is too large
+the answer was interrupted
+the arguments must be a JSON object
+the brand kit has a value that is not allowed: %1
+the clip changed while it was being analysed; run the tool again
+the clip could not be split
+the clip has no mask; add one with the set_mask action first
+the clip was removed while it was analysed
+the conversation could not be saved or read: %1
+the conversation is too long for this model
+the crop path has too many keyframes to apply atomically
+the disk is full
+the download could not be written
+the download does not match the published checksum
+the encoder is already finished
+the export range is empty or negative
+the file is no longer in the open project
+the graphic has no control %1
+the graphic has no node %1
+the graphic is gone
+the graphic is not there
+the graphic is too small to draw on
+the import needs %1 bytes of free space and %2 are free
+the import was cancelled
+the layers could not be added
+the library has no %1
+the licence index %1 could not be read: %2
+the licence index has version %1; this build reads version 1
+the licence index is larger than 4 MiB
+the licence index is not valid: %1
+the licence index lists %1, which is not a relative path inside the folder
+the licence index lists more than 5000 components
+the licence of the font %1 does not allow a copy in the project; install it on each computer instead
+the loop must start at or after 0, end after it starts and stay inside the project
+the main track always exists
+the main track cannot be added, removed or reordered
+the media file could not be read
+the microphone is in use already
+the model declined to answer
+the model did not write a skill: %1
+the model sent an empty answer
+the node cannot be changed: %1
+the numbers of the ease are out of range
+the old download
+the operation was cancelled
+the other job
+the output is too large
+the patch does not match the project it is applied to
+the path has no points
+the picture could not be kept
+the picture is empty
+the preset %1 gives an invalid %2
+the preview scale must be 0.05 to 1, got %1
+the preview worker is not running
+the project changed since you read it: %1%2
+the project has no brand kit
+the project has no captions
+the project has no folder
+the project has no stills
+the project is open in another process
+the project was changed where the draft changed it too: %1%2. Nothing was applied
+the provider account has no credit left
+the provider asks to wait before the next request
+the provider could not be reached
+the provider did not accept the key
+the provider is overloaded
+the provider rejected the request
+the provider's answer is too large: %1
+the provider's answer was not understood: %1
+the reference is no video of this project
+the release is not usable: %1
+the resolution must be 16 to 8192 pixels, got %1
+the secure store did not work
+the secure store is locked, or access to it was refused
+the selected caption lane has no captions
+the selection has no %1
+the server address is not allowed: %1
+the server broke the protocol: %1
+the server could not be reached
+the server could not be started
+the server has no such tool
+the server needs sign-in
+the server took too long
+the skill could not be saved: %1
+the sound thread did not start: %1
+the sources are too short to cut
+the span must be inside the asset, and not empty
+the still was not added
+the table has no rows
+the table is not text in UTF-8
+the table is too large
+the template has a value that is not allowed: %1
+the template needs a newer version of reframe
+the text or sticker is not visible at the playhead
+the timeline is empty
+the timeline is empty, there is nothing to play
+the tracked region has no texture to follow
+the update is not trusted: %1
+the update package is not valid: %1
+the user has not allowed sending this
+the user stopped this turn
+the voice-over could not be imported
+the voice-over was empty
+there are %1 drafts already; apply or discard one first
+there are %1 notes already; delete one first
+there are newer edits; restore the version from before this turn instead
+there are no available video assets to proxy
+there are no caption cues
+there are no cuts, transitions or entrances that a sound would suit
+there are no numbers in it
+there are no videos or images to cut
+there are no visible frames to analyse
+there is no %1 animation %2
+there is no action %1
+there is no animation %1 for %2
+there is no aspect %1
+there is no aspect preset %1
+there is no brand style %1
+there is no caption format %1
+there is no clip under the playhead
+there is no clip under the playhead to split
+there is no device %1
+there is no effect %1
+there is no export preset %1
+there is no filter %1
+there is no free folder name for the clips
+there is no free name for the picture
+there is no mask shape %1
+there is no network
+there is no next caption cue to merge
+there is no picture at this moment
+there is no picture to pick a colour from
+there is no place for settings
+there is no place for templates
+there is no place to keep this
+there is no skill %1
+there is no skill %1 of yours
+there is no slot %1
+there is no smart tool %1
+there is no speed curve %1
+there is no still %1
+there is no such brand kit
+there is no such draft; it was applied or thrown away
+there is no such note
+there is no such template
+there is no template %1; give a .json file or one of %2
+there is no text animation %1
+there is no text preset %1
+there is no transition %1
+there is no video under the playhead to follow
+there is no voice preset %1
+there is no way to arrange %1
+there is not enough space: it needs %1 MB and %2 MB are free
+there is nothing to discard
+there is nothing to export
+there is nothing to import
+there is nothing to recover
+these clips are not linked
+these files are there already: %1
+these models are installed already
+this app cannot download models
+this clip has no %1
+this clip is in no group
+this clip is no graphic
+this clip is not linked
+this conversation is full; start a new one
+this file has no sound
+this file is no video
+this file is not a conversation of this version
+this file is not in one of your folders
+this file is not there any more
+this folder is not there
+this installation does not update itself: %1
+this is not a brand kit: %1
+this is not a sound
+this is not a template: %1
+this is not what was shown; look at the models again
+this model is not available with this key
+this model is not being downloaded
+this model is not installed
+this note is there already
+this project has no folder yet; use save_project_as
+this project has no room for a draft
+this project is open; start or open another one before deleting it
+this project needs a newer version of reframe: it has format %1 and can be opened from format %2 on; this version reads up to %3
+this server cannot run on this device
+this sound has no length
+this still has no words in %1
+this still is gone
+this system has no secure place for keys
+this turn has no edits to undo
+this turn is over
+this version is in the project already
+this version is not drawn yet
+this version is not offered any more
+this video cannot be shown: %1
+time %1 is not a finite number of seconds
+time %1 is outside the media
+time %1 ticks is before the start of the timeline
+time value out of range
+too large: %1
+too many bars
+too many redirects
+track %1 does not exist
+track %1 is locked
+transcription is not running
+two columns are named %1
+unexpected model output: %1
+ungroup the compound clip to change when its captions show
+unknown effect or filter `%1`
+unknown image id %1
+unknown model id `%1`
+unknown name %1
+unknown parameter `%1`
+unknown preset %1
+unsaved edits from a crashed session are waiting; recover or discard them first
+wait until %1 is done, or cancel it
+waveform size out of range
+what arrived is not the file it should be, so it was deleted
+writing down the words
+writing the file
+you have a skill %1 already

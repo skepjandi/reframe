@@ -10,12 +10,12 @@ Modal {
     property bool programs: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
     property var run: function (action, args) { return ({ ok: false }) }
     property bool program: false
-    readonly property var choices: [{ value: "ask", label: "Ask every time" }, { value: "repeat", label: "Can be allowed for a conversation" },
-                                    { value: "off", label: "Off" }]
+    readonly property var choices: [{ value: "ask", label: qsTr("Ask every time") }, { value: "repeat", label: qsTr("Can be allowed for a conversation") },
+                                    { value: "off", label: qsTr("Off") }]
     signal linkRequested(string address)
 
-    title: "Servers for the agent"
-    acceptText: "Done"
+    title: qsTr("Servers for the agent")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     function add() {
@@ -40,29 +40,29 @@ Modal {
         width: parent.width - 2 * Theme.space4
         spacing: Theme.space4
 
-        Hint { text: "Tools of others that speak the Model Context Protocol: stock libraries, voice services, a server of your team. Before anything is sent there, you see exactly what it is. Add only servers you trust: what they answer is read by the agent." }
+        Hint { text: qsTr("Tools of others that speak the Model Context Protocol: stock libraries, voice services, a server of your team. Before anything is sent there, you see exactly what it is. Add only servers you trust: what they answer is read by the agent.") }
         Column {
             width: parent.width
             spacing: Theme.space2
             Segmented {
                 visible: root.programs
-                name: "Where the server is"
-                model: [{ value: false, label: "On the web" }, { value: true, label: "A program on this computer" }]
+                name: qsTr("Where the server is")
+                model: [{ value: false, label: qsTr("On the web") }, { value: true, label: qsTr("A program on this computer") }]
                 selection: root.program ? 1 : 0
                 onPicked: (index, value) => root.program = value
             }
-            Field { id: name; width: parent.width; name: "Name"; placeholder: "Name" }
+            Field { id: name; width: parent.width; name: qsTr("Name"); placeholder: qsTr("Name") }
             Field {
                 id: place
                 width: parent.width
-                name: root.program ? "Command" : "Address"
-                placeholder: root.program ? "npx -y some-server" : "https://example.com/mcp"
+                name: root.program ? qsTr("Command") : qsTr("Address")
+                placeholder: root.program ? qsTr("npx -y some-server") : "https://example.com/mcp"
                 onAccepted: root.add()
             }
-            Hint { visible: root.program; text: "The program runs with your rights on this computer, outside of reframe's control." }
+            Hint { visible: root.program; text: qsTr("The program runs with your rights on this computer, outside of reframe's control.") }
             Btn {
-                text: "Add"
-                name: "Add the server"
+                text: qsTr("Add")
+                name: qsTr("Add the server")
                 enabled: name.text.trim() !== "" && place.text.trim() !== ""
                 onActivated: root.add()
             }
@@ -86,32 +86,32 @@ Modal {
                 Progress {
                     visible: server.modelData.busy !== null
                     width: parent.width
-                    label: server.modelData.busy === "signing_in" ? "Waiting for you to sign in" : "Connecting"
+                    label: server.modelData.busy === "signing_in" ? qsTr("Waiting for you to sign in") : qsTr("Connecting")
                     indeterminate: true
                     cancellable: true
                     onCanceled: root.run("stop_server", { server: server.modelData.id })
                 }
                 Btn {
                     visible: server.modelData.url !== null
-                    text: "Open the page to sign in"
+                    text: qsTr("Open the page to sign in")
                     icon: "external-link"
                     onActivated: root.linkRequested(server.modelData.url)
                 }
                 Hint {
                     visible: server.modelData.error !== null
-                    text: server.modelData.error !== null ? "It did not work: " + server.modelData.error + "." : ""
+                    text: server.modelData.error !== null ? qsTr("It did not work: %1.").arg(Format.told(server.modelData.error)) : ""
                     color: Theme.danger
                 }
                 Toggle {
-                    text: "Let the agent use it"
-                    name: "Let the agent use " + server.modelData.name
+                    text: qsTr("Let the agent use it")
+                    name: qsTr("Let the agent use %1").arg(server.modelData.name)
                     follows: server.modelData.on
                     onToggled: on => root.run("switch_server", { server: server.modelData.id, on: on })
                 }
                 Toggle {
                     visible: root.hasProject && server.modelData.on
-                    text: "In this project"
-                    name: "Use " + server.modelData.name + " in this project"
+                    text: qsTr("In this project")
+                    name: qsTr("Use %1 in this project").arg(server.modelData.name)
                     follows: server.modelData.on_here
                     onToggled: on => root.run("switch_server", { server: server.modelData.id, on: on, here: true })
                 }
@@ -124,7 +124,7 @@ Modal {
                         spacing: Theme.space1
                         Txt {
                             width: parent.width
-                            text: tool.modelData.name + (tool.modelData.state === "new" ? " (new)" : tool.modelData.state === "changed" ? " (changed, not used until you look at it)" : "")
+                            text: tool.modelData.name + (tool.modelData.state === "new" ? " " + qsTr("(new)") : tool.modelData.state === "changed" ? qsTr(" (changed, not used until you look at it)") : "")
                             textFormat: Text.PlainText
                             wrapMode: Text.WrapAnywhere
                             elide: Text.ElideNone
@@ -133,7 +133,7 @@ Modal {
                         Dropdown {
                             visible: tool.modelData.state === "known"
                             width: parent.width
-                            name: "What the agent may do with " + tool.modelData.name
+                            name: qsTr("What the agent may do with %1").arg(tool.modelData.name)
                             model: root.choices
                             selection: root.choices.findIndex(function (choice) { return choice.value === tool.modelData.trust })
                             onPicked: (index, value) => root.run("trust_server_tool", { server: server.modelData.id, tool: tool.modelData.name, trust: value })
@@ -145,26 +145,26 @@ Modal {
                     spacing: Theme.gap
                     Btn {
                         visible: server.fresh && server.modelData.busy === null
-                        text: "Use these tools"
-                        name: "Use the tools of " + server.modelData.name
+                        text: qsTr("Use these tools")
+                        name: qsTr("Use the tools of %1").arg(server.modelData.name)
                         variant: "primary"
                         onActivated: root.run("accept_server", { server: server.modelData.id })
                     }
                     Btn {
                         visible: server.modelData.busy === null
-                        text: "Look again"
-                        name: "Look at the tools of " + server.modelData.name + " again"
+                        text: qsTr("Look again")
+                        name: qsTr("Look at the tools of %1 again").arg(server.modelData.name)
                         onActivated: root.run("look_at_server", { server: server.modelData.id })
                     }
                     Btn {
                         visible: server.modelData.remote && server.modelData.busy === null
-                        text: "Sign in"
-                        name: "Sign in to " + server.modelData.name
+                        text: qsTr("Sign in")
+                        name: qsTr("Sign in to %1").arg(server.modelData.name)
                         onActivated: root.run("sign_in_server", { server: server.modelData.id })
                     }
                     Btn {
-                        text: "Remove"
-                        name: "Remove " + server.modelData.name
+                        text: qsTr("Remove")
+                        name: qsTr("Remove %1").arg(server.modelData.name)
                         variant: "destructive"
                         onActivated: root.run("remove_server", { server: server.modelData.id })
                     }

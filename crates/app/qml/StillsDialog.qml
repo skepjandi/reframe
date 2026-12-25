@@ -21,8 +21,8 @@ Modal {
     signal stillPicked(var still)
     signal exportRequested(var stills)
 
-    title: "Thumbnails and pictures"
-    acceptText: "Done"
+    title: qsTr("Thumbnails and pictures")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     function make(at) {
@@ -46,11 +46,11 @@ Modal {
     PopupMenu {
         id: menu
         property var still: null
-        name: still ? still.name : "Picture"
-        model: [{ id: "copy", label: "Same design for \u201C" + (root.purpose ? root.purpose.name : "") + "\u201D", icon: "copy" },
-                { id: "export", label: "Export this one", icon: "upload" },
+        name: still ? still.name : qsTr("Picture")
+        model: [{ id: "copy", label: qsTr("Same design for \u201C%1\u201D").arg(root.purpose ? root.purpose.name : ""), icon: "copy" },
+                { id: "export", label: qsTr("Export this one"), icon: "upload" },
                 { separator: true },
-                { id: "remove", label: "Delete", icon: "trash", danger: true }]
+                { id: "remove", label: qsTr("Delete"), icon: "trash", danger: true }]
         onTriggered: (index, entry) => {
             if (entry.id === "copy" && root.edit("copy_still", { still: still.id, purpose: root.purpose.id }).ok)
                 root.close()
@@ -80,7 +80,7 @@ Modal {
                     Interactive {
                         width: parent.width - more.width - parent.spacing
                         height: Theme.rowTall + Theme.space2
-                        name: "Open " + row.modelData.name + ", " + row.modelData.about
+                        name: qsTr("Open %1, %2").arg(row.modelData.name).arg(row.modelData.about)
                         Accessible.role: Accessible.Button
                         onActivated: { root.stillPicked(row.modelData.id); root.close() }
                         Rectangle {
@@ -104,70 +104,71 @@ Modal {
                             anchors.verticalCenter: parent.verticalCenter
                             Txt { width: parent.width; text: row.modelData.name }
                             Txt { width: parent.width; text: row.modelData.about; muted: true; small: true }
-                            Txt { width: parent.width; visible: row.modelData.problem !== ""; text: row.modelData.problem; color: Theme.danger; small: true }
+                            Txt { width: parent.width; visible: row.modelData.problem !== ""; text: Format.told(row.modelData.problem); color: Theme.danger; small: true }
                         }
                     }
                     IconBtn {
                         id: more
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "ellipsis"
-                        name: "More for " + row.modelData.name
+                        name: qsTr("More for %1").arg(row.modelData.name)
                         onActivated: { menu.still = row.modelData; menu.openAt(more) }
                     }
                 }
             }
             Btn {
-                text: root.stills.length === 1 ? "Export it" : "Export all"
+                text: root.stills.length === 1 ? qsTr("Export it") : qsTr("Export all")
                 icon: "upload"
                 onActivated: root.exportRequested([])
             }
         }
 
         Txt {
-            text: "A new one"
+            text: qsTr("A new one")
             font.weight: Font.DemiBold
             Accessible.role: Accessible.Heading
         }
         Dropdown {
             width: parent.width
-            name: "What it is for"
+            name: qsTr("What it is for")
             model: root.purposes.map(function (purpose) { return { value: purpose.id, label: purpose.name } })
             selection: root.purposeIndex
             onPicked: (index, value) => root.purposeIndex = index
         }
         Hint {
             visible: root.purpose !== null
-            text: root.purpose === null ? "" : root.purpose.sizes[0][0] + " × " + root.purpose.sizes[0][1]
-                  + (root.purpose.megabytes ? ", at most " + Math.round(root.purpose.megabytes) + " MB" : "")
-                  + ". Rules from " + root.purpose.source.split("/")[2] + ", read on " + root.purpose.checked + "."
+            text: root.purpose === null ? "" : (root.purpose.megabytes
+                      ? qsTr("%1 × %2, at most %3 MB.").arg(root.purpose.sizes[0][0]).arg(root.purpose.sizes[0][1]).arg(Math.round(root.purpose.megabytes))
+                      : qsTr("%1 × %2.").arg(root.purpose.sizes[0][0]).arg(root.purpose.sizes[0][1]))
+                  + " " + qsTr("Rules from %1, read on %2.").arg(root.purpose.source.split("/")[2]).arg(root.purpose.checked)
         }
         Dropdown {
             visible: root.templates.length > 0
             width: parent.width
-            name: "Design"
-            model: [{ value: "", label: "No template" }].concat(root.templates.map(function (template) { return { value: template.id, label: template.name } }))
+            name: qsTr("Design")
+            model: [{ value: "", label: qsTr("No template") }].concat(root.templates.map(function (template) { return { value: template.id, label: template.name } }))
             selection: root.templateIndex
             onPicked: (index, value) => root.templateIndex = index
         }
         Field {
             id: title
             width: parent.width
-            name: "Title on it"
-            placeholder: "Title on it, or nothing"
+            name: qsTr("Title on it")
+            placeholder: qsTr("Title on it, or nothing")
         }
         Flow {
             width: parent.width
             spacing: Theme.gap
             Btn {
                 visible: root.hasVideo
-                text: "From this moment"
+                text: qsTr("From this moment")
                 variant: "primary"
                 onActivated: root.make(root.playhead)
             }
-            Btn { text: "Blank"; onActivated: root.make(null) }
+            Btn { text: qsTr("Blank"); onActivated: root.make(null) }
             Btn {
                 visible: root.hasVideo
-                text: root.moments.state === "finished" ? "Look again" : "Find good moments"
+                text: root.moments.state === "finished" ? qsTr("Look again") : qsTr("Find good moments")
                 icon: "sparkles"
                 enabled: root.moments.state !== "running"
                 onActivated: root.edit("find_moments", {})
@@ -176,21 +177,21 @@ Modal {
         Progress {
             visible: root.moments.state === "running"
             width: parent.width
-            label: "Looking for sharp pictures with room for a title"
+            label: qsTr("Looking for sharp pictures with room for a title")
             indeterminate: true
         }
         Txt {
             visible: root.moments.state === "failed" && !!root.moments.error
             width: parent.width
-            text: "The search stopped: " + (root.moments.error || "") + "."
+            text: qsTr("The search stopped: %1.").arg(Format.told(root.moments.error))
             color: Theme.danger
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
         Hint {
             visible: root.moments.state === "finished"
-            text: root.found.length > 0 ? "Sharp and bright, with a calm part for the title. Look yourself whether everybody has their eyes open."
-                                        : "No picture is sharp and bright enough. Go to a moment you like and choose \u201CFrom this moment\u201D."
+            text: root.found.length > 0 ? qsTr("Sharp and bright, with a calm part for the title. Look yourself whether everybody has their eyes open.")
+                                        : qsTr("No picture is sharp and bright enough. Go to a moment you like and choose \u201CFrom this moment\u201D.")
         }
         Flow {
             width: parent.width
@@ -199,7 +200,7 @@ Modal {
                 model: root.found
                 MediaCell {
                     required property var modelData
-                    title: "At " + Format.duration(modelData.at)
+                    title: qsTr("At %1").arg(Format.duration(modelData.at))
                     kind: "image"
                     source: "image://thumbs/moment/" + modelData.at + "/128/" + root.revision
                     onActivated: root.make(modelData.at)

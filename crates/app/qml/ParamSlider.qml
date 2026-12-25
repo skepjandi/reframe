@@ -158,7 +158,7 @@ FocusScope {
     }
     NumberField {
         id: numeric
-        name: root.label + " value"
+        name: qsTr("%1 value").arg(root.label)
         follows: root.value
         from: root.from
         to: root.to
@@ -175,7 +175,7 @@ FocusScope {
     IconBtn {
         id: resetBtn
         icon: "rotate-ccw"
-        name: "Reset " + root.label
+        name: qsTr("Reset %1").arg(root.label)
         size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         opacity: root.changed ? 1 : 0
         enabled: root.changed

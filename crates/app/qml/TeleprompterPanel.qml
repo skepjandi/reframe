@@ -18,8 +18,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: Theme.rowTall * 3
-        Accessible.name: "Teleprompter script"
-        placeholderText: "Paste or type your script"
+        Accessible.name: qsTr("Teleprompter script")
+        placeholderText: qsTr("Paste or type your script")
         wrapMode: TextEdit.Wrap
         selectByMouse: true
         color: Theme.text
@@ -42,7 +42,7 @@ ColumnLayout {
     }
     StackedSlider {
         Layout.fillWidth: true
-        label: "Scroll speed"
+        label: qsTr("Scroll speed")
         from: 0
         to: 20
         step: 0.25
@@ -53,7 +53,7 @@ ColumnLayout {
     }
     StackedSlider {
         Layout.fillWidth: true
-        label: "Font size"
+        label: qsTr("Font size")
         from: 8
         to: 180
         step: 1
@@ -64,7 +64,7 @@ ColumnLayout {
     }
     StackedSlider {
         Layout.fillWidth: true
-        label: "Countdown"
+        label: qsTr("Countdown")
         from: 0
         to: 60
         step: 1
@@ -74,15 +74,15 @@ ColumnLayout {
         onMoved: value => root.settingsEdited({ countdown_seconds: Math.round(value) })
     }
     Toggle {
-        text: "Mirror script"
+        text: qsTr("Mirror script")
         follows: root.settings.mirror || false
         onToggled: value => root.settingsEdited({ mirror: value })
     }
     Btn {
         Layout.fillWidth: true
-        text: "Present"
+        text: qsTr("Present")
         icon: "maximize-2"
-        name: "Open full-screen teleprompter"
+        name: qsTr("Open full-screen teleprompter")
         variant: "primary"
         enabled: !!root.settings.script
         onActivated: root.presentRequested()
@@ -90,9 +90,9 @@ ColumnLayout {
     ActionRow {
         Layout.fillWidth: true
         icon: root.recording ? "square" : "mic"
-        title: root.recording ? "Stop and add the voice-over" : "Record while reading"
+        title: root.recording ? qsTr("Stop and add the voice-over") : qsTr("Record while reading")
         enabled: root.canRecord && (root.recording || !!root.settings.script)
-        subtitle: !root.canRecord ? "Not on this device yet; import a recording instead" : root.recording ? "Recording from the microphone" : "Records a voice-over while the script scrolls"
+        subtitle: !root.canRecord ? qsTr("Not on this device yet; import a recording instead") : root.recording ? qsTr("Recording from the microphone") : qsTr("Records a voice-over while the script scrolls")
         name: title
         danger: root.recording
         chevron: false

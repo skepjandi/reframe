@@ -18,8 +18,8 @@ Column {
     Interactive {
         id: line
         width: parent.width
-        name: root.title + (root.failed ? ", failed" : (root.busy ? ", running" : ", done"))
-        tip: root.open ? "Hide details" : "Show details"
+        name: root.title + (root.failed ? qsTr(", failed") : (root.busy ? qsTr(", running") : qsTr(", done")))
+        tip: root.open ? qsTr("Hide details") : qsTr("Show details")
         enabled: !root.busy
         opacity: 1
         Accessible.role: Accessible.Button
@@ -69,7 +69,7 @@ Column {
         radius: Theme.radius
         color: Theme.raised
         Accessible.role: Accessible.Grouping
-        Accessible.name: "Finished export"
+        Accessible.name: qsTr("Finished export")
         Column {
             id: file
             x: Theme.pad
@@ -85,7 +85,7 @@ Column {
             }
             Txt {
                 width: parent.width
-                text: "In the folder “exports” of this project"
+                text: qsTr("In the folder “exports” of this project")
                 muted: true
                 small: true
             }
@@ -93,8 +93,8 @@ Column {
                 visible: root.canOpen
                 width: parent.width
                 spacing: Theme.space1
-                Btn { text: "Play"; icon: "play"; name: "Play the exported file"; onActivated: root.fileRequested("file") }
-                Btn { text: "Show in folder"; icon: "folder-open"; variant: "ghost"; onActivated: root.fileRequested("folder") }
+                Btn { text: qsTr("Play"); icon: "play"; name: qsTr("Play the exported file"); onActivated: root.fileRequested("file") }
+                Btn { text: qsTr("Show in folder"); icon: "folder-open"; variant: "ghost"; onActivated: root.fileRequested("folder") }
             }
         }
     }
@@ -106,7 +106,7 @@ Column {
             spacing: Theme.space2
             bottomPadding: Theme.space2
             Repeater {
-                model: [{ title: "Sent", text: root.details.arguments }, { title: "Result", text: root.details.result }]
+                model: [{ title: qsTr("Sent"), text: root.details.arguments }, { title: qsTr("Result"), text: root.details.result }]
                 ChatCode {
                     required property var modelData
                     width: root.width
@@ -122,7 +122,7 @@ Column {
                     source: modelData
                     fillMode: Image.PreserveAspectFit
                     Accessible.role: Accessible.Graphic
-                    Accessible.name: "A picture the agent looked at"
+                    Accessible.name: qsTr("A picture the agent looked at")
                 }
             }
         }

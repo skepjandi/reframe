@@ -17,8 +17,8 @@ Modal {
     }
     property string problem: ""
 
-    title: "Words in other languages"
-    acceptText: "Done"
+    title: qsTr("Words in other languages")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     function said(node) {
@@ -32,7 +32,7 @@ Modal {
         if (text !== "")
             words = words.concat([{ node: node, text: text }])
         var result = edit("translate_still", { still: still.id, language: language, words: words })
-        problem = result.ok ? "" : result.error
+        problem = result.ok ? "" : Format.told(result.error)
     }
 
     Column {
@@ -41,8 +41,8 @@ Modal {
         spacing: Theme.space3
         Txt {
             width: parent.width
-            text: root.texts.length === 0 ? "This picture has no words."
-                  : "Each language becomes a file of its own. A word that gets too long for its place is told when you export."
+            text: root.texts.length === 0 ? qsTr("This picture has no words.")
+                  : qsTr("Each language becomes a file of its own. A word that gets too long for its place is told when you export.")
             muted: true
             small: true
             wrapMode: Text.WordWrap
@@ -63,8 +63,8 @@ Modal {
         }
         Field {
             width: parent.width
-            name: "Language"
-            placeholder: "de, fr, pt-BR"
+            name: qsTr("Language")
+            placeholder: qsTr("de, fr, pt-BR")
             follows: root.language
             onCommitted: text => { root.language = text.trim(); root.problem = "" }
         }
@@ -86,7 +86,7 @@ Modal {
                 Txt { width: parent.width; text: line.modelData.text; muted: true; small: true }
                 Field {
                     width: parent.width
-                    name: line.modelData.text + " in " + root.language
+                    name: qsTr("%1 in %2").arg(line.modelData.text).arg(root.language)
                     follows: root.said(line.modelData.node)
                     onCommitted: text => root.say(line.modelData.node, text)
                 }

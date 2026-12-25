@@ -9,7 +9,7 @@ import QtQuick.Layouts
 //   layerMoved(id, parent, index).
 ScrollArea {
     id: root
-    name: "Draw"
+    name: qsTr("Draw")
     property var graphic: null
     property bool canOpen: false
     property string tool: "select"
@@ -27,27 +27,27 @@ ScrollArea {
     readonly property var layers: graphic ? graphic.layers : []
     readonly property int selected: graphic ? graphic.nodes.length : 0
     readonly property var tools: [
-        { id: "select", icon: "mouse-pointer-2", name: "Select" }, { id: "rectangle", icon: "square", name: "Rectangle" },
-        { id: "ellipse", icon: "circle", name: "Ellipse" }, { id: "triangle", icon: "triangle", name: "Triangle" },
-        { id: "star", icon: "star", name: "Star" }, { id: "line", icon: "minus", name: "Line" },
-        { id: "arrow", icon: "arrow-right", name: "Arrow" }, { id: "pen", icon: "spline", name: "Pen" },
-        { id: "text", icon: "type", name: "Text" }, { id: "image", icon: "image", name: "Picture" }
+        { id: "select", icon: "mouse-pointer-2", name: qsTr("Select") }, { id: "rectangle", icon: "square", name: qsTr("Rectangle") },
+        { id: "ellipse", icon: "circle", name: qsTr("Ellipse") }, { id: "triangle", icon: "triangle", name: qsTr("Triangle") },
+        { id: "star", icon: "star", name: qsTr("Star") }, { id: "line", icon: "minus", name: qsTr("Line") },
+        { id: "arrow", icon: "arrow-right", name: qsTr("Arrow") }, { id: "pen", icon: "spline", name: qsTr("Pen") },
+        { id: "text", icon: "type", name: qsTr("Text") }, { id: "image", icon: "image", name: qsTr("Picture") }
     ].filter(function (tool) { return tool.id !== "pen" || !Theme.phone })
     readonly property var ways: [
-        { how: "left", icon: "align-start-vertical", name: "Left edges", least: 1 },
-        { how: "center", icon: "align-center-vertical", name: "Middle, across", least: 1 },
-        { how: "right", icon: "align-end-vertical", name: "Right edges", least: 1 },
-        { how: "top", icon: "align-start-horizontal", name: "Top edges", least: 1 },
-        { how: "middle", icon: "align-center-horizontal", name: "Middle, down", least: 1 },
-        { how: "bottom", icon: "align-end-horizontal", name: "Bottom edges", least: 1 },
-        { how: "spread_across", icon: "move-horizontal", name: "Equal gaps across", least: 3 },
-        { how: "spread_down", icon: "move-vertical", name: "Equal gaps down", least: 3 },
-        { how: "group", icon: "group", name: "Group (Ctrl+G)", least: 1 },
-        { how: "ungroup", icon: "ungroup", name: "Ungroup (Ctrl+Shift+G)", least: 1 },
-        { how: "forward", icon: "arrow-up", name: "One up (])", least: 1 },
-        { how: "backward", icon: "arrow-down", name: "One down ([)", least: 1 },
-        { how: "duplicate", icon: "copy", name: "Duplicate (Ctrl+D)", least: 1 },
-        { how: "delete", icon: "trash", name: "Delete", least: 1 }
+        { how: "left", icon: "align-start-vertical", name: qsTr("Left edges"), least: 1 },
+        { how: "center", icon: "align-center-vertical", name: qsTr("Middle, across"), least: 1 },
+        { how: "right", icon: "align-end-vertical", name: qsTr("Right edges"), least: 1 },
+        { how: "top", icon: "align-start-horizontal", name: qsTr("Top edges"), least: 1 },
+        { how: "middle", icon: "align-center-horizontal", name: qsTr("Middle, down"), least: 1 },
+        { how: "bottom", icon: "align-end-horizontal", name: qsTr("Bottom edges"), least: 1 },
+        { how: "spread_across", icon: "move-horizontal", name: qsTr("Equal gaps across"), least: 3 },
+        { how: "spread_down", icon: "move-vertical", name: qsTr("Equal gaps down"), least: 3 },
+        { how: "group", icon: "group", name: qsTr("Group (Ctrl+G)"), least: 1 },
+        { how: "ungroup", icon: "ungroup", name: qsTr("Ungroup (Ctrl+Shift+G)"), least: 1 },
+        { how: "forward", icon: "arrow-up", name: qsTr("One up (])"), least: 1 },
+        { how: "backward", icon: "arrow-down", name: qsTr("One down ([)"), least: 1 },
+        { how: "duplicate", icon: "copy", name: qsTr("Duplicate (Ctrl+D)"), least: 1 },
+        { how: "delete", icon: "trash", name: qsTr("Delete"), least: 1 }
     ]
     readonly property var icons: ({ group: "folder", rectangle: "square", ellipse: "circle", polygon: "triangle", path: "spline",
                                     text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles", device: "smartphone" })
@@ -109,7 +109,7 @@ ScrollArea {
         }
         PopupMenu {
             id: pictureMenu
-            name: "Picture to put in"
+            name: qsTr("Picture to put in")
             model: root.pictures.map(function (picture) { return { id: picture.id, label: picture.name, icon: "image" } })
             onTriggered: (index, entry) => root.toolPicked("image", entry.id)
         }
@@ -118,18 +118,18 @@ ScrollArea {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             muted: true
-            text: root.canOpen ? "Open what is selected to change its parts, or draw something new."
-                               : "Choose a shape and draw on the picture. It becomes a graphic at the playhead."
+            text: root.canOpen ? qsTr("Open what is selected to change its parts, or draw something new.")
+                               : qsTr("Choose a shape and draw on the picture. It becomes a graphic at the playhead.")
         }
         Btn {
             visible: root.graphic === null && root.canOpen
-            text: "Edit the parts"
+            text: qsTr("Edit the parts")
             icon: "square-pen"
             variant: "primary"
             onActivated: root.openRequested()
         }
 
-        Txt { visible: root.selected > 0; text: "Arrange"; font.weight: Font.Medium }
+        Txt { visible: root.selected > 0; text: qsTr("Arrange"); font.weight: Font.Medium }
         Flow {
             visible: root.selected > 0
             Layout.fillWidth: true
@@ -147,7 +147,7 @@ ScrollArea {
             }
             IconBtn {
                 icon: "crosshair"
-                name: "Move the point it turns about"
+                name: qsTr("Move the point it turns about")
                 size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
                 checkable: true
                 follows: root.pivotShown
@@ -158,8 +158,8 @@ ScrollArea {
         RowLayout {
             visible: root.graphic !== null
             Layout.fillWidth: true
-            Txt { text: "Layers"; font.weight: Font.Medium; Layout.fillWidth: true }
-            Btn { text: "Done"; icon: "check"; onActivated: root.closeRequested() }
+            Txt { text: qsTr("Layers"); font.weight: Font.Medium; Layout.fillWidth: true }
+            Btn { text: qsTr("Done"); icon: "check"; onActivated: root.closeRequested() }
         }
         Column {
             id: list
@@ -191,7 +191,7 @@ ScrollArea {
                     property bool naming: false
                     width: list.width
                     height: list.rowHeight
-                    name: own.name + ", " + own.kind + (own.hidden ? ", hidden" : "") + (own.locked ? ", locked" : "")
+                    name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "")
                     selected: own.selected
                     keyActivates: !naming
                     onActivated: root.layerPicked(own.id, false)
@@ -247,7 +247,7 @@ ScrollArea {
                         Field {
                             visible: row.naming
                             Layout.fillWidth: true
-                            name: "Name of the layer"
+                            name: qsTr("Name of the layer")
                             follows: row.own.name
                             onVisibleChanged: if (visible) forceActiveFocus()
                             onCommitted: text => {
@@ -259,13 +259,13 @@ ScrollArea {
                         IconBtn {
                             size: list.rowHeight
                             icon: row.own.hidden ? "eye-off" : "eye"
-                            name: (row.own.hidden ? "Show " : "Hide ") + row.own.name
+                            name: (row.own.hidden ? qsTr("Show %1") : qsTr("Hide %1")).arg(row.own.name)
                             onActivated: root.layerChanged(row.own.id, { hidden: !row.own.hidden })
                         }
                         IconBtn {
                             size: list.rowHeight
                             icon: row.own.locked ? "lock" : "lock-open"
-                            name: (row.own.locked ? "Unlock " : "Lock ") + row.own.name
+                            name: (row.own.locked ? qsTr("Unlock %1") : qsTr("Lock %1")).arg(row.own.name)
                             onActivated: root.layerChanged(row.own.id, { locked: !row.own.locked })
                         }
                     }

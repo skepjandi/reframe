@@ -25,30 +25,30 @@ ColumnLayout {
             Layout.fillWidth: true
             RowLayout {
                 Layout.fillWidth: true
-                Txt { text: modelData.available ? modelData.name : modelData.name + " (not available here)"
+                Txt { text: modelData.available ? modelData.name : qsTr("%1 (not available here)").arg(modelData.name)
                     font.weight: Font.Medium; Layout.fillWidth: true }
                 Check {
-                    name: "Enable " + modelData.name
+                    name: qsTr("Enable %1").arg(modelData.name)
                     follows: modelData.enabled
                     onToggled: value => root.propertyEdited("effect." + modelData.uid + ".enabled", value)
                 }
                 IconBtn {
                     visible: root.effects.length > 1
                     icon: "chevron-up"
-                    name: "Apply " + modelData.name + " earlier"
+                    name: qsTr("Apply %1 earlier").arg(modelData.name)
                     enabled: effect.index > 0
                     onActivated: root.moveRequested(String(modelData.uid), effect.index - 1)
                 }
                 IconBtn {
                     visible: root.effects.length > 1
                     icon: "chevron-down"
-                    name: "Apply " + modelData.name + " later"
+                    name: qsTr("Apply %1 later").arg(modelData.name)
                     enabled: effect.index < root.effects.length - 1
                     onActivated: root.moveRequested(String(modelData.uid), effect.index + 1)
                 }
                 IconBtn {
                     icon: "trash"
-                    name: "Remove " + modelData.name
+                    name: qsTr("Remove %1").arg(modelData.name)
                     onActivated: root.removeRequested(String(modelData.uid))
                 }
             }

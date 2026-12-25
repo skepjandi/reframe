@@ -10,7 +10,7 @@ BottomSheet {
     signal newProjectRequested
     signal addRequested
 
-    title: count === 1 ? "1 shared file" : count + " shared files"
+    title: count === 1 ? qsTr("1 shared file") : qsTr("%1 shared files").arg(count)
     autoHeight: true
 
     Column {
@@ -21,8 +21,8 @@ BottomSheet {
             x: Theme.space2
             width: parent.width - 2 * Theme.space2
             icon: "plus"
-            title: "Start a new project"
-            subtitle: "Edit it yourself or ask the agent"
+            title: qsTr("Start a new project")
+            subtitle: qsTr("Edit it yourself or ask the agent")
             onActivated: {
                 root.close()
                 root.newProjectRequested()
@@ -33,7 +33,7 @@ BottomSheet {
             x: Theme.space2
             width: parent.width - 2 * Theme.space2
             icon: "folder-open"
-            title: "Add to the open project"
+            title: qsTr("Add to the open project")
             subtitle: root.projectName
             onActivated: {
                 root.close()

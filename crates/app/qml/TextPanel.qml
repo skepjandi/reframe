@@ -14,22 +14,22 @@ ColumnLayout {
         Field {
             id: textValue
             Layout.fillWidth: true
-            name: "Text to add"
-            placeholder: "Your text"
-            text: "Text"
+            name: qsTr("Text to add")
+            placeholder: qsTr("Your text")
+            text: qsTr("Text")
             onAccepted: root.addRequested(text, "")
         }
         Btn {
-            text: "Add"
+            text: qsTr("Add")
             icon: "type"
             variant: "primary"
-            name: "Add text clip"
+            name: qsTr("Add text clip")
             onActivated: root.addRequested(textValue.text, "")
         }
     }
     Txt {
         visible: root.presets.length > 0
-        text: "Styles"
+        text: qsTr("Styles")
         muted: true
         small: true
         font.weight: Font.Medium
@@ -38,7 +38,7 @@ ColumnLayout {
         visible: root.presets.length > 0
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: "Text styles"
+        name: qsTr("Text styles")
         model: root.presets
         icon: "type"
         onPicked: id => root.addRequested(textValue.text, id)

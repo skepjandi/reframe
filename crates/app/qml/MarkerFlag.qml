@@ -9,7 +9,7 @@ Interactive {
     property color color: Theme.accent
     signal menuRequested(real x, real y)
 
-    name: label !== "" ? "Marker " + label : "Marker"
+    name: label !== "" ? qsTr("Marker %1").arg(label) : qsTr("Marker")
     tip: label
     implicitWidth: Theme.touch ? Theme.hitMinTouch : 20
     implicitHeight: Theme.touch ? Theme.hitMinTouch : 20

@@ -20,7 +20,7 @@ ColumnLayout {
         visible: root.included.length + root.images.length > 0
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: "Stickers"
+        name: qsTr("Stickers")
         icon: "sticker"
         model: root.included.map(function (s) { return { id: "key:" + s.key, name: s.name } })
                 .concat(root.images.map(function (a) { return { id: String(a.id), name: a.name } }))
@@ -31,22 +31,22 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: "sticker"
-        title: "Use your own stickers"
-        hint: "Import a transparent PNG to place it over your video."
+        title: qsTr("Use your own stickers")
+        hint: qsTr("Import a transparent PNG to place it over your video.")
     }
     Btn {
         Layout.fillWidth: true
-        text: "Follow what is under it"
+        text: qsTr("Follow what is under it")
         icon: "crosshair"
-        name: "Make the selected sticker or text follow the motion under it"
+        name: qsTr("Make the selected sticker or text follow the motion under it")
         enabled: root.canFollow
         onActivated: root.followRequested()
     }
     Btn {
         Layout.fillWidth: true
-        text: "Import image"
+        text: qsTr("Import image")
         icon: "plus"
-        name: "Import sticker image"
+        name: qsTr("Import sticker image")
         onActivated: root.importRequested()
     }
 }

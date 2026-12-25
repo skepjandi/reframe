@@ -50,7 +50,7 @@ FocusScope {
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
     Accessible.name: label
-    Accessible.description: value.toFixed(decimals) + suffix
+    Accessible.description: Format.local(value.toFixed(decimals)) + suffix
     Accessible.focusable: true
     Accessible.onIncreaseAction: setValue(value + step)
     Accessible.onDecreaseAction: setValue(value - step)
@@ -77,7 +77,7 @@ FocusScope {
             id: readout
             anchors.right: diamond.visible ? diamond.left : parent.right
             height: parent.height
-            text: root.value.toFixed(root.decimals) + root.suffix
+            text: Format.local(root.value.toFixed(root.decimals)) + root.suffix
             mono: true
             color: root.value !== root.defaultValue ? Theme.accent : Theme.muted
         }
@@ -87,7 +87,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             keyframeState: root.keyframeState
-            Accessible.name: "Toggle keyframe for " + root.label
+            Accessible.name: qsTr("Toggle keyframe for %1").arg(root.label)
             onToggled: root.keyframeToggled()
         }
     }

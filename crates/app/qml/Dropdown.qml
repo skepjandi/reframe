@@ -6,7 +6,7 @@ Interactive {
     id: root
     property var model: []
     property int current: -1
-    property string placeholder: "Select"
+    property string placeholder: qsTr("Select")
     readonly property string currentLabel: current >= 0 && current < model.length ? _label(model[current]) : placeholder
     signal picked(int index, var value)
 

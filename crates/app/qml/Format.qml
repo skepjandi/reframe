@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import org.reframe.app
 
 // Time and number formatting shared by the controls. Project time is integer ticks (705,600,000
 // per second, the same constant as `reframe_core::Ticks`); only display code turns it into text.
@@ -62,7 +63,7 @@ QtObject {
     }
     // Sizes of files, in millions of bytes as stores and systems count them.
     function megabytes(bytes) {
-        return bytes < 1e6 ? "less than 1 MB" : Math.round(bytes / 1e6) + " MB"
+        return bytes < 1e6 ? qsTr("less than 1 MB") : qsTr("%1 MB").arg(Math.round(bytes / 1e6))
     }
     function pad(n) {
         return n < 10 ? "0" + n : String(n)
@@ -70,15 +71,30 @@ QtObject {
     // `color_dodge` -> "Color dodge": a registry id shown as a label.
     function label(id) {
         var text = String(id).replace(/_/g, " ")
-        return text.charAt(0).toUpperCase() + text.slice(1)
+        return Language.of(text.charAt(0).toUpperCase() + text.slice(1), Language.shown)
+    }
+    // The place of a handle on a box, in words.
+    readonly property var _sides: ({ "top-left": qsTr("top left"), top: qsTr("top"), "top-right": qsTr("top right"), right: qsTr("right"),
+        "bottom-right": qsTr("bottom right"), bottom: qsTr("bottom"), "bottom-left": qsTr("bottom left"), left: qsTr("left") })
+    function side(id) {
+        return _sides[id] || id
+    }
+    // What Rust said, in the language of the interface.
+    function told(text) {
+        return text ? Language.of(text, Language.shown) : ""
     }
     // A number for a text field: no trailing zeros, no float noise.
     function number(v) {
-        return String(Number(Number(v).toFixed(3)))
+        return local(Number(Number(v).toFixed(3)))
     }
-    // The number typed into a field (a comma works as the decimal point), or NaN.
+    // The sign before decimals as the user's region writes it. Timecode and the ruler are the same everywhere.
+    property string point: Qt.locale().decimalPoint
+    function local(number) {
+        return String(number).replace(".", point)
+    }
+    // The number typed into a field (a point and a comma work everywhere), or NaN.
     function parseNumber(text) {
-        var t = String(text).trim().replace(",", ".")
+        var t = String(text).trim().replace(point, ".").replace(",", ".")
         return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN
     }
     function clamp(v, lo, hi) {

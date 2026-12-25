@@ -19,7 +19,7 @@ Item {
 
     implicitHeight: Theme.controlHeight + Theme.space3
     Accessible.role: Accessible.ToolBar
-    Accessible.name: "Playback"
+    Accessible.name: qsTr("Playback")
 
     Column {
         anchors.left: parent.left
@@ -37,13 +37,13 @@ Item {
             mono: true
             muted: true
             small: true
-            Accessible.name: "Duration " + text
+            Accessible.name: qsTr("Duration %1").arg(text)
         }
     }
     IconBtn {
         anchors.centerIn: parent
         icon: root.playing ? "pause" : "play"
-        name: root.playing ? "Pause" : "Play"
+        name: root.playing ? qsTr("Pause") : qsTr("Play")
         round: true
         filled: true
         size: Theme.controlHeight
@@ -53,7 +53,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Theme.space2
         anchors.verticalCenter: parent.verticalCenter
-        IconBtn { icon: "undo-2"; name: "Undo"; enabled: root.canUndo; onActivated: root.undoRequested() }
-        IconBtn { icon: "redo-2"; name: "Redo"; enabled: root.canRedo; onActivated: root.redoRequested() }
+        IconBtn { icon: "undo-2"; name: qsTr("Undo"); enabled: root.canUndo; onActivated: root.undoRequested() }
+        IconBtn { icon: "redo-2"; name: qsTr("Redo"); enabled: root.canRedo; onActivated: root.redoRequested() }
     }
 }

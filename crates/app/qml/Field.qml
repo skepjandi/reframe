@@ -109,7 +109,7 @@ FocusScope {
     Interactive {
         id: clear
         visible: root.clearable && input.text !== ""
-        name: "Clear " + root.name
+        name: qsTr("Clear %1").arg(root.name)
         width: Theme.controlHeight - 4
         height: width
         anchors.right: parent.right

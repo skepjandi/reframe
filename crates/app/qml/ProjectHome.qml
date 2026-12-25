@@ -24,7 +24,7 @@ Item {
     readonly property real _gutter: Theme.space4
     readonly property real _cardWidth: Math.floor((width - 2 * _gutter - Theme.gap) / 2)
     Accessible.role: Accessible.Pane
-    Accessible.name: "Projects"
+    Accessible.name: qsTr("Projects")
 
     Rectangle {
         anchors.fill: parent
@@ -64,7 +64,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     icon: "folder-open"
-                    name: "Open a project folder"
+                    name: qsTr("Open a project folder")
                     onActivated: root.openRequested()
                 }
             }
@@ -73,17 +73,17 @@ Item {
                 visible: root.resumeName !== ""
                 width: parent.width
                 icon: "pencil"
-                title: "Continue editing"
-                subtitle: root.resumeName + (root.resumeUnsaved ? " \u00B7 unsaved changes" : "")
-                name: "Continue editing " + root.resumeName
+                title: qsTr("Continue editing")
+                subtitle: root.resumeName + (root.resumeUnsaved ? qsTr(" \u00B7 unsaved changes") : "")
+                name: qsTr("Continue editing %1").arg(root.resumeName)
                 onActivated: root.resumeRequested()
             }
             Field {
                 id: wish
                 visible: root.canAsk
                 width: parent.width
-                name: "What do you want to make?"
-                placeholder: "What do you want to make?"
+                name: qsTr("What do you want to make?")
+                placeholder: qsTr("What do you want to make?")
                 icon: "bot"
                 onAccepted: {
                     if (text.trim() === "")
@@ -95,14 +95,14 @@ Item {
             Btn {
                 width: parent.width
                 implicitHeight: Theme.rowTall
-                text: "New project"
+                text: qsTr("New project")
                 icon: "plus"
                 variant: "primary"
                 onActivated: root.newRequested()
             }
             Txt {
                 width: parent.width
-                text: "Edits stay on this device. No account, no watermark."
+                text: qsTr("Edits stay on this device. No account, no watermark.")
                 muted: true
                 small: true
                 wrapMode: Text.WordWrap
@@ -111,7 +111,7 @@ Item {
 
             Txt {
                 visible: root.recent.length > 0
-                text: "Recent projects"
+                text: qsTr("Recent projects")
                 font.weight: Font.DemiBold
                 font.pixelSize: Theme.fontSizeTitle
                 Accessible.role: Accessible.Heading
@@ -129,7 +129,7 @@ Item {
                         width: root._cardWidth
                         height: root._cardWidth * 0.62 + Theme.rowTall
                         excluded: more
-                        name: modelData.name + (present ? "" : " (folder missing)")
+                        name: modelData.name + (present ? "" : qsTr(" (folder missing)"))
                         Accessible.role: Accessible.Button
                         onActivated: if (present) root.recentOpened(modelData.path)
                         Rectangle {
@@ -167,7 +167,7 @@ Item {
                             }
                             Txt {
                                 width: parent.width
-                                text: card.present ? "On this device" : "Folder missing"
+                                text: card.present ? qsTr("On this device") : qsTr("Folder missing")
                                 small: true
                                 color: card.present ? Theme.muted : Theme.danger
                             }
@@ -182,7 +182,7 @@ Item {
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
                             icon: "ellipsis"
-                            name: "Actions for " + card.modelData.name
+                            name: qsTr("Actions for %1").arg(card.modelData.name)
                             onActivated: {
                                 cardMenu.project = card.modelData
                                 cardMenu.openAt(more)
@@ -196,17 +196,17 @@ Item {
                 width: parent.width
                 height: implicitHeight + Theme.space6
                 icon: "clapperboard"
-                title: "No projects yet"
-                hint: "Create one to start cutting. Your projects are listed here."
+                title: qsTr("No projects yet")
+                hint: qsTr("Create one to start cutting. Your projects are listed here.")
             }
         }
     }
     PopupMenu {
         id: cardMenu
         property var project: ({})
-        name: project.name || "Project"
-        model: root.library ? [{ label: "Delete project", icon: "trash", danger: true }]
-                            : [{ label: "Remove from this list", icon: "x" }]
+        name: project.name || qsTr("Project")
+        model: root.library ? [{ label: qsTr("Delete project"), icon: "trash", danger: true }]
+                            : [{ label: qsTr("Remove from this list"), icon: "x" }]
         onTriggered: root.library ? root.deleteRequested(project.path, project.name) : root.recentForgotten(project.path)
     }
 }

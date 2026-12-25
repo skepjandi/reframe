@@ -7,14 +7,14 @@ Interactive {
     id: root
     property string keyframeState: "off"
 
-    name: "Keyframe"
-    tip: keyframeState === "on" ? "Remove keyframe" : "Add keyframe"
+    name: qsTr("Keyframe")
+    tip: keyframeState === "on" ? qsTr("Remove keyframe") : qsTr("Add keyframe")
     implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.iconSizeLarge
     implicitHeight: implicitWidth
     Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
     Accessible.checked: keyframeState === "on"
-    Accessible.description: "Keyframe " + keyframeState
+    Accessible.description: qsTr("Keyframe %1").arg(keyframeState)
     signal toggled
     onActivated: toggled()
 

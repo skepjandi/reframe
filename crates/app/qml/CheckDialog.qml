@@ -14,19 +14,19 @@ Modal {
     signal startRequested
     signal placePicked(var finding)
 
-    title: "Check the edit"
-    acceptText: "Done"
+    title: qsTr("Check the edit")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     function numbers() {
         var n = report.numbers
-        var out = [n.cuts + (n.cuts === 1 ? " cut" : " cuts") + ", " + Math.round(n.cuts_per_minute) + " a minute"]
+        var out = [(n.cuts === 1 ? qsTr("1 cut, %1 a minute") : qsTr("%n cuts, %1 a minute", "", n.cuts)).arg(Math.round(n.cuts_per_minute))]
         if (n.longest_hold !== null)
-            out.push("the longest time without a cut is " + Format.duration(n.longest_hold))
+            out.push(qsTr("the longest time without a cut is %1").arg(Format.duration(n.longest_hold)))
         if (n.first_words !== null)
-            out.push("the first words come at " + Format.duration(n.first_words))
+            out.push(qsTr("the first words come at %1").arg(Format.duration(n.first_words)))
         if (n.silence !== null)
-            out.push(Math.round(n.silence * 100) + "% is silent")
+            out.push(qsTr("%1% is silent").arg(Math.round(n.silence * 100)))
         return out.join(", ") + "."
     }
 
@@ -38,13 +38,13 @@ Modal {
         Progress {
             visible: root.check.state === "running"
             width: parent.width
-            label: "Looking and listening"
+            label: qsTr("Looking and listening")
             indeterminate: true
         }
         Txt {
             visible: root.check.state === "failed"
             width: parent.width
-            text: "The check stopped: " + (root.check.error || "") + "."
+            text: qsTr("The check stopped: %1.").arg(Format.told(root.check.error))
             color: Theme.danger
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -52,8 +52,8 @@ Modal {
         Txt {
             visible: root.report !== null
             width: parent.width
-            text: root.report === null ? "" : root.report.findings.length > 0 ? "Pick one to go there."
-                  : "No mistakes that can be measured. Whether the video is good is for you to see."
+            text: root.report === null ? "" : root.report.findings.length > 0 ? qsTr("Pick one to go there.")
+                  : qsTr("No mistakes that can be measured. Whether the video is good is for you to see.")
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -65,7 +65,7 @@ Modal {
                 required property var modelData
                 width: parent.width
                 implicitHeight: words.implicitHeight + 2 * Theme.space2
-                name: modelData.severity + " at " + Format.timecode(modelData.from, root.fpsNum, root.fpsDen) + ": " + modelData.message
+                name: qsTr("%1 at %2: %3").arg(modelData.severity).arg(Format.timecode(modelData.from, root.fpsNum, root.fpsDen)).arg(Format.told(modelData.message))
                 Accessible.role: Accessible.Button
                 Accessible.name: name
                 onActivated: root.placePicked(modelData)
@@ -88,14 +88,14 @@ Modal {
                     width: parent.width - x
                     Txt {
                         width: parent.width
-                        text: Format.timecode(row.modelData.from, root.fpsNum, root.fpsDen) + "  " + row.modelData.message
+                        text: Format.timecode(row.modelData.from, root.fpsNum, root.fpsDen) + "  " + Format.told(row.modelData.message)
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
                     }
                     Txt {
                         width: parent.width
-                        text: "Try: " + row.modelData.fix + "."
+                        text: qsTr("Try: %1.").arg(row.modelData.fix)
                         muted: true
                         small: true
                         wrapMode: Text.WordWrap
@@ -108,8 +108,8 @@ Modal {
             visible: root.report !== null
             width: parent.width
             text: root.report === null ? "" : root.numbers()
-                  + (root.report.left_out > 0 ? " " + root.report.left_out + " more findings of the same kinds are not listed." : "")
-                  + (root.report.unchecked.length > 0 ? " Not checked: " + root.report.unchecked.join("; ") + "." : "")
+                  + (root.report.left_out > 0 ? " " + qsTr("%n more findings of the same kinds are not listed.", "", root.report.left_out) : "")
+                  + (root.report.unchecked.length > 0 ? " " + qsTr("Not checked: %1.").arg(root.report.unchecked.map(Format.told).join("; ")) : "")
             textFormat: Text.PlainText
             muted: true
             small: true
@@ -118,7 +118,7 @@ Modal {
         }
         Btn {
             visible: root.check.state !== "running"
-            text: root.report !== null && root.report.revision !== root.revision ? "The project changed. Check again" : "Check again"
+            text: root.report !== null && root.report.revision !== root.revision ? qsTr("The project changed. Check again") : qsTr("Check again")
             icon: "list-checks"
             onActivated: root.startRequested()
         }

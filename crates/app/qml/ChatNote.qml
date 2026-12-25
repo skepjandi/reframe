@@ -12,7 +12,7 @@ Rectangle {
     radius: Theme.radius
     color: open ? Theme.raised : Theme.transparent
     Accessible.role: Accessible.Grouping
-    Accessible.name: "Remember “" + item.note + "”?"
+    Accessible.name: qsTr("Remember “%1”?").arg(item.note)
     Column {
         id: body
         x: root.open ? Theme.pad : 0
@@ -21,8 +21,8 @@ Rectangle {
         spacing: Theme.space1
         Txt {
             width: parent.width
-            text: root.open ? "Remember this " + (root.item.everywhere ? "for all your videos" : "for this project") + "?"
-                            : (root.item.kept ? "Remembered: " : "Not remembered: ") + root.item.note
+            text: root.open ? (root.item.everywhere ? qsTr("Remember this for all your videos?") : qsTr("Remember this for this project?"))
+                            : (root.item.kept ? qsTr("Remembered: %1") : qsTr("Not remembered: %1")).arg(root.item.note)
             textFormat: Text.PlainText
             muted: true
             small: true
@@ -41,7 +41,7 @@ Rectangle {
         Txt {
             visible: root.open
             width: parent.width
-            text: "You wrote: “" + root.item.quote + "”"
+            text: qsTr("You wrote: “%1”").arg(root.item.quote)
             textFormat: Text.PlainText
             muted: true
             small: true
@@ -51,8 +51,8 @@ Rectangle {
         Row {
             visible: root.open
             spacing: Theme.space1
-            Btn { text: "Remember"; icon: "check"; onActivated: root.decided(true) }
-            Btn { text: "No"; variant: "ghost"; name: "Do not remember"; onActivated: root.decided(false) }
+            Btn { text: qsTr("Remember"); icon: "check"; onActivated: root.decided(true) }
+            Btn { text: qsTr("No"); variant: "ghost"; name: qsTr("Do not remember"); onActivated: root.decided(false) }
         }
     }
 }

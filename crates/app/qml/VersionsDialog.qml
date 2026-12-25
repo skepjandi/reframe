@@ -17,8 +17,8 @@ Modal {
     readonly property bool side: !Theme.phone
     signal watchRequested
 
-    title: "Compare the versions"
-    acceptText: ask >= 0 ? "None of these" : "Close"
+    title: qsTr("Compare the versions")
+    acceptText: ask >= 0 ? qsTr("None of these") : qsTr("Close")
     rejectText: ""
     width: docked ? (parent ? parent.width : 0) : Math.min(Theme.controlHeight * 36, (parent ? parent.width : 0) - 2 * Theme.space4)
     onAboutToShow: {
@@ -28,14 +28,14 @@ Modal {
         picture = 0
         tiles.positionViewAtBeginning()
     }
-    onAccepted: if (ask >= 0) reply("None of these")
+    onAccepted: if (ask >= 0) reply(qsTr("None of these"))
     // offered again while it was open, or thrown away
     onVersionsChanged: if (opened && versions.length === 0) close()
 
     function reply(answer) {
         var words = note.text.trim()
         var result = run("answer", { ask: ask, text: words !== "" ? answer + "\n" + words : answer })
-        problem = result.ok ? "" : result.error
+        problem = result.ok ? "" : Format.told(result.error)
         return result.ok
     }
     function choose(version) {
@@ -43,7 +43,7 @@ Modal {
         if (result.ok)
             close()
         else if (result.error)
-            problem = result.error
+            problem = Format.told(result.error)
     }
     function watch(version) {
         if (run("look_at_draft", { draft: version.draft }).ok) {
@@ -101,7 +101,7 @@ Modal {
                     Txt {
                         anchors.centerIn: parent
                         visible: root.ready === 0
-                        text: "Drawing"
+                        text: qsTr("Drawing")
                         muted: true
                     }
                 }
@@ -116,13 +116,13 @@ Modal {
                     width: parent.width
                     variant: "primary"
                     enabled: !tile.inProject
-                    text: tile.inProject ? "In the project" : "Use this"
+                    text: tile.inProject ? qsTr("In the project") : qsTr("Use this")
                     name: text + ": " + tile.modelData.label
                     onActivated: root.choose(tile.modelData)
                 }
                 Btn {
                     width: parent.width
-                    text: "Watch in the player"
+                    text: qsTr("Watch in the player")
                     name: text + ": " + tile.modelData.label
                     onActivated: root.watch(tile.modelData)
                 }
@@ -130,7 +130,7 @@ Modal {
         }
         Btn {
             visible: root.ready > 1
-            text: root.playing ? "Pause" : "Play"
+            text: root.playing ? qsTr("Pause") : qsTr("Play")
             icon: root.playing ? "pause" : "play"
             onActivated: root.playing = !root.playing
         }
@@ -138,13 +138,13 @@ Modal {
             id: note
             visible: root.ask >= 0
             width: parent.width
-            name: "Say something to it"
-            placeholder: "Such as: the type of the first with the colours of the second"
+            name: qsTr("Say something to it")
+            placeholder: qsTr("Such as: the type of the first with the colours of the second")
             onAccepted: {
                 if (text.trim() === "")
                     return
                 var result = root.run("answer", { ask: root.ask, text: text.trim() })
-                root.problem = result.ok ? "" : result.error
+                root.problem = result.ok ? "" : Format.told(result.error)
                 if (result.ok)
                     root.close()
             }

@@ -84,7 +84,7 @@ Popup {
             IconBtn {
                 visible: root.title !== ""
                 icon: "x"
-                name: "Close " + root.title
+                name: qsTr("Close %1").arg(root.title)
                 round: true
                 x: parent.width - width - Theme.space2
                 y: Theme.sheetHandleHeight

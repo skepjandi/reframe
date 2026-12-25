@@ -19,7 +19,7 @@ Item {
 
     implicitHeight: Theme.controlHeight + Theme.space2 * 2 + safeTop
     Accessible.role: Accessible.ToolBar
-    Accessible.name: "Project"
+    Accessible.name: qsTr("Project")
 
     Item {
         anchors.fill: parent
@@ -31,7 +31,7 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             icon: "chevron-left"
-            name: "Back to projects"
+            name: qsTr("Back to projects")
             onActivated: root.backRequested()
         }
         Interactive {
@@ -40,7 +40,7 @@ Item {
             anchors.right: chat.left
             anchors.verticalCenter: parent.verticalCenter
             height: Theme.controlHeight
-            name: "Rename project"
+            name: qsTr("Rename project")
             tip: ""
             Accessible.role: Accessible.Button
             Accessible.description: root.projectName
@@ -78,7 +78,7 @@ Item {
             anchors.right: more.left
             anchors.verticalCenter: parent.verticalCenter
             icon: "bot"
-            name: "Chat"
+            name: qsTr("Chat")
             checkable: true
             follows: root.chatting
             onToggled: on => root.chatToggled(on)
@@ -89,14 +89,14 @@ Item {
             anchors.rightMargin: Theme.space1
             anchors.verticalCenter: parent.verticalCenter
             icon: "ellipsis"
-            name: "More actions"
+            name: qsTr("More actions")
             onActivated: root.moreRequested()
         }
         Btn {
             id: exportBtn
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: "Export"
+            text: qsTr("Export")
             icon: "upload"
             variant: "primary"
             enabled: root.canExport
