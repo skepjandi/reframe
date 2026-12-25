@@ -38,6 +38,14 @@ All notable changes to reframe are documented here.
 
 Not verified: files from the design tools people use, and phones.
 
+### feat(neural): faces, and whether their eyes are open
+
+**Area:** `feat(neural)`
+
+- `reframe_neural::faces` finds the largest faces of a picture and measures how open their eyes are, on this device. For suggesting thumbnails (#121). It tells nobody who somebody is.
+- Measured on 489 faces nobody had tuned it on: 2.0% of closed eyes pass as open, 11.6% of open ones are refused, mostly small faces. The numbers and what they do not say are in the model research page.
+- The app does not offer the model yet. That needs the owner's yes about its licence.
+
 ### feat(render): layers on the graphics card
 
 **Area:** `gpu`, `render`, `session`
