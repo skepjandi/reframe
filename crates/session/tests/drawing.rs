@@ -1,8 +1,8 @@
 //! Working inside of a graphic, as a person does it on the player.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use reframe_core::graphic::{Graphic, Node, NodeKind, Paint};
-use reframe_core::{ClipKind, Id, Operation, Project};
+use reframe_core::graphic::{Graphic, Node, NodeKind, Outline, Paint};
+use reframe_core::{ClipKind, Id, Operation, Project, Rgba};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::schema::{ActionResult, InspectorJson};
 use reframe_session::state::EditorState;
@@ -249,7 +249,7 @@ fn every_row_of_every_kind_takes_what_it_offers() {
     let clip = state.project().timeline.overlay[0].clips[0].id;
     for node in [
         json!({ "kind": { "type": "mark", "on": all[1].0, "shape": "circle" },
-                "stroke": { "color": "#FF0000FF", "width": 4.0 } }),
+                "stroke": Outline::new(Rgba::WHITE, 4.0) }),
         json!({ "kind": { "type": "particles", "look": "snow", "count": 50 },
                 "width": 200.0, "height": 200.0 }),
         json!({ "kind": { "type": "device", "model": "phone" }, "width": 300.0, "height": 400.0 }),
