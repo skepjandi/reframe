@@ -14,6 +14,7 @@ All notable changes to reframe are documented here.
 
 - The Android build runs on Linux, in the nightly workflow and for anybody else: GitHub often had no macOS machine free, and the job ended before it began.
 - The macOS app build works with the compiler of Xcode 26, as the packaging script already did.
+- The nightly Android build starts with an empty build folder. With one kept from the night before, the speech library could not be configured again.
 - The Android build no longer says that the library has no entry point when it has one. The check stopped reading too early, which only shows with a large library.
 - The check of the Android permissions reads what the app asks for. It also counted a permission that a library names to protect itself, so no Android build could pass.
 - The macOS tests run after a merge and before a release, no longer on every pull request: the wait for a machine blocked all of them.
