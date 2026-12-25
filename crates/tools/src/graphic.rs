@@ -28,16 +28,14 @@ const MOST_SVG: usize = 20_000;
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditGraphic {
-    /// A few words for the user, such as "Add the lower third"
+    /// A few words for the user
     pub label: String,
-    /// `revision` of the last answer that described the project
     pub base_revision: u64,
-    /// A graphic, title or sticker to change; without it a new clip is made, from `svg` or empty
+    /// A graphic, title or sticker to change; else a new one, from `svg` or empty
     pub clip: Option<Ref>,
-    /// Of a new clip
     pub at: Option<Time>,
     pub duration: Option<Time>,
-    /// A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. Added to a graphic, it goes on top and needs the same `viewBox`
+    /// A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. On top of a graphic it needs the same `viewBox`
     pub svg: Option<String>,
     pub edits: Option<Vec<GraphicEdit>>,
 }
@@ -78,7 +76,7 @@ pub enum Each {
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 #[schemars(inline)]
 pub enum GraphicEdit {
-    /// x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties. Movement goes along when it is put elsewhere
+    /// x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties
     Set {
         node: String,
         changes: Vec<Change>,
@@ -90,7 +88,7 @@ pub enum GraphicEdit {
         preset: String,
         when: When,
         duration: Option<Time>,
-        /// From the start of the clip, for `out` back from its end; with `after` it may be negative
+        /// For `out` back from the end; with `after` it may be negative
         delay: Option<Time>,
         /// The part whose movement has to be over first
         after: Option<String>,

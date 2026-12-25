@@ -139,7 +139,7 @@ tools! {
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "edit_graphic" EditGraphic(EditGraphic) Edit
-        "Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` at 6 to 12 moments of the movement and use `check_edit`."
+        "Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit

@@ -206,25 +206,25 @@ Effect: edit.
 
 ## `edit_graphic`
 
-Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` at 6 to 12 moments of the movement and use `check_edit`.
+Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
 
 Effect: edit.
 
 | Argument | Kind | About |
 |---|---|---|
-| `at` | string, optional | Of a new clip |
-| `base_revision` | integer | `revision` of the last answer that described the project |
-| `clip` | number or text, optional | A graphic, title or sticker to change; without it a new clip is made, from `svg` or empty |
+| `at` | string, optional |  |
+| `base_revision` | integer |  |
+| `clip` | number or text, optional | A graphic, title or sticker to change; else a new one, from `svg` or empty |
 | `duration` | string, optional |  |
 | `edits` | list of object, optional |  |
-| `label` | string | A few words for the user, such as "Add the lower third" |
-| `svg` | string, optional | A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. Added to a graphic, it goes on top and needs the same `viewBox` |
+| `label` | string | A few words for the user |
+| `svg` | string, optional | A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. On top of a graphic it needs the same `viewBox` |
 
 `edits`, by `do`:
 
 | `do` | With | About |
 |---|---|---|
-| `set` | `changes`, `node` | x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties. Movement goes along when it is put elsewhere |
+| `set` | `changes`, `node` | x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties |
 | `animate` | `after`?, `d`?, `delay`?, `duration`?, `each`?, `ease`?, `node`?, `over`?, `preset`, `strength`?, `when` | Another one for the same `when` replaces it. Without `node` the whole graphic |
 | `still` | `node`?, `when`? | Takes movement away |
 | `order` | `above`?, `below`?, `node` | Puts it next to another part, into its group if it has one |
