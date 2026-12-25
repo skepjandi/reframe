@@ -1,8 +1,11 @@
 //! Errors a model can act on: a stable code, where the mistake is, and what would have been valid.
 
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+
 use reframe_core::OpError;
 use reframe_session::downloads::together;
 use reframe_session::error::AppError;
+use reframe_session::state::EditorState;
 use serde::Serialize;
 
 /// Stable names; the message may change, these may not.
@@ -97,6 +100,58 @@ impl ToolError {
     }
 }
 
+/// The folders that no answer may name: where the project lies, and the home folder with the name of
+/// the account. An agent's provider reads every answer.
+pub(crate) struct PrivateFolders(Vec<(String, &'static str)>);
+
+impl PrivateFolders {
+    pub(crate) fn of(state: &EditorState) -> PrivateFolders {
+        PrivateFolders::new(&state.root(), std::env::home_dir())
+    }
+
+    fn new(project: &Path, home: Option<PathBuf>) -> PrivateFolders {
+        let mut folders = Vec::new();
+        let mut add = |folder: &Path, name| {
+            // An error may name a folder with its links followed.
+            for folder in folder
+                .canonicalize()
+                .iter()
+                .map(PathBuf::as_path)
+                .chain([folder])
+            {
+                if folder.is_absolute() && folder.parent().is_some() {
+                    folders.push((folder.display().to_string(), name));
+                }
+            }
+        };
+        add(project, "");
+        if let Some(home) = &home {
+            add(home, "~");
+        }
+        // The longest first: a folder may lie inside another one.
+        folders.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.len()));
+        PrivateFolders(folders)
+    }
+
+    /// Files of the project keep the name they have in it.
+    pub(crate) fn hide(&self, mut error: ToolError) -> ToolError {
+        for (folder, name) in &self.0 {
+            if !error.message.contains(folder) {
+                continue;
+            }
+            let (inside, itself) = match *name {
+                "" => (String::new(), "the project folder"),
+                name => (format!("{name}{MAIN_SEPARATOR}"), name),
+            };
+            error.message = error
+                .message
+                .replace(&format!("{folder}{MAIN_SEPARATOR}"), &inside)
+                .replace(folder, itself);
+        }
+        error
+    }
+}
+
 /// How many letters differ. Names that contain one another are close.
 fn distance(a: &str, b: &str) -> usize {
     // What a model sends may be long; only the start decides.
@@ -188,5 +243,29 @@ mod tests {
         let source = std::io::Error::other("disk full");
         let error = ToolError::from(AppError::io("/Users/someone/video", source));
         assert!(!error.message.contains("someone"));
+    }
+
+    #[test]
+    fn folders_are_hidden_and_files_of_the_project_stay_named() {
+        let base = std::env::temp_dir();
+        let home = base.join("someone");
+        let project = home.join("Films").join("trip");
+        let folders = PrivateFolders::new(&project, Some(home.clone()));
+        let hidden = |text: String| folders.hide(ToolError::invalid(text)).message;
+        let file = Path::new("media").join("a.mp4");
+        assert_eq!(
+            hidden(format!("{} does not exist", project.join(&file).display())),
+            format!("{} does not exist", file.display())
+        );
+        assert_eq!(
+            hidden(format!("cannot write to {}", project.display())),
+            "cannot write to the project folder"
+        );
+        let model = hidden(format!("cannot open {}", home.join("m.onnx").display()));
+        assert_eq!(model, format!("cannot open ~{MAIN_SEPARATOR}m.onnx"));
+        // A project that is not saved has no folder of its own.
+        let unsaved = PrivateFolders::new(Path::new("."), None);
+        let error = ToolError::invalid("0.1 to 60 seconds.");
+        assert_eq!(unsaved.hide(error.clone()), error);
     }
 }

@@ -38,6 +38,7 @@ pub use error::{Code, Result, ToolError};
 pub use reply::{Part, Reply};
 pub use view::Question;
 
+use error::PrivateFolders;
 use reframe_media::CancelToken;
 use reframe_session::state::EditorState;
 
@@ -65,11 +66,12 @@ pub enum Job {
 impl Job {
     /// What came of it, or how far it is from 0 to 1.
     pub fn result(self, state: &EditorState) -> Result<Result<Reply>, f64> {
-        match self {
+        let result = match self {
             Job::Smart => smart::result(state),
             Job::Transcription => smart::transcription(state),
             Job::Export => export::result(state),
-        }
+        };
+        result.map(|reply| reply.map_err(|error| PrivateFolders::of(state).hide(error)))
     }
 
     pub fn cancel(self, state: &mut EditorState) {
