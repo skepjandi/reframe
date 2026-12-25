@@ -406,6 +406,29 @@ Effect: file.
 | `follow_motion` | it needs the playhead on the thing to follow; keyframes do the same |
 | `attach_track` | it takes measured motion data; keyframes do the same |
 | `cancel_transcription` | stopping the turn stops its tools |
+| `open_graphic` | for working on the picture by hand; the operations under it are the same |
+| `close_graphic` | for working on the picture by hand; the operations under it are the same |
+| `pick_node` | for working on the picture by hand; the operations under it are the same |
+| `pick_nodes` | for working on the picture by hand; the operations under it are the same |
+| `select_nodes` | for working on the picture by hand; the operations under it are the same |
+| `step_node` | for working on the picture by hand; the operations under it are the same |
+| `leave_group` | for working on the picture by hand; the operations under it are the same |
+| `start_drag` | for working on the picture by hand; the operations under it are the same |
+| `drag_to` | for working on the picture by hand; the operations under it are the same |
+| `end_drag` | for working on the picture by hand; the operations under it are the same |
+| `nudge_nodes` | for working on the picture by hand; the operations under it are the same |
+| `arrange_nodes` | for working on the picture by hand; the operations under it are the same |
+| `move_layer` | for working on the picture by hand; the operations under it are the same |
+| `set_layer` | for working on the picture by hand; the operations under it are the same |
+| `draw_node` | for working on the picture by hand; the operations under it are the same |
+| `draw_path` | for working on the picture by hand; the operations under it are the same |
+| `set_node` | for working on the picture by hand; the operations under it are the same |
+| `toggle_node_key` | for working on the picture by hand; the operations under it are the same |
+| `style_words` | for working on the picture by hand; the operations under it are the same |
+| `try_motion` | for working on the picture by hand; the operations under it are the same |
+| `add_motion` | for working on the picture by hand; the operations under it are the same |
+| `set_motion` | for working on the picture by hand; the operations under it are the same |
+| `remove_motion` | for working on the picture by hand; the operations under it are the same |
 | `detach_template` | the controls are for the user to keep or give up |
 | `save_template` | the templates of the user are theirs |
 | `delete_template` | the templates of the user are theirs |

@@ -286,6 +286,31 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `save_batch_table` | `path` | A table with all columns and one row, to fill in |
 | `start_batch` | `table` (path), `output` (folder), and the options of `start_export` | One video per row, with the progress and cancel of an export |
 
+### Inside of a graphic
+
+One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is then for its nodes. Points are canvas pixels. The geometry is `reframe_core::graphic::arrange`, pure functions that give ordinary operations; the session only holds what is open, selected and being dragged. Selecting another clip closes the graphic.
+
+| Action | Arguments | What it does |
+|--------|-----------|--------------|
+| `open_graphic` | `clip?` | Opens a graphic. A text or sticker becomes one that looks the same |
+| `close_graphic` | none | |
+| `pick_node` | `x`, `y`, `reach?`, `add?`, `enter?` | Selects the topmost node there, within `reach`. `enter` (a double click) goes into a group; data `type` says that a text wants to be typed in |
+| `pick_nodes` | `x`, `y`, `x2`, `y2`, `add?` | Selects what an area touches |
+| `select_nodes` | `nodes` or `all`, `add?` | From the list of layers |
+| `step_node` | `back?` | The next node, for the keyboard |
+| `leave_group` | none | One step out: of a group, of the selection, of the graphic |
+| `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?` | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
+| `nudge_nodes` | `dx`, `dy` | In units of the graphic |
+| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
+| `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
+| `set_layer` | `node`, `set` (`name`, `hidden`, `locked`) | |
+| `draw_node` | `tool`, `x`, `y`, `x2`, `y2`, `uniform?`, `picture?` | Draws from corner to corner, or in the usual size for a click. Without an open graphic it makes one at the playhead |
+| `draw_path` | `points` (`{at, before?, after?}`), `closed?` | The pen |
+| `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
+| `style_words` | `from`, `to`, `set` | A look for some letters of the selected text |
+| `try_motion` | `preset?`, `slot?`, `part?` | Shows an animation on the player without changing anything |
+| `add_motion`, `set_motion`, `remove_motion` | `preset`, `slot`; `animation`, `set`; `animation` | `set` takes the fields of the project file, or `from` and `to` as dragged on the bars |
+
 ### Speed and audio
 
 | Action | Arguments | Notes |
@@ -448,6 +473,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `lut`, `curves`, `hsl`, `cutout` | id or null, objects, bool | The colour tools and the background cutout as set |
 | `measuring` | `{stabilize, deflicker}`: `running` or `failed`; a tool that is fine is left out | The clip is shown without it because its video is being measured in the background, or that failed ([Analysis](./project-format.md#analysis)). `start_export` is refused meanwhile |
 | `stage` | object or null | `clip`/`mask` boxes in canvas pixels as the renderer places them at the playhead, keyframes included (`x`/`y` are centers; stickers and text at their own size), plus source dimensions used to convert handle drags |
+| `graphic` | object or null | The open graphic: `layers`, selected `nodes` with their `boxes`, `sections` of rows as below, `animations` with their times, and the selected text (`crates/session/src/drawing/shown.rs`) |
 | `keyframes` | array | `{path, keys: [{time (clip-relative), value, interpolation}]}` |
 
 #### Inspector sections

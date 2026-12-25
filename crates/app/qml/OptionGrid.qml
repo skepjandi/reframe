@@ -15,6 +15,7 @@ FocusScope {
     property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 1.6)))
     property string name: "Options"
     signal picked(string id)
+    signal pointed(string id) // the tile under the pointer, or ""
     signal cleared
 
     readonly property var entries: noneLabel === "" ? model : [{ id: "", name: noneLabel, none: true }].concat(model)
@@ -44,6 +45,7 @@ FocusScope {
                 anchors.margins: Theme.space1
                 name: cell.entry.name
                 selected: cell.on
+                onHoveredChanged: root.pointed(hovered && cell.entry.none !== true ? cell.entry.id : "")
                 Accessible.role: Accessible.Button
                 Accessible.checkable: true
                 Accessible.checked: cell.on

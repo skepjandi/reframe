@@ -822,6 +822,68 @@ ApplicationWindow {
         if (actual.length !== selection.length || actual[0] !== selection[0])
             return e2eFail("selection did not survive layout changes")
     }
+    // Draws two shapes on the picture, groups, lines up and animates them by hand, and undoes it.
+    // Anything but true when something went wrong.
+    function e2eGraphics() {
+        var stage = graphicStage
+        if (!stage)
+            return e2eFail("there is no place to draw")
+        e2eAction("seek", { time: "0" })
+        var clips = project.clip_count
+        var drag = function (from, to) {
+            var a = stage.mapToItem(null, from.x, from.y), b = stage.mapToItem(null, to.x, to.y)
+            e2eDriver.mouse(2, a.x, a.y, 0, 0)
+            e2eDriver.mouse(0, a.x, a.y, 1, 0)
+            for (var step = 1; step <= 6; step++)
+                e2eDriver.mouse(2, a.x + (b.x - a.x) * step / 6, a.y + (b.y - a.y) * step / 6, 1, 0)
+            e2eDriver.mouse(1, b.x, b.y, 1, 0)
+            e2eDriver.settle()
+        }
+        var at = function (x, y) {
+            return Qt.point(stage.stageX(x * project.width), stage.stageY(y * project.height))
+        }
+        drawTool = "rectangle"
+        drag(at(0.1, 0.1), at(0.35, 0.4))
+        if (project.clip_count !== clips + 1 || graphic === null || graphic.layers.length !== 1)
+            return e2eFail("drawing did not make an open graphic")
+        drawTool = "ellipse"
+        drag(at(0.55, 0.5), at(0.8, 0.8))
+        if (graphic.layers.length !== 2 || drawTool !== "select")
+            return e2eFail("the second shape was not drawn into the graphic")
+        // by hand: one is dragged, and one undo takes the whole drag back
+        var before = JSON.stringify(graphic.boxes)
+        drag(at(0.67, 0.65), at(0.6, 0.55))
+        var moved = JSON.stringify(graphic.boxes)
+        if (moved === before)
+            return e2eFail("dragging did not move the shape")
+        stage.forceActiveFocus()
+        e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
+        if (JSON.stringify(graphic.boxes) !== before)
+            return e2eFail("one undo did not take the drag back")
+        e2eKey(Qt.Key_A, Qt.ControlModifier, "a")
+        if (graphic.nodes.length !== 2)
+            return e2eFail("not everything was selected")
+        e2eAction("arrange_nodes", { how: "top" })
+        if (Math.abs((graphic.boxes[0].y - graphic.boxes[0].height / 2) - (graphic.boxes[1].y - graphic.boxes[1].height / 2)) > 0.01)
+            return e2eFail("the shapes were not lined up")
+        e2eKey(Qt.Key_G, Qt.ControlModifier, "g")
+        if (graphic.layers.length !== 3 || graphic.layers[0].kind !== "group" || graphic.nodes.length !== 1)
+            return e2eFail("the shapes were not grouped")
+        e2eAction("add_motion", { preset: "fade", slot: "in" })
+        if (graphic.animations.length !== 1)
+            return e2eFail("the group was not animated")
+        e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
+        if (graphic.animations.length !== 0)
+            return e2eFail("undo did not remove the animation")
+        e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
+        // Esc: out of the selection, then out of the graphic
+        e2eKey(Qt.Key_Escape, 0, "")
+        e2eKey(Qt.Key_Escape, 0, "")
+        if (graphic !== null)
+            return e2eFail("Esc did not leave the graphic")
+        e2eDriver.report("E2E graphics drawn, arranged and animated")
+        return true
+    }
     // Replacing a project with unsaved edits must ask first and, on Cancel, change nothing.
     function e2eReplaceGuard() {
         if (!project.dirty)
@@ -1045,6 +1107,8 @@ ApplicationWindow {
                 return e2eFail("redo did not restore the second caption lane")
             e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
             e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
+            if (e2eGraphics() !== true)
+                return
             var exportArgs = { output: e2eArg("output") }
             if (e2eArg("preset") !== "")
                 exportArgs.preset = e2eArg("preset")
@@ -1180,6 +1244,8 @@ ApplicationWindow {
             }
         }
         detailsSlot: inspectorPanel
+        stageTaken: win.graphic !== null
+        barsSlot: win.graphic !== null ? motionBars : null
         stageSlot: Component {
             Item {
                 id: stageContent
@@ -1207,8 +1273,25 @@ ApplicationWindow {
                     x: Theme.space2
                     y: Theme.space2
                 }
+                GraphicOverlay {
+                    id: graphicOverlay
+                    visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
+                    anchors.fill: parent
+                    graphic: win.graphic
+                    run: (action, args) => act(action, args)
+                    canvasScale: stageContent.canvasScale
+                    originX: stageContent.canvasOriginX
+                    originY: stageContent.canvasOriginY
+                    tool: win.drawTool
+                    picture: win.drawPicture
+                    menu: win.arrangeMenu
+                    showPivot: win.showPivot
+                    onToolDone: win.drawTool = "select"
+                    onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
+                    Component.onCompleted: win.graphicStage = graphicOverlay
+                }
                 TransformOverlay {
-                    visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip
+                    visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip && !graphicOverlay.visible
                              && inspectorData.kind !== "audio"
                     mode: win.cropping ? "crop" : "transform"
                     reference: stageContent
@@ -1217,6 +1300,7 @@ ApplicationWindow {
                     width: geometry && geometry.clip ? geometry.clip.width * canvasScale : 0
                     height: geometry && geometry.clip ? geometry.clip.height * canvasScale : 0
                     rotation: geometry && geometry.clip ? geometry.clip.rotation : 0
+                    onOpened: if (win.canOpenGraphic) win.openGraphic()
                     onGestureStarted: act("begin_gesture", {})
                     onGestureEnded: act("end_gesture", {})
                     onTranslated: (dx, dy) => {
@@ -1282,6 +1366,7 @@ ApplicationWindow {
             color: colorPanel,
             library: libraryPanel,
             stickers: stickerPanel,
+            draw: drawPanel,
             templates: templatePanel,
             charts: chartPanel,
             adjust: inspectorPanel,
@@ -1640,12 +1725,14 @@ ApplicationWindow {
     Component {
         id: inspectorPanel
         InspectorPanel {
-            inspector: inspectorData
+            readonly property bool parts: win.graphic !== null && win.graphic.nodes.length > 0
+            inspector: parts ? { clip: inspectorData.clip, sections: win.graphic.sections } : inspectorData
+            kitEverywhere: parts
             fonts: win.fontFamilies
             kit: win.project.brand ? win.project.brand.colors : null
             focusSection: shell.tool === "speed" ? "speed" : (shell.tool === "volume" ? "audio" : "")
-            onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
-            onKeyframeToggled: path => act("toggle_keyframe", { path: path })
+            onPropertyEdited: (path, value) => act(parts ? "set_node" : "set_property", { path: path, value: value })
+            onKeyframeToggled: path => act(parts ? "toggle_node_key" : "toggle_keyframe", { path: path })
         }
     }
     Component {
@@ -1768,6 +1855,25 @@ ApplicationWindow {
     }
     Component {
         id: animationPanel
+        Loader {
+            // inside of a graphic its parts move, otherwise the clip as a whole
+            sourceComponent: win.graphic !== null ? partMotion : clipMotion
+        }
+    }
+    Component {
+        id: partMotion
+        MotionPanel {
+            graphic: win.graphic
+            duration: inspectorData.duration
+            presets: registriesData.node_animations
+            onTried: (preset, slot, part) => act("try_motion", preset === "" ? {} : { preset: preset, slot: slot, part: part })
+            onAdded: (preset, slot) => act("add_motion", { preset: preset, slot: slot })
+            onChanged: (animation, set) => act("set_motion", { animation: animation, set: set })
+            onRemoved: animation => act("remove_motion", { animation: animation })
+        }
+    }
+    Component {
+        id: clipMotion
         AnimationPanel {
             inspector: inspectorData
             inOut: registriesData.animations_in_out
@@ -1863,6 +1969,72 @@ ApplicationWindow {
             onHdrWindowToggled: on => win.hdrWindowWanted = on
             marking: win.markingHighlights
             onMarkingToggled: on => win.markingHighlights = on
+        }
+    }
+    // ---- working inside of a graphic
+    readonly property var graphic: inspectorData.graphic || null
+    readonly property bool canOpenGraphic: graphic === null && ["graphic", "text", "sticker"].indexOf(inspectorData.kind) >= 0
+    property string drawTool: "select"
+    property var drawPicture: null
+    property bool showPivot: false
+    property var graphicStage: null
+    onGraphicChanged: if (graphic === null) drawTool = "select"
+    readonly property var arrangeMenu: [
+        { how: "cut", label: "Cut", icon: "scissors", shortcut: "Ctrl+X" },
+        { how: "copy", label: "Copy", icon: "copy", shortcut: "Ctrl+C" },
+        { how: "paste", label: "Paste", icon: "clipboard-paste", shortcut: "Ctrl+V", enabled: graphic !== null && graphic.can_paste },
+        { how: "duplicate", label: "Duplicate", icon: "copy", shortcut: "Ctrl+D" },
+        { how: "copy_style", label: "Copy the look", icon: "brush", shortcut: "Ctrl+Alt+C" },
+        { how: "paste_style", label: "Paste the look", icon: "brush", shortcut: "Ctrl+Alt+V", enabled: graphic !== null && graphic.can_paste_style },
+        { separator: true },
+        { how: "group", label: "Group", icon: "group", shortcut: "Ctrl+G" },
+        { how: "ungroup", label: "Ungroup", icon: "ungroup", shortcut: "Ctrl+Shift+G" },
+        { how: "front", label: "To the front", icon: "arrow-up", shortcut: "Shift+]" },
+        { how: "back", label: "To the back", icon: "arrow-down", shortcut: "Shift+[" },
+        { separator: true },
+        { how: "delete", label: "Delete", icon: "trash", shortcut: "Del", danger: true }
+    ]
+    function openGraphic() {
+        if (!act("open_graphic", {}).ok)
+            return
+        shell.tool = "draw"
+        if (graphicStage)
+            graphicStage.forceActiveFocus()
+    }
+    Component {
+        id: drawPanel
+        DrawPanel {
+            graphic: win.graphic
+            canOpen: win.canOpenGraphic
+            tool: win.drawTool
+            pivotShown: win.showPivot
+            onPivotToggled: on => win.showPivot = on
+            pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
+            onToolPicked: (tool, picture) => {
+                win.drawPicture = picture === null ? null : Number(picture)
+                win.drawTool = tool
+                if (win.graphicStage)
+                    win.graphicStage.forceActiveFocus()
+            }
+            onOpenRequested: win.openGraphic()
+            onCloseRequested: act("close_graphic", {})
+            onArranged: how => act("arrange_nodes", { how: how })
+            onLayerPicked: (id, add) => act("select_nodes", { nodes: [id], add: add })
+            onLayerChanged: (id, set) => act("set_layer", { node: id, set: set })
+            onLayerMoved: (id, parent, index) => act("move_layer", { node: id, parent: parent, index: index })
+        }
+    }
+    Component {
+        id: motionBars
+        MotionBars {
+            animations: win.graphic ? win.graphic.animations : []
+            duration: inspectorData.duration
+            playhead: playheadData.playhead - inspectorData.start
+            onGestureStarted: act("begin_gesture", {})
+            onGestureEnded: act("end_gesture", {})
+            onChanged: (animation, from, to) => act("set_motion", { animation: animation, set: { from: Math.round(from), to: Math.round(to) } })
+            onPicked: node => act("select_nodes", { nodes: [node] })
+            onRemoved: animation => act("remove_motion", { animation: animation })
         }
     }
     property int templatesRevision: 0

@@ -444,6 +444,16 @@ pub enum Operation {
         #[serde(default)]
         index: Option<usize>,
     },
+    /// Puts several nodes elsewhere at once, one above the other in this order. What hangs on another
+    /// one of them, such as a mark, goes along; one by one it would be lost on the way.
+    MoveNodes {
+        clip: Id,
+        nodes: Vec<Id>,
+        #[serde(default)]
+        parent: Option<Id>,
+        #[serde(default)]
+        index: Option<usize>,
+    },
     /// Deletes a node with everything in it and its keyframes.
     DeleteNode {
         clip: Id,

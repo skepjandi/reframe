@@ -16,6 +16,7 @@ FocusScope {
     property alias cursor: pad.cursor
     property real knob: Theme.touch ? 16 : 10
     readonly property bool active: pad.active
+    readonly property int modifiers: pad.modifiers
     property bool _first: true
     property bool _keyboardFocus: false
     signal pressedAt(real x, real y)

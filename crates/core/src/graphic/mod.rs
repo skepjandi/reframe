@@ -6,6 +6,7 @@
 //! trimming, splitting and undo treat them like any other.
 
 pub mod affine;
+pub mod arrange;
 pub mod chart;
 pub mod control;
 pub mod device;
@@ -626,13 +627,7 @@ impl Graphic {
 
     /// Every node, each before its children.
     pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
-        fn walk<'a>(nodes: &'a [Node], f: &mut dyn FnMut(&'a Node)) {
-            for node in nodes {
-                f(node);
-                walk(node.children(), f);
-            }
-        }
-        walk(&self.nodes, f);
+        self.nodes.iter().for_each(|node| node.visit(f));
     }
 
     /// The asset of every picture in it.
@@ -838,6 +833,12 @@ impl Outline {
 }
 
 impl Node {
+    /// The node and everything in it, each before its children.
+    pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
+        f(self);
+        self.children().iter().for_each(|node| node.visit(f));
+    }
+
     /// A node of its natural look at the upper left corner. The operation that adds it gives it an
     /// id.
     pub fn new(kind: NodeKind) -> Node {

@@ -312,6 +312,8 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
     const MICROPHONE: &str = "only the user switches the microphone on";
     const VIEW: &str = "how the user looks at the timeline is theirs";
     const FILES: &str = "it takes a path on this computer";
+    const BY_HAND: &str =
+        "for working on the picture by hand; the operations under it are the same";
     const GESTURE: &str = "for dragging with the mouse";
     vec![
         ("new_project", Left(PROJECTS)),
@@ -530,6 +532,29 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "cancel_transcription",
             Left("stopping the turn stops its tools"),
         ),
+        ("open_graphic", Left(BY_HAND)),
+        ("close_graphic", Left(BY_HAND)),
+        ("pick_node", Left(BY_HAND)),
+        ("pick_nodes", Left(BY_HAND)),
+        ("select_nodes", Left(BY_HAND)),
+        ("step_node", Left(BY_HAND)),
+        ("leave_group", Left(BY_HAND)),
+        ("start_drag", Left(BY_HAND)),
+        ("drag_to", Left(BY_HAND)),
+        ("end_drag", Left(BY_HAND)),
+        ("nudge_nodes", Left(BY_HAND)),
+        ("arrange_nodes", Left(BY_HAND)),
+        ("move_layer", Left(BY_HAND)),
+        ("set_layer", Left(BY_HAND)),
+        ("draw_node", Left(BY_HAND)),
+        ("draw_path", Left(BY_HAND)),
+        ("set_node", Left(BY_HAND)),
+        ("toggle_node_key", Left(BY_HAND)),
+        ("style_words", Left(BY_HAND)),
+        ("try_motion", Left(BY_HAND)),
+        ("add_motion", Left(BY_HAND)),
+        ("set_motion", Left(BY_HAND)),
+        ("remove_motion", Left(BY_HAND)),
         ("templates", By("list_catalog")),
         ("add_template", By("apply_edits add_template")),
         ("controls", By("get_clips")),

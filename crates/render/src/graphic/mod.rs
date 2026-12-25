@@ -225,7 +225,8 @@ fn to_pixmap(frame: &Frame) -> Result<Pixmap> {
 }
 
 /// How big the letters of `content` get, in the graphic's units.
-fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
+/// How large the text of a node is, with its letters scaled and its lines broken at `wrap`.
+pub fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
     // Letters larger than the engine draws are measured smaller.
     let by = (MAX_LETTERS / (content.size * scale)).min(1.0);
     let style = styled(content, scale * by, wrap * by);

@@ -733,7 +733,13 @@ impl Run {
                 node,
                 parent,
                 index,
-            } => with_clip_result(p, *clip, |c| nodes::relocate(c, *node, *parent, *index)),
+            } => with_clip_result(p, *clip, |c| nodes::relocate(c, &[*node], *parent, *index)),
+            O::MoveNodes {
+                clip,
+                nodes,
+                parent,
+                index,
+            } => with_clip_result(p, *clip, |c| nodes::relocate(c, nodes, *parent, *index)),
             O::DeleteNode { clip, node } => with_clip_result(p, *clip, |c| nodes::delete(c, *node)),
             O::SetGraphicSize {
                 clip,

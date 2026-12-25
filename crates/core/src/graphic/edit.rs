@@ -239,18 +239,27 @@ pub(crate) fn merge(target: &mut Value, patch: &Value) {
     }
 }
 
-/// Puts a node, with what is in it, at another place in the tree.
+/// Puts nodes, with what is in them, at another place in the tree, one above the other.
 pub(crate) fn relocate(
     clip: &mut Clip,
-    id: Id,
+    ids: &[Id],
     parent: Option<Id>,
     index: Option<usize>,
 ) -> Result<(), OpError> {
     let graphic = graphic_of(clip)?;
     // Taken out first, so a group cannot be put into itself: it is not there to be found.
-    let (list, at) = locate(&mut graphic.nodes, id).ok_or(OpError::MissingNode(id))?;
-    let node = list.remove(at);
-    insert(graphic, parent, index, node)?;
+    let mut taken = Vec::with_capacity(ids.len());
+    for id in ids {
+        let (list, at) = locate(&mut graphic.nodes, *id).ok_or(OpError::MissingNode(*id))?;
+        taken.push(list.remove(at));
+    }
+    for (above, mut node) in taken.into_iter().enumerate() {
+        if parent.is_some() {
+            // Only the topmost nodes have these.
+            (node.safe, node.depth) = (false, 1.0);
+        }
+        insert(graphic, parent, index.map(|index| index + above), node)?;
+    }
     tidy(clip);
     Ok(())
 }

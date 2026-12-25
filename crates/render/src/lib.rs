@@ -41,7 +41,7 @@ pub use export::{
     AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport,
     check_export, export,
 };
-pub use graphic::{NodePlace, node_places};
+pub use graphic::{NodePlace, measured as node_text_size, node_places};
 pub use kind::kind_of;
 pub use options::RenderOptions;
 pub use pool::{BUDGET, Budget};

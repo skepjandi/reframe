@@ -367,6 +367,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_node` | `clip`, `parent?`, `index?`, `node` | into a group or the graphic, on top or at `index` from the bottom. A graphic clip itself comes from `add_clip`. Ids in new nodes only tell them apart (for mattes) and may be left out; the project gives fresh ones, each node before its children |
 | `update_node` | `clip`, `node`, `changes` | a JSON merge patch (RFC 7396) of the node as it is in the file: other fields stay, `null` is the default, an object of another `type` replaces the old one. Not for `id` and `children` |
 | `move_node` | `clip`, `node`, `parent?`, `index?` | another order or another group |
+| `move_nodes` | `clip`, `nodes`, `parent?`, `index?` | several at once, so that marks and masks among them stay |
 | `delete_node` | `clip`, `node` | with its children, their keyframes, and mattes that name them |
 | `set_graphic_size` | `clip`, `width`, `height`, `fit?` | the design size; nodes keep their places |
 | `set_graphic_camera` | `clip`, `camera` | where the camera looks when no animation moves it |

@@ -105,6 +105,8 @@ One family, everywhere.
 - **Inspector.** Sections with one header style; each row is a muted label left, value right, numbers in the mono face.
 - **Empty states.** Icon on a raised disc, one title, one hint, at most one action. Every empty surface has one; nothing is a dead rectangle.
 - **Scopes.** Waveform, vectorscope or histogram on the black of the player stage, above the colour tools. Levels are 1 px `outline` lines with their value in the mono face: percent, or nits in an HDR project. The channels add up to white; no other colour is used.
+- **Working in a graphic.** Opened by a double click, the picture belongs to the graphic: a tap selects and does not play. The selection is a 1 px `accent` box with the handles of the clip box, a round one above it to turn, and, when asked for, a small round one for the point it turns about. Several selected things have a box each and one around all. Guides are 1 px `text` lines, there only while something catches. Handles meet the touch size. The tools and the layers are the *Draw* panel; what is done to a selection is also in its menu (right click, or press and hold), which is an action sheet on a phone. The pen is for tablet and desktop.
+- **Motion bars.** While a graphic is open, its animations are bars above the timeline, one row each, over the length of the clip: `raised` with an `outline`, the filled tile when the thing it moves is selected. Dragging moves a bar, its ends change its length.
 - **Trying a setting.** What changes the look of the whole project (HDR) is shown in the player first. A card on `raised` with a 1 px `outline` says what changes, with *keep as it was* and one `primary`.
 
 ### Chat
