@@ -223,7 +223,7 @@ impl EditorState {
             rows::sections(project, clip, node, top, self.time_in(clip))
         });
         let times = clip.animation_times();
-        let animations = clip.animations.iter().zip(times).map(|(own, [from, to])| {
+        let animations = clip.animations.iter().zip(times).map(|(own, (from, to))| {
             let node = own.node.and_then(|id| graphic.node(id));
             MotionJson {
                 id: own.id.0,

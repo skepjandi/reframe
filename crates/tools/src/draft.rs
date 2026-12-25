@@ -66,6 +66,7 @@ pub fn start(state: &mut EditorState, turn: &str, args: &Draft) -> Result<Starte
                 per_shot: None,
                 area: None,
                 detail: None,
+                grid: None,
             };
             Started::Work(look::look(state.draft_view(number)?, &wanted)?)
         }

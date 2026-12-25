@@ -1,0 +1,33 @@
+ask = ["Put the large title Fresh Bread in the middle of the picture, on a dark ground. It should come in smoothly."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "graphic", says = ["Fresh Bread"], by = 1.5 },
+  { check = "place", within = [0.1, 0.3, 0.9, 0.7], text = "Fresh Bread" },
+  { check = "size", text = "Fresh Bread", least = 0.08 },
+  { check = "moves", text = "Fresh Bread", when = "in" },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="title" x="960" y="580" font-size="150" fill="#ffffff" text-anchor="middle">Fresh Bread</text></svg>''', at = "0", duration = "5", edits = [{ do = "animate", node = "title", preset = "rise", when = "in" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "title", changes = [{ property = "font_size", value = 40 }] }] },
+]
+fails = ["size"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "still", node = "title" }] },
+]
+fails = ["moves"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "title", changes = [{ property = "y", value = 850 }] }] },
+]
+fails = ["place"]

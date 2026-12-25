@@ -175,6 +175,11 @@ pub fn items() -> Vec<Item<'static>> {
     first.chain(icons).collect()
 }
 
+/// Whether this names something that comes with the app, and not a file of the user.
+pub fn has(key: &str) -> bool {
+    items().iter().any(|item| item.key == key)
+}
+
 /// The items of a kind, or of all kinds, in which every word of `query` occurs. Those whose name begins
 /// with it come first.
 pub fn search(kind: Option<&str>, query: &str, only: Option<&[String]>) -> Vec<Value> {

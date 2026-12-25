@@ -1,0 +1,26 @@
+ask = ["Let the house build itself: first the wall, then the door, then the roof."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><rect id="wall" x="700" y="500" width="520" height="380" fill="#c0855a"/><rect id="door" x="900" y="660" width="120" height="220" fill="#4a2c17"/><path id="roof" d="M640 500 L960 260 L1280 500 Z" fill="#8c2f2f"/></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "in_turn", of = [{ part = "wall" }, { part = "door" }, { part = "roof" }], apart = 0.2 },
+  { check = "kept", parts = ["wall", "door", "roof"] },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "wall", preset = "rise", when = "in" }, { do = "animate", node = "door", preset = "fade", when = "in", delay = "0.6" }, { do = "animate", node = "roof", preset = "fall", when = "in", delay = "1.2" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "door" }] },
+]
+fails = ["in_turn", "kept"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "roof", preset = "fall", when = "in" }] },
+]
+fails = ["in_turn"]

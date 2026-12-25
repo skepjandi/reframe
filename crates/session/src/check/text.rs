@@ -5,15 +5,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use reframe_core::caption::{CaptionStyle, Cue};
-use reframe_core::motion::{AnimationSlot, DEAF};
-use reframe_core::{Clip, ClipKind, Id, Project, Rgba, TICKS_PER_SECOND, Ticks};
+use reframe_core::graphic::{NodeKind, Paint};
+use reframe_core::motion::DEAF;
+use reframe_core::text::TextContent;
+use reframe_core::{Clip, ClipKind, Id, Operation, Project, Rgba, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_fx::text::{FontSource, TextStyle, measure_text};
 use reframe_media::CancelToken;
-use reframe_render::{CutoutResolver, RenderOptions, Renderer};
+use reframe_render::{CutoutResolver, RenderOptions, Renderer, node_places};
 
 use super::picture::{end, visible};
-use super::{Bench, Code, from_seconds, seconds, stop};
+use super::{Bench, Code, from_seconds, motion, seconds, stop};
 use crate::error::Result;
 use crate::snapshots::text_box;
 
@@ -75,6 +77,8 @@ impl Area {
 /// A title or a caption on the canvas.
 struct Shown {
     clip: Option<Id>,
+    /// The node of a graphic that holds it.
+    node: Option<Id>,
     text: String,
     from: Ticks,
     to: Ticks,
@@ -103,12 +107,12 @@ pub fn read(
     cancel: &CancelToken,
 ) -> Result<()> {
     let project = bench.project;
-    let mut titles: Vec<Shown> = visible(project)
-        .filter_map(|clip| title(project, clip))
-        .collect();
-    // What is behind them is the graphic itself, so their contrast cannot be judged.
-    let inside: Vec<Shown> = visible(project)
-        .flat_map(|clip| in_graphic(project, clip))
+    let titles: Vec<Shown> = visible(project)
+        .flat_map(|clip| {
+            title(project, clip)
+                .into_iter()
+                .chain(inside(project, clip))
+        })
         .collect();
     let mut cues: Vec<Cue> = project
         .placed_cues()
@@ -120,83 +124,30 @@ pub fn read(
         .iter()
         .filter_map(|cue| caption(project, cue))
         .collect();
-    titles
-        .iter()
-        .chain(&inside)
-        .for_each(|shown| place(bench, shown));
-    for shown in titles.iter().chain(&inside).chain(&captions) {
+    titles.iter().for_each(|shown| place(bench, shown));
+    for shown in titles.iter().chain(&captions) {
         size(bench, shown);
         time(bench, shown);
     }
     captions_at_once(bench, &cues);
-    let judged = titles.len();
-    titles.extend(inside);
     let all: Vec<&Shown> = titles.iter().chain(&captions).collect();
     for (index, shown) in titles.iter().enumerate() {
         all[index + 1..]
             .iter()
             .for_each(|other| overlap(bench, shown, other));
     }
-    titles.truncate(judged);
     contrast(bench, root, cutout, &titles, false, cancel)?;
     contrast(bench, root, cutout, &captions, true, cancel)?;
-    if visible(project).any(|clip| matches!(clip.kind, ClipKind::Graphic(_))) {
-        let what = "the contrast of texts inside of graphics";
-        bench.unchecked.push(what.to_owned());
-    }
     Ok(())
 }
 
-/// When to look at a clip: where a camera move begins and ends, else where everything rests.
-fn looks(clip: &Clip) -> Vec<Ticks> {
-    match clip.animation(AnimationSlot::Whole) {
-        Some(_) => vec![Ticks::ZERO, Ticks(clip.duration.0 - 1)],
-        None => vec![Ticks(clip.duration.0 / 2)],
+/// When to look at something that rests in this part of a clip: where a camera move begins and ends,
+/// else in the middle.
+fn looks(clip: &Clip, (from, to): (Ticks, Ticks)) -> Vec<Ticks> {
+    match motion::is_filmed(clip) {
+        true => vec![from, Ticks(to.0 - 1)],
+        false => vec![Ticks(from.0 + (to.0 - from.0) / 2)],
     }
-}
-
-/// The texts of a graphic clip, each as far out as a camera takes it. One that has left the
-/// picture is not counted: a camera that travels leaves things behind.
-fn in_graphic(project: &Project, clip: &Clip) -> Vec<Shown> {
-    let canvas = &project.canvas;
-    let whole = Area {
-        left: 0.0,
-        top: 0.0,
-        right: f64::from(canvas.width),
-        bottom: f64::from(canvas.height),
-    };
-    let mut found: Vec<Shown> = Vec::new();
-    for at in looks(clip) {
-        for words in reframe_render::graphic::words(canvas, clip, at) {
-            let [left, top, right, bottom] = words.area;
-            let area = Area {
-                left,
-                top,
-                right,
-                bottom,
-            };
-            if area.common(&whole).size() < area.size() * GONE {
-                continue;
-            }
-            match found.iter_mut().find(|shown| shown.text == words.text) {
-                Some(shown) => {
-                    shown.area = shown.area.union(&area);
-                    shown.size = shown.size.max(words.size);
-                }
-                None => found.push(Shown {
-                    clip: Some(clip.id),
-                    text: words.text,
-                    from: clip.start,
-                    to: end(clip),
-                    area,
-                    size: words.size,
-                    color: words.color,
-                    backing: None,
-                }),
-            }
-        }
-    }
-    found
 }
 
 fn title(project: &Project, clip: &Clip) -> Option<Shown> {
@@ -207,31 +158,24 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
         return None;
     }
     // Where it rests, not where it flies in.
+    let (backing, color) = (backing(content), content.color);
     let shown = text_box(project, clip, Ticks(clip.duration.0 / 2))?;
     // As far out as a camera takes it.
     let canvas = [project.canvas.width, project.canvas.height].map(f64::from);
-    let filmed = looks(clip).into_iter().map(|at| {
-        let motion = clip.motions(at, DEAF).camera_only();
-        (motion.offset(canvas), motion.scale)
-    });
+    let filmed = looks(clip, (Ticks::ZERO, clip.duration))
+        .into_iter()
+        .map(|at| {
+            let motion = clip.motions(at, DEAF).camera_only();
+            (motion.offset(canvas), motion.scale)
+        });
     let filmed: Vec<([f64; 2], f64)> = filmed.collect();
     let (sin, cos) = shown.rotation.to_radians().sin_cos();
     let wide = (shown.width * cos).abs() + (shown.height * sin).abs();
     let high = (shown.width * sin).abs() + (shown.height * cos).abs();
     let scale = clip.transform.scale_y.abs();
-    let outline = content
-        .stroke
-        .filter(|stroke| stroke.width >= content.size * 0.02);
-    let backing = content
-        .background
-        .map(|b| b.color)
-        .filter(|color| color.a >= 128);
-    let shadow = content
-        .shadow
-        .map(|shadow| shadow.color)
-        .filter(|color| color.a >= 128);
     Some(Shown {
         clip: Some(clip.id),
+        node: None,
         text: content.text.clone(),
         from: clip.start,
         to: end(clip),
@@ -245,9 +189,93 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
             areas.reduce(|all, area| all.union(&area))?
         },
         size: content.size * scale,
-        color: content.color,
-        backing: backing.or(outline.map(|stroke| stroke.color)).or(shadow),
+        color,
+        backing,
     })
+}
+
+/// What is drawn around or behind the letters.
+fn backing(content: &TextContent) -> Option<Rgba> {
+    let outline = content
+        .stroke
+        .filter(|stroke| stroke.width >= content.size * 0.02);
+    let background = content
+        .background
+        .map(|b| b.color)
+        .filter(|color| color.a >= 128);
+    let shadow = content
+        .shadow
+        .map(|shadow| shadow.color)
+        .filter(|color| color.a >= 128);
+    background.or(outline.map(|stroke| stroke.color)).or(shadow)
+}
+
+/// The texts inside of a graphic, where each of them rests and as far out as a camera takes it.
+fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
+    let ClipKind::Graphic(graphic) = &clip.kind else {
+        return Vec::new();
+    };
+    let canvas = [
+        f64::from(project.canvas.width),
+        f64::from(project.canvas.height),
+    ];
+    let whole = Area {
+        left: 0.0,
+        top: 0.0,
+        right: canvas[0],
+        bottom: canvas[1],
+    };
+    let times = clip.animation_times();
+    let texts = motion::leaves(graphic).into_iter().filter_map(|leaf| {
+        let NodeKind::Text { content, .. } = &leaf.node.kind else {
+            return None;
+        };
+        let (from, to) = motion::rest(clip, &times, &leaf.chain);
+        if content.text.trim().is_empty() || from >= to {
+            return None;
+        }
+        let mut seen: Option<(Area, f64)> = None;
+        for at in looks(clip, (from, to)) {
+            let places = node_places(canvas, clip, at);
+            let place = places.iter().find(|place| place.node == leaf.node.id)?;
+            let [left, top, right, bottom] = place.area;
+            let area = Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            // A camera that travels leaves things behind.
+            let left_behind =
+                motion::is_filmed(clip) && area.common(&whole).size() < area.size() * GONE;
+            if place.opacity < 0.05 || left_behind {
+                continue;
+            }
+            seen = Some(match seen {
+                Some((known, scale)) => (known.union(&area), scale.max(place.scale)),
+                None => (area, place.scale),
+            });
+        }
+        let (area, scale) = seen?;
+        Some(Shown {
+            clip: Some(clip.id),
+            node: Some(leaf.node.id),
+            text: content.text.clone(),
+            from: Ticks(clip.start.0 + from.0),
+            to: Ticks(clip.start.0 + to.0),
+            area,
+            size: content.size * scale,
+            color: match &content.fill {
+                Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
+                    stops.first().map_or(content.color, |stop| stop.color)
+                }
+                Some(Paint::Solid { color }) => *color,
+                None => content.color,
+            },
+            backing: backing(content),
+        })
+    });
+    texts.collect()
 }
 
 fn caption(project: &Project, cue: &Cue) -> Option<Shown> {
@@ -274,6 +302,7 @@ fn caption(project: &Project, cue: &Cue) -> Option<Shown> {
     let bottom = height - CAPTION_BOTTOM - f64::from(cue.lane) * (high + 8.0);
     Some(Shown {
         clip: None,
+        node: None,
         text: cue.text.clone(),
         from: cue.start,
         to: cue.end,
@@ -465,14 +494,24 @@ fn contrast(
         stop(cancel)?;
         let mut behind = project.clone();
         // A title does not stand on itself, and captions are above everything.
-        match shown.clip {
-            Some(id) => {
+        match (shown.clip, shown.node) {
+            (Some(clip), Some(node)) => {
+                let changes = [("opacity".to_owned(), 0.into())].into_iter().collect();
+                let hide = Operation::UpdateNode {
+                    clip,
+                    node,
+                    changes,
+                };
+                // It is there: the text was read from it.
+                let _ = reframe_core::apply(&mut behind, hide);
+            }
+            (Some(id), None) => {
                 for track in &mut behind.timeline.overlay {
                     track.clips.retain(|clip| clip.id != id);
                 }
                 behind.timeline.main.clips.retain(|clip| clip.id != id);
             }
-            None => behind.captions = Default::default(),
+            (None, _) => behind.captions = Default::default(),
         }
         let middle = Ticks(shown.from.0 + (shown.to.0 - shown.from.0) / 2);
         // What cannot be drawn is a missing file, and told as one.

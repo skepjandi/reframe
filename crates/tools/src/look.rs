@@ -17,7 +17,7 @@ use reframe_session::state::EditorState;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::contact::sheet;
+use crate::contact::{grid, sheet};
 use crate::edit::Ref;
 use crate::error::{Code, Result, ToolError};
 use crate::read::id;
@@ -113,6 +113,8 @@ pub struct Look {
     /// Look closer at a part of the picture
     pub area: Option<Area>,
     pub detail: Option<Detail>,
+    /// Lines with the pixels of the video, to place something exactly
+    pub grid: Option<bool>,
 }
 
 /// A project that shows only `media`, from its beginning to its end.
@@ -310,6 +312,7 @@ pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
         root,
         area,
         detail,
+        grid: args.grid == Some(true),
     };
     if args.per_shot != Some(true) {
         let shown = Shown::at(moments(&view.project, args, most)?);
@@ -357,6 +360,7 @@ struct View {
     cutout: Option<Arc<dyn CutoutResolver>>,
     area: Option<Area>,
     detail: Detail,
+    grid: bool,
 }
 
 fn failed(error: impl std::fmt::Display) -> ToolError {
@@ -367,10 +371,21 @@ impl View {
     fn answer(&self, shown: Shown, cancel: &CancelToken) -> Result<Reply> {
         let single = shown.times.len() <= SINGLE;
         let (alone, on_sheet) = self.detail.sides();
-        let frames = match shown.ready {
+        let mut frames = match shown.ready {
             Some(frames) => frames,
             None => self.draw(&shown.times, if single { alone } else { on_sheet }, cancel)?,
         };
+        if self.grid {
+            let (width, height) = (self.project.canvas.width, self.project.canvas.height);
+            let whole = [0.0, 0.0, f64::from(width), f64::from(height)];
+            let shows = self.area.map_or(whole, |area| {
+                let [_, _, w, h] = whole;
+                [area.x * w, area.y * h, area.width * w, area.height * h]
+            });
+            for frame in &mut frames {
+                grid(frame, shows);
+            }
+        }
         let jpeg = |frame| reframe_media::encode_jpeg(frame, QUALITY).map_err(failed);
         let mut parts = Vec::new();
         if single {

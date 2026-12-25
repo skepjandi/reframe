@@ -51,7 +51,7 @@ Work that is stopped goes on where it was: a transcript is stored after every te
 
 **Models that take video can watch.** `watch` sends up to 30 seconds with sound, drawn by the export at 480 pixels and at most 24 frames a second. It is offered only when the model takes video and the user switched on *Also send short parts of videos*. Other programs over MCP and `reframe agent run` do not get it.
 
-**What a look costs is bounded.** An answer holds at most 36 pictures (12 at high detail) on one sheet, no longer than 1,568 pixels on a side, however long the video is. Up to four come as single pictures of 768 pixels. `area` enlarges a part of the picture instead of sending a larger one. A look at the timeline is drawn by the renderer of the export.
+**What a look costs is bounded.** An answer holds at most 36 pictures (12 at high detail) on one sheet, no longer than 1,568 pixels on a side, however long the video is. Up to four come as single pictures of 768 pixels. `area` enlarges a part of the picture instead of sending a larger one. `grid` draws lines at round pixels of the video, with their numbers, for placing something exactly. A look at the timeline is drawn by the renderer of the export.
 
 ## Not there
 

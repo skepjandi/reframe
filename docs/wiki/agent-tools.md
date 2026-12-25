@@ -61,7 +61,8 @@ Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
-| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `templates`, `caption_formats`, `export_presets` |  |
+| `of` | `properties`, `effects`, `filters`, `transitions`, `animations`, `graphic_properties`, `camera_moves`, `text_presets`, `text_animations`, `fonts`, `voices`, `adjustments`, `blend_modes`, `mask_shapes`, `hsl_ranges`, `speed_curves`, `aspect_presets`, `brand_kits`, `templates`, `library`, `caption_formats`, `export_presets` |  |
+| `search` | string, optional | For `library`: words such as "arrow" |
 | `skip` | integer, optional |  |
 
 ## `look`
@@ -77,6 +78,7 @@ Effect: read.
 | `count` | integer, optional |  |
 | `detail` | `low`, `normal`, `high`, optional | How large the pictures are. More detail costs more |
 | `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
+| `grid` | boolean, optional | Lines with the pixels of the video, to place something exactly |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
 | `to` | string, optional |  |
@@ -144,6 +146,7 @@ Effect: edit.
 | `add_template` | `as`?, `at`, `duration`?, `template`, `values`? | A finished graphic (`list_catalog` templates). `values` sets its controls; points of a list are an array. For a control marked `fact` use what the user or the project says, or ask |
 | `set_controls` | `clip`, `values` | Changes controls of a graphic (`get_clips` shows them) |
 | `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
+| `add_from_library` | `as`?, `at`, `colors`?, `key` | An icon, shape, sticker, background, music or sound of `list_catalog` library, by its `key`. A background goes to the end of the main track |
 | `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
 | `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |
 | `trim` | `alone`?, `clip`, `end`?, `ripple`?, `start`? | Shorten or lengthen a clip: its first and last moment, in timeline time |
@@ -202,6 +205,34 @@ Effect: edit.
 | `script` | `text` | What the teleprompter shows |
 | `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 | `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for |
+
+## `edit_graphic`
+
+Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | string, optional |  |
+| `base_revision` | integer |  |
+| `clip` | number or text, optional | A graphic, title or sticker to change; else a new one, from `svg` or empty |
+| `duration` | string, optional |  |
+| `edits` | list of object, optional |  |
+| `label` | string | A few words for the user |
+| `svg` | string, optional | A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. On top of a graphic it needs the same `viewBox` |
+
+`edits`, by `do`:
+
+| `do` | With | About |
+|---|---|---|
+| `set` | `changes`, `node` | x, y, scale, rotation, opacity, fill, stroke, text, font_size, hand and more: `list_catalog` graphic_properties |
+| `animate` | `after`?, `d`?, `delay`?, `duration`?, `each`?, `ease`?, `node`?, `over`?, `preset`, `strength`?, `when` | Another one for the same `when` replaces it. Without `node` the whole graphic |
+| `still` | `node`?, `when`? | Takes movement away |
+| `order` | `above`?, `below`?, `node` | Puts it next to another part, into its group if it has one |
+| `remove` | `node` |  |
+| `mark` | `color`?, `first_word`?, `last_word`?, `name`?, `on`, `shape`, `width`? | Marks a part, or words of a text, by hand; it goes along |
+| `particles` | `colors`?, `count`?, `look`, `name`?, `size`?, `speed`? |  |
 
 ## `smart_edit`
 
@@ -346,8 +377,6 @@ Effect: file.
 | `licences` | a page for people |
 | `licence_text` | a page for people |
 | `import_bundled` | the media of the project are what the user chose |
-| `search_library` | icons, backgrounds and sounds are the user's to choose for now |
-| `add_from_library` | icons, backgrounds and sounds are the user's to choose for now |
 | `listen_to_library` | for the user's ears |
 | `set_favourite` | the user's own list |
 | `set_library_folder` | the user's own folders |

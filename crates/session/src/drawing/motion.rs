@@ -117,8 +117,8 @@ impl EditorState {
         ops.push(Operation::AddAnimations { clip, animations });
         reframe_core::apply(&mut project, Operation::Batch { ops }).ok()?;
         let shown = super::clip_in(&project, clip).ok()?;
-        let span = shown.animation_times().last().copied()?;
-        let span = span.map(|time| Ticks(shown.start.0 + time.0));
+        let (from, to) = shown.animation_times().last().copied()?;
+        let span = [from, to].map(|time| Ticks(shown.start.0 + time.0));
         // A loop is as long as the clip; one round is enough to see it.
         let span = match slot {
             AnimationSlot::Loop => [span[0], Ticks(span[1].0.min(span[0].0 + LOOP.0))],
@@ -149,7 +149,7 @@ impl EditorState {
         let times = found.animation_times();
         let place = found.animations.iter().position(|a| a.id == animation);
         let place = place.ok_or_else(|| AppError::missing("the animation is gone"))?;
-        let (own, [from, to]) = (&found.animations[place], times[place]);
+        let (own, (from, to)) = (&found.animations[place], times[place]);
         let mut changes = set.clone();
         let time = |value: Option<Value>, or: Ticks| -> Result<Ticks> {
             match value {

@@ -13,7 +13,7 @@ mod cache_files;
 pub mod convert;
 pub mod error;
 pub mod export;
-pub mod graphic;
+mod graphic;
 mod hearing;
 mod in_order;
 mod kind;
@@ -40,7 +40,7 @@ pub use export::{
     AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport,
     check_export, export,
 };
-pub use graphic::measured as node_text_size;
+pub use graphic::{NodePlace, measured as node_text_size, node_places};
 pub use kind::kind_of;
 pub use options::RenderOptions;
 pub use pool::{BUDGET, Budget};

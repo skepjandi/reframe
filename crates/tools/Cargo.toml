@@ -21,6 +21,7 @@ reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }
 reframe-fx = { path = "../fx" }
 reframe-session = { path = "../session" }
+reframe-vector = { path = "../vector" }
 # Tool schemas are generated from the argument types, as the project schema is.
 schemars = "1"
 serde.workspace = true

@@ -4,33 +4,52 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use reframe_core::caption::Word;
+use reframe_core::graphic::hand::{MarkShape, Weather};
+use reframe_core::motion::AnimationSlot;
 use reframe_core::placed::HeardWord;
-use reframe_core::{Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks};
+use reframe_core::{Clip, ClipKind, Id, Project, Rgba, TICKS_PER_SECOND, Ticks};
 use reframe_render::{RenderOptions, Renderer};
 use serde::Deserialize;
 
 use super::footage::Footage;
+use super::graphics::{self, Part};
 
 /// A condition on the finished project.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "check", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Check {
     /// Seconds.
-    Length { min: f64, max: f64 },
+    Length {
+        min: f64,
+        max: f64,
+    },
     /// Of the picture, such as 9 and 16.
-    Shape { width: u32, height: u32 },
+    Shape {
+        width: u32,
+        height: u32,
+    },
     /// These sentences are heard whole.
-    Says { texts: Vec<String> },
+    Says {
+        texts: Vec<String>,
+    },
     /// Nothing is left of these sentences.
-    Silent { texts: Vec<String> },
+    Silent {
+        texts: Vec<String>,
+    },
     /// They are heard one after the other in this order.
-    Order { texts: Vec<String> },
+    Order {
+        texts: Vec<String>,
+    },
     /// No word is cut.
     WholeWords,
     /// Between two words nobody waits longer than this many seconds.
-    Pauses { longest: f64 },
+    Pauses {
+        longest: f64,
+    },
     /// This share of the words that are heard is on screen while they are heard.
-    Captioned { share: f64 },
+    Captioned {
+        share: f64,
+    },
     /// The main track has no hole.
     NoGaps,
     /// This share of the cuts falls on a beat of the music, and there are `least` cuts.
@@ -40,19 +59,100 @@ pub enum Check {
         least: usize,
     },
     /// A title with these words, not later than `by` seconds.
-    Title { contains: String, by: f64 },
+    Title {
+        contains: String,
+        by: f64,
+    },
     /// All voices are equally loud, give or take this many decibels.
-    EvenVoices { within_db: f64 },
+    EvenVoices {
+        within_db: f64,
+    },
     /// It is on the timeline, and under the voice it is this much quieter than in its file.
-    Under { media: String, below_db: f64 },
+    Under {
+        media: String,
+        below_db: f64,
+    },
     /// So many seconds of the file are on the main track.
-    Shows { media: String, min: f64, max: f64 },
+    Shows {
+        media: String,
+        min: f64,
+        max: f64,
+    },
     /// How bright the picture is at this moment, from 0 to 255. There are many ways to brighten one.
-    Brightness { at: f64, min: f64, max: f64 },
+    Brightness {
+        at: f64,
+        min: f64,
+        max: f64,
+    },
     /// What the user did meanwhile is still there: a marker of this name.
-    Marker { label: String },
+    Marker {
+        label: String,
+    },
     /// Nothing was changed.
     Unchanged,
+    /// These words are drawn, and begin to appear not later than `by` and not before `from`.
+    Graphic {
+        says: Vec<String>,
+        by: f64,
+        #[serde(default)]
+        from: f64,
+    },
+    /// It rests inside of this part of the picture: left, top, right, bottom, from 0 to 1.
+    Place {
+        part: Option<String>,
+        text: Option<String>,
+        within: [f64; 4],
+    },
+    /// Its letters are at least this high, as a share of the shorter side of the picture.
+    Size {
+        part: Option<String>,
+        text: Option<String>,
+        least: f64,
+    },
+    /// It has a movement of this kind.
+    Moves {
+        part: Option<String>,
+        text: Option<String>,
+        when: AnimationSlot,
+        preset: Option<String>,
+    },
+    /// That movement is this long.
+    Takes {
+        part: Option<String>,
+        text: Option<String>,
+        when: AnimationSlot,
+        min: f64,
+        max: f64,
+    },
+    /// They begin to appear in this order, so many seconds apart at least.
+    InTurn {
+        of: Vec<Part>,
+        apart: f64,
+    },
+    /// These words are drawn nowhere any more.
+    Gone {
+        texts: Vec<String>,
+    },
+    /// These parts are still there.
+    Kept {
+        parts: Vec<String>,
+    },
+    /// About this colour.
+    Color {
+        part: Option<String>,
+        text: Option<String>,
+        near: Rgba,
+    },
+    /// Somebody put one of these marks on the word, and not on the whole text.
+    Marked {
+        word: String,
+        r#as: Vec<MarkShape>,
+    },
+    Falls {
+        look: Weather,
+    },
+    /// `check_edit` finds nothing wrong with what is drawn.
+    WellMade,
 }
 
 impl Check {
@@ -75,6 +175,18 @@ impl Check {
             Check::Brightness { .. } => "brightness",
             Check::Marker { .. } => "marker",
             Check::Unchanged => "unchanged",
+            Check::Graphic { .. } => "graphic",
+            Check::Place { .. } => "place",
+            Check::Size { .. } => "size",
+            Check::Moves { .. } => "moves",
+            Check::Takes { .. } => "takes",
+            Check::InTurn { .. } => "in_turn",
+            Check::Gone { .. } => "gone",
+            Check::Kept { .. } => "kept",
+            Check::Color { .. } => "color",
+            Check::Marked { .. } => "marked",
+            Check::Falls { .. } => "falls",
+            Check::WellMade => "well_made",
         }
     }
 }
@@ -85,6 +197,8 @@ pub struct Truth<'a> {
     pub media: BTreeMap<String, Id>,
     /// The folder of the project.
     pub root: PathBuf,
+    /// What `check_edit` finds wrong with what is drawn, when a task asks for that.
+    pub flaws: Vec<String>,
     words: BTreeMap<Id, Vec<Word>>,
 }
 
@@ -98,6 +212,7 @@ impl<'a> Truth<'a> {
             words: words.collect(),
             media,
             root,
+            flaws: Vec::new(),
         }
     }
 
@@ -329,6 +444,128 @@ pub fn grade(
                 Err("the project was changed".to_owned())
             }
         }
+        Check::WellMade => match truth.flaws.is_empty() {
+            true => Ok(()),
+            false => Err(truth.flaws.join("; ")),
+        },
+        _ => drawn(check, after),
+    }
+}
+
+/// The conditions on what is drawn.
+fn drawn(check: &Check, after: &Project) -> Result<(), String> {
+    let after = graphics::drawn(after);
+    let all = graphics::all(&after);
+    let one = |part: &Option<String>, text: &Option<String>| {
+        let part = Part {
+            part: part.clone(),
+            text: text.clone(),
+        };
+        graphics::find(&all, &part)
+    };
+    match check {
+        Check::Graphic { says, by, from } => {
+            for text in says {
+                let found = one(&None, &Some(text.clone()))?;
+                within(
+                    found.begins(),
+                    *from,
+                    *by,
+                    &format!("the start of {text:?}"),
+                )?;
+            }
+            Ok(())
+        }
+        Check::Place { part, text, within } => {
+            let ([left, top, right, bottom], _) = one(part, text)?
+                .place(&after)
+                .ok_or("it is not seen where it rests")?;
+            let spare = 0.005;
+            let fits = left >= within[0] - spare
+                && top >= within[1] - spare
+                && right <= within[2] + spare
+                && bottom <= within[3] + spare;
+            match fits {
+                true => Ok(()),
+                false => Err(format!(
+                    "it is at {left:.2} {top:.2} {right:.2} {bottom:.2}, not inside of {within:?}"
+                )),
+            }
+        }
+        Check::Size { part, text, least } => {
+            let place = one(part, text)?.place(&after);
+            let (_, size) = place.ok_or("it is not seen where it rests")?;
+            within(size, *least, 1.0, "the size")
+        }
+        Check::Moves {
+            part,
+            text,
+            when,
+            preset,
+        } => {
+            let movement = one(part, text)?.movement(*when);
+            let (is, _) = movement.ok_or_else(|| format!("nothing moves it ({when:?})"))?;
+            match preset.as_deref().is_none_or(|wanted| wanted == is) {
+                true => Ok(()),
+                false => Err(format!("it moves by {is:?}")),
+            }
+        }
+        Check::Takes {
+            part,
+            text,
+            when,
+            min,
+            max,
+        } => {
+            let movement = one(part, text)?.movement(*when);
+            let (_, long) = movement.ok_or_else(|| format!("nothing moves it ({when:?})"))?;
+            within(long, *min, *max, "the length of the movement")
+        }
+        Check::InTurn { of, apart } => {
+            let starts = of
+                .iter()
+                .map(|part| Ok(graphics::find(&all, part)?.begins()));
+            let starts: Vec<f64> = starts.collect::<Result<_, String>>()?;
+            // Floating point: a frame is 0.033 s.
+            let late = |pair: &[f64]| pair[1] - pair[0] >= apart - 0.005;
+            match starts.windows(2).all(late) {
+                true => Ok(()),
+                false => Err(format!("they begin at {starts:.2?}")),
+            }
+        }
+        Check::Gone { texts } => {
+            let left = texts
+                .iter()
+                .find(|text| one(&None, &Some((*text).clone())).is_ok());
+            left.map_or(Ok(()), |text| Err(format!("{text:?} is still drawn")))
+        }
+        Check::Kept { parts } => {
+            let lost = parts
+                .iter()
+                .find(|part| one(&Some((*part).clone()), &None).is_err());
+            lost.map_or(Ok(()), |part| Err(format!("{part:?} is gone")))
+        }
+        Check::Color { part, text, near } => {
+            let is = one(part, text)?.color().ok_or("it has no plain colour")?;
+            let off = [(is.r, near.r), (is.g, near.g), (is.b, near.b)];
+            let off = off.map(|(a, b)| f64::from(a.abs_diff(b)).powi(2));
+            within(
+                off.iter().sum::<f64>().sqrt(),
+                0.0,
+                100.0,
+                "the distance to the colour",
+            )
+        }
+        Check::Marked { word, r#as } => match graphics::marked(&all, word, r#as) {
+            true => Ok(()),
+            false => Err(format!("no such mark lies on {word:?}")),
+        },
+        Check::Falls { look } => match graphics::falls(&all, *look) {
+            true => Ok(()),
+            false => Err(format!("there is no {look:?}")),
+        },
+        // All others were looked at before.
+        _ => Ok(()),
     }
 }
 

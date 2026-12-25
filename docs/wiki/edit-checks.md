@@ -30,11 +30,19 @@ Each has a stable code, a weight, a place on the timeline, the clips it is about
 | `text_overlap` | warning | A title and another text cover one another |
 | `text_low_contrast` | warning | More than half of what is behind the letters has a contrast below 2:1, and there is no outline, box or shadow |
 | `captions_overlap` | warning | Two captions of one lane show at once |
+| `leaves_picture` | warning | A part of a graphic moves out of the picture between its entrance and its exit |
+| `parts_collide` | warning | Two texts of a graphic that rest apart cover one another on their way |
+| `too_much_at_once` | warning | More than five parts of a graphic begin to move within 0.15 s |
 | `wrong_length`, `wrong_shape`, `wrong_frame_rate` | warning | Not what was asked for. Length and shape come from the project's brief when nothing else was said |
 | `dark_picture`, `blurred_picture` | note | A second or more |
+| `ends_elsewhere` | note | A part has keyframes for its position and none of them is where it was placed |
+| `almost_together` | note | Two parts begin one or two frames apart, and it is no row of equal steps |
+| `stops_dead` | note | Something slides, grows or turns at an even speed and halts |
 | `repeated_footage` | note | Half a second or more of the same recording is shown twice, one after the other |
 
 A list full of false alarms is not read, so the limits are cautious, and at most 20 findings of a kind are told.
+
+Texts inside of graphics are checked like titles, each at the moment and place where it rests (`reframe_render::node_places`). Movement is measured from the same places, at up to 150 moments of a graphic, and not judged by a model. Movement that follows a sound is not looked at.
 
 ## Numbers
 
@@ -48,6 +56,6 @@ Under each turn the chat says what was recorded, not what the agent claims (`Fac
 
 ## What is not checked
 
-The report says so itself (`not_checked`): the inside of compound clips, the contrast of texts inside of graphics, words when the speech model is not installed, files that could not be read, and the contrast of some titles when there are more than 24.
+The report says so itself (`not_checked`): the inside of compound clips, words when the speech model is not installed, files that could not be read, and the contrast of some titles when there are more than 24.
 
 The first check of a project reads all footage that is used ([Footage Index](./footage-index.md)); later ones are quick, apart from the mix, which is always listened to as a whole.
