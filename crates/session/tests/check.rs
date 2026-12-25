@@ -335,10 +335,11 @@ fn holes_and_missing_files_are_found() {
     assert_eq!(one(&bench.check(Target::default()), Code::Gap).0, 5.0);
 
     let file = bench.state.asset_info(media).unwrap().path.clone();
-    std::fs::remove_file(bench.dir.path().join("project").join(file)).unwrap();
     bench.state.save_project().unwrap();
     let folder = bench.dir.path().join("project");
+    // Closes the video, too: Windows does not delete a file that is open.
     bench.state = EditorState::with_audio(silent_factory());
+    std::fs::remove_file(folder.join(file)).unwrap();
     bench.state.open_project(&folder, false).unwrap();
     let report = bench.check(Target::default());
     let missing = report
