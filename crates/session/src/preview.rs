@@ -512,6 +512,15 @@ pub enum ImageId {
         count: usize,
         height: u32,
     },
+    /// A still, or a moment of the video without its words.
+    Still {
+        still: Id,
+        height: u32,
+    },
+    Moment {
+        at: Ticks,
+        height: u32,
+    },
     AssetPoster(Id),
     Version {
         draft: u32,
@@ -529,6 +538,7 @@ pub enum ImageId {
 }
 
 /// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
+/// `thumbs/still/<id>/<height>[/<anything>]`, `thumbs/moment/<ticks>/<height>[/<anything>]`,
 /// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]`, `thumbs/stock/<name of a background>` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
@@ -562,6 +572,14 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             picture: usize::try_from(number(picture)?).map_err(|_| bad())?,
         }),
         ["thumbs", "stock", name] => Ok(ImageId::Stock((*name).to_owned())),
+        ["thumbs", "still", still, height, ..] => Ok(ImageId::Still {
+            still: Id(number(still)?),
+            height: u32::try_from(number(height)?).map_err(|_| bad())?,
+        }),
+        ["thumbs", "moment", time, height, ..] => Ok(ImageId::Moment {
+            at: Ticks(i64::try_from(number(time)?).map_err(|_| bad())?),
+            height: u32::try_from(number(height)?).map_err(|_| bad())?,
+        }),
         ["thumbs", "asset", asset, ..] => Ok(ImageId::AssetPoster(Id(number(asset)?))),
         [
             "waveforms",
@@ -673,6 +691,30 @@ impl ProviderHub {
     }
 
     /// The pixels for `id` (RGBA8, straight alpha).
+    fn open_project(&self) -> Result<(Arc<Project>, PathBuf)> {
+        let context = lock(&self.context);
+        let project = context.project.clone();
+        let project = project.ok_or_else(|| AppError::state("no project is open"))?;
+        Ok((project, context.root.clone()))
+    }
+
+    fn small_picture(
+        &self,
+        root: &Path,
+        project: &Project,
+        at: Ticks,
+        height: u32,
+    ) -> Result<Arc<Frame>> {
+        let whole = f64::from(project.canvas.height.max(1));
+        let scale = f64::from(height.clamp(16, 1024)) / whole;
+        let quality = Quality {
+            scale: scale.clamp(reframe_render::options::MIN_PREVIEW_SCALE, 1.0),
+            use_proxies: true,
+        };
+        let renderer = self.thumbnail_renderer(root)?;
+        Ok(Arc::new(renderer.render_frame_with(project, at, quality)?))
+    }
+
     pub fn image(&self, id: &str) -> Result<Arc<Frame>> {
         match parse_image_id(id)? {
             ImageId::Frame(_) => {
@@ -720,6 +762,18 @@ impl ProviderHub {
                 picture.ok_or_else(|| AppError::missing("this version is not drawn yet"))
             }
             ImageId::Stock(name) => Ok(Arc::new(crate::stock::picture(&name)?)),
+            ImageId::Still { still, height } => {
+                let (project, root) = self.open_project()?;
+                let still = project.still(still);
+                let still = still.ok_or_else(|| AppError::missing("this still is gone"))?;
+                let shown = still.as_project(&project, None);
+                self.small_picture(&root, &shown, Ticks::ZERO, height)
+            }
+            ImageId::Moment { at, height } => {
+                let (project, root) = self.open_project()?;
+                let shown = crate::stills::without_words(&project);
+                self.small_picture(&root, &shown, at, height)
+            }
             ImageId::AssetPoster(asset) => {
                 let analyses = Arc::clone(&lock(&self.context).analyses);
                 let poster = lock(&analyses).get(&asset).and_then(|a| a.poster.clone());

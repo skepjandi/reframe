@@ -102,6 +102,9 @@ impl Area {
 pub struct Look {
     /// See this file in its own time. Without it, the timeline
     pub media: Option<Ref>,
+    /// See a still, by its clip
+    pub still: Option<Ref>,
+    pub language: Option<String>,
     /// Exactly these moments
     pub at: Option<Vec<Time>>,
     /// Or `count` moments spread over this part (12 without a number, 36 at most)
@@ -293,6 +296,9 @@ fn main_clips(project: &Project) -> Vec<Shot> {
 }
 
 pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
+    if let Some(still) = &args.still {
+        return look_at_still(state, still, args);
+    }
     let (project, root) = subject(state, args.media.as_ref())?;
     let media = args.media.as_ref().map(|media| id(media, "media"));
     let media = media.transpose()?;
@@ -351,6 +357,29 @@ pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
         }
         view.answer(shown, cancel)
     }))
+}
+
+fn look_at_still(state: &EditorState, still: &Ref, args: &Look) -> Result<crate::Work> {
+    let project = state.project();
+    let clip = id(still, "still")?;
+    let still = project.still_of(clip).ok_or_else(|| {
+        let known = project.stills.iter().map(|still| still.clip.id.to_string());
+        ToolError::unknown("still", &clip.to_string(), known).at("still")
+    })?;
+    let view = View {
+        project: Arc::new(still.as_project(project, args.language.as_deref())),
+        root: state.root(),
+        cutout: None,
+        area: args.area.map(Area::check).transpose()?,
+        detail: args.detail.unwrap_or_default(),
+        grid: args.grid == Some(true),
+    };
+    let shown = Shown {
+        times: vec![Ticks::ZERO],
+        about: "the still".to_owned(),
+        ready: None,
+    };
+    Ok(Box::new(move |cancel| view.answer(shown, cancel)))
 }
 
 /// What is looked at, and how closely.

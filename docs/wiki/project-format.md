@@ -44,6 +44,7 @@ Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magne
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
 Pin       { id, text, from, to, area?: {x, y, width, height}, clips?: id[], answer? }   // a note on the picture (v7); area in fractions of it
+Still     { id, name, width, height, purpose?, slices?, set?, background: Rgba, languages?: {language, words: {node, text}[]}[], clip: Clip }   // project.stills (v7): a graphic that is not in the video ([Stills](./stills.md))
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
 Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent

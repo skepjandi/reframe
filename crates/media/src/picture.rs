@@ -262,16 +262,42 @@ fn animated<'a, D: AnimationDecoder<'a>>(
 
 /// Encodes `frame` as a PNG.
 pub fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
+    encode_picture(frame, PictureFormat::Png, 100)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFormat {
+    Png,
+    Jpeg,
+    /// Without loss.
+    Webp,
+}
+
+/// Encodes a picture as a file. One that nobody can see through gets no alpha channel: Apple and
+/// Google refuse it. `quality` is for JPEG only.
+pub fn encode_picture(frame: &Frame, format: PictureFormat, quality: u8) -> Result<Vec<u8>> {
+    use image::{ExtendedColorType, ImageEncoder};
+    if format == PictureFormat::Jpeg {
+        return encode_jpeg(frame, quality);
+    }
+    let (pixels, _) = frame.data().as_chunks::<4>();
+    let solid = pixels.iter().all(|p| p[3] == 255);
+    let rgb: Vec<u8> = match solid {
+        true => pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(),
+        false => Vec::new(),
+    };
+    let (data, color) = match solid {
+        true => (rgb.as_slice(), ExtendedColorType::Rgb8),
+        false => (frame.data(), ExtendedColorType::Rgba8),
+    };
     let mut out = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut out);
-    image::ImageEncoder::write_image(
-        encoder,
-        frame.data(),
-        frame.width(),
-        frame.height(),
-        image::ExtendedColorType::Rgba8,
-    )
-    .map_err(|e| MediaError::Image("<memory>".into(), e.to_string()))?;
+    let (width, height) = (frame.width(), frame.height());
+    let written = match format {
+        PictureFormat::Webp => image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+            .write_image(data, width, height, color),
+        _ => image::codecs::png::PngEncoder::new(&mut out).write_image(data, width, height, color),
+    };
+    written.map_err(|e| MediaError::Image("<memory>".into(), e.to_string()))?;
     Ok(out)
 }
 

@@ -32,6 +32,7 @@ use crate::project::{
 use crate::property::PropertyPath;
 use crate::rational::Rational;
 use crate::speed::{SpeedCurve, SpeedError};
+use crate::still::Still;
 use crate::teleprompter::Teleprompter;
 use crate::template::Template;
 use crate::text::TextContent;
@@ -91,6 +92,8 @@ pub enum OpError {
     MissingMarker(Id),
     #[error("note {0} does not exist")]
     MissingPin(Id),
+    #[error("there is no still {0}")]
+    MissingStill(Id),
     #[error("caption cue {0} does not exist")]
     MissingCue(Id),
     #[error("clip {clip} has no effect {uid}")]
@@ -515,6 +518,24 @@ pub enum Operation {
         pin: Id,
     },
 
+    // ---- stills ----
+    /// Adds a still. Its ids do not count; the project gives it new ones, so that a still can be
+    /// copied with another size.
+    AddStill {
+        still: Box<Still>,
+    },
+    /// Puts this in the place of the still with the same id.
+    SetStill {
+        still: Box<Still>,
+    },
+    RemoveStill {
+        still: Id,
+    },
+    MoveStill {
+        still: Id,
+        index: usize,
+    },
+
     // ---- project ----
     SetCanvas {
         canvas: Canvas,
@@ -746,6 +767,7 @@ pub enum ChangeKind {
     Canvas,
     Markers,
     Pins,
+    Stills,
     Captions,
     Meta,
     Magnet,
@@ -831,6 +853,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pins: Option<Vec<Pin>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stills: Option<Vec<Still>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Captions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
@@ -887,6 +911,7 @@ impl Patch {
             assets,
             markers,
             pins,
+            stills,
             captions,
             groups,
             teleprompter,
@@ -902,6 +927,7 @@ impl Patch {
         keep_older(&mut self.assets, assets);
         keep_older(&mut self.markers, markers);
         keep_older(&mut self.pins, pins);
+        keep_older(&mut self.stills, stills);
         keep_older(&mut self.captions, captions);
         keep_older(&mut self.groups, groups);
         keep_older(&mut self.teleprompter, teleprompter);

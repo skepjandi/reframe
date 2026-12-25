@@ -317,29 +317,9 @@ impl Work<'_> {
 
     /// The part with this name or number.
     fn node(&self, given: &str, field: &str) -> Result<Node> {
-        let graphic = graphic(self.state, self.clip)?;
-        let number = given.parse().ok().map(Id);
-        let mut all: Vec<&Node> = Vec::new();
-        graphic.visit(&mut |node| all.push(node));
-        if let Some(node) = all.iter().find(|node| Some(node.id) == number) {
-            return Ok((*node).clone());
-        }
-        let named: Vec<&&Node> = all.iter().filter(|node| node.name == given).collect();
-        match named.as_slice() {
-            [one] => Ok((**one).clone()),
-            [] => {
-                let known = all.iter().map(|node| match node.name.as_str() {
-                    "" => node.id.to_string(),
-                    name => name.to_owned(),
-                });
-                Err(ToolError::unknown("part", given, known).at(field))
-            }
-            many => {
-                let ids: Vec<String> = many.iter().map(|node| node.id.to_string()).collect();
-                let reason = format!("{given:?} is the name of parts {}", ids.join(" and "));
-                Err(ToolError::invalid(reason).at(field))
-            }
-        }
+        part(graphic(self.state, self.clip)?, given)
+            .cloned()
+            .map_err(|error| error.at(field))
     }
 
     fn edit(&mut self, edit: &GraphicEdit) -> Result<()> {
@@ -677,6 +657,32 @@ pub fn known(slot: AnimationSlot) -> Vec<String> {
     };
     let names = names.into_iter().chain(motion::PATHS);
     names.map(str::to_owned).collect()
+}
+
+/// A part of a graphic, by its number or its name.
+pub fn part<'a>(graphic: &'a Graphic, given: &str) -> Result<&'a Node> {
+    let number = given.parse().ok().map(Id);
+    let mut all: Vec<&Node> = Vec::new();
+    graphic.visit(&mut |node| all.push(node));
+    if let Some(node) = all.iter().find(|node| Some(node.id) == number) {
+        return Ok(node);
+    }
+    let named: Vec<&&Node> = all.iter().filter(|node| node.name == given).collect();
+    match named.as_slice() {
+        [one] => Ok(one),
+        [] => {
+            let known = all.iter().map(|node| match node.name.as_str() {
+                "" => node.id.to_string(),
+                name => name.to_owned(),
+            });
+            Err(ToolError::unknown("part", given, known))
+        }
+        many => {
+            let ids: Vec<String> = many.iter().map(|node| node.id.to_string()).collect();
+            let reason = format!("{given:?} is the name of parts {}", ids.join(" and "));
+            Err(ToolError::invalid(reason))
+        }
+    }
 }
 
 /// What `set` can change, for `list_catalog`.

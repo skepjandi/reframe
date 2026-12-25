@@ -131,6 +131,24 @@ enum Command {
         #[arg(long, default_value = "1", value_parser = render_cmd::parse_scale)]
         scale: f64,
     },
+    /// Write the thumbnails, covers and store screenshots of a project as pictures. When one breaks a
+    /// rule of who takes it, nothing is written.
+    #[cfg(feature = "render")]
+    Stills {
+        folder: PathBuf,
+        /// The folder to write to.
+        #[arg(long)]
+        out: PathBuf,
+        /// png, jpeg or webp; without it, what each one is for decides.
+        #[arg(long)]
+        format: Option<String>,
+        /// Write also when words are cut off or lie on one another.
+        #[arg(long)]
+        anyway: bool,
+        /// Replace files with the same names.
+        #[arg(long)]
+        replace: bool,
+    },
     /// Export the project to a video, audio or GIF file (read-only on the project).
     #[cfg(feature = "render")]
     Export {
@@ -403,6 +421,14 @@ fn run(command: Command) -> Result<(), String> {
             preset,
             clear,
         } => camera_move(&folder, clip, preset.as_deref(), clear),
+        #[cfg(feature = "render")]
+        Command::Stills {
+            folder,
+            out,
+            format,
+            anyway,
+            replace,
+        } => render_cmd::stills(&folder, &out, format.as_deref(), anyway, replace),
         #[cfg(feature = "render")]
         Command::Render {
             folder,

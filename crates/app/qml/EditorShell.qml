@@ -97,6 +97,7 @@ FocusScope {
     signal checkRequested
     signal rangeActionRequested(string action, real from, real to)
     signal notesRequested
+    signal stillsRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -123,6 +124,7 @@ FocusScope {
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
     readonly property var otherEditorEntry: ({ id: "timeline", label: "Export the cut for another editor", icon: "upload" })
     readonly property var notesEntry: ({ id: "notes", label: "Notes on the picture", icon: "pencil" })
+    readonly property var stillsEntry: ({ id: "stills", label: "Thumbnails and pictures", icon: "images" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
     readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
     readonly property var modelsEntry: ({ id: "models", label: "On-device models", icon: "download" })
@@ -271,6 +273,7 @@ FocusScope {
         else if (id === "models") root.modelSettingsRequested()
         else if (id === "check") root.checkRequested()
         else if (id === "notes") root.notesRequested()
+        else if (id === "stills") root.stillsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -880,6 +883,7 @@ FocusScope {
             saveAsEntry,
             checkEntry,
             notesEntry,
+            stillsEntry,
             { separator: true },
             { id: "fullscreen", label: "Full-screen preview", icon: "maximize" },
             { id: "loop", label: "Loop playback", icon: "repeat", checked: playerFrame.looping },
@@ -897,7 +901,8 @@ FocusScope {
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             checkEntry,
-            notesEntry
+            notesEntry,
+            stillsEntry
         ], root.library ? [] : [otherEditorEntry], [
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],

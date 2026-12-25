@@ -1,0 +1,314 @@
+//! Moments of the video that make a good picture: sharp, neither dark nor grey, and with a calm part
+//! where a title can stand. Whether somebody has their eyes open is not known.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use reframe_ai::quality::QualityMeter;
+use reframe_core::caption::Captions;
+use reframe_core::{ClipKind, Project, TICKS_PER_SECOND, Ticks};
+use reframe_frame::Frame;
+use reframe_media::CancelToken;
+use reframe_render::{CutoutResolver, RenderOptions, Renderer};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::error::{AppError, Result};
+use crate::events::{Event, EventSink};
+
+/// Pictures that are looked at.
+const LOOKS: i64 = 72;
+/// So many are offered.
+const OFFERED: usize = 6;
+/// The longer side of the pictures that are judged. Smaller ones hide blur.
+const SIDE: f64 = 256.0;
+
+/// Where a title has room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Room {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Moment {
+    pub at: Ticks,
+    pub room: Room,
+    /// From 0 to 1. Only for the order.
+    pub worth: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Judged {
+    pub room: Room,
+    pub worth: f64,
+}
+
+/// The video without titles, stickers and captions: words in a thumbnail are its own.
+pub fn without_words(project: &Project) -> Project {
+    let mut shown = project.clone();
+    shown.captions = Captions::default();
+    for track in &mut shown.timeline.overlay {
+        track.clips.retain(|clip| {
+            !matches!(
+                clip.kind,
+                ClipKind::Text(_) | ClipKind::Graphic(_) | ClipKind::Sticker { .. }
+            )
+        });
+    }
+    shown
+}
+
+/// Every so many pixels of a picture, as many as judging needs.
+pub fn small(frame: &Frame) -> Frame {
+    let step = (f64::from(frame.width().max(frame.height())) / SIDE)
+        .ceil()
+        .max(1.0) as u32;
+    let (width, height) = (frame.width() / step, frame.height() / step);
+    let mut out = match Frame::filled(width.max(1), height.max(1), [0, 0, 0, 255]) {
+        Ok(out) => out,
+        Err(_) => return frame.clone(),
+    };
+    for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        // The mean of the block, or blur and noise would look the same.
+        let mut sum = [0_u32; 4];
+        for (dx, dy) in (0..step).flat_map(|dy| (0..step).map(move |dx| (dx, dy))) {
+            let pixel = frame
+                .pixel(x * step + dx, y * step + dy)
+                .unwrap_or_default();
+            (0..4).for_each(|i| sum[i] += u32::from(pixel[i]));
+        }
+        out.set_pixel(x, y, sum.map(|v| (v / (step * step)) as u8));
+    }
+    out
+}
+
+/// How much is going on in a part of the picture, as the spread of its brightness, 0 to 1.
+fn busy(frame: &Frame, [left, top, right, bottom]: [f64; 4]) -> f64 {
+    let span = |from: f64, to: f64, whole: u32| {
+        let at = |share: f64| (share * f64::from(whole)) as u32;
+        at(from)..at(to).max(at(from) + 1).min(whole)
+    };
+    let (mut sum, mut squares, mut count) = (0.0, 0.0, 0.0);
+    for y in span(top, bottom, frame.height()) {
+        for x in span(left, right, frame.width()) {
+            let [r, g, b, _] = frame.pixel(x, y).unwrap_or_default().map(f64::from);
+            let light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            sum += light;
+            squares += light * light;
+            count += 1.0;
+        }
+    }
+    let mean = sum / count;
+    ((squares / count - mean * mean).max(0.0).sqrt() / 128.0).min(1.0)
+}
+
+fn colourful(frame: &Frame) -> f64 {
+    let pixels = frame.data().as_chunks::<4>().0;
+    let one = |p: &[u8; 4]| {
+        let (most, least) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+        f64::from(most - least) / 255.0
+    };
+    pixels.iter().map(one).sum::<f64>() / pixels.len().max(1) as f64
+}
+
+/// What a picture is worth in a still of this shape (its width as a share of its height), and where
+/// there is room. `None` for one that is black, very dark or blurred.
+pub fn judge(frame: &Frame, shape: f64) -> Option<Judged> {
+    let quality = QualityMeter::new().measure(frame);
+    if quality.is_black() || quality.is_dark() || quality.is_blurred() {
+        return None;
+    }
+    // Beside something in a wide picture, above or below it in a high one.
+    let sides: &[(Room, [f64; 4])] = if shape > 1.2 {
+        &[
+            (Room::Left, [0.0, 0.2, 0.45, 0.8]),
+            (Room::Right, [0.55, 0.2, 1.0, 0.8]),
+        ]
+    } else {
+        &[
+            (Room::Top, [0.05, 0.05, 0.95, 0.35]),
+            (Room::Bottom, [0.05, 0.65, 0.95, 0.95]),
+        ]
+    };
+    let busy = sides.iter().map(|(room, part)| (*room, busy(frame, *part)));
+    let (room, busy) = busy.min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let share = |value: f32, enough: f64| (f64::from(value) / enough).min(1.0);
+    let worth = 0.35 * share(quality.detail, 0.3)
+        + 0.2 * share(quality.contrast, 60.0)
+        + 0.2 * (colourful(frame) / 0.3).min(1.0)
+        + 0.25 * (1.0 - busy);
+    Some(Judged { room, worth })
+}
+
+/// The best ones that are not next to each other, in the order of the video.
+fn choose(mut all: Vec<Moment>, duration: Ticks) -> Vec<Moment> {
+    all.sort_by(|a, b| b.worth.total_cmp(&a.worth));
+    let apart = (duration.0 / (2 * OFFERED as i64)).min(10 * TICKS_PER_SECOND);
+    let mut chosen: Vec<Moment> = Vec::new();
+    for moment in all {
+        let far = |other: &Moment| (other.at.0 - moment.at.0).abs() >= apart;
+        if chosen.len() < OFFERED && chosen.iter().all(far) {
+            chosen.push(moment);
+        }
+    }
+    chosen.sort_by_key(|moment| moment.at);
+    chosen
+}
+
+fn search(
+    project: &Project,
+    root: PathBuf,
+    cutout: Option<Arc<dyn CutoutResolver>>,
+    cancel: &CancelToken,
+) -> Result<Vec<Moment>> {
+    let canvas = &project.canvas;
+    let (width, height) = (f64::from(canvas.width), f64::from(canvas.height));
+    let options = RenderOptions {
+        preview_scale: (SIDE / width.max(height))
+            .clamp(reframe_render::options::MIN_PREVIEW_SCALE, 1.0),
+        use_proxies: true,
+        ..RenderOptions::default()
+    };
+    let renderer = match cutout {
+        Some(cutout) => Renderer::with_cutout_resolver(root, options, cutout),
+        None => Renderer::new(root, options),
+    }?;
+    let (duration, frame) = (project.duration(), canvas.frame_rate.ticks_per_frame().0);
+    let looks = LOOKS.min(duration.0 / frame).max(1);
+    let mut found = Vec::new();
+    for n in 0..looks {
+        if cancel.is_cancelled() {
+            return Err(AppError::Media(reframe_media::MediaError::Cancelled));
+        }
+        let at = Ticks((duration.0 * (2 * n + 1) / (2 * looks)) / frame * frame);
+        let picture = renderer.render_frame(project, at)?;
+        if let Some(Judged { room, worth }) = judge(&picture, width / height) {
+            found.push(Moment { at, room, worth });
+        }
+    }
+    Ok(choose(found, duration))
+}
+
+#[derive(Default)]
+pub struct MomentJob {
+    running: Option<(u64, CancelToken)>,
+    last: Option<std::result::Result<Vec<Moment>, String>>,
+}
+
+impl Drop for MomentJob {
+    fn drop(&mut self) {
+        if let Some((_, cancel)) = &self.running {
+            cancel.cancel();
+        }
+    }
+}
+
+impl MomentJob {
+    pub fn start(
+        id: u64,
+        project: Project,
+        root: PathBuf,
+        cutout: Option<Arc<dyn CutoutResolver>>,
+        sink: EventSink,
+    ) -> Result<MomentJob> {
+        let cancel = CancelToken::new();
+        let stop = cancel.clone();
+        let run = move || {
+            let found = search(&project, root, cutout, &stop);
+            let result = found.map_err(|error| match error.is_cancelled() {
+                true => String::new(),
+                false => error.to_string(),
+            });
+            sink.send(Event::MomentsFound { id, result });
+        };
+        let thread = std::thread::Builder::new().name("reframe-moments".into());
+        thread
+            .spawn(run)
+            .map_err(|error| AppError::io("looking for moments", error))?;
+        Ok(MomentJob {
+            running: Some((id, cancel)),
+            last: None,
+        })
+    }
+
+    /// Whether this was the search that runs.
+    pub fn finish(&mut self, id: u64, found: std::result::Result<Vec<Moment>, String>) -> bool {
+        let known = self.running.as_ref().is_some_and(|(known, _)| *known == id);
+        if known {
+            self.running = None;
+            self.last = Some(found);
+        }
+        known
+    }
+
+    pub fn json(&self) -> Value {
+        match (&self.running, &self.last) {
+            (Some(_), _) => json!({ "state": "running" }),
+            (None, None) => json!({ "state": "idle" }),
+            (None, Some(Err(error))) => json!({ "state": "failed", "error": error }),
+            (None, Some(Ok(moments))) => json!({ "state": "finished", "moments": moments }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fine lines on one side, one colour on the other.
+    fn half(busy_left: bool) -> Frame {
+        let mut frame = Frame::filled(256, 144, [40, 90, 200, 255]).unwrap();
+        for (x, y) in (0..144).flat_map(|y| (0..128).map(move |x| (x, y))) {
+            if (x + y) % 2 == 0 {
+                frame.set_pixel(if busy_left { x } else { 255 - x }, y, [240, 200, 60, 255]);
+            }
+        }
+        frame
+    }
+
+    #[test]
+    fn a_title_goes_where_nothing_is() {
+        assert_eq!(judge(&half(true), 1.78).unwrap().room, Room::Right);
+        assert_eq!(judge(&half(false), 1.78).unwrap().room, Room::Left);
+    }
+
+    #[test]
+    fn black_and_blurred_pictures_are_not_offered() {
+        let black = Frame::filled(256, 144, [3, 3, 3, 255]).unwrap();
+        assert_eq!(judge(&black, 1.78), None);
+        let mut soft = Frame::filled(256, 144, [0, 0, 0, 255]).unwrap();
+        for (x, y) in (0..144).flat_map(|y| (0..256).map(move |x| (x, y))) {
+            soft.set_pixel(x, y, [x as u8, x as u8, x as u8, 255]);
+        }
+        assert_eq!(judge(&soft, 1.78), None);
+    }
+
+    #[test]
+    fn the_best_are_chosen_and_never_two_of_the_same_moment() {
+        let second = TICKS_PER_SECOND;
+        let moment = |at: i64, worth: f64| Moment {
+            at: Ticks(at * second),
+            room: Room::Left,
+            worth,
+        };
+        let all: Vec<Moment> = (0..60)
+            .map(|n| moment(n, f64::from(n as i32 % 7) / 7.0))
+            .collect();
+        let chosen = choose(all, Ticks(60 * second));
+        assert_eq!(chosen.len(), OFFERED);
+        let apart = |pair: &[Moment]| pair[1].at.0 - pair[0].at.0 >= 5 * second;
+        assert!(chosen.windows(2).all(apart), "{chosen:?}");
+    }
+
+    #[test]
+    fn a_large_picture_is_judged_like_a_small_one() {
+        let large = Frame::filled(1000, 500, [90, 10, 10, 255]).unwrap();
+        let shown = small(&large);
+        assert_eq!((shown.width(), shown.height()), (250, 125));
+        assert_eq!(shown.pixel(249, 124), Some([90, 10, 10, 255]));
+    }
+}

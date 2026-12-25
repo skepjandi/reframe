@@ -352,6 +352,7 @@ pub struct EditorState {
     pub(crate) footage: Footage,
     pub(crate) downloads: Downloads,
     pub(crate) check_job: CheckJob,
+    pub(crate) stills: crate::stills::Shown,
     pub(crate) dictation: Dictation,
     /// Speech is written down by this instead of the installed models.
     speech_engine: Option<Arc<dyn SpeechEngine>>,
@@ -494,6 +495,7 @@ impl EditorState {
             footage: Footage::new(),
             downloads: Downloads::default(),
             check_job: CheckJob::default(),
+            stills: Default::default(),
             dictation: Dictation::default(),
             speech_engine: None,
             index_ahead: false,
@@ -719,6 +721,7 @@ impl EditorState {
         self.close_graphic();
         self.shown_instead = None;
         self.versions = Versions::default();
+        self.stills = Default::default();
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
@@ -1186,6 +1189,7 @@ impl EditorState {
     pub(crate) fn after_project_replaced(&mut self) {
         self.revision += 1;
         self.selection.prune(self.doc.project());
+        self.prune_still();
         self.tidy_drawing();
         let duration = self.doc.project().duration();
         if self.playhead > duration {
@@ -1605,7 +1609,13 @@ impl EditorState {
         if self.is_draft() {
             return None;
         }
-        let shown = self.shown_instead.clone();
+        let still = self.still_in_player().map(Arc::new);
+        let mut time = if still.is_some() {
+            Ticks::ZERO
+        } else {
+            self.playhead
+        };
+        let shown = still.or_else(|| self.shown_instead.clone());
         let mut project = shown.unwrap_or_else(|| self.project_arc());
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
@@ -1613,7 +1623,6 @@ impl EditorState {
         if let Some(color) = self.tried_color {
             Arc::make_mut(&mut project).canvas.color = color;
         }
-        let mut time = self.playhead;
         if let Some(tried) = self.tried_motion.as_ref().filter(|_| !self.playing) {
             (project, time) = (Arc::clone(&tried.project), tried.time);
         }
@@ -1732,6 +1741,24 @@ impl EditorState {
     }
 
     // ------------------------------------------------------------ export
+
+    /// Runs something that writes files in the place of an export: it is followed and stopped like one.
+    /// `work` returns where the files are.
+    pub(crate) fn write_files(
+        &mut self,
+        output: PathBuf,
+        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<String> + Send + 'static,
+    ) -> Result<()> {
+        self.refuse_in_draft()?;
+        if self.export_status.state == ExportState::Running {
+            return Err(AppError::state("an export is already running"));
+        }
+        self.refuse_when_busy()?;
+        self.credits_beside = None;
+        let job = ExportJob::run(self.events.sink(), work)?;
+        self.exporting(job, &output);
+        Ok(())
+    }
 
     pub fn start_export(&mut self, settings: &ExportSettings) -> Result<()> {
         self.refuse_in_draft()?;
@@ -2209,6 +2236,7 @@ impl EditorState {
             Event::ModelProgress { id, done } => self.download_progress(id, done),
             Event::ModelFinished { id, result } => self.finish_download(id, result),
             Event::CheckFinished { id, result } => self.finish_check(id, result),
+            Event::MomentsFound { id, result } => self.finish_moments(id, result),
             Event::DictationFinished { id, result } => self.finish_dictation(id, result),
             Event::ProxyProgress { asset, done, total } => {
                 if done == total {

@@ -801,6 +801,29 @@ impl Run {
                     false => Ok(()),
                 }
             }
+            O::AddStill { still } => {
+                let mut still = (**still).clone();
+                still.refresh_ids(&mut || p.alloc_id());
+                p.stills.push(still);
+                Ok(())
+            }
+            O::SetStill { still } => {
+                let mut stills = p.stills.iter_mut();
+                let old = stills.find(|old| old.id == still.id);
+                *old.ok_or(OpError::MissingStill(still.id))? = (**still).clone();
+                Ok(())
+            }
+            O::RemoveStill { still } => {
+                let at = still_at(p, *still)?;
+                p.stills.remove(at);
+                Ok(())
+            }
+            O::MoveStill { still, index } => {
+                let at = still_at(p, *still)?;
+                let moved = p.stills.remove(at);
+                p.stills.insert((*index).min(p.stills.len()), moved);
+                Ok(())
+            }
             O::RemoveMarker { marker } => {
                 let before = p.markers.len();
                 p.markers.retain(|m| m.id != *marker);
@@ -1333,6 +1356,12 @@ fn effect_index(clip: &Clip, uid: Id) -> Result<usize, OpError> {
 
 fn path_uses_effect(path: &crate::property::PropertyPath, uid: Id) -> bool {
     matches!(path, crate::property::PropertyPath::Effect { uid: u, .. } if *u == uid)
+}
+
+fn still_at(p: &Project, id: Id) -> Result<usize, OpError> {
+    let mut stills = p.stills.iter();
+    let at = stills.position(|still| still.id == id);
+    at.ok_or(OpError::MissingStill(id))
 }
 
 fn cue_list(p: &mut Project, id: Id) -> Result<&mut Vec<Cue>, OpError> {

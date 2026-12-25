@@ -45,6 +45,7 @@ pub mod rational;
 pub mod schema;
 pub mod snap;
 pub mod speed;
+pub mod still;
 pub mod store;
 pub mod teleprompter;
 pub mod template;

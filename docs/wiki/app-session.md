@@ -328,6 +328,22 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `move_marker` | `marker` (id), `time` (ticks) | |
 | `remove_marker` | `marker` (id) | |
 
+### Stills
+
+[Stills](./stills.md) are pictures that belong to the project and are not in the video.
+
+| Action | Arguments | Result | Notes |
+|---|---|---|---|
+| `still_purposes` | | data: `{id, name, sizes, formats, count, megabytes, source, checked}[]` | What a still can be for, with the rules |
+| `add_still` | `purpose?`, `width?` and `height?`, `name?`, `at?` (ticks), `template?`, `title?`, `set?` | created: the still, its graphic and its picture | Opens it in the player |
+| `copy_still` | `still`, `purpose?`, `width?` and `height?` | created: the still and its graphic | The same design in another size; opens it |
+| `set_still` | `still`, `name?`, `width?` and `height?`, `purpose?` (empty: none), `slices?`, `set?`, `background?`, `index?` | | With `slices` the size of one of them stays |
+| `translate_still` | `still`, `language`, `words` (`{node, text}[]`) | | All words of the language; none remove it |
+| `remove_still` | `still` | | |
+| `open_still` | `still?`, `language?` | | The player shows it and its graphic is selected; without one the video is back |
+| `find_moments`, `close_moments` | | | Looks for good moments in the background; `project.still_moments` follows |
+| `export_stills` | `folder`, `stills?` (ids), `format?`, `anyway?`, `replace?` | | Runs as an export (`exportStatus`). Nothing is written when something is wrong |
+
 ### Captions
 
 | Action | Arguments | created / data | Notes |
