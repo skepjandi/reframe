@@ -344,6 +344,54 @@ fn an_open_still_is_shown_whatever_the_playhead_says() {
     assert!(dark.unwrap() + 60 < light.unwrap(), "{dark:?} {light:?}");
 }
 
+/// Drags the selection of the open still by hand.
+fn drag(state: &mut EditorState, from: [f64; 2], to: [f64; 2]) {
+    let start = json!({ "grip": "move", "x": from[0], "y": from[1] });
+    must(state, "start_drag", start);
+    must(state, "drag_to", json!({ "x": to[0], "y": to[1] }));
+    must(state, "end_drag", json!({}));
+}
+
+#[test]
+fn a_still_is_edited_by_hand_in_its_own_size() {
+    let (_dir, mut state) = bench();
+    let made = must(&mut state, "add_still", json!({ "purpose": "story" }));
+    let id = Id(made.created[0]);
+    // The playhead of the video has nothing to say here.
+    state.seek_frame(100).unwrap();
+    let size = |state: &EditorState| {
+        let still = state.project().still(id).unwrap();
+        (still.width, still.height)
+    };
+    assert_eq!(size(&state), (1080, 1920));
+    let corners = json!({ "tool": "rectangle", "x": 100, "y": 1500, "x2": 500, "y2": 1800 });
+    must(&mut state, "draw_node", corners);
+    let clips = |state: &EditorState| state.project().timeline.clip_count();
+    assert_eq!(clips(&state), 1, "it was drawn into the video");
+    let around = |state: &EditorState| state.inspector_snapshot().graphic.unwrap().around.unwrap();
+    let before = around(&state);
+    assert_eq!([before.x, before.y], [300.0, 1650.0]);
+    drag(&mut state, [300.0, 1650.0], [400.0, 1450.0]);
+    let after = around(&state);
+    assert_eq!([after.x, after.y], [400.0, 1450.0]);
+    assert_eq!(state.inspector_snapshot().playhead_in_clip, Some(0));
+    // It is a picture: nothing in it moves.
+    let refused = call(&mut state, "toggle_node_key", json!({ "path": "opacity" }));
+    assert_eq!(refused.error.as_deref(), Some("a still does not move"));
+    must(&mut state, "open_still", json!({}));
+    assert!(state.inspector_snapshot().graphic.is_none());
+}
+
+#[test]
+fn asking_for_open_eyes_without_the_model_offers_it() {
+    let (dir, mut state) = bench();
+    state.set_config_dir(Some(dir.path().join("config")));
+    let refused = call(&mut state, "find_moments", json!({ "eyes": true }));
+    assert!(!refused.ok);
+    assert_eq!(refused.data["offer"]["models"], json!(["face-landmarker"]));
+    assert_eq!(state.project_snapshot().still_moments["state"], "idle");
+}
+
 #[test]
 fn good_moments_are_found_in_the_background() {
     let (_dir, mut state) = bench();
@@ -360,6 +408,7 @@ fn good_moments_are_found_in_the_background() {
     };
     assert_eq!(told["state"], "finished", "{told}");
     assert_eq!(told["moments"][0]["room"], "right", "{told}");
+    assert_eq!(told["eyes"], false, "{told}");
     must(&mut state, "close_moments", json!({}));
     assert_eq!(state.project_snapshot().still_moments["state"], "idle");
 }

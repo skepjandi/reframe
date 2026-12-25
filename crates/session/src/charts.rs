@@ -121,7 +121,7 @@ impl EditorState {
     fn chart_in(&self, clip: Option<Id>) -> Result<Option<(Id, Id, &Chart)>> {
         let clip = self.primary_or(clip)?;
         let mut found = None;
-        let clips = self.project().timeline.clip(clip);
+        let clips = self.project().clip(clip);
         if let Some(ClipKind::Graphic(graphic)) = clips.map(|clip| &clip.kind) {
             graphic.visit(&mut |node| {
                 if let NodeKind::Chart { chart } = &node.kind {

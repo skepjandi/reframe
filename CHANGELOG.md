@@ -73,6 +73,12 @@ Not verified: files from the design tools people use, and phones.
 
 Not verified: on Windows, Linux, Android and iOS, and on a card with memory of its own.
 
+### feat(app): stills by hand, and suggestions with open eyes
+
+- An open still is edited like a graphic in the video: pick, draw, type, align and drag on the player, in the still's own size. Before, the handles and the inspector stayed empty for it.
+- *Find good moments* leaves out pictures in which somebody near has closed eyes, and tries the moment beside it. It needs a model of 3.8 MB; the app asks before it downloads it, and nothing leaves the device.
+- Small faces are often not found, so look at the picture yourself before you publish it.
+
 ### feat(app): thumbnails, covers and store screenshots
 
 **Area:** `feat(core)`, `feat(session)`, `feat(app)`, `feat(cli)`
@@ -83,7 +89,7 @@ Not verified: on Windows, Linux, Android and iOS, and on a card with memory of i
 - `reframe stills` writes them without the app, and the export preset *App Store preview* makes a video as Apple asks for.
 - Agents make, translate, look at and export stills.
 
-Not verified: phones, and an upload to a store. Whether eyes are open is not checked.
+Not verified: phones, and an upload to a store.
 
 ### feat(agent): graphics by chat
 

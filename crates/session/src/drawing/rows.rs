@@ -966,6 +966,7 @@ impl EditorState {
     /// Adds a key at the playhead for a property of the selected nodes, or takes it away.
     pub fn toggle_node_key(&mut self, path: &str) -> Result<Outcome> {
         let id = self.open_clip()?;
+        self.refuse_to_move_a_still(id)?;
         let clip = self.clip(id)?;
         let time = self.time_in(&clip);
         let mut ops = Vec::new();

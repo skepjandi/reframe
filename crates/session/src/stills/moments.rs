@@ -1,5 +1,5 @@
 //! Moments of the video that make a good picture: sharp, neither dark nor grey, and with a calm part
-//! where a title can stand. Whether somebody has their eyes open is not known.
+//! where a title can stand. With the model for faces, people in them have their eyes open.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +9,8 @@ use reframe_core::caption::Captions;
 use reframe_core::{ClipKind, Project, TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::CancelToken;
-use reframe_render::{CutoutResolver, RenderOptions, Renderer};
+use reframe_neural::faces::{Face, Faces, OPEN};
+use reframe_render::{CutoutResolver, Quality, RenderOptions, Renderer};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -22,6 +23,10 @@ const LOOKS: i64 = 72;
 const OFFERED: usize = 6;
 /// The longer side of the pictures that are judged. Smaller ones hide blur.
 const SIDE: f64 = 256.0;
+/// And of those in which faces are looked for: how well that works was measured at this size.
+const FACE_SIDE: f64 = 854.0;
+/// A blink is over after a third of a second, so the moments beside a good one are tried as well.
+const BESIDE: [i64; 3] = [0, 2 * TICKS_PER_SECOND / 5, -2 * TICKS_PER_SECOND / 5];
 
 /// Where a title has room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -144,32 +149,51 @@ pub fn judge(frame: &Frame, shape: f64) -> Option<Judged> {
     Some(Judged { room, worth })
 }
 
-/// The best ones that are not next to each other, in the order of the video.
-fn choose(mut all: Vec<Moment>, duration: Ticks) -> Vec<Moment> {
+/// Whether nobody who matters in the picture has their eyes closed or turned away. Faces less than half
+/// as wide as the largest one are those of people in the background. True when nobody is found.
+fn awake(faces: &[Face]) -> bool {
+    let largest = faces.iter().map(|face| face.width).fold(0.0, f32::max);
+    let mut near = faces.iter().filter(|face| face.width * 2.0 >= largest);
+    near.all(|face| face.open.is_some_and(|open| open >= OPEN))
+}
+
+/// The best ones that are not next to each other, in the order of the video. `look` has the last word on
+/// each, and may move it a little.
+fn choose(
+    mut all: Vec<Moment>,
+    duration: Ticks,
+    look: &mut dyn FnMut(Moment) -> Result<Option<Moment>>,
+) -> Result<Vec<Moment>> {
     all.sort_by(|a, b| b.worth.total_cmp(&a.worth));
     let apart = (duration.0 / (2 * OFFERED as i64)).min(10 * TICKS_PER_SECOND);
     let mut chosen: Vec<Moment> = Vec::new();
     for moment in all {
         let far = |other: &Moment| (other.at.0 - moment.at.0).abs() >= apart;
         if chosen.len() < OFFERED && chosen.iter().all(far) {
-            chosen.push(moment);
+            chosen.extend(look(moment)?);
         }
     }
     chosen.sort_by_key(|moment| moment.at);
-    chosen
+    Ok(chosen)
 }
 
 fn search(
     project: &Project,
     root: PathBuf,
     cutout: Option<Arc<dyn CutoutResolver>>,
+    faces: Option<PathBuf>,
     cancel: &CancelToken,
 ) -> Result<Vec<Moment>> {
+    let faces = faces.map(Faces::load).transpose();
+    let faces = faces.map_err(|error| AppError::state(error.to_string()))?;
     let canvas = &project.canvas;
     let (width, height) = (f64::from(canvas.width), f64::from(canvas.height));
+    let scale = |side: f64| {
+        let least = reframe_render::options::MIN_PREVIEW_SCALE;
+        (side / width.max(height)).clamp(least, 1.0)
+    };
     let options = RenderOptions {
-        preview_scale: (SIDE / width.max(height))
-            .clamp(reframe_render::options::MIN_PREVIEW_SCALE, 1.0),
+        preview_scale: scale(SIDE),
         use_proxies: true,
         ..RenderOptions::default()
     };
@@ -181,22 +205,56 @@ fn search(
     let looks = LOOKS.min(duration.0 / frame).max(1);
     let mut found = Vec::new();
     for n in 0..looks {
-        if cancel.is_cancelled() {
-            return Err(AppError::Media(reframe_media::MediaError::Cancelled));
-        }
+        stop_if(cancel)?;
         let at = Ticks((duration.0 * (2 * n + 1) / (2 * looks)) / frame * frame);
         let picture = renderer.render_frame(project, at)?;
         if let Some(Judged { room, worth }) = judge(&picture, width / height) {
             found.push(Moment { at, room, worth });
         }
     }
-    Ok(choose(found, duration))
+    let Some(faces) = faces else {
+        return choose(found, duration, &mut |moment| Ok(Some(moment)));
+    };
+    let large = Quality {
+        scale: scale(FACE_SIDE),
+        use_proxies: true,
+    };
+    choose(found, duration, &mut |moment| {
+        for beside in BESIDE {
+            stop_if(cancel)?;
+            let at = Ticks((moment.at.0 + beside) / frame * frame);
+            if at.0 < 0 || at >= duration {
+                continue;
+            }
+            let picture = renderer.render_frame_with(project, at, large)?;
+            let seen = faces.find(&picture);
+            if !awake(&seen.map_err(|error| AppError::state(error.to_string()))?) {
+                continue;
+            }
+            if beside == 0 {
+                return Ok(Some(moment));
+            }
+            if let Some(Judged { room, worth }) = judge(&small(&picture), width / height) {
+                return Ok(Some(Moment { at, room, worth }));
+            }
+        }
+        Ok(None)
+    })
+}
+
+fn stop_if(cancel: &CancelToken) -> Result<()> {
+    match cancel.is_cancelled() {
+        true => Err(AppError::Media(reframe_media::MediaError::Cancelled)),
+        false => Ok(()),
+    }
 }
 
 #[derive(Default)]
 pub struct MomentJob {
     running: Option<(u64, CancelToken)>,
     last: Option<std::result::Result<Vec<Moment>, String>>,
+    /// Whether it looks for open eyes.
+    eyes: bool,
 }
 
 impl Drop for MomentJob {
@@ -213,12 +271,14 @@ impl MomentJob {
         project: Project,
         root: PathBuf,
         cutout: Option<Arc<dyn CutoutResolver>>,
+        faces: Option<PathBuf>,
         sink: EventSink,
     ) -> Result<MomentJob> {
+        let eyes = faces.is_some();
         let cancel = CancelToken::new();
         let stop = cancel.clone();
         let run = move || {
-            let found = search(&project, root, cutout, &stop);
+            let found = search(&project, root, cutout, faces, &stop);
             let result = found.map_err(|error| match error.is_cancelled() {
                 true => String::new(),
                 false => error.to_string(),
@@ -232,6 +292,7 @@ impl MomentJob {
         Ok(MomentJob {
             running: Some((id, cancel)),
             last: None,
+            eyes,
         })
     }
 
@@ -250,7 +311,9 @@ impl MomentJob {
             (Some(_), _) => json!({ "state": "running" }),
             (None, None) => json!({ "state": "idle" }),
             (None, Some(Err(error))) => json!({ "state": "failed", "error": error }),
-            (None, Some(Ok(moments))) => json!({ "state": "finished", "moments": moments }),
+            (None, Some(Ok(moments))) => {
+                json!({ "state": "finished", "moments": moments, "eyes": self.eyes })
+            }
         }
     }
 }
@@ -298,10 +361,33 @@ mod tests {
         let all: Vec<Moment> = (0..60)
             .map(|n| moment(n, f64::from(n as i32 % 7) / 7.0))
             .collect();
-        let chosen = choose(all, Ticks(60 * second));
+        let long = Ticks(60 * second);
+        let chosen = choose(all.clone(), long, &mut |moment| Ok(Some(moment))).unwrap();
         assert_eq!(chosen.len(), OFFERED);
         let apart = |pair: &[Moment]| pair[1].at.0 - pair[0].at.0 >= 5 * second;
         assert!(chosen.windows(2).all(apart), "{chosen:?}");
+        // The next best ones take the place of those that somebody blinks in.
+        let blinks = |moment: &Moment| moment.at.0 / second % 7 == 6;
+        let mut look = |moment: Moment| Ok((!blinks(&moment)).then_some(moment));
+        let awake = choose(all, long, &mut look).unwrap();
+        assert_eq!(awake.len(), OFFERED);
+        assert!(!awake.iter().any(blinks), "{awake:?}");
+    }
+
+    #[test]
+    fn closed_eyes_count_when_they_are_of_somebody_near() {
+        let face = |width: f32, open: Option<f32>| Face {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height: width,
+            sure: 0.9,
+            open,
+        };
+        assert!(awake(&[]));
+        assert!(awake(&[face(200.0, Some(0.3)), face(60.0, Some(0.02))]));
+        assert!(!awake(&[face(200.0, Some(0.3)), face(150.0, Some(0.02))]));
+        assert!(!awake(&[face(200.0, None)]));
     }
 
     #[test]

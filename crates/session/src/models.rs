@@ -29,6 +29,9 @@ pub const BETTER_TRANSCRIBE_MODEL: &str = "whisper-base-q5_1";
 /// The voice-activity model gating the transcriber.
 pub const VAD_MODEL: &str = "silero-vad-ggml";
 
+/// Finds faces and how open their eyes are.
+pub const FACE_MODEL: &str = "face-landmarker";
+
 impl EditorState {
     /// Where the user's installed models live: `<config dir>/models` unless
     /// [`EditorState::set_models_dir`] named a folder. Nothing here ever reaches the network; the

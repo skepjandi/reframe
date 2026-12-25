@@ -77,7 +77,7 @@ pub struct Way {
 }
 
 pub(crate) fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
-    let clip = project.timeline.clip(id);
+    let clip = project.clip(id);
     clip.ok_or_else(|| AppError::missing("the graphic is gone"))
 }
 
@@ -86,8 +86,12 @@ fn scale_of(map: Affine) -> f64 {
 }
 
 impl EditorState {
-    /// The time in a clip that the player shows, or the nearest one.
+    /// The time in a clip that the player shows, or the nearest one. A still has no other than its
+    /// start.
     fn time_in(&self, clip: &Clip) -> Ticks {
+        if self.project().still_of(clip.id).is_some() {
+            return Ticks::ZERO;
+        }
         let last = Ticks((clip.duration.0 - 1).max(0));
         Ticks((self.playhead.0 - clip.start.0).clamp(0, last.0))
     }
@@ -109,11 +113,18 @@ impl EditorState {
             time,
             motions: &motions,
         };
-        let canvas = [project.canvas.width, project.canvas.height].map(f64::from);
+        let canvas = project.size_around(clip.id).map(f64::from);
         let arranger = Arranger::new(clip, canvas, moment, &reframe_render::node_text_size);
         let arranger = arranger.ok_or_else(|| AppError::state("that is not a graphic"))?;
-        let map = crate::snapshots::graphic_on_canvas(project, clip, time, arranger.frame);
+        let map = crate::snapshots::graphic_on_canvas(canvas, clip, time, arranger.frame);
         Ok(f(&arranger, map))
+    }
+
+    fn refuse_to_move_a_still(&self, clip: Id) -> Result<()> {
+        match self.project().still_of(clip) {
+            Some(_) => Err(AppError::state("a still does not move")),
+            None => Ok(()),
+        }
     }
 
     fn open_clip(&self) -> Result<Id> {
@@ -134,7 +145,7 @@ impl EditorState {
         let Some(open) = self.drawing.clip else {
             return;
         };
-        let clip = self.doc.project().timeline.clip(open);
+        let clip = self.doc.project().clip(open);
         let Some(ClipKind::Graphic(graphic)) = clip.map(|clip| &clip.kind) else {
             self.drawing.clip = None;
             self.drawing.group = None;
@@ -166,7 +177,9 @@ impl EditorState {
         }
         self.select(&[id], crate::selection::SelectMode::Replace);
         // Handles need a moment at which the graphic is on the picture.
-        if self.playhead < clip.start || self.playhead.0 >= clip.start.0 + clip.duration.0 {
+        let shown = clip.start.0..clip.start.0 + clip.duration.0;
+        let is_still = self.project().still_of(id).is_some();
+        if !is_still && !shown.contains(&self.playhead.0) {
             self.seek(clip.start)?;
         }
         self.drawing.clip = Some(id);
