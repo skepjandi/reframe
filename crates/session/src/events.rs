@@ -11,6 +11,8 @@ use reframe_core::Id;
 pub enum Event {
     /// A new preview picture was published (its generation).
     PreviewReady(u64),
+    /// There are more pictures of the versions to choose from.
+    VersionsDrawn,
     /// Poster, waveform and similar background work for an asset finished.
     MediaReady(Id),
     MediaFailed(Id, String),

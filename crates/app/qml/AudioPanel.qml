@@ -16,6 +16,8 @@ ColumnLayout {
     signal recordCancelRequested
     signal importRequested
     signal extractRequested
+    signal libraryRequested
+    signal suggestRequested
 
     spacing: Theme.space1
     ActionRow {
@@ -25,6 +27,22 @@ ColumnLayout {
         subtitle: "Music, voice notes or sound effects"
         name: "Add audio from device"
         onActivated: root.importRequested()
+    }
+    ActionRow {
+        Layout.fillWidth: true
+        icon: "package"
+        title: "Sounds and music in the library"
+        subtitle: "Effects and loops you may use in any video"
+        name: "Open sounds and music in the library"
+        onActivated: root.libraryRequested()
+    }
+    ActionRow {
+        Layout.fillWidth: true
+        icon: "sparkles"
+        title: "Suggest sounds"
+        subtitle: "Quiet effects on cuts, transitions and entrances"
+        name: "Suggest sounds for cuts and entrances"
+        onActivated: root.suggestRequested()
     }
     ActionRow {
         Layout.fillWidth: true

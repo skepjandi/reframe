@@ -15,6 +15,8 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Architecture](./architecture.md) | Crates, trust zones, threads, data flow, the "core is UI-agnostic" rule, platforms |
 | [Qt Shell](./qt-shell.md) | Why Qt, QML / `Editor` object / `EditorState` layers, desktop and touch layouts, **Qt licensing and the iOS problem**, mobile build status |
 | [App Session](./app-session.md) | The `crates/app` editor session: `EditorState` and the `Editor` object, every action, the published JSON, workers, and the current QML wiring state |
+| [Transparency and image sequences](./transparency.md) | Exports without a background, PNG sequences, animated WebP, and how soft edges stay clean |
+| [Timelines for Other Editors](./timeline-export.md) | The cut as an OpenTimelineIO file: what goes along and what does not |
 | [Media Engine](./media-engine.md) | Time, decode, GPU compositing, audio, export, FFmpeg policy, per-platform codecs, performance |
 | [Mobile Build](./mobile-build.md) | Android and iOS build and self-test status, packaging scripts, evidence tables |
 | [VM Testing](./vm-testing.md) | Driving the macOS app in a Tart virtual machine without touching the host desktop: boot, input, accessibility tree, exports, limits |
@@ -35,6 +37,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Chat and AI Settings](./chat-and-ai-settings.md) | The Chat workspace, providers, keys, consent and what was sent |
 | [Agent Skills](./agent-skills.md) | Editing know-how for agents: the built-in skills, trust, writing your own, installing them for other agents |
 | [Agent Helpers](./agent-helpers.md) | Agents that do a part of the work and bring back a result: rights, budgets, writing your own |
+| [Library](./library.md) | Icons, shapes, backgrounds, sounds and music that come with reframe, folders of the user, and whose work a file is |
 | [Agent Evaluation](./agent-evaluation.md) | Tasks for the agent, graded by the project that comes out: running them, comparing, writing one |
 | [Footage Index](./footage-index.md) | What is known about media files (speech, shots, sound): how it is made, stored and read by the agent's tools |
 | [Edit Checks](./edit-checks.md) | Mistakes in an edit that can be measured, and numbers about its pace: `check_edit` and `reframe check` |

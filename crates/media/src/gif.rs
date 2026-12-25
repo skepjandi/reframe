@@ -340,7 +340,7 @@ impl GifEncoder {
     }
 
     /// Adds the picture shown at frame `index` of the GIF's frame rate; indices must increase.
-    /// A picture stays up until the next one's index (gaps hold it longer).
+    /// A picture stays up until the next one that looks different (gaps hold it longer).
     pub fn push_frame(&mut self, frame: &Frame, index: i64) -> Result<()> {
         self.cancel.check()?;
         if frame.width() != self.settings.width || frame.height() != self.settings.height {
@@ -363,12 +363,21 @@ impl GifEncoder {
             return Err(MediaError::NonMonotonic { last, got: index });
         }
         let quantized = quantize(frame, self.settings.dither);
+        self.last_index = Some(index);
+        self.frames += 1;
+        // A picture that does not change is written once and stays longer.
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.quantized == quantized)
+        {
+            return Ok(());
+        }
         if let Some(pending) = self.pending.take() {
             let delay = self.delay_between(pending.index, index);
             self.write(pending.quantized, delay)?;
         }
         self.pending = Some(Pending { quantized, index });
-        self.last_index = Some(index);
         Ok(())
     }
 
@@ -403,20 +412,18 @@ impl GifEncoder {
         };
         writer
             .write_frame(&frame)
-            .map_err(|e| gif_error(&self.part, e))?;
-        self.frames += 1;
-        Ok(())
+            .map_err(|e| gif_error(&self.part, e))
     }
 
     /// Writes the last picture (held for one frame), closes the file and renames it into place.
     pub fn finish(mut self) -> Result<ExportSummary> {
         self.cancel.check()?;
-        let Some(last) = self.pending.take() else {
+        let (Some(last), Some(end)) = (self.pending.take(), self.last_index) else {
             return Err(MediaError::InvalidArgument(
                 "no frames were pushed".to_owned(),
             ));
         };
-        let delay = self.delay_between(last.index, last.index + 1);
+        let delay = self.delay_between(last.index, end + 1);
         self.write(last.quantized, delay)?;
         // Dropping the encoder writes the trailer and flushes the buffer.
         drop(self.writer.take());

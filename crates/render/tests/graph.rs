@@ -1537,12 +1537,16 @@ fn text_scales_with_the_preview() {
 
 /// Six frames of one grey, where a proxy belongs.
 fn flat_proxy(path: &std::path::Path, grey: u8) {
+    flat_video(path, 32, 24, grey);
+}
+
+fn flat_video(path: &std::path::Path, w: u32, h: u32, grey: u8) {
     use reframe_media::{Container, Encoder, ExportSettings, VideoCodec};
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let mut settings = ExportSettings::new(32, 24, fps(), VideoCodec::H264, Container::Mp4);
+    let mut settings = ExportSettings::new(w, h, fps(), VideoCodec::H264, Container::Mp4);
     settings.hardware = HwPolicy::Off;
     let mut encoder = Encoder::create(path, &settings).unwrap();
-    let frame = Frame::filled(32, 24, [grey, grey, grey, 255]).unwrap();
+    let frame = Frame::filled(w, h, [grey, grey, grey, 255]).unwrap();
     for n in 0..6 {
         encoder.push_video(&frame, n).unwrap();
     }
@@ -1552,12 +1556,14 @@ fn flat_proxy(path: &std::path::Path, grey: u8) {
 #[test]
 fn proxies_are_used_only_when_asked_and_present() {
     let mut fx = Fixture::new();
-    let a = fx.video("a.mkv", 6);
+    flat_video(&fx.media("a.mp4"), W, H, 90);
+    let a = fx.asset(AssetKind::Video, "a.mp4");
     fx.main_clip(a, 0, 6, 0);
     let proxy = fx.root().join(format!("cache/proxies/{}.mp4", a.0));
     flat_proxy(&proxy, 250);
     let plain = fx.renderer().render_frame(&fx.project, at(2)).unwrap();
-    assert_eq!(px(&plain, 5, 5), palette(2), "proxies off: the original");
+    let original = [90, 90, 90, 255];
+    assert_px(&plain, 5, 5, original, 8, "proxies off: the original");
     let with = Renderer::new(
         fx.root(),
         RenderOptions {
@@ -1585,11 +1591,19 @@ fn proxies_are_used_only_when_asked_and_present() {
     with.clear_caches();
     std::fs::remove_file(&proxy).unwrap();
     let missing = with.render_frame(&fx.project, at(2)).unwrap();
-    assert_eq!(
-        px(&missing, 5, 5),
-        palette(2),
-        "no proxy file: falls back to the original"
-    );
+    let why = "no proxy file: falls back to the original";
+    assert_px(&missing, 5, 5, original, 8, why);
+
+    // A proxy has no transparency, so a video that has some is always shown as it is.
+    let mut clear = Fixture::new();
+    let a = clear.video("a.mkv", 6);
+    clear.main_clip(a, 0, 6, 0);
+    let proxy = clear.root().join(format!("cache/proxies/{}.mp4", a.0));
+    flat_proxy(&proxy, 250);
+    let options = with.options();
+    let with = Renderer::new(clear.root(), options).unwrap();
+    let shown = with.render_frame(&clear.project, at(2)).unwrap();
+    assert_eq!(px(&shown, 5, 5), palette(2));
 }
 
 #[test]

@@ -88,6 +88,51 @@ Projects from before keep the camera moves they have, as keyframes.
 
 Not verified: a real update from an older version, and the size of the packages.
 
+### feat(app): compare versions and pick one
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- Where taste decides, the agent can now offer two to four versions, for example of an opening or a look. You see them side by side in a loop, pick one, or say what to mix. Nothing is in your project before you pick, and picking is one undo step.
+- You can change your mind afterwards: another version takes the place of the first.
+- *Offer versions to choose from* in *AI settings* switches it off.
+
+Not verified: with a real model, and on a phone.
+
+### feat(app): a library with icons, backgrounds, sounds and music
+
+**Area:** `feat(app)`, `feat(audio)`, `feat(core)`
+
+- *Library* has over 2,100 icons and shapes, 11 moving backgrounds, 43 sound effects, 12 music loops and the stickers, with a search and favourites, all without a download. Sounds can be heard before they are added, and music goes on until the end of your video.
+- Choose folders of your own to have their files in the same search.
+- *Suggest sounds* puts quiet effects on cuts, transitions and entrances. One undo takes them away.
+- Keep source and licence with every file. The export warns about licences that do not allow commercial use or changes, and can write a file with the credits beside the video.
+- The sounds are made on your device now, so the app is 1.8 MB smaller although there are six times as many.
+
+Not verified: how the sounds are liked, and the panel on a real phone.
+
+### feat(render): export without a background
+
+**Area:** `feat(render)`, `feat(media)`, `feat(app)`
+
+- *No background* in the export keeps the video transparent, for WebM, GIF and the new formats ProRes 4444, PNG pictures and animated WebP. Soft edges and shadows stay clean.
+- Export one clip on its own, such as a title for a stream.
+- *Export the cut for another editor* can take text, graphics and clips with effects along as finished, transparent videos.
+- Transparent WebM files are transparent in reframe as well, instead of black.
+- GIFs in which pictures stand still are smaller.
+- A cover picture is no longer offered for MOV, where the export refused it.
+
+Not verified: opening the files in other editors and in OBS.
+
+### feat(app): take the cut to another editor
+
+**Area:** `feat(app)`, `feat(cli)`
+
+- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
+- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
+- The same from the command line: `reframe timeline <project> <file.otio>`.
+
+Not verified: opening the file in another editor.
+
 ### fix(core): a speed curve no longer pulls sound and picture apart
 
 **Area:** `fix(core)`

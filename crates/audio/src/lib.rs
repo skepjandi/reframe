@@ -7,6 +7,7 @@ pub mod dsp;
 pub mod error;
 pub mod fade;
 pub mod fft;
+pub mod library;
 pub mod loudness;
 pub mod mixer;
 pub mod peaks;

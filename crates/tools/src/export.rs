@@ -35,6 +35,8 @@ pub struct Export {
     pub to: Option<Time>,
     /// Bring the sound to this loudness, such as -14
     pub loudness: Option<f64>,
+    /// No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp`
+    pub transparent: Option<bool>,
 }
 
 fn is_plain(name: &str) -> bool {
@@ -115,8 +117,11 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
     };
     let id = args.preset.as_deref().unwrap_or("mp4-h264");
     let presets = &reframe_session::registries::registries().export_presets;
-    let preset = Preset::parse(id).ok_or_else(|| {
+    // A folder of pictures cannot be shown in the chat; the user exports those in the editor.
+    let file = |preset: &Preset| *preset != Preset::Pngs;
+    let preset = Preset::parse(id).filter(file).ok_or_else(|| {
         let known = presets.iter().map(|preset| preset.id.as_str());
+        let known = known.filter(|id| *id != Preset::Pngs.name());
         ToolError::unknown("export preset", id, known).at("preset")
     })?;
     let rate = state.project().canvas.frame_rate;
@@ -136,6 +141,7 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
     settings.short_side = args.short_side;
     (settings.start, settings.end) = (start, end);
     settings.loudness = args.loudness;
+    settings.transparent = args.transparent.unwrap_or(false);
     state.start_export(&settings)?;
     Ok(Job::Export)
 }

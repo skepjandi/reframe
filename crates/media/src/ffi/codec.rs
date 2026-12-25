@@ -83,8 +83,21 @@ impl Decoder {
                 (*par).codec_type == sys::AVMEDIA_TYPE_VIDEO,
             )
         };
-        // SAFETY: avcodec_find_decoder takes any id; returns null or a static codec.
-        let codec = unsafe { sys::avcodec_find_decoder(codec_id) };
+        // FFmpeg's own decoders for VP8 and VP9 leave transparency out.
+        let sees_alpha = match codec_id {
+            sys::AV_CODEC_ID_VP9 if input.alpha_beside(stream) => Some(c"libvpx-vp9"),
+            sys::AV_CODEC_ID_VP8 if input.alpha_beside(stream) => Some(c"libvpx"),
+            _ => None,
+        };
+        // SAFETY: the names are NUL-terminated and avcodec_find_decoder takes any id; both return
+        // null or a static codec.
+        let codec = unsafe {
+            let named = sees_alpha.map(|name| sys::avcodec_find_decoder_by_name(name.as_ptr()));
+            match named.filter(|codec| !codec.is_null()) {
+                Some(codec) => codec,
+                None => sys::avcodec_find_decoder(codec_id),
+            }
+        };
         if codec.is_null() {
             // SAFETY: avcodec_get_name returns a static string for any id.
             let name = unsafe { CStr::from_ptr(sys::avcodec_get_name(codec_id)) }
@@ -118,7 +131,7 @@ impl Decoder {
             };
             (*ctx).thread_count = 0;
         }
-        if is_video && hw != HwPolicy::Off {
+        if is_video && hw != HwPolicy::Off && sees_alpha.is_none() {
             decoder.attach_hardware(hw)?;
         }
         // SAFETY: ctx is configured; no options dictionary.
@@ -386,7 +399,7 @@ impl EncoderContext {
                 .find(|f| supported.contains(f));
             if format.is_none() && v.exact_format {
                 return Err(MediaError::InvalidSettings(
-                    "it does not take 10 bits per colour".to_owned(),
+                    "it does not take what this file stores".to_owned(),
                 ));
             }
             let format = format

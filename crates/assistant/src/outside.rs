@@ -403,6 +403,7 @@ impl Outside {
             what: Asked::Question(Question {
                 question: format!("Outside of reframe: {}", asked.title),
                 options: asked.options.iter().map(|o| o.name.clone()).collect(),
+                versions: Vec::new(),
             }),
         })
     }

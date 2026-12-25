@@ -24,6 +24,8 @@ pub struct RenderOptions {
     /// Place and mix layers on the graphics card where that is faster. Its pictures differ from the
     /// processor's by at most a rounding step, and from card to card.
     pub graphics_card: bool,
+    /// Leave out the canvas background: what nothing covers is transparent.
+    pub no_background: bool,
 }
 
 impl Default for RenderOptions {
@@ -34,6 +36,7 @@ impl Default for RenderOptions {
             hardware: HwPolicy::Auto,
             hdr_to_sdr: HdrToSdr::Automatic,
             graphics_card: false,
+            no_background: false,
         }
     }
 }
@@ -48,6 +51,7 @@ impl RenderOptions {
             hardware: HwPolicy::Off,
             hdr_to_sdr: HdrToSdr::Automatic,
             graphics_card: false,
+            no_background: false,
         }
     }
 

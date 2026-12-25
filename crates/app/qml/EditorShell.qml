@@ -51,6 +51,7 @@ FocusScope {
         { id: "media", icon: "folder", label: "Media" },
         { id: "audio", icon: "audio-lines", label: "Audio" },
         { id: "text", icon: "type", label: "Text" },
+        { id: "library", icon: "package", label: "Library" },
         { id: "stickers", icon: "sticker", label: "Stickers" },
         { id: "templates", icon: "layout-list", label: "Templates" },
         { id: "charts", icon: "chart-spline", label: "Charts" },
@@ -116,6 +117,7 @@ FocusScope {
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? "Save a copy" : "Save project as", icon: "file-text" })
+    readonly property var otherEditorEntry: ({ id: "timeline", label: "Export the cut for another editor", icon: "upload" })
     readonly property var notesEntry: ({ id: "notes", label: "Notes on the picture", icon: "pencil" })
     readonly property var agentEntry: ({ id: "agent", label: "AI settings", icon: "bot" })
     readonly property var checkEntry: ({ id: "check", label: "Check the edit", icon: "list-checks" })
@@ -123,6 +125,7 @@ FocusScope {
     readonly property var licencesEntry: ({ id: "licences", label: "Licences", icon: "file-text" })
     signal saveAsRequested
     signal exportRequested
+    signal timelineExportRequested
     signal undoRequested
     signal redoRequested
     signal playToggled(bool playing)
@@ -258,6 +261,7 @@ FocusScope {
         else if (id === "open") root.openRequested()
         else if (id === "save") root.saveRequested()
         else if (id === "saveas") root.saveAsRequested()
+        else if (id === "timeline") root.timelineExportRequested()
         else if (id === "licences") root.licencesRequested()
         else if (id === "agent") root.agentSettingsRequested()
         else if (id === "models") root.modelSettingsRequested()
@@ -876,7 +880,8 @@ FocusScope {
             { id: "save", label: "Save project", icon: "save" },
             saveAsEntry,
             checkEntry,
-            notesEntry,
+            notesEntry
+        ], root.library ? [] : [otherEditorEntry], [
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard" }],
                  [agentEntry, modelsEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))

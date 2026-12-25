@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::{
-    Bright, DeepFrame, Fine, Frame, HdrFrame, MAX_DIMENSION, Picture, PictureSample, Raster, Sample,
+    Bright, DeepFrame, Fine, Frame, HdrFrame, MAX_DIMENSION, Picture, PictureKind, PictureSample,
+    Raster, Sample,
 };
 
 use crate::colour::{Conversion, HdrConversion, fine_signal, white_code};
@@ -485,9 +486,29 @@ impl VideoDecoder {
                 ),
             });
         }
-        let picture = S::convert(self, RawPicture(raw))?;
+        let alpha = match self.conversion.is_some() || S::KIND != PictureKind::Normal {
+            true if self.info.has_alpha => Some(self.alpha(&mut raw)?),
+            _ => None,
+        };
+        let mut picture = S::convert(self, RawPicture(raw))?;
+        if let Some(alpha) = alpha {
+            let (from, _) = alpha.data().as_chunks::<4>();
+            let (to, _) = picture.data_mut().as_chunks_mut::<4>();
+            for (to, from) in to.iter_mut().zip(from) {
+                to[3] = S::alpha_from_level(f32::from(from[3]));
+            }
+        }
         self.counters.frames_converted += 1;
         rotate_frame(&picture, self.info.rotation)
+    }
+
+    /// How visible each pixel is, in the fourth channel. The conversions of deep pictures know
+    /// three.
+    fn alpha(&mut self, raw: &mut RawFrame) -> Result<Frame> {
+        raw.ensure_colorspace(is_hd(raw));
+        let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
+        self.scaler.convert(raw, &mut rgba)?;
+        rgba.to_rgba_frame()
     }
 
     fn white(&self) -> f32 {

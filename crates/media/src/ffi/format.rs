@@ -303,6 +303,17 @@ impl Input {
         self.stream_ptr(index).map(|s| unsafe { (*s).codecpar })
     }
 
+    /// Whether the stream keeps its transparency beside the pictures, as WebM does.
+    pub(crate) fn alpha_beside(&self, index: usize) -> bool {
+        // SAFETY: stream_ptr yields a valid stream; the key is NUL-terminated, and a found entry
+        // has a NUL-terminated value that lives as long as the stream.
+        self.stream_ptr(index).is_some_and(|stream| unsafe {
+            let key = c"alpha_mode".as_ptr();
+            let entry = sys::av_dict_get((*stream).metadata, key, std::ptr::null(), 0);
+            !entry.is_null() && CStr::from_ptr((*entry).value) == c"1"
+        })
+    }
+
     pub(crate) fn describe(&self, index: usize) -> Option<StreamDesc> {
         let stream = self.stream_ptr(index)?;
         // SAFETY: stream is a valid stream owned by self.ctx; codecpar is always allocated, and
@@ -382,7 +393,7 @@ impl Input {
                 width: (*par).width,
                 height: (*par).height,
                 pixel_format_name,
-                has_alpha,
+                has_alpha: has_alpha || self.alpha_beside(index),
                 bit_depth,
                 sample_rate: (*par).sample_rate,
                 channels: (*par).ch_layout.nb_channels,

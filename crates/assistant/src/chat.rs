@@ -225,6 +225,9 @@ pub enum Question {
     Choice {
         question: String,
         options: Vec<String>,
+        /// See [`reframe_tools::Question`].
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        versions: Vec<u32>,
     },
     /// Whether to download on-device models.
     Models {
@@ -617,6 +620,7 @@ impl Chat {
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),
                     options: question.options.clone(),
+                    versions: question.versions.clone(),
                 },
                 Asked::Models(offer) => Question::Models {
                     names: offer.names.clone(),
@@ -904,6 +908,7 @@ mod tests {
             what: Asked::Question(reframe_tools::Question {
                 question: "Which one?".into(),
                 options: vec!["A".into()],
+                versions: Vec::new(),
             }),
         };
         let mut chat = Chat::default();

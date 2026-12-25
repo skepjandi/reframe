@@ -1,7 +1,8 @@
 import QtQuick
 
 // One entry of the chat, by its kind. Properties: entry (its JSON), comparing (the turn that is
-// compared, or ""), working, drafts (numbers of those that wait), looking (the one that is shown).
+// compared, or ""), working, drafts (numbers of those that wait), looking (the one that is shown),
+// offer (the versions to choose from, or null).
 // `run(action, arguments)` is the assistant's action.
 Item {
     id: root
@@ -10,6 +11,8 @@ Item {
     property string comparing: ""
     property bool working: false
     property var drafts: []
+    property var offer: null
+    signal versionsRequested(int ask)
     property var looking: null
     readonly property var item: JSON.parse(entry)
     readonly property string kind: item.kind || ""
@@ -186,6 +189,11 @@ Item {
         id: ask
         ChatCard {
             item: root.item
+            comparable: {
+                var mine = root.item.question.versions || []
+                return root.offer !== null && root.offer.versions.some(function (version) { return mine.indexOf(version.draft) >= 0 })
+            }
+            onCompareRequested: root.versionsRequested(root.item.answer === null ? root.item.ask : -1)
             onDecided: decision => root.run("answer", { ask: root.item.ask, decision: decision })
             onReplied: text => root.run("answer", { ask: root.item.ask, text: text })
         }

@@ -265,6 +265,18 @@ Effect: view.
 | `options` | list of string | 2 to 5 answers to choose from; the user may also write one |
 | `question` | string |  |
 
+## `offer_versions`
+
+Let the user compare 2 to 4 versions side by side and pick one; only that one comes into the project, as one undo step. For what is a matter of taste, such as a title, a look or an opening, when the versions really differ. Not for small edits.
+
+Effect: view.
+
+| Argument | Kind | About |
+|---|---|---|
+| `from` | string, optional | Where the part to compare begins. Without it, shortly before the first difference |
+| `question` | string | What the user decides, such as "Which opening?" |
+| `versions` | list of object | 2 to 4 |
+
 ## `draft`
 
 Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where.
@@ -292,6 +304,7 @@ Effect: file.
 | `preset` | string, optional | From `list_catalog` export_presets; `mp4-h264` without it |
 | `short_side` | integer, optional | The shorter side in pixels, such as 1080 |
 | `to` | string, optional |  |
+| `transparent` | boolean, optional | No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp` |
 
 ## What no tool does
 
@@ -333,6 +346,14 @@ Effect: file.
 | `licences` | a page for people |
 | `licence_text` | a page for people |
 | `import_bundled` | the media of the project are what the user chose |
+| `search_library` | icons, backgrounds and sounds are the user's to choose for now |
+| `add_from_library` | icons, backgrounds and sounds are the user's to choose for now |
+| `listen_to_library` | for the user's ears |
+| `set_favourite` | the user's own list |
+| `set_library_folder` | the user's own folders |
+| `suggest_sounds` | one tap for the user |
+| `set_credit` | whose work a file is, only the user knows |
+| `credits` | for publishing the video |
 | `import_media` | it takes a path on this computer |
 | `start_import` | it takes a path on this computer |
 | `cancel_import` | imports are started by the user |
@@ -342,6 +363,7 @@ Effect: file.
 | `pick_color` | for clicking on the picture |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
+| `export_timeline` | the user takes the cut to another program |
 | `set_brand` | what a kit contains is up to the user |
 | `save_kit` | the kits of the user are theirs |
 | `delete_kit` | the kits of the user are theirs |

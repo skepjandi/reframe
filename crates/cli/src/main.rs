@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use reframe_core::camera;
 use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
+use reframe_core::otio;
 use reframe_core::store::{ProjectStore, StoreError};
 use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
 
@@ -83,6 +84,16 @@ enum Command {
         #[command(subcommand)]
         command: OpsCommand,
     },
+    /// Write the cut for another editor, as an OpenTimelineIO file (.otio), and list what it lacks.
+    Timeline {
+        folder: PathBuf,
+        file: PathBuf,
+        /// What goes along as finished, transparent clips in a folder beside the file: `graphics`
+        /// (text, graphics, stickers) or `effects` (also clips with effects).
+        #[cfg(feature = "render")]
+        #[arg(long, value_parser = render_cmd::parse_draw)]
+        draw: Option<otio::Draw>,
+    },
     /// Import and export caption files (SRT, WebVTT, LRC, ASS).
     Captions {
         #[command(subcommand)]
@@ -127,7 +138,8 @@ enum Command {
         /// The file to write; its extension picks the preset unless `--preset` is given.
         #[arg(long)]
         out: PathBuf,
-        /// mp4-h264, mov-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mp3, wav, flac, m4a, ogg or gif.
+        /// mp4-h264, mov-h264, mp4-hevc, webm-vp9, webm-av1, mkv-ffv1, mov-prores4444, mp3, wav, flac,
+        /// m4a, ogg, gif, webp (animated) or png-sequence (a folder named after the file).
         #[arg(long, value_parser = render_cmd::parse_preset)]
         preset: Option<reframe_render::Preset>,
         /// How a video file stores colours: normal (8-bit), deep (10-bit), hlg or pq. HDR (hlg, pq)
@@ -167,6 +179,13 @@ enum Command {
         /// The timeline time of the cover picture (seconds or `42f`).
         #[arg(long, value_parser = render_cmd::parse_time)]
         cover_at: Option<render_cmd::TimeArg>,
+        /// Leave out the canvas background. For webm-vp9, mov-prores4444, mkv-ffv1, gif, webp and
+        /// png-sequence.
+        #[arg(long)]
+        transparent: bool,
+        /// Only the clip with this id, where it lies on the canvas and as long as it is.
+        #[arg(long)]
+        clip: Option<u64>,
         /// Software decode and encode only (reproducible across machines).
         #[arg(long)]
         software: bool,
@@ -359,6 +378,12 @@ fn run(command: Command) -> Result<(), String> {
                     dry_run,
                 },
         } => ops_apply(&folder, &ops, dry_run),
+        #[cfg(feature = "render")]
+        Command::Timeline { folder, file, draw } => {
+            render_cmd::timeline(&folder, &file, draw.unwrap_or(otio::Draw::Nothing))
+        }
+        #[cfg(not(feature = "render"))]
+        Command::Timeline { folder, file } => timeline_export(&folder, &file),
         Command::Captions { command } => match command {
             CaptionsCommand::Import {
                 folder,
@@ -401,6 +426,8 @@ fn run(command: Command) -> Result<(), String> {
             upscale,
             cover,
             cover_at,
+            transparent,
+            clip,
             software,
             batch,
             progress,
@@ -420,6 +447,8 @@ fn run(command: Command) -> Result<(), String> {
                 upscale,
                 cover,
                 cover_at,
+                transparent,
+                clip: clip.map(reframe_core::Id),
                 software,
                 batch,
                 progress,
@@ -753,6 +782,33 @@ fn captions_export(
         file.display()
     );
     Ok(())
+}
+
+#[cfg(not(feature = "render"))]
+fn timeline_export(folder: &Path, file: &Path) -> Result<(), String> {
+    let store = open(folder)?;
+    // Other programs start in another folder.
+    let root = std::path::absolute(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let url = |asset: &reframe_core::Asset| otio::file_url(&root.join(&asset.path));
+    let written = otio::write(store.project(), &url, &Default::default());
+    let part = file.with_extension("otio.part");
+    fs::write(&part, format!("{:#}\n", written.timeline))
+        .map_err(|e| format!("{}: {e}", part.display()))?;
+    fs::rename(&part, file).map_err(|e| format!("{}: {e}", file.display()))?;
+    say_lost(file, &written);
+    Ok(())
+}
+
+fn say_lost(file: &Path, written: &otio::Written) {
+    println!("wrote {}", file.display());
+    for lost in &written.lost {
+        println!(
+            "not included: {} ({}, first at {:.2} s)",
+            lost.what.text(),
+            lost.count,
+            lost.first.as_secs_f64()
+        );
+    }
 }
 
 fn recover(folder: &Path, discard: bool) -> Result<(), String> {

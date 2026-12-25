@@ -21,12 +21,15 @@ use crate::look::Look;
 use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
+use crate::versions::{self, OfferVersions};
 use crate::view::{AskUser, History, ShowUser};
 use crate::watch::Watch;
 use crate::{
     Started, check, draft, export, find, listen, look, read, schema, smart, speech, view, watch,
 };
 
+/// The tool that lets the user choose. Only where there is a window.
+pub const OFFER: &str = "offer_versions";
 /// Only for an agent whose helpers make drafts; for others there is nothing to decide.
 pub const DRAFT: &str = "draft";
 /// A request that is longer than this is a mistake or an attack.
@@ -142,6 +145,8 @@ tools! {
         "Show the user a moment or some clips in the editor."
     "ask_user" AskUser(AskUser) View
         "Ask the user one question, only when the answer changes the edit and cannot be found out."
+    "offer_versions" OfferVersions(OfferVersions) View
+        "Let the user compare 2 to 4 versions side by side and pick one; only that one comes into the project, as one undo step. For what is a matter of taste, such as a title, a look or an opening, when the versions really differ. Not for small edits."
     "draft" Draft(Draft) File
         "Decide about the draft of a helper that edits. It worked in a copy of the project; nothing of it is in the project before you `apply` it. Look at it first. When the project was changed in the same places meanwhile, applying is refused and tells where."
     "export" Export(Export) File
@@ -170,7 +175,7 @@ impl Call {
             Call::ApplyEdits(args) if args.dry_run == Some(true) => Effect::Read,
             Call::History(args) if args.undo_own_turn != Some(true) => Effect::Read,
             Call::ApplyEdits(_) | Call::SmartEdit(_) | Call::History(_) => Effect::Edit,
-            Call::ShowUser(_) | Call::AskUser(_) => Effect::View,
+            Call::ShowUser(_) | Call::AskUser(_) | Call::OfferVersions(_) => Effect::View,
             Call::Draft(args) => args.effect(),
             Call::Export(_) => Effect::File,
             Call::GetProject(_)
@@ -215,6 +220,7 @@ impl Call {
             Call::History(args) => Started::Done(view::history(state, turn, args)?),
             Call::ShowUser(args) => Started::Done(view::show_user(state, args)?),
             Call::AskUser(args) => Started::Ask(view::ask(args)?),
+            Call::OfferVersions(args) => Started::Ask(versions::offer(state, args)?),
             Call::Draft(args) => draft::start(state, turn, args)?,
             Call::Export(args) => Started::Job(export::start(state, args)?),
         })
@@ -334,6 +340,23 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
             "import_bundled",
             Left("the media of the project are what the user chose"),
         ),
+        (
+            "search_library",
+            Left("icons, backgrounds and sounds are the user's to choose for now"),
+        ),
+        (
+            "add_from_library",
+            Left("icons, backgrounds and sounds are the user's to choose for now"),
+        ),
+        ("listen_to_library", Left("for the user's ears")),
+        ("set_favourite", Left("the user's own list")),
+        ("set_library_folder", Left("the user's own folders")),
+        ("suggest_sounds", Left("one tap for the user")),
+        (
+            "set_credit",
+            Left("whose work a file is, only the user knows"),
+        ),
+        ("credits", Left("for publishing the video")),
         ("import_media", Left(FILES)),
         ("start_import", Left(FILES)),
         ("cancel_import", Left("imports are started by the user")),
@@ -408,6 +431,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("remove_pin", Left("only the user deletes a note")),
         ("import_captions", By("apply_edits import_captions")),
         ("export_captions", By("get_transcript")),
+        (
+            "export_timeline",
+            Left("the user takes the cut to another program"),
+        ),
         ("add_cue", By("apply_edits add_caption")),
         ("update_cue", By("apply_edits set_caption")),
         ("remove_cue", By("apply_edits remove_captions")),

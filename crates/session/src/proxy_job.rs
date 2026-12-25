@@ -74,10 +74,12 @@ fn run(
         if token.is_cancelled() {
             return Err("cancelled".to_owned());
         }
-        let converted = probe(source)
-            .map_err(|e| e.to_string())?
-            .video
-            .is_some_and(|video| video.colour.needs_conversion());
+        let video = probe(source).map_err(|e| e.to_string())?.video;
+        // A proxy has no transparency: the preview would show black instead.
+        if video.as_ref().is_some_and(|video| video.has_alpha) {
+            continue;
+        }
+        let converted = video.is_some_and(|video| video.colour.needs_conversion());
         let out = proxy_path(root, *asset, converted);
         if let Some(parent) = out.parent()
             && let Err(e) = std::fs::create_dir_all(parent)
