@@ -34,6 +34,7 @@ All notable changes to reframe are documented here.
 **Area:** `fix(build)`
 
 - The compiler of Windows read our C++ sources in the language of the computer and stopped at a letter that is not English. It reads them as UTF-8 now.
+- When stills cannot be written, the message names their files the same way on Windows as elsewhere: `store/02-two.png`.
 
 ### feat(ui): the interface can be translated
 
