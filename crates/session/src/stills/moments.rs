@@ -149,12 +149,51 @@ pub fn judge(frame: &Frame, shape: f64) -> Option<Judged> {
     Some(Judged { room, worth })
 }
 
-/// Whether nobody who matters in the picture has their eyes closed or turned away. Faces less than half
-/// as wide as the largest one are those of people in the background. True when nobody is found.
+/// The faces in a picture. Those that are small in all of it are found in one of three squares: the
+/// finder wants a face to be a tenth of what it is shown.
+fn faces_in(faces: &Faces, picture: &Frame) -> Result<Vec<Face>> {
+    let find = |picture: &Frame| {
+        let found = faces.find(picture);
+        found.map_err(|error| AppError::state(error.to_string()))
+    };
+    let whole = find(picture)?;
+    if !whole.is_empty() {
+        return Ok(whole);
+    }
+    let (width, height) = (picture.width(), picture.height());
+    let side = width.min(height);
+    let rest = width.max(height) - side;
+    for along in [rest / 2, 0, rest] {
+        let (x, y) = if width > height {
+            (along, 0)
+        } else {
+            (0, along)
+        };
+        let found = find(&square(picture, x, y, side)?)?;
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn square(picture: &Frame, x: u32, y: u32, side: u32) -> Result<Frame> {
+    let (side, x) = (side as usize * 4, x as usize * 4);
+    let rows = picture.data().chunks_exact(picture.width() as usize * 4);
+    let rows = rows.skip(y as usize).take(side / 4);
+    let data = rows.flat_map(|row| &row[x..x + side]).copied().collect();
+    let side = (side / 4) as u32;
+    Frame::from_rgba(side, side, data).map_err(|error| AppError::state(error.to_string()))
+}
+
+/// Whether nobody who matters in the picture has their eyes closed. Faces less than half as wide as the
+/// largest one are those of people in the background. Somebody who is turned away does not matter beside
+/// somebody who is not. True when nobody is found.
 fn awake(faces: &[Face]) -> bool {
     let largest = faces.iter().map(|face| face.width).fold(0.0, f32::max);
-    let mut near = faces.iter().filter(|face| face.width * 2.0 >= largest);
-    near.all(|face| face.open.is_some_and(|open| open >= OPEN))
+    let near = faces.iter().filter(|face| face.width * 2.0 >= largest);
+    let mut read = near.filter_map(|face| face.open).peekable();
+    faces.is_empty() || read.peek().is_some() && read.all(|open| open >= OPEN)
 }
 
 /// The best ones that are not next to each other, in the order of the video. `look` has the last word on
@@ -227,8 +266,7 @@ fn search(
                 continue;
             }
             let picture = renderer.render_frame_with(project, at, large)?;
-            let seen = faces.find(&picture);
-            if !awake(&seen.map_err(|error| AppError::state(error.to_string()))?) {
+            if !awake(&faces_in(&faces, &picture)?) {
                 continue;
             }
             if beside == 0 {
@@ -375,6 +413,19 @@ mod tests {
     }
 
     #[test]
+    fn a_square_is_cut_where_it_says() {
+        let mut frame = Frame::filled(7, 4, [1, 2, 3, 255]).unwrap();
+        frame.set_pixel(3, 0, [9, 9, 9, 255]);
+        frame.set_pixel(6, 3, [7, 7, 7, 255]);
+        let cut = square(&frame, 3, 0, 4).unwrap();
+        assert_eq!((cut.width(), cut.height()), (4, 4));
+        assert_eq!(cut.pixel(0, 0), Some([9, 9, 9, 255]));
+        assert_eq!(cut.pixel(3, 3), Some([7, 7, 7, 255]));
+        let high = Frame::filled(4, 7, [1, 2, 3, 255]).unwrap();
+        assert_eq!(square(&high, 0, 3, 4).unwrap().data().len(), 64);
+    }
+
+    #[test]
     fn closed_eyes_count_when_they_are_of_somebody_near() {
         let face = |width: f32, open: Option<f32>| Face {
             x: 0.0,
@@ -388,6 +439,7 @@ mod tests {
         assert!(awake(&[face(200.0, Some(0.3)), face(60.0, Some(0.02))]));
         assert!(!awake(&[face(200.0, Some(0.3)), face(150.0, Some(0.02))]));
         assert!(!awake(&[face(200.0, None)]));
+        assert!(awake(&[face(200.0, Some(0.3)), face(190.0, None)]));
     }
 
     #[test]
