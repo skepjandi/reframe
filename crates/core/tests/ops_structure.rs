@@ -2,7 +2,8 @@
 mod common;
 
 use common::*;
-use reframe_core::op::{ChangeKind, Edge};
+use reframe_core::history::History;
+use reframe_core::op::{ChangeKind, Edge, TrackSwitch};
 use reframe_core::project::{AssetKind, Id, ProjectError, TrackKind};
 use reframe_core::{ClipKind, OpError, Operation, Ticks, apply};
 
@@ -1008,6 +1009,38 @@ fn changeset_reports_time_range_and_tracks() {
     );
     assert_eq!(moved.changes.time_range, Some((Ticks::ZERO, secs(20))));
     let _ = apply;
+}
+
+#[test]
+fn every_track_switch_is_a_change_that_can_be_undone() {
+    let mut f = fixture();
+    let audio = add_track(&mut f.project, TrackKind::Audio);
+    let everything = Some((Ticks::ZERO, secs(20)));
+    for (track, switch, range) in [
+        (f.main, TrackSwitch::Locked, None),
+        (f.main, TrackSwitch::Muted, everything),
+        (f.main, TrackSwitch::Hidden, everything),
+        (audio, TrackSwitch::Locked, None),
+        (audio, TrackSwitch::Muted, everything),
+        (audio, TrackSwitch::Solo, everything),
+    ] {
+        let before = f.project.clone();
+        let set = Operation::SetTrackSwitch {
+            track,
+            switch,
+            on: true,
+        };
+        let mut history = History::default();
+        let applied = history.apply(&mut f.project, set.clone(), None).unwrap();
+        assert_eq!(applied.changes.kinds, [ChangeKind::TrackSwitches]);
+        assert_eq!(applied.changes.tracks, [track]);
+        assert_eq!(applied.changes.time_range, range, "{switch:?}");
+        assert_ne!(f.project, before);
+        let again = history.apply(&mut f.project, set, None).unwrap();
+        assert!(again.changes.is_empty());
+        assert!(history.undo(&mut f.project).unwrap().is_some());
+        assert_eq!(f.project, before, "{switch:?}");
+    }
 }
 
 #[test]

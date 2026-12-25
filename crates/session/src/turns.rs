@@ -118,7 +118,10 @@ fn overlap(a: &ChangeSet, b: &ChangeSet) -> bool {
     ];
     a.clips.iter().any(|id| b.clips.contains(id))
         || whole.into_iter().any(shared)
-        || (shared(ChangeKind::TrackStructure) && a.tracks.iter().any(|id| b.tracks.contains(id)))
+        || ([ChangeKind::TrackStructure, ChangeKind::TrackSwitches]
+            .into_iter()
+            .any(shared)
+            && a.tracks.iter().any(|id| b.tracks.contains(id)))
 }
 
 fn stale(changes: &[&Change]) -> AppError {
