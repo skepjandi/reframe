@@ -29,6 +29,13 @@ All notable changes to reframe are documented here.
 - Windows builds with optimisation work without the NASM assembler. The nightly check and a release stopped at their first step.
 - The nightly check can run one job alone, and tells all tests that fail, not only those of the first program.
 
+### fix(build): the app builds on Windows again
+
+**Area:** `fix(build)`
+
+- The compiler of Windows read our C++ sources in the language of the computer and stopped at a letter that is not English. It reads them as UTF-8 now.
+- When stills cannot be written, the message names their files the same way on Windows as elsewhere: `store/02-two.png`.
+
 ### feat(ui): the interface can be translated
 
 **Area:** `feat(ui)`, `docs`

@@ -52,6 +52,12 @@ pub struct Job {
     wanted: StillExport,
 }
 
+/// The name of a file as messages say it: with `/` on every system.
+fn said(file: &Path) -> String {
+    let parts = file.iter().map(|part| part.to_string_lossy());
+    parts.collect::<Vec<_>>().join("/")
+}
+
 /// Every still in every language: `set/de/01-name`.
 fn pages<'a>(stills: &[&'a Still]) -> Vec<Page<'a>> {
     let mut numbers: BTreeMap<&str, usize> = BTreeMap::new();
@@ -196,7 +202,7 @@ impl Job {
         let made = self.make(&making, cancel, progress).and_then(|files| {
             if !self.wanted.replace {
                 let old = files.iter().filter(|file| folder.join(file).exists());
-                let old: Vec<String> = old.map(|file| file.display().to_string()).collect();
+                let old: Vec<String> = old.map(|file| said(file)).collect();
                 if !old.is_empty() {
                     return Err(AppError::invalid(format!(
                         "these files are there already: {}",
@@ -245,7 +251,7 @@ impl Job {
             }
             let still = page.still;
             let shown = still.as_project(&self.project, page.language);
-            let called = page.stem.display();
+            let called = said(&page.stem);
             if !self.wanted.anyway {
                 let mut flaws = still_flaws(&shown, &self.root, cancel)?;
                 if let Some(language) = page.language {
@@ -273,7 +279,7 @@ impl Job {
                         *counts.entry(of).or_default() += 1;
                     }
                     if let Some(rule) = purpose.refuses(&made) {
-                        problems.push(format!("{}: {rule}", file.display()));
+                        problems.push(format!("{}: {rule}", said(&file)));
                     }
                 }
                 let to = making.join(&file);
@@ -378,10 +384,7 @@ mod tests {
             still("../..", "App Store", &[]),
         ];
         let pages = pages(&stills.iter().collect::<Vec<_>>());
-        let named: Vec<String> = pages
-            .iter()
-            .map(|page| page.stem.display().to_string().replace('\\', "/"))
-            .collect();
+        let named: Vec<String> = pages.iter().map(|page| said(&page.stem)).collect();
         assert_eq!(
             named,
             [
