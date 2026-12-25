@@ -496,11 +496,13 @@ impl Run {
                 slot,
                 animation,
             } => {
+                refuse_still(p, *clip)?;
                 let mut set = get_clip(&p.timeline, *clip)?.clone();
                 motions::set(&mut set, *slot, animation.as_ref(), &mut || p.alloc_id());
                 with_clip(p, *clip, |c| *c = set)
             }
             O::AddAnimations { clip, animations } => {
+                refuse_still(p, *clip)?;
                 let mut added = get_clip(&p.timeline, *clip)?.clone();
                 motions::add(&mut added, animations, &mut || p.alloc_id())?;
                 with_clip(p, *clip, |c| *c = added)
@@ -608,21 +610,24 @@ impl Run {
                 time,
                 value,
                 interpolation,
-            } => with_clip_result(p, *clip, |c| {
-                let key = Keyframe {
-                    time: *time,
-                    value: *value,
-                    interpolation: *interpolation,
-                };
-                match c.keyframes.get_mut(path) {
-                    Some(track) => track.insert(key)?,
-                    None => {
-                        c.keyframes
-                            .insert(path.clone(), single_key(*time, *value, *interpolation)?);
+            } => {
+                refuse_still(p, *clip)?;
+                with_clip_result(p, *clip, |c| {
+                    let key = Keyframe {
+                        time: *time,
+                        value: *value,
+                        interpolation: *interpolation,
+                    };
+                    match c.keyframes.get_mut(path) {
+                        Some(track) => track.insert(key)?,
+                        None => {
+                            c.keyframes
+                                .insert(path.clone(), single_key(*time, *value, *interpolation)?);
+                        }
                     }
-                }
-                Ok(())
-            }),
+                    Ok(())
+                })
+            }
             O::RemoveKeyframe { clip, path, time } => with_clip_result(p, *clip, |c| {
                 let track = c
                     .keyframes

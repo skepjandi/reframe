@@ -85,6 +85,7 @@ a reversed or speed-ramped clip cannot be listened to
 a smart tool is already running
 a speed curve replaces the constant rate; the rate must be 1
 a sticker is an image or a video
+a still does not move
 a table for a chart has at most %1 bytes
 a template has at most %1 bytes
 a template needs a name

@@ -344,6 +344,105 @@ fn an_open_still_is_shown_whatever_the_playhead_says() {
     assert!(dark.unwrap() + 60 < light.unwrap(), "{dark:?} {light:?}");
 }
 
+/// Drags the selection of the open still by hand.
+fn drag(state: &mut EditorState, from: [f64; 2], to: [f64; 2]) {
+    let start = json!({ "grip": "move", "x": from[0], "y": from[1] });
+    must(state, "start_drag", start);
+    must(state, "drag_to", json!({ "x": to[0], "y": to[1] }));
+    must(state, "end_drag", json!({}));
+}
+
+#[test]
+fn a_still_is_edited_by_hand_in_its_own_size() {
+    let (_dir, mut state) = bench();
+    let made = must(&mut state, "add_still", json!({ "purpose": "story" }));
+    let id = Id(made.created[0]);
+    // The playhead of the video has nothing to say here.
+    state.seek_frame(100).unwrap();
+    let size = |state: &EditorState| {
+        let still = state.project().still(id).unwrap();
+        (still.width, still.height)
+    };
+    assert_eq!(size(&state), (1080, 1920));
+    let corners = json!({ "tool": "rectangle", "x": 100, "y": 1500, "x2": 500, "y2": 1800 });
+    must(&mut state, "draw_node", corners);
+    let clips = |state: &EditorState| state.project().timeline.clip_count();
+    assert_eq!(clips(&state), 1, "it was drawn into the video");
+    let around = |state: &EditorState| state.inspector_snapshot().graphic.unwrap().around.unwrap();
+    let before = around(&state);
+    assert_eq!([before.x, before.y], [300.0, 1650.0]);
+    drag(&mut state, [300.0, 1650.0], [400.0, 1450.0]);
+    let after = around(&state);
+    assert_eq!([after.x, after.y], [400.0, 1450.0]);
+    assert_eq!(state.inspector_snapshot().playhead_in_clip, Some(0));
+    // It is a picture: nothing in it moves.
+    let still = |state: &EditorState| state.project().still(id).unwrap().clone();
+    let whole = json!({ "slot": "in", "animation": "fade" });
+    for (action, args) in [
+        ("toggle_node_key", json!({ "path": "opacity" })),
+        ("add_motion", json!({ "preset": "fade", "slot": "in" })),
+        ("toggle_keyframe", json!({ "path": "opacity" })),
+        ("set_animation", whole),
+    ] {
+        let refused = call(&mut state, action, args);
+        let error = refused.error.unwrap();
+        assert_eq!(error, "a still does not move", "{action}");
+    }
+    assert!(still(&state).clip.keyframes.is_empty());
+    let shown = state.inspector_snapshot();
+    let nodes = shown.graphic.unwrap().sections;
+    let all = shown.sections.iter().chain(&nodes);
+    assert!(all.flat_map(|s| &s.properties).all(|p| !p.keyframable));
+    let faint = json!({ "path": "opacity", "value": 0.5 });
+    must(&mut state, "set_property", faint);
+    let moved = json!({ "path": "transform.position_x", "value": 40.0 });
+    must(&mut state, "set_property", moved);
+    let clip = still(&state).clip;
+    assert_eq!((clip.opacity, clip.transform.position_x), (0.5, 40.0));
+    must(&mut state, "open_still", json!({}));
+    assert!(state.inspector_snapshot().graphic.is_none());
+}
+
+#[test]
+fn what_moves_in_the_video_is_pasted_into_a_still_at_rest() {
+    let (_dir, mut state) = bench();
+    let corners = json!({ "tool": "rectangle", "x": 100, "y": 100, "x2": 500, "y2": 400 });
+    must(&mut state, "draw_node", corners);
+    let video = state.inspector_snapshot().clip.unwrap();
+    must(&mut state, "toggle_node_key", json!({ "path": "opacity" }));
+    let fade = json!({ "preset": "fade", "slot": "in" });
+    must(&mut state, "add_motion", fade);
+    must(&mut state, "arrange_nodes", json!({ "how": "copy" }));
+
+    must(&mut state, "add_still", json!({ "purpose": "youtube" }));
+    for how in ["paste", "duplicate"] {
+        must(&mut state, "arrange_nodes", json!({ "how": how }));
+    }
+    let still = &state.project().stills[0];
+    assert_eq!(still.graphic().unwrap().nodes.len(), 2);
+    assert!(still.clip.keyframes.is_empty() && still.clip.animations.is_empty());
+
+    must(&mut state, "open_still", json!({}));
+    must(&mut state, "open_graphic", json!({ "clip": video }));
+    must(&mut state, "arrange_nodes", json!({ "how": "paste" }));
+    let clip = state.project().timeline.clip(Id(video)).unwrap();
+    assert_eq!((clip.keyframes.len(), clip.animations.len()), (2, 2));
+}
+
+#[test]
+fn asking_for_open_eyes_needs_the_model() {
+    let (dir, mut state) = bench();
+    state.set_config_dir(Some(dir.path().join("config")));
+    let refused = call(&mut state, "find_moments", json!({ "eyes": true }));
+    // Without a way to the network the message is all there is; the app has one and asks.
+    assert!(!refused.ok);
+    let error = refused.error.unwrap();
+    assert!(error.contains("face_landmarker.task"), "{error}");
+    let offer = state.model_offer(&["face-landmarker"]).unwrap().unwrap();
+    assert_eq!(offer.bytes, 3_758_596);
+    assert_eq!(state.project_snapshot().still_moments["state"], "idle");
+}
+
 #[test]
 fn good_moments_are_found_in_the_background() {
     let (_dir, mut state) = bench();
@@ -360,6 +459,7 @@ fn good_moments_are_found_in_the_background() {
     };
     assert_eq!(told["state"], "finished", "{told}");
     assert_eq!(told["moments"][0]["room"], "right", "{told}");
+    assert_eq!(told["eyes"], false, "{told}");
     must(&mut state, "close_moments", json!({}));
     assert_eq!(state.project_snapshot().still_moments["state"], "idle");
 }

@@ -1339,7 +1339,7 @@ impl EditorState {
                 none
             }
             "find_moments" => {
-                self.start_moments()?;
+                self.start_moments(a.flag("eyes", false)?)?;
                 none
             }
             "close_moments" => {

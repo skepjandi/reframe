@@ -225,6 +225,14 @@ impl Project {
         self.stills.iter().find(|still| still.clip.id == clip)
     }
 
+    /// The size of the picture that a clip is in: of its still, or of the video.
+    pub fn size_around(&self, clip: Id) -> [u32; 2] {
+        let still = self.still_of(clip);
+        still.map_or([self.canvas.width, self.canvas.height], |still| {
+            [still.width, still.height]
+        })
+    }
+
     /// The names of the sets, in the order of their first stills.
     pub fn still_sets(&self) -> Vec<&str> {
         let mut sets: Vec<&str> = Vec::new();

@@ -723,6 +723,7 @@ pub(super) fn sections(
     top: bool,
     at: Ticks,
 ) -> Vec<SectionJson> {
+    let moves = project.still_of(clip.id).is_none();
     let finish = |row: Row| {
         let track = row
             .property
@@ -742,7 +743,7 @@ pub(super) fn sections(
             step,
             unit: row.unit.map(str::to_owned),
             options: row.options,
-            keyframable: row.property.is_some(),
+            keyframable: moves && row.property.is_some(),
             keyframed: track.is_some(),
             key_here: track.is_some_and(|t| t.keys().iter().any(|key| key.time == at)),
         }

@@ -62,6 +62,23 @@ fn what_edits_a_graphic_edits_a_still_and_undo_takes_it_back() {
 }
 
 #[test]
+fn nothing_can_be_made_to_move_in_a_still() {
+    let (mut project, id) = with_still();
+    let clip = project.still(id).unwrap().clip.id;
+    let before = project.clone();
+    let key =
+        json!({ "op": "set_keyframe", "clip": clip, "path": "opacity", "time": 0, "value": 0.5 });
+    let animation = Operation::AddAnimations {
+        clip,
+        animations: Vec::new(),
+    };
+    for op in [serde_json::from_value(key).unwrap(), animation] {
+        assert_eq!(apply(&mut project, op).unwrap_err(), OpError::StillMoves);
+    }
+    assert_eq!(project, before);
+}
+
+#[test]
 fn a_still_is_no_part_of_the_video() {
     let (mut project, id) = with_still();
     let clip = project.still(id).unwrap().clip.id;
