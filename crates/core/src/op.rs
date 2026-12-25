@@ -765,6 +765,7 @@ impl Operation {
 pub enum ChangeKind {
     Assets,
     TrackStructure,
+    TrackSwitches,
     Clips,
     Canvas,
     Markers,
@@ -777,7 +778,7 @@ pub enum ChangeKind {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeSet {
-    /// Tracks added, removed, reordered or whose clips changed.
+    /// Tracks added, removed, reordered, switched (lock, mute, hide, solo) or whose clips changed.
     pub tracks: Vec<Id>,
     /// Clips added, removed or changed in any way (including moves).
     pub clips: Vec<Id>,
