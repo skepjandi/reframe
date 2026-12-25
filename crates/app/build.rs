@@ -158,6 +158,15 @@ fn main() {
             .cpp_file("cpp/media_picker_android.cpp")
             .cpp_file("cpp/background_android.cpp");
     }
+    // Without it MSVC reads our sources in the code page of the computer.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        // SAFETY: it only says how the sources are written.
+        builder = unsafe {
+            builder.cc_builder(|cc| {
+                cc.flag("/utf-8");
+            })
+        };
+    }
     if let Some(headers) = rendering_headers() {
         // SAFETY: it only adds a folder to look for headers in.
         builder = unsafe {
