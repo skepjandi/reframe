@@ -28,6 +28,13 @@ All notable changes to reframe are documented here.
 - Windows builds with optimisation work without the NASM assembler. The nightly check and a release stopped at their first step.
 - The nightly check can run one job alone, and tells all tests that fail, not only those of the first program.
 
+### feat(neural): the model that sees whether eyes are open can be downloaded
+
+**Area:** `feat(neural)`
+
+- *MediaPipe Face Landmarker* (Google, Apache-2.0, 3.8 MB) is in the list of on-device models. It is for suggesting moments for a still image in which nobody has their eyes closed.
+- As with every model, nothing is downloaded before you agree, the file is checked, and pictures stay on the device. It finds faces and does not recognise who somebody is.
+
 ### feat(app): SVG and Lottie files as graphics you can edit
 
 **Area:** `feat(vector)`, `feat(session)`, `feat(app)`

@@ -12,7 +12,7 @@
 | `transcribe` | `Transcriber` trait, `Segment`/`Word` (`Ticks`), `transcribe_audio` (VAD gating, window planning, timestamp offsetting), `words_from_tokens`, `to_captions(segments, language, keywords)` (segments to validated cues; optional case-insensitive keywords populate `CaptionStyle.highlight_words`). |
 | `whisper` (feature `whisper`, default) | `WhisperTranscriber` (whisper.cpp via `whisper-rs`), `SileroVad` (Silero v6.2 through whisper.cpp's built-in VAD). |
 | `matte` | `Matte` trait, `U2NetpMatte` (tract), `preprocess`, `postprocess`, `Alpha`, `apply_alpha`, `refine`, `TemporalSmoother`. |
-| `faces` | `Faces::{load, find}` on MediaPipe's Face Landmarker, `Face { x, y, width, height, sure, open }`, `OPEN`. The largest five faces of a picture and how open their eyes are. It tells nobody who somebody is. **Not offered in the app yet**: the model waits for the owner's yes ([measurement and licence](./model-research.md#6-face-hand-and-body-landmarks-and-detection)). |
+| `faces` | `Faces::{load, find}` on MediaPipe's Face Landmarker, `Face { x, y, width, height, sure, open }`, `OPEN`. The largest five faces of a picture and how open their eyes are. It tells nobody who somebody is. Its model is offered like the others, for the suggestions of still images ([#121](https://github.com/skepjandi/reframe/issues/121); [measurement and licence](./model-research.md#6-face-hand-and-body-landmarks-and-detection)). |
 | `denoise` | `Denoise` trait, `RnnoiseDenoise` (nnnoiseless). Off by default: nothing constructs it unless the caller opts in. |
 
 All fallible functions return `NeuralError`; nothing panics on hostile input (empty, NaN/inf, truncated, huge).
@@ -33,6 +33,7 @@ The crate never downloads. The session collects a download at `part_path` and ha
 | `whisper-base-q5_1` | transcribe | `ggml-base-q5_1.bin` | 59,707,625 | MIT | whisper.cpp |
 | `silero-vad-ggml` | voice-activity | `ggml-silero-v6.2.0.bin` | 885,098 | MIT | whisper.cpp |
 | `u2netp` | matte | `u2netp.onnx` | 4,574,861 | Apache-2.0 | tract-onnx |
+| `face-landmarker` | faces | `face_landmarker.task` | 3,758,596 | Apache-2.0 | tract-tflite |
 | notice: RNNoise weights | denoise | compiled in | - | BSD-3-Clause | nnnoiseless |
 
 SHA-256 values are in `models.toml`; those for whisper tiny/base and the Silero ggml file come from the research page, and the whisper-tiny, Silero and U2-Net-P files were re-hashed after download on 2026-11-28 (`scripts/fetch-models.sh` fails on any mismatch). U2-Net-P training data (DUTS) licence is UNVERIFIED in the research page; Whisper training data provenance is undisclosed.
@@ -76,7 +77,7 @@ Read on crates.io on 2026-11-28.
 
 ## Models for development
 
-`scripts/fetch-models.sh [dir]` downloads the pinned files into `vendor/models/` (git-ignored) with `curl` over https, verifies each SHA-256 and deletes a download that does not match. It is a developer tool and never runs in the app. Its list: `ggml-tiny-q5_1.bin`, `ggml-silero-v6.2.0.bin`, `u2netp.onnx` and `mnist-8.onnx` (a 26 KB ONNX test model from `onnx/models`, Apache-2.0, for the generic tract smoke test).
+`scripts/fetch-models.sh [dir]` downloads the pinned files into `vendor/models/` (git-ignored) with `curl` over https, verifies each SHA-256 and deletes a download that does not match. It is a developer tool and never runs in the app. Its list: `ggml-tiny-q5_1.bin`, `ggml-silero-v6.2.0.bin`, `u2netp.onnx`, `face_landmarker.task` and `mnist-8.onnx` (a 26 KB ONNX test model from `onnx/models`, Apache-2.0, for the generic tract smoke test).
 
 ## Tests
 
@@ -92,4 +93,4 @@ Measured on 2026-11-28 with the models present (`cargo llvm-cov -p reframe-neura
 - `whisper-rs` logs model loading to stderr (no logging backend feature is enabled).
 - GPU backends (Metal, Core ML, Vulkan) are not enabled; CPU only. Mobile cross-compilation of whisper.cpp is untested.
 - Per-frame video matting runs the model each frame (CPU tract); real-time is not claimed. Use `TemporalSmoother` on the masks.
-- Legally gated items from the research page (Piper, stem separation, espeak-ng, RIFE/FILM weights, MediaPipe `.task`, Supertonic) are not implemented. BiRefNet, SAM 2, Depth Anything, Kokoro, DeepFilterNet, Bergamot and the TFLite path for MediaPipe are later slices.
+- Legally gated items from the research page (Piper, stem separation, espeak-ng, RIFE/FILM weights, the MediaPipe `.task` files for hands and poses, Supertonic) are not implemented. BiRefNet, SAM 2, Depth Anything, Kokoro, DeepFilterNet and Bergamot are later slices.
