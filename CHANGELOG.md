@@ -14,12 +14,14 @@ All notable changes to reframe are documented here.
 
 - The app carries the owner's two public update keys. From this version on it installs only updates signed with one of them. Versions up to 1.1.2 check the checksum and update to this one as before.
 - `docs/wiki/store-release.md` says how to keep the private keys in the macOS Keychain and sign from there.
+
 ### fix(core): Mute, Hide, Lock and Solo of a track work at once
 
 **Area:** `fix(core)`
 
 - The buttons in the header of a track seemed to do nothing. The switch was stored without a sign of it, came on with the next edit and could not be undone. Now picture, sound and button follow at once, undo takes the switch back, and it is saved like any other edit.
 - An agent can lock, mute, hide and solo tracks. Before, it was told that nothing was different, and the edit was dropped (#253).
+
 ### fix(tools): error messages for an agent leave out the folders of your computer
 
 **Area:** `fix(tools)`
