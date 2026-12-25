@@ -174,6 +174,8 @@ ApplicationWindow {
                 start: chosen.reduce(function (t, c) { return Math.min(t, c.start) }, chosen[0].start),
                 end: chosen.reduce(function (t, c) { return Math.max(t, c.end) }, 0)
             })
+        if (chosen.length === 1)
+            out.push({ label: "Selected clip, on its own", clip: chosen[0].id })
         return out
     }
     onExportDataChanged: {
@@ -584,9 +586,6 @@ ApplicationWindow {
         var paths = urls.map(function (url) { return url.toString() })
         importPaths(paths, { x: x, y: y })
     }
-    function importIncluded(key) {
-        withFolder(function () { includedAsset(key) })
-    }
     // Filters, effects, transitions and the property tools act on a clip: with none selected, take
     // the one under the playhead (else the first), the way a phone user expects a tool to just work.
     function ensureClipSelected() {
@@ -603,6 +602,7 @@ ApplicationWindow {
             act("select", { clips: [String(pick.id)] })
     }
     property var exportColors: ({})
+    property var exportCredits: ({ used: [], text: null })
     function uniqueExportPath(extension) {
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
@@ -1280,6 +1280,7 @@ ApplicationWindow {
             canvas: canvasPanel,
             brand: brandPanel,
             color: colorPanel,
+            library: libraryPanel,
             stickers: stickerPanel,
             templates: templatePanel,
             charts: chartPanel,
@@ -1301,6 +1302,7 @@ ApplicationWindow {
             else {
                 // asked now and not at the start: it opens every encoder once
                 win.exportColors = act("export_colors", {}).data
+                win.exportCredits = act("credits", {}).data
                 Theme.touch ? exportSheet.open() : exportOptionsDialog.open()
             }
         }
@@ -1382,6 +1384,9 @@ ApplicationWindow {
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
+        onTimelineExportRequested: withFolder(function () {
+            timelineExportOptions.open()
+        })
         onSaveRequested: win.save()
         library: win.libraryFolder !== ""
         onSaveAsRequested: win.saveAs()
@@ -1435,6 +1440,10 @@ ApplicationWindow {
             onLinkRequested: address => win.openLink(address)
             onFileOpened: path => Qt.openUrlExternally(win.fileUrl(path))
             onHelperRequested: name => helperDialog.read(name)
+            onVersionsRequested: ask => {
+                versionsDialog.ask = ask
+                versionsDialog.open()
+            }
             onBriefRequested: briefDialog.open()
         }
     }
@@ -1445,6 +1454,12 @@ ApplicationWindow {
         presets: win.registriesData.aspect_presets
         media: win.assetData.assets
         edit: win.edit
+        run: win.agent
+    }
+    VersionsDialog {
+        id: versionsDialog
+        offer: win.agentStatus.offer || null
+        aspect: project.width > 0 && project.height > 0 ? project.width / project.height : 1
         run: win.agent
     }
     HelperDialog {
@@ -1588,7 +1603,6 @@ ApplicationWindow {
         id: mediaPanel
         MediaPanel {
             assets: assetData.assets
-            included: win.includedEntries
             selectedId: win.mediaSelection
             recent: recentData
             exportStatus: exportData
@@ -1597,7 +1611,7 @@ ApplicationWindow {
             onImportCancelRequested: act("cancel_import", {})
             library: win.libraryFolder !== ""
             onSaveAsRequested: win.saveAs()
-            onIncludedImported: key => win.importIncluded(key)
+            onLibraryRequested: win.openLibrary("")
             onAssetSelected: id => win.mediaSelection = id
             onAssetAdded: id => {
                 win.mediaSelection = id
@@ -1610,6 +1624,13 @@ ApplicationWindow {
                 if (action === "sticker") act("add_sticker", { asset: id })
                 else if (action === "look") { win.ensureClipSelected(); act("set_lut", { lut: id }) }
                 else if (action === "captions") win.transcribe({ asset: id })
+                else if (action === "credit") {
+                    var asset = assetData.assets.filter(function (a) { return String(a.id) === id })[0]
+                    creditDialog.assetId = id
+                    creditDialog.fileName = asset ? asset.name : ""
+                    creditDialog.credit = asset && asset.credit ? asset.credit : null
+                    creditDialog.open()
+                }
             }
             onRecentForgotten: path => act("forget_recent", { folder: path })
             onRecentOpened: path => win.openProject(path)
@@ -1910,11 +1931,55 @@ ApplicationWindow {
             hasClip: inspectorData.clip !== null
             onImportRequested: win.requestImport()
             onExtractRequested: act("extract_audio", {})
+            onLibraryRequested: win.openLibrary("sound")
+            onSuggestRequested: win.withFolder(function () {
+                var made = act("suggest_sounds", {})
+                if (made.ok)
+                    shell.toasts.show(made.created.length === 1 ? "1 sound added. Undo takes it away" : made.created.length + " sounds added. Undo takes all of them away", "info")
+            })
             recording: backend.recording
             canRecord: win.canRecord
             onRecordRequested: win.record(true)
             onRecordStopRequested: win.record(false)
             onRecordCancelRequested: { act("pause", {}); act("cancel_voiceover", {}) }
+        }
+    }
+    property string libraryKind: ""
+    function openLibrary(kind) {
+        libraryKind = kind
+        shell.pickPhoneTool("library")
+    }
+    CreditDialog {
+        id: creditDialog
+        onSaved: credit => act("set_credit", Object.assign({ asset: assetId }, credit))
+    }
+    FolderDialog {
+        id: libraryFolderDialog
+        title: "Choose a folder for the library"
+        property var panel: null
+        onAccepted: {
+            act("set_library_folder", { folder: selectedFolder.toString() })
+            if (panel)
+                panel.look()
+        }
+    }
+    Component {
+        id: libraryPanel
+        LibraryPanel {
+            id: libraryView
+            kind: win.libraryKind
+            canFolder: !Theme.touch
+            // files are copied into the project's folder, so there has to be one
+            run: function (action, args) {
+                if (action !== "add_from_library" || project.folder)
+                    return act(action, args)
+                win.withFolder(function () { act(action, args) })
+                return ({ ok: false })
+            }
+            onFolderRequested: {
+                libraryFolderDialog.panel = libraryView
+                libraryFolderDialog.open()
+            }
         }
     }
     Component {
@@ -2086,7 +2151,8 @@ ApplicationWindow {
     ExportSheet {
         id: exportSheet
         status: exportData
-        presets: registriesData.export_presets
+        // the gallery of a phone takes files, not folders
+        presets: registriesData.export_presets.filter(function (p) { return p.kind !== "pictures" })
         resolutions: registriesData.export_resolutions
         canvasWidth: project.width
         canvasHeight: project.height
@@ -2095,6 +2161,7 @@ ApplicationWindow {
         ranges: win.exportRanges
         hdrProject: win.project.color.range === "hdr"
         available: win.exportColors
+        credits: win.exportCredits
         destination: "Saved to the Movies folder on this device"
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
@@ -2121,6 +2188,7 @@ ApplicationWindow {
             ranges: win.exportRanges
             hdrProject: project.color.range === "hdr"
             available: win.exportColors
+            credits: win.exportCredits
         }
     }
     Modal {
@@ -2213,6 +2281,85 @@ ApplicationWindow {
             act("export_captions", {
                 format: win.captionFormat, lane: win.captionExportLane, path: selectedFile.toString()
             })
+        }
+    }
+    Modal {
+        id: timelineExportOptions
+        property string draw: "graphics"
+        title: "Export the cut for another editor"
+        acceptText: "Choose file"
+        onAccepted: {
+            timelineExportDialog.selectedFile = win.suggestedFile("otio")
+            timelineExportDialog.open()
+        }
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: "Other editors get the cuts, tracks and names. What they do not know can go along as finished videos without a background."
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Dropdown {
+                width: parent.width
+                name: "What goes along as finished videos"
+                model: [{ value: "graphics", label: "Text, graphics and stickers" },
+                        { value: "effects", label: "Also clips with effects (large files)" },
+                        { value: "nothing", label: "Nothing" }]
+                selection: model.findIndex(function (m) { return m.value === timelineExportOptions.draw })
+                onPicked: (index, value) => timelineExportOptions.draw = value
+            }
+        }
+    }
+    FileDialog {
+        id: timelineExportDialog
+        title: "Export the cut for another editor"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "otio"
+        nameFilters: ["OpenTimelineIO (*.otio)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            var result = act("export_timeline", { path: selectedFile.toString(), draw: timelineExportOptions.draw })
+            if (result.ok) {
+                timelineReport.drawing = result.data.drawing
+                timelineReport.lost = result.data.lost
+                timelineReport.open()
+            }
+        }
+    }
+    Modal {
+        id: timelineReport
+        property var lost: []
+        property int drawing: 0
+        title: drawing > 0 ? "The cut is being exported" : "The cut is exported"
+        acceptText: "Done"
+        rejectText: ""
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: (timelineReport.drawing > 0 ? "The file is there when " + (timelineReport.drawing === 1 ? "one clip is" : timelineReport.drawing + " clips are")
+                                                   + " finished. They are in a folder beside it. " : "")
+                      + "The file points to the media in this project's folder. Keep the folder where it is."
+                      + (timelineReport.lost.length > 0 ? " The other editor does not get:" : "")
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Repeater {
+                model: timelineReport.lost
+                Txt {
+                    required property var modelData
+                    width: parent.width
+                    muted: true
+                    text: "• " + modelData.text + (modelData.count > 1 ? " (" + modelData.count + ")" : "")
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                }
+            }
         }
     }
     FileDialog {

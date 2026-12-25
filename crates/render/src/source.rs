@@ -316,7 +316,9 @@ fn proxy_or_original(
         .as_ref()
         .is_some_and(|video| video.colour.needs_conversion());
     let proxy = proxy_path(root, asset.id, converted);
-    let usable = !(converted && hdr_to_sdr == HdrToSdr::Off);
+    // Proxies have no transparency.
+    let seen_through = probed.video.as_ref().is_some_and(|video| video.has_alpha);
+    let usable = !seen_through && !(converted && hdr_to_sdr == HdrToSdr::Off);
     Ok(if usable && proxy.is_file() {
         proxy
     } else {

@@ -20,6 +20,14 @@ All notable changes to reframe are documented here.
 - The wiki sync says when the GitHub wiki is switched off instead of failing.
 - The test of the sound thread allows for a busy machine, and still finds samples in the wrong place or a thread that stopped.
 
+### fix(media): a video goes on when the system takes its decoder away
+
+**Area:** `fix(media)`, `fix(build)`
+
+- After sleep, or with many videos open, a system can stop decoding in hardware. The preview or an export then ended with "Unknown error occurred". The video is read on in software now, at the same picture.
+- Windows builds with optimisation work without the NASM assembler. The nightly check and a release stopped at their first step.
+- The nightly check can run one job alone, and tells all tests that fail, not only those of the first program.
+
 ### feat(app): SVG and Lottie files as graphics you can edit
 
 **Area:** `feat(vector)`, `feat(session)`, `feat(app)`
@@ -30,6 +38,14 @@ All notable changes to reframe are documented here.
 - Files with scripts, links to other places or tricks that make them explode are refused.
 
 Not verified: files from the design tools people use, and phones.
+
+### feat(neural): faces, and whether their eyes are open
+
+**Area:** `feat(neural)`
+
+- `reframe_neural::faces` finds the largest faces of a picture and measures how open their eyes are, on this device. For suggesting thumbnails (#121). It tells nobody who somebody is.
+- Measured on 489 faces nobody had tuned it on: 2.0% of closed eyes pass as open, 11.6% of open ones are refused, mostly small faces. The numbers and what they do not say are in the model research page.
+- The app does not offer the model yet. That needs the owner's yes about its licence.
 
 ### feat(render): layers on the graphics card
 
@@ -45,6 +61,7 @@ Not verified: on Windows, Linux, Android and iOS, and on a card with memory of i
 **Area:** `feat(tools)`, `feat(session)`
 
 - The agent can draw and animate titles, lower thirds, shapes and diagrams. It writes them as SVG, and they become graphics you can edit. It changes parts by their names, and a part that is moved keeps its animation.
+- It can add icons, shapes, backgrounds and sounds that come with the app. The files in your own folders stay out of its sight.
 - *Check the edit* now looks into graphics: whether their texts are cut off, too small, too brief, hard to see or on top of each other, and whether something leaves the picture, runs into a neighbour, starts with too many others, or halts too hard.
 
 ### feat(mobile): exports and the agent go on when you leave the app
@@ -79,6 +96,51 @@ Projects from before keep the camera moves they have, as keyframes.
 - The signature of an update is checked by the same library. Keys and signatures stay as they are.
 
 Not verified: a real update from an older version, and the size of the packages.
+
+### feat(app): compare versions and pick one
+
+**Area:** `feat(app)`, `feat(agent)`
+
+- Where taste decides, the agent can now offer two to four versions, for example of an opening or a look. You see them side by side in a loop, pick one, or say what to mix. Nothing is in your project before you pick, and picking is one undo step.
+- You can change your mind afterwards: another version takes the place of the first.
+- *Offer versions to choose from* in *AI settings* switches it off.
+
+Not verified: with a real model, and on a phone.
+
+### feat(app): a library with icons, backgrounds, sounds and music
+
+**Area:** `feat(app)`, `feat(audio)`, `feat(core)`
+
+- *Library* has over 2,100 icons and shapes, 11 moving backgrounds, 43 sound effects, 12 music loops and the stickers, with a search and favourites, all without a download. Sounds can be heard before they are added, and music goes on until the end of your video.
+- Choose folders of your own to have their files in the same search.
+- *Suggest sounds* puts quiet effects on cuts, transitions and entrances. One undo takes them away.
+- Keep source and licence with every file. The export warns about licences that do not allow commercial use or changes, and can write a file with the credits beside the video.
+- The sounds are made on your device now, so the app is 1.8 MB smaller although there are six times as many.
+
+Not verified: how the sounds are liked, and the panel on a real phone.
+
+### feat(render): export without a background
+
+**Area:** `feat(render)`, `feat(media)`, `feat(app)`
+
+- *No background* in the export keeps the video transparent, for WebM, GIF and the new formats ProRes 4444, PNG pictures and animated WebP. Soft edges and shadows stay clean.
+- Export one clip on its own, such as a title for a stream.
+- *Export the cut for another editor* can take text, graphics and clips with effects along as finished, transparent videos.
+- Transparent WebM files are transparent in reframe as well, instead of black.
+- GIFs in which pictures stand still are smaller.
+- A cover picture is no longer offered for MOV, where the export refused it.
+
+Not verified: opening the files in other editors and in OBS.
+
+### feat(app): take the cut to another editor
+
+**Area:** `feat(app)`, `feat(cli)`
+
+- On a computer, *Export the cut for another editor* writes an OpenTimelineIO file with your tracks, cuts, transitions, speeds, markers and compound clips. It points to the media in the project's folder.
+- Afterwards reframe lists what the other editor does not get, such as effects, positions or text, and how often.
+- The same from the command line: `reframe timeline <project> <file.otio>`.
+
+Not verified: opening the file in another editor.
 
 ### fix(core): a speed curve no longer pulls sound and picture apart
 

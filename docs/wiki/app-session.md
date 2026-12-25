@@ -192,7 +192,14 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `bundled_assets` | none | data: `{installed, packs}` | Lists the local generated starter packs and their asset keys; `installed` is false when the pack directory is unavailable |
 | `licences` | none | data: `{installed, error, target, components}` | Lists the licence texts in the `licenses/` folder beside the app (`components` sorted by kind then name, each with `name, version, license, kind, source, files, libraries`); without a usable folder it lists the built-in reframe licence with `installed` false, and `error` is set when the index itself is broken |
 | `licence_text` | `file` (a path listed in the catalogue) | data: `{text}` | Reads one licence file as UTF-8; a path not listed in the index is refused, so the dialog cannot read arbitrary files |
-| `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT, WAV or PNG into `media/` through `import_media`; templates are data files and are not imported as media |
+| `import_bundled` | `key` (catalog key) | created: the new asset id | Copies a bundled LUT or PNG, or a sound of the library, into `media/` through `import_media`; templates are data files and are not imported as media |
+| `search_library` | `kind?` (`icon`, `shape`, `background`, `sound`, `music`, `sticker`, `favourite`, `own`), `query?` | data: `{items: [{key, name, kind, group, path, favourite}], folders}` | At most 240, names that begin with the words first ([Library](./library.md)) |
+| `add_from_library` | `key`, `at?` (ticks, default playhead), `colors?` (`#rrggbb`, with spaces between) | created: clips | One undo step, its file included |
+| `listen_to_library` | `key?` | — | Plays a sound once without changing the project; without `key` it stops |
+| `set_favourite`, `set_library_folder` | `key` or `folder`, `on?` | — | Kept in `library.json` of the app's settings folder |
+| `suggest_sounds` | — | created: clips | Quiet effects on transitions, cuts and entrances |
+| `set_credit` | `asset`, `title?`, `author?`, `licence?`, `source?` | — | Whose work a file is; all empty removes it |
+| `credits` | — | data: `{used: [{asset, name, terms, credit}], text}` | For the files the video uses. `start_export` with `credits: true` writes `text` beside the video |
 | `clip_waveform` | `clip` (id), `buckets?` (default 200) | data: `{peaks: …}` | The span the clip plays (trim, speed, reverse applied). "that clip makes no sound" |
 
 ### Tracks
@@ -301,6 +308,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 |--------|-----------|----------------|-------|
 | `import_captions` | `text` (string) **or** `path` (file), `format` (`srt`, `vtt`, `lrc`, `ass`; with `path` the extension is the default), `replace?` (default false), `lane?` (0..3, default 0), `language?` | created: the cue ids; data: `{cues: count}` | Oversized files are refused |
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
+| `export_timeline` | `path`, `draw?` (`nothing`, `graphics`, `effects`) | data: `{path, lost: [{text, count, first}], drawing}` | Writes the cut as an OpenTimelineIO file ([Timelines for Other Editors](./timeline-export.md)). The project has to have a folder. `lost` names what does not go along, `first` in ticks |
 | `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id. Inside a clip with sound the caption belongs to that clip | |
 | `update_cue` | `cue` (id), `clip?`, `text?`, `start?`/`end?` (seconds on the timeline) | | `clip` says on which clip the caption was edited, when several show it |
 | `remove_cue` | `cue` (id) | | |
@@ -340,7 +348,7 @@ The editor uses `start_smart`: the analysis runs on a worker, progress is in `sm
 
 | Action | Arguments | Notes |
 |--------|-----------|-------|
-| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
+| `start_export` | `output` (path), `preset?` (export-preset id; without one the output's extension picks), `colors?` (`normal`, `deep`, `hlg`, `pq`; HDR needs an HDR project), `also_normal?` (a second file beside an HDR one), `short_side?` (u32, 16..8192; `None` keeps the canvas size), `fps_num?`/`fps_den?`, `start?`/`end?` (ticks, individually optional; the default is the whole timeline), `loudness?` (LUFS), `crf?` (0..51) or `bitrate_kbps?` (positive; mutually exclusive), `upscale?` (classical scale 1.0..4.0), `cover?` (bool), `cover_time?` (ticks; default first frame), `transparent?` (no canvas background; refused by formats without transparency), `clip?` (only this clip), `software?` (default false) | "an export is already running"; preset/range/resolution validation as above |
 | `export_colors` | — | What this device can write: `{preset id: [colours]}`. Every encoder is opened once, then the answer is kept |
 | `cancel_export` | — | "no export is running" |
 

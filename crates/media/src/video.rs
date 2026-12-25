@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::{
-    Bright, DeepFrame, Fine, Frame, HdrFrame, MAX_DIMENSION, Picture, PictureSample, Raster, Sample,
+    Bright, DeepFrame, Fine, Frame, HdrFrame, MAX_DIMENSION, Picture, PictureKind, PictureSample,
+    Raster, Sample,
 };
 
 use crate::colour::{Conversion, HdrConversion, fine_signal, white_code};
@@ -286,15 +287,43 @@ impl VideoDecoder {
         {
             return Ok(Raster::clone(picture));
         }
-        let (current, end) = self.position_at(target)?;
-        let start = current.pts;
-        let picture = Arc::new(self.convert::<S>(current.raw)?);
+        let read = match self.read::<S>(target) {
+            Err(error) => {
+                self.go_on_in_software(error)?;
+                self.read(target)
+            }
+            read => read,
+        };
+        let (picture, start, end) = read?;
+        let picture = Arc::new(picture);
         self.held = Some(Held {
             start,
             end,
             picture: S::picture(Arc::clone(&picture)),
         });
         Ok(Arc::unwrap_or_clone(picture))
+    }
+
+    /// The picture that covers `target`, and from when to when it is shown.
+    fn read<S: DecodeSample>(&mut self, target: i64) -> Result<(Raster<S>, i64, i64)> {
+        let (current, end) = self.position_at(target)?;
+        let start = current.pts;
+        Ok((self.convert(current.raw)?, start, end))
+    }
+
+    /// A system takes its decoder away when the computer sleeps, when too many videos are open or
+    /// when its driver starts again. Then the same file is read on in software, which starts with a
+    /// seek. The error is given back when this is not about hardware, or hardware was asked for.
+    fn go_on_in_software(&mut self, error: MediaError) -> Result<()> {
+        let lost = matches!(error, MediaError::Ffmpeg { .. }) && self.decoder.is_hardware();
+        let stream = self.input.describe(self.stream);
+        let (true, HwPolicy::Auto, Some(stream)) = (lost, self.hardware, stream) else {
+            return Err(error);
+        };
+        self.decoder = Decoder::open(&self.input, self.stream, stream.time_base, HwPolicy::Off)?;
+        self.hardware = HwPolicy::Off;
+        self.lookahead = None;
+        Ok(())
     }
 
     /// The pictures shown from `range.start` (the one on screen at that moment included) up to
@@ -310,13 +339,19 @@ impl VideoDecoder {
             .time_base
             .round_pts(range.end)?
             .saturating_add(self.start_pts);
-        let (current, _) = self.position_at(first)?;
-        Ok(FrameIter {
+        let mut frames = FrameIter {
             decoder: self,
-            first: Some(current),
+            first: None,
+            start_pts: first,
+            last: None,
             end_pts: end,
             done: false,
-        })
+        };
+        if let Err(error) = frames.go_to_next() {
+            frames.decoder.go_on_in_software(error)?;
+            frames.go_to_next()?;
+        }
+        Ok(frames)
     }
 
     fn target_pts(&self, t: Ticks) -> Result<i64> {
@@ -451,9 +486,29 @@ impl VideoDecoder {
                 ),
             });
         }
-        let picture = S::convert(self, RawPicture(raw))?;
+        let alpha = match self.conversion.is_some() || S::KIND != PictureKind::Normal {
+            true if self.info.has_alpha => Some(self.alpha(&mut raw)?),
+            _ => None,
+        };
+        let mut picture = S::convert(self, RawPicture(raw))?;
+        if let Some(alpha) = alpha {
+            let (from, _) = alpha.data().as_chunks::<4>();
+            let (to, _) = picture.data_mut().as_chunks_mut::<4>();
+            for (to, from) in to.iter_mut().zip(from) {
+                to[3] = S::alpha_from_level(f32::from(from[3]));
+            }
+        }
         self.counters.frames_converted += 1;
         rotate_frame(&picture, self.info.rotation)
+    }
+
+    /// How visible each pixel is, in the fourth channel. The conversions of deep pictures know
+    /// three.
+    fn alpha(&mut self, raw: &mut RawFrame) -> Result<Frame> {
+        raw.ensure_colorspace(is_hd(raw));
+        let mut rgba = RawFrame::video(sys::AV_PIX_FMT_RGBA, self.scaled.0, self.scaled.1)?;
+        self.scaler.convert(raw, &mut rgba)?;
+        rgba.to_rgba_frame()
     }
 
     fn white(&self) -> f32 {
@@ -532,8 +587,49 @@ impl DecodeSample for Bright {
 pub struct FrameIter<'a> {
     decoder: &'a mut VideoDecoder,
     first: Option<Decoded>,
+    /// The first one covers this.
+    start_pts: i64,
+    /// The one that was given out last.
+    last: Option<i64>,
     end_pts: i64,
     done: bool,
+}
+
+impl FrameIter<'_> {
+    /// Puts the decoder where the next picture of the range is read.
+    fn go_to_next(&mut self) -> Result<()> {
+        let (covers, _) = self
+            .decoder
+            .position_at(self.last.unwrap_or(self.start_pts))?;
+        // What follows the last one waits in the decoder.
+        self.first = self.last.is_none().then_some(covers);
+        Ok(())
+    }
+
+    fn read(&mut self) -> Result<Option<TimedFrame>> {
+        let known = self.first.take().or_else(|| self.decoder.lookahead.take());
+        let next = match known {
+            Some(next) => Some(next),
+            None => self.decoder.next_decoded()?,
+        };
+        let Some(Decoded { raw, pts }) = next else {
+            return Ok(None);
+        };
+        if self.last.is_some() && pts >= self.end_pts {
+            self.decoder.lookahead = Some(Decoded { raw, pts });
+            return Ok(None);
+        }
+        let time = Ticks(self.decoder.ticks_of(pts)?.0.max(0));
+        let frame = self.decoder.convert(raw)?;
+        self.last = Some(pts);
+        Ok(Some(TimedFrame { time, frame }))
+    }
+
+    fn read_in_software(&mut self, error: MediaError) -> Result<Option<TimedFrame>> {
+        self.decoder.go_on_in_software(error)?;
+        self.go_to_next()?;
+        self.read()
+    }
 }
 
 impl Iterator for FrameIter<'_> {
@@ -543,42 +639,9 @@ impl Iterator for FrameIter<'_> {
         if self.done {
             return None;
         }
-        let decoded = match self.first.take() {
-            Some(first) => first,
-            None => {
-                let next = match self.decoder.lookahead.take() {
-                    Some(frame) => Ok(Some(frame)),
-                    None => self.decoder.next_decoded(),
-                };
-                match next {
-                    Ok(Some(frame)) if frame.pts < self.end_pts => frame,
-                    Ok(Some(frame)) => {
-                        self.decoder.lookahead = Some(frame);
-                        self.done = true;
-                        return None;
-                    }
-                    Ok(None) => {
-                        self.done = true;
-                        return None;
-                    }
-                    Err(error) => {
-                        self.done = true;
-                        return Some(Err(error));
-                    }
-                }
-            }
-        };
-        let result = self.decoder.ticks_of(decoded.pts).and_then(|time| {
-            let frame = self.decoder.convert(decoded.raw)?;
-            Ok(TimedFrame {
-                time: Ticks(time.0.max(0)),
-                frame,
-            })
-        });
-        if result.is_err() {
-            self.done = true;
-        }
-        Some(result)
+        let read = self.read().or_else(|error| self.read_in_software(error));
+        self.done = !matches!(read, Ok(Some(_)));
+        read.transpose()
     }
 }
 
@@ -647,4 +710,81 @@ fn nominal_frame_pts(info: &VideoInfo, time_base: TimeBase) -> i64 {
         .map_or((30, 1), |r| (i128::from(r.num()), i128::from(r.den())));
     let pts = i128::from(time_base.den) * den / (i128::from(time_base.num) * num);
     i64::try_from(pts).unwrap_or(1).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use reframe_core::time::FrameRate;
+
+    use super::*;
+    use crate::{Container, Encoder, ExportSettings, VideoCodec};
+
+    const FRAMES: i64 = 9;
+
+    fn at(frame: i64) -> Ticks {
+        FrameRate::FPS_30.frame_start(frame).unwrap()
+    }
+
+    /// A lossless video, each picture in a grey of its own.
+    fn video(folder: &Path) -> std::path::PathBuf {
+        let path = folder.join("video.mkv");
+        let rate = FrameRate::FPS_30;
+        let mut settings = ExportSettings::new(32, 32, rate, VideoCodec::Ffv1, Container::Mkv);
+        settings.hardware = HwPolicy::Off;
+        let mut encoder = Encoder::create(&path, &settings).unwrap();
+        for n in 0..FRAMES {
+            let grey = 20 * n as u8;
+            let picture = Frame::filled(32, 32, [grey, grey, grey, 255]).unwrap();
+            encoder.push_video(&picture, n).unwrap();
+        }
+        encoder.finish().unwrap();
+        path
+    }
+
+    fn lost_after(path: &Path, packets: u32) -> VideoDecoder {
+        let mut decoder = VideoDecoder::open(path, DecodeOptions::default()).unwrap();
+        decoder.decoder.lost_after = Some(packets);
+        decoder
+    }
+
+    #[test]
+    fn lost_hardware_is_replaced_at_the_same_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = video(folder.path());
+        let mut software = VideoDecoder::open(&path, DecodeOptions::default()).unwrap();
+        let single: Vec<Frame> = (0..FRAMES)
+            .map(|n| software.frame_at(at(n)).unwrap())
+            .collect();
+        let range = at(2)..at(7);
+        let several: Vec<TimedFrame> = software
+            .frames(range.clone())
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(several.len(), 5);
+        // At every packet, and at the end of the file.
+        for packets in 0..=FRAMES as u32 + 1 {
+            let mut decoder = lost_after(&path, packets);
+            for (n, picture) in single.iter().enumerate() {
+                assert_eq!(
+                    &decoder.frame_at(at(n as i64)).unwrap(),
+                    picture,
+                    "{packets}"
+                );
+            }
+            let mut decoder = lost_after(&path, packets);
+            let frames = decoder.frames(range.clone()).unwrap();
+            let frames: Vec<TimedFrame> = frames.map(Result::unwrap).collect();
+            assert!(frames == several, "lost after {packets}");
+        }
+    }
+
+    #[test]
+    fn hardware_that_was_asked_for_is_not_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut decoder = lost_after(&video(folder.path()), 0);
+        decoder.hardware = HwPolicy::Required;
+        let error = decoder.frame_at(at(0)).unwrap_err();
+        assert!(matches!(error, MediaError::Ffmpeg { .. }), "{error}");
+    }
 }

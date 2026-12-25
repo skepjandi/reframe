@@ -58,6 +58,9 @@ unsafe extern "C" fn pick_hardware_format(
 /// An opened decoder for one stream.
 pub(crate) struct Decoder {
     ctx: *mut sys::AVCodecContext,
+    /// Acts like hardware that is lost after so many packets.
+    #[cfg(test)]
+    pub(crate) lost_after: Option<u32>,
 }
 
 // SAFETY: owned exclusively; FFmpeg codec contexts have no thread affinity.
@@ -80,8 +83,21 @@ impl Decoder {
                 (*par).codec_type == sys::AVMEDIA_TYPE_VIDEO,
             )
         };
-        // SAFETY: avcodec_find_decoder takes any id; returns null or a static codec.
-        let codec = unsafe { sys::avcodec_find_decoder(codec_id) };
+        // FFmpeg's own decoders for VP8 and VP9 leave transparency out.
+        let sees_alpha = match codec_id {
+            sys::AV_CODEC_ID_VP9 if input.alpha_beside(stream) => Some(c"libvpx-vp9"),
+            sys::AV_CODEC_ID_VP8 if input.alpha_beside(stream) => Some(c"libvpx"),
+            _ => None,
+        };
+        // SAFETY: the names are NUL-terminated and avcodec_find_decoder takes any id; both return
+        // null or a static codec.
+        let codec = unsafe {
+            let named = sees_alpha.map(|name| sys::avcodec_find_decoder_by_name(name.as_ptr()));
+            match named.filter(|codec| !codec.is_null()) {
+                Some(codec) => codec,
+                None => sys::avcodec_find_decoder(codec_id),
+            }
+        };
         if codec.is_null() {
             // SAFETY: avcodec_get_name returns a static string for any id.
             let name = unsafe { CStr::from_ptr(sys::avcodec_get_name(codec_id)) }
@@ -97,7 +113,11 @@ impl Decoder {
         if ctx.is_null() {
             return Err(ffmpeg_error(sys::AVERROR(12), "avcodec_alloc_context3"));
         }
-        let mut decoder = Decoder { ctx };
+        let mut decoder = Decoder {
+            ctx,
+            #[cfg(test)]
+            lost_after: None,
+        };
         // SAFETY: ctx is a fresh context and par is valid; pkt_timebase/thread_count are plain
         // fields.
         unsafe {
@@ -111,7 +131,7 @@ impl Decoder {
             };
             (*ctx).thread_count = 0;
         }
-        if is_video && hw != HwPolicy::Off {
+        if is_video && hw != HwPolicy::Off && sees_alpha.is_none() {
             decoder.attach_hardware(hw)?;
         }
         // SAFETY: ctx is configured; no options dictionary.
@@ -153,9 +173,27 @@ impl Decoder {
         Ok(())
     }
 
+    /// Whether it was given a device of the system to decode with.
+    pub(crate) fn is_hardware(&self) -> bool {
+        #[cfg(test)]
+        if self.lost_after.is_some() {
+            return true;
+        }
+        // SAFETY: ctx is an open decoder.
+        unsafe { !(*self.ctx).hw_device_ctx.is_null() }
+    }
+
     /// Sends a packet, or `None` to start draining at the end of the stream. Packets the codec
     /// rejects as corrupt are skipped.
     pub(crate) fn send(&mut self, packet: Option<&Packet>) -> Result<()> {
+        #[cfg(test)]
+        if let Some(left) = &mut self.lost_after {
+            check(
+                if *left == 0 { sys::AVERROR_UNKNOWN } else { 0 },
+                "avcodec_send_packet",
+            )?;
+            *left -= 1;
+        }
         let ptr = packet.map_or(std::ptr::null(), Packet::as_ptr);
         // SAFETY: ctx is open; ptr is null (flush) or a valid packet.
         let code = unsafe { sys::avcodec_send_packet(self.ctx, ptr) };
@@ -361,7 +399,7 @@ impl EncoderContext {
                 .find(|f| supported.contains(f));
             if format.is_none() && v.exact_format {
                 return Err(MediaError::InvalidSettings(
-                    "it does not take 10 bits per colour".to_owned(),
+                    "it does not take what this file stores".to_owned(),
                 ));
             }
             let format = format

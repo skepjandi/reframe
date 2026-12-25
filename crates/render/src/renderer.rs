@@ -460,6 +460,8 @@ impl Renderer {
         self.decode_together::<S>(&self.pictures_at(&ctx, t), ctx.frame, ctx.use_proxies);
         let canvas = if self.covering(&ctx, &project.timeline, t) > 0 {
             Raster::filled(ctx.w, ctx.h, black())?
+        } else if options.no_background {
+            Raster::new(ctx.w, ctx.h)?
         } else {
             self.background(&ctx, t)?
         };

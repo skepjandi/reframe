@@ -7,39 +7,16 @@ import QtQuick.Layouts
 // Properties: assets, selectedId, recent, exportStatus, importStatus.
 // Signals: importRequested(), saveAsRequested(), assetSelected(id), assetAdded(id),
 //   assetDropped(id, x, y), assetRemoveRequested(id), assetActionRequested(id, action) ("sticker" |
-//   "look" | "captions"), recentOpened(path), recentForgotten(path), exportCancelRequested(),
+//   "look" | "captions" | "credit"), libraryRequested(), recentOpened(path), recentForgotten(path), exportCancelRequested(),
 //   importCancelRequested().
 ColumnLayout {
     id: root
     property var assets: []
-    property var included: []
     property string selectedId: ""
-    property string selectedPack: ""
-    function includedPacks() {
-        var packs = []
-        var seen = {}
-        for (var i = 0; i < included.length; i++) {
-            var item = included[i]
-            if (seen[item.pack])
-                continue
-            seen[item.pack] = true
-            packs.push({ label: item.packName, key: item.pack, icon: item.icon })
-        }
-        return packs
-    }
-    function packName() {
-        for (var i = 0; i < included.length; i++)
-            if (included[i].pack === selectedPack)
-                return included[i].packName
-        return "Included assets"
-    }
-    function assetsInPack() {
-        return included.filter(function (item) { return item.pack === selectedPack })
-    }
     property var recent: []
     property var exportStatus: ({ state: "idle", fraction: 0 })
     signal importRequested
-    signal includedImported(string key)
+    signal libraryRequested
     property bool library: false // projects are kept in the app's storage, not in chosen folders
     signal saveAsRequested
     signal assetSelected(string id)
@@ -60,6 +37,8 @@ ColumnLayout {
             menu.push({ action: "sticker", label: "Add as sticker", icon: "sticker" })
         if (asset.has_audio)
             menu.push({ action: "captions", label: "Create captions from speech", icon: "captions" })
+        if (asset.kind !== "lut" && asset.kind !== "font")
+            menu.push({ action: "credit", label: "Source and licence", icon: "file-text" })
         if (menu.length)
             menu.push({ separator: true })
         return menu.concat([{ action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
@@ -73,7 +52,6 @@ ColumnLayout {
     Flow {
         Layout.fillWidth: true
         spacing: Theme.space2
-        visible: !Theme.phone || root.assets.length > 0 || root.included.length > 0
         Btn {
             text: Theme.phone ? "Import from device" : "Import media"
             icon: "plus"
@@ -88,30 +66,13 @@ ColumnLayout {
             onActivated: root.saveAsRequested()
         }
         Btn {
-            id: includedButton
-            visible: root.included.length > 0
-            text: Theme.phone ? "Included" : "Included with Reframe"
+            // elsewhere it is one of the tools
+            visible: Theme.phone || root.assets.length === 0
+            text: "Library"
             icon: "package"
-            name: "Browse assets included with Reframe"
-            onActivated: includedMenu.openAt(this)
+            name: "Browse the library that comes with Reframe"
+            onActivated: root.libraryRequested()
         }
-    }
-    PopupMenu {
-        id: includedMenu
-        name: "Included with Reframe"
-        model: root.includedPacks()
-        onTriggered: (index, entry) => {
-            root.selectedPack = entry.key
-            includedAssetsMenu.openAt(includedButton)
-        }
-    }
-    PopupMenu {
-        id: includedAssetsMenu
-        name: root.packName()
-        model: root.assetsInPack().map(function (item) {
-            return { label: item.name, icon: item.icon, key: item.key }
-        })
-        onTriggered: (index, entry) => root.includedImported(entry.key)
     }
     Progress {
         objectName: "importProgress"

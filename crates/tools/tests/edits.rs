@@ -284,6 +284,7 @@ fn every_edit_works() {
         "cutout",
         "smooth_slow_motion",
         "answer_note",
+        "add_from_library",
     ];
     let page = reframe_tools::reference();
     let section = page.split("`edits`, by `do`:").nth(1).unwrap();

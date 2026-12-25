@@ -277,7 +277,12 @@ pub fn seat(
     let mut desk = Desk::new(Arc::new(|| {}));
     let caller = desk.seat("Reframe", Policy::alone(mode, ["export", DRAFT]));
     // Nobody sits at a screen, and recordings are only sent where somebody can agree to it.
-    let offered = |tool: &Tool| !matches!(tool.name, "ask_user" | "show_user" | "watch");
+    let offered = |tool: &Tool| {
+        !matches!(
+            tool.name,
+            "ask_user" | "offer_versions" | "show_user" | "watch"
+        )
+    };
     let kept = Conversation::helpers_folder(place, conversation.id());
     let kept = kept.map_err(|error| error.to_string())?;
     let workshop = ProjectWorkshop::new(caller.clone(), crew.skills.clone(), offered);

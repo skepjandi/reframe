@@ -19,7 +19,7 @@ use reframe_session::actions::Outcome;
 use reframe_session::error::AppError;
 use reframe_session::registries::{self, brief_aspect};
 use reframe_session::state::EditorState;
-use reframe_session::{dispatch, props};
+use reframe_session::{dispatch, props, stock};
 use serde_json::{Map, Value, json};
 
 use crate::edit::{
@@ -326,6 +326,27 @@ impl Run<'_> {
                 let made = self.act(None, |state| {
                     state.add_template(template, &values, None, Some(at), duration)
                 })?;
+                let clip = self.new_clip(&made);
+                self.name(r#as.as_ref(), clip)?;
+            }
+            AgentEdit::AddFromLibrary {
+                key,
+                at,
+                colors,
+                r#as,
+            } => {
+                // Files in the user's own folders have keys, too, and are not for an agent.
+                if !stock::has(key) {
+                    let reason = "take a `key` of `list_catalog` library";
+                    return Err(ToolError::invalid(reason).at("key"));
+                }
+                let at = self.time(at, "at")?;
+                let colors = colors.iter().flatten().map(|text| text.parse::<Rgba>());
+                let colors: Result<Vec<Rgba>, _> = colors.collect();
+                let colors =
+                    colors.map_err(|error| ToolError::invalid(error.to_string()).at("colors"))?;
+                let made =
+                    self.act(None, |state| state.add_from_library(key, Some(at), &colors))?;
                 let clip = self.new_clip(&made);
                 self.name(r#as.as_ref(), clip)?;
             }

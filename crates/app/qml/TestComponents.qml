@@ -478,9 +478,9 @@ QtObject {
         t.clear()
 
         // what the form sends follows the format: nothing that format would refuse
-        var ef = t.make('ExportForm { x: 20; y: 20; width: 320; playheadTicks: "42"; ranges: [{ label: "All", start: 0, end: 9 }, { label: "Clip", start: 3, end: 6 }];'
-            + ' presets: [{ id: "mp4-h264", label: "MP4", extension: "mp4", kind: "video" }, { id: "webm-vp9", label: "WebM", extension: "webm", kind: "video" },'
-            + ' { id: "mkv-ffv1", label: "MKV", extension: "mkv", kind: "video" }, { id: "gif", label: "GIF", extension: "gif", kind: "gif" }, { id: "wav", label: "WAV", extension: "wav", kind: "audio" }] }')
+        var ef = t.make('ExportForm { x: 20; y: 20; width: 320; playheadTicks: "42"; ranges: [{ label: "All", start: 0, end: 9 }, { label: "Clip", start: 3, end: 6 }, { label: "Alone", clip: 7 }];'
+            + ' presets: [{ id: "mp4-h264", label: "MP4", extension: "mp4", kind: "video", lossy: true }, { id: "webm-vp9", label: "WebM", extension: "webm", kind: "video", alpha: true, lossy: true },'
+            + ' { id: "mkv-ffv1", label: "MKV", extension: "mkv", kind: "video" }, { id: "gif", label: "GIF", extension: "gif", kind: "gif", alpha: true }, { id: "wav", label: "WAV", extension: "wav", kind: "audio" }] }')
         t.same(ef.options(), { preset: "mp4-h264", crf: 23 }, "the default export is the canvas as it is")
         ef.resolutionIndex = 1
         ef.rateIndex = 0
@@ -499,6 +499,12 @@ QtObject {
         t.check(ef.options().bitrate_kbps === undefined && ef.options().crf === undefined, "a lossless export has no quality")
         ef.presetIndex = 3
         t.check(ef.options().loudness === undefined && ef.options().bitrate_kbps === undefined, "a GIF has no sound and no bitrate")
+        ef.rangeIndex = 2
+        ef.transparent = true
+        t.same(ef.options(), { preset: "gif", clip: "7", transparent: true, short_side: 720, fps_num: 24, fps_den: 1 }, "one clip without a background")
+        ef.presetIndex = 0
+        t.check(ef.options().transparent === undefined, "an MP4 always has a background")
+        ef.rangeIndex = 1
         ef.presetIndex = 4
         t.same(ef.options(), { preset: "wav", start: "3", end: "6", loudness: -14 }, "a sound export has no picture settings")
         t.clear()

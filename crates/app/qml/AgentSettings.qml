@@ -228,6 +228,13 @@ Modal {
             onPicked: (index, value) => root.run("set_limit", { cents: value })
         }
         Hint { visible: root.usable; small: true; text: "The limit works where the price of the model is known." }
+        Toggle {
+            visible: root.usable
+            text: "Offer versions to choose from"
+            follows: root.settings.versions === true
+            onToggled: on => root.run("set_versions", { on: on })
+        }
+        Hint { visible: root.usable; small: true; text: "For a style, an opening or a format. Making several versions costs more than one." }
         Btn {
             visible: root.usable
             variant: "ghost"

@@ -4,7 +4,7 @@ import QtQuick
 // cover picture. Settings that do not apply to the chosen format are hidden and not sent.
 // Properties: presets (the registry's export presets), resolutions (short sides), frameRates
 //   ([{num, den, label}]), canvasWidth / canvasHeight / canvasFps (the project), playheadTicks,
-//   duration, ranges ([{label, start, end}], ticks as strings; the first is the whole timeline),
+//   duration, ranges ([{label, start, end}], ticks as strings, or [{label, clip}]; the first is the whole timeline),
 //   hdrProject, available (what this device can write: preset id -> colour names, from `export_colors`).
 // `options()` returns the arguments of `start_export` without the output path; `extension` is
 // the chosen format's.
@@ -47,13 +47,19 @@ Column {
     property bool normalize: false
     property bool includeCover: false
     property bool coverAtPlayhead: false
+    property bool transparent: false
+    // what the video uses and what has to be said about it
+    property var credits: ({ used: [], text: null })
+    property bool writeCredits: true
+    readonly property var restricted: credits.used.filter(function (one) { return one.terms === "non_commercial" || one.terms === "no_changes" })
 
     readonly property var preset: presets.length > presetIndex ? presets[presetIndex] : ({ id: "", kind: "video", extension: "mp4", label: "" })
     readonly property string extension: preset.extension
     readonly property bool picture: preset.kind !== "audio"
-    readonly property bool sound: preset.kind !== "gif"
-    readonly property bool lossy: preset.kind === "video" && extension !== "mkv"
-    readonly property bool canCover: preset.kind === "video" && (extension === "mp4" || extension === "mov")
+    readonly property bool sound: preset.kind === "video" || preset.kind === "audio"
+    readonly property bool lossy: preset.lossy === true
+    readonly property bool canCover: preset.kind === "video" && extension === "mp4"
+    readonly property bool canUpscale: preset.kind === "video"
     readonly property var colorOptions: {
         var names = available[preset.id] || ["normal"]
         return colorChoices.filter(function (c) { return names.indexOf(c.value) >= 0 && (hdrProject || c.value === "normal" || c.value === "deep") })
@@ -81,13 +87,19 @@ Column {
         if (hdrFile && alsoNormal)
             o.also_normal = true
         if (rangeIndex > 0 && _range !== null) {
-            o.start = String(_range.start)
-            o.end = String(_range.end)
+            if (_range.clip !== undefined) {
+                o.clip = String(_range.clip)
+            } else {
+                o.start = String(_range.start)
+                o.end = String(_range.end)
+            }
         }
+        if (preset.alpha === true && transparent)
+            o.transparent = true
         if (sound && normalize)
             o.loudness = -14
         if (picture) {
-            if (upscale > 1)
+            if (canUpscale && upscale > 1)
                 o.upscale = upscale
             else if (resolutionIndex >= 0)
                 o.short_side = resolutions[resolutionIndex]
@@ -105,6 +117,8 @@ Column {
             if (coverAtPlayhead)
                 o.cover_time = playheadTicks
         }
+        if (credits.text && writeCredits)
+            o.credits = true
         return o
     }
 
@@ -123,6 +137,22 @@ Column {
         selection: root.presetIndex
         model: root.presets.map(function (p) { return { value: p.id, label: p.label } })
         onPicked: index => root.presetIndex = index
+    }
+    Check {
+        visible: root.preset.alpha === true
+        text: "No background"
+        follows: root.transparent
+        onToggled: on => root.transparent = on
+    }
+    Txt {
+        visible: text !== ""
+        width: parent.width
+        text: root.preset.kind === "pictures" ? "Writes a folder with one PNG for every frame, without sound."
+            : root.preset.alpha === true && root.transparent && root.preset.id === "gif" ? "A GIF knows no half-transparent edges. WebP does." : ""
+        small: true
+        muted: true
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
     }
     Caption { visible: root.colorOptions.length > 1 && root.preset.kind === "video"; text: "Colours" }
     Dropdown {
@@ -151,11 +181,11 @@ Column {
         follows: root.alsoNormal
         onToggled: on => root.alsoNormal = on
     }
-    Caption { visible: root.picture; text: root.upscale > 1 ? "Size (the upscale sets it)" : "Size" }
+    Caption { visible: root.picture; text: root.canUpscale && root.upscale > 1 ? "Size (the upscale sets it)" : "Size" }
     Dropdown {
         visible: root.picture
         width: parent.width
-        enabled: root.upscale === 1
+        enabled: !root.canUpscale || root.upscale === 1
         name: "Output resolution"
         selection: root.resolutionIndex + 1
         model: [{ value: 0, label: "Canvas size (" + Math.min(root.canvasWidth, root.canvasHeight) + "p)" }]
@@ -201,9 +231,9 @@ Column {
         suffix: " Mbps"
         onMoved: value => root.bitrateMbps = value
     }
-    Caption { visible: root.picture; text: "Upscale (Lanczos and sharpening)" }
+    Caption { visible: root.canUpscale; text: "Upscale (Lanczos and sharpening)" }
     Dropdown {
-        visible: root.picture
+        visible: root.canUpscale
         width: parent.width
         name: "Classical upscale"
         selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
@@ -238,5 +268,22 @@ Column {
         selection: root.coverAtPlayhead ? 1 : 0
         model: [{ value: "first", label: "First frame" }, { value: "playhead", label: "Playhead" }]
         onPicked: index => root.coverAtPlayhead = index === 1
+    }
+    Check {
+        visible: !!root.credits.text
+        text: "Write a file with the credits beside it"
+        follows: root.writeCredits
+        onToggled: on => root.writeCredits = on
+    }
+    Txt {
+        visible: root.restricted.length > 0
+        width: parent.width
+        color: Theme.danger
+        text: "Check the licence before you publish: " + root.restricted.map(function (one) {
+            return one.name + (one.terms === "non_commercial" ? " (not for commercial use)" : " (no changes allowed)")
+        }).join(", ")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
 }

@@ -10,6 +10,7 @@ use reframe_core::time::FrameRate;
 use reframe_frame::{Audio, Frame, MAX_DIMENSION, Picture};
 
 use crate::cancel::{CancelToken, Progress};
+use crate::edges::fill_hidden;
 use crate::error::{MediaError, Result};
 use crate::ffi::{
     self, AudioSpec, ColorTags, Dict, EncoderContext, EncoderSpec, Output, Packet, RawFrame,
@@ -30,6 +31,8 @@ pub enum VideoCodec {
     Vp9,
     /// Lossless (FFV1, RGBA kept bit-exact).
     Ffv1,
+    /// ProRes 4444, for other editors: large files, and transparency as fine as the picture.
+    ProRes,
 }
 
 impl VideoCodec {
@@ -37,7 +40,16 @@ impl VideoCodec {
     /// see [`check_encoder`].
     pub fn stores(self, colors: VideoColors) -> bool {
         // H.264 with 10 bits exists, but phones, browsers and hardware decoders do not play it.
-        self != VideoCodec::H264 || colors == VideoColors::Normal
+        !matches!(self, VideoCodec::H264 | VideoCodec::ProRes) || colors == VideoColors::Normal
+    }
+
+    /// Whether a file can say for every pixel how visible it is.
+    pub fn stores_alpha(self, container: Container) -> bool {
+        match self {
+            VideoCodec::Ffv1 | VideoCodec::ProRes => true,
+            VideoCodec::Vp9 => matches!(container, Container::Webm | Container::Mkv),
+            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1 => false,
+        }
     }
 }
 
@@ -109,6 +121,8 @@ pub struct ExportSettings {
     pub frame_rate: FrameRate,
     pub codec: VideoCodec,
     pub colors: VideoColors,
+    /// Keep what is transparent transparent.
+    pub alpha: bool,
     pub container: Container,
     pub rate_control: RateControl,
     pub audio: Option<AudioExport>,
@@ -136,6 +150,7 @@ impl ExportSettings {
             frame_rate,
             codec,
             colors: VideoColors::Normal,
+            alpha: false,
             container,
             rate_control: RateControl::Crf(23),
             audio: None,
@@ -172,11 +187,20 @@ impl ExportSettings {
                 self.codec
             ));
         }
+        if self.alpha && !self.codec.stores_alpha(self.container) {
+            return bad(format!(
+                "{:?} in {:?} has no transparency; VP9 in WebM and ProRes in MOV do",
+                self.codec, self.container
+            ));
+        }
+        if self.alpha && self.colors != VideoColors::Normal {
+            return bad("transparent files are written with normal colours only".to_owned());
+        }
         let video_ok = match self.container {
-            Container::Mp4 => self.codec != VideoCodec::Ffv1,
+            Container::Mp4 => !matches!(self.codec, VideoCodec::Ffv1 | VideoCodec::ProRes),
             Container::Mov => matches!(
                 self.codec,
-                VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Ffv1
+                VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Ffv1 | VideoCodec::ProRes
             ),
             Container::Webm => matches!(self.codec, VideoCodec::Vp9 | VideoCodec::Av1),
             Container::Mkv => true,
@@ -382,6 +406,10 @@ fn candidates(codec: VideoCodec) -> Vec<Candidate> {
             name: "ffv1",
             hardware: false,
         }),
+        VideoCodec::ProRes => list.push(Candidate {
+            name: "prores_ks",
+            hardware: false,
+        }),
     }
     list
 }
@@ -434,13 +462,22 @@ fn video_options(
                 "cpu-used".to_owned(),
                 if name == "libaom-av1" { "6" } else { "5" }.to_owned(),
             ));
+            if settings.alpha {
+                // Picture and transparency are two streams that have to keep the same frames.
+                options.push(("auto-alt-ref".to_owned(), "0".to_owned()));
+            }
+        }
+        "prores_ks" => {
+            options.push(("profile".to_owned(), "4444".to_owned()));
+            // Some editors open only what names Apple's encoder.
+            options.push(("vendor".to_owned(), "apl0".to_owned()));
         }
         _ => {}
     }
     (bit_rate, quality, options)
 }
 
-fn pixel_formats(name: &str, colors: VideoColors) -> Vec<i32> {
+fn pixel_formats(name: &str, colors: VideoColors, alpha: bool) -> Vec<i32> {
     if colors != VideoColors::Normal {
         return match name {
             "hevc_videotoolbox" => vec![sys::AV_PIX_FMT_P010LE],
@@ -457,6 +494,9 @@ fn pixel_formats(name: &str, colors: VideoColors) -> Vec<i32> {
             sys::AV_PIX_FMT_BGRA,
             sys::AV_PIX_FMT_GBRP,
         ],
+        "prores_ks" if alpha => vec![sys::AV_PIX_FMT_YUVA444P10LE],
+        "prores_ks" => vec![sys::AV_PIX_FMT_YUV444P10LE],
+        _ if alpha => vec![sys::AV_PIX_FMT_YUVA420P],
         _ => vec![sys::AV_PIX_FMT_YUV420P],
     }
 }
@@ -514,6 +554,8 @@ struct VideoStream {
     height: u32,
     yuv: bool,
     colors: VideoColors,
+    /// Colours are stored with losses, and so is where they end.
+    fill_hidden: bool,
     brightness: Brightness,
     last_index: Option<i64>,
 }
@@ -602,9 +644,9 @@ fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<
                 } else {
                     gop_for(settings.frame_rate)
                 },
-                pixel_formats: pixel_formats(candidate.name, settings.colors),
-                // Otherwise 10 bits would quietly become 8.
-                exact_format: settings.colors != VideoColors::Normal,
+                pixel_formats: pixel_formats(candidate.name, settings.colors, settings.alpha),
+                // Otherwise 10 bits would quietly become 8, and transparency black.
+                exact_format: settings.alpha || settings.colors != VideoColors::Normal,
                 tags: color_tags(settings),
                 max_b_frames: Some(0),
             }),
@@ -703,6 +745,7 @@ impl Encoder {
             height: settings.height,
             yuv,
             colors: settings.colors,
+            fill_hidden: settings.alpha && settings.codec != VideoCodec::Ffv1,
             brightness: Brightness::default(),
             last_index: None,
         });
@@ -845,21 +888,22 @@ impl Encoder {
     /// Encodes the picture shown at frame `index` of the output frame rate. Indices must
     /// strictly increase; gaps hold the previous picture.
     pub fn push_video(&mut self, frame: &Frame, index: i64) -> Result<()> {
+        let fill = self.video.as_ref().is_some_and(|v| v.fill_hidden);
         self.push(frame.width(), frame.height(), index, |_| {
-            Ok((RawFrame::from_rgba(frame)?, Brightness::default()))
+            let filled = fill.then(|| fill_hidden(frame)).flatten();
+            let raw = RawFrame::from_rgba(filled.as_ref().unwrap_or(frame))?;
+            Ok((raw, Brightness::default()))
         })
     }
 
     /// [`Encoder::push_video`] for a picture of any kind. It becomes what the file stores.
     pub fn push_picture(&mut self, picture: &Picture, index: i64) -> Result<()> {
+        let normal = |v: &VideoStream| v.colors == VideoColors::Normal;
+        if self.video.as_ref().is_some_and(normal) {
+            return self.push_video(&*picture.to_normal()?, index);
+        }
         let (width, height) = picture.size();
-        self.push(width, height, index, |colors| match colors {
-            VideoColors::Normal => Ok((
-                RawFrame::from_rgba(&*picture.to_normal()?)?,
-                Brightness::default(),
-            )),
-            _ => raw_signal(picture, colors),
-        })
+        self.push(width, height, index, |colors| raw_signal(picture, colors))
     }
 
     fn push(

@@ -1,7 +1,8 @@
 import QtQuick
 
 // Something of the agent that waits for the user. Properties: item (the published question).
-// Signals: decided(decision) with once, conversation or no; replied(text).
+// comparable (it is about versions that are still there). Signals: decided(decision) with once,
+// conversation or no; replied(text); compareRequested().
 Rectangle {
     id: root
     property var item: ({})
@@ -11,14 +12,16 @@ Rectangle {
     readonly property bool open: item.answer === null
     readonly property string title: choice ? asked.question : ChatText.question(asked)
     readonly property var answers: models ? ({ once: "Downloading", no: "Not now", over: "No longer needed" }) : ({ once: "Allowed", conversation: "Allowed for this conversation", no: "Not allowed", over: "No longer needed" })
+    property bool comparable: false
     signal decided(string decision)
+    signal compareRequested
     signal replied(string text)
 
     color: open ? Theme.raised : Theme.transparent
     radius: Theme.radius
     border.width: open ? Theme.borderWidth : 0
     border.color: Theme.outline
-    implicitHeight: open ? body.implicitHeight + 2 * Theme.pad : over.implicitHeight + Theme.space2
+    implicitHeight: open ? body.implicitHeight + 2 * Theme.pad : over.implicitHeight + Theme.space2 + (again.visible ? again.height : 0)
     Accessible.role: Accessible.Grouping
     Accessible.name: title
 
@@ -31,6 +34,15 @@ Rectangle {
         muted: true
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
+    }
+    Btn {
+        id: again
+        visible: !root.open && root.comparable
+        anchors.top: over.bottom
+        variant: "ghost"
+        icon: "eye"
+        text: "Compare again or choose another"
+        onActivated: root.compareRequested()
     }
     Column {
         id: body
@@ -86,6 +98,14 @@ Rectangle {
                 // what leaves for a server is shown whole
                 maximumLineCount: root.asked.server ? 1000 : 6
             }
+        }
+        Btn {
+            visible: root.comparable
+            width: parent.width
+            variant: "primary"
+            icon: "eye"
+            text: "Compare them"
+            onActivated: root.compareRequested()
         }
         Flow {
             width: parent.width

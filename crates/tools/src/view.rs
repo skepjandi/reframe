@@ -37,6 +37,18 @@ pub struct AskUser {
 pub struct Question {
     pub question: String,
     pub options: Vec<String>,
+    /// The drafts behind the first options, when the user chooses between versions.
+    pub versions: Vec<u32>,
+}
+
+impl Question {
+    /// The version that `answer` names in its first line, and what else it says.
+    pub(crate) fn version<'a>(&'a self, answer: &'a str) -> Option<(u32, &'a str, &'a str)> {
+        let (label, note) = answer.split_once('\n').unwrap_or((answer, ""));
+        let mut versions = self.versions.iter().zip(&self.options);
+        let (draft, label) = versions.find(|(_, option)| *option == label.trim())?;
+        Some((*draft, label, note.trim()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -88,6 +100,7 @@ pub fn ask(args: &AskUser) -> Result<Question> {
     Ok(Question {
         question: args.question.clone(),
         options: args.options.clone(),
+        versions: Vec::new(),
     })
 }
 

@@ -118,14 +118,27 @@ fn export_label(preset: Preset) -> &'static str {
         Preset::M4a => "M4A audio",
         Preset::Ogg => "Ogg audio",
         Preset::Gif => "Animated GIF",
+        Preset::Webp => "Animated WebP (graphics)",
+        Preset::MovProRes => "MOV (ProRes 4444)",
+        Preset::Pngs => "PNG pictures, one per frame",
     }
 }
 
-fn export_kind(preset: Preset) -> &'static str {
-    match reframe_render::ExportRequest::from_preset(preset, "x").kind {
+fn export_entry(preset: Preset) -> ExportPresetEntry {
+    let kind = reframe_render::ExportRequest::from_preset(preset, "x").kind;
+    let name = match kind {
         ExportKind::Video(_) => "video",
         ExportKind::Audio(_) => "audio",
-        ExportKind::Gif(_) => "gif",
+        ExportKind::Gif(_) | ExportKind::Webp => "gif",
+        ExportKind::Pictures => "pictures",
+    };
+    ExportPresetEntry {
+        id: preset.name().to_owned(),
+        label: export_label(preset).to_owned(),
+        extension: preset.extension().to_owned(),
+        kind: name.to_owned(),
+        alpha: kind.stores_alpha(),
+        lossy: name == "video" && !matches!(preset, Preset::MkvFfv1 | Preset::MovProRes),
     }
 }
 
@@ -225,15 +238,7 @@ pub fn build() -> RegistriesJson {
             })
         })
         .collect();
-    let export_presets = Preset::ALL
-        .into_iter()
-        .map(|p| ExportPresetEntry {
-            id: p.name().to_owned(),
-            label: export_label(p).to_owned(),
-            extension: p.extension().to_owned(),
-            kind: export_kind(p).to_owned(),
-        })
-        .collect();
+    let export_presets = Preset::ALL.into_iter().map(export_entry).collect();
     let adjustments = AdjustmentParam::ALL
         .into_iter()
         .map(|p| {

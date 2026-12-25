@@ -264,3 +264,33 @@ fn a_word_is_circled_and_the_circle_goes_along() {
     let error = draws.fails(json!({ "clip": clip, "edits": [shade] }));
     assert!(error.message.contains("hand"), "{error:?}");
 }
+
+#[test]
+fn an_icon_comes_from_the_library_and_a_file_of_the_user_does_not() {
+    let mut bench = Bench::new();
+    let found = bench.ok(
+        "list_catalog",
+        json!({ "of": "library", "search": "arrow right" }),
+    );
+    let items = found["items"].as_array().unwrap();
+    let icon = items.iter().find(|item| item["kind"] == "icon").unwrap();
+    bench.edit(json!([
+        { "do": "add_from_library", "key": icon["key"], "at": 0, "colors": ["#ffcc00"], "as": "arrow" },
+    ]));
+    let overlay = &bench.state.project().timeline.overlay;
+    assert_eq!(
+        overlay.iter().map(|track| track.clips.len()).sum::<usize>(),
+        1
+    );
+    // The user keeps their own sounds in a folder; an agent that knows its name gets nothing.
+    let secret = bench.folder.path().join("beach.mp4");
+    let folder = bench.folder.path().to_owned();
+    bench.state.invoke(
+        "set_library_folder",
+        &json!({ "folder": folder, "on": true }),
+    );
+    let error = bench.edit_fails(json!([
+        { "do": "add_from_library", "key": secret, "at": 0 },
+    ]));
+    assert_eq!(error.field.as_deref(), Some("key"));
+}

@@ -12,6 +12,7 @@
 | `transcribe` | `Transcriber` trait, `Segment`/`Word` (`Ticks`), `transcribe_audio` (VAD gating, window planning, timestamp offsetting), `words_from_tokens`, `to_captions(segments, language, keywords)` (segments to validated cues; optional case-insensitive keywords populate `CaptionStyle.highlight_words`). |
 | `whisper` (feature `whisper`, default) | `WhisperTranscriber` (whisper.cpp via `whisper-rs`), `SileroVad` (Silero v6.2 through whisper.cpp's built-in VAD). |
 | `matte` | `Matte` trait, `U2NetpMatte` (tract), `preprocess`, `postprocess`, `Alpha`, `apply_alpha`, `refine`, `TemporalSmoother`. |
+| `faces` | `Faces::{load, find}` on MediaPipe's Face Landmarker, `Face { x, y, width, height, sure, open }`, `OPEN`. The largest five faces of a picture and how open their eyes are. It tells nobody who somebody is. **Not offered in the app yet**: the model waits for the owner's yes ([measurement and licence](./model-research.md#6-face-hand-and-body-landmarks-and-detection)). |
 | `denoise` | `Denoise` trait, `RnnoiseDenoise` (nnnoiseless). Off by default: nothing constructs it unless the caller opts in. |
 
 All fallible functions return `NeuralError`; nothing panics on hostile input (empty, NaN/inf, truncated, huge).
@@ -60,6 +61,8 @@ Read on crates.io on 2026-11-28.
 | Crate | Version | Licence | Total / recent downloads | Last release | Use |
 |---|---|---|---|---|---|
 | `tract-onnx` | 0.23.11 | MIT OR Apache-2.0 | 4.52M / 1.81M | 2026-11-27 | ONNX inference (matte) |
+| `tract-tflite` | 0.23.12 | MIT OR Apache-2.0 | 95k / 37k | 2026-12-18 | the two networks for faces. Few users of its own, but part of the `tract` repository with the same authors and releases |
+| `zip` (no default features) | 9 | MIT | see `reframe-update` | 2026-12 | the `.task` bundle is a ZIP file |
 | `whisper-rs` (+ `whisper-rs-sys` 0.15.0, vendors whisper.cpp/ggml, MIT) | 0.16.0 | **Unlicense** (exception) | 2.31M / 1.26M | 2026-03-12 | Whisper, Silero VAD |
 | `nnnoiseless` (default features off) | 0.5.2 | BSD-3-Clause | 1.24M / 427k | 2025-12-18 | RNNoise denoise |
 | `sha2` | 0.11.2 | MIT OR Apache-2.0 | 1.32B / 430M | 2026-11-25 | model SHA-256 |

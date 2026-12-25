@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
 use crate::policy::{Approval, Decision, Mode, Outside, Policy, Step};
-use crate::{Effect, Footage, Job, Question, Reply, Started};
+use crate::{Effect, Footage, Job, Question, Reply, Started, versions};
 
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
@@ -634,9 +634,15 @@ impl Desk {
                 let message = format!("the user does not want to download {names} now");
                 call.answer(Err(ToolError::new(Code::Refused, message)));
             }
-            (_, Answer::Text(text)) => {
+            (Waits::Question(question), Answer::Text(text)) => {
                 let text: String = text.chars().take(4000).collect();
-                call.answer(Ok(Reply::text(text)));
+                let draft = self.seats.get(&call.seat).and_then(|seat| seat.draft);
+                let reply = match question.version(&text) {
+                    Some((version, label, note)) => place_of(state, draft)
+                        .and_then(|state| versions::pick(state, &call.turn, version, label, note)),
+                    None => Ok(Reply::text(text)),
+                };
+                call.answer(reply);
             }
             _ => {}
         }

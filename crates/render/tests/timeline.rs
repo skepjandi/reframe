@@ -101,10 +101,11 @@ fn thumbnail_cache_misses_when_the_media_changes() {
     let c = fx.main_clip(v, 0, 6, 0);
     let r = fx.renderer();
     let before = r.clip_thumbnails(&fx.project, c, 2, 24).unwrap();
+    // Closes the file, too: Windows does not replace one that is open.
+    r.clear_caches();
     write_video(&fx.media("a.mkv"), W, H, fps(), 8, |n| {
         index_frame(W, H, n + 10)
     });
-    r.clear_caches();
     let after = r.clip_thumbnails(&fx.project, c, 2, 24).unwrap();
     assert_ne!(before, after);
     assert_eq!(index_of(px(&after[0], 5, 5), 20), 11);

@@ -20,7 +20,7 @@ use reframe_core::{
     Project, TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
-use reframe_render::{CutoutResolver, RenderOptions, Renderer, SoundCache};
+use reframe_render::{CutoutResolver, ExportRequest, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::batch::{Batch, Target};
@@ -47,8 +47,10 @@ use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
 use crate::strain::Strain;
+use crate::timeline_file::TimelineFile;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
 use crate::turns::{ActiveTurn, ChangeLog};
+use crate::versions::Versions;
 use crate::voiceover::{InputFactory, default_input_factory};
 
 /// Zoom limits in pixels per second.
@@ -327,6 +329,10 @@ pub struct EditorState {
     preview: FrameProvider,
     pub(crate) audio: AudioEngine,
     export: Option<ExportJob>,
+    /// Waits for the clips that `export` draws.
+    timeline_file: Option<TimelineFile>,
+    /// Written beside the video when the export is done.
+    pub(crate) credits_beside: Option<String>,
     pub(crate) export_status: ExportStatus,
     proxy: Option<ProxyJob>,
     pub(crate) proxy_status: ProxyStatus,
@@ -369,6 +375,7 @@ pub struct EditorState {
     /// An earlier version that the player shows in place of the project.
     shown_instead: Option<Arc<Project>>,
     context: Arc<Mutex<MediaContext>>,
+    pub(crate) versions: Versions,
     snapshot: Option<(u64, Arc<Project>)>,
     recovery_pending: usize,
     missing_media: Vec<(Id, String)>,
@@ -464,6 +471,8 @@ impl EditorState {
             preview,
             audio: AudioEngine::new(factory),
             export: None,
+            timeline_file: None,
+            credits_beside: None,
             export_status: ExportStatus::idle(),
             proxy: None,
             proxy_status: ProxyStatus::idle(),
@@ -495,6 +504,7 @@ impl EditorState {
             hdr_view: HdrView::default(),
             shown_instead: None,
             context,
+            versions: Versions::default(),
             snapshot: None,
             recovery_pending: 0,
             missing_media: Vec::new(),
@@ -655,6 +665,7 @@ impl EditorState {
         ctx.root = root;
         ctx.project = Some(project);
         ctx.analyses = self.worker.results();
+        ctx.versions = self.versions.loops.clone();
         drop(ctx);
         self.follow_footage();
         self.find_unmeasured();
@@ -698,6 +709,7 @@ impl EditorState {
         self.unkeyed = None;
         self.tried_color = None;
         self.shown_instead = None;
+        self.versions = Versions::default();
         self.prompter = PrompterClock::default();
         self.changed.teleprompter = true;
         self.smart = None;
@@ -1097,8 +1109,12 @@ impl EditorState {
     }
 
     pub fn redo(&mut self) -> Result<bool> {
-        self.end_gesture();
         self.stop_turns();
+        self.step_forward()
+    }
+
+    pub(crate) fn step_forward(&mut self) -> Result<bool> {
+        self.end_gesture();
         let step = self.doc.redo()?;
         self.after_step(step.as_ref(), "redo");
         Ok(step.is_some())
@@ -1711,12 +1727,34 @@ impl EditorState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| AppError::io(parent.display().to_string(), e))?;
         }
+        self.run_export(requests, &settings.output)
+    }
+
+    /// Draws the clips of a timeline for other editors; the timeline is written after them.
+    pub(crate) fn export_clips(&mut self, file: TimelineFile) -> Result<()> {
+        if self.export_status.state == ExportState::Running {
+            return Err(AppError::state("an export is already running"));
+        }
+        self.refuse_when_busy()?;
+        for request in &file.requests {
+            reframe_render::check_export(self.project(), request)?;
+        }
+        file.make_folder()?;
+        self.run_export(file.requests.clone(), &file.path)
+            .inspect_err(|_| file.give_up())?;
+        self.timeline_file = Some(file);
+        Ok(())
+    }
+
+    fn run_export(&mut self, requests: Vec<ExportRequest>, output: &Path) -> Result<()> {
+        // Those of an export that failed belong to nothing.
+        self.credits_beside = None;
         self.refuse_unmeasured()?;
         let project = self.project().clone();
         let sink = self.events.sink();
         let cutout = self.cutout_for_export()?;
         let job = ExportJob::start(self.root(), project, requests, sink, cutout)?;
-        self.exporting(job, &settings.output);
+        self.exporting(job, output);
         Ok(())
     }
 
@@ -1749,6 +1787,11 @@ impl EditorState {
         let preset = settings.preset.get_or_insert_with(|| "mp4-h264".into());
         let known = reframe_render::Preset::parse(preset);
         let known = known.ok_or_else(|| AppError::invalid(format!("unknown preset {preset:?}")))?;
+        if known == reframe_render::Preset::Pngs {
+            let why = "a batch writes one file per row; choose a format with one file";
+            return Err(AppError::invalid(why));
+        }
+        self.credits_beside = None;
         let folder = settings.output.clone();
         let extension = known.extension();
         settings.output = folder.join(format!("video.{extension}"));
@@ -1772,7 +1815,7 @@ impl EditorState {
                 settings.output = path.to_path_buf();
                 let requests = requests(&settings, project)?;
                 let progress = &mut |done: u64, total: u64| part(done as f64 / total.max(1) as f64);
-                write_all(&root, project, &requests, cutout.as_ref(), cancel, progress)
+                write_all(&root, project, &requests, cutout.as_ref(), cancel, progress).map(drop)
             })?;
             match report.problem() {
                 _ if report.cancelled => Err(reframe_media::MediaError::Cancelled.into()),
@@ -2065,6 +2108,8 @@ impl EditorState {
                     self.changed.playhead = true;
                 }
             }
+            // Whoever shows them was woken and looks.
+            Event::VersionsDrawn => {}
             Event::MediaReady(_) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;
@@ -2100,8 +2145,30 @@ impl EditorState {
                 if let Some(mut job) = self.export.take() {
                     job.join();
                 }
+                let result = match (self.timeline_file.take(), result) {
+                    (Some(file), Ok(_)) => match file.write() {
+                        Ok(()) => Ok(file.path.display().to_string()),
+                        Err(error) => {
+                            file.give_up();
+                            Err(error.to_string())
+                        }
+                    },
+                    (Some(file), failed) => {
+                        file.give_up();
+                        failed
+                    }
+                    (None, result) => result,
+                };
                 match result {
                     Ok(path) => {
+                        if let Some(text) = self.credits_beside.take() {
+                            let video = Path::new(&path);
+                            let name = video.file_stem().unwrap_or_default().to_string_lossy();
+                            let file = video.with_file_name(format!("{name}-credits.txt"));
+                            if let Err(error) = std::fs::write(&file, text) {
+                                self.set_error(Some(format!("{}: {error}", file.display())));
+                            }
+                        }
                         self.export_status.state = ExportState::Finished;
                         self.export_status.output = Some(path);
                         self.export_status.done = self.export_status.total;

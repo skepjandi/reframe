@@ -62,6 +62,7 @@ pub enum Catalog {
     AspectPresets,
     BrandKits,
     Templates,
+    Library,
     CaptionFormats,
     ExportPresets,
 }
@@ -70,6 +71,8 @@ pub enum Catalog {
 #[serde(deny_unknown_fields)]
 pub struct ListCatalog {
     pub of: Catalog,
+    /// For `library`: words such as "arrow"
+    pub search: Option<String>,
     pub skip: Option<usize>,
 }
 
@@ -612,6 +615,12 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
             let templates = own["templates"].as_array().into_iter().flatten();
             let entry = |t: &Value| json!({ "id": t["id"], "about": t["description"], "seconds": show(Ticks(t["duration"].as_i64().unwrap_or(0))), "controls": t["controls"] });
             templates.map(entry).collect()
+        }
+        Catalog::Library => {
+            let words = args.search.as_deref().unwrap_or_default();
+            let found = reframe_session::stock::search(None, words, None);
+            let entry = |item: Value| json!({ "key": item["key"], "name": item["name"], "kind": item["kind"] });
+            found.into_iter().map(entry).collect()
         }
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {

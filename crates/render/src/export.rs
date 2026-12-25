@@ -13,7 +13,7 @@ use std::sync::Arc;
 use reframe_ai::upscale::{UpscaleConfig, upscale_to};
 use reframe_audio::loudness::{LoudnessMeter, gain_for_target};
 use reframe_core::ColorRange;
-use reframe_core::project::Project;
+use reframe_core::project::{Id, Project};
 use reframe_core::store::{AUTOSAVE_DIR, MEDIA_DIR, PROJECT_FILE};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
 use reframe_engine::{ResizeFilter, resize};
@@ -21,8 +21,8 @@ use reframe_frame::{Audio, Frame, Picture, PictureSample, Raster};
 pub use reframe_media::ExportSummary;
 use reframe_media::{
     AudioCodec, AudioExport, AudioFileSettings, AudioFormat, CancelToken, Container, Encoder,
-    ExportSettings, GifEncoder, GifRepeat, GifSettings, HwPolicy, RateControl, VideoCodec,
-    VideoColors,
+    ExportSettings, GifEncoder, GifRepeat, GifSettings, HwPolicy, PictureSequence, RateControl,
+    VideoCodec, VideoColors, WebpEncoder,
 };
 
 use crate::audio::{AudioPlan, MixOptions, NORMALIZE_CEILING_DBTP};
@@ -57,10 +57,16 @@ pub enum Preset {
     M4a,
     Ogg,
     Gif,
+    /// Lossless pictures in motion, for graphics.
+    Webp,
+    /// ProRes 4444 in MOV with PCM, for other editors.
+    MovProRes,
+    /// One PNG for every frame, in a folder.
+    Pngs,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 12] = [
+    pub const ALL: [Preset; 15] = [
         Preset::Mp4H264,
         Preset::MovH264,
         Preset::Mp4Hevc,
@@ -73,6 +79,9 @@ impl Preset {
         Preset::M4a,
         Preset::Ogg,
         Preset::Gif,
+        Preset::Webp,
+        Preset::MovProRes,
+        Preset::Pngs,
     ];
 
     pub fn name(self) -> &'static str {
@@ -89,6 +98,9 @@ impl Preset {
             Preset::M4a => "m4a",
             Preset::Ogg => "ogg",
             Preset::Gif => "gif",
+            Preset::Webp => "webp",
+            Preset::MovProRes => "mov-prores4444",
+            Preset::Pngs => "png-sequence",
         }
     }
 
@@ -100,7 +112,7 @@ impl Preset {
     pub fn extension(self) -> &'static str {
         match self {
             Preset::Mp4H264 | Preset::Mp4Hevc => "mp4",
-            Preset::MovH264 => "mov",
+            Preset::MovH264 | Preset::MovProRes => "mov",
             Preset::WebmVp9 | Preset::WebmAv1 => "webm",
             Preset::MkvFfv1 => "mkv",
             Preset::Mp3 => "mp3",
@@ -109,6 +121,8 @@ impl Preset {
             Preset::M4a => "m4a",
             Preset::Ogg => "ogg",
             Preset::Gif => "gif",
+            Preset::Webp => "webp",
+            Preset::Pngs => "png",
         }
     }
 
@@ -156,6 +170,21 @@ pub enum ExportKind {
     Video(VideoExport),
     Audio(AudioOnly),
     Gif(GifExport),
+    /// Animated WebP. Size and rate default to those of a GIF: the pictures are lossless.
+    Webp,
+    /// A folder of PNGs, named after the output.
+    Pictures,
+}
+
+impl ExportKind {
+    /// Whether such a file can be transparent.
+    pub fn stores_alpha(&self) -> bool {
+        match self {
+            ExportKind::Video(video) => video.codec.stores_alpha(video.container),
+            ExportKind::Audio(_) => false,
+            ExportKind::Gif(_) | ExportKind::Webp | ExportKind::Pictures => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +215,10 @@ pub struct ExportRequest {
     /// the first frame of the exported range when `cover_time` is `None`.
     pub cover: bool,
     pub cover_time: Option<Ticks>,
+    /// Leave out the canvas background and keep what is transparent transparent.
+    pub transparent: bool,
+    /// Only this clip of the main timeline, where it lies on the canvas and as long as it is.
+    pub only: Option<Id>,
     /// Threads that draw frames; `None` chooses by the device. The result is the same for any.
     pub workers: Option<usize>,
 }
@@ -206,6 +239,8 @@ impl ExportRequest {
             upscale: None,
             cover: false,
             cover_time: None,
+            transparent: false,
+            only: None,
             workers: None,
         }
     }
@@ -274,6 +309,14 @@ impl ExportRequest {
                 repeat: GifRepeat::Forever,
                 frame_rate: None,
             }),
+            Preset::Webp => ExportKind::Webp,
+            Preset::MovProRes => video(
+                VideoCodec::ProRes,
+                Container::Mov,
+                RateControl::Crf(0),
+                AudioCodec::Pcm,
+            ),
+            Preset::Pngs => ExportKind::Pictures,
         };
         ExportRequest::new(output, kind)
     }
@@ -329,6 +372,13 @@ fn check_request(project: &Project, request: &ExportRequest) -> Result<()> {
     {
         return Err(RenderError::InvalidRequest(
             "an HDR file needs an HDR project: switch it on in the canvas settings".to_owned(),
+        ));
+    }
+    if request.transparent && !request.kind.stores_alpha() {
+        return Err(RenderError::InvalidRequest(
+            "this format has no transparency: choose WebM (VP9), MOV (ProRes 4444), PNG pictures, \
+             WebP or GIF"
+                .to_owned(),
         ));
     }
     if let Some((w, h)) = request.resolution
@@ -443,6 +493,7 @@ fn video_settings(
     });
     let mut settings = ExportSettings::new(size.0, size.1, rate, video.codec, video.container);
     settings.colors = video.colors;
+    settings.alpha = request.transparent;
     settings.rate_control = video.rate_control;
     settings.hardware = request.hardware;
     settings
@@ -560,19 +611,8 @@ pub fn export(
     progress: &mut dyn FnMut(ExportProgress),
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
-    check_request(project, request)?;
-    check_output(root, project, &request.output)?;
-    let (start, total) = resolve_range(project, request)?;
-    cancelled(cancel)?;
-    let renderer = Renderer::new(
-        root,
-        RenderOptions {
-            hardware: request.hardware,
-            graphics_card: request.hardware != HwPolicy::Off,
-            ..RenderOptions::default()
-        },
-    )?;
-    export_rendered(&renderer, project, request, start, total, progress, cancel)
+    let renderer = |options| Renderer::new(root, options);
+    export_with(root, project, request, renderer, progress, cancel)
 }
 
 #[cfg(feature = "neural")]
@@ -584,20 +624,56 @@ pub fn export_with_cutout_resolver(
     cancel: &CancelToken,
     resolver: Arc<dyn crate::CutoutResolver>,
 ) -> Result<ExportSummary> {
+    let renderer = |options| Renderer::with_cutout_resolver(root, options, resolver);
+    export_with(root, project, request, renderer, progress, cancel)
+}
+
+fn export_with(
+    root: &Path,
+    project: &Project,
+    request: &ExportRequest,
+    renderer: impl FnOnce(RenderOptions) -> Result<Renderer>,
+    progress: &mut dyn FnMut(ExportProgress),
+    cancel: &CancelToken,
+) -> Result<ExportSummary> {
     check_request(project, request)?;
     check_output(root, project, &request.output)?;
-    let (start, total) = resolve_range(project, request)?;
+    let alone = request.only.map(|id| alone(project, id)).transpose()?;
+    let project = alone.as_ref().map_or(project, |(project, _)| project);
+    let (start, total) = match (&request.range, &alone) {
+        (None, Some((_, clip))) => (clip.start, Ticks(clip.end.0 - clip.start.0)),
+        _ => resolve_range(project, request)?,
+    };
     cancelled(cancel)?;
-    let renderer = Renderer::with_cutout_resolver(
-        root,
-        RenderOptions {
-            hardware: request.hardware,
-            graphics_card: request.hardware != HwPolicy::Off,
-            ..RenderOptions::default()
-        },
-        resolver,
-    )?;
+    let renderer = renderer(RenderOptions {
+        hardware: request.hardware,
+        graphics_card: request.hardware != HwPolicy::Off,
+        no_background: request.transparent,
+        ..RenderOptions::default()
+    })?;
     export_rendered(&renderer, project, request, start, total, progress, cancel)
+}
+
+/// The project with nothing on its timeline but one clip, and the time of that clip.
+fn alone(project: &Project, id: Id) -> Result<(Project, Range<Ticks>)> {
+    let mut project = project.clone();
+    project.captions = Default::default();
+    let timeline = &mut project.timeline;
+    let tracks = std::iter::once(&mut timeline.main)
+        .chain(&mut timeline.overlay)
+        .chain(&mut timeline.audio);
+    let mut time = None;
+    for track in tracks {
+        track.clips.retain(|clip| clip.id == id);
+        if let Some(clip) = track.clips.first_mut() {
+            (track.hidden, track.muted) = (false, false);
+            // There is no neighbour any more.
+            (clip.transition_in, clip.transition_out) = (None, None);
+            time = Some(clip.start..clip.end()?);
+        }
+    }
+    let time = time.ok_or(RenderError::NoSuchClip(id.0))?;
+    Ok((project, time))
 }
 
 fn export_rendered(
@@ -634,15 +710,9 @@ fn export_rendered(
             progress,
             cancel,
         ),
-        ExportKind::Gif(gif) => export_gif(
-            renderer,
-            project,
-            request,
-            gif,
-            (start, total),
-            progress,
-            cancel,
-        ),
+        ExportKind::Gif(_) | ExportKind::Webp | ExportKind::Pictures => {
+            export_pictures(renderer, project, request, (start, total), progress, cancel)
+        }
     }
 }
 
@@ -783,59 +853,105 @@ fn export_audio_file(
     }
 }
 
-fn export_gif(
+/// A file, or folder, of pictures without sound.
+enum PictureFile {
+    Gif(GifEncoder),
+    Webp(WebpEncoder),
+    Folder(PictureSequence),
+}
+
+impl PictureFile {
+    fn push(&mut self, frame: &Frame, index: i64) -> Result<()> {
+        match self {
+            PictureFile::Gif(gif) => gif.push_frame(frame, index)?,
+            PictureFile::Webp(webp) => webp.push_frame(frame, index)?,
+            PictureFile::Folder(folder) => folder.push_frame(frame)?,
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<ExportSummary> {
+        Ok(match self {
+            PictureFile::Gif(gif) => gif.finish()?,
+            PictureFile::Webp(webp) => webp.finish()?,
+            PictureFile::Folder(folder) => folder.finish()?,
+        })
+    }
+}
+
+/// `width` x `height`, no longer than [`GIF_MAX_SIDE`].
+fn small(width: u32, height: u32) -> (u32, u32) {
+    let longest = width.max(height);
+    if longest <= GIF_MAX_SIDE {
+        return (width, height);
+    }
+    let k = f64::from(GIF_MAX_SIDE) / f64::from(longest);
+    let side = |side: u32| ((f64::from(side) * k).round() as u32).max(1);
+    (side(width), side(height))
+}
+
+fn export_pictures(
     renderer: &Renderer,
     project: &Project,
     request: &ExportRequest,
-    gif: GifExport,
     (start, total): (Ticks, Ticks),
     progress: &mut dyn FnMut(ExportProgress),
     cancel: &CancelToken,
 ) -> Result<ExportSummary> {
-    let project_rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
-    let rate = match gif.frame_rate {
-        Some(r) => r,
-        None if project_rate.as_f64() > f64::from(GIF_MAX_FPS) => FrameRate::new(GIF_MAX_FPS, 1)?,
-        None => project_rate,
+    let rate = request.frame_rate.unwrap_or(project.canvas.frame_rate);
+    let canvas = (project.canvas.width, project.canvas.height);
+    let slow = || match rate.as_f64() > f64::from(GIF_MAX_FPS) {
+        true => FrameRate::new(GIF_MAX_FPS, 1),
+        false => Ok(rate),
     };
-    let (cw, ch) = (project.canvas.width, project.canvas.height);
-    let size = request.resolution.unwrap_or_else(|| {
-        let longest = cw.max(ch);
-        if longest <= GIF_MAX_SIDE {
-            (cw, ch)
-        } else {
-            let k = f64::from(GIF_MAX_SIDE) / f64::from(longest);
-            (
-                ((f64::from(cw) * k).round() as u32).max(1),
-                ((f64::from(ch) * k).round() as u32).max(1),
-            )
+    let (rate, size) = match request.kind {
+        ExportKind::Gif(GifExport {
+            frame_rate: Some(rate),
+            ..
+        }) => (rate, small(canvas.0, canvas.1)),
+        ExportKind::Pictures => (rate, canvas),
+        _ => (slow()?, small(canvas.0, canvas.1)),
+    };
+    let size = request.resolution.unwrap_or(size);
+    let output = &request.output;
+    let token = cancel.clone();
+    let mut file = match request.kind {
+        ExportKind::Gif(gif) => {
+            let mut settings = GifSettings::new(size.0, size.1, rate);
+            settings.dither = gif.dither;
+            settings.repeat = gif.repeat;
+            PictureFile::Gif(GifEncoder::create(output, settings)?.with_cancel(token))
         }
-    });
-    let mut settings = GifSettings::new(size.0, size.1, rate);
-    settings.dither = gif.dither;
-    settings.repeat = gif.repeat;
-    let mut encoder = GifEncoder::create(&request.output, settings)?.with_cancel(cancel.clone());
+        ExportKind::Webp => {
+            PictureFile::Webp(WebpEncoder::create(output, size, rate)?.with_cancel(token))
+        }
+        _ => {
+            let folder = PictureSequence::create(output, size.0, size.1)?;
+            PictureFile::Folder(folder.with_cancel(token))
+        }
+    };
     let frames = frame_count(rate, total);
-    let result = (|| -> Result<()> {
-        for i in 0..frames {
-            cancelled(cancel)?;
-            let t = Ticks(start.0 + rate.frame_start(i as i64)?.0);
-            let frame = sized(renderer.render_frame(project, t)?, size)?;
-            encoder.push_frame(&frame, i as i64)?;
-            progress(ExportProgress {
-                done: i + 1,
-                total: frames,
-            });
-        }
+    let draw = |time| sized(renderer.render_frame(project, time)?, size);
+    let drawing = Frames {
+        renderer,
+        project,
+        count: frames,
+        time: &|i| Ok(Ticks(start.0 + rate.frame_start(i as i64)?.0)),
+        draw: &draw,
+        bytes: 4 * size.0 as usize * size.1 as usize,
+        workers: request.workers.unwrap_or_else(default_workers).max(1),
+    };
+    // Dropped before it is finished, a file leaves nothing behind.
+    drawing.for_each(|i, frame| {
+        cancelled(cancel)?;
+        file.push(frame, i as i64)?;
+        progress(ExportProgress {
+            done: i + 1,
+            total: frames,
+        });
         Ok(())
-    })();
-    match result {
-        Ok(()) => Ok(encoder.finish()?),
-        Err(e) => {
-            drop(encoder);
-            Err(e)
-        }
-    }
+    })?;
+    file.finish()
 }
 
 #[cfg(test)]
@@ -901,7 +1017,12 @@ mod tests {
                 (Preset::Flac, ExportKind::Audio(a)) => a.format == AudioFormat::Flac,
                 (Preset::M4a, ExportKind::Audio(a)) => a.format == AudioFormat::M4a,
                 (Preset::Ogg, ExportKind::Audio(a)) => a.format == AudioFormat::Ogg,
-                (Preset::Gif, ExportKind::Gif(_)) => true,
+                (Preset::Gif, ExportKind::Gif(_))
+                | (Preset::Webp, ExportKind::Webp)
+                | (Preset::Pngs, ExportKind::Pictures) => true,
+                (Preset::MovProRes, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::ProRes && v.container == Container::Mov
+                }
                 _ => false,
             };
             assert!(ok, "{p:?}");

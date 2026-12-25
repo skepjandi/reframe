@@ -15,8 +15,8 @@ FocusScope {
     property bool selected: false
     property bool dragging: false
     property bool keyActivates: true
-    // a child control inside this one that handles its own taps (a taps on it is not ours)
-    property Item excluded: null
+    // controls inside this one that handle their own taps (a tap on them is not ours)
+    property list<Item> excluded
     readonly property bool hovered: hover.hovered
     readonly property bool pressed: tap.pressed
     readonly property bool focusVisible: activeFocus && _keyboardFocus
@@ -53,9 +53,9 @@ FocusScope {
         id: tap
         onPressedChanged: if (pressed) root.focusFromPointer()
         onTapped: eventPoint => {
-            if (root.excluded !== null && root.excluded.visible) {
-                var p = root.excluded.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)
-                if (p.x >= 0 && p.y >= 0 && p.x <= root.excluded.width && p.y <= root.excluded.height)
+            for (var i = 0; i < root.excluded.length; i++) {
+                var item = root.excluded[i]
+                if (item && item.visible && item.contains(item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)))
                     return
             }
             root.activate()

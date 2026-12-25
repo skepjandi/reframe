@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use reframe_core::{FrameRate, Project, Ticks};
+use reframe_core::{FrameRate, Id, Project, Ticks};
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{
     CutoutResolver, ExportKind, ExportProgress, ExportRequest, Preset, export,
@@ -51,6 +51,10 @@ pub struct ExportSettings {
     /// Embed the first exported frame or `cover_time` as an attached cover picture.
     pub cover: bool,
     pub cover_time: Option<Ticks>,
+    /// No canvas background; for formats that can be transparent.
+    pub transparent: bool,
+    /// Only this clip, where it lies on the canvas and as long as it is.
+    pub clip: Option<Id>,
 }
 
 impl ExportSettings {
@@ -71,6 +75,8 @@ impl ExportSettings {
             upscale: None,
             cover: false,
             cover_time: None,
+            transparent: false,
+            clip: None,
         }
     }
 }
@@ -139,6 +145,8 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
     request.upscale = settings.upscale;
     request.cover = settings.cover;
     request.cover_time = settings.cover_time;
+    request.transparent = settings.transparent;
+    request.only = settings.clip;
     if settings.colors != VideoColors::Normal {
         let ExportKind::Video(video) = &mut request.kind else {
             return Err(AppError::invalid(format!(
@@ -247,21 +255,28 @@ pub(crate) fn write_all(
     cutout: Option<&Arc<dyn CutoutResolver>>,
     cancel: &CancelToken,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<()> {
+) -> Result<PathBuf> {
     let files = requests.len() as u64;
+    // One bar for all files, in frames of the first.
+    let mut length = None;
+    let mut first = None;
     for (file, request) in (0_u64..).zip(requests) {
-        let progress = &mut |p: ExportProgress| progress(file * p.total + p.done, files * p.total);
-        match cutout {
+        let progress = &mut |p: ExportProgress| {
+            let length = *length.get_or_insert(p.total);
+            let done = file * length + p.done * length / p.total.max(1);
+            progress(done, files * length);
+        };
+        let written = match cutout {
             Some(resolver) => {
                 let resolver = Arc::clone(resolver);
-                export_with_cutout_resolver(root, project, request, progress, cancel, resolver)?;
+                export_with_cutout_resolver(root, project, request, progress, cancel, resolver)?
             }
-            None => {
-                export(root, project, request, progress, cancel)?;
-            }
-        }
+            None => export(root, project, request, progress, cancel)?,
+        };
+        // A folder of pictures is named after the output, and has no ending.
+        first.get_or_insert(written.path);
     }
-    Ok(())
+    first.ok_or_else(|| AppError::invalid("there is nothing to export"))
 }
 
 /// A running (or finished, not yet collected) export.
@@ -278,17 +293,10 @@ impl ExportJob {
         sink: EventSink,
         cutout: Option<Arc<dyn CutoutResolver>>,
     ) -> Result<ExportJob> {
-        let output = requests.first().map(|request| request.output.clone());
         ExportJob::run(sink, move |cancel, progress| {
-            write_all(
-                &root,
-                &project,
-                &requests,
-                cutout.as_ref(),
-                cancel,
-                progress,
-            )?;
-            Ok(output.unwrap_or_default().display().to_string())
+            let cutout = cutout.as_ref();
+            let first = write_all(&root, &project, &requests, cutout, cancel, progress)?;
+            Ok(first.display().to_string())
         })
     }
 
