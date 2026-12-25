@@ -1017,7 +1017,12 @@ mod tests {
                 (Preset::Flac, ExportKind::Audio(a)) => a.format == AudioFormat::Flac,
                 (Preset::M4a, ExportKind::Audio(a)) => a.format == AudioFormat::M4a,
                 (Preset::Ogg, ExportKind::Audio(a)) => a.format == AudioFormat::Ogg,
-                (Preset::Gif, ExportKind::Gif(_)) => true,
+                (Preset::Gif, ExportKind::Gif(_))
+                | (Preset::Webp, ExportKind::Webp)
+                | (Preset::Pngs, ExportKind::Pictures) => true,
+                (Preset::MovProRes, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::ProRes && v.container == Container::Mov
+                }
                 _ => false,
             };
             assert!(ok, "{p:?}");

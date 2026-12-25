@@ -1,0 +1,124 @@
+{
+ "template_version": 1,
+ "name": "Call to action",
+ "description": "What to do next, on a button",
+ "duration": 3528000000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 3,
+    "name": "Call to action",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 90,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 1,
+       "name": "Line",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Try it today",
+         "size": 96,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "balance": true
+        }
+       }
+      },
+      {
+       "id": 2,
+       "name": "Button",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Get started",
+         "size": 56,
+         "color": "#101418FF background",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "background": {
+          "color": "#FFB020FF accent",
+          "padding": 34,
+          "corner_radius": 18
+         }
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Line",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Button",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "rise",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 2,
+   "delay": 282240000
+  },
+  {
+   "id": 1002,
+   "preset": "pulse",
+   "slot": "once",
+   "duration": 564480000,
+   "node": 2,
+   "delay": 1411200000
+  },
+  {
+   "id": 1003,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

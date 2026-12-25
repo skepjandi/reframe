@@ -13,6 +13,8 @@ use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
 use reframe_render::{ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export};
+use reframe_session::batch::{Batch, Target};
+use reframe_session::error::AppError;
 use reframe_session::timeline_file::TimelineFile;
 
 /// A point on the timeline as typed on the command line.
@@ -87,7 +89,7 @@ fn load(folder: &Path) -> Result<Project, String> {
     Project::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn at(project: &Project, time: TimeArg) -> Result<Ticks, String> {
+pub fn at(project: &Project, time: TimeArg) -> Result<Ticks, String> {
     match time {
         TimeArg::Seconds(t) => Ok(t),
         TimeArg::Frame(n) => project
@@ -146,6 +148,7 @@ pub fn render(folder: &Path, time: TimeArg, out: &Path, scale: f64) -> Result<()
 /// Everything `reframe export` accepts besides the folder and output file.
 #[derive(Debug, Clone, Default)]
 pub struct ExportArgs {
+    pub batch: Option<PathBuf>,
     pub preset: Option<Preset>,
     /// How a video file stores colours: normal, deep (10-bit), hlg or pq.
     pub colors: Option<VideoColors>,
@@ -174,6 +177,9 @@ pub struct ExportArgs {
 pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), String> {
     let mut project = load(folder)?;
     reframe_session::measure::measure_all(&mut project, folder).map_err(|e| e.to_string())?;
+    if let Some(table) = &args.batch {
+        return run_batch(folder, &project, table, out, args);
+    }
     let preset = match args.preset {
         Some(p) => p,
         None => Preset::from_extension(out).ok_or_else(|| {
@@ -183,58 +189,7 @@ pub fn run_export(folder: &Path, out: &Path, args: &ExportArgs) -> Result<(), St
             )
         })?,
     };
-    let mut request = ExportRequest::from_preset(preset, out);
-    if let Some(colors) = args.colors {
-        let ExportKind::Video(video) = &mut request.kind else {
-            return Err(format!(
-                "the {} preset has no colours to choose",
-                preset.name()
-            ));
-        };
-        video.colors = colors;
-    }
-    request.resolution = args.size;
-    request.frame_rate = args.fps;
-    request.loudness_target = args.loudness;
-    request.upscale = args.upscale;
-    request.transparent = args.transparent;
-    request.only = args.clip;
-    request.cover = args.cover || args.cover_at.is_some();
-    if let Some(time) = args.cover_at {
-        request.cover_time = Some(at(&project, time)?);
-    }
-    match (args.crf, args.bitrate) {
-        (Some(_), Some(_)) => return Err("give either --crf or --bitrate, not both".to_owned()),
-        (crf, bitrate) => {
-            if let ExportKind::Video(video) = &mut request.kind {
-                if let Some(crf) = crf {
-                    video.rate_control = RateControl::Crf(crf);
-                }
-                if let Some(bps) = bitrate {
-                    video.rate_control = RateControl::Bitrate(bps);
-                }
-            } else if crf.is_some() || bitrate.is_some() {
-                return Err(format!(
-                    "the {} preset has no video stream to rate-control",
-                    preset.name()
-                ));
-            }
-        }
-    }
-    if args.software {
-        request.hardware = HwPolicy::Off;
-    }
-    if args.start.is_some() || args.end.is_some() {
-        let start = match args.start {
-            Some(t) => at(&project, t)?,
-            None => Ticks::ZERO,
-        };
-        let end = match args.end {
-            Some(t) => at(&project, t)?,
-            None => project.timeline.duration(),
-        };
-        request.range = Some(start..end);
-    }
+    let request = request_for(&project, preset, out, args)?;
     let mut last_percent = None;
     let show = args.progress;
     let summary = export(
@@ -283,6 +238,118 @@ pub fn timeline(folder: &Path, file: &Path, draw: Draw) -> Result<(), String> {
     drawn.inspect_err(|_| timeline.give_up())?;
     crate::say_lost(&timeline.path, &timeline.written);
     Ok(())
+}
+
+/// What to write, from the arguments.
+fn request_for(
+    project: &Project,
+    preset: Preset,
+    out: &Path,
+    args: &ExportArgs,
+) -> Result<ExportRequest, String> {
+    let mut request = ExportRequest::from_preset(preset, out);
+    if let Some(colors) = args.colors {
+        let ExportKind::Video(video) = &mut request.kind else {
+            return Err(format!(
+                "the {} preset has no colours to choose",
+                preset.name()
+            ));
+        };
+        video.colors = colors;
+    }
+    request.resolution = args.size;
+    request.frame_rate = args.fps;
+    request.loudness_target = args.loudness;
+    request.upscale = args.upscale;
+    request.transparent = args.transparent;
+    request.only = args.clip;
+    request.cover = args.cover || args.cover_at.is_some();
+    if let Some(time) = args.cover_at {
+        request.cover_time = Some(at(project, time)?);
+    }
+    match (args.crf, args.bitrate) {
+        (Some(_), Some(_)) => return Err("give either --crf or --bitrate, not both".to_owned()),
+        (crf, bitrate) => {
+            if let ExportKind::Video(video) = &mut request.kind {
+                if let Some(crf) = crf {
+                    video.rate_control = RateControl::Crf(crf);
+                }
+                if let Some(bps) = bitrate {
+                    video.rate_control = RateControl::Bitrate(bps);
+                }
+            } else if crf.is_some() || bitrate.is_some() {
+                return Err(format!(
+                    "the {} preset has no video stream to rate-control",
+                    preset.name()
+                ));
+            }
+        }
+    }
+    if args.software {
+        request.hardware = HwPolicy::Off;
+    }
+    if args.start.is_some() || args.end.is_some() {
+        let start = match args.start {
+            Some(t) => at(project, t)?,
+            None => Ticks::ZERO,
+        };
+        let end = match args.end {
+            Some(t) => at(project, t)?,
+            None => project.timeline.duration(),
+        };
+        request.range = Some(start..end);
+    }
+    Ok(request)
+}
+
+/// One video per row of `table` into the folder `out`. Fails when a row did, after all others.
+fn run_batch(
+    folder: &Path,
+    project: &Project,
+    table: &Path,
+    out: &Path,
+    args: &ExportArgs,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(table).map_err(|e| format!("{}: {e}", table.display()))?;
+    let batch = Batch::read(project, &text).map_err(|e| e.to_string())?;
+    let preset = args.preset.unwrap_or(Preset::Mp4H264);
+    if preset == Preset::Pngs {
+        return Err("a batch writes one file per row; png-sequence writes folders".to_owned());
+    }
+    let extension = preset.extension();
+    let sample = request_for(project, preset, &out.join("video"), args)?;
+    let settings = format!("{sample:?}");
+    let to = Target {
+        root: folder,
+        folder: out,
+        extension,
+        settings: &settings,
+    };
+    let cancel = CancelToken::new();
+    let report = batch
+        .run(&to, &cancel, &mut |_| {}, &mut |project, path, _| {
+            let request = request_for(project, preset, path, args).map_err(AppError::invalid)?;
+            export(folder, project, &request, &mut |_| {}, &cancel)?;
+            if args.progress {
+                let _ = writeln!(std::io::stderr(), "wrote {}", path.display());
+            }
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
+    println!(
+        "batch: {} written, {} there already, {} failed, in {}",
+        report.written.len(),
+        report.kept.len(),
+        report.failed.len(),
+        out.display()
+    );
+    for (line, why) in &report.failed {
+        let _ = writeln!(std::io::stderr(), "line {line}: {why}");
+    }
+    match report.failed.is_empty() {
+        true => Ok(()),
+        false => Err(format!("{} rows made no video", report.failed.len())),
+    }
 }
 
 #[cfg(test)]

@@ -163,20 +163,14 @@ impl EditorState {
         let mut changes = settings(set)?;
         let (clip, node, chart) = self.chart_of(clip)?;
         if let Some(data) = data {
-            let mut new = table(data)?;
-            for (new, old) in new.series.iter_mut().zip(&chart.series) {
-                new.color = old.color;
-                if old.x.len() == new.values.len() {
-                    new.x.clone_from(&old.x);
-                }
-            }
-            // Numbers to move on to belong to the old table when it has another shape.
-            let shape = |chart: &Chart| (chart.labels.len(), chart.series.len());
-            if shape(&new) != shape(chart) {
+            let new = table(data)?;
+            let mut changed = chart.clone();
+            changed.set_table(new.labels, new.series);
+            if changed.states.is_empty() {
                 changes.insert("states".into(), Value::Null);
             }
-            changes.insert("labels".into(), json!(new.labels));
-            changes.insert("series".into(), json!(new.series));
+            changes.insert("labels".into(), json!(changed.labels));
+            changes.insert("series".into(), json!(changed.series));
         }
         let changes = json!({ "kind": { "chart": changes } });
         let Value::Object(changes) = changes else {

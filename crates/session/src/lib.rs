@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod audio_engine;
+pub mod batch;
 pub mod brand;
 pub mod bundled;
 pub mod charts;
@@ -14,6 +15,7 @@ pub mod drafts;
 pub mod error;
 pub mod events;
 pub mod export_job;
+mod files;
 pub mod footage;
 pub mod import_job;
 pub mod library;

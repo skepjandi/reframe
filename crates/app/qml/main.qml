@@ -132,8 +132,6 @@ ApplicationWindow {
             return entries
         for (var p = 0; p < includedData.packs.length; p++) {
             var pack = includedData.packs[p]
-            if (pack.kind === "template")
-                continue
             for (var a = 0; a < pack.assets.length; a++) {
                 var asset = pack.assets[a]
                 entries.push({
@@ -1284,6 +1282,7 @@ ApplicationWindow {
             color: colorPanel,
             library: libraryPanel,
             stickers: stickerPanel,
+            templates: templatePanel,
             charts: chartPanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
@@ -1678,10 +1677,6 @@ ApplicationWindow {
             onActionRequested: action => {
                 if (action === "transcribe") {
                     win.transcribe(win.transcribeTarget)
-                } else if (action === "templates") {
-                    var listed = act("list_templates", {})
-                    templateDialog.templates = listed.ok ? listed.data.templates : []
-                    templateDialog.open()
                 } else {
                     act(action, {})
                 }
@@ -1867,6 +1862,41 @@ ApplicationWindow {
             onHdrWindowToggled: on => win.hdrWindowWanted = on
             marking: win.markingHighlights
             onMarkingToggled: on => win.markingHighlights = on
+        }
+    }
+    property int templatesRevision: 0
+    property string batchTable: ""
+    Component {
+        id: templatePanel
+        TemplatePanel {
+            id: templateView
+            readonly property string subject: String(inspectorData.clip) + ":" + win.project.revision
+            readonly property int revision: win.templatesRevision
+            function reload() {
+                var result = inspectorData.kind === "graphic" ? act("controls", {}) : null
+                controls = result !== null && result.ok ? result.data.controls : null
+            }
+            function list() { templates = (act("templates", {}).data || { templates: [] }).templates }
+            onSubjectChanged: reload()
+            onRevisionChanged: list()
+            Component.onCompleted: { list(); reload() }
+            kit: win.project.brand
+            pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
+            canBatch: win.project.clip_count > 0
+            exporting: exportData.state === "running"
+            onAddRequested: id => act("add_template", { template: id })
+            onControlEdited: (name, value) => act("set_control", { name: name, value: value })
+            onDetachRequested: act("detach_template", {})
+            onSaveRequested: name => {
+                if (act("save_template", { name: name }).ok)
+                    shell.toasts.show("Saved. You can add it in other projects", "success")
+                list()
+            }
+            onDeleteRequested: id => { act("delete_template", { template: id }); list() }
+            onImportRequested: templateImportDialog.open()
+            onExportRequested: templateExportDialog.open()
+            onTableRequested: tableSaveDialog.open()
+            onBatchRequested: tableOpenDialog.open()
         }
     }
     Component {
@@ -2161,15 +2191,6 @@ ApplicationWindow {
             credits: win.exportCredits
         }
     }
-    TemplateDialog {
-        id: templateDialog
-        assets: assetData.assets
-        hasClips: project.clip_count > 0
-        onApplied: (path, fills) => {
-            if (act("apply_template", { path: path, fills: fills }).ok)
-                shell.toasts.show("Applied the template", "success")
-        }
-    }
     Modal {
         id: leaveExportDialog
         property bool confirmed: false
@@ -2358,6 +2379,54 @@ ApplicationWindow {
             win.rememberFolder(selectedFile)
             act("export_kit", { path: selectedFile.toString() })
         }
+    }
+    FileDialog {
+        id: templateImportDialog
+        title: "Open a template file"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Templates (*.json)"]
+        onAccepted: {
+            if (act("import_template", { path: selectedFile.toString() }).ok)
+                shell.toasts.show("Added to your templates", "success")
+            win.templatesRevision++
+        }
+    }
+    FileDialog {
+        id: templateExportDialog
+        title: "Share the graphic as a template"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["Templates (*.json)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            act("export_template", { path: selectedFile.toString() })
+        }
+    }
+    FileDialog {
+        id: tableSaveDialog
+        title: "Save the table to fill in"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "csv"
+        nameFilters: ["Tables (*.csv)"]
+        onAccepted: {
+            win.rememberFolder(selectedFile)
+            act("save_batch_table", { path: selectedFile.toString() })
+        }
+    }
+    FileDialog {
+        id: tableOpenDialog
+        title: "Choose the table"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Tables (*.csv *.tsv *.txt)"]
+        onAccepted: {
+            win.batchTable = selectedFile.toString()
+            batchFolderDialog.open()
+        }
+    }
+    FolderDialog {
+        id: batchFolderDialog
+        title: "Choose a folder for the videos"
+        onAccepted: act("start_batch", { table: win.batchTable, output: selectedFolder.toString() })
     }
     FileDialog {
         id: exportDialog

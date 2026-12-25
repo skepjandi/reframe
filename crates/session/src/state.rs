@@ -23,6 +23,7 @@ use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, ExportRequest, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
+use crate::batch::{Batch, Target};
 use crate::check::CheckJob;
 use crate::dictation::Dictation;
 use crate::downloads::Downloads;
@@ -30,7 +31,7 @@ use crate::drafts::Drafts;
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{
-    ExportJob, ExportSettings, ExportState, ExportStatus, build_request, normal_version,
+    ExportJob, ExportSettings, ExportState, ExportStatus, requests, write_all,
 };
 use crate::footage::{Footage, FootageIndex, InstalledModels, Part, Source, SpeechEngine};
 use crate::import_job::Imports;
@@ -1716,8 +1717,8 @@ impl EditorState {
         }
         self.refuse_when_busy()?;
         // What the device cannot do is said before anything is written, folders included.
-        let request = build_request(settings, self.project())?;
-        reframe_render::check_export(self.project(), &request)?;
+        let requests = requests(settings, self.project())?;
+        reframe_render::check_export(self.project(), &requests[0])?;
         if let Some(parent) = settings
             .output
             .parent()
@@ -1725,10 +1726,6 @@ impl EditorState {
         {
             std::fs::create_dir_all(parent)
                 .map_err(|e| AppError::io(parent.display().to_string(), e))?;
-        }
-        let mut requests = vec![request];
-        if settings.also_normal && settings.colors.is_hdr() {
-            requests.push(normal_version(&requests[0]));
         }
         self.run_export(requests, &settings.output)
     }
@@ -1755,12 +1752,18 @@ impl EditorState {
         self.refuse_unmeasured()?;
         let project = self.project().clone();
         let sink = self.events.sink();
-        let cutout = if uses_cutout(&project.timeline) {
-            Some(self.export_cutout()?)
-        } else {
-            None
-        };
+        let cutout = self.cutout_for_export()?;
         let job = ExportJob::start(self.root(), project, requests, sink, cutout)?;
+        self.exporting(job, output);
+        Ok(())
+    }
+
+    fn cutout_for_export(&self) -> Result<Option<Arc<dyn CutoutResolver>>> {
+        let uses = uses_cutout(&self.project().timeline);
+        uses.then(|| self.export_cutout()).transpose()
+    }
+
+    fn exporting(&mut self, job: ExportJob, output: &Path) {
         self.export = Some(job);
         self.export_status = ExportStatus {
             state: ExportState::Running,
@@ -1770,6 +1773,57 @@ impl EditorState {
             error: None,
         };
         self.changed.export = true;
+    }
+
+    /// Writes one video per row of a table into the folder `settings.output`. The project does not
+    /// change; videos that are there from the same values are kept.
+    pub fn start_batch(&mut self, table: &str, settings: &ExportSettings) -> Result<()> {
+        if self.export_status.state == ExportState::Running {
+            return Err(AppError::state("an export is already running"));
+        }
+        self.refuse_when_busy()?;
+        let batch = Batch::read(self.project(), table)?;
+        let mut settings = settings.clone();
+        let preset = settings.preset.get_or_insert_with(|| "mp4-h264".into());
+        let known = reframe_render::Preset::parse(preset);
+        let known = known.ok_or_else(|| AppError::invalid(format!("unknown preset {preset:?}")))?;
+        if known == reframe_render::Preset::Pngs {
+            let why = "a batch writes one file per row; choose a format with one file";
+            return Err(AppError::invalid(why));
+        }
+        self.credits_beside = None;
+        let folder = settings.output.clone();
+        let extension = known.extension();
+        settings.output = folder.join(format!("video.{extension}"));
+        reframe_render::check_export(self.project(), &requests(&settings, self.project())?[0])?;
+        self.refuse_unmeasured()?;
+        let (root, sink) = (self.root(), self.events.sink());
+        let cutout = self.cutout_for_export()?;
+        let into = folder.clone();
+        let job = ExportJob::run(sink, move |cancel, progress| {
+            const PARTS: f64 = 10_000.0;
+            let how = format!("{:?}", settings);
+            let mut shown = |part: f64| progress((part * PARTS) as u64, PARTS as u64);
+            let to = Target {
+                root: &root,
+                folder: &into,
+                extension,
+                settings: &how,
+            };
+            let report = batch.run(&to, cancel, &mut shown, &mut |project, path, part| {
+                let mut settings = settings.clone();
+                settings.output = path.to_path_buf();
+                let requests = requests(&settings, project)?;
+                let progress = &mut |done: u64, total: u64| part(done as f64 / total.max(1) as f64);
+                write_all(&root, project, &requests, cutout.as_ref(), cancel, progress).map(drop)
+            })?;
+            match report.problem() {
+                _ if report.cancelled => Err(reframe_media::MediaError::Cancelled.into()),
+                Some(problem) => Err(AppError::state(problem)),
+                None => Ok(into.display().to_string()),
+            }
+        })?;
+        self.exporting(job, &folder);
         Ok(())
     }
 

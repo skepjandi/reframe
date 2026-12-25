@@ -387,6 +387,16 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+### feat(app): templates that stay editable, and one video per row of a table
+
+**Area:** `feat(app)`, `feat(core)`, `feat(cli)`
+
+- The "Templates" tool has 15 graphics: titles, lower third, name tag, quote, big number, list, comparison, call to action, end card, logo reveal, callout, highlight box, progress and chapter card. They fit any frame shape and take the brand kit.
+- What is meant to be changed has a name: words, numbers, colours, pictures, choices. Change it at any time; everything done by hand stays. "Detach" makes a plain graphic.
+- Any graphic can be kept as a template of your own and shared as a file.
+- A table makes many videos, one per row, from the app or with `reframe export --batch`. It can be stopped and goes on later. A row with a mistake is reported and makes no video.
+- `reframe template` lists, adds, changes and saves templates.
+- Gone: "Start from a template", which replaced the whole timeline, and its three templates.
 
 ### feat(app): brand kits
 

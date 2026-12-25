@@ -53,6 +53,7 @@ FocusScope {
         { id: "text", icon: "type", label: "Text" },
         { id: "library", icon: "package", label: "Library" },
         { id: "stickers", icon: "sticker", label: "Stickers" },
+        { id: "templates", icon: "layout-list", label: "Templates" },
         { id: "charts", icon: "chart-spline", label: "Charts" },
         { id: "effects", icon: "sparkles", label: "Effects" },
         { id: "transitions", icon: "split", label: "Transitions" },

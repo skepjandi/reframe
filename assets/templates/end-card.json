@@ -1,0 +1,177 @@
+{
+ "template_version": 1,
+ "name": "End card",
+ "description": "A last picture with logo, name and address",
+ "duration": 3528000000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 1,
+    "name": "Background",
+    "kind": {
+     "type": "rectangle",
+     "corner_radius": 0
+    },
+    "width": 1920,
+    "height": 1080,
+    "fill": {
+     "type": "solid",
+     "color": "#101418FF background"
+    },
+    "x": 0.0,
+    "y": 0.0,
+    "pin": {
+     "x": "stretch",
+     "y": "stretch"
+    }
+   },
+   {
+    "id": 5,
+    "name": "End card",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 30,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 2,
+       "name": "Logo",
+       "kind": {
+        "type": "image",
+        "asset": 0,
+        "fit": "contain"
+       },
+       "width": 260.0,
+       "height": 260.0
+      },
+      {
+       "id": 3,
+       "name": "Name",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Your name",
+         "size": 110,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center"
+        }
+       }
+      },
+      {
+       "id": 4,
+       "name": "Address",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "example.com",
+         "size": 50,
+         "color": "#FFB020FF accent",
+         "font_family": "Inter",
+         "weight": 400,
+         "role": "body",
+         "align": "center"
+        }
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Logo",
+    "kind": {
+     "type": "image"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/asset"
+     }
+    ]
+   },
+   {
+    "name": "Name",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 3,
+      "field": "/kind/content/text"
+     }
+    ],
+    "fact": true
+   },
+   {
+    "name": "Address",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 4,
+      "field": "/kind/content/text"
+     }
+    ],
+    "fact": true
+   },
+   {
+    "name": "No background",
+    "kind": {
+     "type": "toggle"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/hidden"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 282240000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "pop",
+   "slot": "in",
+   "duration": 423360000,
+   "node": 2,
+   "delay": 141120000
+  },
+  {
+   "id": 1002,
+   "preset": "rise",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 3,
+   "delay": 282240000
+  },
+  {
+   "id": 1003,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 4,
+   "delay": 564480000
+  }
+ ]
+}

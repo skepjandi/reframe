@@ -296,6 +296,21 @@ pub struct Timeline {
     pub magnet: bool,
 }
 
+/// Every clip, those inside of compound clips too.
+pub(crate) fn visit_clips(timeline: &mut Timeline, f: &mut dyn FnMut(&mut Clip)) {
+    let tracks = std::iter::once(&mut timeline.main)
+        .chain(timeline.overlay.iter_mut())
+        .chain(timeline.audio.iter_mut());
+    for track in tracks {
+        for clip in &mut track.clips {
+            f(clip);
+            if let ClipKind::Compound { timeline } = &mut clip.kind {
+                visit_clips(timeline, f);
+            }
+        }
+    }
+}
+
 impl Timeline {
     pub fn new(main_id: Id) -> Timeline {
         Timeline {
@@ -485,6 +500,11 @@ impl Project {
         Ok(project)
     }
 
+    /// An empty project to try something out in.
+    pub(crate) fn scratch() -> Project {
+        Project::empty("Scratch", Canvas::new(1920, 1080, FrameRate::FPS_30))
+    }
+
     fn empty(name: &str, canvas: Canvas) -> Project {
         Project {
             format_version: FORMAT_VERSION,
@@ -560,7 +580,7 @@ impl Project {
 
     /// Points a clip's setting, also inside a compound clip, at its measurement.
     pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
-        crate::template::visit_clips(&mut self.timeline, &mut |c| {
+        visit_clips(&mut self.timeline, &mut |c| {
             if c.id != clip {
                 return;
             }

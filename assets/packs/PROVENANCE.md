@@ -6,6 +6,5 @@ Everything in this folder is generated in-repo by `cargo xtask starter-assets` â
 |------|------|-------|--------|---------|------|----------|
 | Colour looks | lut | 8 | crates/xtask/src/starter (`cargo xtask starter-assets`) | 1 | 2026-11-30 | Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content |
 | Stickers | image | 6 | crates/xtask/src/starter (`cargo xtask starter-assets`) | 1 | 2026-11-30 | Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content |
-| Templates | template | 3 | crates/xtask/src/starter (`cargo xtask starter-assets`) | 1 | 2026-11-30 | Made here by the Reframe contributors; all rights reserved (see LICENSE); no third-party content |
 
 Regenerate with `cargo xtask starter-assets` (it writes this folder). Sizes are budgeted: all packs together stay under 1.5 MB, checked by the same test. The SVG files under `stickers/svg/` are the vector masters of the shipped PNGs; the image path loads the PNG today.

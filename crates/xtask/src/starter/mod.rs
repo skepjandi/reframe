@@ -1,4 +1,4 @@
-//! The bundled starter-asset packs: colour LUTs, stickers and templates, all generated
+//! The bundled starter-asset packs: colour LUTs and stickers, all generated
 //! here (AGENTS.md invariant 10) by deterministic code — no third-party content, no network,
 //! no clock. `cargo xtask starter-assets` writes the committed files under `assets/packs/`;
 //! the tests byte-compare a fresh run against the committed tree, so the outputs are
@@ -10,7 +10,6 @@
 pub mod luts;
 pub mod manifest;
 pub mod shapes;
-pub mod templates;
 
 use std::fs;
 use std::path::Path;
@@ -86,21 +85,6 @@ pub fn generate(out: &Path) -> Result<(), XtaskError> {
     }
     packs.push(pack("stickers", "Stickers", "image", sticker_files));
 
-    let mut template_files = Vec::new();
-    for template in templates::templates()? {
-        let file = format!("templates/{}.json", template.key);
-        write(
-            &out.join(&file),
-            templates::json_bytes(&template)?.as_bytes(),
-        )?;
-        template_files.push(manifest::AssetEntry {
-            key: format!("templates/{}", template.key),
-            name: template.name.to_owned(),
-            file,
-        });
-    }
-    packs.push(pack("templates", "Templates", "template", template_files));
-
     let manifest = manifest::Manifest::new(packs);
     write(&out.join("manifest.json"), manifest.json()?.as_bytes())?;
     write(
@@ -122,7 +106,7 @@ mod tests {
         generate(out.path()).unwrap();
         let text = fs::read_to_string(out.path().join("manifest.json")).unwrap();
         let manifest: manifest::Manifest = serde_json::from_str(&text).unwrap();
-        assert_eq!(manifest.packs.len(), 3, "pack count changed");
+        assert_eq!(manifest.packs.len(), 2, "pack count changed");
         for pack in &manifest.packs {
             assert_eq!(pack.provenance.version, VERSION, "{}", pack.id);
             for asset in &pack.assets {
@@ -135,7 +119,7 @@ mod tests {
         }
         assert_eq!(
             manifest.packs.iter().map(|p| p.assets.len()).sum::<usize>(),
-            8 + 6 + 3,
+            8 + 6,
             "pack sizes changed"
         );
     }

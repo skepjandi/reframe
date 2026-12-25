@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Map, Value};
 
+use super::control::Control;
 use super::{Fit, Graphic, Hold, ImageFit, Node, NodeKind, NodeProperty, Pin, refresh_nodes};
 use crate::camera::Camera;
 use crate::clip::{Clip, ClipKind};
@@ -76,6 +77,43 @@ pub(crate) fn adopt(nodes: &mut [Node], alloc: &mut dyn FnMut() -> Id) -> Result
     Ok(())
 }
 
+/// [`adopt`] for a whole graphic, whose controls go along.
+pub(crate) fn adopt_graphic(
+    graphic: &mut Graphic,
+    alloc: &mut dyn FnMut() -> Id,
+) -> Result<(), OpError> {
+    let mut given: Vec<Id> = Vec::new();
+    graphic.visit(&mut |node| given.push(node.id));
+    adopt(&mut graphic.nodes, alloc)?;
+    let mut renames = BTreeMap::new();
+    let mut given = given.into_iter();
+    graphic.visit(&mut |node| {
+        if let Some(old) = given.next().filter(|old| old.0 != 0) {
+            renames.insert(old, node.id);
+        }
+    });
+    graphic.rename_targets(&renames);
+    graphic.tidy_controls();
+    Ok(())
+}
+
+pub(crate) fn set_control(clip: &mut Clip, name: &str, value: &Value) -> Result<(), OpError> {
+    graphic_of(clip)?.set_control(name, value)?;
+    tidy(clip);
+    Ok(())
+}
+
+pub(crate) fn set_controls(clip: &mut Clip, controls: &[Control]) -> Result<(), OpError> {
+    let graphic = graphic_of(clip)?;
+    graphic.controls = controls.to_vec();
+    let count = graphic.controls.len();
+    graphic.tidy_controls();
+    if graphic.controls.len() != count {
+        return Err(OpError::Invalid("a control points at nothing"));
+    }
+    Ok(())
+}
+
 /// Forgets what refers to nodes and properties that are gone.
 fn tidy(clip: &mut Clip) {
     fn mattes(nodes: &mut Vec<Node>) {
@@ -94,6 +132,7 @@ fn tidy(clip: &mut Clip) {
     }
     if let ClipKind::Graphic(graphic) = &mut clip.kind {
         mattes(&mut graphic.nodes);
+        graphic.tidy_controls();
     }
     let mut keyframes = std::mem::take(&mut clip.keyframes);
     keyframes.retain(|path, _| clip.has_property(path));

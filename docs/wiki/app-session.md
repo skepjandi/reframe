@@ -271,6 +271,20 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `start_color_pick` | `clip?`, `on?` (default true) | The player shows the clip alone in the colours its key works on, until `pick_color` or `on: false`. The project does not change |
 | `pick_color` | `x`, `y` (0..1 across the player's picture) | data: `{color}`; ends the pick |
 
+### Charts, templates and batches
+
+| Action | Arguments | What it does |
+|--------|-----------|--------------|
+| `add_chart`, `set_chart`, `chart` | `data` (a table), `set`, `clip?` | Adds a chart, changes one, reads it as a table |
+| `templates` | none | data: `templates[]{id, name, description, own, duration, controls[]}` |
+| `add_template` | `template` (id), `values?`, `track?`, `start?`, `duration?` | Adds a graphic from a template. A picture control named Logo takes the first logo of the brand kit |
+| `controls`, `set_control` | `clip?`; `name`, `value` | What a graphic lets one change |
+| `detach_template` | `clip?` | Makes it a plain graphic |
+| `save_template`, `delete_template` | `name`; `template` | The user's own, in `templates/` of the config folder |
+| `import_template`, `export_template` | `path` | A template as a file |
+| `save_batch_table` | `path` | A table with all columns and one row, to fill in |
+| `start_batch` | `table` (path), `output` (folder), and the options of `start_export` | One video per row, with the progress and cancel of an export |
+
 ### Speed and audio
 
 | Action | Arguments | Notes |

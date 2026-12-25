@@ -60,6 +60,7 @@ pub enum Catalog {
     SpeedCurves,
     AspectPresets,
     BrandKits,
+    Templates,
     CaptionFormats,
     ExportPresets,
 }
@@ -450,6 +451,12 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
             json!({ "data": part("data"), "set": part("set") }),
         );
     }
+    if let ClipKind::Graphic(graphic) = &clip.kind
+        && !graphic.controls.is_empty()
+    {
+        let controls = reframe_session::templates::shown_controls(graphic);
+        out.insert("controls".into(), controls);
+    }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);
         let shown = json!({ "from": source(clip.start), "to": source(end(clip)) });
@@ -532,7 +539,7 @@ pub fn answer(name: &str, items: Vec<Value>, skip: Option<usize>, mut out: Value
     Reply::json(&out)
 }
 
-pub fn catalog(args: &ListCatalog, kits: &Value) -> Result<Reply> {
+pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
     let all = registries::registries();
     let strings = |names: &[String]| names.iter().map(|name| json!(name)).collect::<Vec<_>>();
     let number = |value: f64| (value * 1000.0).round() / 1000.0;
@@ -590,9 +597,14 @@ pub fn catalog(args: &ListCatalog, kits: &Value) -> Result<Reply> {
             aspects.map(entry).collect()
         }
         Catalog::BrandKits => {
-            let kits = kits["kits"].as_array().into_iter().flatten();
+            let kits = own["kits"].as_array().into_iter().flatten();
             let entry = |kit: &Value| json!({ "id": kit["id"], "name": kit["name"], "colors": kit["brand"]["colors"] });
             kits.map(entry).collect()
+        }
+        Catalog::Templates => {
+            let templates = own["templates"].as_array().into_iter().flatten();
+            let entry = |t: &Value| json!({ "id": t["id"], "about": t["description"], "seconds": show(Ticks(t["duration"].as_i64().unwrap_or(0))), "controls": t["controls"] });
+            templates.map(entry).collect()
         }
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {

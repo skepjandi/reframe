@@ -13,7 +13,10 @@ use crate::text::TextContent;
 use crate::visual::{FieldResult, check, in_range, is_default};
 
 pub use number::NumberFormat;
-pub use table::{MAX_TABLE_BYTES, TableError, parse as parse_table, write as write_table};
+pub use table::{
+    MAX_TABLE_BYTES, TableError, cells as read_cells, number as read_number, parse as parse_table,
+    write as write_table,
+};
 
 pub const MAX_LABELS: usize = 200;
 pub const MAX_SERIES: usize = 20;
@@ -166,6 +169,21 @@ impl Chart {
                 ..TextContent::new("")
             }),
         }
+    }
+
+    /// Other numbers. Series keep their colours by their order; states of a table of another shape go.
+    pub fn set_table(&mut self, labels: Vec<String>, mut series: Vec<Series>) {
+        for (new, old) in series.iter_mut().zip(&self.series) {
+            new.color = old.color;
+            if old.x.len() == new.values.len() {
+                new.x.clone_from(&old.x);
+            }
+        }
+        if labels.len() != self.labels.len() || series.len() != self.series.len() {
+            self.states.clear();
+            self.state = 0.0;
+        }
+        (self.labels, self.series) = (labels, series);
     }
 
     fn every_value(&self) -> impl Iterator<Item = &Vec<Option<f64>>> {

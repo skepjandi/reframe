@@ -1,0 +1,219 @@
+{
+ "template_version": 1,
+ "name": "Comparison",
+ "description": "Two things side by side",
+ "duration": 4939200000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 8,
+    "name": "Comparison",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "row",
+      "gap": 90,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 3,
+       "name": "First side",
+       "kind": {
+        "type": "group",
+        "stack": {
+         "direction": "column",
+         "gap": 28,
+         "align": "center"
+        },
+        "children": [
+         {
+          "id": 1,
+          "name": "First",
+          "kind": {
+           "type": "text",
+           "content": {
+            "text": "Before",
+            "size": 92,
+            "color": "#B8C2CFFF muted",
+            "font_family": "Inter",
+            "weight": 800,
+            "role": "heading",
+            "align": "center"
+           }
+          }
+         },
+         {
+          "id": 2,
+          "name": "First points",
+          "kind": {
+           "type": "text",
+           "content": {
+            "text": "One point\nAnother point",
+            "size": 60,
+            "color": "#FFFFFFFF text",
+            "font_family": "Inter",
+            "weight": 400,
+            "role": "body",
+            "align": "center",
+            "line_spacing": 1.5
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": 7,
+       "name": "Line",
+       "kind": {
+        "type": "rectangle",
+        "corner_radius": 2
+       },
+       "width": 4,
+       "height": 420,
+       "fill": {
+        "type": "solid",
+        "color": "#B8C2CFFF muted"
+       },
+       "opacity": 0.4
+      },
+      {
+       "id": 6,
+       "name": "Second side",
+       "kind": {
+        "type": "group",
+        "stack": {
+         "direction": "column",
+         "gap": 28,
+         "align": "center"
+        },
+        "children": [
+         {
+          "id": 4,
+          "name": "Second",
+          "kind": {
+           "type": "text",
+           "content": {
+            "text": "After",
+            "size": 92,
+            "color": "#FFB020FF accent",
+            "font_family": "Inter",
+            "weight": 800,
+            "role": "heading",
+            "align": "center"
+           }
+          }
+         },
+         {
+          "id": 5,
+          "name": "Second points",
+          "kind": {
+           "type": "text",
+           "content": {
+            "text": "One point\nAnother point",
+            "size": 60,
+            "color": "#FFFFFFFF text",
+            "font_family": "Inter",
+            "weight": 400,
+            "role": "body",
+            "align": "center",
+            "line_spacing": 1.5
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "First",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 1,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "First points",
+    "kind": {
+     "type": "list"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Second",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 4,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Second points",
+    "kind": {
+     "type": "list"
+    },
+    "targets": [
+     {
+      "node": 5,
+      "field": "/kind/content/text"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "wipe_down",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 7
+  },
+  {
+   "id": 1001,
+   "preset": "slide_right",
+   "slot": "in",
+   "duration": 423360000,
+   "node": 3,
+   "delay": 141120000
+  },
+  {
+   "id": 1002,
+   "preset": "slide_left",
+   "slot": "in",
+   "duration": 423360000,
+   "node": 6,
+   "delay": 352800000
+  },
+  {
+   "id": 1003,
+   "preset": "fade",
+   "slot": "out",
+   "duration": 282240000
+  }
+ ]
+}

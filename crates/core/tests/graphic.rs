@@ -449,44 +449,6 @@ fn text_and_stickers_become_graphics() {
 }
 
 #[test]
-fn a_template_brings_its_graphics_and_their_pictures() {
-    let mut s = scene();
-    let asset = s.project.assets.iter().find(|a| a.path.ends_with(".png"));
-    let asset = asset.unwrap().id;
-    let picture = Node::new(NodeKind::Image {
-        asset,
-        fit: Default::default(),
-        corner_radius: 0.0,
-    });
-    ok(
-        &mut s.project,
-        Operation::AddNode {
-            clip: s.clip,
-            parent: None,
-            index: None,
-            node: Box::new(picture.at(0.0, 0.0, 10.0, 10.0)),
-        },
-    );
-    let template = reframe_core::template::Template {
-        name: "t".into(),
-        project: s.project,
-        slots: Vec::new(),
-    };
-    let mut target = Project::untitled();
-    import(&mut target, reframe_core::AssetKind::Video, "media/own.mp4");
-    ok(
-        &mut target,
-        Operation::ApplyTemplate {
-            template: Box::new(template),
-            fills: Default::default(),
-        },
-    );
-    let clip = target.timeline.overlay[0].clips[0].id;
-    let used = shown(&target, clip).assets()[0];
-    assert!(target.asset(used).unwrap().path.ends_with(".png"));
-}
-
-#[test]
 fn hostile_graphics_are_refused() {
     let s = scene();
     let file: Value = serde_json::from_str(&s.project.to_json().unwrap()).unwrap();

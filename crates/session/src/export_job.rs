@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -189,6 +189,15 @@ pub fn build_request(settings: &ExportSettings, project: &Project) -> Result<Exp
 }
 
 /// The same export with normal colours, in a file beside the one of `request`.
+/// The files to write: one, or an HDR one and its normal version.
+pub fn requests(settings: &ExportSettings, project: &Project) -> Result<Vec<ExportRequest>> {
+    let mut requests = vec![build_request(settings, project)?];
+    if settings.also_normal && settings.colors.is_hdr() {
+        requests.push(normal_version(&requests[0]));
+    }
+    Ok(requests)
+}
+
 pub fn normal_version(request: &ExportRequest) -> ExportRequest {
     let mut normal = request.clone();
     if let ExportKind::Video(video) = &mut normal.kind {
@@ -238,6 +247,38 @@ pub fn available_colors() -> &'static BTreeMap<&'static str, Vec<&'static str>> 
     })
 }
 
+/// Writes the files of one project. One bar for all: they have the same frames.
+pub(crate) fn write_all(
+    root: &Path,
+    project: &Project,
+    requests: &[ExportRequest],
+    cutout: Option<&Arc<dyn CutoutResolver>>,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<PathBuf> {
+    let files = requests.len() as u64;
+    // One bar for all files, in frames of the first.
+    let mut length = None;
+    let mut first = None;
+    for (file, request) in (0_u64..).zip(requests) {
+        let progress = &mut |p: ExportProgress| {
+            let length = *length.get_or_insert(p.total);
+            let done = file * length + p.done * length / p.total.max(1);
+            progress(done, files * length);
+        };
+        let written = match cutout {
+            Some(resolver) => {
+                let resolver = Arc::clone(resolver);
+                export_with_cutout_resolver(root, project, request, progress, cancel, resolver)?
+            }
+            None => export(root, project, request, progress, cancel)?,
+        };
+        // A folder of pictures is named after the output, and has no ending.
+        first.get_or_insert(written.path);
+    }
+    first.ok_or_else(|| AppError::invalid("there is nothing to export"))
+}
+
 /// A running (or finished, not yet collected) export.
 pub struct ExportJob {
     cancel: CancelToken,
@@ -252,6 +293,19 @@ impl ExportJob {
         sink: EventSink,
         cutout: Option<Arc<dyn CutoutResolver>>,
     ) -> Result<ExportJob> {
+        ExportJob::run(sink, move |cancel, progress| {
+            let cutout = cutout.as_ref();
+            let first = write_all(&root, &project, &requests, cutout, cancel, progress)?;
+            Ok(first.display().to_string())
+        })
+    }
+
+    /// Runs `work` on a thread of its own. It reports what is done of how much, and gives the file or
+    /// folder it wrote.
+    pub fn run(
+        sink: EventSink,
+        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<String> + Send + 'static,
+    ) -> Result<ExportJob> {
         let cancel = CancelToken::new();
         let token = cancel.clone();
         let handle = std::thread::Builder::new()
@@ -261,50 +315,19 @@ impl ExportJob {
                     .checked_sub(PROGRESS_INTERVAL)
                     .unwrap_or_else(Instant::now);
                 let progress_sink = sink.clone();
-                let files = requests.len() as u64;
-                // One bar for all files, in frames of the first.
-                let mut length = None;
-                let mut progress = move |file: u64, p: ExportProgress| {
-                    if p.done >= p.total || last.elapsed() >= PROGRESS_INTERVAL {
+                let mut progress = move |done: u64, total: u64| {
+                    if done >= total || last.elapsed() >= PROGRESS_INTERVAL {
                         last = Instant::now();
-                        let length = *length.get_or_insert(p.total);
-                        progress_sink.send(Event::ExportProgress {
-                            done: file * length + p.done * length / p.total.max(1),
-                            total: files * length,
-                        });
+                        progress_sink.send(Event::ExportProgress { done, total });
                     }
                 };
-                let mut write = |file: usize, request: &ExportRequest| {
-                    let progress = &mut |p| progress(file as u64, p);
-                    match &cutout {
-                        Some(resolver) => export_with_cutout_resolver(
-                            &root,
-                            &project,
-                            request,
-                            progress,
-                            &token,
-                            Arc::clone(resolver),
-                        ),
-                        None => export(&root, &project, request, progress, &token),
+                let result = work(&token, &mut progress).map_err(|error| {
+                    if error.is_cancelled() {
+                        "cancelled".to_owned()
+                    } else {
+                        error.to_string()
                     }
-                };
-                let files = requests.iter().enumerate();
-                let written: std::result::Result<Vec<_>, _> =
-                    files.map(|(file, request)| write(file, request)).collect();
-                let result = match written {
-                    Ok(files) => Ok(files
-                        .first()
-                        .map(|file| file.path.display().to_string())
-                        .unwrap_or_default()),
-                    Err(error) => {
-                        let error = AppError::from(error);
-                        Err(if error.is_cancelled() {
-                            "cancelled".to_owned()
-                        } else {
-                            error.to_string()
-                        })
-                    }
-                };
+                });
                 sink.send(Event::ExportFinished { result });
             })
             .map_err(|e| AppError::io("starting the export thread", e))?;

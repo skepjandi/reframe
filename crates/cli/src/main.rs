@@ -25,6 +25,8 @@ mod render_cmd;
 mod skill_cmd;
 #[cfg(feature = "render")]
 mod smart_cmd;
+#[cfg(feature = "render")]
+mod template_cmd;
 
 #[derive(Parser)]
 #[command(
@@ -187,9 +189,20 @@ enum Command {
         /// Software decode and encode only (reproducible across machines).
         #[arg(long)]
         software: bool,
+        /// One video per row of this CSV file, into the folder given with --out. The columns are the
+        /// controls of the project's graphics (`reframe template table`), and `file` names the video.
+        /// Run it again to go on where it stopped.
+        #[arg(long, value_name = "TABLE.csv")]
+        batch: Option<PathBuf>,
         /// Print progress to stderr.
         #[arg(long)]
         progress: bool,
+    },
+    /// Graphics from templates, and what of them is meant to be changed.
+    #[cfg(feature = "render")]
+    Template {
+        #[command(subcommand)]
+        command: template_cmd::TemplateCommand,
     },
     /// Analyze project media and apply undoable smart edits.
     #[cfg(feature = "render")]
@@ -416,6 +429,7 @@ fn run(command: Command) -> Result<(), String> {
             transparent,
             clip,
             software,
+            batch,
             progress,
         } => render_cmd::run_export(
             &folder,
@@ -436,6 +450,7 @@ fn run(command: Command) -> Result<(), String> {
                 transparent,
                 clip: clip.map(reframe_core::Id),
                 software,
+                batch,
                 progress,
             },
         ),
@@ -449,6 +464,8 @@ fn run(command: Command) -> Result<(), String> {
         } => check_cmd::run(&folder, duration, shape, loudness, json),
         #[cfg(feature = "render")]
         Command::Smart { folder, command } => smart_cmd::run(&folder, command),
+        #[cfg(feature = "render")]
+        Command::Template { command } => template_cmd::run(command),
         Command::Recover { folder, discard } => recover(&folder, discard),
         Command::Projects { command } => match command {
             ProjectsCommand::List { directory } => {

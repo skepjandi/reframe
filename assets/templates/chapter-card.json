@@ -1,0 +1,156 @@
+{
+ "template_version": 1,
+ "name": "Chapter card",
+ "description": "A number and a name before the next part",
+ "duration": 2469600000,
+ "graphic": {
+  "width": 1920.0,
+  "height": 1080.0,
+  "nodes": [
+   {
+    "id": 1,
+    "name": "Background",
+    "kind": {
+     "type": "rectangle",
+     "corner_radius": 0
+    },
+    "width": 1920,
+    "height": 1080,
+    "fill": {
+     "type": "solid",
+     "color": "#101418FF background"
+    },
+    "x": 0.0,
+    "y": 0.0,
+    "pin": {
+     "x": "stretch",
+     "y": "stretch"
+    }
+   },
+   {
+    "id": 5,
+    "name": "Chapter",
+    "kind": {
+     "type": "group",
+     "stack": {
+      "direction": "column",
+      "gap": 34,
+      "align": "center"
+     },
+     "children": [
+      {
+       "id": 2,
+       "name": "Number",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "Chapter 1",
+         "size": 50,
+         "color": "#FFB020FF accent",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "letter_spacing": 4.0
+        }
+       }
+      },
+      {
+       "id": 3,
+       "name": "Name",
+       "kind": {
+        "type": "text",
+        "content": {
+         "text": "What comes next",
+         "size": 120,
+         "color": "#FFFFFFFF text",
+         "font_family": "Inter",
+         "weight": 800,
+         "role": "heading",
+         "align": "center",
+         "balance": true
+        }
+       }
+      },
+      {
+       "id": 4,
+       "name": "Line",
+       "kind": {
+        "type": "rectangle",
+        "corner_radius": 4
+       },
+       "width": 160,
+       "height": 8,
+       "fill": {
+        "type": "solid",
+        "color": "#FFB020FF accent"
+       }
+      }
+     ]
+    },
+    "x": 960.0,
+    "y": 540.0,
+    "safe": true
+   }
+  ],
+  "controls": [
+   {
+    "name": "Number",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 2,
+      "field": "/kind/content/text"
+     }
+    ]
+   },
+   {
+    "name": "Name",
+    "kind": {
+     "type": "text"
+    },
+    "targets": [
+     {
+      "node": 3,
+      "field": "/kind/content/text"
+     }
+    ]
+   }
+  ]
+ },
+ "animations": [
+  {
+   "id": 1000,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 211680000,
+   "node": 1
+  },
+  {
+   "id": 1001,
+   "preset": "fade",
+   "slot": "in",
+   "duration": 282240000,
+   "node": 2,
+   "delay": 141120000
+  },
+  {
+   "id": 1002,
+   "preset": "rise",
+   "slot": "in",
+   "duration": 423360000,
+   "node": 3,
+   "delay": 211680000
+  },
+  {
+   "id": 1003,
+   "preset": "wipe_right",
+   "slot": "in",
+   "duration": 352800000,
+   "node": 4,
+   "delay": 493919999
+  }
+ ]
+}

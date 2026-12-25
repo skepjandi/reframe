@@ -30,7 +30,7 @@ pub struct AssetEntry {
 pub struct Pack {
     pub id: String,
     pub name: String,
-    /// `lut`, `audio`, `image` or `template`; decides how the app offers the pack.
+    /// `lut`, `audio`, or `image`; decides how the app offers the pack.
     pub kind: String,
     pub assets: Vec<AssetEntry>,
     pub provenance: Provenance,

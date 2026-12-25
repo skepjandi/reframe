@@ -22,8 +22,10 @@ pub enum TableError {
     Quote,
 }
 
-/// Splits it into cells. The first line says what stands between them.
-fn cells(text: &str) -> Result<Vec<Vec<String>>, TableError> {
+/// Splits it into cells: rows, of which some may be empty, of at most so many `[rows, columns]`.
+/// The first line says what stands between them.
+pub fn cells(text: &str, most: [usize; 2]) -> Result<Vec<Vec<String>>, TableError> {
+    let text = text.trim_start_matches('\u{feff}');
     let first = text.lines().next().unwrap_or("");
     let between = ['\t', ';', ','];
     let between = between.into_iter().find(|c| first.contains(*c));
@@ -47,13 +49,13 @@ fn cells(text: &str) -> Result<Vec<Vec<String>>, TableError> {
             '\n' => {
                 row.push(std::mem::take(&mut cell));
                 rows.push(std::mem::take(&mut row));
-                if rows.len() > MAX_LABELS * 2 {
+                if rows.len() > most[0] {
                     return Err(TableError::TooMany);
                 }
             }
             c if c == between => {
                 row.push(std::mem::take(&mut cell));
-                if row.len() > MAX_SERIES * 2 {
+                if row.len() > most[1] {
                     return Err(TableError::TooMany);
                 }
             }
@@ -68,12 +70,12 @@ fn cells(text: &str) -> Result<Vec<Vec<String>>, TableError> {
     for cell in rows.iter_mut().flatten() {
         *cell = cell.trim().to_owned();
     }
-    rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
     Ok(rows)
 }
 
 /// A number as people write it: 1,234.5, 1.234,5, $4.20, 12 %, (300) or \u{2212}5.
-pub(super) fn number(text: &str) -> Option<f64> {
+/// A number as people write it.
+pub fn number(text: &str) -> Option<f64> {
     let text = text.trim();
     let (text, below) = match text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
         Some(inside) => (inside, true),
@@ -122,7 +124,8 @@ pub fn parse(text: &str) -> Result<(Vec<String>, Vec<Series>), TableError> {
     if text.len() > MAX_TABLE_BYTES {
         return Err(TableError::TooLarge);
     }
-    let rows = cells(text.trim_start_matches('\u{feff}'))?;
+    let mut rows = cells(text, [MAX_LABELS * 2, MAX_SERIES * 2])?;
+    rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
     let is_number = |cell: &String| number(cell).is_some();
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let header = rows.first().is_some_and(|row| {
