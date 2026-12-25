@@ -558,7 +558,13 @@ impl<'a> Arranger<'a> {
         spots
     }
 
-    /// `ids` with the marks on them and the shapes that cut them, which only work beside them.
+    /// The nodes that are not drawn themselves: they cut another one, or are on a screen.
+    fn unseen(&self) -> Vec<Id> {
+        self.spots.iter().flat_map(|spot| lent(spot.node)).collect()
+    }
+
+    /// `ids` with the marks on them, the shapes that cut them and what is on their screens, which
+    /// only work beside them.
     fn with_companions(&self, ids: &[Id]) -> Vec<Id> {
         let mut all = ids.to_vec();
         for spot in &self.spots {
@@ -566,11 +572,14 @@ impl<'a> Arranger<'a> {
                 NodeKind::Mark(mark) => ids.contains(&mark.on),
                 _ => false,
             };
-            let cuts = |id: &Id| {
-                let cut = self.spot(*id).and_then(|other| other.node.matte);
-                cut.is_some_and(|matte| matte.node == spot.node.id)
+            let used = |id: &Id| {
+                let mut lent = self
+                    .spot(*id)
+                    .into_iter()
+                    .flat_map(|other| lent(other.node));
+                lent.any(|id| id == spot.node.id)
             };
-            if (on || ids.iter().any(cuts)) && !all.contains(&spot.node.id) {
+            if (on || ids.iter().any(used)) && !all.contains(&spot.node.id) {
                 all.push(spot.node.id);
             }
         }
@@ -783,6 +792,15 @@ fn held(spot: &Spot<'_>, room: &Room, shown: [f64; 2], given: [bool; 2]) -> Opti
     })
 }
 
+/// What a node shows in itself instead of beside it.
+fn lent(node: &Node) -> impl Iterator<Item = Id> + use<> {
+    let shown = match &node.kind {
+        NodeKind::Device(device) => device.shown(),
+        _ => None,
+    };
+    node.matte.map(|matte| matte.node).into_iter().chain(shown)
+}
+
 fn is_mark(node: &Node) -> bool {
     matches!(node.kind, NodeKind::Mark(_))
 }
@@ -800,7 +818,10 @@ fn inner_room(node: &Node, size: [f64; 2], frame: [f64; 2]) -> Room {
 fn keeps_shape(kind: &NodeKind) -> bool {
     matches!(
         kind,
-        NodeKind::Text { .. } | NodeKind::Image { .. } | NodeKind::Group { .. }
+        NodeKind::Text { .. }
+            | NodeKind::Image { .. }
+            | NodeKind::Group { .. }
+            | NodeKind::Device(_)
     )
 }
 

@@ -1,8 +1,8 @@
 //! Working inside of a graphic, as a person does it on the player.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use reframe_core::graphic::{Graphic, NodeKind, Paint};
-use reframe_core::{ClipKind, Id, Project};
+use reframe_core::graphic::{Graphic, Node, NodeKind, Paint};
+use reframe_core::{ClipKind, Id, Operation, Project};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::schema::{ActionResult, InspectorJson};
 use reframe_session::state::EditorState;
@@ -245,6 +245,24 @@ fn every_row_of_every_kind_takes_what_it_offers() {
     must(&mut state, "arrange_nodes", json!({ "how": "group" }));
     let mut all: Vec<Id> = ids;
     all.push(state.selected_nodes()[0]);
+    // Those that no tool draws.
+    let clip = state.project().timeline.overlays[0].clips[0].id;
+    for node in [
+        json!({ "kind": { "type": "mark", "on": all[1].0, "shape": "circle" },
+                "stroke": { "color": "#FF0000FF", "width": 4.0 } }),
+        json!({ "kind": { "type": "particles", "look": "snow", "count": 50 },
+                "width": 200.0, "height": 200.0 }),
+        json!({ "kind": { "type": "device", "model": "phone" }, "width": 300.0, "height": 400.0 }),
+    ] {
+        let node: Box<Node> = serde_json::from_value(node).unwrap();
+        let made = Operation::AddNode {
+            clip,
+            parent: None,
+            index: None,
+            node,
+        };
+        all.push(state.apply(made).unwrap().created[0]);
+    }
     for id in all {
         must(&mut state, "select_nodes", json!({ "nodes": [id.0] }));
         // Switches first: they bring rows of their own.

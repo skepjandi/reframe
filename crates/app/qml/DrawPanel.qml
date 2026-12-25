@@ -50,7 +50,7 @@ ScrollArea {
         { how: "delete", icon: "trash", name: "Delete", least: 1 }
     ]
     readonly property var icons: ({ group: "folder", rectangle: "square", ellipse: "circle", polygon: "triangle", path: "spline",
-                                    text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles" })
+                                    text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles", device: "smartphone" })
 
     // Where a layer goes when it is let go above the row `to` of the list (`layers.length`: under all).
     // Onto a group it goes into it, on top. Null when it would be put into itself.

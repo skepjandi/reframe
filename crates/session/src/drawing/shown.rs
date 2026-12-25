@@ -50,7 +50,7 @@ pub struct BoxJson {
 pub struct LayerJson {
     pub id: u64,
     pub name: String,
-    /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `mark` or
+    /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `device`, `mark` or
     /// `particles`.
     pub kind: String,
     pub depth: usize,
@@ -108,6 +108,7 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Chart { .. } => "chart",
         NodeKind::Mark(_) => "mark",
         NodeKind::Particles(_) => "particles",
+        NodeKind::Device(_) => "device",
     }
 }
 

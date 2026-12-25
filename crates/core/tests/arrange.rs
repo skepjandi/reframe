@@ -661,3 +661,43 @@ fn a_camera_does_not_get_in_the_way() {
     assert!(same(bench.corners(ids[0]), seen));
     assert_eq!(depth(&bench, ids[0]), 0.5);
 }
+
+/// What is on a screen is not where it lies, and only the device beside it shows it.
+#[test]
+fn a_device_keeps_what_is_on_its_screen() {
+    use reframe_core::graphic::device::{Device, Screen};
+    let mut shown = rect(100.0, 100.0, 200.0, 400.0);
+    shown.id = Id(1);
+    let device = Device {
+        screen: Some(Screen::Node { node: Id(1) }),
+        ..Device::default()
+    };
+    let device = Node::new(NodeKind::Device(Box::new(device))).at(500.0, 100.0, 300.0, 600.0);
+    let mut bench = Bench::new([1000, 1000], vec![shown, device]);
+    let ids = bench.ids();
+    let on = |bench: &Bench| {
+        let ClipKind::Graphic(graphic) = &bench.clip().kind else {
+            panic!("a graphic");
+        };
+        let mut on = 0;
+        graphic.visit(&mut |node| {
+            if let NodeKind::Device(device) = &node.kind {
+                on += usize::from(device.shown().is_some());
+            }
+        });
+        on
+    };
+    let hit = |bench: &Bench, at| bench.with(|arranger| arranger.pick(at, None, 4.0));
+    assert_eq!(hit(&bench, [650.0, 400.0]), Some(ids[1]));
+    assert_eq!(hit(&bench, [200.0, 300.0]), None);
+    let copied = bench.with(|arranger| arranger.copy(&[ids[1]]));
+    assert_eq!(copied.nodes.len(), 2);
+    let next = bench.next();
+    bench.edit(|arranger| arranger.paste(&copied, [20.0, 20.0], next).0);
+    assert_eq!(on(&bench), 2);
+    let fresh = bench.next();
+    bench.edit(|arranger| arranger.group(&[ids[1]], fresh));
+    assert_eq!(on(&bench), 2);
+    bench.edit(|arranger| arranger.ungroup(&[fresh]).0);
+    assert_eq!(on(&bench), 2);
+}

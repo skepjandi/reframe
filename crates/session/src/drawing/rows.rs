@@ -2,6 +2,7 @@
 //! A path is where the value is in the project file, with dots; a few stand for more than one field.
 
 use reframe_core::clip::Clip;
+use reframe_core::graphic::device::{Device, DeviceModel};
 use reframe_core::graphic::{Node, NodeKind, NodeProperty as P, Paint, Stop};
 use reframe_core::keyframe::{Interpolation, KeyValue};
 use reframe_core::property::PropertyPath;
@@ -375,6 +376,67 @@ fn picture_names(project: &Project) -> Vec<(Id, String)> {
     pictures.map(|a| (a.id, named(&a.path))).collect()
 }
 
+/// What a screen can show.
+fn screen_names(project: &Project) -> Vec<(Id, String)> {
+    let mut assets = project.assets.iter().collect::<Vec<_>>();
+    assets.retain(|a| matches!(a.kind, AssetKind::Image | AssetKind::Video));
+    let named = |path: &str| path.strip_prefix("media/").unwrap_or(path).to_owned();
+    assets.iter().map(|a| (a.id, named(&a.path))).collect()
+}
+
+fn device_rows(project: &Project, device: &Device) -> Vec<Row> {
+    let models = DeviceModel::ALL.map(DeviceModel::name);
+    let mut rows = vec![choice("kind.model", "Device", device.model.name(), models)];
+    // What another part of the graphic is on the screen stays as it is.
+    if device.shown().is_none() {
+        let names = screen_names(project);
+        let now = names.iter().find(|(id, _)| Some(*id) == device.asset());
+        let now = now.map_or(NO_PICTURE, |(_, name)| name).to_owned();
+        let options =
+            std::iter::once(NO_PICTURE).chain(names.iter().map(|(_, name)| name.as_str()));
+        rows.push(choice("kind.screen.asset", "On the screen", now, options));
+    }
+    rows.push(row("kind.flat", "Only the outline", "bool", device.flat).or(false));
+    rows.push(color("kind.finish", "Body", device.finish).by(P::DeviceFinish));
+    rows.push(
+        num("kind.zoom", "Zoom", device.zoom, (0.05, 4.0, 0.01))
+            .or(1.0)
+            .by(P::DeviceZoom),
+    );
+    rows.push(
+        num("kind.scroll", "Scrolled to", device.scroll, PART)
+            .or(0.0)
+            .by(P::DeviceScroll),
+    );
+    if !device.flat {
+        let angle = (-180.0, 180.0, 1.0);
+        rows.extend([
+            num("kind.turn", "Turn", device.turn, angle)
+                .or(0.0)
+                .by(P::DeviceTurn),
+            num("kind.tilt", "Tilt", device.tilt, angle)
+                .or(0.0)
+                .by(P::DeviceTilt),
+            num("kind.roll", "Roll", device.roll, angle)
+                .or(0.0)
+                .by(P::DeviceRoll),
+            num("kind.lens", "Lens", device.lens, (1.0, 100.0, 1.0))
+                .or(30.0)
+                .by(P::DeviceLens),
+            num("kind.light", "Light from", device.light, angle)
+                .or(-35.0)
+                .by(P::DeviceLight),
+            num("kind.shadow", "Shadow below", device.shadow, PART)
+                .or(0.35)
+                .by(P::DeviceShadow),
+            num("kind.glare", "Reflection", device.glare, PART)
+                .or(0.2)
+                .by(P::DeviceGlare),
+        ]);
+    }
+    rows
+}
+
 fn rows_of(
     project: &Project,
     node: &Node,
@@ -501,6 +563,9 @@ fn rows_of(
                     num("kind.wind", "Wind", own.wind, (-3.0, 3.0, 0.1)).or(0.0),
                 ],
             ));
+        }
+        NodeKind::Device(device) => {
+            sections.push(("device", "Device", device_rows(project, device)));
         }
         NodeKind::Ellipse {} | NodeKind::Path { .. } | NodeKind::Chart { .. } => {}
     }
@@ -808,6 +873,12 @@ fn changes(project: &Project, node: &Node, path: &str, value: &Value) -> Map<Str
         }
         ("kind.points", _) => nested(path, json!(value.as_f64().unwrap_or(3.0).round() as u8)),
         ("kind.stack.direction", _) if said == NONE => nested("kind.stack", Value::Null),
+        ("kind.screen.asset", _) => {
+            let names = screen_names(project);
+            let found = names.iter().find(|(_, name)| name == said);
+            let screen = found.map(|(id, _)| json!({ "type": "media", "asset": id.0 }));
+            nested("kind.screen", screen.unwrap_or_default())
+        }
         ("kind.asset", _) => {
             let names = picture_names(project);
             let found = names.iter().find(|(_, name)| name == said);

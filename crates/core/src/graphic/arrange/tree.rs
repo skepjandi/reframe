@@ -352,6 +352,11 @@ impl<'a> Arranger<'a> {
             }
             // Its mask stays behind, unless it is copied too.
             node.matte = node.matte.filter(|matte| ids.contains(&matte.node));
+            if let NodeKind::Device(device) = &mut node.kind
+                && device.shown().is_some_and(|shown| !ids.contains(&shown))
+            {
+                device.screen = None;
+            }
             node
         });
         let nodes: Vec<Node> = nodes.collect();

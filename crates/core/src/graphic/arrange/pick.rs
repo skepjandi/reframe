@@ -9,12 +9,24 @@ use crate::project::Id;
 impl Arranger<'_> {
     /// The topmost node directly in `group`, or in the graphic, that is within `reach` of a point.
     pub fn pick(&self, at: [f64; 2], group: Option<Id>, reach: f64) -> Option<Id> {
+        let unseen = self.unseen();
+        let hidden = |spot: &Spot<'_>| {
+            let mut now = Some(spot);
+            while let Some(spot) = now {
+                if unseen.contains(&spot.node.id) {
+                    return true;
+                }
+                now = spot.parent.and_then(|id| self.spot(id));
+            }
+            false
+        };
         // What is empty inside is taken by its middle only when nothing else is there.
         [false, true].into_iter().find_map(|loose| {
             let mut above = self.spots.iter().rev();
             above.find_map(|spot| {
                 let whole = matches!(spot.node.kind, NodeKind::Group { .. });
-                let hit = !whole && !spot.locked && touches(spot, at, reach, loose);
+                let hit =
+                    !whole && !spot.locked && touches(spot, at, reach, loose) && !hidden(spot);
                 hit.then(|| self.member(spot, group)).flatten()
             })
         })
