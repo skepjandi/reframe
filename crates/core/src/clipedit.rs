@@ -2,6 +2,7 @@
 //! fitting timed decorations to a new length, and placing clips on tracks.
 
 use crate::clip::{Clip, ClipKind};
+use crate::graphic::NodeKind;
 use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::motion;
 use crate::op::OpError;
@@ -88,6 +89,13 @@ pub(crate) fn trim_head(clip: &mut Clip, delta: Ticks) -> Result<(), OpError> {
         if clip.speed.curve.is_some() {
             clip.speed.curve_offset = clip.speed.curve_offset.checked_add(delta)?;
         }
+    }
+    if let ClipKind::Graphic(graphic) = &mut clip.kind {
+        graphic.visit_mut(&mut |node| {
+            if let NodeKind::Device(device) = &mut node.kind {
+                device.begin_later(delta);
+            }
+        });
     }
     clip.start = clip.start.checked_add(delta)?;
     clip.duration = new_duration;

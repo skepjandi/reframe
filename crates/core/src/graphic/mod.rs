@@ -8,6 +8,7 @@
 pub mod affine;
 pub mod chart;
 pub mod control;
+pub mod device;
 pub(crate) mod edit;
 pub mod hand;
 pub mod layout;
@@ -29,6 +30,8 @@ use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
 use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
 use hand::{Hand, MAX_SCROLL, Mark, Particles};
+
+use device::{Device, Screen};
 
 pub const MAX_NODES: usize = 2_000;
 /// How deep groups nest.
@@ -269,6 +272,8 @@ pub enum NodeKind {
     Chart {
         chart: Box<Chart>,
     },
+    /// A phone, tablet, laptop or monitor with something on its screen, fitted into the box.
+    Device(Box<Device>),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,10 +450,20 @@ pub enum NodeProperty {
     TextWeight,
     /// Which numbers a chart shows.
     ChartState,
+    DeviceTurn,
+    DeviceTilt,
+    DeviceRoll,
+    DeviceZoom,
+    DeviceLens,
+    DeviceLight,
+    DeviceShadow,
+    DeviceGlare,
+    DeviceScroll,
+    DeviceFinish,
 }
 
 impl NodeProperty {
-    pub const ALL: [NodeProperty; 20] = [
+    pub const ALL: [NodeProperty; 30] = [
         NodeProperty::Position,
         NodeProperty::Width,
         NodeProperty::Height,
@@ -469,6 +484,16 @@ impl NodeProperty {
         NodeProperty::TextSize,
         NodeProperty::TextWeight,
         NodeProperty::ChartState,
+        NodeProperty::DeviceTurn,
+        NodeProperty::DeviceTilt,
+        NodeProperty::DeviceRoll,
+        NodeProperty::DeviceZoom,
+        NodeProperty::DeviceLens,
+        NodeProperty::DeviceLight,
+        NodeProperty::DeviceShadow,
+        NodeProperty::DeviceGlare,
+        NodeProperty::DeviceScroll,
+        NodeProperty::DeviceFinish,
     ];
 
     pub fn name(self) -> &'static str {
@@ -493,15 +518,26 @@ impl NodeProperty {
             NodeProperty::TextSize => "text.size",
             NodeProperty::TextWeight => "text.weight",
             NodeProperty::ChartState => "chart.state",
+            NodeProperty::DeviceTurn => "device.turn",
+            NodeProperty::DeviceTilt => "device.tilt",
+            NodeProperty::DeviceRoll => "device.roll",
+            NodeProperty::DeviceZoom => "device.zoom",
+            NodeProperty::DeviceLens => "device.lens",
+            NodeProperty::DeviceLight => "device.light",
+            NodeProperty::DeviceShadow => "device.shadow",
+            NodeProperty::DeviceGlare => "device.glare",
+            NodeProperty::DeviceScroll => "device.scroll",
+            NodeProperty::DeviceFinish => "device.finish",
         }
     }
 
     pub fn kind(self) -> ValueKind {
         match self {
             NodeProperty::Position => ValueKind::Point,
-            NodeProperty::FillColor | NodeProperty::StrokeColor | NodeProperty::TextColor => {
-                ValueKind::Color
-            }
+            NodeProperty::FillColor
+            | NodeProperty::StrokeColor
+            | NodeProperty::TextColor
+            | NodeProperty::DeviceFinish => ValueKind::Color,
             _ => ValueKind::Number,
         }
     }
@@ -520,7 +556,17 @@ impl NodeProperty {
             NodeProperty::TextSize => (1.0, 4_000.0),
             NodeProperty::TextWeight => (100.0, 900.0),
             NodeProperty::ChartState => (0.0, chart::MAX_STATES as f64),
+            NodeProperty::DeviceTurn | NodeProperty::DeviceTilt | NodeProperty::DeviceRoll => {
+                (-device::MAX_TURN, device::MAX_TURN)
+            }
+            NodeProperty::DeviceZoom => device::ZOOM.into(),
+            NodeProperty::DeviceLens => device::LENS.into(),
+            NodeProperty::DeviceLight => (-device::MAX_LIGHT, device::MAX_LIGHT),
             NodeProperty::Opacity
+            | NodeProperty::DeviceShadow
+            | NodeProperty::DeviceGlare
+            | NodeProperty::DeviceScroll
+            | NodeProperty::DeviceFinish
             | NodeProperty::TrimStart
             | NodeProperty::TrimEnd
             | NodeProperty::FillColor
@@ -602,15 +648,24 @@ impl Graphic {
         visit_nodes_mut(&mut self.nodes, f);
     }
 
-    /// The pictures it draws, in no particular order and with repeats. One that is still to be chosen
-    /// (`0`) is none.
+    /// The pictures and videos it draws, in no particular order and with repeats. One that is still to
+    /// be chosen (`0`) is none.
     pub fn assets(&self) -> Vec<Id> {
         let mut found = Vec::new();
+        self.visit(&mut |node| match &node.kind {
+            NodeKind::Image { asset, .. } => found.extend(Some(*asset).filter(|id| id.0 != 0)),
+            NodeKind::Device(device) => found.extend(device.asset()),
+            _ => {}
+        });
+        found
+    }
+
+    /// The videos and pictures on screens of devices.
+    pub fn on_screens(&self) -> Vec<Id> {
+        let mut found = Vec::new();
         self.visit(&mut |node| {
-            if let NodeKind::Image { asset, .. } = node.kind
-                && asset.0 != 0
-            {
-                found.push(asset);
+            if let NodeKind::Device(device) = &node.kind {
+                found.extend(device.asset());
             }
         });
         found
@@ -690,6 +745,17 @@ fn validate_nodes(nodes: &[Node], depth: usize, seen: &mut Seen) -> NodeResult {
             let on = nodes.iter().find(|other| other.id == mark.on);
             let usable = on.is_some_and(|other| !matches!(other.kind, NodeKind::Mark(_)));
             own(check(usable, "mark.on"))?;
+        }
+        if let NodeKind::Device(device) = &node.kind
+            && let Some(shown) = device.shown()
+        {
+            // Not another device, nor one that is cut, so screens cannot show each other in a circle.
+            let there = |other: &Node| {
+                other.id == shown
+                    && other.matte.is_none()
+                    && !matches!(other.kind, NodeKind::Device(_))
+            };
+            own(check(nodes.iter().any(there), "device.screen"))?;
         }
         if let NodeKind::Path { data, .. } = &node.kind {
             seen.path_bytes = seen.path_bytes.saturating_add(data.len());
@@ -866,6 +932,10 @@ impl Node {
             NodeKind::Text { content, .. } => Some(content),
             _ => None,
         };
+        let device = match &self.kind {
+            NodeKind::Device(device) => Some(device),
+            _ => None,
+        };
         let number = match property {
             P::Position => {
                 return Some(KeyValue::Point {
@@ -899,6 +969,16 @@ impl Node {
                 NodeKind::Chart { chart } => chart.state,
                 _ => return None,
             },
+            P::DeviceFinish => return Some(device?.finish.into()),
+            P::DeviceTurn
+            | P::DeviceTilt
+            | P::DeviceRoll
+            | P::DeviceZoom
+            | P::DeviceLens
+            | P::DeviceLight
+            | P::DeviceShadow
+            | P::DeviceGlare
+            | P::DeviceScroll => device?.number(property)?,
         };
         Some(number.into())
     }
@@ -964,6 +1044,11 @@ impl Node {
                 check(sized, "node.size")?;
                 false
             }
+            NodeKind::Device(device) => {
+                device.validate()?;
+                check(sized, "node.size")?;
+                false
+            }
             NodeKind::Rectangle { corner_radius } => {
                 P::CornerRadius.accepts(*corner_radius, "node.corner_radius")?;
                 true
@@ -1023,6 +1108,12 @@ pub(crate) fn refresh_nodes(
             && let Some(fresh) = renames.get(&mark.on)
         {
             mark.on = *fresh;
+        }
+        if let NodeKind::Device(device) = &mut node.kind
+            && let Some(Screen::Node { node }) = &mut device.screen
+            && let Some(fresh) = renames.get(node)
+        {
+            *node = *fresh;
         }
     });
 }

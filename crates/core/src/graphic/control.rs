@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::device::Screen;
 use super::{Graphic, Node, NodeKind};
 use crate::color::Rgba;
 use crate::op::OpError;
@@ -337,6 +338,9 @@ impl Graphic {
                 NodeKind::Text { .. } => (ControlKind::Text {}, "/kind/content/text", "Text"),
                 NodeKind::Image { .. } => (ControlKind::Image {}, "/kind/asset", "Picture"),
                 NodeKind::Chart { .. } => (ControlKind::Table {}, "/kind/chart", "Numbers"),
+                NodeKind::Device(device) if matches!(device.screen, Some(Screen::Media { .. })) => {
+                    (ControlKind::Image {}, "/kind/screen/asset", "Screen")
+                }
                 _ => return,
             };
             let base = if node.name.is_empty() {

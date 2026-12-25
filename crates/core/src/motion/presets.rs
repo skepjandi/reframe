@@ -72,6 +72,16 @@ impl Pieces<'_> {
                 count: (1.0 - u).max(0.0),
                 ..Motion::REST
             },
+            "reveal" => Motion {
+                turn: [-65.0 * u * s, 14.0 * u * s],
+                scale: (1.0 - 0.2 * u * s).max(0.0),
+                opacity: ((1.0 - u) * 3.0).clamp(0.0, 1.0),
+                ..n
+            },
+            "dive" => Motion {
+                dive: u.clamp(0.0, 1.0),
+                ..Motion::REST
+            },
             "path" => match a.slot {
                 AnimationSlot::In => self.follow(1.0 - u, 1.0),
                 _ => self.follow(u, 0.0),
@@ -143,6 +153,15 @@ impl Pieces<'_> {
             },
             "blink" => Motion {
                 opacity: 0.5 + 0.5 * (TAU * phase).cos(),
+                ..Motion::REST
+            },
+            "turntable" => Motion {
+                turn: [360.0 * phase * s, 0.0],
+                ..Motion::REST
+            },
+            "hover" => Motion {
+                shift: [0.0, 0.012 * wave * s],
+                turn: [7.0 * wave * s, 3.0 * (2.0 * TAU * phase).sin() * s],
                 ..Motion::REST
             },
             // A lying eight.

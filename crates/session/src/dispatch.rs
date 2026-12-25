@@ -157,6 +157,7 @@ pub const ACTIONS: &[&str] = &[
     "remove_animation",
     "set_camera_move",
     "remove_camera_move",
+    "put_on_device",
     "set_mask",
     "remove_mask",
     "set_chroma_key",
@@ -1138,6 +1139,7 @@ impl EditorState {
                     a.opt_bool("still_text")?.unwrap_or_default(),
                 )
             }
+            "put_on_device" => self.put_on_device(a.opt_id("clip")?, a.opt_str("model")?),
             "remove_camera_move" => self.remove_camera_move(a.opt_id("clip")?),
             "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),

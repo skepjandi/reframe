@@ -50,6 +50,18 @@ Not verified: on Windows, Linux, Android and iOS, and on a card with memory of i
 
 Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
+### feat(render): your recording on a phone, tablet, laptop or monitor
+
+**Area:** `feat(core)`, `feat(render)`, `feat(app)`, `feat(agent)`
+
+- **Show it on a device** in the smart tools puts a video, photo, text or graphic on the screen of a 3D device. The sound goes on beside it.
+- Turn and tilt it, change its zoom, lens, finish, light, shadow and reflection, all with keyframes. Or draw it as a plain flat outline.
+- Ready moves: it turns into view, goes round, hovers, or the picture moves into the screen until that fills the frame.
+- Long screenshots can scroll, and taps and swipes can be shown.
+- The agent can do all of this too.
+
+The devices are neutral shapes of our own, not the products of a manufacturer.
+
 ### feat(render): a camera with depth, and photos that come to life
 
 **Area:** `feat(core)`, `feat(render)`, `feat(app)`, `feat(agent)`

@@ -1634,6 +1634,7 @@ ApplicationWindow {
             hasClip: inspectorData.clip !== null
             hasPicture: inspectorData.kind === "video"
             hasPhoto: inspectorData.kind === "image"
+            onDevice: inspectorData.sections.some(function (s) { return s.id === "device" })
             hasSound: clip !== undefined && clip.has_audio
             cutout: inspectorData.cutout
             measuring: inspectorData.measuring

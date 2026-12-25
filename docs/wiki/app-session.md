@@ -251,6 +251,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `set_animation` | `clip?`, `slot` (`"in"` \| `"out"` \| `"loop"`), `animation` (id from `animations_in_out` / `animations_loop`), `duration?` (ticks, default 0.5 s, clamped to the clip) | "there is no In animation …" |
 | `remove_animation` | `clip?`, `slot` | |
 | `set_camera_move` | `clip?`, `preset` (id from `camera_presets`, or `travel`), `from?`, `to?`, `still_text?` | An animation over the whole clip in place of the one there. `travel` needs a node of a graphic in `from` or `to`. `still_text` sets the depth of the texts in a graphic to 0 |
+| `put_on_device` | `clip?`, `model?` | Shows the clip on the screen of a `phone`, `phone_punch_hole`, `tablet`, `laptop` or `monitor`; without a model the one that suits its shape. The sound of a video goes on in an audio clip of its own, which moves with it. On a clip that has a device it changes the model. Afterwards `device.*` can be read and set like other properties |
 | `remove_camera_move` | `clip?` | In a clip without a move, as from older projects, it removes the keyframes of place, size and turn |
 | `set_lut` | `clip?`, `lut?` (asset id; none removes it) | |
 | `set_lut_colors` | `lut` (asset id), `colors` (JSON object: `input` and `output`, each `normal`, `hlg` or `pq`; what is left out is `normal`) | for every clip that uses the look |

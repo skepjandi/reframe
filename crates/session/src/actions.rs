@@ -13,6 +13,7 @@ use reframe_core::caption_io::{self, CaptionFormat};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
 use reframe_core::graphic::NodeKind;
+use reframe_core::graphic::device::{Device, DeviceModel};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{Animation, AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
 use reframe_core::op::{Edge, TrackSwitch};
@@ -1227,6 +1228,51 @@ impl EditorState {
                 changes: serde_json::Map::from_iter([("depth".to_owned(), 0.0.into())]),
             }));
         }
+        self.batch(ops)
+    }
+
+    /// Shows a clip on the screen of a device. The sound of a video goes on in a clip of its own. A
+    /// clip that is on one already gets the other model.
+    pub fn put_on_device(&mut self, clip: Option<Id>, model: Option<&str>) -> Result<Outcome> {
+        let id = self.primary_or(clip)?;
+        let c = self.clip(id)?;
+        let known = |name: &str| {
+            let mut all = DeviceModel::ALL.into_iter();
+            all.find(|model| model.name() == name)
+                .ok_or_else(|| AppError::missing(format!("there is no device {name:?}")))
+        };
+        let model = model.map(known).transpose()?;
+        if props::device_of(&c).is_some() {
+            let model = model.unwrap_or_default().name();
+            let op = props::set_operation(self.project(), id, "device.model", &json!(model))?;
+            return self.batch(vec![op]);
+        }
+        let mut ops = Vec::new();
+        let info = c.asset().and_then(|asset| self.asset_info(asset));
+        let sounds = info.is_some_and(|info| info.kind == AssetKind::Video && info.has_audio);
+        // Captions belong to the sound and go with it.
+        if sounds && (!c.audio.mute || c.captions.is_some()) {
+            ops.push(Operation::ExtractAudio {
+                clip: id,
+                track: None,
+            });
+        }
+        // A recording of a computer looks wrong on a phone.
+        let shape = info.map(|info| f64::from(info.width) / f64::from(info.height.max(1)));
+        let fitting = match shape {
+            Some(shape) if shape > 1.0 => DeviceModel::Laptop,
+            Some(shape) if shape > 0.65 => DeviceModel::Tablet,
+            _ => DeviceModel::Phone,
+        };
+        ops.push(Operation::PutOnDevice {
+            clip: id,
+            device: Device {
+                model: model.unwrap_or(fitting),
+                turn: -24.0,
+                tilt: 8.0,
+                ..Device::default()
+            },
+        });
         self.batch(ops)
     }
 

@@ -60,6 +60,11 @@ pub const ONCE: [&str; 4] = ["pulse", "shake", "highlight", "spin"];
 pub const IN_OUT_PARTS: [&str; 3] = ["type", "draw", "count"];
 /// Presets that follow a sound, which they name.
 pub const SOUND: [&str; 4] = ["sound_size", "sound_glow", "sound_move", "sound_opacity"];
+/// Ways a device comes and goes: it turns into view, or the picture moves into its screen until
+/// that fills the frame.
+pub const DEVICE_IN_OUT: [&str; 2] = ["reveal", "dive"];
+/// Ways a device goes on moving.
+pub const DEVICE_LOOPS: [&str; 2] = ["turntable", "hover"];
 /// Presets with a path of their own: a way to follow, or a shape to turn into.
 pub const PATHS: [&str; 2] = ["path", "morph"];
 
@@ -86,10 +91,12 @@ pub fn is_known(slot: AnimationSlot, preset: &str) -> bool {
     match slot {
         AnimationSlot::Whole => camera::PRESETS.contains(&preset) || preset == camera::TRAVEL,
         _ if PATHS.contains(&preset) => true,
-        AnimationSlot::In | AnimationSlot::Out => {
-            IN_OUT.contains(&preset) || IN_OUT_PARTS.contains(&preset)
-        }
-        AnimationSlot::Loop => LOOPS.contains(&preset) || SOUND.contains(&preset),
+        AnimationSlot::In | AnimationSlot::Out => [&IN_OUT[..], &IN_OUT_PARTS, &DEVICE_IN_OUT]
+            .iter()
+            .any(|presets| presets.contains(&preset)),
+        AnimationSlot::Loop => [&LOOPS[..], &SOUND, &DEVICE_LOOPS]
+            .iter()
+            .any(|presets| presets.contains(&preset)),
         AnimationSlot::Once => ONCE.contains(&preset),
     }
 }
@@ -324,7 +331,7 @@ impl Animation {
                 end: CurveEnd::Out,
             },
             "type" => Interpolation::Linear,
-            "draw" | "path" | "morph" | "count" => Interpolation::EaseInOut,
+            "draw" | "path" | "morph" | "count" | "dive" => Interpolation::EaseInOut,
             _ => Interpolation::Power {
                 exponent: 3.0,
                 end: CurveEnd::Out,
@@ -360,6 +367,7 @@ enum Thing {
     Group,
     Text,
     Shape,
+    Device,
     Other,
 }
 
@@ -383,6 +391,7 @@ impl Kinds {
                     NodeKind::Image { .. } | NodeKind::Chart { .. } | NodeKind::Particles(_) => {
                         Thing::Other
                     }
+                    NodeKind::Device(_) => Thing::Device,
                     _ => Thing::Shape,
                 };
                 nodes.insert(node.id, thing);
@@ -413,16 +422,20 @@ impl Kinds {
         }
         let morphs = animation.preset == "morph";
         let counts = animation.preset == "count";
+        let preset = animation.preset.as_str();
+        let turns = DEVICE_IN_OUT.contains(&preset) || DEVICE_LOOPS.contains(&preset);
         if let Some(spread) = &animation.spread {
             let children = spread.over == Parts::Children;
             let wanted = match children {
                 true => Thing::Group,
                 false => Thing::Text,
             };
-            let whole = animation.listen.is_some() || morphs || counts;
+            let whole = animation.listen.is_some() || morphs || counts || turns;
             return check(thing == wanted && (children || !whole), "animation.spread");
         }
-        let fits = (!morphs || thing == Thing::Shape) && (!counts || thing == Thing::Text);
+        let fits = (!morphs || thing == Thing::Shape)
+            && (!counts || thing == Thing::Text)
+            && (!turns || thing == Thing::Device);
         check(fits, "animation.node")
     }
 }
@@ -453,6 +466,10 @@ pub struct Motion {
     /// The part of its value that every number in a text has reached.
     pub count: f64,
     pub morph: Option<Morph>,
+    /// Degrees a device turns and tilts.
+    pub turn: [f64; 2],
+    /// How far the picture has moved into the screen of a device, 1 when that fills the frame.
+    pub dive: f64,
 }
 
 /// Shows only the part next to one side.
@@ -490,6 +507,8 @@ impl Motion {
         drawn: 1.0,
         count: 1.0,
         morph: None,
+        turn: [0.0, 0.0],
+        dive: 0.0,
     };
 
     /// Both at once.
@@ -510,6 +529,8 @@ impl Motion {
             drawn: self.drawn * other.drawn,
             count: self.count * other.count,
             morph: other.morph.or(self.morph),
+            turn: add(self.turn, other.turn),
+            dive: self.dive.max(other.dive),
         }
     }
 

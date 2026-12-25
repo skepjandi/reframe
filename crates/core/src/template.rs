@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::clip::{Clip, ClipKind};
+use crate::graphic::device::Screen;
 use crate::graphic::{Graphic, NodeKind, refresh_nodes};
 use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::motion::Animation;
@@ -211,6 +212,10 @@ impl Template {
             if let Some(node) = animation.node {
                 animation.node = Some(fresh(node)?);
             }
+            if let Some(aim) = &mut animation.aim {
+                aim.from = aim.from.map(fresh).transpose()?;
+                aim.to = aim.to.map(fresh).transpose()?;
+            }
         }
         crate::motion::edit::add(&mut clip, &animations, alloc)?;
         Ok(clip)
@@ -222,16 +227,22 @@ impl Template {
             return None;
         };
         let mut graphic = (**graphic).clone();
-        graphic.visit_mut(&mut |node| {
-            if let NodeKind::Image { asset, .. } = &mut node.kind {
-                *asset = Id(0);
+        graphic.visit_mut(&mut |node| match &mut node.kind {
+            NodeKind::Image { asset, .. } => *asset = Id(0),
+            NodeKind::Device(device) => {
+                if let Some(Screen::Media { asset, from, .. }) = &mut device.screen {
+                    (*asset, *from) = (Id(0), Ticks::ZERO);
+                }
             }
+            _ => {}
         });
         if graphic.controls.is_empty() {
             graphic.controls = graphic.suggested_controls();
         }
-        let of_nodes = |path: &PropertyPath| matches!(path, PropertyPath::Node { .. });
-        let keyframes = clip.keyframes.iter().filter(|(path, _)| of_nodes(path));
+        let inside = |path: &PropertyPath| {
+            matches!(path, PropertyPath::Node { .. } | PropertyPath::Camera(_))
+        };
+        let keyframes = clip.keyframes.iter().filter(|(path, _)| inside(path));
         // Those that listen need a sound of this project.
         let animations = clip.animations.iter().filter(|a| a.listen.is_none());
         Some(Template {

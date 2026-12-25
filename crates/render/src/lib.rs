@@ -11,6 +11,7 @@ pub mod audio;
 mod cache;
 mod cache_files;
 pub mod convert;
+mod device;
 pub mod error;
 pub mod export;
 pub mod graphic;

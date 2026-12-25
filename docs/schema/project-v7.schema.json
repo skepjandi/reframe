@@ -2171,6 +2171,36 @@
       },
       "type": "object"
     },
+    "DeviceModel": {
+      "oneOf": [
+        {
+          "enum": [
+            "tablet"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "phone",
+          "description": "Thin even bezel, a pill-shaped opening at the top.",
+          "type": "string"
+        },
+        {
+          "const": "phone_punch_hole",
+          "description": "A phone with a round opening for the camera.",
+          "type": "string"
+        },
+        {
+          "const": "laptop",
+          "description": "Opened past upright, with a keyboard.",
+          "type": "string"
+        },
+        {
+          "const": "monitor",
+          "description": "On a stand.",
+          "type": "string"
+        }
+      ]
+    },
     "Direction": {
       "enum": [
         "row",
@@ -3637,6 +3667,93 @@
             "chart"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A phone, tablet, laptop or monitor with something on its screen, fitted into the box.",
+          "properties": {
+            "finish": {
+              "$ref": "#/$defs/Rgba",
+              "description": "The colour of the body."
+            },
+            "flat": {
+              "description": "Drawn as a plain outline without depth, for simple layouts. Turn, tilt, lens, light, shadow\nand glare mean nothing then.",
+              "type": "boolean"
+            },
+            "glare": {
+              "description": "Strength of the reflection on the glass, 0 to 1. At 0 the screen has the colours of the\npicture.",
+              "format": "double",
+              "type": "number"
+            },
+            "lens": {
+              "description": "Degrees of view.",
+              "format": "double",
+              "type": "number"
+            },
+            "light": {
+              "description": "Where the light comes from: 0 is above, 90 from the right.",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "$ref": "#/$defs/DeviceModel",
+              "default": "phone"
+            },
+            "roll": {
+              "description": "In the plane of the picture, clockwise.",
+              "format": "double",
+              "type": "number"
+            },
+            "screen": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Screen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "scroll": {
+              "description": "The part of a picture higher than the screen that is seen: 0 is its top, 1 its bottom.",
+              "format": "double",
+              "type": "number"
+            },
+            "shadow": {
+              "description": "Strength of the soft shadow, 0 to 1.",
+              "format": "double",
+              "type": "number"
+            },
+            "tilt": {
+              "description": "Positive leans the top away.",
+              "format": "double",
+              "type": "number"
+            },
+            "touches": {
+              "items": {
+                "$ref": "#/$defs/Touch"
+              },
+              "type": "array"
+            },
+            "turn": {
+              "description": "Positive turns the right edge away.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "device",
+              "type": "string"
+            },
+            "zoom": {
+              "description": "1 fits the device into its box however it is turned.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4103,6 +4220,60 @@
       "description": "A colour as #RRGGBB or #RRGGBBAA (sRGB). A role of the brand kit after it, as in `#FFCC00FF accent`, makes it follow the kit.",
       "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})( (background|surface|text|muted|accent))?$",
       "type": "string"
+    },
+    "Screen": {
+      "description": "What the screen shows.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A picture or a video of the project. The sound of a video is not played.",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id",
+              "description": "`0` while it is still to be chosen: the screen is off."
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit"
+            },
+            "from": {
+              "description": "The moment of a video that is shown when the clip begins. Before its start, and after its\nend, its first and last picture stay.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "speed": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "media",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The node beside the device with this id, which is not drawn itself.",
+          "properties": {
+            "node": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "node",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "node"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Series": {
       "additionalProperties": false,
@@ -4908,6 +5079,48 @@
           "type": "string"
         }
       ]
+    },
+    "Touch": {
+      "additionalProperties": false,
+      "description": "A finger on the screen: a tap, or a swipe when it moves. Places are fractions of the screen.",
+      "properties": {
+        "at": {
+          "description": "After the start of the clip.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "duration": {
+          "description": "How long the finger is down.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "to": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "x",
+        "y"
+      ],
+      "type": "object"
     },
     "Track": {
       "additionalProperties": false,

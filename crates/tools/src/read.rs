@@ -306,7 +306,7 @@ fn note(pin: &Pin) -> Value {
 }
 
 /// Properties outside of the lists the core keeps, as the inspector names them.
-const PROPERTIES: [&str; 63] = [
+const PROPERTIES: [&str; 78] = [
     "blend",
     "transform.anchor_x",
     "transform.anchor_y",
@@ -370,6 +370,21 @@ const PROPERTIES: [&str; 63] = [
     "text.background_radius",
     "text.color",
     "opacity",
+    "device.model",
+    "device.flat",
+    "device.finish",
+    "device.entrance",
+    "device.exit",
+    "device.movement",
+    "device.turn",
+    "device.tilt",
+    "device.roll",
+    "device.zoom",
+    "device.lens",
+    "device.light",
+    "device.shadow",
+    "device.glare",
+    "device.scroll",
 ];
 
 fn names() -> Vec<String> {

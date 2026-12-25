@@ -165,6 +165,7 @@ Effect: edit.
 | `transition` | `clip`, `duration`?, `side`, `transition`? | Between a clip and its neighbour; leave `transition` out to remove it |
 | `animation` | `animation`?, `clip`, `duration`?, `slot` | Leave `animation` out to remove it |
 | `camera_move` | `clip`, `from`?, `preset`?, `still_text`?, `to`? | Over the whole clip; leave `preset` out to remove it. `travel` goes `from` a node of a graphic `to` another; a missing one is the whole picture |
+| `device` | `clip`, `model`? | Show a clip on the screen of a `phone`, `phone_punch_hole`, `tablet`, `laptop` or `monitor`; then set `device.*` |
 | `mask` | `clip`, `shape`? | Then set `mask.*`; leave `shape` out to remove it |
 | `chroma_key` | `clip`, `color`?, `intensity`?, `shadow`? | Make a colour see-through; leave `color` out to remove it |
 | `cutout` | `clip`, `on` | Cut out the person |

@@ -28,7 +28,7 @@ fn has_keys(animation: &Animation, clip: &Clip) -> bool {
     let known = super::is_known(animation.slot, preset);
     let lost = SOUND.contains(&preset)
         || preset.starts_with("wipe_")
-        || matches!(preset, "morph" | "highlight" | "count");
+        || matches!(preset, "morph" | "highlight" | "count" | "dive");
     let scene = animation.slot == AnimationSlot::Whole && super::is_scene(&clip.kind);
     known
         && !scene
@@ -217,6 +217,11 @@ fn properties<'a>(node: Option<Id>, unit: [f64; 2]) -> Vec<Rule<'a>> {
             ));
             rules.push((blur, 0.1, Box::new(move |m| add(m.blur * side))));
             rules.push((end, 0.001, Box::new(|m| Change::Multiply(m.drawn))));
+            let turns = [on(NodeProperty::DeviceTurn), on(NodeProperty::DeviceTilt)];
+            for (axis, path) in turns.into_iter().enumerate() {
+                let turn = move |m: &Motion| add(m.turn[axis]);
+                rules.extend(path.map(|path| (path, 0.05, Box::new(turn) as _)));
+            }
         }
         _ => {
             let x = move |m: &Motion| add(m.offset(unit)[0]);

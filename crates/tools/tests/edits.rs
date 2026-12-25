@@ -281,6 +281,7 @@ fn every_edit_works() {
         "move_effect",
         "filter",
         "camera_move",
+        "device",
         "cutout",
         "smooth_slow_motion",
         "answer_note",
@@ -323,7 +324,11 @@ fn looks_from_the_catalogue_can_be_put_on_a_clip() {
         { "do": "camera_move", "clip": "$a", "preset": camera },
         { "do": "camera_move", "clip": "$a" },
         { "do": "smooth_slow_motion", "clip": "$a" },
-        { "do": "lut", "clip": "$a" }
+        { "do": "lut", "clip": "$a" },
+        { "do": "add_media", "media": video, "as": "b" },
+        { "do": "device", "clip": "$b", "model": "phone" },
+        { "do": "set", "clips": ["$b"], "changes": [{ "property": "device.zoom", "value": 1.5 }] },
+        { "do": "remove_keyframes", "clip": "$b", "property": "device.turn" }
     ]));
     let read = bench.ok("get_clips", json!({ "clips": [made["made"]["a"]["id"]] }));
     assert_eq!(
@@ -331,6 +336,9 @@ fn looks_from_the_catalogue_can_be_put_on_a_clip() {
         made["made"]["two"]["id"]
     );
     assert_eq!(read["clips"][0]["filter"], json!(filter));
+    let shown = bench.ok("get_clips", json!({ "clips": [made["made"]["b"]["id"]] }));
+    assert_eq!(shown["clips"][0]["properties"]["device.zoom"], 1.5);
+    assert_eq!(shown["clips"][0]["properties"]["device.model"], "phone");
     assert_eq!(read["clips"][0]["properties"]["speed"], 0.5);
 }
 
