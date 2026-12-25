@@ -1,0 +1,19 @@
+ask = ["Show the number 250 large, counting up from zero."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "graphic", says = ["250"], by = 3.5 },
+  { check = "moves", text = "250", when = "in", preset = "count" },
+  { check = "size", text = "250", least = 0.12 },
+]
+solution = [[
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="number" x="960" y="620" font-size="260" fill="#ffffff" text-anchor="middle">250</text></svg>''', at = "0", duration = "5", edits = [{ do = "animate", node = "number", preset = "count", when = "in", duration = "1.6" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "number", preset = "fade", when = "in" }] },
+]
+fails = ["moves"]

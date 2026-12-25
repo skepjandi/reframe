@@ -17,4 +17,13 @@ metadata:
 7. **Zooms.** `camera_move` on a still picture, or on a sentence that matters. Not on every clip.
 8. **Transitions.** A plain cut is right nine times out of ten. A cross-fade says that time passes. If you use another `transition`, use the same one, and only between parts of the video.
 
-**Check:** `look` in the middle of every text and at its first and last tenth of a second: nothing cut off, nothing overlapping, nothing in the outer 5% of the picture.
+## Drawing with `edit_graphic`
+
+9. **One picture, few parts.** A `svg` with the size of the video as viewBox. Fill the space: a title is at least a tenth of the height, and nothing important sits small in a corner. Group what belongs together, and give each part an id.
+10. **Hold the edges.** Set `safe` on text, and `pin_x` and `pin_y` on what belongs to an edge, so that it fits another shape too.
+11. **Lead in.** The most important part comes first, the next one `after` it with a `delay` of -0.2 to -0.3. Two to four beats are enough. Letters, words or children come one after the other with `each`.
+12. **Slow down at the end.** Leave `ease` out, or use ease-out. Never linear for something that comes to rest.
+13. **Move by changing the place.** After it is animated, change x or y with `set`; the movement goes along.
+14. **By hand, when it suits the tone.** `hand` makes a shape look drawn; `mark` underlines, circles or points at one word and goes along with it. Animate a mark with draw. One such look for the whole video.
+
+**Check:** `look` in the middle of every text and at its first and last tenth of a second: nothing cut off, overlapping or in the outer 5% of the picture. For a movement, `look` at 8 moments between its beginning and its end (`from`, `to`, `count`). `grid` shows the coordinates of the picture. Then `check_edit`: it knows what leaves the picture, runs into something or halts too hard.

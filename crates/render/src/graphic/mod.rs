@@ -12,6 +12,7 @@
 mod far;
 mod hand;
 mod kept;
+mod places;
 mod shape;
 
 use std::collections::HashSet;
@@ -19,9 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use reframe_core::canvas::Canvas;
 use reframe_core::clip::{Clip, ClipKind};
-use reframe_core::color::Rgba;
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::chart::Chart;
 use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
@@ -30,7 +29,7 @@ use reframe_core::graphic::{
     Cap, Fit, Graphic, ImageFit, Join, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Paint,
     Place,
 };
-use reframe_core::motion::{DEAF, Motion, Motions, Side, Wipe};
+use reframe_core::motion::{Motion, Motions, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Align, Shadow, TextContent};
@@ -46,6 +45,7 @@ use tiny_skia::{
 use hand::Sketch;
 pub(crate) use kept::Kept;
 use kept::Still;
+pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
 
 use crate::error::{RenderError, Result};
@@ -230,71 +230,6 @@ fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
         Ok(size) => [f64::from(size.width) / by, f64::from(size.height) / by],
         Err(_) => [0.0, 0.0],
     }
-}
-
-/// A text inside of a graphic, where it is on the canvas.
-#[derive(Debug, Clone)]
-pub struct Words {
-    pub text: String,
-    /// Left, top, right and bottom, in canvas pixels.
-    pub area: [f64; 4],
-    /// How high the letters are.
-    pub size: f64,
-    pub color: Rgba,
-}
-
-/// The texts of a graphic clip that can be seen at `rel` after its start.
-pub fn words(canvas: &Canvas, clip: &Clip, rel: Ticks) -> Vec<Words> {
-    let ClipKind::Graphic(graphic) = &clip.kind else {
-        return Vec::new();
-    };
-    let canvas = [f64::from(canvas.width), f64::from(canvas.height)];
-    let motions = clip.motions(rel, DEAF);
-    let moment = Moment {
-        keyframes: &clip.keyframes,
-        time: rel,
-        motions: &motions,
-    };
-    let (units, scale) = graphic.frame(canvas);
-    let shown = crate::convert::resolve(clip, rel).transform;
-    let middle = canvas.map(|side| side / 2.0);
-    let place = Affine::translate(middle[0] + shown.position_x, middle[1] + shown.position_y)
-        .after(Affine::rotate(shown.rotation))
-        .after(Affine::scale(shown.scale_x * scale, shown.scale_y * scale))
-        .after(Affine::translate(-units[0] / 2.0, -units[1] / 2.0));
-    let placed = graphic.layout(canvas, moment, &measured);
-    let mut found = Vec::new();
-    placed.iter().for_each(|node| read(node, place, &mut found));
-    found
-}
-
-fn read(placed: &Placed<'_>, parent: Affine, found: &mut Vec<Words>) {
-    let place = parent.after(placed.local);
-    placed
-        .children
-        .iter()
-        .for_each(|child| read(child, place, found));
-    let NodeKind::Text { content, .. } = &placed.node.kind else {
-        return;
-    };
-    if content.text.trim().is_empty() || placed.node.opacity < 0.05 {
-        return;
-    }
-    let [w, h] = placed.size;
-    let corners = [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]].map(|corner| place.apply(corner));
-    let least = |i: usize| corners.iter().map(|c| c[i]).fold(f64::INFINITY, f64::min);
-    let most = |i: usize| {
-        corners
-            .iter()
-            .map(|c| c[i])
-            .fold(f64::NEG_INFINITY, f64::max)
-    };
-    found.push(Words {
-        text: content.text.clone(),
-        area: [least(0), least(1), most(0), most(1)],
-        size: content.size * placed.text_scale * place.c.hypot(place.d),
-        color: content.color,
-    });
 }
 
 fn styled(content: &TextContent, scale: f64, wrap: f64) -> TextStyle {

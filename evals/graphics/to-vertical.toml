@@ -1,0 +1,22 @@
+ask = ["Make a vertical 9:16 video of this. The name has to stay readable at the lower left."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="bar" x="100" y="800" width="700" height="170" fill="#123a5c"/><text id="name" x="140" y="880" font-size="64" fill="#ffffff" text-anchor="start">Ada Lovelace</text><text id="job" x="140" y="940" font-size="40" fill="#ffffff" text-anchor="start">Baker</text></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "shape", width = 9, height = 16 },
+  { check = "place", within = [0, 0.55, 0.98, 0.97], text = "Ada Lovelace" },
+  { check = "size", text = "Ada Lovelace", least = 0.04 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "canvas", aspect = "vertical9x16" },
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "bar", changes = [{ property = "pin_x", value = "start" }, { property = "pin_y", value = "end" }] }, { do = "set", node = "name", changes = [{ property = "pin_x", value = "start" }, { property = "pin_y", value = "end" }] }, { do = "set", node = "job", changes = [{ property = "pin_x", value = "start" }, { property = "pin_y", value = "end" }] }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "name", changes = [{ property = "pin_x", value = "center" }] }, { do = "set", node = "job", changes = [{ property = "pin_x", value = "center" }] }] },
+]
+fails = ["place", "well_made"]

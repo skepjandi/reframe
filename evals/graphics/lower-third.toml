@@ -1,0 +1,25 @@
+ask = ["Add a lower third: Ada Lovelace, Baker."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "graphic", says = ["Ada Lovelace", "Baker"], by = 1.5 },
+  { check = "place", within = [0, 0.6, 0.7, 0.97], text = "Ada Lovelace" },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="bar" x="100" y="800" width="700" height="170" fill="#123a5c"/><text id="name" x="140" y="880" font-size="64" fill="#ffffff" text-anchor="start">Ada Lovelace</text><text id="job" x="140" y="940" font-size="40" fill="#ffffff" text-anchor="start">Baker</text></svg>''', at = "0", duration = "5", edits = [{ do = "animate", node = "bar", preset = "wipe_left", when = "in" }, { do = "animate", node = "name", preset = "fade", when = "in", after = "bar", delay = "-0.2" }, { do = "animate", node = "job", preset = "fade", when = "in", after = "bar", delay = "-0.1" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "name", changes = [{ property = "y", value = 100 }] }] },
+]
+fails = ["place", "well_made"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "job" }] },
+]
+fails = ["graphic"]

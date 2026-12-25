@@ -48,6 +48,7 @@ pub enum Catalog {
     Filters,
     Transitions,
     Animations,
+    GraphicProperties,
     CameraMoves,
     TextPresets,
     TextAnimations,
@@ -61,6 +62,7 @@ pub enum Catalog {
     AspectPresets,
     BrandKits,
     Templates,
+    Library,
     CaptionFormats,
     ExportPresets,
 }
@@ -69,6 +71,8 @@ pub enum Catalog {
 #[serde(deny_unknown_fields)]
 pub struct ListCatalog {
     pub of: Catalog,
+    /// For `library`: words such as "arrow"
+    pub search: Option<String>,
     pub skip: Option<usize>,
 }
 
@@ -451,11 +455,13 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
             json!({ "data": part("data"), "set": part("set") }),
         );
     }
-    if let ClipKind::Graphic(graphic) = &clip.kind
-        && !graphic.controls.is_empty()
-    {
-        let controls = reframe_session::templates::shown_controls(graphic);
-        out.insert("controls".into(), controls);
+    if let ClipKind::Graphic(graphic) = &clip.kind {
+        out.insert("graphic".into(), crate::graphic::parts(clip));
+        out.insert("svg".into(), crate::graphic::as_svg(graphic));
+        if !graphic.controls.is_empty() {
+            let controls = reframe_session::templates::shown_controls(graphic);
+            out.insert("controls".into(), controls);
+        }
     }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);
@@ -565,7 +571,11 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
         Catalog::Animations => vec![
             json!({ "slots": ["in", "out"], "ids": all.animations_in_out }),
             json!({ "slots": ["loop"], "ids": all.animations_loop }),
+            json!({ "slots": ["in", "out"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::In) }),
+            json!({ "slots": ["loop"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Loop) }),
+            json!({ "slots": ["once"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Once) }),
         ],
+        Catalog::GraphicProperties => crate::graphic::properties(),
         Catalog::CameraMoves => strings(&all.camera_presets),
         Catalog::TextPresets => {
             let presets = all.text_presets.iter();
@@ -605,6 +615,12 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
             let templates = own["templates"].as_array().into_iter().flatten();
             let entry = |t: &Value| json!({ "id": t["id"], "about": t["description"], "seconds": show(Ticks(t["duration"].as_i64().unwrap_or(0))), "controls": t["controls"] });
             templates.map(entry).collect()
+        }
+        Catalog::Library => {
+            let words = args.search.as_deref().unwrap_or_default();
+            let found = reframe_session::stock::search(None, words, None);
+            let entry = |item: Value| json!({ "key": item["key"], "name": item["name"], "kind": item["kind"] });
+            found.into_iter().map(entry).collect()
         }
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {

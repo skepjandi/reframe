@@ -23,8 +23,8 @@ use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
-    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Id,
-    LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Graphic,
+    Id, LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -570,6 +570,27 @@ impl EditorState {
             asset,
             start,
             duration,
+        });
+        self.follow_new(&mut ops, start);
+        let made = self.batch(ops)?;
+        Ok(self.selecting(made))
+    }
+
+    /// Places a drawing above the main track.
+    pub fn add_graphic(
+        &mut self,
+        graphic: Graphic,
+        start: Ticks,
+        duration: Option<Ticks>,
+    ) -> Result<Outcome> {
+        let duration = duration.unwrap_or(TEXT_DURATION);
+        let (track, mut ops) = self.overlay_for(start, duration, None);
+        ops.push(Operation::AddClip {
+            track,
+            kind: ClipKind::Graphic(Box::new(graphic)),
+            start,
+            duration,
+            trim_in: Ticks::ZERO,
         });
         self.follow_new(&mut ops, start);
         let made = self.batch(ops)?;

@@ -1,0 +1,19 @@
+ask = ["Show the three things a bread needs, one after the other: Flour, Water, Time. All of them stay."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "graphic", says = ["Flour", "Water", "Time"], by = 4 },
+  { check = "in_turn", of = [{ text = "Flour" }, { text = "Water" }, { text = "Time" }], apart = 0.25 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="p0" x="300" y="300" font-size="90" fill="#ffffff" text-anchor="start">Flour</text><text id="p1" x="300" y="480" font-size="90" fill="#ffffff" text-anchor="start">Water</text><text id="p2" x="300" y="660" font-size="90" fill="#ffffff" text-anchor="start">Time</text></svg>''', at = "0", duration = "6", edits = [{ do = "animate", node = "p0", preset = "rise", when = "in" }, { do = "animate", node = "p1", preset = "rise", when = "in", delay = "0.8" }, { do = "animate", node = "p2", preset = "rise", when = "in", delay = "1.6" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "p1", preset = "rise", when = "in" }, { do = "animate", node = "p2", preset = "rise", when = "in" }] },
+]
+fails = ["in_turn"]

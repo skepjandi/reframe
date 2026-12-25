@@ -1,0 +1,20 @@
+ask = ["Show Thank you large on a dark ground for the last two seconds, not before."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+]
+expect = [
+  { check = "graphic", says = ["Thank you"], by = 5, from = 3.8 },
+  { check = "size", text = "Thank you", least = 0.08 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="thanks" x="960" y="580" font-size="160" fill="#ffffff" text-anchor="middle">Thank you</text></svg>''', at = "4", duration = "2", edits = [{ do = "animate", node = "thanks", preset = "fade", when = "in" }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><text id="thanks" x="960" y="580" font-size="160" fill="#ffffff" text-anchor="middle">Thank you</text></svg>''', at = "0", duration = "6" },
+]
+fails = ["graphic"]

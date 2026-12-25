@@ -9,6 +9,9 @@ use reframe_core::audio::AudioProps;
 use reframe_core::brief::{BriefChange, Who};
 use reframe_core::canvas::AspectPreset;
 use reframe_core::caption::{CaptionStyle, Cue, Word};
+use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty};
+use reframe_core::keyframe::{Interpolation, KeyValue};
+use reframe_core::motion::{Animation, AnimationSlot, Parts, Spread};
 use reframe_core::project::TrackKind;
 use reframe_core::text::{TextBox, TextContent};
 use reframe_core::visual::Transform;
@@ -657,4 +660,260 @@ fn every_code_is_listed_once() {
     let listed = BTreeSet::from(Code::ALL);
     assert_eq!(listed.len(), Code::ALL.len());
     assert!(Code::ALL.iter().all(|code| !code.fix().is_empty()));
+}
+
+fn only(code: Code) -> BTreeSet<Code> {
+    BTreeSet::from([code])
+}
+
+fn drawing(nodes: Vec<Node>) -> Graphic {
+    Graphic {
+        nodes,
+        ..Graphic::new(f64::from(WIDTH), f64::from(HEIGHT))
+    }
+}
+
+fn words(name: &str, text: &str, x: f64, y: f64) -> Node {
+    let content = TextContent {
+        size: 16.0,
+        ..TextContent::new(text)
+    };
+    Node {
+        name: name.to_owned(),
+        x,
+        y,
+        ..Node::text(content)
+    }
+}
+
+fn dot(name: &str, x: f64, y: f64) -> Node {
+    Node {
+        name: name.to_owned(),
+        ..Node::new(NodeKind::Ellipse {}).at(x, y, 20.0, 20.0)
+    }
+}
+
+impl Bench {
+    /// A graphic of five seconds on a dark picture, moved by what `moves` makes for its nodes.
+    fn graphic(&mut self, nodes: Vec<Node>, moves: impl Fn(&[Id]) -> Vec<Animation>) -> Id {
+        let media = self.footage();
+        let main = self.main();
+        self.place(main, media, 0.0, 0.0, 5.0);
+        let track = self.track(TrackKind::Overlay);
+        let clip = self.apply(Operation::AddClip {
+            track,
+            kind: ClipKind::Graphic(Box::new(drawing(nodes))),
+            start: at(0.0),
+            duration: at(5.0),
+            trim_in: Ticks::ZERO,
+        });
+        let ClipKind::Graphic(graphic) = &self.state.project().clip(clip).unwrap().kind else {
+            panic!("no graphic");
+        };
+        let ids: Vec<Id> = graphic.nodes.iter().map(|node| node.id).collect();
+        let animations = moves(&ids);
+        if !animations.is_empty() {
+            self.state
+                .apply(Operation::AddAnimations { clip, animations })
+                .unwrap();
+        }
+        clip
+    }
+}
+
+fn moving(node: Id, preset: &str, slot: AnimationSlot, delay: f64) -> Animation {
+    Animation {
+        node: Some(node),
+        delay: at(delay),
+        ..Animation::new(preset, slot, at(0.5))
+    }
+}
+
+/// The findings about graphics; the footage below them has its own.
+fn about_graphics(bench: &Bench) -> BTreeSet<Code> {
+    let of = [
+        Code::TextCutOff,
+        Code::TextTooSmall,
+        Code::TextTooBrief,
+        Code::TextOverlap,
+        Code::LeavesPicture,
+        Code::PartsCollide,
+        Code::EndsElsewhere,
+        Code::TooMuchAtOnce,
+        Code::AlmostTogether,
+        Code::StopsDead,
+    ];
+    let found = bench.codes();
+    of.into_iter().filter(|code| found.contains(code)).collect()
+}
+
+#[test]
+fn texts_inside_of_graphics_are_checked_where_they_rest() {
+    let mut fine = Bench::new();
+    fine.graphic(vec![words("title", "Hello", 160.0, 60.0)], |ids| {
+        // It flies in from outside, which is no mistake.
+        vec![moving(ids[0], "slide_left", AnimationSlot::In, 0.0)]
+    });
+    assert_eq!(about_graphics(&fine), BTreeSet::new());
+
+    let mut wrong = Bench::new();
+    let tiny = Node {
+        scale_x: 0.1,
+        scale_y: 0.1,
+        ..words("tiny", "Small print", 160.0, 100.0)
+    };
+    wrong.graphic(
+        vec![
+            words("over", "Hello", 160.0, 60.0),
+            words("under", "Hello", 162.0, 62.0),
+            words("edge", "A long line", 310.0, 140.0),
+            tiny,
+        ],
+        |_| Vec::new(),
+    );
+    let expected = [Code::TextOverlap, Code::TextCutOff, Code::TextTooSmall];
+    assert_eq!(about_graphics(&wrong), BTreeSet::from(expected));
+
+    // Four of five seconds are its entrance.
+    let mut brief = Bench::new();
+    brief.graphic(
+        vec![words("title", "Hello out there", 160.0, 60.0)],
+        |ids| {
+            vec![Animation {
+                duration: at(4.8),
+                ..moving(ids[0], "fade", AnimationSlot::In, 0.0)
+            }]
+        },
+    );
+    assert_eq!(about_graphics(&brief), only(Code::TextTooBrief));
+}
+
+#[test]
+fn movement_that_goes_wrong_is_found_and_good_movement_is_not() {
+    use AnimationSlot::{In, Loop, Out};
+    let check = |nodes: Vec<Node>, moves: &dyn Fn(&[Id]) -> Vec<Animation>| {
+        let mut bench = Bench::new();
+        bench.graphic(nodes, moves);
+        about_graphics(&bench)
+    };
+    let none = BTreeSet::new();
+    let dots = |count: usize| -> Vec<Node> {
+        let place = |n: usize| dot("dot", 20.0 + 40.0 * n as f64, 80.0);
+        (0..count).map(place).collect()
+    };
+
+    // A loop that carries it out of the picture, and one that does not.
+    let drift = |strength: f64| {
+        check(vec![dot("ball", 20.0, 80.0)], &|ids| {
+            let path = Some("M0 0 L-60 0".to_owned());
+            vec![Animation {
+                path,
+                strength,
+                ..moving(ids[0], "path", Loop, 0.0)
+            }]
+        })
+    };
+    assert_eq!(drift(1.0), only(Code::LeavesPicture));
+    assert_eq!(drift(0.1), none);
+
+    // Two lines whose ways cross.
+    let cross = |delay: f64| {
+        let nodes = vec![
+            words("first", "Hello", 160.0, 40.0),
+            words("second", "World", 160.0, 80.0),
+        ];
+        check(nodes, &|ids| {
+            let path = Some("M0 40 L0 0".to_owned());
+            vec![
+                Animation {
+                    path,
+                    ..moving(ids[0], "path", In, delay)
+                },
+                moving(ids[1], "fade", In, 1.0),
+            ]
+        })
+    };
+    assert_eq!(cross(1.5), only(Code::PartsCollide));
+    assert_eq!(cross(0.0), none);
+
+    // Six at once; the same six one after the other.
+    let row = |step: f64| {
+        check(dots(6), &|ids| {
+            let each = ids.iter().enumerate();
+            let each = each.map(|(n, id)| moving(*id, "rise", In, n as f64 * step));
+            each.collect()
+        })
+    };
+    assert_eq!(row(0.0), only(Code::TooMuchAtOnce));
+    assert_eq!(row(0.2), none);
+    let spread = |time: f64| {
+        check(dots(6), &|_| {
+            vec![Animation {
+                spread: Some(Spread {
+                    over: Parts::Children,
+                    time: at(time),
+                    from: Default::default(),
+                }),
+                ..Animation::new("rise", In, at(0.5))
+            }]
+        })
+    };
+    assert_eq!(spread(0.0), only(Code::TooMuchAtOnce));
+    assert_eq!(spread(1.0), none);
+
+    // One frame apart; together; three in steps of one frame.
+    let apart = |delays: &'static [f64]| {
+        check(dots(delays.len()), &|ids| {
+            let each = ids.iter().zip(delays);
+            each.map(|(id, delay)| moving(*id, "rise", In, *delay))
+                .collect()
+        })
+    };
+    assert_eq!(apart(&[0.0, 1.0 / 30.0]), only(Code::AlmostTogether));
+    assert_eq!(apart(&[0.0, 0.0]), none);
+    assert_eq!(apart(&[0.0, 1.0 / 30.0, 2.0 / 30.0]), none);
+
+    // An even speed until the end.
+    let slide = |slot: AnimationSlot, ease: Option<Interpolation>| {
+        check(dots(1), &|ids| {
+            vec![Animation {
+                ease,
+                ..moving(ids[0], "slide_up", slot, 0.0)
+            }]
+        })
+    };
+    let even = Some(Interpolation::Linear);
+    assert_eq!(slide(In, even), only(Code::StopsDead));
+    assert_eq!(slide(In, None), none);
+    assert_eq!(slide(Out, even), none, "it does not halt, it is gone");
+}
+
+#[test]
+fn keyframes_have_to_pass_the_place_of_the_part() {
+    let found = |end: [f64; 2]| {
+        let mut bench = Bench::new();
+        let clip = bench.graphic(vec![dot("ball", 100.0, 80.0)], |_| Vec::new());
+        let ClipKind::Graphic(graphic) = &bench.state.project().clip(clip).unwrap().kind else {
+            panic!("no graphic");
+        };
+        let property = reframe_core::property::PropertyPath::Node {
+            node: graphic.nodes[0].id,
+            property: NodeProperty::Position,
+        };
+        for (time, point) in [(0.0, [20.0, 80.0]), (1.0, end)] {
+            bench
+                .state
+                .apply(Operation::SetKeyframe {
+                    clip,
+                    path: property.clone(),
+                    time: at(time),
+                    value: KeyValue::Point { point },
+                    interpolation: Interpolation::EaseOut,
+                })
+                .unwrap();
+        }
+        about_graphics(&bench)
+    };
+    assert_eq!(found([100.0, 80.0]), BTreeSet::new());
+    assert_eq!(found([60.0, 80.0]), only(Code::EndsElsewhere));
 }

@@ -1,0 +1,20 @@
+ask = ["Everything jumps in at the same time. Let the circles come in one after the other."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><circle id="d0" cx="250" cy="540" r="90" fill="#ffb300"/><circle id="d1" cx="530" cy="540" r="90" fill="#ffb300"/><circle id="d2" cx="810" cy="540" r="90" fill="#ffb300"/><circle id="d3" cx="1090" cy="540" r="90" fill="#ffb300"/><circle id="d4" cx="1370" cy="540" r="90" fill="#ffb300"/><circle id="d5" cx="1650" cy="540" r="90" fill="#ffb300"/></svg>''', at = "0", duration = "5", edits = [{ do = "animate", node = "d0", preset = "pop", when = "in" }, { do = "animate", node = "d1", preset = "pop", when = "in" }, { do = "animate", node = "d2", preset = "pop", when = "in" }, { do = "animate", node = "d3", preset = "pop", when = "in" }, { do = "animate", node = "d4", preset = "pop", when = "in" }, { do = "animate", node = "d5", preset = "pop", when = "in" }] },
+]
+expect = [
+  { check = "in_turn", of = [{ part = "d0" }, { part = "d1" }, { part = "d2" }, { part = "d3" }, { part = "d4" }, { part = "d5" }], apart = 0.08 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "d0", preset = "pop", when = "in", delay = "0.0" }, { do = "animate", node = "d1", preset = "pop", when = "in", delay = "0.2" }, { do = "animate", node = "d2", preset = "pop", when = "in", delay = "0.4" }, { do = "animate", node = "d3", preset = "pop", when = "in", delay = "0.6000000000000001" }, { do = "animate", node = "d4", preset = "pop", when = "in", delay = "0.8" }, { do = "animate", node = "d5", preset = "pop", when = "in", delay = "1.0" }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "d0", preset = "pop", when = "in", delay = "0.0" }, { do = "animate", node = "d1", preset = "pop", when = "in", delay = "0.01" }, { do = "animate", node = "d2", preset = "pop", when = "in", delay = "0.02" }, { do = "animate", node = "d3", preset = "pop", when = "in", delay = "0.03" }, { do = "animate", node = "d4", preset = "pop", when = "in", delay = "0.04" }, { do = "animate", node = "d5", preset = "pop", when = "in", delay = "0.05" }] },
+]
+fails = ["in_turn", "well_made"]

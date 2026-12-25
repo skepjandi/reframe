@@ -1,0 +1,20 @@
+ask = ["Let the logo float gently the whole time."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="back" x="0" y="0" width="1920" height="1080" fill="#101820"/><g id="logo"><circle id="ring" cx="960" cy="540" r="160" fill="#ffb300"/><rect id="bar" x="900" y="500" width="120" height="80" fill="#101820"/></g></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "moves", part = "logo", when = "loop" },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "logo", preset = "float", when = "loop", duration = "3" }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "animate", node = "logo", preset = "float", when = "loop", duration = "3", strength = 10, delay = "0" }, { do = "animate", node = "ring", preset = "path", when = "loop", duration = "3", d = "M0 0 L1500 0" }] },
+]
+fails = ["well_made"]

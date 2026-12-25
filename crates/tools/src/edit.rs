@@ -235,6 +235,13 @@ pub enum AgentEdit {
         track: Option<Ref>,
         r#as: Option<String>,
     },
+    /// An icon, shape, sticker, background, music or sound of `list_catalog` library, by its `key`. A background goes to the end of the main track
+    AddFromLibrary {
+        key: String,
+        at: Time,
+        colors: Option<Vec<String>>,
+        r#as: Option<String>,
+    },
     // ---- cutting and moving ----
     /// Cut away a part of the whole timeline and close the gap
     RemoveRange {

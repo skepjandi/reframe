@@ -1,0 +1,21 @@
+ask = ["Her name is Grace Hopper, not Ada Lovelace. Please correct it."]
+media = ["beach"]
+setup = [
+  { do = "add_media", media = "@beach" },
+  { do = "draw", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="bar" x="100" y="800" width="700" height="170" fill="#123a5c"/><text id="name" x="140" y="880" font-size="64" fill="#ffffff" text-anchor="start">Ada Lovelace</text><text id="job" x="140" y="940" font-size="40" fill="#ffffff" text-anchor="start">Baker</text></svg>''', at = "0", duration = "5" },
+]
+expect = [
+  { check = "graphic", says = ["Grace Hopper", "Baker"], by = 1.5 },
+  { check = "gone", texts = ["Ada Lovelace"] },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "name", changes = [{ property = "text", value = "Grace Hopper" }] }] },
+]]
+
+[[defect]]
+alone = true
+edits = [
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><text id="again" x="1100" y="200" font-size="64" fill="#ffffff" text-anchor="start">Grace Hopper</text></svg>''' },
+]
+fails = ["gone", "well_made"]

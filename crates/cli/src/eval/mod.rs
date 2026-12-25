@@ -2,8 +2,10 @@
 //! It costs money and its results vary, so it never runs in CI. What runs there is `--check`, which
 //! holds the graders against solutions and mistakes that each task brings along.
 
+mod compare;
 mod footage;
 mod grade;
+mod graphics;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -16,8 +18,10 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use reframe_agent::conversation::{Conversation, Outcome};
 use reframe_agent::engine::{Event, Message};
-use reframe_core::{FrameRate, Id, Project};
+use reframe_core::{ClipKind, FrameRate, Id, Project};
+use reframe_media::CancelToken;
 use reframe_session::audio_engine::silent_factory;
+use reframe_session::check::{Code, Target};
 use reframe_session::state::EditorState;
 use reframe_tools::Started;
 use reframe_tools::policy::{Mode, Policy, Step};
@@ -25,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent_cmd::{Crew, HelperArgs, ModelArgs, seat};
+pub use compare::{CompareArgs, compare};
 use footage::{Footage, Reader};
 use grade::{Check, Truth, grade};
 
@@ -192,6 +197,12 @@ impl Stage {
     /// `@name` is a media file, `@clip:name` the first clip that shows it.
     fn resolve(&self, value: &Value) -> Result<Value, String> {
         Ok(match value {
+            Value::String(text) if text == "@graphic" => {
+                let tracks = self.state.project().timeline.tracks();
+                let mut clips = tracks.flat_map(|(track, _)| &track.clips);
+                let clip = clips.find(|clip| matches!(clip.kind, ClipKind::Graphic(_)));
+                clip.ok_or("there is no graphic")?.id.0.into()
+            }
             Value::String(text) if text.starts_with('@') => {
                 let name = &text[1..];
                 let id = match name.strip_prefix("clip:") {
@@ -222,12 +233,33 @@ impl Stage {
 
     /// Edits as an agent makes them, in a turn of their own.
     fn edit(&mut self, edits: &[Value]) -> Result<(), String> {
+        // What is drawn goes to a tool of its own.
+        for batch in edits.chunk_by(|a, b| a["do"] != "draw" && b["do"] != "draw") {
+            self.batch(batch)?;
+        }
+        Ok(())
+    }
+
+    fn batch(&mut self, edits: &[Value]) -> Result<(), String> {
         let edits: Result<Vec<Value>, String> =
             edits.iter().map(|edit| self.resolve(edit)).collect();
-        let batch =
-            json!({ "label": "Edit", "base_revision": self.state.revision(), "edits": edits? });
+        let edits = edits?;
+        let revision = self.state.revision();
+        let (tool, batch) = match edits.as_slice() {
+            [Value::Object(draw)] if draw["do"] == "draw" => {
+                let mut draw = draw.clone();
+                draw.remove("do");
+                draw.insert("label".into(), "Draw".into());
+                draw.insert("base_revision".into(), revision.into());
+                ("edit_graphic", Value::Object(draw))
+            }
+            _ => (
+                "apply_edits",
+                json!({ "label": "Edit", "base_revision": revision, "edits": edits }),
+            ),
+        };
         let turn = self.state.begin_turn("task", "Edit");
-        let step = Policy::new(Mode::Edit).start(&mut self.state, &turn, "apply_edits", &batch);
+        let step = Policy::new(Mode::Edit).start(&mut self.state, &turn, tool, &batch);
         self.state.end_turn(&turn);
         match step {
             Ok(Step::Started(Started::Done(_))) => Ok(()),
@@ -236,8 +268,35 @@ impl Stage {
         }
     }
 
+    /// Mistakes in what is drawn, as `check_edit` finds them.
+    fn flaws(&self) -> Vec<String> {
+        let report = self.state.check(Target::default(), None);
+        let report = report.and_then(|check| check.run(&CancelToken::new()));
+        let about = [
+            Code::TextCutOff,
+            Code::TextTooSmall,
+            Code::TextTooBrief,
+            Code::TextOverlap,
+            Code::TextLowContrast,
+            Code::LeavesPicture,
+            Code::PartsCollide,
+            Code::TooMuchAtOnce,
+        ];
+        match report {
+            Ok(report) => {
+                let found = report.findings.into_iter();
+                let found = found.filter(|finding| about.contains(&finding.code));
+                found.map(|finding| finding.message).collect()
+            }
+            Err(error) => vec![format!("it cannot be checked: {error}")],
+        }
+    }
+
     fn grade(&self, task: &Task, footage: &Footage) -> Vec<Graded> {
-        let truth = Truth::new(footage, self.media.clone(), self.state.root());
+        let mut truth = Truth::new(footage, self.media.clone(), self.state.root());
+        if task.expect.iter().any(|c| matches!(c, Check::WellMade)) {
+            truth.flaws = self.flaws();
+        }
         let after = self.state.project();
         let checks = task.expect.iter().map(|check| Graded {
             check: check.name(),
@@ -372,6 +431,8 @@ fn check_task(task: &Task, footage: &Footage, place: &Path) -> Result<usize, Str
 #[derive(Debug, Clone, Serialize)]
 struct Score {
     task: String,
+    /// What the user said.
+    asked: Vec<String>,
     attempt: u32,
     passed: bool,
     checks: Vec<Graded>,
@@ -468,6 +529,7 @@ fn one(
     let (usage, cost) = conversation.used();
     Ok(Score {
         task: task.name.clone(),
+        asked: task.ask.clone(),
         attempt,
         passed,
         wrongly_done: outcome == Outcome::Finished && !passed,
