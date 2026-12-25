@@ -139,6 +139,12 @@ fn holds() -> impl Strategy<Value = Hold> {
     ]
 }
 
+/// The sides and the corners.
+fn handles() -> impl Strategy<Value = [i8; 2]> {
+    let all = (-1..=1).flat_map(|x| (-1..=1).map(move |y| [x, y]));
+    prop::sample::select(all.filter(|handle| *handle != [0, 0]).collect::<Vec<_>>())
+}
+
 fn canvases() -> impl Strategy<Value = [u32; 2]> {
     prop_oneof![Just([1000, 1000]), Just([1920, 1080]), Just([1080, 1920])]
 }
@@ -186,13 +192,11 @@ proptest! {
 
     #[test]
     fn a_handle_leaves_the_opposite_side(
-        canvas in canvases(), node in nodes(), handle in (-1i8..=1, -1i8..=1),
+        canvas in canvases(), node in nodes(), handle in handles(),
         by in (-60.0..60.0, -60.0..60.0), uniform in any::<bool>(),
     ) {
-        prop_assume!(handle != (0, 0));
         let mut bench = Bench::new(canvas, vec![node]);
         let id = bench.ids()[0];
-        let handle = [handle.0, handle.1];
         let part = handle.map(|side| (1.0 - f64::from(side)) / 2.0);
         let at = |bench: &Bench| {
             let (map, [w, h]) = bench.map(id);

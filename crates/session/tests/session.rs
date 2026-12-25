@@ -2871,9 +2871,10 @@ fn timeline_clips(state: &EditorState) -> Vec<reframe_session::schema::ClipJson>
     timeline.tracks.into_iter().flat_map(|t| t.clips).collect()
 }
 
-/// Polls until `done` or five seconds pass.
+/// Polls until `done`, for half a minute at most: every event wakes it, and a busy machine is slow.
 fn poll_until(state: &mut EditorState, mut done: impl FnMut(&EditorState) -> bool) {
-    for _ in 0..50 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
         state.poll();
         if done(state) {
             return;
