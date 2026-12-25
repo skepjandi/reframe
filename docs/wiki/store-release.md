@@ -1,6 +1,6 @@
 # Store Release
 
-> **Status: all three packages build (2026-11-30, macOS 26 arm64, `scripts/release.sh`): `Reframe.aab` 42 MB, `Reframe.ipa` 29 MB, `Reframe.pkg` 66 MB, version 0.0.1 build 51.** Not run on any device, emulator or sandbox, and nothing was uploaded. Everything marked PASS below was produced by the named script on that machine. Related: [Mobile Build](./mobile-build.md), [Qt Shell](./qt-shell.md#the-ios-problem), [Security](./security.md).
+> **Status: all three packages build (version 1.1.3, 2026-12-26, macOS 27 arm64, Xcode 27.3, `scripts/release.sh`): `Reframe.aab` 101 MB, `Reframe.ipa` 53 MB, `Reframe.pkg` 95 MB.** Signatures, version and bundled libraries were checked; the store packages were not run on a device or in the sandbox, and nothing was uploaded. The sections below describe the first builds (2026-11-30, version 0.0.1). Related: [Mobile Build](./mobile-build.md), [Qt Shell](./qt-shell.md#the-ios-problem), [Security](./security.md).
 
 ## Identity
 
