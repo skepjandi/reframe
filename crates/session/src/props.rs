@@ -1575,7 +1575,7 @@ fn text_defs() -> Vec<Def> {
     ]
 }
 
-fn finish(clip: &Clip, defs: Vec<Def>, at: Option<Ticks>) -> Vec<PropertyJson> {
+fn finish(clip: &Clip, defs: Vec<Def>, at: Option<Ticks>, moves: bool) -> Vec<PropertyJson> {
     defs.into_iter()
         .map(|d| {
             let parsed = PropertyPath::from_str(&d.path).ok();
@@ -1590,7 +1590,7 @@ fn finish(clip: &Clip, defs: Vec<Def>, at: Option<Ticks>) -> Vec<PropertyJson> {
             });
             let value = get(clip, &d.path, at).unwrap_or_else(|_| d.default.clone());
             PropertyJson {
-                keyframable: parsed.is_some(),
+                keyframable: moves && parsed.is_some(),
                 keyframed,
                 key_here,
                 value,
@@ -1609,7 +1609,11 @@ fn finish(clip: &Clip, defs: Vec<Def>, at: Option<Ticks>) -> Vec<PropertyJson> {
 }
 
 /// The effect instances of the clip with their parameters from the effect registry.
-pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::EffectInstanceJson> {
+pub fn effect_instances(
+    clip: &Clip,
+    at: Option<Ticks>,
+    moves: bool,
+) -> Vec<crate::schema::EffectInstanceJson> {
     clip.effects
         .iter()
         .map(|instance| {
@@ -1660,7 +1664,7 @@ pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::Ef
                 name: spec.map_or_else(|| instance.id.clone(), |s| s.name.to_owned()),
                 enabled: instance.enabled,
                 available: spec.is_some(),
-                properties: finish(clip, defs, at),
+                properties: finish(clip, defs, at, moves),
             }
         })
         .collect()
@@ -1669,12 +1673,13 @@ pub fn effect_instances(clip: &Clip, at: Option<Ticks>) -> Vec<crate::schema::Ef
 /// The inspector sections of a clip, values filled in. `at` is the playhead relative to the
 /// clip when the playhead is inside it.
 pub fn sections(project: &Project, clip: &Clip, at: Option<Ticks>) -> Vec<SectionJson> {
+    let moves = project.still_of(clip.id).is_none();
     defs_for(project, clip)
         .into_iter()
         .map(|(id, label, defs)| SectionJson {
             id,
             label,
-            properties: finish(clip, defs, at),
+            properties: finish(clip, defs, at, moves),
         })
         .collect()
 }

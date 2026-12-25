@@ -209,7 +209,12 @@ fn choose(
     for moment in all {
         let far = |other: &Moment| (other.at.0 - moment.at.0).abs() >= apart;
         if chosen.len() < OFFERED && chosen.iter().all(far) {
-            chosen.extend(look(moment)?);
+            // Moved a little, it may be next to another one.
+            let looked = look(moment)?;
+            chosen.extend(looked.filter(|moment| {
+                let far = |other: &Moment| (other.at.0 - moment.at.0).abs() >= apart;
+                chosen.iter().all(far)
+            }));
         }
     }
     chosen.sort_by_key(|moment| moment.at);
@@ -410,6 +415,15 @@ mod tests {
         let awake = choose(all, long, &mut look).unwrap();
         assert_eq!(awake.len(), OFFERED);
         assert!(!awake.iter().any(blinks), "{awake:?}");
+        // Two that are moved to the same place are offered once.
+        let near = vec![moment(1, 0.5), moment(2, 0.4)];
+        let mut meet = |moment: Moment| {
+            Ok(Some(Moment {
+                at: Ticks(second),
+                ..moment
+            }))
+        };
+        assert_eq!(choose(near, Ticks(4 * second), &mut meet).unwrap().len(), 1);
     }
 
     #[test]

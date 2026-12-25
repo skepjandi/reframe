@@ -65,7 +65,6 @@ impl EditorState {
             USUAL
         };
         let clip = self.clip(self.open_clip()?)?;
-        self.refuse_to_move_a_still(clip.id)?;
         let length = Ticks(length.0.min(clip.duration.0.max(1)));
         let of = |node: &Id| Animation {
             node: Some(*node),

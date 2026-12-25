@@ -376,8 +376,29 @@ fn a_still_is_edited_by_hand_in_its_own_size() {
     assert_eq!([after.x, after.y], [400.0, 1450.0]);
     assert_eq!(state.inspector_snapshot().playhead_in_clip, Some(0));
     // It is a picture: nothing in it moves.
-    let refused = call(&mut state, "toggle_node_key", json!({ "path": "opacity" }));
-    assert_eq!(refused.error.as_deref(), Some("a still does not move"));
+    let still = |state: &EditorState| state.project().still(id).unwrap().clone();
+    let whole = json!({ "slot": "in", "animation": "fade" });
+    for (action, args) in [
+        ("toggle_node_key", json!({ "path": "opacity" })),
+        ("add_motion", json!({ "preset": "fade", "slot": "in" })),
+        ("toggle_keyframe", json!({ "path": "opacity" })),
+        ("set_animation", whole),
+    ] {
+        let refused = call(&mut state, action, args);
+        let error = refused.error.unwrap();
+        assert_eq!(error, "a still does not move", "{action}");
+    }
+    assert!(still(&state).clip.keyframes.is_empty());
+    let shown = state.inspector_snapshot();
+    let nodes = shown.graphic.unwrap().sections;
+    let all = shown.sections.iter().chain(&nodes);
+    assert!(all.flat_map(|s| &s.properties).all(|p| !p.keyframable));
+    must(
+        &mut state,
+        "set_property",
+        json!({ "path": "opacity", "value": 0.5 }),
+    );
+    assert_eq!(still(&state).clip.opacity, 0.5);
     must(&mut state, "open_still", json!({}));
     assert!(state.inspector_snapshot().graphic.is_none());
 }

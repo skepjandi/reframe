@@ -120,13 +120,6 @@ impl EditorState {
         Ok(f(&arranger, map))
     }
 
-    fn refuse_to_move_a_still(&self, clip: Id) -> Result<()> {
-        match self.project().still_of(clip) {
-            Some(_) => Err(AppError::state("a still does not move")),
-            None => Ok(()),
-        }
-    }
-
     fn open_clip(&self) -> Result<Id> {
         let clip = self.drawing.clip;
         clip.ok_or_else(|| AppError::state("open a graphic first"))

@@ -723,6 +723,7 @@ pub(super) fn sections(
     top: bool,
     at: Ticks,
 ) -> Vec<SectionJson> {
+    let moves = project.still_of(clip.id).is_none();
     let finish = |row: Row| {
         let track = row
             .property
@@ -742,7 +743,7 @@ pub(super) fn sections(
             step,
             unit: row.unit.map(str::to_owned),
             options: row.options,
-            keyframable: row.property.is_some(),
+            keyframable: moves && row.property.is_some(),
             keyframed: track.is_some(),
             key_here: track.is_some_and(|t| t.keys().iter().any(|key| key.time == at)),
         }
@@ -966,7 +967,6 @@ impl EditorState {
     /// Adds a key at the playhead for a property of the selected nodes, or takes it away.
     pub fn toggle_node_key(&mut self, path: &str) -> Result<Outcome> {
         let id = self.open_clip()?;
-        self.refuse_to_move_a_still(id)?;
         let clip = self.clip(id)?;
         let time = self.time_in(&clip);
         let mut ops = Vec::new();

@@ -800,7 +800,7 @@ impl EditorState {
             duration: clip.duration.0,
             playhead_in_clip: at.map(|t| t.0),
             sections: props::sections(project, clip, at),
-            effects: props::effect_instances(clip, at),
+            effects: props::effect_instances(clip, at, project.still_of(clip.id).is_none()),
             filter: clip
                 .filter
                 .as_ref()
