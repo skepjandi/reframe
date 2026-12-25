@@ -246,7 +246,7 @@ fn every_row_of_every_kind_takes_what_it_offers() {
     let mut all: Vec<Id> = ids;
     all.push(state.selected_nodes()[0]);
     // Those that no tool draws.
-    let clip = state.project().timeline.overlays[0].clips[0].id;
+    let clip = state.project().timeline.overlay[0].clips[0].id;
     for node in [
         json!({ "kind": { "type": "mark", "on": all[1].0, "shape": "circle" },
                 "stroke": { "color": "#FF0000FF", "width": 4.0 } }),

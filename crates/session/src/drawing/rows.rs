@@ -584,7 +584,12 @@ fn rows_of(
         }
         let stroke = node.stroke.as_ref();
         let paint = stroke.map(|stroke| &stroke.paint);
-        let mut rows = paint_rows("stroke.paint", &PAINTS, paint, Some(P::StrokeColor));
+        // A mark is nothing but its line.
+        let kinds = match &node.kind {
+            NodeKind::Mark(_) => &PAINTS[1..],
+            _ => &PAINTS[..],
+        };
+        let mut rows = paint_rows("stroke.paint", kinds, paint, Some(P::StrokeColor));
         if let Some(stroke) = stroke {
             rows.extend([
                 num("stroke.width", "Width", stroke.width, (0.0, 500.0, 0.5)).by(P::StrokeWidth),
