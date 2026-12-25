@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(build): the iOS package builds with CMake 4.5
+
+**Area:** `fix(build)`
+
+- The script looked for the app's `Info.plist` by the bundle ID in it. CMake 4.5 writes a placeholder there, so the build stopped without a message. The script now names the file.
+
 ### chore(release): version 1.1.3, the first signed release
 
 **Area:** `chore(release)`, `feat(update)`

@@ -75,8 +75,8 @@ cmake -S ios -B "$BUILD" -G Xcode \
 # Qt writes the Info.plist from its own template. Work that goes on in the background (ios/background_work.mm)
 # has to name its tasks in it.
 TASKS=surf.reframe.work.*
-PLIST="$(grep -rl --include=Info.plist surf.reframe "$BUILD" | head -n 1)"
-[ -n "$PLIST" ] || { echo "ios-build: CMake wrote no Info.plist" >&2; exit 1; }
+PLIST="$BUILD/CMakeFiles/Reframe.dir/Info.plist" # the INFOPLIST_FILE of the Xcode project
+[ -f "$PLIST" ] || { echo "ios-build: CMake wrote no $PLIST" >&2; exit 1; }
 /usr/libexec/PlistBuddy -c 'Add :BGTaskSchedulerPermittedIdentifiers array' \
   -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string $TASKS" "$PLIST"
 check_tasks() {
