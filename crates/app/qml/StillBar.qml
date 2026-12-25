@@ -60,7 +60,7 @@ Item {
     }
     Rectangle {
         visible: root.small && root.still !== null
-        anchors.right: parent.right
+        anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: Theme.space2
         width: 160 + 2 * Theme.space1

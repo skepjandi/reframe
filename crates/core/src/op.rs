@@ -94,6 +94,8 @@ pub enum OpError {
     MissingPin(Id),
     #[error("there is no still {0}")]
     MissingStill(Id),
+    #[error("a still does not move")]
+    StillMoves,
     #[error("caption cue {0} does not exist")]
     MissingCue(Id),
     #[error("clip {clip} has no effect {uid}")]

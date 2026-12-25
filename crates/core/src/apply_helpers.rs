@@ -50,6 +50,14 @@ pub(crate) fn clip_mut(project: &mut Project, id: Id) -> Result<&mut Clip, OpErr
         .ok_or(OpError::MissingClip(id))
 }
 
+/// The picture of a still is shown at rest, so a key or an animation in it would never be seen.
+pub(crate) fn refuse_still(project: &Project, clip: Id) -> Result<(), OpError> {
+    match project.still_of(clip) {
+        Some(_) => Err(OpError::StillMoves),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn with_clip(
     project: &mut Project,
     id: Id,

@@ -187,7 +187,9 @@ fn run_editor_session(window_width: Option<u32>) {
     let project: serde_json::Value =
         serde_json::from_slice(&std::fs::read(project_path.join("project.json")).unwrap()).unwrap();
     let assets = project["assets"].as_array().unwrap();
-    assert_eq!(assets.len(), 2);
+    // The video, the bundled look, and the picture that a still was made from: undo keeps what was
+    // imported.
+    assert_eq!(assets.len(), 3);
     assert!(
         assets.iter().any(|asset| asset["kind"] == "lut"),
         "the bundled LUT was not registered"

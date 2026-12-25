@@ -123,6 +123,9 @@ impl EditorState {
         if self.drawing.clip.is_some() {
             return Ok(());
         }
+        if let Some(clip) = self.clip_of_open_still() {
+            return self.open_graphic(Some(clip)).map(drop);
+        }
         let canvas = &self.project().canvas;
         let graphic = Graphic::new(f64::from(canvas.width), f64::from(canvas.height));
         let start = self.playhead;

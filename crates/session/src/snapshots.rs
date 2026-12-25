@@ -52,15 +52,12 @@ pub(crate) fn text_box(project: &Project, clip: &Clip, at: Ticks) -> Option<Stag
 
 /// From the units of a graphic, whose box is `frame`, to canvas pixels at the time `at` in its clip.
 pub(crate) fn graphic_on_canvas(
-    project: &Project,
+    canvas: [f64; 2],
     clip: &Clip,
     at: Ticks,
     frame: [f64; 2],
 ) -> Affine {
-    let canvas = (
-        f64::from(project.canvas.width),
-        f64::from(project.canvas.height),
-    );
+    let canvas = (canvas[0], canvas[1]);
     let own = matches!(&clip.kind, ClipKind::Graphic(graphic) if graphic.fit == Fit::Own);
     let shown = reframe_render::convert::resolve(clip, at);
     let stage = Stage {
@@ -720,11 +717,7 @@ impl EditorState {
             keyframes: Vec::new(),
             graphic: None,
         };
-        let Some(clip) = self
-            .selection
-            .primary()
-            .and_then(|id| project.timeline.clip(id))
-        else {
+        let Some(clip) = self.selection.primary().and_then(|id| project.clip(id)) else {
             return empty;
         };
         let loc = project.timeline.find_clip(clip.id);
@@ -765,15 +758,13 @@ impl EditorState {
             .collect();
         // What the player shows at the playhead, keyframes included, so the handles sit on it.
         let shown = reframe_render::convert::resolve(clip, at.unwrap_or(Ticks::ZERO));
-        let canvas = (
-            f64::from(project.canvas.width),
-            f64::from(project.canvas.height),
-        );
+        let [width, height] = project.size_around(clip.id);
+        let canvas = (f64::from(width), f64::from(height));
         let geometry = Stage {
             canvas,
             source: match &clip.kind {
                 ClipKind::Text(content) => {
-                    reframe_render::text::clip_size(content, project.canvas.width).unwrap_or(canvas)
+                    reframe_render::text::clip_size(content, width).unwrap_or(canvas)
                 }
                 ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
                     (graphic.width, graphic.height)
@@ -809,7 +800,7 @@ impl EditorState {
             duration: clip.duration.0,
             playhead_in_clip: at.map(|t| t.0),
             sections: props::sections(project, clip, at),
-            effects: props::effect_instances(clip, at),
+            effects: props::effect_instances(clip, at, project.still_of(clip.id).is_none()),
             filter: clip
                 .filter
                 .as_ref()
@@ -862,6 +853,9 @@ impl EditorState {
 
     /// The playhead relative to the clip's start, when it lies inside the clip.
     pub fn playhead_in(&self, clip: &Clip) -> Option<Ticks> {
+        if self.project().still_of(clip.id).is_some() {
+            return Some(Ticks::ZERO);
+        }
         let end = clip.end().ok()?;
         (self.playhead >= clip.start && self.playhead <= end)
             .then_some(Ticks(self.playhead.0 - clip.start.0))

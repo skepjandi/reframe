@@ -84,7 +84,6 @@ impl EditorState {
 
     pub(crate) fn clip(&self, id: Id) -> Result<Clip> {
         self.project()
-            .timeline
             .clip(id)
             .cloned()
             .ok_or_else(|| AppError::missing(format!("clip {} does not exist", id.0)))

@@ -868,6 +868,15 @@ ApplicationWindow {
         if (actual.length !== selection.length || actual[0] !== selection[0])
             return e2eFail("selection did not survive layout changes")
     }
+    function e2eDragOnStage(from, to) {
+        var a = graphicStage.mapToItem(null, from.x, from.y), b = graphicStage.mapToItem(null, to.x, to.y)
+        e2eDriver.mouse(2, a.x, a.y, 0, 0)
+        e2eDriver.mouse(0, a.x, a.y, 1, 0)
+        for (var step = 1; step <= 6; step++)
+            e2eDriver.mouse(2, a.x + (b.x - a.x) * step / 6, a.y + (b.y - a.y) * step / 6, 1, 0)
+        e2eDriver.mouse(1, b.x, b.y, 1, 0)
+        e2eDriver.settle()
+    }
     // Draws two shapes on the picture, groups, lines up and animates them by hand, and undoes it.
     // Anything but true when something went wrong.
     function e2eGraphics() {
@@ -876,15 +885,7 @@ ApplicationWindow {
             return e2eFail("there is no place to draw")
         e2eAction("seek", { time: "0" })
         var clips = project.clip_count
-        var drag = function (from, to) {
-            var a = stage.mapToItem(null, from.x, from.y), b = stage.mapToItem(null, to.x, to.y)
-            e2eDriver.mouse(2, a.x, a.y, 0, 0)
-            e2eDriver.mouse(0, a.x, a.y, 1, 0)
-            for (var step = 1; step <= 6; step++)
-                e2eDriver.mouse(2, a.x + (b.x - a.x) * step / 6, a.y + (b.y - a.y) * step / 6, 1, 0)
-            e2eDriver.mouse(1, b.x, b.y, 1, 0)
-            e2eDriver.settle()
-        }
+        var drag = e2eDragOnStage
         var at = function (x, y) {
             return Qt.point(stage.stageX(x * project.width), stage.stageY(y * project.height))
         }
@@ -928,6 +929,37 @@ ApplicationWindow {
         if (graphic !== null)
             return e2eFail("Esc did not leave the graphic")
         e2eDriver.report("E2E graphics drawn, arranged and animated")
+        return true
+    }
+    // Makes a thumbnail from the video with the dialog, moves its picture by hand in the player and comes
+    // back to the video. Anything but true when something went wrong.
+    function e2eStills() {
+        var clips = project.clip_count
+        openStills()
+        e2eDriver.wait(300)
+        if (!stillsDialog.opened || stillPurposes.length === 0)
+            return e2eFail("the dialog for stills did not open")
+        stillsDialog.make(playheadData.playhead)
+        e2eDriver.wait(300)
+        if (stillsDialog.opened || openStill === null || graphic === null || graphic.layers.length !== 1)
+            return e2eFail("the still was not made and opened")
+        e2eAction("select_nodes", { all: true })
+        var box = graphic.boxes[0], stage = graphicStage
+        if (Math.abs(box.x - openStill.width / 2) > 1 || Math.abs(box.y - openStill.height / 2) > 1)
+            return e2eFail("the handles are not in the middle of the still")
+        var x = openStill.width / 2, y = openStill.height * 0.6
+        e2eDragOnStage(Qt.point(stage.stageX(x), stage.stageY(y)), Qt.point(stage.stageX(x), stage.stageY(y + openStill.height / 8)))
+        if (graphic.boxes[0].y <= box.y || project.clip_count !== clips)
+            return e2eFail("the picture of the still was not dragged")
+        var still = openStill.id
+        e2eAction("open_still", {})
+        if (openStill !== null || graphic !== null)
+            return e2eFail("the video did not come back")
+        while (project.stills.length > 0 && historyData.can_undo)
+            e2eAction("undo", {})
+        if (project.stills.length !== 0 || project.clip_count !== clips)
+            return e2eFail("undo did not take the still back")
+        e2eDriver.report("E2E still made and edited by hand")
         return true
     }
     // Replacing a project with unsaved edits must ask first and, on Cancel, change nothing.
@@ -1155,6 +1187,8 @@ ApplicationWindow {
             e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
             if (e2eGraphics() !== true)
                 return
+            if (e2eStills() !== true)
+                return
             var exportArgs = { output: e2eArg("output") }
             if (e2eArg("preset") !== "")
                 exportArgs.preset = e2eArg("preset")
@@ -1294,7 +1328,7 @@ ApplicationWindow {
         onLanguageRequested: languageDialog.open()
         detailsSlot: inspectorPanel
         stageTaken: win.graphic !== null
-        barsSlot: win.graphic !== null ? motionBars : null
+        barsSlot: win.graphic !== null && win.openStill === null ? motionBars : null // a still does not move
         stageSlot: Component {
             Item {
                 id: stageContent

@@ -341,7 +341,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `translate_still` | `still`, `language`, `words` (`{node, text}[]`) | | All words of the language; none remove it |
 | `remove_still` | `still` | | |
 | `open_still` | `still?`, `language?` | | The player shows it and its graphic is selected; without one the video is back |
-| `find_moments`, `close_moments` | | | Looks for good moments in the background; `project.still_moments` follows |
+| `find_moments`, `close_moments` | `eyes?` | `eyes` and the model for faces is not here (an offer) | Looks for good moments in the background; `project.still_moments` follows. Its `eyes` says whether people have their eyes open in them, which it finds out whenever the model is here |
 | `export_stills` | `folder`, `stills?` (ids), `format?`, `anyway?`, `replace?` | | Runs as an export (`exportStatus`). Nothing is written when something is wrong |
 
 ### Captions

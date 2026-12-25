@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::models::{FACE_MODEL, model_missing};
 use crate::selection::SelectMode;
 use crate::state::EditorState;
 
@@ -450,8 +451,8 @@ impl EditorState {
         self.batch(vec![Operation::RemoveStill { still: id }])
     }
 
-    /// Shows a still in the player in place of the video, and selects its graphic, so that all that
-    /// edits a graphic edits it. `None` shows the video again.
+    /// Shows a still in the player in place of the video and opens its graphic, to be edited by hand and
+    /// by all else that edits a graphic. `None` shows the video again.
     pub fn open_still(&mut self, id: Option<Id>, language: Option<&str>) -> Result<()> {
         let clip = match id {
             Some(id) => {
@@ -477,10 +478,20 @@ impl EditorState {
             }
         };
         let clips: Vec<Id> = clip.into_iter().collect();
+        self.close_graphic();
         self.select(&clips, SelectMode::Replace);
+        // What is drawn and typed belongs to the first language.
+        if clip.is_some() && language.is_none_or(str::is_empty) {
+            self.open_graphic(clip)?;
+        }
         self.changed.project = true;
         self.request_preview();
         Ok(())
+    }
+
+    pub(crate) fn clip_of_open_still(&self) -> Option<Id> {
+        let (id, _) = self.stills.open.as_ref()?;
+        Some(self.project().still(*id)?.clip.id)
     }
 
     /// The still in the player, as a project of its own.
@@ -500,16 +511,23 @@ impl EditorState {
     }
 
     /// Looks for moments of the video that make a good picture, in the background. The project's
-    /// snapshot follows it.
-    pub fn start_moments(&mut self) -> Result<()> {
+    /// snapshot follows it. With the model for faces people have their eyes open in them; `eyes` asks
+    /// for the model when it is not here.
+    pub fn start_moments(&mut self, eyes: bool) -> Result<()> {
         let project = moments::without_words(self.project());
         if project.duration() <= Ticks::ZERO {
             return Err(AppError::state("the timeline is empty"));
         }
+        let faces = self.model_store().ok();
+        let faces = faces.and_then(|store| store.path(FACE_MODEL).ok());
+        if eyes && faces.is_none() {
+            return Err(model_missing(FACE_MODEL, &self.models_dir()?));
+        }
         let cutout = self.cutout_for(&project);
         self.jobs += 1;
         let sink = self.events.sink();
-        self.stills.moments = MomentJob::start(self.jobs, project, self.root(), cutout, sink)?;
+        let job = MomentJob::start(self.jobs, project, self.root(), cutout, faces, sink)?;
+        self.stills.moments = job;
         self.changed.project = true;
         Ok(())
     }

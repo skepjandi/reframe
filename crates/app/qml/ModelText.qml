@@ -6,7 +6,8 @@ QtObject {
     readonly property var _purposes: ({
         "transcribe": qsTr("Writes down speech, for captions and for finding what was said."),
         "voice-activity": qsTr("Finds where somebody speaks. Writing down speech needs it."),
-        "matte": qsTr("Cuts people out of their background.")
+        "matte": qsTr("Cuts people out of their background."),
+        "faces": qsTr("Finds faces and whether their eyes are open, for suggested thumbnails. It does not know who somebody is.")
     })
     function purpose(model) {
         return (_purposes[model.feature] || "")

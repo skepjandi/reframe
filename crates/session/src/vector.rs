@@ -164,7 +164,7 @@ impl EditorState {
 impl EditorState {
     /// Writes a graphic clip to `path` as SVG, as it is at rest. `data.notes` says what is missing.
     pub fn save_vector(&self, clip: Id, path: &Path) -> Result<Outcome> {
-        let found = self.project().timeline.clip(clip);
+        let found = self.project().clip(clip);
         let kind = found.map(|clip| &clip.kind);
         let Some(ClipKind::Graphic(graphic)) = kind else {
             return Err(AppError::invalid("this clip is no graphic"));
