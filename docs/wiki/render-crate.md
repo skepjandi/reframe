@@ -122,6 +122,14 @@ A graphic clip becomes one picture at the size it is shown at, on the CPU, with 
 - **A camera** (`Graphic::layout`) moves the topmost nodes by their depth before anything is drawn, so letters and lines stay sharp however close it gets.
 - **A zoom** on the clip draws the graphic larger, in steps of the square root of 2, up to 8K. A title that grows stays sharp and is not redrawn for every frame.
 
+### 3D devices
+
+`src/device/` draws a phone, tablet, laptop or monitor on the processor: a triangle mesh generated in millimetres, a small rasterizer with a depth buffer, studio lights, reflections and a soft shadow. It was ported from OpenDesigner (MPL-2.0, the same owner), needs no 3D engine, and gives the same picture whatever the number of threads. The five pictures in `src/device/golden/` were drawn by OpenDesigner's own code (commit `ecfac94`); the port must match them within 2 of 255.
+
+- **The screen** (`src/graphic/device.rs`) is made at the size it is seen at and read as a texture. Without reflection it has the colours of the picture, within 1 of 255, from every side; OpenDesigner's renderer kept a little reflection even then. A video is read by the same reader as media clips and in the same picture cache, is decoded ahead, and is exact to the frame.
+- **Only what is seen is drawn.** On the way into its screen a device is many times larger than the frame; its shadow then comes from a small outline of the whole device.
+- **While scrubbing and playing** in a preview there is one sample to a pixel, at rest and in exports four or more. A device that does not move, with a still picture, is drawn once and kept like any other still node.
+
 **Following a sound** (`hearing.rs`): the file of the clip that is listened to is heard in pieces of 20 seconds, each on its own, so any frame can be drawn first. Loudness and bass (below 150 Hz) are levels from -45 dB to -8 dB, with the keyframed volume of that clip; beats are 1 when they strike and fall in 0.15 s.
 
 **Motion blur** (`Clip.motion_blur`, the part of a frame the shutter is open) works for every clip with a picture: the clip is placed at 16 moments of the open shutter and the results are averaged. At 0, or where the clip does not move, the clip is drawn once and is exactly what it was before.

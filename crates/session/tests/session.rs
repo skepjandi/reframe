@@ -572,6 +572,131 @@ fn a_camera_move_is_one_undo_step_and_replaces_the_last_one() {
     assert_eq!(state.revision(), revision);
 }
 
+#[test]
+fn a_clip_goes_on_a_device_with_its_sound_beside_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Device", &tmp.path().join("project"));
+    import_video_clip(&mut state, tmp.path(), 12);
+    let clip = state.project().timeline.main.clips[0].id;
+    let before = state.project().timeline.clone();
+    let put = json!({"clip": clip.0}).to_string();
+    must(&mut state, "put_on_device", &put);
+    let value = |state: &mut EditorState, path: &str| {
+        let args = json!({"clip": clip.0, "path": path}).to_string();
+        must(state, "get_property", &args).data
+    };
+    assert_eq!(
+        value(&mut state, "device.model"),
+        "laptop",
+        "it is a wide video"
+    );
+    let had_sound = before.main.clips[0]
+        .asset()
+        .is_some_and(|asset| state.asset_info(asset).is_some_and(|info| info.has_audio));
+    let sounds: usize = state
+        .project()
+        .timeline
+        .audio
+        .iter()
+        .map(|t| t.clips.len())
+        .sum();
+    assert_eq!(sounds, usize::from(had_sound));
+
+    let sets = [
+        ("device.turn", json!(12.5)),
+        ("device.model", json!("tablet")),
+        ("device.flat", json!(true)),
+        ("device.finish", json!("#FF8800FF")),
+        ("device.entrance", json!("reveal")),
+        ("device.movement", json!("turntable")),
+    ];
+    for (path, wanted) in &sets {
+        let args = json!({"clip": clip.0, "path": path, "value": wanted}).to_string();
+        must(&mut state, "set_property", &args);
+        assert_eq!(value(&mut state, path), *wanted, "{path}");
+    }
+    let none = json!({"clip": clip.0, "path": "device.entrance", "value": "none"}).to_string();
+    must(&mut state, "set_property", &none);
+    let left = &state.project().timeline.clip(clip).unwrap().animations;
+    assert_eq!(left.len(), 1);
+    for (path, wrong) in [
+        ("device.model", json!("toaster")),
+        ("device.exit", json!("turntable")),
+        ("device.turn", json!("far")),
+        ("device.brand", json!("x")),
+    ] {
+        let args = json!({"clip": clip.0, "path": path, "value": wrong}).to_string();
+        assert!(!call(&mut state, "set_property", &args).ok, "{path}");
+    }
+    for _ in 0..=sets.len() + 1 {
+        must(&mut state, "undo", "{}");
+    }
+    assert_eq!(state.project().timeline, before);
+}
+
+/// The sound of a recording stays with its picture when that goes on a device.
+#[test]
+fn a_recording_on_a_device_keeps_its_sound_beside_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Sound", &tmp.path().join("project"));
+    let video = write_long_video_with_audio(tmp.path());
+    let asset = state.import_media(&[video]).unwrap().imported[0];
+    let add = json!({ "asset": asset.0 }).to_string();
+    let clip = Id(must(&mut state, "add_to_timeline", &add).created[0]);
+    let before = state.project().timeline.clone();
+    let put = json!({ "clip": clip.0 }).to_string();
+    let starts = |state: &EditorState| {
+        let timeline = &state.project().timeline;
+        let sound = timeline.audio.iter().flat_map(|track| &track.clips).next();
+        let picture = timeline.clip(clip).unwrap();
+        (
+            picture.start,
+            sound.unwrap().start,
+            picture.duration,
+            sound.unwrap().duration,
+        )
+    };
+
+    // On the main track: something inserted before it pushes both.
+    must(&mut state, "put_on_device", &put);
+    let (picture, sound, long, heard) = starts(&state);
+    assert_eq!((picture, long), (sound, heard));
+    let text = json!({ "asset": asset.0, "start": 0 }).to_string();
+    must(&mut state, "add_to_timeline", &text);
+    let (picture, sound, ..) = starts(&state);
+    assert!(picture > Ticks::ZERO, "it was pushed");
+    assert_eq!(picture, sound);
+    must(&mut state, "undo", "{}");
+    must(&mut state, "undo", "{}");
+    assert_eq!(state.project().timeline, before);
+
+    // On another track they are moved together.
+    let add_track = Operation::AddTrack {
+        kind: reframe_core::TrackKind::Overlay,
+        index: None,
+    };
+    let track = state.apply(add_track).unwrap().created[0];
+    let lift = Operation::MoveClip {
+        clip,
+        track,
+        start: Ticks(30 * FRAME),
+    };
+    state.apply(lift).unwrap();
+    must(&mut state, "put_on_device", &put);
+    let (picture, sound, ..) = starts(&state);
+    assert_eq!(picture, sound);
+    let on = Operation::MoveClip {
+        clip,
+        track,
+        start: Ticks(90 * FRAME),
+    };
+    state.apply(on).unwrap();
+    assert_eq!(starts(&state).0, Ticks(90 * FRAME));
+    assert_eq!(starts(&state).1, Ticks(90 * FRAME));
+}
+
 /// Projects from before hold the move as keyframes.
 #[test]
 fn a_camera_move_made_of_keyframes_can_be_taken_away() {
@@ -1337,6 +1462,7 @@ fn every_action_errors_typed() {
         ),
         ("auto_reframe", json!({ "clip": 999_999 }).to_string()),
         ("living_photo", json!({ "clip": 999_999 }).to_string()),
+        ("put_on_device", json!({ "clip": 999_999 }).to_string()),
         ("find_shorts", json!({ "asset": 999_999 }).to_string()),
         (
             "add_short",

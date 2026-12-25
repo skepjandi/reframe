@@ -923,8 +923,11 @@ fn validate_clip(
                 let owner = if node.0 == 0 { id.0 } else { node.0 };
                 ProjectError::InvalidField { owner, field }
             })?;
+            let screens = graphic.on_screens();
             for asset in graphic.assets() {
-                if ctx.asset_of(id, asset)?.kind != AssetKind::Image {
+                let kind = ctx.asset_of(id, asset)?.kind;
+                let plays = kind == AssetKind::Video && screens.contains(&asset);
+                if kind != AssetKind::Image && !plays {
                     return Err(ProjectError::WrongAssetKind {
                         owner: id.0,
                         asset: asset.0,

@@ -449,6 +449,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("remove_animation", By("apply_edits animation")),
         ("set_camera_move", By("apply_edits camera_move")),
         ("remove_camera_move", By("apply_edits camera_move")),
+        ("put_on_device", By("apply_edits device")),
         ("set_mask", By("apply_edits mask")),
         ("remove_mask", By("apply_edits mask")),
         ("set_chroma_key", By("apply_edits chroma_key")),

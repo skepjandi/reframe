@@ -598,6 +598,47 @@ pub(crate) fn relink(p: &mut Project, ids: &[Id]) -> Result<(), OpError> {
     Ok(())
 }
 
+/// Keeps the clips linked to `id` beside it when it stops playing a recording and can no longer be
+/// linked. They follow a clip of the main track, and form a group with any other.
+pub(crate) fn loosen(p: &mut Project, id: Id) -> Result<(), OpError> {
+    if get_clip(&p.timeline, id)?.link.is_none() {
+        return Ok(());
+    }
+    let partners = p.linked_with(id);
+    clip_mut(p, id)?.link = None;
+    relink(p, &partners)?;
+    if partners.is_empty() {
+        return Ok(());
+    }
+    if on_main(&p.timeline, id) {
+        for partner in partners {
+            clip_mut(p, partner)?.follow = true;
+        }
+        return Ok(());
+    }
+    let own = get_clip(&p.timeline, id)?.group;
+    let grouped = |id: &Id| {
+        p.timeline
+            .clip(*id)
+            .is_some_and(|clip| clip.group.is_some())
+    };
+    match own {
+        Some(_) => {
+            for partner in partners
+                .into_iter()
+                .filter(|id| !grouped(id))
+                .collect::<Vec<_>>()
+            {
+                clip_mut(p, partner)?.group = own;
+            }
+            Ok(())
+        }
+        // One that is in a group already stays there.
+        None if partners.iter().any(grouped) => Ok(()),
+        None => group(p, &[vec![id], partners].concat(), None),
+    }
+}
+
 /// Groups the copies of a group that was copied whole, as the originals are.
 pub(crate) fn regroup(p: &mut Project, copies: &[(Id, Id)]) {
     if copies.is_empty() || p.groups.is_empty() {
