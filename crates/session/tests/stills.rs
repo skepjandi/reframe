@@ -383,12 +383,16 @@ fn a_still_is_edited_by_hand_in_its_own_size() {
 }
 
 #[test]
-fn asking_for_open_eyes_without_the_model_offers_it() {
+fn asking_for_open_eyes_needs_the_model() {
     let (dir, mut state) = bench();
     state.set_config_dir(Some(dir.path().join("config")));
     let refused = call(&mut state, "find_moments", json!({ "eyes": true }));
+    // Without a way to the network the message is all there is; the app has one and asks.
     assert!(!refused.ok);
-    assert_eq!(refused.data["offer"]["models"], json!(["face-landmarker"]));
+    let error = refused.error.unwrap();
+    assert!(error.contains("face_landmarker.task"), "{error}");
+    let offer = state.model_offer(&["face-landmarker"]).unwrap().unwrap();
+    assert_eq!(offer.bytes, 3_758_596);
     assert_eq!(state.project_snapshot().still_moments["state"], "idle");
 }
 

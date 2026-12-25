@@ -190,8 +190,19 @@ Modal {
         }
         Hint {
             visible: root.moments.state === "finished"
-            text: root.found.length > 0 ? qsTr("Sharp and bright, with a calm part for the title. Look yourself whether everybody has their eyes open.")
-                                        : qsTr("No picture is sharp and bright enough. Go to a moment you like and choose \u201CFrom this moment\u201D.")
+            text: root.found.length > 0
+                  ? (root.moments.eyes === true
+                     ? qsTr("Sharp and bright, with a calm part for the title and open eyes. Small faces can be missed, so have a look yourself.")
+                     : qsTr("Sharp and bright, with a calm part for the title. Look yourself whether everybody has their eyes open."))
+                  : (root.moments.eyes === true
+                     ? qsTr("No picture is sharp and bright enough and has open eyes. Go to a moment you like and choose \u201CFrom this moment\u201D.")
+                     : qsTr("No picture is sharp and bright enough. Go to a moment you like and choose \u201CFrom this moment\u201D."))
+        }
+        Btn {
+            visible: root.moments.state === "finished" && root.moments.eyes !== true
+            text: qsTr("Look for open eyes, too")
+            icon: "eye"
+            onActivated: root.edit("find_moments", { eyes: true })
         }
         Flow {
             width: parent.width
