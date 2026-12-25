@@ -228,6 +228,39 @@ proptest! {
         }
     }
 
+    /// The group is as large as it was drawn, while the canvas is not: what stretches with one
+    /// stretches otherwise with the other.
+    #[test]
+    fn taking_a_group_apart_changes_nothing_that_is_seen(
+        canvas in canvases(), inner in prop::collection::vec(nodes(), 2), pin in (holds(), holds()),
+        turn in -90.0..90.0f64, scale in 0.5..2.0f64, one in any::<bool>(),
+    ) {
+        let whole = Node {
+            rotation: turn, scale_x: scale, scale_y: scale, pin: Pin { x: pin.0, y: pin.1 },
+            ..Node::new(group(inner)).at(100.0, 50.0, 600.0, 500.0)
+        };
+        let mut bench = Bench::new(canvas, vec![whole]);
+        let ids = bench.ids();
+        let see = |bench: &Bench| [bench.corners(ids[1]), bench.corners(ids[2])];
+        let before = see(&bench);
+        bench.edit(|arranger| match one {
+            true => arranger.move_to(ids[1], None, 1),
+            false => arranger.ungroup(&[ids[0]]).0,
+        });
+        for (a, b) in before.iter().zip(see(&bench)) {
+            prop_assert!(same(*a, b), "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_size_of_its_own_changes_nothing_that_is_seen(canvas in canvases(), node in nodes()) {
+        let mut bench = Bench::new(canvas, vec![node]);
+        let id = bench.ids()[0];
+        let before = bench.corners(id);
+        bench.edit(|arranger| arranger.keep_size(id));
+        prop_assert!(same(bench.corners(id), before), "{before:?} {:?}", bench.corners(id));
+    }
+
     #[test]
     fn a_new_pivot_moves_nothing(canvas in canvases(), node in nodes(), to in (0.0..1000.0, 0.0..1000.0)) {
         let mut bench = Bench::new(canvas, vec![node]);

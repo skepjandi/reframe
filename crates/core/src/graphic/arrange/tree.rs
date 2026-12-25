@@ -54,7 +54,7 @@ impl<'a> Arranger<'a> {
     }
 
     /// The shape with which a node looks the same in a group that lies like `around`.
-    fn reshaped(&self, spot: &Spot<'a>, around: Affine) -> Shape {
+    fn reshaped(&self, spot: &Spot<'_>, around: Affine) -> Shape {
         let old = self.shape(spot);
         let Some(back) = around.inverse() else {
             return old;
@@ -84,6 +84,13 @@ impl<'a> Arranger<'a> {
 
     /// The changes that keep a node where it is seen while it goes into another group.
     fn rehome(&self, spot: &Spot<'a>, room: Room, around: Affine) -> Vec<Operation> {
+        let sized = [spot.node.width, spot.node.height].map(|side| side.is_some());
+        let held = super::held(spot, &room, spot.size, sized);
+        let pin = held.as_ref().map(|node| node.pin);
+        let spot = &Spot {
+            node: held.as_ref().unwrap_or(spot.node),
+            ..spot.clone()
+        };
         let same = |a: f64, b: f64| (a - b).abs() < 1e-7;
         let mut shape = self.reshaped(spot, around);
         if let NodeKind::Text { content, .. } = &spot.node.kind
@@ -109,6 +116,9 @@ impl<'a> Arranger<'a> {
             if given[i].is_some_and(|given| !same(given, sides[i])) {
                 changes.plain.insert(side.into(), sides[i].into());
             }
+        }
+        if let Some(pin) = pin {
+            changes.plain.insert("pin".into(), serde_json::json!(pin));
         }
         // All keys of its place go along, not only the one at this moment.
         let is = self.place(spot.node);
@@ -199,6 +209,7 @@ impl<'a> Arranger<'a> {
                 children: Vec::new(),
             })
         };
+        group.pin = room.pin_for(&group, size, [!loose; 2]);
         [group.x, group.y] = room.written(&group, area.from, size, [!loose; 2]);
         let sides = room.written_size(&group, size);
         if !loose {

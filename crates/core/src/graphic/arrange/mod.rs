@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::affine::Affine;
 use super::layout::{Measure, Moment, Placed};
-use super::{Graphic, Hold, Node, NodeKind, NodeProperty as P, TextFit};
+use super::{Graphic, Hold, Node, NodeKind, NodeProperty as P, Pin, TextFit};
 use crate::camera::View;
 use crate::clip::{Clip, ClipKind};
 use crate::keyframe::{Interpolation, KeyValue};
@@ -155,6 +155,18 @@ impl Room {
                 _ => LEAST_SIDE,
             }
         })
+    }
+
+    /// The pin with which a node can have this size. What stretches is never smaller than what its
+    /// parent grew by, so there it gets the usual hold instead.
+    fn pin_for(&self, node: &Node, shown: [f64; 2], given: [bool; 2]) -> Pin {
+        let least = self.least(node, given);
+        let pins = [node.pin.x, node.pin.y];
+        let [x, y] = [0, 1].map(|i| match pins[i] {
+            Hold::Stretch if given[i] && shown[i] < least[i] => Hold::default(),
+            pin => pin,
+        });
+        Pin { x, y }
     }
 
     /// The side to write for one that is shown.
@@ -629,7 +641,18 @@ impl<'a> Arranger<'a> {
         shape.given = [true, true];
         shape.size = shape.size.map(|side| side.max(LEAST_SIDE));
         let corner = spot.to_graphic.apply([0.0, 0.0]);
-        self.write(spot.node, self.settle(spot, &shape, [0.0, 0.0], corner))
+        let held = held(spot, &spot.room, shape.size, shape.given);
+        let spot_held = Spot {
+            node: held.as_ref().unwrap_or(spot.node),
+            ..spot.clone()
+        };
+        let into = (spot.room, spot.around);
+        let drift = self.drift(spot);
+        let mut changes = self.settle_in(&spot_held, &shape, [0.0, 0.0], corner, into, drift);
+        if let Some(held) = &held {
+            changes.plain.insert("pin".into(), json!(held.pin));
+        }
+        self.write(spot.node, changes)
     }
 
     /// Drags a handle of a node. `handle` is -1, 0 or 1 on each axis; the opposite side stays, or
@@ -749,6 +772,15 @@ struct Changes {
     /// Of what can be animated.
     keyed: Vec<(P, KeyValue)>,
     plain: Map<String, Value>,
+}
+
+/// The node with another pin, if it cannot have this size in `room` with its own.
+fn held(spot: &Spot<'_>, room: &Room, shown: [f64; 2], given: [bool; 2]) -> Option<Node> {
+    let pin = room.pin_for(spot.node, shown, given);
+    (pin != spot.node.pin).then(|| Node {
+        pin,
+        ..spot.node.clone()
+    })
 }
 
 fn is_mark(node: &Node) -> bool {
