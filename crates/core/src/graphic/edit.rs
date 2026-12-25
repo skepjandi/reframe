@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value};
 
 use super::control::Control;
+use super::device::{Device, Screen};
 use super::{Fit, Graphic, Hold, ImageFit, Node, NodeKind, NodeProperty, Pin, refresh_nodes};
 use crate::camera::Camera;
 use crate::clip::{Clip, ClipKind};
@@ -125,6 +126,11 @@ fn tidy(clip: &mut Clip) {
         });
         for node in nodes {
             node.matte = node.matte.filter(|matte| beside.contains(&matte.node));
+            if let NodeKind::Device(device) = &mut node.kind
+                && device.shown().is_some_and(|shown| !beside.contains(&shown))
+            {
+                device.screen = None;
+            }
             if let Some(children) = node.children_mut() {
                 mattes(children);
             }
@@ -278,14 +284,104 @@ pub(crate) fn resize(
     Ok(())
 }
 
+/// Puts what a video, photo, sticker, text or graphic clip shows on the screen of a device.
+pub(crate) fn put_on_device(p: &mut Project, id: Id, device: Device) -> Result<(), OpError> {
+    let whole = |node: Node, [w, h]: [f64; 2]| Node {
+        pin: Pin {
+            x: Hold::Stretch,
+            y: Hold::Stretch,
+        },
+        ..node.at(0.0, 0.0, w, h)
+    };
+    let refused = |why| Err(OpError::Invalid(why));
+    let canvas = [p.canvas.width, p.canvas.height].map(f64::from);
+    let clip = p.clip(id).ok_or(OpError::MissingClip(id))?;
+    if matches!(clip.kind, ClipKind::Text(_)) {
+        convert(p, id)?;
+    } else {
+        leave_media(p, id)?;
+    }
+    let (device_id, group_id) = (p.alloc_id(), p.alloc_id());
+    crate::apply_helpers::with_clip_result(p, id, |clip| {
+        let with = |screen| Node {
+            id: device_id,
+            ..Node::new(NodeKind::Device(Box::new(Device {
+                screen: Some(screen),
+                ..device.clone()
+            })))
+        };
+        let graphic = match &mut clip.kind {
+            ClipKind::Media { asset } | ClipKind::Sticker { asset } => {
+                if clip.speed.reverse || clip.speed.curve.is_some() {
+                    return refused("device: a screen plays at one speed, forwards");
+                }
+                let screen = Screen::Media {
+                    asset: *asset,
+                    from: clip.trim_in,
+                    speed: clip.speed.rate.to_f64(),
+                    fit: ImageFit::Cover,
+                };
+                Graphic {
+                    nodes: vec![whole(with(screen), canvas)],
+                    ..Graphic::new(canvas[0], canvas[1])
+                }
+            }
+            ClipKind::Graphic(graphic) => {
+                let size = [graphic.width, graphic.height];
+                let mut nodes = std::mem::take(&mut graphic.nodes);
+                for node in &mut nodes {
+                    // Only what is topmost has these.
+                    (node.safe, node.depth) = (false, 1.0);
+                }
+                let shown = Node {
+                    id: group_id,
+                    ..Node::group(nodes)
+                };
+                let screen = with(Screen::Node { node: group_id });
+                Graphic {
+                    camera: Camera::default(),
+                    nodes: vec![whole(shown, size), whole(screen, size)],
+                    ..(**graphic).clone()
+                }
+            }
+            _ => return refused("device: only what has a picture can be on a screen"),
+        };
+        clip.kind = ClipKind::Graphic(Box::new(graphic));
+        (clip.trim_in, clip.speed) = (Ticks::ZERO, Speed::default());
+        clip.transform.crop = Default::default();
+        tidy(clip);
+        Ok(())
+    })
+}
+
 pub(crate) fn film(clip: &mut Clip, camera: Camera) -> Result<(), OpError> {
     graphic_of(clip)?.camera = camera;
     Ok(())
 }
 
+/// Prepares a clip that plays a file for becoming a graphic, which cannot have what only a recording
+/// has. Nothing that changes how it looks is dropped in silence.
+fn leave_media(p: &mut Project, id: Id) -> Result<(), OpError> {
+    let clip = p.clip(id).ok_or(OpError::MissingClip(id))?;
+    let worked_on =
+        clip.stabilization.is_some() || clip.deflicker.is_some() || clip.slowmo || clip.cutout;
+    if worked_on {
+        return Err(OpError::Invalid(
+            "graphic: switch off stabilization, flicker removal, smooth slow motion and the cutout first",
+        ));
+    }
+    if clip.captions.is_some() {
+        return Err(OpError::Invalid(
+            "graphic: extract the sound first, its captions go with it",
+        ));
+    }
+    crate::links::loosen(p, id)
+}
+
 /// Turns a text, sticker or photo clip into a graphic of one node that looks the same.
 pub(crate) fn convert(p: &mut Project, id: Id) -> Result<(), OpError> {
     let refused = |why| Err(OpError::Invalid(why));
+    leave_media(p, id)?;
     let node_id = p.alloc_id();
     let canvas = [p.canvas.width, p.canvas.height].map(f64::from);
     let assets = std::mem::take(&mut p.assets);

@@ -381,6 +381,13 @@ pub enum AgentEdit {
         /// Keeps the texts of a graphic still
         still_text: Option<bool>,
     },
+    /// Show a clip on the screen of a `phone`, `phone_punch_hole`, `tablet`, `laptop` or
+    /// `monitor`; then set `device.*`
+    Device {
+        clip: Ref,
+        /// What suits the clip without it
+        model: Option<String>,
+    },
     /// Then set `mask.*`; leave `shape` out to remove it
     Mask {
         clip: Ref,

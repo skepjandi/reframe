@@ -140,6 +140,10 @@ kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle {
         | image { asset, fit: contain | cover | stretch, corner_radius }
         | mark { on, shape: underline | circle | box | cross_out | highlight | arrow, words?, gap }
         | particles { look: snow | rain | dust | confetti | sparks | bubbles, count, speed, size, wind, colors[]?, seed }
+        | device { model: phone | phone_punch_hole | tablet | laptop | monitor, flat?, screen?, touches[], finish?,
+                   turn?, tilt?, roll?, zoom?, lens?, light?, shadow?, glare?, scroll? }
+Screen  media { asset, from?, speed?, fit? } | node { node }           // a node beside the device, which is not drawn itself
+Touch   { at, x, y, to?, duration? }                                  // times of the clip, places as fractions of the screen
 Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] }   // points are fractions of the node's box
 ```
 
@@ -153,9 +157,11 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 
 **The camera** looks at the middle of the graphic plus `x` and `y`, enlarges by `zoom` and turns the picture by `rotation`. Each of the topmost nodes follows by its `depth` *d*: it is moved by *d* times the way, turned by *d* times the angle and enlarged by zoom to the power of *d*. So 0 is exactly still and 1 exactly with the camera, and what covers the canvas at 1 also covers it at anything between. Keyframes are on the clip under `camera.x`, `camera.y`, `camera.zoom` and `camera.rotation`; ready moves are animations in the slot `whole` (below).
 
+**A device** is a phone, tablet, laptop or monitor in 3D, fitted into the box of its node however it is turned (`crates/core/src/graphic/device.rs`). No model copies a manufacturer's design. On its screen is a picture or a video of the project, or a node beside it, so a whole group can be animated on a screen. `from` is the moment of a video that is shown when the clip begins; it follows when the clip is trimmed or split, and so do the touches. A picture higher than the screen moves with `scroll`. `flat` draws a plain outline from the front. All numbers can have keyframes under `node.<id>.device.<name>`.
+
 **Text** breaks at the node's width, or at 90% of its parent's without one. `grow` makes the box as high as the text; `shrink` makes the letters smaller until they fit. Only the font knows how big text is, so `Graphic::layout(canvas, moment, measure)` takes that as a function. All other arithmetic is in the core, the same for player, export and editor.
 
-**Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`.
+**Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`, and `device.turn`, `.tilt`, `.roll`, `.zoom`, `.lens`, `.light`, `.shadow`, `.glare`, `.scroll`, `.finish`.
 
 **Limits:** 2,000 nodes, 1,000 particles in a node, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
 
@@ -191,6 +197,8 @@ Animation {
 | `once` | `pulse`, `shake`, `highlight`, `spin`, `path`, `morph` |
 | `loop` | `pulse`, `sway`, `float`, `spin`, `shake`, `blink`, `drift`, `wiggle` (steady noise), `sound_size`, `sound_glow`, `sound_move`, `sound_opacity`, `path`, `morph` |
 | `whole` | `push_in`, `pull_out`, `pan_left` `_right` `_up` `_down`, `drift`, `ken_burns`, `shake`, `travel` |
+
+Only for devices: `reveal` (turns into view) and `dive` (the picture moves into the screen until that fills the frame, or back out of it) for `in` and `out`, `turntable` and `hover` for `loop`.
 
 An unknown preset is kept and does nothing. At most 2,000 animations per clip.
 
@@ -363,6 +371,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `delete_node` | `clip`, `node` | with its children, their keyframes, and mattes that name them |
 | `set_graphic_size` | `clip`, `width`, `height`, `fit?` | the design size; nodes keep their places |
 | `set_graphic_camera` | `clip`, `camera` | where the camera looks when no animation moves it |
+| `put_on_device` | `clip`, `device?` | a video, photo, sticker, text or graphic goes on the screen of a device; the clip becomes a graphic. Refused for a clip that plays backwards or along a speed curve, has captions of its own, or is stabilized, deflickered, slowed down smoothly or cut out. Clips linked to it can no longer be linked: they follow it from the main track, and form a group with it elsewhere |
 | `convert_to_graphic` | `clip` | a text clip, picture sticker or photo becomes a graphic of one node that looks the same. Refused for photos with a crop, for text with a crop, a mask or a moved anchor, and for pictures of unknown size |
 | `add_marker` / `move_marker` / `remove_marker` | `time`, `label`, `color?` / `marker`, `time` / `marker` | |
 | `set_source_color` | `clip`, `source_color` | `automatic` converts HDR and wide-colour video, `off` shows its values as they are |

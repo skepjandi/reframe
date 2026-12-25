@@ -4,7 +4,7 @@
 
 The harness runs the benchmark examples in release mode and prints one Markdown report. It lives in two places:
 
-- `crates/render/examples/bench/main.rs` (24 cases): frame decode, seek, layers, graphics, preview, export, open.
+- `crates/render/examples/bench/main.rs` (25 cases): frame decode, seek, layers, graphics, preview, export, open.
 - `crates/session/examples/bench/main.rs` (9 cases): playback start, edit latency, timeline JSON, apply, import, memory.
 - `crates/xtask/src/bench.rs`: runs both, parses their JSON, compares budgets, prints the report.
 
@@ -62,6 +62,7 @@ A budget is compared only where a case measures the same quantity. See the decis
 | `graphic-title` | A graphic at 1080p: a bar with a shadow and two lines of text that move together. |
 | `graphic-chart-500` | A graphic at 1080p: 480 bars and 19 labels that stand still, and one line that moves. |
 | `graphic-blurred-background` | A graphic at 1080p: four soft shapes across the whole frame, one of them moving. |
+| `graphic-device` | A graphic at 1080p: a turned phone as high as the frame, with text on its screen, moving. |
 | `preview-100`, `preview-50`, `preview-25` | Playback-order frames at preview scale 100%, 50% and 25%. |
 | `preview-50-4k` | The same at 50% with a 4K file: 27 ms, against 73 ms at full size. |
 | `export-1080p30` | Wall time of a whole export of a 1080p30 project through the app's export path, preset `Mp4H264` with the default hardware policy. The sample is `realtime_factor` (media seconds / wall seconds). Matches the export 1080p30 budget. |
@@ -118,6 +119,7 @@ Measured on 2026-12-24, before any of the speed work (#134 to #139): a MacBook P
 | `graphic-title` | ms | 17.0 | - | added with #108, one run at a load of 7 |
 | `graphic-chart-500` | ms | 14.1 | - | the same |
 | `graphic-blurred-background` | ms | 34.7 | - | the same |
+| `graphic-device` | ms | 68.0 | - | added with #118, 2026-12-25, one run at a load of 19 |
 | `preview-100` | ms | 20.8 | 20.7 |  |
 | `preview-50` | ms | 19.9 | 19.8 | 7.6 ms since #135 |
 | `preview-25` | ms | 17.9 | 17.3 | a quarter of the size, nearly the same time; 5.1 ms since #135 |

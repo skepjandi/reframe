@@ -21,6 +21,7 @@ use crate::color::Rgba;
 use crate::credit::Credit;
 use crate::effects::ParamValue;
 use crate::graphic::control::Control;
+use crate::graphic::device::Device;
 use crate::graphic::{Fit, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
@@ -470,6 +471,13 @@ pub enum Operation {
     SetGraphicCamera {
         clip: Id,
         camera: Camera,
+    },
+    /// Puts what a clip shows on the screen of a device: a video, a photo, a sticker, a text or a
+    /// graphic. The clip becomes a graphic; what `device` has on its screen does not count.
+    PutOnDevice {
+        clip: Id,
+        #[serde(default)]
+        device: Device,
     },
     /// Turns a text, picture sticker or photo clip into a graphic that looks the same.
     ConvertToGraphic {

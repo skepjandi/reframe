@@ -6,6 +6,7 @@
 //! Durations are exchanged in **seconds** (`type: "seconds"`) so QML never converts ticks;
 //! colours are `#RRGGBB[AA]` strings.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
@@ -14,9 +15,12 @@ use reframe_core::brand::TypeRole;
 use reframe_core::clip::{Deflicker, SourceColor, Stabilization};
 use reframe_core::color::Rgba;
 use reframe_core::effects::ParamValue;
-use reframe_core::graphic::{Place, TextFit};
+use reframe_core::graphic::device::{Device, DeviceModel};
+use reframe_core::graphic::{NodeKind, NodeProperty, Place, TextFit};
 use reframe_core::keyframe::{KeyValue, ValueKind};
-use reframe_core::motion::{AnimationPreset, AnimationSlot};
+use reframe_core::motion::{
+    Animation, AnimationPreset, AnimationSlot, DEVICE_IN_OUT, DEVICE_LOOPS,
+};
 use reframe_core::op::Edge;
 use reframe_core::property::{MaskParam, PropertyPath};
 use reframe_core::rational::Rational;
@@ -25,7 +29,7 @@ use reframe_core::text::{BOLD, CharAnimation, REGULAR, TextArea};
 use reframe_core::visual::{AdjustmentParam, Filter, Mask, MaskShape, Transition};
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, TICKS_PER_SECOND, Ticks};
 use reframe_fx::effects::{self, ParamKind};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::error::{AppError, Result};
 use crate::registries::{blend_name, humanize, voice_ids};
@@ -141,6 +145,7 @@ fn speed_curve_name(clip: &Clip) -> &'static str {
 /// The current value of `path` on `clip`, sampled from the keyframes at `at` (clip-relative)
 /// when the property is animated.
 pub fn get(clip: &Clip, path: &str, at: Option<Ticks>) -> Result<Value> {
+    let path = &*resolved(clip, path);
     if let Some(at) = at
         && let Ok(parsed) = PropertyPath::from_str(path)
         && let Some(track) = clip.keyframes.get(&parsed)
@@ -241,7 +246,174 @@ fn get_nested(clip: &Clip, path: &str) -> Result<Value> {
     if let Some(name) = path.strip_prefix("text.") {
         return get_text(clip, path, name);
     }
+    if let Some((node, device, name)) = device_part(clip, path) {
+        return get_device(clip, node, device, name).ok_or_else(|| unknown(path));
+    }
     Err(unknown(path))
+}
+
+// ------------------------------------------------------------------ devices
+
+/// The first device in a graphic clip.
+pub fn device_of(clip: &Clip) -> Option<(Id, &Device)> {
+    let ClipKind::Graphic(graphic) = &clip.kind else {
+        return None;
+    };
+    let mut found = None;
+    graphic.visit(&mut |node| {
+        if let NodeKind::Device(device) = &node.kind {
+            found.get_or_insert((node.id, &**device));
+        }
+    });
+    found
+}
+
+/// `device.turn` is short for `node.<id>.device.turn` of the clip's first device.
+pub fn resolved<'p>(clip: &Clip, path: &'p str) -> Cow<'p, str> {
+    match device_of(clip) {
+        Some((node, _)) if path.starts_with("device.") => format!("node.{}.{path}", node.0).into(),
+        _ => path.into(),
+    }
+}
+
+/// The device that `path` is about, and the name of the property after `device.`.
+fn device_part<'c, 'p>(clip: &'c Clip, path: &'p str) -> Option<(Id, &'c Device, &'p str)> {
+    let (id, name) = path.strip_prefix("node.")?.split_once(".device.")?;
+    let id = Id(id.parse().ok()?);
+    let ClipKind::Graphic(graphic) = &clip.kind else {
+        return None;
+    };
+    match &graphic.node(id)?.kind {
+        NodeKind::Device(device) => Some((id, device, name)),
+        _ => None,
+    }
+}
+
+/// The slots of a device's own animations, by the names of their properties.
+const DEVICE_MOVES: [(&str, AnimationSlot, [&str; 2]); 3] = [
+    ("entrance", AnimationSlot::In, DEVICE_IN_OUT),
+    ("exit", AnimationSlot::Out, DEVICE_IN_OUT),
+    ("movement", AnimationSlot::Loop, DEVICE_LOOPS),
+];
+
+fn device_move<'c>(
+    clip: &'c Clip,
+    node: Id,
+    slot: AnimationSlot,
+    of: [&str; 2],
+) -> Option<&'c Animation> {
+    clip.animations.iter().find(|animation| {
+        animation.node == Some(node)
+            && animation.slot == slot
+            && of.contains(&animation.preset.as_str())
+    })
+}
+
+fn get_device(clip: &Clip, node: Id, device: &Device, name: &str) -> Option<Value> {
+    if let Some((_, slot, of)) = DEVICE_MOVES.iter().find(|(known, ..)| *known == name) {
+        let preset = device_move(clip, node, *slot, *of).map(|a| a.preset.as_str());
+        return Some(json!(preset.unwrap_or(NONE)));
+    }
+    Some(match name {
+        "model" => json!(device.model.name()),
+        "flat" => json!(device.flat),
+        _ => {
+            let property = format!("device.{name}").parse().ok()?;
+            key_json(clip.base_key_value(&PropertyPath::Node { node, property })?)
+        }
+    })
+}
+
+fn set_device(clip: &Clip, path: &str, value: &Value) -> Result<Operation> {
+    let (node, device, name) = device_part(clip, path).ok_or_else(|| unknown(path))?;
+    if let Some((_, slot, of)) = DEVICE_MOVES.iter().find(|(known, ..)| *known == name) {
+        let preset = string(path, value)?;
+        if preset != NONE && !of.contains(&preset) {
+            let what = format!("there is no {name} {preset:?} for a device");
+            return Err(AppError::missing(what));
+        }
+        let mut ops = Vec::new();
+        if let Some(old) = device_move(clip, node, *slot, *of) {
+            ops.push(Operation::RemoveAnimation {
+                clip: clip.id,
+                animation: old.id,
+            });
+        }
+        if preset != NONE {
+            let length = match slot {
+                AnimationSlot::Loop => 6,
+                _ => 1,
+            };
+            let length = Ticks(length * TICKS_PER_SECOND);
+            ops.push(Operation::AddAnimations {
+                clip: clip.id,
+                animations: vec![Animation {
+                    node: Some(node),
+                    ..Animation::new(preset, *slot, length)
+                }],
+            });
+        }
+        return Ok(Operation::Batch { ops });
+    }
+    let kind = match name {
+        "model" => {
+            let given = string(path, value)?;
+            if !DeviceModel::ALL.iter().any(|model| model.name() == given) {
+                return Err(AppError::missing(format!("there is no device {given:?}")));
+            }
+            json!({ "model": given })
+        }
+        "flat" => json!({ "flat": boolean(path, value)? }),
+        _ if get_device(clip, node, device, name).is_none() => return Err(unknown(path)),
+        "finish" => json!({ "finish": color(path, value)?.to_string() }),
+        _ => json!({ name: number(path, value)? }),
+    };
+    Ok(Operation::UpdateNode {
+        clip: clip.id,
+        node,
+        changes: Map::from_iter([("kind".to_owned(), kind)]),
+    })
+}
+
+fn device_defs(node: Id, device: &Device) -> Vec<Def> {
+    let own = Device::default();
+    let path = |name: &str| format!("node.{}.device.{name}", node.0);
+    let row = |property: NodeProperty, label, step, default, unit| {
+        let path = format!("node.{}.{property}", node.0);
+        num(&path, label, property.range(), step, default, unit)
+    };
+    let models = DeviceModel::ALL.map(|model| model.name().to_owned());
+    let mut defs = vec![
+        choice(&path("model"), "Device", models.into(), own.model.name()),
+        flag(&path("flat"), "Flat outline", false),
+        def(
+            &path("finish"),
+            "Finish",
+            "color",
+            json!(own.finish.to_string()),
+        ),
+    ];
+    for (name, _, presets) in DEVICE_MOVES {
+        let mut options = vec![NONE.to_owned()];
+        options.extend(presets.map(str::to_owned));
+        defs.push(choice(&path(name), &humanize(name), options, NONE));
+    }
+    use NodeProperty as P;
+    let degrees = Some("°");
+    if !device.flat {
+        defs.push(row(P::DeviceTurn, "Turn", 1.0, own.turn, degrees));
+        defs.push(row(P::DeviceTilt, "Tilt", 1.0, own.tilt, degrees));
+    }
+    defs.push(row(P::DeviceRoll, "Roll", 1.0, own.roll, degrees));
+    defs.push(row(P::DeviceZoom, "Zoom", 0.01, own.zoom, Some("x")));
+    if !device.flat {
+        defs.push(row(P::DeviceLens, "Lens", 1.0, own.lens, degrees));
+        defs.push(row(P::DeviceLight, "Light", 1.0, own.light, degrees));
+        defs.push(row(P::DeviceShadow, "Shadow", 0.01, own.shadow, None));
+        defs.push(row(P::DeviceGlare, "Reflection", 0.01, own.glare, None));
+    }
+    defs.push(row(P::DeviceScroll, "Scroll", 0.01, own.scroll, None));
+    defs
 }
 
 /// The length of the transition or animation a `*.duration` path names.
@@ -396,6 +568,7 @@ pub fn set_operation(
         .timeline
         .clip(clip_id)
         .ok_or_else(|| AppError::missing(format!("clip {} does not exist", clip_id.0)))?;
+    let path = &*resolved(clip, path);
     let c = clip_id;
     let t = clip.transform;
     let mut audio = clip.audio.clone();
@@ -622,6 +795,7 @@ pub fn set_operation(
         }
         p if p.starts_with("effect.") => set_effect(clip, p, value)?,
         p if p.starts_with("text.") => set_text(clip, p, value)?,
+        p if p.starts_with("node.") => set_device(clip, p, value)?,
         _ => return Err(unknown(path)),
     })
 }
@@ -1238,6 +1412,9 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                 None,
             )],
         ));
+    }
+    if let Some((node, device)) = device_of(clip) {
+        out.insert(0, section("device", "Device", device_defs(node, device)));
     }
     if is_text(clip) {
         // the words come before where they stand

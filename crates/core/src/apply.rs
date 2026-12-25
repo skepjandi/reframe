@@ -750,6 +750,7 @@ impl Run {
             O::SetGraphicCamera { clip, camera } => {
                 with_clip_result(p, *clip, |c| nodes::film(c, *camera))
             }
+            O::PutOnDevice { clip, device } => nodes::put_on_device(p, *clip, device.clone()),
             O::ConvertToGraphic { clip } => nodes::convert(p, *clip),
 
             O::AddMarker {

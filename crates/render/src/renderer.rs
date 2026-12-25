@@ -38,6 +38,8 @@ use reframe_core::Background as CoreBackground;
 use reframe_core::analysis::{Brightness, CameraPath};
 use reframe_core::caption::{CaptionStyle, Cue};
 use reframe_core::clip::{Clip, ClipKind, SourceColor};
+use reframe_core::graphic::NodeKind;
+use reframe_core::graphic::device::Screen;
 use reframe_core::motion::{DEAF, Motion};
 use reframe_core::project::{AssetKind, MAX_NESTING, Project, Timeline, Track};
 use reframe_core::property::PropertyPath;
@@ -54,6 +56,7 @@ use reframe_media::HdrToSdr;
 
 use crate::convert;
 use crate::error::{RenderError, Result};
+use crate::graphic::device::screen_time;
 use crate::kind::{Draw, kind_of, light_of, with_kind};
 use crate::look;
 use crate::mix::{Card, Stack};
@@ -910,7 +913,7 @@ impl Renderer {
     }
 
     /// A reader for the video pictures of render `frame`.
-    fn reader(&self, frame: u64, use_proxies: bool) -> VideoReader<'_> {
+    pub(crate) fn reader(&self, frame: u64, use_proxies: bool) -> VideoReader<'_> {
         VideoReader {
             root: &self.root,
             state: &self.state,
@@ -937,10 +940,10 @@ impl Renderer {
                 continue;
             }
             let rel = Ticks(t.0 - clip.start.0);
-            if let Ok(Some(picture)) = self.picture(ctx, clip, rel)
-                && !wanted.contains(&picture)
-            {
-                wanted.push(picture);
+            for picture in self.pictures(ctx, clip, rel) {
+                if !wanted.contains(&picture) {
+                    wanted.push(picture);
+                }
             }
         }
         wanted
@@ -1053,6 +1056,60 @@ impl Renderer {
         });
     }
 
+    /// The video pictures that a clip shows at `rel`: its own, or those on the screens of devices.
+    fn pictures(&self, ctx: &Ctx<'_>, clip: &Clip, rel: Ticks) -> Vec<Picture> {
+        let ClipKind::Graphic(graphic) = &clip.kind else {
+            return self
+                .picture(ctx, clip, rel)
+                .ok()
+                .flatten()
+                .into_iter()
+                .collect();
+        };
+        let mut found = Vec::new();
+        graphic.visit(&mut |node| {
+            let NodeKind::Device(device) = &node.kind else {
+                return;
+            };
+            if let (
+                Some(Screen::Media {
+                    asset, from, speed, ..
+                }),
+                false,
+            ) = (&device.screen, node.hidden)
+                && let Ok(file) =
+                    source::resolve(&self.root, &self.state, ctx.project, clip.id.0, *asset)
+                && file.kind == AssetKind::Video
+            {
+                let time = screen_time(*from, *speed, rel);
+                found.push(self.screen_picture(ctx, clip, file, time));
+            }
+        });
+        found
+    }
+
+    /// A picture of a video on the screen of a device. A preview reads it smaller, but at least as
+    /// large as the whole canvas is.
+    pub(crate) fn screen_picture(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        asset: source::Resolved,
+        time: Ticks,
+    ) -> Picture {
+        let probe = source::probe(&self.state, &asset).ok();
+        let video = probe.as_ref().and_then(|probe| probe.video.as_ref());
+        let longest = video.map_or(0, |video| video.width.max(video.height));
+        let wanted = ctx.w.max(ctx.h).max(1);
+        let fits = |by: &u32| ctx.scale < 1.0 && longest / by >= wanted;
+        Picture {
+            time,
+            shrink: [8, 4, 2].into_iter().find(fits).unwrap_or(1),
+            hdr_to_sdr: self.hdr_to_sdr(clip),
+            asset,
+        }
+    }
+
     /// The video picture that a media clip shows at `rel`.
     fn picture(&self, ctx: &Ctx<'_>, clip: &Clip, rel: Ticks) -> Result<Option<Picture>> {
         let ClipKind::Media { asset } = &clip.kind else {
@@ -1121,11 +1178,8 @@ impl Renderer {
         wanted.clear();
         let tracks = project.timeline.tracks().filter(|(track, _)| !track.hidden);
         for clip in tracks.flat_map(|(track, _)| &track.clips) {
-            if t < clip.start
-                && clip.start.0 <= soon
-                && let Ok(Some(picture)) = self.picture(&ctx, clip, Ticks::ZERO)
-            {
-                wanted.push(picture);
+            if t < clip.start && clip.start.0 <= soon {
+                wanted.extend(self.pictures(&ctx, clip, Ticks::ZERO));
             }
         }
         wanted.truncate(BUDGET.decoders / 2);
