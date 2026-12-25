@@ -43,6 +43,26 @@ fn a_file_is_seen_and_heard_before_it_is_placed() {
 }
 
 #[test]
+fn a_missing_file_is_named_without_the_folders_of_the_computer() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+    let project = bench.folder.path().join("project");
+    std::fs::remove_file(project.join("media").join("beach.mp4")).unwrap();
+    let private = bench.folder.path().file_name().unwrap().to_str().unwrap();
+    let private = private.to_owned();
+    for (tool, arguments) in [
+        ("look", json!({ "at": ["1"] })),
+        ("listen", json!({})),
+        ("export", json!({ "name": "cut" })),
+    ] {
+        let error = bench.fails(tool, arguments);
+        assert!(error.message.contains("beach.mp4"), "{tool}: {error}");
+        assert!(!error.message.contains(&private), "{tool}: {error}");
+    }
+}
+
+#[test]
 fn a_short_part_can_be_watched_with_its_sound() {
     let mut bench = Bench::new();
     let video = bench.video.0;

@@ -14,7 +14,7 @@ use crate::apply::{self, MAX_EDITS};
 use crate::check::CheckEdit;
 use crate::draft::Draft;
 use crate::edit::AgentEdit;
-use crate::error::{Code, Result, ToolError};
+use crate::error::{Code, PrivateFolders, Result, ToolError};
 use crate::export::Export;
 use crate::find::FindMedia;
 use crate::graphic::EditGraphic;
@@ -201,6 +201,16 @@ impl Call {
     /// Carries the call out for `turn`, the running turn of the session. Only
     /// [`crate::policy::Policy`] may ask for that.
     pub(crate) fn start(&self, state: &mut EditorState, turn: &str) -> Result<Started> {
+        let folders = PrivateFolders::of(state);
+        match self.begin(state, turn) {
+            Ok(Started::Work(work)) => Ok(Started::Work(Box::new(move |cancel| {
+                work(cancel).map_err(|error| folders.hide(error))
+            }))),
+            started => started.map_err(|error| folders.hide(error)),
+        }
+    }
+
+    fn begin(&self, state: &mut EditorState, turn: &str) -> Result<Started> {
         Ok(match self {
             Call::GetProject(args) => Started::Done(read::project(state, args)?),
             Call::GetClips(args) => Started::Done(read::clips(state, args)?),

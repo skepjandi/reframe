@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(tools): error messages for an agent leave out the folders of your computer
+
+**Area:** `fix(tools)`
+
+- When a media file was missing, the error an agent got held the full path of the project, and with it the name of your account. The built-in agent sends such answers to the AI provider you set up. A file is now named as the project knows it, and the home folder is left out of every error of a tool.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
