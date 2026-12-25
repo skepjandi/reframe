@@ -23,6 +23,8 @@ unsafe extern "C" {
     fn reframe_register_image_providers(engine: *mut core::ffi::c_void);
     /// Defined in `cpp/frame_provider.cpp`: the Reframe icon for windows, the dock and the taskbar.
     fn reframe_set_window_icon();
+    /// Defined in `cpp/frame_provider.cpp`. Before the application, which starts threads.
+    fn reframe_choose_qml_code();
     /// Defined in `cpp/hdr_window.cpp`.
     fn reframe_watch_hdr_windows();
     /// Defined in `cpp/language.cpp`: the engine whose texts change with the language.
@@ -142,6 +144,10 @@ where
         return code;
     }
     let mode = Mode::from_args(&text_args);
+    // SAFETY: takes no arguments and sets an environment variable, which must not meet a thread that
+    // reads one. Qt starts its threads with the application below, and we have started none. On Android
+    // there are those of the system, where Qt's own loader sets variables in the same way.
+    unsafe { reframe_choose_qml_code() };
     let mut app = app_args::gui_application_with_args(args);
     #[cfg(target_os = "android")]
     share_android_context();

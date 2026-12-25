@@ -111,7 +111,7 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 | 7 | **Scope.** A full-featured editor is a large team's product | — | Phases, a measured feature checklist, the 20 features most users touch first (Phase 2 and 3) |
 | 8 | **Look-alike and trademark.** Matching capabilities is fine; copying other products' assets, names or trade dress is not | — | Own assets with provenance; no third-party marks; the name "reframe" needs a trademark search (open question) |
 | 9 | **Pre-1.0 or rc dependencies.** `cxx-qt` 0.10, `ort` 2.0.0-rc | crates.io (read 2026-11-28) | Exact pins, decision-log exceptions with exit plans, behind traits |
-| 10 | **Qt minor-version regressions.** One iOS report: Qt 6.9.3 worked, 6.10.1 showed UI errors | issue #1250 | Pin the Qt minor per platform and bump deliberately |
+| 10 | **Qt minor-version regressions.** One iOS report: Qt 6.9.3 worked, 6.10.1 showed UI errors | issue #1250 | Pin the Qt minor per platform and bump deliberately. Staying has a price too: 6.9.3 has a garbage collector that can loop for ever ([Qt Shell](./qt-shell.md#qt-version-and-modules)); 6.10.3 has the repair |
 
 ## Open questions
 
