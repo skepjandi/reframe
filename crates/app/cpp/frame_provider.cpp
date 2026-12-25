@@ -4,10 +4,12 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
+#include <QLibraryInfo>
 #include <QQmlApplicationEngine>
 #include <QQuickImageProvider>
 #include <QSize>
 #include <QString>
+#include <QVersionNumber>
 
 #include <cstring>
 #include <utility>
@@ -61,6 +63,15 @@ extern "C" void reframe_register_image_providers(void* engine) {
     e->addImageProvider(QStringLiteral("scopes"), new ReframeImageProvider(QStringLiteral("scopes")));
     e->addImageProvider(QStringLiteral("thumbs"), new ReframeImageProvider(QStringLiteral("thumbs")));
     e->addImageProvider(QStringLiteral("waveforms"), new ReframeImageProvider(QStringLiteral("waveforms")));
+}
+
+// Before Qt 6.10.3 the garbage collector can loop for ever, and take all memory, when it runs while a
+// natively compiled QML function holds a list or an object (qtdeclarative 3179d424b8, 8e5e37aa15).
+// There the functions run from their bytecode, which is compiled ahead of time all the same.
+extern "C" void reframe_choose_qml_code() {
+    if (QLibraryInfo::version() < QVersionNumber(6, 10, 3) && !qEnvironmentVariableIsSet("QML_DISK_CACHE")) {
+        qputenv("QML_DISK_CACHE", "aot-bytecode,qmlc");
+    }
 }
 
 extern "C" void reframe_set_window_icon() {

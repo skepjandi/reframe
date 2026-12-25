@@ -456,6 +456,12 @@ No helper is part of reframe yet.
 
 Not verified: phones.
 
+### fix(app): the app no longer takes all memory at rare moments
+
+**Area:** `fix(app)`
+
+- A mistake in Qt 6.9.3 could make the app hang, take all memory and stop, in any panel and only rarely. The app now avoids the part of Qt that has it. Versions of the app built with Qt 6.9.3 are affected, on every platform.
+
 ### feat(ui): edit graphics by hand on the player
 
 **Area:** `feat(ui)`, `feat(core)`

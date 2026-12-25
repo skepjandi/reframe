@@ -557,8 +557,9 @@ QtObject {
         var normal = '{ range: "normal", precision: "standard", blending: "classic" }'
         var canvas = t.make('CanvasPanel { x: 0; y: 0; width: 360; height: 900; property var log: [];'
             + ' project: ({ width: 1920, height: 1080, fps_num: 30, fps_den: 1, background: { solid: "#000000" }, color: ' + normal + ', tried_color: null, hdr_video_count: 2 });'
-            + ' onColorTried: c => { log.push(["try", c === null ? null : c.range]); project = Object.assign({}, project, { tried_color: c }) }'
-            + ' onColorPicked: c => { log.push(["set", c.range, c.precision, c.blending]); project = Object.assign({}, project, { color: c, tried_color: null }) } }')
+            // The collector runs while the panel still holds what it sends, as it may at any time.
+            + ' onColorTried: c => { gc(); log.push(["try", c === null ? null : c.range]); project = Object.assign({}, project, { tried_color: c }) }'
+            + ' onColorPicked: c => { gc(); log.push(["set", c.range, c.precision, c.blending]); project = Object.assign({}, project, { color: c, tried_color: null }) } }')
         t.settle()
         var range = findByName(canvas, "Brightness range")
         t.check(findByName(canvas, "Mark what is brighter than white") === null, "a normal project has no HDR helpers")
