@@ -30,7 +30,7 @@ pub struct ModelEntry {
     pub id: String,
     /// What a person calls it.
     pub name: String,
-    /// Product feature this model serves (`transcribe`, `voice-activity`, `matte`, ...).
+    /// Product feature this model serves (`transcribe`, `voice-activity`, `matte`, `faces`).
     pub feature: String,
     /// File name inside the store directory (no path separators).
     pub file: String,
@@ -43,7 +43,7 @@ pub struct ModelEntry {
     pub source_url: String,
     /// Text for the About screen.
     pub attribution: String,
-    /// Runtime that loads the file (`tract-onnx`, `whisper.cpp`).
+    /// Runtime that loads the file (`tract-onnx`, `tract-tflite`, `whisper.cpp`).
     pub runtime: String,
 }
 
@@ -537,6 +537,7 @@ mod tests {
             "whisper-base-q5_1",
             "silero-vad-ggml",
             "u2netp",
+            "face-landmarker",
         ] {
             let e = m.get(id).expect(id);
             assert!(e.license == "MIT" || e.license == "Apache-2.0");

@@ -178,7 +178,7 @@
 **MediaPipe**
 - Maintainer statement (`google-ai-edge/mediapipe` #6355, 2026-10-05): "Our source and the models (unless otherwise noted) are licensed under Apache2." Earlier (`mediapipe-samples` #407): "The underlying models are all apache 2.0 licensed."
 - **Gap:** no explicit licence statement exists for the combined `.task` bundles. Component model cards say Apache-2.0. Another user asked this on 2026-10-21 with no answer. Mark the `.task` bundles as **UNVERIFIED**.
-- **Closed for the face landmarker (2026-12-25):** [litert-community/MediaPipe-FaceLandmarker](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) states Apache-2.0 for `face_landmarker.task` itself, the same file as Google's by its SHA-256. It was put there on 2026-11-19 by a maintainer of MediaPipe. The organisation is not marked as verified by Hugging Face. **The owner's yes is still missing** (section 12), so the app does not offer it.
+- **Closed for the face landmarker (2026-12-25):** [litert-community/MediaPipe-FaceLandmarker](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) states Apache-2.0 for `face_landmarker.task` itself, the same file as Google's by its SHA-256. It was put there on 2026-11-19 by a maintainer of MediaPipe. The organisation is not marked as verified by Hugging Face. **The owner said yes on 2026-12-25**, so the app offers it: a download of 3.8 MB after the user agrees. The file itself holds no licence text; this rests on that page, the model cards of its parts and the maintainers' statement above. Hands and poses stay **UNVERIFIED**.
 - The Web SDK has telemetry and privacy-notice issues. The raw model files do not.
 - **Files** (`https://storage.googleapis.com/mediapipe-models/<path>`). GCS publishes MD5, not SHA-256.
 
@@ -373,7 +373,7 @@ In brackets: 95% intervals, which take the pictures as independent. Pictures of 
 
 **Store size limits (concepts only):** keep the installer small and treat everything marked Optional as an on-demand download pack. The platform mechanisms are Android Play Asset Delivery and iOS On-Demand Resources. Models over ~100 MB (BiRefNet fp16, Demucs, Kokoro fp16, Supertonic, whisper-small or larger, SAM 2) must be packs or user-placed.
 
-**Do not ship without legal sign-off:** Piper voices (the lessac chain), any MUSDB-trained stem model, any espeak-ng-linked TTS path, RIFE/FILM/IFRNet weights (Vimeo-90K provenance unverified), MediaPipe `.task` bundles (no explicit bundle licence; the face landmarker has one now, see section 6, and waits for the owner's yes), and Supertonic (OpenRAIL-M).
+**Do not ship without legal sign-off:** Piper voices (the lessac chain), any MUSDB-trained stem model, any espeak-ng-linked TTS path, RIFE/FILM/IFRNet weights (Vimeo-90K provenance unverified), MediaPipe `.task` bundles for hands and poses (no explicit bundle licence; the face landmarker has one and the owner's yes, see section 6), and Supertonic (OpenRAIL-M).
 
 ## Gaps
 - Sizes: Piper voices, YOLOX, RT-DETR, RTMPose, RIFE ncnn `.bin`, FILM, DA3 ONNX, nnnoiseless `weights.rnn`.

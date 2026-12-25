@@ -108,6 +108,7 @@ fn installed_models_verify_against_the_manifest() {
         ("u2netp", "u2netp.onnx"),
         ("silero-vad-ggml", "ggml-silero-v6.2.0.bin"),
         ("whisper-tiny-q5_1", "ggml-tiny-q5_1.bin"),
+        ("face-landmarker", "face_landmarker.task"),
     ] {
         let Some(path) = model(file) else { continue };
         any = true;

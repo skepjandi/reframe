@@ -54,6 +54,19 @@ source_url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2ne
 attribution = "U2-Net-P (c) Xuebin Qin et al., Apache License 2.0; ONNX export hosted by danielgatis/rembg (MIT)."
 runtime = "tract-onnx"
 
+[[model]]
+id = "face-landmarker"
+name = "MediaPipe Face Landmarker"
+feature = "faces"
+file = "face_landmarker.task"
+size = 3758596
+sha256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/google-ai-edge/mediapipe/master/LICENSE"
+source_url = "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task"
+attribution = "MediaPipe Face Landmarker (c) The MediaPipe Authors (Google), Apache License 2.0; the unchanged file, hosted by litert-community on Hugging Face."
+runtime = "tract-tflite"
+
 # Components compiled into the binary that carry their own notice (shown on the About screen).
 [[notice]]
 name = "RNNoise weights (via nnnoiseless)"
