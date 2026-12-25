@@ -23,43 +23,43 @@ ColumnLayout {
     ActionRow {
         Layout.fillWidth: true
         icon: "audio-lines"
-        title: "Add audio from device"
-        subtitle: "Music, voice notes or sound effects"
-        name: "Add audio from device"
+        title: qsTr("Add audio from device")
+        subtitle: qsTr("Music, voice notes or sound effects")
+        name: qsTr("Add audio from device")
         onActivated: root.importRequested()
     }
     ActionRow {
         Layout.fillWidth: true
         icon: "package"
-        title: "Sounds and music in the library"
-        subtitle: "Effects and loops you may use in any video"
-        name: "Open sounds and music in the library"
+        title: qsTr("Sounds and music in the library")
+        subtitle: qsTr("Effects and loops you may use in any video")
+        name: qsTr("Open sounds and music in the library")
         onActivated: root.libraryRequested()
     }
     ActionRow {
         Layout.fillWidth: true
         icon: "sparkles"
-        title: "Suggest sounds"
-        subtitle: "Quiet effects on cuts, transitions and entrances"
-        name: "Suggest sounds for cuts and entrances"
+        title: qsTr("Suggest sounds")
+        subtitle: qsTr("Quiet effects on cuts, transitions and entrances")
+        name: qsTr("Suggest sounds for cuts and entrances")
         onActivated: root.suggestRequested()
     }
     ActionRow {
         Layout.fillWidth: true
         icon: "volume-2"
-        title: "Extract audio from clip"
-        subtitle: root.hasClip ? "Moves the clip's sound to its own track" : "Select a video clip first"
-        name: "Extract audio from selected clip"
+        title: qsTr("Extract audio from clip")
+        subtitle: root.hasClip ? qsTr("Moves the clip's sound to its own track") : qsTr("Select a video clip first")
+        name: qsTr("Extract audio from selected clip")
         enabled: root.hasClip
         onActivated: root.extractRequested()
     }
     ActionRow {
         Layout.fillWidth: true
         icon: root.recording ? "square" : "mic"
-        title: root.recording ? "Stop and add the voice-over" : "Record voice-over"
+        title: root.recording ? qsTr("Stop and add the voice-over") : qsTr("Record voice-over")
         enabled: root.canRecord
-        subtitle: !root.canRecord ? "Not on this device yet; import a recording instead"
-                  : root.recording ? "Recording from the microphone" : "Records while the project plays, from the playhead"
+        subtitle: !root.canRecord ? qsTr("Not on this device yet; import a recording instead")
+                  : root.recording ? qsTr("Recording from the microphone") : qsTr("Records while the project plays, from the playhead")
         name: title
         danger: root.recording
         chevron: false
@@ -69,7 +69,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.recording
         icon: "x"
-        title: "Discard the recording"
+        title: qsTr("Discard the recording")
         name: title
         chevron: false
         onActivated: root.recordCancelRequested()

@@ -9,8 +9,8 @@ import QtQuick.Controls
 Popup {
     id: root
     property string title: ""
-    property string acceptText: "OK"
-    property string rejectText: "Cancel"
+    property string acceptText: qsTr("OK")
+    property string rejectText: qsTr("Cancel")
     property bool destructive: false
     property bool acceptEnabled: true
     default property alias body: bodyArea.data

@@ -1,0 +1,321 @@
+Add
+Amber
+Amount
+Amplitude
+Angle
+Animated
+Animated GIF
+Animated WebP (graphics)
+Anticipate
+Ass
+Back
+Band
+Barn door horizontal
+Barn door vertical
+Basic
+Black & white
+Black and white threshold
+Bleach Bypass
+Bleed
+Blinds horizontal
+Blinds vertical
+Blink
+Blockbuster
+Bloom
+Blue
+Blur
+Blur dissolve
+Blur vignette
+Bold
+Bounce
+Box blur
+Brightness
+Bulge
+Camera shake
+Cave
+Center x
+Center y
+Char
+Checkerboard
+Chipmunk
+Chromatic aberration
+Cinematic
+Circle
+Clock wipe
+Color
+Color b
+Color burn
+Color dodge
+Color g
+Color r
+Colour
+Colour wash
+Comic Pop
+Contrast
+Cool
+Count
+Cross Process
+Cross zoom
+Cubic
+Cyan
+Cyberpunk
+Dark Label
+Darken
+Deep
+Deep Sea
+Density
+Difference
+Digital glitch
+Dip to black
+Dip to white
+Distort
+Draw
+Dream
+Drift
+Duotone
+Duration
+Dusk Roll
+Duty
+Dx
+Dy
+Ease in
+Ease in out
+Ease out
+Echo
+Edge detect
+Elastic
+Ember
+Emboss
+Exclusion
+Exposure
+FLAC audio
+Fade
+Fade In
+Faded Film
+Fall
+Film
+Film 400
+Film grain
+Fisheye lens
+Flash
+Flip horizontal
+Float
+Focus
+Frequency
+Fresh Green
+Frost
+Gap
+Gaussian blur
+Glacier
+Glitch
+Glitch slice
+Gloom
+Glow
+Golden Hour
+Grain
+Graphite
+Green
+Grow
+Halftone
+Hard Shadow
+Hard light
+Headline
+Heart
+Highlight
+Highlight b
+Highlight g
+Highlight r
+Highlights
+Hold
+Hue
+Inner
+Instant
+Intensity
+Invert
+Iris close
+Iris open
+Italic
+Jitter
+Kaleidoscope
+Ken burns
+Label
+Lean
+Length
+Level
+Levels
+Light
+Light Label
+Light leak
+Lighten
+Line
+Line jitter
+Linear
+Lrc
+Luma
+Luminosity
+M4A audio
+MKV (lossless)
+MOV (H.264)
+MOV (ProRes 4444)
+MP3 audio
+MP4 (H.264)
+MP4 (HEVC)
+Magenta
+Matte
+Megaphone
+Mid b
+Mid g
+Mid r
+Mirror
+Mix
+Mode
+Mono
+Mood
+Moonlight
+Mosaic tiles
+Motion blur
+Multiply
+Neon Blue
+Neon Green
+Neon Night
+Neon Pink
+Night Vision
+Noir
+Noise
+Normal
+Ogg audio
+Opacity
+Orange
+Outline
+Overlay
+PNG pictures, one per frame
+Pan down
+Pan left
+Pan right
+Pan up
+Paper
+Particles
+Pastel
+Pencil sketch
+Pill
+Pinch
+Pixelate
+Plain
+Pop
+Pop Words
+Posterize
+Print
+Pull out
+Pulse
+Purple
+Push down
+Push in
+Push left
+Push right
+Push up
+RGB shift
+Radial wipe
+Radius
+Rain
+Rate
+Rectangle
+Red
+Red Outline
+Retro
+Rgb split
+Ripple
+Rise
+Rise Lines
+Robot
+Rotation
+Saturation
+Scanlines
+Screen
+Seed
+Segments
+Sepia
+Shadow b
+Shadow g
+Shadow r
+Shadows
+Shake
+Sharpen
+Shift
+Silver
+Size
+Slices
+Slide
+Slide Words
+Slide down
+Slide left
+Slide right
+Slide up
+Snow
+Soft Shadow
+Soft glow
+Soft light
+Softness
+Solarize
+Spaced
+Spacing
+Sparks
+Speed
+Spin
+Spin blur
+Split horizontal
+Split vertical
+Spring bouncy
+Spring playful
+Spring smooth
+Spring snappy
+Srt
+Stamp
+Star
+Start
+Steps
+Strength
+Strobe
+Stylize
+Subtitle
+Sunlit
+Sunset Wash
+Sway
+Swirl
+Tasty
+Teal & Orange
+Telephone
+Temperature
+Threshold
+Tilt shift
+Tint
+Tritone
+Type
+Typewriter
+Underlined
+VHS tape
+Vertical
+Vignette
+Vintage
+Vivid
+Vtt
+WAV audio
+Warm
+Warmth
+Wave
+Wavelength
+WebM (AV1)
+WebM (VP9)
+Wiggle
+Wind
+Wipe diagonal
+Wipe down
+Wipe left
+Wipe right
+Wipe up
+Word
+Yellow
+Zoom
+Zoom blur
+Zoom in
+Zoom out
+Zoom pulse

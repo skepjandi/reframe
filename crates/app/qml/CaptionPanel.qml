@@ -34,12 +34,12 @@ ColumnLayout {
     function _key(cue) { return cue.id + ":" + cue.clip }
     function _planText(plan) {
         if (plan.attached === 0)
-            return "No caption lies on a clip with sound."
-        var parts = [plan.attached === 1 ? "1 caption will move with its clip." : plan.attached + " captions will move with their clips."]
+            return qsTr("No caption lies on a clip with sound.")
+        var parts = [plan.attached === 1 ? qsTr("1 caption will move with its clip.") : qsTr("%n captions will move with their clips.", "", plan.attached)]
         if (plan.shortened > 0)
-            parts.push(plan.shortened + (plan.shortened === 1 ? " reaches" : " reach") + " past the end of the clip and will be shortened.")
+            parts.push(plan.shortened === 1 ? qsTr("1 reaches past the end of the clip and will be shortened.") : qsTr("%n reach past the end of the clip and will be shortened.", "", plan.shortened))
         if (plan.left > 0)
-            parts.push(plan.left + (plan.left === 1 ? " has" : " have") + " no clip with sound and will stay in place.")
+            parts.push(plan.left === 1 ? qsTr("1 has no clip with sound and will stay in place.") : qsTr("%n have no clip with sound and will stay in place.", "", plan.left))
         return parts.join(" ")
     }
     property int fpsNum: 30
@@ -59,40 +59,40 @@ ColumnLayout {
     spacing: Theme.space1
     Segmented {
         Layout.fillWidth: true
-        name: "Caption language track"
-        model: [{ value: 0, label: "Primary" }, { value: 1, label: "Second language" }]
+        name: qsTr("Caption language track")
+        model: [{ value: 0, label: qsTr("Primary") }, { value: 1, label: qsTr("Second language") }]
         selection: root.lane
         onPicked: (index, value) => root.lanePicked(value)
     }
     Field {
         Layout.fillWidth: true
         visible: root.lane > 0
-        name: "Second language tag"
+        name: qsTr("Second language tag")
         text: root.language
-        placeholder: "e.g. es"
+        placeholder: qsTr("e.g. es")
         onEdited: value => root.language = value
     }
     ActionRow {
         visible: root.lane === 0
         Layout.fillWidth: true
         icon: "mic"
-        title: "Caption the speech"
-        subtitle: root.canTranscribe ? "Writes captions from the selected clip or media" : "Select a clip with sound first"
-        name: "Create captions from speech"
+        title: qsTr("Caption the speech")
+        subtitle: root.canTranscribe ? qsTr("Writes captions from the selected clip or media") : qsTr("Select a clip with sound first")
+        name: qsTr("Create captions from speech")
         enabled: root.canTranscribe
         onActivated: root.transcribeRequested()
     }
     ActionRow {
         Layout.fillWidth: true
         icon: "captions"
-        title: root.lane === 0 ? "Import primary captions" : "Import second-language captions"
-        subtitle: "SRT, VTT, LRC or ASS; no translation"
-        name: "Import captions"
+        title: root.lane === 0 ? qsTr("Import primary captions") : qsTr("Import second-language captions")
+        subtitle: qsTr("SRT, VTT, LRC or ASS; no translation")
+        name: qsTr("Import captions")
         onActivated: root.importRequested(root.lane, root.lane === 0 ? "" : root.language)
     }
     Segmented {
         Layout.fillWidth: true
-        name: "Caption export format"
+        name: qsTr("Caption export format")
         model: root.formats.map(function (f) { return { value: f, label: f.toUpperCase() } })
         selection: root.formats.indexOf(root.format)
         onPicked: (index, value) => root.formatPicked(value)
@@ -100,9 +100,9 @@ ColumnLayout {
     ActionRow {
         Layout.fillWidth: true
         icon: "download"
-        title: "Export selected caption track"
-        subtitle: root.laneCues.length + " lines as " + root.format.toUpperCase()
-        name: "Export selected caption track"
+        title: qsTr("Export selected caption track")
+        subtitle: qsTr("%n lines as %1", "", root.laneCues.length).arg(root.format.toUpperCase())
+        name: qsTr("Export selected caption track")
         enabled: root.laneCues.length > 0
         onActivated: root.exportRequested(root.lane)
     }
@@ -111,13 +111,13 @@ ColumnLayout {
         Field {
             id: cueText
             Layout.fillWidth: true
-            name: "New caption text"
-            placeholder: "Caption text"
+            name: qsTr("New caption text")
+            placeholder: qsTr("Caption text")
         }
         Btn {
-            text: "Add"
+            text: qsTr("Add")
             icon: "plus"
-            name: "Add caption to selected track"
+            name: qsTr("Add caption to selected track")
             enabled: cueText.text !== ""
             onActivated: {
                 root.addCueRequested(cueText.text, root.lane, root.lane === 0 ? "" : root.language)
@@ -129,9 +129,9 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root._loose && root.attachPlan === null
         icon: "link"
-        title: "Attach captions to clips"
-        subtitle: "They then follow every cut and move"
-        name: "Attach captions to clips"
+        title: qsTr("Attach captions to clips")
+        subtitle: qsTr("They then follow every cut and move")
+        name: qsTr("Attach captions to clips")
         onActivated: root.attachPlanRequested()
     }
     ColumnLayout {
@@ -147,14 +147,14 @@ ColumnLayout {
         }
         RowLayout {
             Btn {
-                text: "Attach"
-                name: "Attach captions"
+                text: qsTr("Attach")
+                name: qsTr("Attach captions")
                 visible: root.attachPlan !== null && root.attachPlan.attached > 0
                 onActivated: root.attachRequested()
             }
             Btn {
-                text: "Close"
-                name: "Close attach captions"
+                text: qsTr("Close")
+                name: qsTr("Close attach captions")
                 onActivated: root.attachPlan = null
             }
         }
@@ -162,10 +162,10 @@ ColumnLayout {
     ActionRow {
         Layout.fillWidth: true
         icon: "trash"
-        title: "Remove all captions"
+        title: qsTr("Remove all captions")
         danger: true
         chevron: false
-        name: "Remove all captions"
+        name: qsTr("Remove all captions")
         enabled: root.cues.length > 0
         onActivated: root.removeAllRequested()
     }
@@ -190,7 +190,7 @@ ColumnLayout {
                 border.color: Theme.border
                 Interactive {
                     anchors.fill: parent
-                    name: "Edit cue " + modelData.text + (modelData.clip !== null ? ", moves with its clip" : "")
+                    name: (modelData.clip !== null ? qsTr("Edit cue %1, moves with its clip") : qsTr("Edit cue %1")).arg(modelData.text)
                     onActivated: root.expandedCue = root.expandedCue === root._key(modelData) ? "" : root._key(modelData)
                     RowLayout {
                         anchors.fill: parent
@@ -212,15 +212,15 @@ ColumnLayout {
                 spacing: Theme.space1
                 Field {
                     Layout.fillWidth: true
-                    name: "Caption text"
+                    name: qsTr("Caption text")
                     follows: row.modelData.text
                     onCommitted: text => root.cueTextEdited(String(row.modelData.id), row.modelData.clip, text)
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    Txt { text: "Start (s)"; muted: true }
+                    Txt { text: qsTr("Start (s)"); muted: true }
                     NumberField {
-                        name: "Cue start seconds"
+                        name: qsTr("Cue start seconds")
                         follows: modelData.start_secs
                         from: 0
                         to: 100000
@@ -228,9 +228,9 @@ ColumnLayout {
                         decimals: 2
                         onEdited: value => root.cueTimeEdited(String(modelData.id), modelData.clip, value, modelData.end_secs)
                     }
-                    Txt { text: "End (s)"; muted: true }
+                    Txt { text: qsTr("End (s)"); muted: true }
                     NumberField {
-                        name: "Cue end seconds"
+                        name: qsTr("Cue end seconds")
                         follows: modelData.end_secs
                         from: 0
                         to: 100000
@@ -247,7 +247,7 @@ ColumnLayout {
                 }
                 ParamSlider {
                     Layout.fillWidth: true
-                    label: "Text size"
+                    label: qsTr("Text size")
                     from: 1
                     to: 4000
                     step: 1
@@ -257,16 +257,16 @@ ColumnLayout {
                     onMoved: value => root._styled(row.modelData, "size", value)
                 }
                 Check {
-                    text: "Bold"
-                    name: "Bold caption"
+                    text: qsTr("Bold")
+                    name: qsTr("Bold caption")
                     follows: row.modelData.style.bold
                     onToggled: value => root._styled(row.modelData, "bold", value)
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    IconBtn { icon: "scissors"; name: "Split cue at playhead"; onActivated: root.cueSplitRequested(String(modelData.id), modelData.clip) }
-                    IconBtn { icon: "merge"; name: "Merge cue with next"; onActivated: root.cueMergeRequested(String(modelData.id)) }
-                    IconBtn { icon: "trash"; name: "Remove cue"; onActivated: root.cueRemoveRequested(String(modelData.id)) }
+                    IconBtn { icon: "scissors"; name: qsTr("Split cue at playhead"); onActivated: root.cueSplitRequested(String(modelData.id), modelData.clip) }
+                    IconBtn { icon: "merge"; name: qsTr("Merge cue with next"); onActivated: root.cueMergeRequested(String(modelData.id)) }
+                    IconBtn { icon: "trash"; name: qsTr("Remove cue"); onActivated: root.cueRemoveRequested(String(modelData.id)) }
                 }
             }
         }

@@ -12,7 +12,7 @@ import QtQuick.Layouts
 //   keyframeToggled(path).
 ScrollArea {
     id: root
-    name: "Details"
+    name: qsTr("Details")
     property var inspector: ({ clip: null, sections: [] })
     property string focusSection: ""
     property var fonts: []
@@ -48,14 +48,14 @@ ScrollArea {
         propertyEdited(prop.path, Format.clamp(v, prop.min === null ? v : prop.min, prop.max === null ? v : prop.max))
     }
     function _fontOptions(current) {
-        var list = [{ value: "sans-serif", label: "Default (Noto Sans)" }]
+        var list = [{ value: "sans-serif", label: qsTr("Default (Noto Sans)") }]
         var known = current === "sans-serif"
         for (var i = 0; i < fonts.length; i++) {
             list.push({ value: fonts[i], label: fonts[i] })
             known = known || fonts[i] === current
         }
         if (!known)
-            list.push({ value: current, label: current + (fonts.length > 0 ? " (not installed)" : "") })
+            list.push({ value: current, label: current + (fonts.length > 0 ? qsTr(" (not installed)") : "") })
         return list
     }
     function _indexOf(list, value) {
@@ -157,7 +157,7 @@ ScrollArea {
                     KeyframeDiamond {
                         visible: prop.keyframable
                         keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
-                        Accessible.name: "Toggle keyframe for " + prop.label
+                        Accessible.name: qsTr("Toggle keyframe for %1").arg(prop.label)
                         onToggled: root.keyframeToggled(prop.path)
                     }
                 }
@@ -237,7 +237,7 @@ ScrollArea {
                     KeyframeDiamond {
                         visible: prop.keyframable
                         keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
-                        Accessible.name: "Toggle keyframe for " + prop.label
+                        Accessible.name: qsTr("Toggle keyframe for %1").arg(prop.label)
                         onToggled: root.keyframeToggled(prop.path)
                     }
                 }
@@ -283,7 +283,7 @@ ScrollArea {
                     KeyframeDiamond {
                         visible: prop.keyframable
                         keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
-                        Accessible.name: "Toggle keyframe for " + prop.label
+                        Accessible.name: qsTr("Toggle keyframe for %1").arg(prop.label)
                         onToggled: root.keyframeToggled(prop.path)
                     }
                 }
@@ -313,7 +313,7 @@ ScrollArea {
         width: root.width
         height: Math.max(implicitHeight, root.height)
         icon: "sliders-horizontal"
-        title: "Nothing selected"
-        hint: "Select a clip to edit it"
+        title: qsTr("Nothing selected")
+        hint: qsTr("Select a clip to edit it")
     }
 }

@@ -8,7 +8,7 @@ BottomSheet {
     property int current: 0
     signal created(int width, int height)
 
-    title: "New project"
+    title: qsTr("New project")
     autoHeight: true
     onAboutToShow: current = Math.max(0, _indexOf("vertical9x16"))
 
@@ -26,7 +26,7 @@ BottomSheet {
         Txt {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
-            text: "Canvas shape"
+            text: qsTr("Canvas shape")
             muted: true
             small: true
             font.weight: Font.Medium
@@ -47,7 +47,7 @@ BottomSheet {
                     readonly property real longSide: Theme.controlProminent
                     width: grid.cell
                     height: Theme.rowTall + Theme.space5
-                    name: "Canvas " + modelData.label
+                    name: qsTr("Canvas %1").arg(modelData.label)
                     selected: on
                     Accessible.role: Accessible.RadioButton
                     Accessible.checkable: true
@@ -100,7 +100,7 @@ BottomSheet {
             width: parent.width - 2 * Theme.space4
             visible: root.presets.length > 0
             text: root.presets.length > root.current
-                  ? root.presets[root.current].width + " × " + root.presets[root.current].height + " px" : ""
+                  ? qsTr("%1 × %2 px").arg(root.presets[root.current].width).arg(root.presets[root.current].height) : ""
             muted: true
             small: true
             mono: true
@@ -109,7 +109,7 @@ BottomSheet {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
             implicitHeight: Theme.rowTall
-            text: "Create project"
+            text: qsTr("Create project")
             icon: "plus"
             variant: "primary"
             enabled: root.presets.length > 0

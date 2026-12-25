@@ -6,7 +6,7 @@ import QtQuick.Controls
 // scroll range. Properties: name, horizontal (scroll sideways instead of down).
 Flickable {
     id: root
-    property string name: "Scrollable area"
+    property string name: qsTr("Scrollable area")
     property bool horizontal: false
     default property alias content: inner.data
 

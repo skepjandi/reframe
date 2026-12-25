@@ -7,7 +7,7 @@ import QtQuick.Controls
 // the kit comes with its role, and then follows the kit.
 Item {
     id: root
-    property string name: "Colour"
+    property string name: qsTr("Colour")
     property string follows: Format.hex(Theme.text)
     property bool alphaEnabled: true
     property var kit: null
@@ -55,7 +55,7 @@ Item {
                     delegate: ColorSwatch {
                         required property string modelData
                         value: Format.projectColor(root.kit[modelData], Theme.text)
-                        name: "Brand " + modelData
+                        name: qsTr("Brand %1").arg(modelData)
                         selected: root._role === modelData
                         onActivated: root.picked(root.kit[modelData] + " " + modelData)
                     }

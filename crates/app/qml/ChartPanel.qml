@@ -7,14 +7,14 @@ import QtQuick.Layouts
 //   changeRequested(data, set).
 ScrollArea {
     id: root
-    name: "Charts"
+    name: qsTr("Charts")
     property var chart: null
-    readonly property var kinds: [{ value: "bar", label: "Bars" }, { value: "line", label: "Line" },
-                                  { value: "area", label: "Area" }, { value: "donut", label: "Donut" },
-                                  { value: "progress", label: "Progress" }, { value: "number", label: "Big number" },
-                                  { value: "table", label: "Table" }, { value: "scatter", label: "Points" },
-                                  { value: "race", label: "Race" }]
-    readonly property string sample: "Month,Visitors\nJan,1200\nFeb,1850\nMar,2400\nApr,3100"
+    readonly property var kinds: [{ value: "bar", label: qsTr("Bars") }, { value: "line", label: qsTr("Line") },
+                                  { value: "area", label: qsTr("Area") }, { value: "donut", label: qsTr("Donut") },
+                                  { value: "progress", label: qsTr("Progress") }, { value: "number", label: qsTr("Big number") },
+                                  { value: "table", label: qsTr("Table") }, { value: "scatter", label: qsTr("Points") },
+                                  { value: "race", label: qsTr("Race") }]
+    readonly property string sample: qsTr("Month,Visitors\nJan,1200\nFeb,1850\nMar,2400\nApr,3100")
     property string kind: "bar"
     property bool values: false
     property bool stacked: false
@@ -56,9 +56,9 @@ ScrollArea {
         spacing: Theme.space2
         RowLayout {
             Layout.fillWidth: true
-            Txt { text: "Kind"; muted: true; Layout.fillWidth: true }
+            Txt { text: qsTr("Kind"); muted: true; Layout.fillWidth: true }
             Dropdown {
-                name: "Kind of chart"
+                name: qsTr("Kind of chart")
                 model: root.kinds
                 selection: root._kindIndex()
                 onPicked: (index, value) => { root.kind = value; root._change() }
@@ -69,13 +69,13 @@ ScrollArea {
             wrapMode: Text.WordWrap
             muted: true
             small: true
-            text: "Type the numbers, or paste cells from a spreadsheet or a CSV file. Names in the first row, labels in the first column."
+            text: qsTr("Type the numbers, or paste cells from a spreadsheet or a CSV file. Names in the first row, labels in the first column.")
         }
         TextArea {
             id: table
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.rowTall * 4
-            Accessible.name: "Numbers of the chart"
+            Accessible.name: qsTr("Numbers of the chart")
             text: root.sample
             wrapMode: TextArea.NoWrap
             color: Theme.text
@@ -94,21 +94,21 @@ ScrollArea {
         Field {
             id: titleField
             Layout.fillWidth: true
-            name: "Title of the chart"
-            placeholder: "Title"
+            name: qsTr("Title of the chart")
+            placeholder: qsTr("Title")
             onAccepted: root._change()
         }
         Field {
             id: sourceField
             Layout.fillWidth: true
-            name: "Source of the numbers"
-            placeholder: "Source of the numbers"
+            name: qsTr("Source of the numbers")
+            placeholder: qsTr("Source of the numbers")
             onAccepted: root._change()
         }
         Repeater {
-            model: [{ key: "values", label: "Write the numbers", kinds: ["bar", "line", "area", "donut"] },
-                    { key: "stacked", label: "On top of each other", kinds: ["bar", "area"] },
-                    { key: "horizontal", label: "From left to right", kinds: ["bar"] }]
+            model: [{ key: "values", label: qsTr("Write the numbers"), kinds: ["bar", "line", "area", "donut"] },
+                    { key: "stacked", label: qsTr("On top of each other"), kinds: ["bar", "area"] },
+                    { key: "horizontal", label: qsTr("From left to right"), kinds: ["bar"] }]
             delegate: RowLayout {
                 id: row
                 required property var modelData
@@ -127,12 +127,12 @@ ScrollArea {
             spacing: Theme.space2
             Btn {
                 visible: root.chart !== null
-                text: "Update the chart"
+                text: qsTr("Update the chart")
                 variant: "primary"
                 onActivated: root._change()
             }
             Btn {
-                text: "Add a chart"
+                text: qsTr("Add a chart")
                 icon: "plus"
                 variant: root.chart === null ? "primary" : "secondary"
                 onActivated: root.addRequested(table.text, root._set())

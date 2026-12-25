@@ -313,14 +313,14 @@ QtObject {
         var tracks = []
         for (var t = 0; t < trackCount; t++) {
             var kind = t === trackCount - 1 ? "audio" : (t === 0 ? "video" : "overlay")
-            tracks.push({ id: "t" + t, kind: kind, name: "Track " + (t + 1), locked: false,
+            tracks.push({ id: "t" + t, kind: kind, name: "Track " + (t + 1), locked: false, // not text // not text
                           muted: false, hidden: false, solo: false, clips: [] })
         }
         for (var i = 0; i < count; i++) {
             var tr = tracks[i % trackCount]
             var n = Math.floor(i / trackCount)
             tr.clips.push({ id: "c" + i, start: Math.round(n * 2.5 * tps), duration: Math.round(2 * tps),
-                            label: "Clip " + i })
+                            label: "Clip " + i }) // not text // not text
         }
         return tracks
     }

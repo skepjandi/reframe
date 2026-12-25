@@ -12,9 +12,9 @@ ColumnLayout {
     OptionGrid {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: "Mask shape"
+        name: qsTr("Mask shape")
         icon: "vector-square"
-        noneLabel: "None"
+        noneLabel: qsTr("None")
         model: root.shapes.map(function(shape) { return {id: shape, name: Format.label(shape)} })
         current: root.inspector.mask ? root.inspector.mask.shape : ""
         onPicked: shape => root.shapePicked(shape)
@@ -23,7 +23,7 @@ ColumnLayout {
     ParamSlider {
         visible: !!root.inspector.mask
         Layout.fillWidth: true
-        label: "Feather"
+        label: qsTr("Feather")
         from: 0
         to: 100
         step: 1
@@ -36,7 +36,7 @@ ColumnLayout {
     ParamSlider {
         visible: !!root.inspector.mask
         Layout.fillWidth: true
-        label: "Expansion"
+        label: qsTr("Expansion")
         from: -100
         to: 100
         step: 1
@@ -49,7 +49,7 @@ ColumnLayout {
     ParamSlider {
         visible: !!root.inspector.mask && root.inspector.mask.shape === "rectangle"
         Layout.fillWidth: true
-        label: "Roundness"
+        label: qsTr("Roundness")
         from: 0
         to: 1
         step: 0.01
@@ -60,8 +60,8 @@ ColumnLayout {
     }
     Check {
         visible: !!root.inspector.mask
-        name: "Invert mask"
-        text: "Invert mask"
+        name: qsTr("Invert mask")
+        text: qsTr("Invert mask")
         follows: root.inspector.mask ? root.inspector.mask.invert : false
         onToggled: value => root.propertyEdited("mask.invert", value)
     }

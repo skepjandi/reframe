@@ -6,7 +6,7 @@ import QtQuick.Layouts
 // Signals: tried(preset or "", slot, part), added(preset, slot), changed(animation, set), removed(animation).
 ScrollArea {
     id: root
-    name: "Motion"
+    name: qsTr("Motion")
     property var graphic: null
     property real duration: 0
     property var presets: ({})
@@ -17,8 +17,8 @@ ScrollArea {
     signal changed(var animation, var set)
     signal removed(var animation)
 
-    readonly property var slots: [{ value: "in", label: "In" }, { value: "out", label: "Out" },
-                                  { value: "once", label: "Once" }, { value: "loop", label: "Loop" }]
+    readonly property var slots: [{ value: "in", label: qsTr("In") }, { value: "out", label: qsTr("Out") },
+                                  { value: "once", label: qsTr("Once") }, { value: "loop", label: qsTr("Loop") }]
     readonly property var own: graphic ? graphic.animations.filter(function (a) { return a.selected }) : []
     readonly property bool can: graphic !== null && graphic.nodes.length > 0
 
@@ -50,7 +50,7 @@ ScrollArea {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             muted: true
-            text: "Select something in the graphic to make it move."
+            text: qsTr("Select something in the graphic to make it move.")
         }
         Repeater {
             model: root.own.length
@@ -69,11 +69,11 @@ ScrollArea {
                         font.weight: Font.Medium
                         Layout.fillWidth: true
                     }
-                    IconBtn { icon: "trash"; name: "Remove " + Format.label(motion.item.preset); onActivated: root.removed(motion.item.id) }
+                    IconBtn { icon: "trash"; name: qsTr("Remove %1").arg(Format.label(motion.item.preset)); onActivated: root.removed(motion.item.id) }
                 }
                 StackedSlider {
                     Layout.fillWidth: true
-                    label: motion.item.slot === "loop" ? "One round" : "Length"
+                    label: motion.item.slot === "loop" ? qsTr("One round") : qsTr("Length")
                     from: 0.05; to: Math.max(0.1, Math.min(10, Format.ticksToSeconds(root.duration))); step: 0.05; decimals: 2; suffix: " s"
                     defaultValue: 0.5
                     follows: Format.ticksToSeconds(motion.item.duration)
@@ -81,7 +81,7 @@ ScrollArea {
                 }
                 StackedSlider {
                     Layout.fillWidth: true
-                    label: motion.item.slot === "out" ? "Over before the end" : "Begins after"
+                    label: motion.item.slot === "out" ? qsTr("Over before the end") : qsTr("Begins after")
                     from: 0; to: Math.max(0.1, Format.ticksToSeconds(root.duration)); step: 0.05; decimals: 2; suffix: " s"
                     defaultValue: 0
                     follows: Format.ticksToSeconds(motion.item.delay)
@@ -89,7 +89,7 @@ ScrollArea {
                 }
                 StackedSlider {
                     Layout.fillWidth: true
-                    label: "Strength"
+                    label: qsTr("Strength")
                     from: 0; to: 3; step: 0.05; decimals: 2
                     defaultValue: 1
                     follows: motion.item.strength
@@ -97,7 +97,7 @@ ScrollArea {
                 }
                 Check {
                     id: ownCurve
-                    text: "A curve of its own"
+                    text: qsTr("A curve of its own")
                     name: text
                     follows: motion.item.ease !== null
                     onToggled: on => root.changed(motion.item.id, { ease: on ? { cubic: { x1: 0.2, y1: 0, x2: 0, y2: 1 } } : null })
@@ -105,7 +105,7 @@ ScrollArea {
                 CurveEditor {
                     visible: motion.item.ease !== null
                     Layout.fillWidth: true
-                    name: "How it speeds up and slows down"
+                    name: qsTr("How it speeds up and slows down")
                     minY: -0.5
                     maxY: 1.5
                     follows: motion.item.ease || [0.2, 0, 0, 1]
@@ -118,7 +118,7 @@ ScrollArea {
         Segmented {
             visible: root.can
             Layout.fillWidth: true
-            name: "When it moves"
+            name: qsTr("When it moves")
             model: root.slots
             selection: root.slots.map(function (s) { return s.value }).indexOf(root.slot)
             onPicked: (index, value) => root.slot = value
@@ -127,7 +127,7 @@ ScrollArea {
             visible: root.can
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.rowTall * 6
-            name: "Movements"
+            name: qsTr("Movements")
             icon: "wand-sparkles"
             model: (root.presets[root.slot] || []).map(function (id) { return { id: id, name: Format.label(id) } })
             onPointed: id => root.pointedAt = id

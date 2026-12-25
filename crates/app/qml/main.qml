@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 480
     color: Theme.ground
-    title: project.name + " - reframe"
+    title: qsTr("%1 - reframe").arg(project.name)
 
     Editor {
         id: backend
@@ -46,7 +46,7 @@ ApplicationWindow {
     function agent(action, args) {
         var result = JSON.parse(backend.agent(action, JSON.stringify(args || ({}))))
         if (!result.ok)
-            shell.toasts.show(ChatText.setup[result.error] ? ChatText.setup[result.error].title : result.error, "error")
+            shell.toasts.show(ChatText.setup[result.error] ? ChatText.setup[result.error].title : Format.told(result.error), "error")
         return result
     }
     // Chat or Edit, remembered for each project. Without a provider a project opens in Edit.
@@ -88,7 +88,7 @@ ApplicationWindow {
         if (!result.ok)
             return
         if (result.result.clips.length === 0)
-            shell.toasts.show("This turn changed no clip that is still there", "info")
+            shell.toasts.show(qsTr("This turn changed no clip that is still there"), "info")
         else
             act("select", { clips: result.result.clips.map(String), mode: "replace" })
     }
@@ -97,7 +97,19 @@ ApplicationWindow {
     readonly property var inspectorData: JSON.parse(backend.inspector)
     readonly property var assetData: JSON.parse(backend.assets)
     readonly property var historyData: JSON.parse(backend.history)
-    readonly property var registriesData: JSON.parse(backend.registries)
+    readonly property var registriesData: named(JSON.parse(backend.registries), Language.shown)
+    // The registries with their names in the shown language. Ids stay.
+    function named(data, language) {
+        if (Array.isArray(data))
+            return data.map(function (item) { return typeof item === "object" ? named(item, language) : item })
+        var out = ({})
+        for (var key in data) {
+            var value = data[key]
+            var shown = typeof value === "string" && ["name", "label", "category"].indexOf(key) >= 0 && (data.id !== undefined || key !== "name")
+            out[key] = shown ? Language.of(value, language) : value !== null && typeof value === "object" ? named(value, language) : value
+        }
+        return out
+    }
     readonly property var exportData: JSON.parse(backend.exportStatus)
     readonly property var proxyData: JSON.parse(backend.proxyStatus)
     readonly property var importData: JSON.parse(backend.importStatus)
@@ -113,7 +125,13 @@ ApplicationWindow {
         property string panes: ""
         // the workspace last used in each project
         property string workspaces: "{}"
+        // "" follows the system
+        property string language: ""
+        Component.onCompleted: Language.choose(win.e2eArg("language") || language)
     }
+    // From right to left where the language is read that way. Time, pictures and curves are not.
+    LayoutMirroring.enabled: Language.mirrored
+    LayoutMirroring.childrenInherit: true
     Connections {
         target: LayoutStore
         function onSaved() { layoutSettings.panes = LayoutStore.toJson() }
@@ -159,23 +177,23 @@ ApplicationWindow {
     property string saveFolder: String(StandardPaths.writableLocation(StandardPaths.MoviesLocation))
     // The project's name as a file name.
     function fileStem() {
-        return project.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/^\.+/, "").trim() || "reframe export"
+        return project.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/^\.+/, "").trim() || qsTr("reframe export")
     }
     // The file a save panel starts with, in the last folder used.
     function suggestedFile(extension) { return saveFolder + "/" + encodeURIComponent(fileStem() + "." + extension) }
     function rememberFolder(file) { saveFolder = String(file).replace(/\/[^\/]*$/, "") }
     // the parts of the project an export can cover: all of it, or the selected clips' span
     readonly property var exportRanges: {
-        var out = [{ label: "Whole timeline", start: 0, end: timelineData.duration }]
+        var out = [{ label: qsTr("Whole timeline"), start: 0, end: timelineData.duration }]
         var chosen = allClips().filter(function (c) { return selectionData.clips.indexOf(c.id) >= 0 })
         if (chosen.length > 0)
             out.push({
-                label: chosen.length === 1 ? "Selected clip" : "Selected clips",
+                label: chosen.length === 1 ? qsTr("Selected clip") : qsTr("Selected clips"),
                 start: chosen.reduce(function (t, c) { return Math.min(t, c.start) }, chosen[0].start),
                 end: chosen.reduce(function (t, c) { return Math.max(t, c.end) }, 0)
             })
         if (chosen.length === 1)
-            out.push({ label: "Selected clip, on its own", clip: chosen[0].id })
+            out.push({ label: qsTr("Selected clip, on its own"), clip: chosen[0].id })
         return out
     }
     onExportDataChanged: {
@@ -183,11 +201,11 @@ ApplicationWindow {
             return
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
-            shell.toasts.show("Export finished", "success")
+            shell.toasts.show(qsTr("Export finished"), "success")
         else if (exportData.state === "failed" && !exportSheet.opened)
-            shell.toasts.show("Export failed: " + (exportData.error || "unknown error"), "error")
+            shell.toasts.show(qsTr("Export failed: %1").arg(Format.told(exportData.error) || qsTr("unknown error")), "error")
         else if (exportData.state === "cancelled" && !exportSheet.opened)
-            shell.toasts.show("Export cancelled", "info")
+            shell.toasts.show(qsTr("Export cancelled"), "info")
     }
     readonly property var updateData: JSON.parse(updater.state)
     property string lastUpdatePhase: "idle"
@@ -197,7 +215,7 @@ ApplicationWindow {
             return
         lastUpdatePhase = updateData.phase
         if (updateData.phase === "available" && !updateDialog.opened)
-            updateToast = shell.toasts.show("reframe " + updateData.latest + " is available", "info", "View")
+            updateToast = shell.toasts.show(qsTr("reframe %1 is available").arg(updateData.latest), "info", qsTr("View"))
     }
     // smart tools: the outcome of the one that just ended
     property string lastSmartState: "idle"
@@ -209,22 +227,22 @@ ApplicationWindow {
         lastSmartState = state
         var data = smartData.data || ({})
         if (state === "failed") {
-            shell.toasts.show(smartData.error || "The tool failed", "error")
+            shell.toasts.show(Format.told(smartData.error) || qsTr("The tool failed"), "error")
         } else if (state === "finished") {
             if (tool === "find_shorts") {
                 shorts = data.candidates || []
-                shell.toasts.show(shorts.length === 0 ? "No shorts found in that media"
-                        : shorts.length === 1 ? "Found 1 short" : "Found " + shorts.length + " shorts", "info")
+                shell.toasts.show(shorts.length === 0 ? qsTr("No shorts found in that media")
+                        : shorts.length === 1 ? qsTr("Found 1 short") : qsTr("Found %n shorts", "", shorts.length), "info")
             } else {
                 shell.toasts.show(({
-                    stabilize: "Stabilized the clip", deflicker: "Removed the flicker",
-                    auto_reframe: "The clip follows its subject", color_match: "Matched the colour",
-                    beat_markers: "Added beat markers", remove_silences: "Removed the silences",
-                    auto_cut: "Cut the videos to the music",
-                    living_photo: data.layers === 2 ? "The photo moves in two layers"
-                                : data.model ? "The photo moves"
-                                : "The photo moves. No clear subject was found in it"
-                })[tool] || "Done", "success")
+                    stabilize: qsTr("Stabilized the clip"), deflicker: qsTr("Removed the flicker"),
+                    auto_reframe: qsTr("The clip follows its subject"), color_match: qsTr("Matched the colour"),
+                    beat_markers: qsTr("Added beat markers"), remove_silences: qsTr("Removed the silences"),
+                    auto_cut: qsTr("Cut the videos to the music"),
+                    living_photo: data.layers === 2 ? qsTr("The photo moves in two layers")
+                                : data.model ? qsTr("The photo moves")
+                                : qsTr("The photo moves. No clear subject was found in it")
+                })[tool] || qsTr("Done"), "success")
                 if (data.model)
                     offerModels([data.model], "start_smart", { tool: tool })
             }
@@ -254,7 +272,7 @@ ApplicationWindow {
     }
     function transcribe(target) {
         if (target !== null && act("transcribe", target).ok)
-            shell.toasts.show("Transcribing the speech", "info")
+            shell.toasts.show(qsTr("Transcribing the speech"), "info")
     }
     property string lastTranscribeState: "idle"
     onTranscribeDataChanged: {
@@ -262,9 +280,9 @@ ApplicationWindow {
             return
         lastTranscribeState = transcribeData.state
         if (transcribeData.state === "finished")
-            shell.toasts.show(transcribeData.cues === 1 ? "Added 1 caption" : "Added " + transcribeData.cues + " captions", "success")
+            shell.toasts.show(transcribeData.cues === 1 ? qsTr("Added 1 caption") : qsTr("Added %n captions", "", transcribeData.cues), "success")
         else if (transcribeData.state === "failed")
-            shell.toasts.show(transcribeData.error || "The transcription failed", "error")
+            shell.toasts.show(Format.told(transcribeData.error) || qsTr("The transcription failed"), "error")
     }
     readonly property bool canRecord: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
     function record(on) {
@@ -275,7 +293,7 @@ ApplicationWindow {
         } else {
             act("pause", {})
             if (act("stop_voiceover", {}).ok)
-                shell.toasts.show("Added the voice-over to the timeline", "success")
+                shell.toasts.show(qsTr("Added the voice-over to the timeline"), "success")
         }
     }
     // The fonts a text can use. Finding the installed ones takes a moment, so only once needed.
@@ -332,7 +350,7 @@ ApplicationWindow {
         if (libraryFolder === "")
             saveProjectDialog.open()
         else if (act("save_project_as", {}).ok)
-            shell.toasts.show("Saved as “" + project.folder.split("/").pop() + "”", "success")
+            shell.toasts.show(qsTr("Saved as “%1”").arg(project.folder.split("/").pop()), "success")
     }
     // the open project changed: nothing chosen in the old one means anything in the new one
     readonly property string projectFolder: project.folder || ""
@@ -371,7 +389,7 @@ ApplicationWindow {
     }
     function placeNote(on) {
         if (on && project.clip_count === 0) {
-            shell.toasts.show("Add something to the timeline first", "info")
+            shell.toasts.show(qsTr("Add something to the timeline first"), "info")
             return
         }
         if (on)
@@ -483,8 +501,8 @@ ApplicationWindow {
         if (!result.ok)
             return
         if (result.data.cleared.length > 0) {
-            shortcutConflictWarning = keys + " was reassigned from "
-                    + result.data.cleared[0].label + " to " + shortcutLabel(action) + "."
+            shortcutConflictWarning = qsTr("%1 was reassigned from %2 to %3.").arg(keys)
+                    .arg(result.data.cleared[0].label).arg(shortcutLabel(action))
             shell.toasts.show(shortcutConflictWarning, "info")
         } else {
             shortcutConflictWarning = ""
@@ -545,7 +563,7 @@ ApplicationWindow {
     }
     function mediaPicked(paths, failed) {
         if (failed > 0)
-            shell.toasts.show(failed === 1 ? "1 item could not be loaded" : failed + " items could not be loaded", "error")
+            shell.toasts.show(failed === 1 ? qsTr("1 item could not be loaded") : qsTr("%n items could not be loaded", "", failed), "error")
         importPaths(paths, null, true)
     }
     // Media is copied into the project folder, so an unsaved project is saved first and the
@@ -572,8 +590,8 @@ ApplicationWindow {
         var targets = importTargets[done.batch]
         delete importTargets[done.batch]
         if (done.failed.length > 0)
-            shell.toasts.show(done.failed.length === 1 ? done.failed[0].path.replace(/^.*[\\/]/, "") + " was not imported: " + done.failed[0].error
-                    : done.failed.length + " files were not imported. First: " + done.failed[0].error, "error")
+            shell.toasts.show(done.failed.length === 1 ? qsTr("%1 was not imported: %2").arg(done.failed[0].path.replace(/^.*[\\/]/, "")).arg(Format.told(done.failed[0].error))
+                    : qsTr("%n files were not imported. First: %1", "", done.failed.length).arg(Format.told(done.failed[0].error)), "error")
         if (done.created.length === 0)
             return
         // a phone has no media pool in view to drag from: what was picked goes on the timeline
@@ -689,12 +707,12 @@ ApplicationWindow {
                                .map(function (part) { return part.id })
                                .filter(function (name, i, all) { return all.indexOf(name) === i })
         if (fonts.length > 0)
-            shell.toasts.show((fonts.length === 1 ? "Missing font: " : "Missing fonts: ") + fonts.join(", ")
-                              + ". Another one is shown until you import " + (fonts.length === 1 ? "it" : "them"), "info")
+            shell.toasts.show((fonts.length === 1 ? qsTr("Missing font: %1. Another one is shown until you import it")
+                                                    : qsTr("Missing fonts: %1. Others are shown until you import them")).arg(fonts.join(", ")), "info")
         var skipped = unavailable.filter(function (part) { return part.what !== "font" }).length
         if (skipped > 0)
-            shell.toasts.show((skipped === 1 ? "1 effect or animation needs" : skipped + " effects or animations need")
-                              + " a newer Reframe. Kept in the project, left out of the picture", "info")
+            shell.toasts.show(skipped === 1 ? qsTr("1 effect or animation needs a newer Reframe. Kept in the project, left out of the picture")
+                              : qsTr("%n effects or animations need a newer Reframe. Kept in the project, left out of the picture", "", skipped), "info")
     }
     readonly property var displayTimeline: {
         return {
@@ -734,6 +752,7 @@ ApplicationWindow {
     // class that width has, so a layout check can restore it
     property int e2eWidth: 1280
     property string e2eClass: ""
+    // not text below: the scripted session of the self-test
     function e2eArg(name) {
         var prefix = "--e2e-" + name + "="
         for (var i = 0; i < Qt.application.arguments.length; i++)
@@ -1132,6 +1151,7 @@ ApplicationWindow {
             e2eFail(exportData.error || "export failed")
         }
     }
+    // text again
     Timer {
         id: e2eTimer
         interval: 50
@@ -1181,7 +1201,7 @@ ApplicationWindow {
         target: backend
         function onMessageChanged() {
             if (backend.message !== "")
-                shell.toasts.show(backend.message, "error")
+                shell.toasts.show(Format.told(backend.message), "error")
         }
         function onChatChanged() { chatStore.apply(backend.chat) }
         function onTimelineChanged() {
@@ -1200,7 +1220,7 @@ ApplicationWindow {
         id: shell
         anchors.fill: parent
         projectName: project.name
-        canvasSummary: project.width + " × " + project.height + " · " + Math.round(project.fps) + " fps"
+        canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: project.width / project.height
         fpsNum: project.fps_num
         fpsDen: project.fps_den
@@ -1235,7 +1255,7 @@ ApplicationWindow {
         onNotesRequested: notesDialog.open()
         onRangeActionRequested: (action, from, to) => {
             if (action === "ask") {
-                win.askAbout("From " + Format.timecode(from, project.fps_num, project.fps_den) + " to " + Format.timecode(to, project.fps_num, project.fps_den) + ":")
+                win.askAbout(qsTr("From %1 to %2:").arg(Format.timecode(from, project.fps_num, project.fps_den)).arg(Format.timecode(to, project.fps_num, project.fps_den)))
             } else {
                 act("pause", {})
                 noteDialog.area = null
@@ -1243,6 +1263,7 @@ ApplicationWindow {
                 noteDialog.open()
             }
         }
+        onLanguageRequested: languageDialog.open()
         detailsSlot: inspectorPanel
         stageTaken: win.graphic !== null
         barsSlot: win.graphic !== null ? motionBars : null
@@ -1269,7 +1290,7 @@ ApplicationWindow {
                 }
                 Badge {
                     visible: win.hdrProject && !backend.playing && !shell.fullscreen
-                    text: win.markingHighlights ? "Stripes: brighter than white" : "HDR shown in normal colours"
+                    text: win.markingHighlights ? qsTr("Stripes: brighter than white") : qsTr("HDR shown in normal colours")
                     x: Theme.space2
                     y: Theme.space2
                 }
@@ -1381,9 +1402,9 @@ ApplicationWindow {
         onRedoRequested: act("redo", {})
         onExportRequested: {
             if (project.clip_count === 0)
-                shell.toasts.show("Add something to the timeline before exporting", "info")
+                shell.toasts.show(qsTr("Add something to the timeline before exporting"), "info")
             else if (exportData.state === "running" && !Theme.touch)
-                shell.toasts.show("An export is already running", "info")
+                shell.toasts.show(qsTr("An export is already running"), "info")
             else {
                 // asked now and not at the start: it opens every encoder once
                 win.exportColors = act("export_colors", {}).data
@@ -1564,21 +1585,21 @@ ApplicationWindow {
         run: function (action, args) {
             var result = win.act(action, args)
             if (!result.ok)
-                shell.toasts.show(args.path.replace(/^.*[\\/]/, "") + " was not imported: " + result.error, "error")
+                shell.toasts.show(qsTr("%1 was not imported: %2").arg(args.path.replace(/^.*[\\/]/, "")).arg(Format.told(result.error)), "error")
             return result
         }
     }
     FileDialog {
         id: saveVectorDialog
         property var clip: 0
-        title: "Save as SVG"
+        title: qsTr("Save as SVG")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "svg"
-        nameFilters: ["SVG (*.svg)"]
+        nameFilters: [qsTr("SVG (*.svg)")]
         onAccepted: {
             var result = win.act("save_vector", { clip: clip, path: selectedFile.toString() })
             if (result.ok)
-                shell.toasts.show(result.data.notes.length > 0 ? "Saved. " + result.data.notes.join(" ") : "Saved", "info")
+                shell.toasts.show(result.data.notes.length > 0 ? qsTr("Saved. %1").arg(result.data.notes.map(Format.told).join(" ")) : qsTr("Saved"), "info")
         }
     }
     CheckDialog {
@@ -1633,7 +1654,7 @@ ApplicationWindow {
         onAskRequested: pin => {
             close()
             act("seek", { time: String(pin.from) })
-            win.askAbout("@note#" + pin.id + " " + pin.text)
+            win.askAbout(qsTr("@note#%1 %2").arg(pin.id).arg(pin.text))
         }
         onAnswered: (pin, answer) => act("set_pin", answer === null ? { pin: pin.id, open: true } : { pin: pin.id, answer: answer })
         onRemoveRequested: pin => act("remove_pin", { pin: pin.id })
@@ -1642,8 +1663,8 @@ ApplicationWindow {
         id: noteDialog
         property var area: null
         property var span: null     // {from, to}, or null for the playhead
-        title: "Write a note"
-        acceptText: "Save"
+        title: qsTr("Write a note")
+        acceptText: qsTr("Save")
         acceptEnabled: noteText.text.trim() !== ""
         onAboutToShow: {
             noteText.text = ""
@@ -1663,8 +1684,8 @@ ApplicationWindow {
             id: noteText
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
-            name: "What should change here"
-            placeholder: "What should change here"
+            name: qsTr("What should change here")
+            placeholder: qsTr("What should change here")
         }
     }
     ServersDialog {
@@ -1760,7 +1781,7 @@ ApplicationWindow {
             onProxiesToggled: on => act("set_use_proxies", { on: on })
             onShortPicked: (start, end) => {
                 if (act("add_short", { asset: win.mediaSelection, start: start, end: end }).ok)
-                    shell.toasts.show("Added the short to the timeline", "success")
+                    shell.toasts.show(qsTr("Added the short to the timeline"), "success")
             }
             onActionRequested: action => {
                 if (action === "transcribe") {
@@ -1774,9 +1795,9 @@ ApplicationWindow {
     Component {
         id: filterPanel
         LookPanel {
-            name: "Filters"
+            name: qsTr("Filters")
             icon: "blend"
-            noneLabel: "None"
+            noneLabel: qsTr("None")
             showAmount: true
             hasClip: inspectorData.clip !== null
             model: registriesData.filters
@@ -1795,7 +1816,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: Theme.rowTall * 2
-                name: "Effects"
+                name: qsTr("Effects")
                 icon: "sparkles"
                 hasClip: inspectorData.clip !== null
                 model: registriesData.effects
@@ -1804,7 +1825,7 @@ ApplicationWindow {
             ScrollArea {
                 id: effectList
                 visible: inspectorData.effects.length > 0
-                name: "Applied effects"
+                name: qsTr("Applied effects")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: Theme.rowTall * 2
@@ -1825,19 +1846,19 @@ ApplicationWindow {
             spacing: Theme.space2
             Segmented {
                 Layout.fillWidth: true
-                name: "Transition edge"
-                model: [{value: "head", label: "In"}, {value: "tail", label: "Out"}]
+                name: qsTr("Transition edge")
+                model: [{value: "head", label: qsTr("In")}, {value: "tail", label: qsTr("Out")}]
                 selection: win.transitionEdge === "head" ? 0 : 1
                 onPicked: (index, value) => win.transitionEdge = value
             }
             LookPanel {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                name: "Transitions"
+                name: qsTr("Transitions")
                 icon: "split"
-                noneLabel: "None"
+                noneLabel: qsTr("None")
                 hasClip: inspectorData.clip !== null
-                hint: "Select a clip to edit its transition"
+                hint: qsTr("Select a clip to edit its transition")
                 model: registriesData.transitions
                 current: applied ? applied.id : ""
                 onPicked: id => {
@@ -1906,7 +1927,7 @@ ApplicationWindow {
                 if (!act("start_color_pick", {}).ok)
                     return
                 win.pickingColor = true
-                shell.toasts.show("Tap the colour to remove in the picture", "info")
+                shell.toasts.show(qsTr("Tap the colour to remove in the picture"), "info")
             }
             onToggleRequested: enabled => act(enabled ? "set_chroma_key" : "remove_chroma_key", {})
             onPropertyEdited: (path, value) => act("set_property", { path: path, value: value })
@@ -1932,7 +1953,7 @@ ApplicationWindow {
             onCleared: act("set_brand", { brand: null })
             onSaveRequested: {
                 if (act("save_kit", {}).ok)
-                    shell.toasts.show("Saved. You can pick this kit in other projects", "success")
+                    shell.toasts.show(qsTr("Saved. You can pick this kit in other projects"), "success")
                 reload()
             }
             onDeleteRequested: id => { act("delete_kit", { kit: id }); reload() }
@@ -1980,19 +2001,19 @@ ApplicationWindow {
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
     readonly property var arrangeMenu: [
-        { how: "cut", label: "Cut", icon: "scissors", shortcut: "Ctrl+X" },
-        { how: "copy", label: "Copy", icon: "copy", shortcut: "Ctrl+C" },
-        { how: "paste", label: "Paste", icon: "clipboard-paste", shortcut: "Ctrl+V", enabled: graphic !== null && graphic.can_paste },
-        { how: "duplicate", label: "Duplicate", icon: "copy", shortcut: "Ctrl+D" },
-        { how: "copy_style", label: "Copy the look", icon: "brush", shortcut: "Ctrl+Alt+C" },
-        { how: "paste_style", label: "Paste the look", icon: "brush", shortcut: "Ctrl+Alt+V", enabled: graphic !== null && graphic.can_paste_style },
+        { how: "cut", label: qsTr("Cut"), icon: "scissors", shortcut: "Ctrl+X" },
+        { how: "copy", label: qsTr("Copy"), icon: "copy", shortcut: "Ctrl+C" },
+        { how: "paste", label: qsTr("Paste"), icon: "clipboard-paste", shortcut: "Ctrl+V", enabled: graphic !== null && graphic.can_paste },
+        { how: "duplicate", label: qsTr("Duplicate"), icon: "copy", shortcut: "Ctrl+D" },
+        { how: "copy_style", label: qsTr("Copy the look"), icon: "brush", shortcut: "Ctrl+Alt+C" },
+        { how: "paste_style", label: qsTr("Paste the look"), icon: "brush", shortcut: "Ctrl+Alt+V", enabled: graphic !== null && graphic.can_paste_style },
         { separator: true },
-        { how: "group", label: "Group", icon: "group", shortcut: "Ctrl+G" },
-        { how: "ungroup", label: "Ungroup", icon: "ungroup", shortcut: "Ctrl+Shift+G" },
-        { how: "front", label: "To the front", icon: "arrow-up", shortcut: "Shift+]" },
-        { how: "back", label: "To the back", icon: "arrow-down", shortcut: "Shift+[" },
+        { how: "group", label: qsTr("Group"), icon: "group", shortcut: "Ctrl+G" },
+        { how: "ungroup", label: qsTr("Ungroup"), icon: "ungroup", shortcut: "Ctrl+Shift+G" },
+        { how: "front", label: qsTr("To the front"), icon: "arrow-up", shortcut: "Shift+]" },
+        { how: "back", label: qsTr("To the back"), icon: "arrow-down", shortcut: "Shift+[" },
         { separator: true },
-        { how: "delete", label: "Delete", icon: "trash", shortcut: "Del", danger: true }
+        { how: "delete", label: qsTr("Delete"), icon: "trash", shortcut: qsTr("Del"), danger: true }
     ]
     function openGraphic() {
         if (!act("open_graphic", {}).ok)
@@ -2062,7 +2083,7 @@ ApplicationWindow {
             onDetachRequested: act("detach_template", {})
             onSaveRequested: name => {
                 if (act("save_template", { name: name }).ok)
-                    shell.toasts.show("Saved. You can add it in other projects", "success")
+                    shell.toasts.show(qsTr("Saved. You can add it in other projects"), "success")
                 list()
             }
             onDeleteRequested: id => { act("delete_template", { template: id }); list() }
@@ -2108,7 +2129,7 @@ ApplicationWindow {
             onSuggestRequested: win.withFolder(function () {
                 var made = act("suggest_sounds", {})
                 if (made.ok)
-                    shell.toasts.show(made.created.length === 1 ? "1 sound added. Undo takes it away" : made.created.length + " sounds added. Undo takes all of them away", "info")
+                    shell.toasts.show(made.created.length === 1 ? qsTr("1 sound added. Undo takes it away") : qsTr("%1 sounds added. Undo takes all of them away").arg(made.created.length), "info")
             })
             recording: backend.recording
             canRecord: win.canRecord
@@ -2128,7 +2149,7 @@ ApplicationWindow {
     }
     FolderDialog {
         id: libraryFolderDialog
-        title: "Choose a folder for the library"
+        title: qsTr("Choose a folder for the library")
         property var panel: null
         onAccepted: {
             act("set_library_folder", { folder: selectedFolder.toString() })
@@ -2304,14 +2325,14 @@ ApplicationWindow {
         id: deleteProjectDialog
         property string path: ""
         property string name: ""
-        title: "Delete this project?"
-        acceptText: "Delete"
+        title: qsTr("Delete this project?")
+        acceptText: qsTr("Delete")
         destructive: true
         onAccepted: act("delete_project", { folder: path })
         Txt {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
-            text: "“" + deleteProjectDialog.name + "” and the media imported into it are deleted from this device. This cannot be undone."
+            text: qsTr("“%1” and the media imported into it are deleted from this device. This cannot be undone.").arg(deleteProjectDialog.name)
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
@@ -2335,14 +2356,14 @@ ApplicationWindow {
         hdrProject: win.project.color.range === "hdr"
         available: win.exportColors
         credits: win.exportCredits
-        destination: "Saved to the Movies folder on this device"
+        destination: qsTr("Saved to the Movies folder on this device")
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
     }
     Modal {
         id: exportOptionsDialog
-        title: "Export"
-        acceptText: "Choose file"
+        title: qsTr("Export")
+        acceptText: qsTr("Choose file")
         onAccepted: {
             win.pendingExport = exportForm.options()
             exportDialog.selectedFile = win.suggestedFile(exportForm.extension)
@@ -2367,9 +2388,9 @@ ApplicationWindow {
     Modal {
         id: leaveExportDialog
         property bool confirmed: false
-        title: "An export is running"
-        acceptText: "Stop it and close"
-        rejectText: "Keep exporting"
+        title: qsTr("An export is running")
+        acceptText: qsTr("Stop it and close")
+        rejectText: qsTr("Keep exporting")
         destructive: true
         onAccepted: {
             confirmed = true
@@ -2379,15 +2400,15 @@ ApplicationWindow {
         Txt {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
-            text: "Closing reframe now stops the export."
+            text: qsTr("Closing reframe now stops the export.")
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
     }
     FolderDialog {
         id: saveProjectDialog
-        title: "Choose a project folder"
-        acceptLabel: "Save project here"
+        title: qsTr("Choose a project folder")
+        acceptLabel: qsTr("Save project here")
         onAccepted: {
             var saved = act("save_project_as", { folder: selectedFolder.toString() })
             var next = win.afterSave
@@ -2421,23 +2442,23 @@ ApplicationWindow {
     }
     FileDialog {
         id: importDialog
-        title: "Import media"
+        title: qsTr("Import media")
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["Media files (*)"]
+        nameFilters: [qsTr("Media files (*)")]
         onAccepted: win.importPaths(selectedFiles.map(function (file) { return file.toString() }))
     }
     FolderDialog {
         id: openProjectDialog
-        title: "Open project folder"
+        title: qsTr("Open project folder")
         onAccepted: {
             win.openProject(selectedFolder.toString())
         }
     }
     FileDialog {
         id: captionImportDialog
-        title: "Import captions"
+        title: qsTr("Import captions")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Caption files (*.srt *.vtt *.lrc *.ass)"]
+        nameFilters: [qsTr("Caption files (*.srt *.vtt *.lrc *.ass)")]
         onAccepted: {
             var args = { path: selectedFile.toString(), lane: win.captionImportLane }
             if (win.captionImportLanguage !== "") args.language = win.captionImportLanguage
@@ -2446,7 +2467,7 @@ ApplicationWindow {
     }
     FileDialog {
         id: captionExportDialog
-        title: "Export captions"
+        title: qsTr("Export captions")
         fileMode: FileDialog.SaveFile
         defaultSuffix: win.captionFormat
         onAccepted: {
@@ -2459,8 +2480,8 @@ ApplicationWindow {
     Modal {
         id: timelineExportOptions
         property string draw: "graphics"
-        title: "Export the cut for another editor"
-        acceptText: "Choose file"
+        title: qsTr("Export the cut for another editor")
+        acceptText: qsTr("Choose file")
         onAccepted: {
             timelineExportDialog.selectedFile = win.suggestedFile("otio")
             timelineExportDialog.open()
@@ -2471,16 +2492,16 @@ ApplicationWindow {
             spacing: Theme.space2
             Txt {
                 width: parent.width
-                text: "Other editors get the cuts, tracks and names. What they do not know can go along as finished videos without a background."
+                text: qsTr("Other editors get the cuts, tracks and names. What they do not know can go along as finished videos without a background.")
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
             Dropdown {
                 width: parent.width
-                name: "What goes along as finished videos"
-                model: [{ value: "graphics", label: "Text, graphics and stickers" },
-                        { value: "effects", label: "Also clips with effects (large files)" },
-                        { value: "nothing", label: "Nothing" }]
+                name: qsTr("What goes along as finished videos")
+                model: [{ value: "graphics", label: qsTr("Text, graphics and stickers") },
+                        { value: "effects", label: qsTr("Also clips with effects (large files)") },
+                        { value: "nothing", label: qsTr("Nothing") }]
                 selection: model.findIndex(function (m) { return m.value === timelineExportOptions.draw })
                 onPicked: (index, value) => timelineExportOptions.draw = value
             }
@@ -2488,10 +2509,10 @@ ApplicationWindow {
     }
     FileDialog {
         id: timelineExportDialog
-        title: "Export the cut for another editor"
+        title: qsTr("Export the cut for another editor")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "otio"
-        nameFilters: ["OpenTimelineIO (*.otio)"]
+        nameFilters: [qsTr("OpenTimelineIO (*.otio)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
             var result = act("export_timeline", { path: selectedFile.toString(), draw: timelineExportOptions.draw })
@@ -2506,8 +2527,8 @@ ApplicationWindow {
         id: timelineReport
         property var lost: []
         property int drawing: 0
-        title: drawing > 0 ? "The cut is being exported" : "The cut is exported"
-        acceptText: "Done"
+        title: drawing > 0 ? qsTr("The cut is being exported") : qsTr("The cut is exported")
+        acceptText: qsTr("Done")
         rejectText: ""
         Column {
             x: Theme.space4
@@ -2515,10 +2536,11 @@ ApplicationWindow {
             spacing: Theme.space2
             Txt {
                 width: parent.width
-                text: (timelineReport.drawing > 0 ? "The file is there when " + (timelineReport.drawing === 1 ? "one clip is" : timelineReport.drawing + " clips are")
-                                                   + " finished. They are in a folder beside it. " : "")
-                      + "The file points to the media in this project's folder. Keep the folder where it is."
-                      + (timelineReport.lost.length > 0 ? " The other editor does not get:" : "")
+                text: (timelineReport.drawing === 0 ? "" : (timelineReport.drawing === 1
+                          ? qsTr("The file is there when one clip is finished. It is in a folder beside it.")
+                          : qsTr("The file is there when %n clips are finished. They are in a folder beside it.", "", timelineReport.drawing)) + " ")
+                      + qsTr("The file points to the media in this project's folder. Keep the folder where it is.")
+                      + (timelineReport.lost.length > 0 ? " " + qsTr("The other editor does not get:") : "")
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
@@ -2537,17 +2559,17 @@ ApplicationWindow {
     }
     FileDialog {
         id: kitImportDialog
-        title: "Open a brand kit"
+        title: qsTr("Open a brand kit")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Brand kits (*.json)"]
+        nameFilters: [qsTr("Brand kits (*.json)")]
         onAccepted: act("import_kit", { path: selectedFile.toString() })
     }
     FileDialog {
         id: kitExportDialog
-        title: "Share the brand kit"
+        title: qsTr("Share the brand kit")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
-        nameFilters: ["Brand kits (*.json)"]
+        nameFilters: [qsTr("Brand kits (*.json)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
             act("export_kit", { path: selectedFile.toString() })
@@ -2555,21 +2577,21 @@ ApplicationWindow {
     }
     FileDialog {
         id: templateImportDialog
-        title: "Open a template file"
+        title: qsTr("Open a template file")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Templates (*.json)"]
+        nameFilters: [qsTr("Templates (*.json)")]
         onAccepted: {
             if (act("import_template", { path: selectedFile.toString() }).ok)
-                shell.toasts.show("Added to your templates", "success")
+                shell.toasts.show(qsTr("Added to your templates"), "success")
             win.templatesRevision++
         }
     }
     FileDialog {
         id: templateExportDialog
-        title: "Share the graphic as a template"
+        title: qsTr("Share the graphic as a template")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
-        nameFilters: ["Templates (*.json)"]
+        nameFilters: [qsTr("Templates (*.json)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
             act("export_template", { path: selectedFile.toString() })
@@ -2577,10 +2599,10 @@ ApplicationWindow {
     }
     FileDialog {
         id: tableSaveDialog
-        title: "Save the table to fill in"
+        title: qsTr("Save the table to fill in")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "csv"
-        nameFilters: ["Tables (*.csv)"]
+        nameFilters: [qsTr("Tables (*.csv)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
             act("save_batch_table", { path: selectedFile.toString() })
@@ -2588,9 +2610,9 @@ ApplicationWindow {
     }
     FileDialog {
         id: tableOpenDialog
-        title: "Choose the table"
+        title: qsTr("Choose the table")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Tables (*.csv *.tsv *.txt)"]
+        nameFilters: [qsTr("Tables (*.csv *.tsv *.txt)")]
         onAccepted: {
             win.batchTable = selectedFile.toString()
             batchFolderDialog.open()
@@ -2598,12 +2620,12 @@ ApplicationWindow {
     }
     FolderDialog {
         id: batchFolderDialog
-        title: "Choose a folder for the videos"
+        title: qsTr("Choose a folder for the videos")
         onAccepted: act("start_batch", { table: win.batchTable, output: selectedFolder.toString() })
     }
     FileDialog {
         id: exportDialog
-        title: "Export"
+        title: qsTr("Export")
         fileMode: FileDialog.SaveFile
         defaultSuffix: exportForm.extension
         nameFilters: [exportForm.preset.label + " (*." + exportForm.extension + ")"]
@@ -2611,6 +2633,14 @@ ApplicationWindow {
             win.rememberFolder(selectedFile)
             act("start_export", Object.assign({}, win.pendingExport, { output: selectedFile.toString() }))
             win.pendingExport = null
+        }
+    }
+    LanguageDialog {
+        id: languageDialog
+        language: layoutSettings.language
+        onLanguagePicked: code => {
+            layoutSettings.language = code
+            Language.choose(code)
         }
     }
     UpdateDialog {
@@ -2633,7 +2663,7 @@ ApplicationWindow {
         catalog: win.licencesData
         readText: function (file) {
             var reply = JSON.parse(backend.invoke("licence_text", JSON.stringify({ file: file })))
-            return reply.ok ? reply.data.text : "Could not read " + file + ": " + reply.error
+            return reply.ok ? reply.data.text : qsTr("Could not read %1: %2").arg(file).arg(Format.told(reply.error))
         }
     }
     Shortcut { sequences: win.sequencesFor("save"); onActivated: win.save() }
@@ -2642,8 +2672,8 @@ ApplicationWindow {
                onActivated: win.newProject(1080, 1920) }
     Modal {
         id: discardDialog
-        title: "Discard unsaved changes?"
-        acceptText: "Discard"
+        title: qsTr("Discard unsaved changes?")
+        acceptText: qsTr("Discard")
         destructive: true
         onRejected: win.pendingReplace = null
         onAccepted: win.finishReplace(true)
@@ -2654,13 +2684,13 @@ ApplicationWindow {
             spacing: Theme.space3
             Txt {
                 width: parent.width
-                text: "\u201C" + project.name + "\u201D has changes that are not saved. Save it first, or discard the changes."
+                text: qsTr("“%1” has changes that are not saved. Save it first, or discard the changes.").arg(project.name)
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
             Btn {
                 width: parent.width
-                text: "Save first"
+                text: qsTr("Save first")
                 icon: "save"
                 onActivated: {
                     // closing reports a rejection, which would forget what was pending
@@ -2674,13 +2704,13 @@ ApplicationWindow {
     }
     Modal {
         id: recoveryDialog
-        title: "Recover unsaved edits?"
-        acceptText: "Recover"
-        rejectText: "Decide later"
+        title: qsTr("Recover unsaved edits?")
+        acceptText: qsTr("Recover")
+        rejectText: qsTr("Decide later")
         onAccepted: {
             var result = win.act("recover_project", {})
             if (result.ok)
-                shell.toasts.show(result.data.applied === 1 ? "Recovered 1 edit" : "Recovered " + result.data.applied + " edits", "success")
+                shell.toasts.show(result.data.applied === 1 ? qsTr("Recovered 1 edit") : qsTr("Recovered %n edits", "", result.data.applied), "success")
         }
         Column {
             anchors.left: parent.left
@@ -2689,22 +2719,23 @@ ApplicationWindow {
             spacing: Theme.space3
             Txt {
                 width: parent.width
-                text: "\u201C" + project.name + "\u201D has " + win.recoverableOps
-                      + (win.recoverableOps === 1 ? " edit" : " edits")
-                      + " from a session that closed unexpectedly. Recover them, or discard them to continue from the last save."
+                text: (win.recoverableOps === 1
+                       ? qsTr("\u201C%1\u201D has 1 edit from a session that closed unexpectedly. Recover it, or discard it to continue from the last save.")
+                       : qsTr("\u201C%1\u201D has %n edits from a session that closed unexpectedly. Recover them, or discard them to continue from the last save.", "", win.recoverableOps))
+                      .arg(project.name)
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
             Btn {
                 width: parent.width
-                text: "Discard the edits"
+                text: qsTr("Discard the edits")
                 icon: "trash"
                 variant: "destructive"
                 onActivated: {
                     recoveryDialog.close()
                     var result = win.act("discard_recovery", {})
                     if (result.ok)
-                        shell.toasts.show("Discarded the unsaved edits", "info")
+                        shell.toasts.show(qsTr("Discarded the unsaved edits"), "info")
                 }
             }
         }

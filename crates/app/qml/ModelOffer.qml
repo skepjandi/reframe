@@ -6,9 +6,9 @@ Modal {
     id: root
     property var offer: ({ names: [], bytes: 0, hosts: [] })
 
-    title: "Download what this needs?"
-    acceptText: "Download"
-    rejectText: "Not now"
+    title: qsTr("Download what this needs?")
+    acceptText: qsTr("Download")
+    rejectText: qsTr("Not now")
 
     Txt {
         x: Theme.space4

@@ -59,7 +59,7 @@ Item {
             anchors.rightMargin: Theme.space2
             anchors.verticalCenter: parent.verticalCenter
             icon: "check"
-            name: "Done"
+            name: qsTr("Done")
             round: true
             iconColor: Theme.accent
             onActivated: root.close()

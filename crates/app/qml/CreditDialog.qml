@@ -8,8 +8,8 @@ Modal {
     property string fileName: ""
     property var credit: null
     signal saved(var credit)
-    title: "Source and licence"
-    acceptText: "Save"
+    title: qsTr("Source and licence")
+    acceptText: qsTr("Save")
     onAboutToShow: {
         var known = credit || ({})
         titleField.text = known.title || ""
@@ -29,9 +29,9 @@ Modal {
             muted: true
             elide: Text.ElideMiddle
         }
-        Field { id: titleField; width: parent.width; name: "Title"; placeholder: "Title" }
-        Field { id: author; width: parent.width; name: "Author"; placeholder: "Author" }
-        Field { id: licence; width: parent.width; name: "Licence"; placeholder: "Licence, such as CC BY 4.0 or My own" }
-        Field { id: source; width: parent.width; name: "Source"; placeholder: "Where it is from, such as an address" }
+        Field { id: titleField; width: parent.width; name: qsTr("Title"); placeholder: qsTr("Title") }
+        Field { id: author; width: parent.width; name: qsTr("Author"); placeholder: qsTr("Author") }
+        Field { id: licence; width: parent.width; name: qsTr("Licence"); placeholder: qsTr("Licence, such as CC BY 4.0 or My own") }
+        Field { id: source; width: parent.width; name: qsTr("Source"); placeholder: qsTr("Where it is from, such as an address") }
     }
 }

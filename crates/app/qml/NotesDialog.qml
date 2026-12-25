@@ -17,8 +17,8 @@ Modal {
     signal answered(var pin, var answer)
     signal removeRequested(var pin)
 
-    title: "Notes on the picture"
-    acceptText: "Done"
+    title: qsTr("Notes on the picture")
+    acceptText: qsTr("Done")
     rejectText: ""
 
     Column {
@@ -28,14 +28,14 @@ Modal {
 
         Txt {
             width: parent.width
-            text: root.pins.length === 0 ? "Point at something in the video and write what should change. You or an agent can work through the notes later. They are never in the export."
-                                         : "Agents read the open notes and say what they did."
+            text: root.pins.length === 0 ? qsTr("Point at something in the video and write what should change. You or an agent can work through the notes later. They are never in the export.")
+                                         : qsTr("Agents read the open notes and say what they did.")
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
         Btn {
-            text: "Add a note"
+            text: qsTr("Add a note")
             icon: "pencil"
             onActivated: root.addRequested()
         }
@@ -59,8 +59,8 @@ Modal {
                 Txt {
                     visible: !entry.open || entry.modelData.lost
                     width: parent.width
-                    text: !entry.open ? "Done" + (entry.modelData.answer !== "" ? ": " + entry.modelData.answer : "")
-                                      : "What it was about is not on the timeline any more."
+                    text: !entry.open ? (entry.modelData.answer !== "" ? qsTr("Done: %1").arg(entry.modelData.answer) : qsTr("Done"))
+                                      : qsTr("What it was about is not on the timeline any more.")
                     textFormat: Text.PlainText
                     muted: true
                     small: true
@@ -70,21 +70,21 @@ Modal {
                 Flow {
                     width: parent.width
                     spacing: Theme.space1
-                    Btn { text: "Go there"; name: "Go to the note at " + entry.place; variant: "ghost"; onActivated: root.goRequested(entry.modelData) }
+                    Btn { text: qsTr("Go there"); name: qsTr("Go to the note at %1").arg(entry.place); variant: "ghost"; onActivated: root.goRequested(entry.modelData) }
                     Btn {
                         visible: entry.open && root.canAsk
-                        text: "Ask the agent"
-                        name: "Ask the agent about the note at " + entry.place
+                        text: qsTr("Ask the agent")
+                        name: qsTr("Ask the agent about the note at %1").arg(entry.place)
                         variant: "ghost"
                         onActivated: root.askRequested(entry.modelData)
                     }
                     Btn {
-                        text: entry.open ? "Done" : "Open again"
-                        name: (entry.open ? "Mark as done, the note at " : "Open again, the note at ") + entry.place
+                        text: entry.open ? qsTr("Done") : qsTr("Open again")
+                        name: (entry.open ? qsTr("Mark as done, the note at %1") : qsTr("Open again, the note at %1")).arg(entry.place)
                         variant: "ghost"
                         onActivated: root.answered(entry.modelData, entry.open ? "" : null)
                     }
-                    IconBtn { icon: "trash"; name: "Delete the note at " + entry.place; onActivated: root.removeRequested(entry.modelData) }
+                    IconBtn { icon: "trash"; name: qsTr("Delete the note at %1").arg(entry.place); onActivated: root.removeRequested(entry.modelData) }
                 }
             }
         }

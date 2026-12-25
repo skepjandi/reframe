@@ -17,7 +17,7 @@ Rectangle {
 
     function decide(action) {
         var result = run(action, { draft: item.draft })
-        problem = result.ok ? "" : result.error || ""
+        problem = result.ok ? "" : Format.told(result.error)
     }
 
     implicitHeight: body.implicitHeight + 2 * Theme.space2
@@ -65,12 +65,12 @@ Rectangle {
                 IconBtn {
                     visible: root.busy
                     icon: "square"
-                    name: "Stop " + root.item.name
+                    name: qsTr("Stop %1").arg(root.item.name)
                     onActivated: root.run("stop_helper", { helper: root.item.name })
                 }
                 IconBtn {
                     icon: "file-text"
-                    name: "What " + root.item.name + " did"
+                    name: qsTr("What %1 did").arg(root.item.name)
                     onActivated: root.readRequested()
                 }
             }
@@ -85,7 +85,7 @@ Rectangle {
         }
         Words {
             visible: root.item.state === "failed" && !!root.item.reason
-            text: root.item.reason || ""
+            text: Format.told(root.item.reason)
             color: Theme.danger
         }
         Flow {
@@ -94,22 +94,22 @@ Rectangle {
             spacing: Theme.space1
             IconBtn {
                 icon: "eye"
-                name: "Show the draft of " + root.item.name
+                name: qsTr("Show the draft of %1").arg(root.item.name)
                 checkable: true
                 follows: root.looking
                 onToggled: on => root.run("look_at_draft", on ? { draft: root.item.draft } : ({}))
             }
             Btn {
-                text: "Use it"
+                text: qsTr("Use it")
                 icon: "check"
-                name: "Use the draft of " + root.item.name
+                name: qsTr("Use the draft of %1").arg(root.item.name)
                 enabled: !root.working
                 onActivated: root.decide("accept_draft")
             }
             Btn {
-                text: "Discard"
+                text: qsTr("Discard")
                 variant: "ghost"
-                name: "Discard the draft of " + root.item.name
+                name: qsTr("Discard the draft of %1").arg(root.item.name)
                 enabled: !root.working
                 onActivated: root.decide("discard_draft")
             }

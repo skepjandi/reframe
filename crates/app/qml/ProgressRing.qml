@@ -16,8 +16,8 @@ Item {
     implicitWidth: size
     implicitHeight: size
     Accessible.role: Accessible.ProgressBar
-    Accessible.name: "Progress"
-    Accessible.description: indeterminate ? "Working" : Math.round(value * 100) + " percent"
+    Accessible.name: qsTr("Progress")
+    Accessible.description: indeterminate ? qsTr("Working") : qsTr("%1 percent").arg(Math.round(value * 100))
 
     Shape {
         anchors.fill: parent
@@ -61,7 +61,7 @@ Item {
         visible: root.cancellable
         anchors.centerIn: parent
         icon: "x"
-        name: "Cancel"
+        name: qsTr("Cancel")
         size: Math.max(Math.min(root.size - 2 * root._stroke - 4, Theme.controlHeight), Theme.touch ? Theme.hitMinTouch : 0)
         onActivated: root.canceled()
     }

@@ -13,8 +13,8 @@ ColumnLayout {
     Component.onCompleted: if (follows !== undefined) curves = follows
     property int channel: 0
     readonly property var channels: [
-        { id: "master", label: "All" }, { id: "red", label: "Red" },
-        { id: "green", label: "Green" }, { id: "blue", label: "Blue" }
+        { id: "master", label: qsTr("All") }, { id: "red", label: qsTr("Red") },
+        { id: "green", label: qsTr("Green") }, { id: "blue", label: qsTr("Blue") }
     ]
     readonly property string channelId: channels[channel].id
     readonly property var identity: [0, 0, 1, 1]
@@ -32,10 +32,10 @@ ColumnLayout {
     implicitWidth: 260
     implicitHeight: 280
     Accessible.role: Accessible.Grouping
-    Accessible.name: "Curves"
+    Accessible.name: qsTr("Curves")
 
     TabStrip {
-        name: "Curve channel"
+        name: qsTr("Curve channel")
         model: root.channels
         selection: root.channel
         Layout.fillWidth: true
@@ -43,7 +43,7 @@ ColumnLayout {
     }
     CurveEditor {
         id: editor
-        name: root.channels[root.channel].label + " curve"
+        name: qsTr("%1 curve").arg(root.channels[root.channel].label)
         mode: "points"
         follows: root.curves[root.channelId] !== undefined ? root.curves[root.channelId] : root.identity
         Layout.fillWidth: true
@@ -56,13 +56,13 @@ ColumnLayout {
     }
     Txt {
         Layout.fillWidth: true
-        text: "Double-tap the curve to add a point, a point to remove it"
+        text: qsTr("Double-tap the curve to add a point, a point to remove it")
         small: true
         muted: true
         wrapMode: Text.WordWrap
     }
     Btn {
-        text: "Reset curve"
+        text: qsTr("Reset curve")
         icon: "rotate-ccw"
         Layout.alignment: Qt.AlignRight
         onActivated: {

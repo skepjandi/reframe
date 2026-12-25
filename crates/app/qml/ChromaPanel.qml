@@ -15,7 +15,7 @@ ColumnLayout {
     ActionRow {
         Layout.fillWidth: true
         icon: root.inspector.chroma_key ? "check" : "droplet"
-        title: root.inspector.chroma_key ? "Remove chroma key" : "Enable chroma key"
+        title: root.inspector.chroma_key ? qsTr("Remove chroma key") : qsTr("Enable chroma key")
         name: title
         onActivated: root.toggleRequested(!root.inspector.chroma_key)
     }
@@ -31,7 +31,7 @@ ColumnLayout {
     ParamSlider {
         visible: root.inspector.chroma_key === true
         Layout.fillWidth: true
-        label: "Intensity"
+        label: qsTr("Intensity")
         from: 0
         to: 100
         step: 1
@@ -44,7 +44,7 @@ ColumnLayout {
     ParamSlider {
         visible: root.inspector.chroma_key === true
         Layout.fillWidth: true
-        label: "Shadow"
+        label: qsTr("Shadow")
         from: 0
         to: 100
         step: 1

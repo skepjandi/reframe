@@ -6,6 +6,9 @@ import QtQuick
 // or player and sets `value`). Keys on the square/hue: arrows adjust by 1% (Shift 10%).
 Item {
     id: root
+    // A colour field is not mirrored.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property color value: Theme.accent
     property bool alphaEnabled: false
     // Whether the host can sample a colour from the picture.
@@ -35,7 +38,7 @@ Item {
     implicitWidth: 240
     implicitHeight: col.implicitHeight
     Accessible.role: Accessible.Grouping
-    Accessible.name: "Color picker"
+    Accessible.name: qsTr("Color picker")
 
     function _emit() {
         _internal = true
@@ -65,7 +68,7 @@ Item {
             width: parent.width
             height: Math.max(120, width * 0.6)
             activeFocusOnTab: true
-            property string name: "Saturation and brightness"
+            property string name: qsTr("Saturation and brightness")
             Accessible.role: Accessible.Slider
             Accessible.name: name
             Accessible.focusable: true
@@ -122,7 +125,7 @@ Item {
             width: parent.width
             height: Theme.touch ? Theme.hitMinTouch : 16
             activeFocusOnTab: true
-            property string name: "Hue"
+            property string name: qsTr("Hue")
             Accessible.role: Accessible.Slider
             Accessible.name: name
             Accessible.focusable: true
@@ -173,7 +176,7 @@ Item {
         ParamSlider {
             visible: root.alphaEnabled
             width: parent.width
-            label: "Alpha"
+            label: qsTr("Alpha")
             from: 0
             to: 100
             step: 1
@@ -187,12 +190,12 @@ Item {
             width: parent.width
             ColorSwatch {
                 value: root.value
-                name: "Current color"
+                name: qsTr("Current color")
                 activeFocusOnTab: false
             }
             Field {
                 id: hexField
-                name: "Hex color"
+                name: qsTr("Hex color")
                 width: parent.width - (root.eyedropper ? 2 : 1) * (Theme.controlHeight + Theme.gap)
                 text: Format.hex(root.value)
                 invalid: false
@@ -217,7 +220,7 @@ Item {
             IconBtn {
                 visible: root.eyedropper
                 icon: "pipette"
-                name: "Eyedropper"
+                name: qsTr("Eyedropper")
                 onActivated: root.eyedropperRequested()
             }
         }

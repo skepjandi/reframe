@@ -21,16 +21,16 @@ ColumnLayout {
     spacing: Theme.space2
     Segmented {
         Layout.fillWidth: true
-        name: "Animation slot"
-        model: [{value: "in", label: "In"}, {value: "out", label: "Out"}, {value: "loop", label: "Loop"},
-                {value: "camera", label: "Camera"}]
+        name: qsTr("Animation slot")
+        model: [{value: "in", label: qsTr("In")}, {value: "out", label: qsTr("Out")}, {value: "loop", label: qsTr("Loop")},
+                {value: "camera", label: qsTr("Camera")}]
         selection: ["in", "out", "loop", "camera"].indexOf(root.slot)
         onPicked: (index, value) => root.slot = value
     }
     StackedSlider {
         visible: root._applied !== null && !root._camera
         Layout.fillWidth: true
-        label: root.slot === "loop" ? "Length of one cycle" : "Length"
+        label: root.slot === "loop" ? qsTr("Length of one cycle") : qsTr("Length")
         from: 0.1
         to: Math.max(0.2, Math.min(10, Format.ticksToSeconds(root.inspector.duration || 0)))
         step: 0.1
@@ -43,9 +43,9 @@ ColumnLayout {
     OptionGrid {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        name: root._camera ? "Camera moves" : "Clip animation"
+        name: root._camera ? qsTr("Camera moves") : qsTr("Clip animation")
         icon: root._camera ? "camera" : "wand-sparkles"
-        noneLabel: "None"
+        noneLabel: qsTr("None")
         model: (root._camera ? root.cameras : (root.slot === "loop" ? root.loops : root.inOut)).map(function(id) {
             return {id: id, name: Format.label(id)}
         })

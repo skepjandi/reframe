@@ -11,7 +11,7 @@ FocusScope {
     property var model: []
     property int current: 0
     property var selection: undefined
-    property string name: "Tabs"
+    property string name: qsTr("Tabs")
     signal picked(int index)
 
     function choose(i) {

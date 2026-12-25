@@ -15,5 +15,5 @@ Txt {
     font.weight: large ? Font.Medium : Font.Normal
     elide: Text.ElideNone
     Accessible.role: Accessible.StaticText
-    Accessible.name: "Timecode " + text
+    Accessible.name: qsTr("Timecode %1").arg(text)
 }

@@ -9,9 +9,9 @@ Modal {
     property var run: function (action, args) { return ({ ok: false }) }
     readonly property bool done: notes.length > 0
 
-    title: files.length === 1 ? "Import " + String(files[0]).replace(/^.*[\\/]/, "") : "Import " + files.length + " graphics"
-    acceptText: done ? "Done" : "Import"
-    rejectText: done ? "" : "Cancel"
+    title: files.length === 1 ? qsTr("Import %1").arg(String(files[0]).replace(/^.*[\\/]/, "")) : qsTr("Import %1 graphics").arg(files.length)
+    acceptText: done ? qsTr("Done") : qsTr("Import")
+    rejectText: done ? "" : qsTr("Cancel")
 
     function start(paths) {
         files = paths
@@ -26,7 +26,7 @@ Modal {
         for (var i = 0; i < files.length; i++) {
             var result = run("import_vector", { path: files[i], credit: credit.text })
             if (result.ok)
-                told = told.concat(result.data.notes)
+                told = told.concat(result.data.notes.map(Format.told))
         }
         notes = told
         if (told.length > 0)
@@ -43,19 +43,19 @@ Modal {
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
-            text: "It becomes a graphic at the playhead. Its shapes, colours and texts can be changed."
+            text: qsTr("It becomes a graphic at the playhead. Its shapes, colours and texts can be changed.")
         }
         Field {
             id: credit
             visible: !root.done
             width: parent.width
-            name: "Author and licence, if you know them"
-            placeholder: "Author and licence, if you know them"
+            name: qsTr("Author and licence, if you know them")
+            placeholder: qsTr("Author and licence, if you know them")
         }
         Txt {
             visible: root.done
             width: parent.width
-            text: "It is on the timeline. Not everything is as in the file:"
+            text: qsTr("It is on the timeline. Not everything is as in the file:")
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }

@@ -9,7 +9,7 @@ import QtQuick.Controls
 SplitView {
     id: root
     property string storeKey: ""
-    property string name: "Pane divider"
+    property string name: qsTr("Pane divider")
 
     function stored(index, fallback) {
         var v = LayoutStore.get(storeKey)

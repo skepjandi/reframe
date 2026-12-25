@@ -17,6 +17,9 @@ import QtQuick
 //   gestureStarted() gestureEnded()
 Item {
     id: root
+    // It lies on the picture.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property string shape: "rect"
     property real feather: 0
     property real roundness: 0
@@ -24,7 +27,7 @@ Item {
     property real starInner: 0.5
     property bool inverted: false
     property Item reference: parent
-    property string name: "Mask"
+    property string name: qsTr("Mask")
     property var _last: null
     signal translated(real dx, real dy)
     signal resized(real dw, real dh)
@@ -156,7 +159,7 @@ Item {
         anchors.fill: parent
         activeFocusOnTab: true
         Accessible.role: Accessible.Slider
-        Accessible.name: root.name + " position"
+        Accessible.name: qsTr("%1 position").arg(root.name)
         Accessible.focusable: true
         Keys.onPressed: event => {
             var step = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
@@ -181,7 +184,7 @@ Item {
             required property var modelData
             property var last: null
             reference: root.reference
-            name: "Resize mask " + modelData.id
+            name: qsTr("Resize mask %1").arg(modelData.id)
             cursor: modelData.sx * modelData.sy > 0 ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
             visible: root.shape !== "linear"
             arbiter: root
@@ -204,7 +207,7 @@ Item {
 
     OverlayHandle {  // feather: below the box
         reference: root.reference
-        name: "Feather"
+        name: qsTr("Feather")
         shape: "diamond"
         cursor: Qt.SizeVerCursor
         property real lastY: 0
@@ -223,7 +226,7 @@ Item {
     OverlayHandle {  // corner roundness (rect only): inside the top-left corner
         visible: root.shape === "rect"
         reference: root.reference
-        name: "Corner roundness"
+        name: qsTr("Corner roundness")
         shape: "circle"
         cursor: Qt.PointingHandCursor
         property real lastX: 0
@@ -241,7 +244,7 @@ Item {
     }
     OverlayHandle {
         reference: root.reference
-        name: "Rotate mask"
+        name: qsTr("Rotate mask")
         shape: "circle"
         cursor: Qt.CrossCursor
         property real lastAngle: 0

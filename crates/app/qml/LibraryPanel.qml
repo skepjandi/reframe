@@ -17,11 +17,11 @@ ColumnLayout {
     signal folderRequested
     signal added(var result)
     readonly property var kinds: [
-        { value: "", label: "Everything" }, { value: "favourite", label: "Favourites" },
-        { value: "icon", label: "Icons" }, { value: "shape", label: "Shapes" },
-        { value: "background", label: "Backgrounds" }, { value: "sound", label: "Sound effects" },
-        { value: "music", label: "Music loops" }, { value: "sticker", label: "Stickers" },
-        { value: "own", label: "Your folders" }
+        { value: "", label: qsTr("Everything") }, { value: "favourite", label: qsTr("Favourites") },
+        { value: "icon", label: qsTr("Icons") }, { value: "shape", label: qsTr("Shapes") },
+        { value: "background", label: qsTr("Backgrounds") }, { value: "sound", label: qsTr("Sound effects") },
+        { value: "music", label: qsTr("Music loops") }, { value: "sticker", label: qsTr("Stickers") },
+        { value: "own", label: qsTr("Your folders") }
     ]
     readonly property var glyphs: ({ sound: "audio-lines", music: "audio-lines", sticker: "sticker", picture: "image", video: "film", background: "image" })
 
@@ -49,17 +49,18 @@ ColumnLayout {
     }
     function picture(item) {
         if (item.path)
-            return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="'
+            return "data:image/svg+xml;utf8," + encodeURIComponent( // not text below
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="'
                     + (item.kind === "shape" && ["shape/ring", "shape/frame", "shape/line"].indexOf(item.key) < 0 ? Format.hex(Theme.text) : "none")
-                    + '" stroke="' + Format.hex(Theme.text) + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + item.path + '"/></svg>')
+                    + '" stroke="' + Format.hex(Theme.text) + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + item.path + '"/></svg>') // text again // text again
         return item.kind === "background" ? "image://thumbs/stock/" + item.key.split("/")[1] : ""
     }
 
     Field {
         id: search
         Layout.fillWidth: true
-        name: "Search the library"
-        placeholder: "Search, such as arrow, money or calm"
+        name: qsTr("Search the library")
+        placeholder: qsTr("Search, such as arrow, money or calm")
         icon: "search"
         clearable: true
         onEdited: wait.restart()
@@ -67,7 +68,7 @@ ColumnLayout {
     Timer { id: wait; interval: 150; onTriggered: root.look() }
     Dropdown {
         Layout.fillWidth: true
-        name: "What to show"
+        name: qsTr("What to show")
         model: root.kinds
         selection: Math.max(0, root.kinds.findIndex(function (entry) { return entry.value === root.kind }))
         onPicked: (index, value) => {
@@ -89,7 +90,7 @@ ColumnLayout {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ThemedScrollBar {}
         Accessible.role: Accessible.List
-        Accessible.name: "Library"
+        Accessible.name: qsTr("Library")
         delegate: Item {
             id: cell
             required property var modelData
@@ -100,7 +101,7 @@ ColumnLayout {
             Interactive {
                 anchors.fill: parent
                 anchors.margins: Theme.space1
-                name: "Add " + cell.item.name
+                name: qsTr("Add %1").arg(cell.item.name)
                 excluded: [listen, keep]
                 onActivated: root.add(cell.item)
                 Rectangle {
@@ -143,7 +144,7 @@ ColumnLayout {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 icon: root.heard === cell.item.key ? "square" : "play"
-                name: (root.heard === cell.item.key ? "Stop " : "Listen to ") + cell.item.name
+                name: (root.heard === cell.item.key ? qsTr("Stop %1") : qsTr("Listen to %1")).arg(cell.item.name)
                 onActivated: root.hear(cell.item)
             }
             IconBtn {
@@ -152,7 +153,7 @@ ColumnLayout {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 icon: "star"
-                name: "Keep " + cell.item.name + " as a favourite"
+                name: qsTr("Keep %1 as a favourite").arg(cell.item.name)
                 checkable: true
                 follows: cell.item.favourite === true
                 onToggled: on => {
@@ -167,10 +168,10 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: root.kind === "favourite" ? "star" : "search"
-        title: root.kind === "own" && root.folders.length === 0 ? "Your own files, always at hand"
-               : root.kind === "favourite" && search.text === "" ? "No favourites yet" : "Nothing found"
-        hint: root.kind === "own" && root.folders.length === 0 ? "Choose a folder with sounds, pictures or videos you use often. It stays where it is."
-              : root.kind === "favourite" && search.text === "" ? "The star on an entry keeps it here." : "Try another word."
+        title: root.kind === "own" && root.folders.length === 0 ? qsTr("Your own files, always at hand")
+               : root.kind === "favourite" && search.text === "" ? qsTr("No favourites yet") : qsTr("Nothing found")
+        hint: root.kind === "own" && root.folders.length === 0 ? qsTr("Choose a folder with sounds, pictures or videos you use often. It stays where it is.")
+              : root.kind === "favourite" && search.text === "" ? qsTr("The star on an entry keeps it here.") : qsTr("Try another word.")
     }
     Repeater {
         model: root.kind === "own" ? root.folders : []
@@ -181,7 +182,7 @@ ColumnLayout {
             Txt { Layout.fillWidth: true; text: folder.modelData; textFormat: Text.PlainText; muted: true; small: true; elide: Text.ElideMiddle }
             IconBtn {
                 icon: "x"
-                name: "Stop showing " + folder.modelData
+                name: qsTr("Stop showing %1").arg(folder.modelData)
                 onActivated: {
                     root.run("set_library_folder", { folder: folder.modelData, on: false })
                     root.look()
@@ -193,7 +194,7 @@ ColumnLayout {
         visible: root.kind === "own" && root.canFolder
         Layout.fillWidth: true
         icon: "folder-plus"
-        text: "Add a folder"
+        text: qsTr("Add a folder")
         onActivated: root.folderRequested()
     }
 }

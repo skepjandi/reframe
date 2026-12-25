@@ -20,7 +20,7 @@ FocusScope {
     property bool collapsed: false
     property bool horizontal: false
     property bool sticky: true
-    property string name: "Tools"
+    property string name: qsTr("Tools")
     signal picked(string id)
     signal collapseToggled(bool collapsed)
 
@@ -136,7 +136,7 @@ FocusScope {
         id: collapseBtn
         visible: !root.horizontal
         icon: root.collapsed ? "chevrons-right" : "chevrons-left"
-        name: root.collapsed ? "Expand tool rail" : "Collapse tool rail"
+        name: root.collapsed ? qsTr("Expand tool rail") : qsTr("Collapse tool rail")
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         onActivated: {

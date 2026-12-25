@@ -25,8 +25,8 @@ Rectangle {
     border.width: Theme.borderWidth
     border.color: Theme.border
     Accessible.role: Accessible.ListItem
-    Accessible.name: title + ", " + (status === "installed" ? "installed" : status === "downloading"
-            ? "downloading " + Math.round(progress * 100) + " percent" : (status === "error" ? "failed" : "not installed"))
+    Accessible.name: title + ", " + (status === "installed" ? qsTr("installed") : status === "downloading"
+            ? qsTr("downloading %1 percent").arg(Math.round(progress * 100)) : (status === "error" ? qsTr("failed") : qsTr("not installed")))
     Accessible.description: detail
 
     RowLayout {
@@ -50,7 +50,7 @@ Rectangle {
             }
             Txt {
                 visible: root.status !== "downloading"
-                text: root.status === "error" && root.message !== "" ? root.message : root.detail
+                text: root.status === "error" && root.message !== "" ? Format.told(root.message) : root.detail
                 small: true
                 muted: root.status !== "error"
                 color: root.status === "error" ? Theme.danger : Theme.muted
@@ -67,25 +67,25 @@ Rectangle {
         }
         Btn {
             visible: root.status === "available"
-            text: "Install"
+            text: qsTr("Install")
             icon: "download"
             onActivated: root.installRequested()
         }
         Btn {
             visible: root.status === "downloading"
-            text: "Cancel"
+            text: qsTr("Cancel")
             variant: "ghost"
             onActivated: root.cancelRequested()
         }
         Btn {
             visible: root.status === "error"
-            text: "Retry"
+            text: qsTr("Retry")
             onActivated: root.retryRequested()
         }
         IconBtn {
             visible: root.status === "installed"
             icon: "trash"
-            name: "Remove " + root.title
+            name: qsTr("Remove %1").arg(root.title)
             onActivated: root.removeRequested()
         }
     }

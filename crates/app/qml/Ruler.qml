@@ -7,6 +7,9 @@ import QtQuick
 //   markerMenuRequested(id, x, y), rangePicked(from, to, x) after a drag with Shift.
 Item {
     id: root
+    // Time runs from left to right in every language.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property real pixelsPerSecond: 80
     property real scrollX: 0
     property int fpsNum: 30
@@ -24,8 +27,8 @@ Item {
     implicitHeight: Theme.rulerHeight
     clip: true
     Accessible.role: Accessible.Slider
-    Accessible.name: "Ruler"
-    Accessible.description: "Click to move the playhead"
+    Accessible.name: qsTr("Ruler")
+    Accessible.description: qsTr("Click to move the playhead")
 
     readonly property var marks: TimelineMath.rulerMarks(pixelsPerSecond,
             TimelineMath.toTicks(scrollX, pixelsPerSecond),

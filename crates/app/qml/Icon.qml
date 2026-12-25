@@ -14,7 +14,7 @@ Item {
     Accessible.ignored: true
 
     readonly property bool valid: Icons.has(name)
-    onNameChanged: if (name !== "" && !Icons.has(name)) console.warn("Icon: unknown icon \"" + name + "\"")
+    onNameChanged: if (name !== "" && !Icons.has(name)) console.warn("Icon: unknown icon", name) // not text
 
     Image {
         anchors.fill: parent

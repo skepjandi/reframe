@@ -11,7 +11,7 @@ import QtQuick.Layouts
 //   importRequested(), exportRequested(), tableRequested(), batchRequested().
 ScrollArea {
     id: root
-    name: "Templates"
+    name: qsTr("Templates")
     property var templates: []
     property var controls: null
     property var kit: null
@@ -28,7 +28,7 @@ ScrollArea {
     signal tableRequested
     signal batchRequested
 
-    readonly property var pictureChoices: [{ value: null, label: "No picture" }].concat(pictures.map(function (picture) {
+    readonly property var pictureChoices: [{ value: null, label: qsTr("No picture") }].concat(pictures.map(function (picture) {
         return { value: Number(picture.id), label: picture.name }
     }))
     function _indexOf(list, value) {
@@ -46,7 +46,7 @@ ScrollArea {
             visible: root.controls !== null
             Layout.fillWidth: true
             spacing: Theme.space2
-            Txt { text: "The selected graphic"; font.weight: Font.Medium }
+            Txt { text: qsTr("The selected graphic"); font.weight: Font.Medium }
             Repeater {
                 model: root.controls || []
                 delegate: ColumnLayout {
@@ -135,26 +135,26 @@ ScrollArea {
                 wrapMode: Text.WordWrap
                 muted: true
                 small: true
-                text: "A plain graphic. Keep it as a template to change its words from here."
+                text: qsTr("A plain graphic. Keep it as a template to change its words from here.")
             }
             Flow {
                 Layout.fillWidth: true
                 spacing: Theme.space2
                 Btn {
                     visible: root.controls !== null && root.controls.length > 0
-                    text: "Detach"
+                    text: qsTr("Detach")
                     icon: "unlink"
                     onActivated: root.detachRequested()
                 }
-                Btn { text: "Share as a file"; icon: "download"; onActivated: root.exportRequested() }
+                Btn { text: qsTr("Share as a file"); icon: "download"; onActivated: root.exportRequested() }
             }
             RowLayout {
                 Layout.fillWidth: true
                 Field {
                     id: nameField
                     Layout.fillWidth: true
-                    name: "Name of the template"
-                    placeholder: "Name of the template"
+                    name: qsTr("Name of the template")
+                    placeholder: qsTr("Name of the template")
                     onAccepted: saveButton.save()
                 }
                 Btn {
@@ -165,7 +165,7 @@ ScrollArea {
                         root.saveRequested(nameField.text.trim())
                         nameField.text = ""
                     }
-                    text: "Save as template"
+                    text: qsTr("Save as template")
                     icon: "save"
                     enabled: nameField.text.trim() !== ""
                     onActivated: save()
@@ -173,7 +173,7 @@ ScrollArea {
             }
         }
 
-        Txt { text: "Add"; font.weight: Font.Medium }
+        Txt { text: qsTr("Add"); font.weight: Font.Medium }
         Repeater {
             model: root.templates
             delegate: RowLayout {
@@ -183,7 +183,7 @@ ScrollArea {
                 spacing: Theme.space1
                 Interactive {
                     id: entry
-                    name: "Add " + row.modelData.name
+                    name: qsTr("Add %1").arg(row.modelData.name)
                     Accessible.role: Accessible.Button
                     Accessible.name: name
                     Accessible.description: row.modelData.description
@@ -210,28 +210,28 @@ ScrollArea {
                 }
                 Btn {
                     visible: row.modelData.own
-                    text: "Delete"
+                    text: qsTr("Delete")
                     variant: "destructive"
                     onActivated: root.deleteRequested(row.modelData.id)
                 }
             }
         }
-        Btn { text: "Open a template file"; icon: "upload"; onActivated: root.importRequested() }
+        Btn { text: qsTr("Open a template file"); icon: "upload"; onActivated: root.importRequested() }
 
-        Txt { text: "Many videos from a table"; font.weight: Font.Medium }
+        Txt { text: qsTr("Many videos from a table"); font.weight: Font.Medium }
         Txt {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             muted: true
             small: true
-            text: "Save the table, add a row for every video, and choose it here. The project does not change. Choose the same folder again to go on where it stopped."
+            text: qsTr("Save the table, add a row for every video, and choose it here. The project does not change. Choose the same folder again to go on where it stopped.")
         }
         Flow {
             Layout.fillWidth: true
             spacing: Theme.space2
-            Btn { text: "Save the table"; icon: "download"; enabled: root.canBatch; onActivated: root.tableRequested() }
+            Btn { text: qsTr("Save the table"); icon: "download"; enabled: root.canBatch; onActivated: root.tableRequested() }
             Btn {
-                text: "Make the videos"
+                text: qsTr("Make the videos")
                 icon: "upload"
                 variant: "primary"
                 enabled: root.canBatch && !root.exporting

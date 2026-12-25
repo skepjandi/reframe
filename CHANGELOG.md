@@ -28,6 +28,17 @@ All notable changes to reframe are documented here.
 - Windows builds with optimisation work without the NASM assembler. The nightly check and a release stopped at their first step.
 - The nightly check can run one job alone, and tells all tests that fail, not only those of the first program.
 
+### feat(ui): the interface can be translated
+
+**Area:** `feat(ui)`, `docs`
+
+- Every text of the interface can be translated: buttons, hints, names for screen readers, names of effects and presets, and messages. Sentences are whole, with places for values and plurals, no longer put together from pieces.
+- *Language* in the project menu follows the system or takes a language of your choice. It changes at once and touches no project. The assistant answers in the language you write in.
+- Languages that are read from right to left mirror the interface. The timeline, the player and curves keep their direction.
+- Decimals are written as in your region. A point and a comma both work when you type.
+- A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
+- No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(app): SVG and Lottie files as graphics you can edit
 
 **Area:** `feat(vector)`, `feat(session)`, `feat(app)`

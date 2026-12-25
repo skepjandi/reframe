@@ -31,17 +31,17 @@ ColumnLayout {
     function _cellMenu(asset) {
         // A font is chosen in the settings of a text, so there is nothing to add.
         var menu = asset.kind === "font" ? []
-                 : asset.kind === "lut" ? [{ action: "look", label: "Apply look to the selected clip", icon: "pipette" }]
-                 : [{ action: "add", label: "Add to timeline", icon: "plus" }]
+                 : asset.kind === "lut" ? [{ action: "look", label: qsTr("Apply look to the selected clip"), icon: "pipette" }]
+                 : [{ action: "add", label: qsTr("Add to timeline"), icon: "plus" }]
         if (asset.kind === "image" || asset.kind === "video")
-            menu.push({ action: "sticker", label: "Add as sticker", icon: "sticker" })
+            menu.push({ action: "sticker", label: qsTr("Add as sticker"), icon: "sticker" })
         if (asset.has_audio)
-            menu.push({ action: "captions", label: "Create captions from speech", icon: "captions" })
+            menu.push({ action: "captions", label: qsTr("Create captions from speech"), icon: "captions" })
         if (asset.kind !== "lut" && asset.kind !== "font")
-            menu.push({ action: "credit", label: "Source and licence", icon: "file-text" })
+            menu.push({ action: "credit", label: qsTr("Source and licence"), icon: "file-text" })
         if (menu.length)
             menu.push({ separator: true })
-        return menu.concat([{ action: "remove", label: "Remove from project", icon: "trash", danger: true, enabled: asset.uses === 0 }])
+        return menu.concat([{ action: "remove", label: qsTr("Remove from project"), icon: "trash", danger: true, enabled: asset.uses === 0 }])
     }
     signal exportCancelRequested
     property var importStatus: ({ state: "idle", fraction: 0, name: "", file: 0, files: 0 })
@@ -53,24 +53,24 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: Theme.space2
         Btn {
-            text: Theme.phone ? "Import from device" : "Import media"
+            text: Theme.phone ? qsTr("Import from device") : qsTr("Import media")
             icon: "plus"
-            name: "Import media"
+            name: qsTr("Import media")
             onActivated: root.importRequested()
         }
         Btn {
             visible: !Theme.phone
-            text: root.library ? "Save a copy" : "Save as"
+            text: root.library ? qsTr("Save a copy") : qsTr("Save as")
             icon: "save"
-            name: root.library ? "Save a copy of the project" : "Save project as"
+            name: root.library ? qsTr("Save a copy of the project") : qsTr("Save project as")
             onActivated: root.saveAsRequested()
         }
         Btn {
             // elsewhere it is one of the tools
             visible: Theme.phone || root.assets.length === 0
-            text: "Library"
+            text: qsTr("Library")
             icon: "package"
-            name: "Browse the library that comes with Reframe"
+            name: qsTr("Browse the library that comes with Reframe")
             onActivated: root.libraryRequested()
         }
     }
@@ -79,8 +79,8 @@ ColumnLayout {
         visible: root.importStatus.state === "running"
         Layout.fillWidth: true
         value: root.importStatus.fraction
-        label: root.importStatus.files > 1 ? "Importing " + root.importStatus.file + " of " + root.importStatus.files
-                                           : "Importing " + root.importStatus.name
+        label: root.importStatus.files > 1 ? qsTr("Importing %1 of %2").arg(root.importStatus.file).arg(root.importStatus.files)
+                                           : qsTr("Importing %1").arg(root.importStatus.name)
         cancellable: true
         onCanceled: root.importCancelRequested()
     }
@@ -88,13 +88,13 @@ ColumnLayout {
         visible: root.exportStatus.state === "running"
         Layout.fillWidth: true
         value: root.exportStatus.fraction
-        label: "Exporting"
+        label: qsTr("Exporting")
         cancellable: true
         onCanceled: root.exportCancelRequested()
     }
     Txt {
         visible: !Theme.phone && root.recent.length > 0
-        text: "Recent projects"
+        text: qsTr("Recent projects")
         small: true
         muted: true
     }
@@ -110,13 +110,13 @@ ColumnLayout {
             Btn {
                 Layout.fillWidth: true
                 enabled: recentRow.modelData.exists
-                text: recentRow.modelData.exists ? recentRow.label : recentRow.label + " (not found)"
-                name: "Open recent project " + recentRow.label
+                text: recentRow.modelData.exists ? recentRow.label : qsTr("%1 (not found)").arg(recentRow.label)
+                name: qsTr("Open recent project %1").arg(recentRow.label)
                 onActivated: root.recentOpened(recentRow.modelData.path)
             }
             IconBtn {
                 icon: "x"
-                name: "Remove " + recentRow.label + " from recent projects"
+                name: qsTr("Remove %1 from recent projects").arg(recentRow.label)
                 onActivated: root.recentForgotten(recentRow.modelData.path)
             }
         }
@@ -133,7 +133,7 @@ ColumnLayout {
         model: root.assets.length  // cells are kept by position, so a new poster does not end a drag
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        Accessible.name: "Media assets"
+        Accessible.name: qsTr("Media assets")
         delegate: MediaCell {
             id: cell
             required property int index
@@ -144,14 +144,14 @@ ColumnLayout {
             addable: Theme.phone
             source: modelData.poster || ""
             kind: modelData.kind
-            title: modelData.made_by ? "Generated: " + modelData.name : modelData.name
+            title: modelData.made_by ? qsTr("Generated: %1").arg(modelData.name) : modelData.name
             duration: modelData.duration
             missing: modelData.missing
             onActivated: Theme.phone ? root.assetAdded(String(modelData.id)) : root.assetSelected(String(modelData.id))
             onOpened: root.assetAdded(String(modelData.id))
             onDragStarted: root.assetSelected(String(modelData.id))
             onDragDropped: (x, y) => root.assetDropped(String(modelData.id), x, y)
-            Accessible.description: "Open the menu for more actions"
+            Accessible.description: qsTr("Open the menu for more actions")
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Menu) {
                     var at = cell.mapToItem(null, cell.width / 2, cell.height / 2)
@@ -182,21 +182,21 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: "film"
-        title: "No media yet"
-        hint: "Import videos, photos or audio from this device."
+        title: qsTr("No media yet")
+        hint: qsTr("Import videos, photos or audio from this device.")
         Btn {
-            text: "Import media"
+            text: qsTr("Import media")
             icon: "plus"
             variant: "primary"
-            name: "Import media from empty state"
+            name: qsTr("Import media from empty state")
             onActivated: root.importRequested()
         }
     }
     Btn {
         visible: !Theme.phone && root.assets.length > 0
-        text: "Add selected to timeline"
+        text: qsTr("Add selected to timeline")
         icon: "plus"
-        name: "Add selected media to timeline"
+        name: qsTr("Add selected media to timeline")
         enabled: root.selectedId !== ""
         onActivated: root.assetAdded(root.selectedId)
     }

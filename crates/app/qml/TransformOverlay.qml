@@ -16,9 +16,12 @@ import QtQuick
 // with their own arrows (rotate 1 degree / Shift 15; scale 1% / Shift 10%; crop 1 px / Shift 10).
 Item {
     id: root
+    // It lies on the picture.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property string mode: "transform"
     property Item reference: parent
-    property string name: "Selection"
+    property string name: qsTr("Selection")
     readonly property bool cropping: mode === "crop"
     property var _last: null
     signal translated(real dx, real dy)
@@ -30,7 +33,7 @@ Item {
     signal gestureEnded
 
     Accessible.role: Accessible.Grouping
-    Accessible.name: name + (cropping ? " crop box" : " transform box")
+    Accessible.name: (cropping ? qsTr("%1, crop box") : qsTr("%1, transform box")).arg(name)
 
     // The surface that has the running gesture; see OverlayHandle.
     property Item _owner: null
@@ -93,7 +96,7 @@ Item {
         activeFocusOnTab: !root.cropping
         enabled: !root.cropping
         Accessible.role: Accessible.Slider
-        Accessible.name: root.name + " position"
+        Accessible.name: qsTr("%1 position").arg(root.name)
         Accessible.focusable: true
         Keys.onPressed: event => {
             var step = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
@@ -120,7 +123,7 @@ Item {
             readonly property bool corner: modelData.sx !== 0 && modelData.sy !== 0
             property var last: null
             reference: root.reference
-            name: (root.cropping ? "Crop " : "Scale ") + modelData.id.replace("-", " ")
+            name: (root.cropping ? qsTr("Crop %1") : qsTr("Scale %1")).arg(Format.side(modelData.id))
             shape: corner ? "square" : "diamond"
             cursor: corner ? ((modelData.sx * modelData.sy > 0) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                            : (modelData.sx !== 0 ? Qt.SizeHorCursor : Qt.SizeVerCursor)
@@ -147,7 +150,7 @@ Item {
         id: rotateHandle
         visible: !root.cropping
         reference: root.reference
-        name: "Rotate"
+        name: qsTr("Rotate")
         shape: "circle"
         cursor: Qt.CrossCursor
         property real lastAngle: 0

@@ -11,8 +11,8 @@ ColumnLayout {
     property bool hdr: false
     property string generation: ""
     property int kind: 0
-    readonly property var kinds: [{ value: "waveform", label: "Waveform" }, { value: "vectorscope", label: "Colours" },
-                                  { value: "histogram", label: "Histogram" }]
+    readonly property var kinds: [{ value: "waveform", label: qsTr("Waveform") }, { value: "vectorscope", label: qsTr("Colours") },
+                                  { value: "histogram", label: qsTr("Histogram") }]
     readonly property string kindId: kinds[kind].value
     readonly property var activeScale: scales ? (hdr ? scales.hdr : scales.normal) : { unit: "", levels: [], targets: [] }
     readonly property bool ready: diagram.status === Image.Ready
@@ -20,7 +20,7 @@ ColumnLayout {
     spacing: Theme.space2
     Segmented {
         Layout.fillWidth: true
-        name: "Scope"
+        name: qsTr("Scope")
         model: root.kinds
         selection: root.kind
         onPicked: index => root.kind = index
@@ -33,9 +33,9 @@ ColumnLayout {
         radius: Theme.radiusSmall
         clip: true
         Accessible.role: Accessible.Graphic
-        Accessible.name: root.kinds[root.kind].label + " of the picture"
-        Accessible.description: root.kindId === "vectorscope" ? "Hue as direction, saturation as distance from the centre"
-                : "From " + root._level(0) + " to " + root._level(root.activeScale.levels.length - 1) + " " + root.activeScale.unit
+        Accessible.name: qsTr("%1 of the picture").arg(root.kinds[root.kind].label)
+        Accessible.description: root.kindId === "vectorscope" ? qsTr("Hue as direction, saturation as distance from the centre")
+                : qsTr("From %1 to %2 %3").arg(root._level(0)).arg(root._level(root.activeScale.levels.length - 1)).arg(root.activeScale.unit)
 
         Item {
             id: plot
@@ -114,8 +114,8 @@ ColumnLayout {
     }
     Txt {
         Layout.fillWidth: true
-        text: root.kindId === "vectorscope" ? "The line is the direction of skin, light or dark"
-                : (root.hdr ? "Brightness in nits. 203 is a white page" : "Brightness in percent. What reaches 0 or 100 may be cut off")
+        text: root.kindId === "vectorscope" ? qsTr("The line is the direction of skin, light or dark")
+                : (root.hdr ? qsTr("Brightness in nits. 203 is a white page") : qsTr("Brightness in percent. What reaches 0 or 100 may be cut off"))
         small: true
         muted: true
         wrapMode: Text.WordWrap

@@ -14,11 +14,11 @@ Modal {
     property var shown: null
     readonly property var draft: skills.draft || null
     readonly property bool listing: draft === null && shown === null
-    readonly property var sources: ({ "mine": "Yours", "project": "From this project", "built-in": "Part of reframe", "shared": "Shared with other agents" })
+    readonly property var sources: ({ "mine": qsTr("Yours"), "project": qsTr("From this project"), "built-in": qsTr("Part of reframe"), "shared": qsTr("Shared with other agents") })
 
-    title: draft !== null ? (draft.edits ? "Change your skill" : "New skill") : (shown !== null ? shown.name : "Skills")
-    acceptText: listing ? "Done" : (draft !== null ? "Save" : (shown.state === "untrusted" ? "Let the agent follow it" : "Back"))
-    rejectText: draft !== null || (shown !== null && shown.state === "untrusted") ? "Cancel" : ""
+    title: draft !== null ? (draft.edits ? qsTr("Change your skill") : qsTr("New skill")) : (shown !== null ? shown.name : qsTr("Skills"))
+    acceptText: listing ? qsTr("Done") : (draft !== null ? qsTr("Save") : (shown.state === "untrusted" ? qsTr("Let the agent follow it") : qsTr("Back")))
+    rejectText: draft !== null || (shown !== null && shown.state === "untrusted") ? qsTr("Cancel") : ""
     onAccepted: {
         if (draft !== null) {
             save(false)
@@ -59,7 +59,7 @@ Modal {
         Txt {
             visible: root.listing
             width: parent.width
-            text: "A skill is a text that tells the agent how to do one kind of work. It reads one when it fits, or when you start a message with its name, such as /rough-cut."
+            text: qsTr("A skill is a text that tells the agent how to do one kind of work. It reads one when it fits, or when you start a message with its name, such as /rough-cut.")
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -81,7 +81,7 @@ Modal {
                     Txt { width: parent.width; text: row.modelData.name; textFormat: Text.PlainText; font.weight: Font.Medium }
                     Txt {
                         width: parent.width
-                        text: root.sources[row.modelData.source] + (row.untrusted ? ". Read it before the agent does" : ". " + row.modelData.description)
+                        text: root.sources[row.modelData.source] + ". " + (row.untrusted ? qsTr("Read it before the agent does") : row.modelData.description)
                         textFormat: Text.PlainText
                         muted: true
                         small: true
@@ -94,12 +94,12 @@ Modal {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.space1
-                    IconBtn { icon: "eye"; name: "Read " + row.modelData.name; onActivated: root.read(row.modelData) }
-                    IconBtn { visible: row.modelData.source === "mine"; icon: "pencil"; name: "Change " + row.modelData.name; onActivated: root.run("edit_skill", { id: row.modelData.id }) }
-                    IconBtn { visible: row.modelData.source === "mine"; icon: "trash"; name: "Delete " + row.modelData.name; onActivated: root.run("delete_skill", { id: row.modelData.id }) }
+                    IconBtn { icon: "eye"; name: qsTr("Read %1").arg(row.modelData.name); onActivated: root.read(row.modelData) }
+                    IconBtn { visible: row.modelData.source === "mine"; icon: "pencil"; name: qsTr("Change %1").arg(row.modelData.name); onActivated: root.run("edit_skill", { id: row.modelData.id }) }
+                    IconBtn { visible: row.modelData.source === "mine"; icon: "trash"; name: qsTr("Delete %1").arg(row.modelData.name); onActivated: root.run("delete_skill", { id: row.modelData.id }) }
                     Toggle {
                         visible: !row.untrusted
-                        name: "Use " + row.modelData.name
+                        name: qsTr("Use %1").arg(row.modelData.name)
                         follows: row.modelData.state === "on"
                         onToggled: on => root.run("switch_skill", { id: row.modelData.id, on: on })
                     }
@@ -111,7 +111,7 @@ Modal {
             Txt {
                 required property var modelData
                 width: parent.width
-                text: modelData.folder + " cannot be used: " + modelData.reason
+                text: qsTr("%1 cannot be used: %2").arg(modelData.folder).arg(Format.told(modelData.reason))
                 textFormat: Text.PlainText
                 color: Theme.danger
                 small: true
@@ -123,13 +123,13 @@ Modal {
             visible: root.listing
             width: parent.width
             spacing: Theme.gap
-            Btn { text: "Write a skill"; icon: "plus"; onActivated: root.run("new_skill", {}) }
+            Btn { text: qsTr("Write a skill"); icon: "plus"; onActivated: root.run("new_skill", {}) }
             Btn {
-                text: "Save this conversation as a skill"
+                text: qsTr("Save this conversation as a skill")
                 enabled: root.canDraft && !root.skills.busy
                 onActivated: root.run("draft_skill", {})
             }
-            Btn { visible: !Theme.touch; text: "Import a file"; onActivated: picker.open() }
+            Btn { visible: !Theme.touch; text: qsTr("Import a file"); onActivated: picker.open() }
         }
         Row {
             visible: root.listing
@@ -138,13 +138,13 @@ Modal {
             Field {
                 id: address
                 width: parent.width - load.width - parent.spacing
-                name: "Address of a skill"
-                placeholder: "Or paste the https address of a SKILL.md"
+                name: qsTr("Address of a skill")
+                placeholder: qsTr("Or paste the https address of a SKILL.md")
                 onAccepted: load.activate()
             }
             Btn {
                 id: load
-                text: root.skills.busy ? "Loading" : "Load"
+                text: root.skills.busy ? qsTr("Loading") : qsTr("Load")
                 enabled: !root.skills.busy && address.text.trim() !== ""
                 onActivated: {
                     root.run("import_skill", { address: address.text.trim() })
@@ -155,7 +155,7 @@ Modal {
         Txt {
             visible: root.listing && !!root.problem
             width: parent.width
-            text: "It did not work: " + root.problem
+            text: qsTr("It did not work: %1").arg(root.problem)
             textFormat: Text.PlainText
             color: Theme.danger
             wrapMode: Text.WordWrap
@@ -166,7 +166,7 @@ Modal {
         Txt {
             visible: root.shown !== null && root.shown.state === "untrusted"
             width: parent.width
-            text: "This came with the project, so somebody else may have written it. The agent will do what it says. If the text changes, you are asked again."
+            text: qsTr("This came with the project, so somebody else may have written it. The agent will do what it says. If the text changes, you are asked again.")
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
@@ -184,7 +184,7 @@ Modal {
         Txt {
             visible: root.draft !== null
             width: parent.width
-            text: "Read it before you save it: the agent will do what it says." + (root.draft !== null && root.draft.files.length > 0 ? " It brings " + root.draft.files.join(", ") + "." : "")
+            text: qsTr("Read it before you save it: the agent will do what it says.") + (root.draft !== null && root.draft.files.length > 0 ? " " + qsTr("It brings %1.").arg(root.draft.files.join(", ")) : "")
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
@@ -219,7 +219,7 @@ Modal {
                     font.family: Theme.monoFamily
                     font.pixelSize: Theme.fontSizeMono
                     Accessible.role: Accessible.EditableText
-                    Accessible.name: "Text of the skill"
+                    Accessible.name: qsTr("Text of the skill")
                     // Enter belongs to the text here, not to the dialog's button.
                     Keys.onReturnPressed: event => { insert(cursorPosition, "\n"); event.accepted = true }
                     onCursorRectangleChanged: {
@@ -233,15 +233,15 @@ Modal {
         Btn {
             id: replaces
             visible: false
-            text: "Replace the skill of this name"
+            text: qsTr("Replace the skill of this name")
             variant: "destructive"
             onActivated: root.save(true)
         }
     }
     FileDialog {
         id: picker
-        title: "Import a skill"
-        nameFilters: ["Skills (*.md)"]
+        title: qsTr("Import a skill")
+        nameFilters: [qsTr("Skills (*.md)")]
         onAccepted: root.run("import_skill", { path: String(selectedFile) })
     }
 }

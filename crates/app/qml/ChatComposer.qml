@@ -78,7 +78,7 @@ Column {
                 anchors.left: parent.left
                 anchors.right: back.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Waits: " + queued.modelData.text
+                text: qsTr("Waits: %1").arg(queued.modelData.text)
                 textFormat: Text.PlainText
                 muted: true
             }
@@ -86,7 +86,7 @@ Column {
                 id: back
                 anchors.right: parent.right
                 icon: "pencil"
-                name: "Take this message back and change it"
+                name: qsTr("Take this message back and change it")
                 onActivated: root.takenBack(queued.modelData.id, queued.modelData.text)
             }
         }
@@ -95,7 +95,7 @@ Column {
         width: parent.width
         visible: root.offered.length > 0
         Accessible.role: Accessible.List
-        Accessible.name: "Skills"
+        Accessible.name: qsTr("Skills")
         Repeater {
             model: root.offered
             ActionRow {
@@ -112,15 +112,15 @@ Column {
         width: parent.width
         visible: root.named.length > 0
         Accessible.role: Accessible.List
-        Accessible.name: "Things in the project"
+        Accessible.name: qsTr("Things in the project")
         Repeater {
             model: root.named
             ActionRow {
                 required property var modelData
                 width: root.width
                 title: modelData.token
-                subtitle: ({ clip: "Clip", media: "Media file", track: "Track", marker: "Marker", note: "Note" })[modelData.kind]
-                          + (modelData.at !== null ? " at " + modelData.at + " s" : "")
+                subtitle: ({ clip: qsTr("Clip"), media: qsTr("Media file"), track: qsTr("Track"), marker: qsTr("Marker"), note: qsTr("Note") })[modelData.kind]
+                          + (modelData.at !== null ? " " + qsTr("at %1 s").arg(modelData.at) : "")
                 chevron: false
                 onActivated: root.mention(modelData)
             }
@@ -135,7 +135,7 @@ Column {
             Chip {
                 required property var modelData
                 readonly property bool omitted: root.without.indexOf(modelData.kind) >= 0
-                text: ({ selection: "Selection", playhead: "Playhead", changes: "Your changes" })[modelData.kind] + " " + modelData.value
+                text: ({ selection: qsTr("Selection"), playhead: qsTr("Playhead"), changes: qsTr("Your changes") })[modelData.kind] + " " + modelData.value
                 selected: !omitted
                 onActivated: root.without = omitted ? root.without.filter(function (kind) { return kind !== modelData.kind })
                                                  : root.without.concat([modelData.kind])
@@ -175,7 +175,7 @@ Column {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize
                 Accessible.role: Accessible.EditableText
-                Accessible.name: "Message to the agent"
+                Accessible.name: qsTr("Message to the agent")
                 onCursorRectangleChanged: {
                     var r = cursorRectangle
                     if (r.y < scroll.contentY) scroll.contentY = r.y
@@ -200,8 +200,8 @@ Column {
                 Txt {
                     visible: input.text === "" && !input.preeditText
                     width: parent.width
-                    text: root.listening ? "Listening" : root.dictation.state === "writing" ? "Writing down what you said"
-                          : root.working ? "Add something for the agent" : "Say what you want to change"
+                    text: root.listening ? qsTr("Listening") : root.dictation.state === "writing" ? qsTr("Writing down what you said")
+                          : root.working ? qsTr("Add something for the agent") : qsTr("Say what you want to change")
                     muted: true
                     Accessible.ignored: true
                 }
@@ -216,14 +216,14 @@ Column {
             spacing: Theme.space1
             IconBtn {
                 icon: "paperclip"
-                name: "Add media to the project"
+                name: qsTr("Add media to the project")
                 round: true
                 onActivated: root.mediaRequested()
             }
             IconBtn {
                 visible: root.canDictate
                 icon: "mic"
-                name: root.listening ? "Stop listening" : "Speak instead of typing"
+                name: root.listening ? qsTr("Stop listening") : qsTr("Speak instead of typing")
                 round: true
                 checkable: true
                 follows: root.listening
@@ -233,14 +233,14 @@ Column {
             IconBtn {
                 visible: root.working
                 icon: "square"
-                name: "Stop the agent"
+                name: qsTr("Stop the agent")
                 round: true
                 filled: true
                 onActivated: root.stopped()
             }
             IconBtn {
                 icon: "arrow-up"
-                name: root.working ? "Send when the agent can read it" : "Send"
+                name: root.working ? qsTr("Send when the agent can read it") : qsTr("Send")
                 round: true
                 filled: true
                 enabled: root.canSend

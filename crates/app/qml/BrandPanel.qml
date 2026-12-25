@@ -9,15 +9,15 @@ import QtQuick.Layouts
 //   importRequested(), exportRequested(), paletteRequested(asset), wantsFonts().
 ScrollArea {
     id: root
-    name: "Brand"
+    name: qsTr("Brand")
     property var brand: null
     property var kits: []
     property string defaultKit: ""
     property var fonts: []
     property var pictures: []
-    readonly property var roles: [{ id: "background", label: "Background" }, { id: "surface", label: "Surface" },
-                                  { id: "text", label: "Text" }, { id: "muted", label: "Muted text" },
-                                  { id: "accent", label: "Accent" }]
+    readonly property var roles: [{ id: "background", label: qsTr("Background") }, { id: "surface", label: qsTr("Surface") },
+                                  { id: "text", label: qsTr("Text") }, { id: "muted", label: qsTr("Muted text") },
+                                  { id: "accent", label: qsTr("Accent") }]
     signal kitPicked(string id)
     signal brandEdited(var brand)
     signal cleared
@@ -54,13 +54,13 @@ ScrollArea {
         width: root.width - (Theme.phone ? 0 : Theme.space3)
         spacing: Theme.space2
 
-        Txt { text: "Kits"; font.weight: Font.Medium }
+        Txt { text: qsTr("Kits"); font.weight: Font.Medium }
         Repeater {
             model: root.kits
             delegate: Interactive {
                 id: row
                 required property var modelData
-                name: modelData.name + (modelData.own ? ", your kit" : "")
+                name: modelData.name + (modelData.own ? qsTr(", your kit") : "")
                 selected: root._current !== null && root._current.id === modelData.id
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: name
@@ -91,23 +91,23 @@ ScrollArea {
                         }
                     }
                     Txt { text: row.modelData.name; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Txt { visible: row.modelData.id === root.defaultKit; text: "New projects"; muted: true; small: true }
+                    Txt { visible: row.modelData.id === root.defaultKit; text: qsTr("New projects"); muted: true; small: true }
                 }
             }
         }
         Flow {
             Layout.fillWidth: true
             spacing: Theme.space2
-            Btn { text: "Open a kit file"; icon: "upload"; onActivated: root.importRequested() }
+            Btn { text: qsTr("Open a kit file"); icon: "upload"; onActivated: root.importRequested() }
             Btn {
                 visible: root._current !== null
-                text: root._current !== null && root._current.id === root.defaultKit ? "Not for new projects" : "Use for new projects"
+                text: root._current !== null && root._current.id === root.defaultKit ? qsTr("Not for new projects") : qsTr("Use for new projects")
                 icon: "star"
                 onActivated: root.defaultPicked(root._current.id === root.defaultKit ? "" : root._current.id)
             }
             Btn {
                 visible: root._current !== null && root._current.own
-                text: "Delete this kit"
+                text: qsTr("Delete this kit")
                 icon: "trash"
                 variant: "destructive"
                 onActivated: root.deleteRequested(root._current.id)
@@ -119,7 +119,7 @@ ScrollArea {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             muted: true
-            text: "Pick a kit to begin. Texts, captions and graphics that use its colours and fonts change with it."
+            text: qsTr("Pick a kit to begin. Texts, captions and graphics that use its colours and fonts change with it.")
         }
         ColumnLayout {
             visible: root.brand !== null
@@ -127,9 +127,9 @@ ScrollArea {
             spacing: Theme.space2
             RowLayout {
                 Layout.fillWidth: true
-                Txt { text: "Name"; muted: true; Layout.fillWidth: true }
+                Txt { text: qsTr("Name"); muted: true; Layout.fillWidth: true }
                 Field {
-                    name: "Name of the kit"
+                    name: qsTr("Name of the kit")
                     Layout.preferredWidth: Theme.space6 * 5
                     follows: root.brand ? root.brand.name : ""
                     onCommitted: text => { if (text.trim() !== "") root.brandEdited(root._with("name", text.trim())) }
@@ -151,7 +151,7 @@ ScrollArea {
                 }
             }
             Repeater {
-                model: [{ id: "heading", label: "Headings" }, { id: "body", label: "Body" }]
+                model: [{ id: "heading", label: qsTr("Headings") }, { id: "body", label: qsTr("Body") }]
                 delegate: RowLayout {
                     id: fontRow
                     required property var modelData
@@ -163,7 +163,7 @@ ScrollArea {
                     Layout.fillWidth: true
                     Txt { text: fontRow.modelData.label; muted: true; Layout.fillWidth: true }
                     Dropdown {
-                        name: "Font for " + fontRow.modelData.label
+                        name: qsTr("Font for %1").arg(fontRow.modelData.label)
                         model: fontRow.families
                         selection: root._indexOf(fontRow.families, fontRow.type.family)
                         onPicked: (index, value) => root.brandEdited(root._withPart(fontRow.modelData.id, "family", value))
@@ -175,7 +175,7 @@ ScrollArea {
                                 all = all.concat([fontRow.type.weight])
                             return all.map(function (weight) { return { value: weight, label: String(weight) } })
                         }
-                        name: "Weight for " + fontRow.modelData.label
+                        name: qsTr("Weight for %1").arg(fontRow.modelData.label)
                         model: weights
                         selection: root._indexOf(weights, fontRow.type.weight)
                         onPicked: (index, value) => root.brandEdited(root._withPart(fontRow.modelData.id, "weight", value))
@@ -184,12 +184,12 @@ ScrollArea {
             }
             RowLayout {
                 id: motionRow
-                readonly property var feels: [{ value: "calm", label: "Calm" }, { value: "crisp", label: "Crisp" },
-                                              { value: "playful", label: "Playful" }]
+                readonly property var feels: [{ value: "calm", label: qsTr("Calm") }, { value: "crisp", label: qsTr("Crisp") },
+                                              { value: "playful", label: qsTr("Playful") }]
                 Layout.fillWidth: true
-                Txt { text: "Motion"; muted: true; Layout.fillWidth: true }
+                Txt { text: qsTr("Motion"); muted: true; Layout.fillWidth: true }
                 Dropdown {
-                    name: "Motion"
+                    name: qsTr("Motion")
                     model: motionRow.feels
                     selection: root.brand ? root._indexOf(motionRow.feels, root.brand.motion) : -1
                     onPicked: (index, value) => root.brandEdited(root._with("motion", value))
@@ -198,8 +198,8 @@ ScrollArea {
             Dropdown {
                 visible: root.pictures.length > 0
                 Layout.fillWidth: true
-                name: "Colours from a picture"
-                placeholder: "Colours from a picture"
+                name: qsTr("Colours from a picture")
+                placeholder: qsTr("Colours from a picture")
                 model: root.pictures.map(function (picture) { return { value: String(picture.id), label: picture.name } })
                 selection: -1
                 onPicked: (index, value) => root.paletteRequested(value)
@@ -207,9 +207,9 @@ ScrollArea {
             Flow {
                 Layout.fillWidth: true
                 spacing: Theme.space2
-                Btn { text: "Save for other projects"; icon: "save"; onActivated: root.saveRequested() }
-                Btn { text: "Share as a file"; icon: "share-2"; onActivated: root.exportRequested() }
-                Btn { text: "Remove from project"; icon: "trash"; onActivated: root.cleared() }
+                Btn { text: qsTr("Save for other projects"); icon: "save"; onActivated: root.saveRequested() }
+                Btn { text: qsTr("Share as a file"); icon: "share-2"; onActivated: root.exportRequested() }
+                Btn { text: qsTr("Remove from project"); icon: "trash"; onActivated: root.cleared() }
             }
         }
     }

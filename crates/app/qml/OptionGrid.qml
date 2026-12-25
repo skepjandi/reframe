@@ -13,7 +13,7 @@ FocusScope {
     // Whether the clearing tile is marked while nothing is applied (off when `current` is unknown).
     property bool markNone: true
     property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 1.6)))
-    property string name: "Options"
+    property string name: qsTr("Options")
     signal picked(string id)
     signal pointed(string id) // the tile under the pointer, or ""
     signal cleared

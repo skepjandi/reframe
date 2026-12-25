@@ -68,13 +68,13 @@ Item {
     height: Theme.trackHeight
     opacity: dragging ? 0.85 : (muted ? 0.6 : 1)
     Accessible.role: Accessible.ListItem
-    Accessible.name: label + ", " + kind + " clip"
-    Accessible.description: "Starts " + Format.timecode(start, fpsNum, fpsDen)
-            + ", duration " + Format.timecode(duration, fpsNum, fpsDen) + (locked ? ", locked" : "")
-            + (outOfSync !== 0 ? ", out of sync, " + lateness() : (linked ? ", linked" : ""))
-            + (grouped ? ", in a group" : "") + (follow ? ", keeps its place on the main track" : "")
+    Accessible.name: qsTr("%1, %2 clip").arg(label).arg(kind)
+    Accessible.description: qsTr("Starts %1").arg(Format.timecode(start, fpsNum, fpsDen))
+            + qsTr(", duration %1").arg(Format.timecode(duration, fpsNum, fpsDen)) + (locked ? qsTr(", locked") : "")
+            + (outOfSync !== 0 ? qsTr(", out of sync, %1").arg(lateness()) : (linked ? qsTr(", linked") : ""))
+            + (grouped ? qsTr(", in a group") : "") + (follow ? qsTr(", keeps its place on the main track") : "")
     function lateness() {
-        return Math.abs(outOfSync / Format.ticksPerSecond).toFixed(2) + " s " + (outOfSync > 0 ? "late" : "early")
+        return (outOfSync > 0 ? qsTr("%1 s late") : qsTr("%1 s early")).arg(Format.local(Math.abs(outOfSync / Format.ticksPerSecond).toFixed(2)))
     }
     Accessible.selectable: true
     Accessible.selected: selected
@@ -175,7 +175,7 @@ Item {
             height: root.height
             x: isStart ? 0 : root.width - width
             Accessible.role: Accessible.Slider
-            Accessible.name: (isStart ? "Trim start of " : "Trim end of ") + root.label
+            Accessible.name: (isStart ? qsTr("Trim start of %1") : qsTr("Trim end of %1")).arg(root.label)
             Accessible.ignored: !shown
             Rectangle {  // the grip: a rounded bar that reads as a handle, accent on the selected clip
                 anchors.verticalCenter: parent.verticalCenter

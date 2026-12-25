@@ -23,7 +23,7 @@ Column {
         ScrollArea {
             anchors.fill: parent
             anchors.margins: Theme.space2
-            name: root.title !== "" ? root.title : "Code"
+            name: root.title !== "" ? root.title : qsTr("Code")
             activeFocusOnTab: contentHeight > height
             interactive: contentHeight > height
             TextEdit {

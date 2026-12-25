@@ -12,16 +12,16 @@ Column {
     property string problem: ""
     readonly property var chosen: settings.agent || null
     readonly property var problems: ({
-        not_installed: "This program was not found on this computer.",
-        needs_node: "This agent connects through a small program that needs Node.js. Install Node.js and look again.",
-        no_command: "This is not a command. Example: omp acp"
+        not_installed: qsTr("This program was not found on this computer."),
+        needs_node: qsTr("This agent connects through a small program that needs Node.js. Install Node.js and look again."),
+        no_command: qsTr("This is not a command. Example: omp acp")
     })
     signal linkRequested(string address)
     spacing: Theme.space2
 
     function choose(args) {
         var result = run("choose_agent", args)
-        problem = result.ok ? "" : (problems[result.error] || result.error)
+        problem = result.ok ? "" : (problems[result.error] || Format.told(result.error))
     }
 
     component Hint: Txt {
@@ -34,39 +34,39 @@ Column {
 
     Txt {
         width: parent.width
-        text: "An agent you already have"
+        text: qsTr("An agent you already have")
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }
-    Hint { text: "Claude Code, Codex, Gemini CLI, opencode or another one on this computer can work in this chat, with the account you have there. It needs no key here." }
+    Hint { text: qsTr("Claude Code, Codex, Gemini CLI, opencode or another one on this computer can work in this chat, with the account you have there. It needs no key here.") }
 
     // ---- one is chosen
     Hint {
         visible: root.chosen !== null && !root.chosen.agreed
         color: Theme.text
-        text: "It is a program of its own with the same access to this computer as you have. reframe decides what it does in the project, and you can undo that. It does not decide what else the program does. What the program reads goes to its own provider."
+        text: qsTr("It is a program of its own with the same access to this computer as you have. reframe decides what it does in the project, and you can undo that. It does not decide what else the program does. What the program reads goes to its own provider.")
     }
     Btn {
         visible: root.chosen !== null && !root.chosen.agreed
         width: parent.width
         variant: "primary"
-        text: "Start it with my next message"
+        text: qsTr("Start it with my next message")
         onActivated: root.run("agree_agent", {})
     }
     Btn {
         visible: root.chosen !== null
         width: parent.width
-        text: "Use a provider instead"
+        text: qsTr("Use a provider instead")
         onActivated: {
             var result = root.run("leave_agent", {})
-            root.problem = result.ok ? "" : result.error
+            root.problem = result.ok ? "" : Format.told(result.error)
         }
     }
 
     // ---- choosing
     Btn {
         visible: root.chosen === null
-        text: root.found === null ? "Look for agents on this computer" : "Look again"
+        text: root.found === null ? qsTr("Look for agents on this computer") : qsTr("Look again")
         onActivated: root.found = root.run("find_agents", {}).result || []
     }
     Repeater {
@@ -91,15 +91,15 @@ Column {
                     wrapMode: Text.Wrap
                     elide: Text.ElideNone
                     textFormat: Text.PlainText
-                    text: !row.usable ? (row.modelData.state === "needs_node" ? "Needs Node.js to connect" : "Not found on this computer")
-                          : row.modelData.command + (row.modelData.downloads ? ". The first start downloads this program" : "")
+                    text: !row.usable ? (row.modelData.state === "needs_node" ? qsTr("Needs Node.js to connect") : qsTr("Not found on this computer"))
+                          : row.modelData.command + (row.modelData.downloads ? qsTr(". The first start downloads this program") : "")
                 }
             }
             Btn {
                 id: use
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.usable ? "Use" : "How to install"
+                text: row.usable ? qsTr("Use") : qsTr("How to install")
                 Accessible.name: text + " " + row.modelData.name
                 onActivated: row.usable ? root.choose({ id: row.modelData.id }) : root.linkRequested(row.modelData.help)
             }
@@ -108,8 +108,8 @@ Column {
     Field {
         visible: root.chosen === null && root.found !== null
         width: parent.width
-        name: "Other command"
-        placeholder: "Another agent that speaks ACP, such as: omp acp"
+        name: qsTr("Other command")
+        placeholder: qsTr("Another agent that speaks ACP, such as: omp acp")
         onAccepted: root.choose({ id: "other", command: text })
     }
     Hint { visible: root.problem !== ""; text: root.problem; color: Theme.danger }

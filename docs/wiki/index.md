@@ -49,6 +49,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Agents You Already Have](./outside-agents.md) | Claude Code, Codex, Gemini CLI, opencode and others in reframe's own chat, over the Agent Client Protocol |
 | [Work in the Background](./background-work.md) | How an export or the agent goes on when a phone's user leaves the app |
 | [Design System](./design-system.md) | The visual direction, tokens, type, icons, motion, adaptive layouts, accessibility |
+| [Translations](./translations.md) | Adding a language, writing text that can be translated, the test languages |
 | [Security](./security.md) | Assets, trust boundaries, hostile media and project files, network destinations |
 | [Dependencies](./dependencies.md) | The vetted package list with evidence, the exceptions, the banned list |
 | [Development Guide](./development-guide.md) | Toolchain, commands, repository layout, conventions |

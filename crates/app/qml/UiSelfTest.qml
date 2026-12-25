@@ -166,10 +166,12 @@ ApplicationWindow {
         driver.captureLog()
         requestActivate()
         settle()
+        Format.point = "." // the tests compare texts, whatever the region of this computer
         runGroup("foundation", foundation.run)
         runGroup("components", components.run)
         runGroup("timeline", timeline.run)
         runGroup("shell", shell.run)
+        runGroup("languages", languages.run)
         var log = driver.log()
         check(log === "", "Qt logged warnings:\n" + log)
         driver.report("RESULT passed=" + passed + " failed=" + failed)
@@ -179,6 +181,7 @@ ApplicationWindow {
     TestComponents { id: components; t: t }
     TestTimeline { id: timeline; t: t }
     TestShell { id: shell; t: t }
+    TestLanguages { id: languages; t: t }
 
     Component.onCompleted: Qt.callLater(runAll)
 }

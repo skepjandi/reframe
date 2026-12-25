@@ -14,10 +14,10 @@ ColumnLayout {
     property bool hasClip: false
     property string icon: "sparkles"
     property string noneLabel: ""
-    property string name: "Options"
+    property string name: qsTr("Options")
     property bool showAmount: false
     property real amount: 1
-    property string hint: "Select a clip to apply this"
+    property string hint: qsTr("Select a clip to apply this")
     // a length in seconds, shown while something is applied
     property bool showLength: false
     property real seconds: 0.5
@@ -32,7 +32,7 @@ ColumnLayout {
     StackedSlider {
         visible: root.hasClip && root.showAmount && root.current !== ""
         Layout.fillWidth: true
-        label: "Intensity"
+        label: qsTr("Intensity")
         from: 0
         to: 1
         step: 0.01
@@ -43,7 +43,7 @@ ColumnLayout {
     StackedSlider {
         visible: root.hasClip && root.showLength && root.current !== ""
         Layout.fillWidth: true
-        label: "Length"
+        label: qsTr("Length")
         from: 0.1
         to: Math.max(0.2, root.maxSeconds)
         step: 0.1
@@ -70,7 +70,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: root.icon
-        title: "No clip selected"
+        title: qsTr("No clip selected")
         hint: root.hint
     }
 }

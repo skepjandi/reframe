@@ -7,11 +7,14 @@ import QtQuick
 // Theme.controlHeight tall so it is a full touch target.
 FocusScope {
     id: root
+    // Time runs from left to right in every language.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property real value: 0
     property real duration: 0
     property int fpsNum: 30
     property int fpsDen: 1
-    property string name: "Seek"
+    property string name: qsTr("Seek")
     // the keymap the keys below dispatch against; the defaults are the session's
     property var keySequences: ({ prev_frame: ["Left"], next_frame: ["Right"],
                                  jump_back: ["Shift+Left"], jump_forward: ["Shift+Right"],
@@ -32,7 +35,7 @@ FocusScope {
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.Slider
     Accessible.name: name
-    Accessible.description: Format.timecode(value, fpsNum, fpsDen) + " of " + Format.timecode(duration, fpsNum, fpsDen)
+    Accessible.description: qsTr("%1 of %2").arg(Format.timecode(value, fpsNum, fpsDen)).arg(Format.timecode(duration, fpsNum, fpsDen))
     Accessible.focusable: true
     onActiveFocusChanged: if (activeFocus) _keyboardFocus = true
     Keys.onPressed: event => {

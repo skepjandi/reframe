@@ -19,7 +19,7 @@ Popup {
             widest = Math.max(widest, rows.itemAt(i) ? rows.itemAt(i).implicitWidth : 0)
         return widest
     }
-    property string name: "Menu"
+    property string name: qsTr("Menu")
     readonly property bool sheet: Theme.phone
     readonly property real safeBottom: Overlay.overlay ? Overlay.overlay.SafeArea.margins.bottom : 0
     readonly property real rowHeight: sheet ? Theme.rowTall : Theme.controlHeight

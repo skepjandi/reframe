@@ -13,6 +13,7 @@ pub mod prebuilt;
 pub mod release_key;
 pub mod setup;
 pub mod starter;
+pub mod translations;
 pub mod verify;
 
 use std::path::{Path, PathBuf};
@@ -31,6 +32,13 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Find text in the interface that cannot be translated.
+    Translations {
+        /// Put `qsTr` around everything that stands alone. Text joined with `+` is only listed: it
+        /// needs one sentence with %1 in place of the pieces.
+        #[arg(long)]
+        wrap: bool,
+    },
     /// Say what is missing on this computer to work on reframe, and how to get it.
     Setup {
         /// How much you want to work on; each level includes the ones before it.
@@ -186,6 +194,7 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
             }
             None => ffmpeg(root, verify, print_configure, target, jobs, (force, build)),
         },
+        Command::Translations { wrap } => translations::run(&root, wrap),
         Command::Setup { level } => setup::check(&root, level),
         Command::Run { release, arguments } => setup::run_app(&root, release, &arguments),
         Command::StarterAssets { out } => {
