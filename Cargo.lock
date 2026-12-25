@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-acp"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "agent-client-protocol",
  "async-io",
@@ -3820,7 +3820,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-agent"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -3842,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-ai"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "proptest",
  "rayon",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-app"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -3876,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-assistant"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
@@ -3904,7 +3904,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-audio"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "cpal",
  "proptest",
@@ -3916,7 +3916,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-cli"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "clap",
  "png",
@@ -3939,7 +3939,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-core"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "proptest",
  "rustix",
@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-engine"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "proptest",
  "rayon",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-frame"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "half",
  "rayon",
@@ -3971,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-fx"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "cosmic-text",
  "proptest",
@@ -3983,7 +3983,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-gpu"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "half",
  "pollster",
@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-mcp"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-media"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "gif",
  "image",
@@ -4034,14 +4034,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-mobile"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "reframe-app",
 ]
 
 [[package]]
 name = "reframe-neural"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "nnnoiseless",
  "proptest",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-outside"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-render"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "png",
  "proptest",
@@ -4101,7 +4101,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-session"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "proptest",
  "reframe-ai",
@@ -4123,7 +4123,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-skills"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-tools"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "proptest",
  "reframe-ai",
@@ -4157,7 +4157,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-update"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "aws-lc-rs",
  "rustls",
@@ -4172,7 +4172,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-vector"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "base64 0.22.1",
  "proptest",
@@ -4186,7 +4186,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-xtask"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "aws-lc-rs",
  "clap",

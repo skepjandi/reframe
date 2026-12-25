@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### chore(release): version 1.1.3, the first signed release
+
+**Area:** `chore(release)`, `feat(update)`
+
+- The app carries the owner's two public update keys. From this version on it installs only updates signed with one of them. Versions up to 1.1.2 check the checksum and update to this one as before.
+- `docs/wiki/store-release.md` says how to keep the private keys in the macOS Keychain and sign from there.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`
