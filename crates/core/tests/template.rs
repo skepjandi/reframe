@@ -3,12 +3,16 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::camera::{Aim, CameraParam, TRAVEL};
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::control::{Control, ControlKind};
+use reframe_core::graphic::device::Device;
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{Graphic, Node, NodeKind};
-use reframe_core::motion::Motions;
-use reframe_core::project::Id;
+use reframe_core::keyframe::Interpolation;
+use reframe_core::motion::{Animation, AnimationSlot, Motions};
+use reframe_core::project::{AssetKind, Id};
+use reframe_core::property::PropertyPath;
 use reframe_core::template::{Template, template, template_ids};
 use reframe_core::text::{Span, TextContent};
 use reframe_core::time::{FrameRate, TICKS_PER_SECOND, Ticks};
@@ -303,6 +307,69 @@ fn a_template_of_a_clip_makes_the_same_clip() {
         };
         assert_eq!(looks(&p, first), looks(&other, second), "{id}");
     }
+}
+
+/// The recording on a screen is chosen anew in every project; the camera goes along and still aims at
+/// the same node.
+#[test]
+fn a_device_and_a_camera_become_a_template() {
+    let mut p = project([1920, 1080]);
+    let video = Operation::ImportAsset {
+        kind: AssetKind::Video,
+        path: "media/a.mp4".into(),
+        made: None,
+    };
+    let video = apply(&mut p, video).unwrap().created[0];
+    let add = Operation::AddClip {
+        track: p.timeline.main.id,
+        kind: ClipKind::Media { asset: video },
+        start: Ticks::ZERO,
+        duration: Ticks(TICKS_PER_SECOND),
+        trim_in: Ticks(500),
+    };
+    let made = apply(&mut p, add).unwrap().created[0];
+    let device = Device::default();
+    apply(&mut p, Operation::PutOnDevice { clip: made, device }).unwrap();
+    let phone = graphic(&p, made).nodes[0].id;
+    let travel = Animation {
+        aim: Some(Aim {
+            from: None,
+            to: Some(phone),
+        }),
+        ..Animation::new(TRAVEL, AnimationSlot::Whole, Ticks(1))
+    };
+    let zoom = PropertyPath::Camera(CameraParam::Zoom);
+    let ops = vec![
+        Operation::AddAnimations {
+            clip: made,
+            animations: vec![travel],
+        },
+        Operation::SetKeyframe {
+            clip: made,
+            path: zoom.clone(),
+            time: Ticks::ZERO,
+            value: 1.5.into(),
+            interpolation: Interpolation::Linear,
+        },
+    ];
+    apply(&mut p, Operation::Batch { ops }).unwrap();
+
+    let saved = Template::of(clip(&p, made), "On a phone").unwrap();
+    assert!(saved.graphic.assets().is_empty(), "it names no recording");
+    let text = serde_json::to_vec(&saved).unwrap();
+    let saved = Template::parse(&text).unwrap();
+    let mut other = project([1080, 1920]);
+    // So that the ids are others.
+    other.alloc_id();
+    let empty = put(&mut other, saved.clone(), &[]).unwrap();
+    let placed = clip(&other, empty);
+    let phone = graphic(&other, empty).nodes[0].id;
+    assert_eq!(placed.animations[0].aim.unwrap().to, Some(phone));
+    assert!(placed.keyframes.contains_key(&zoom));
+
+    let mut again = p.clone();
+    let filled = put(&mut again, saved, &[("Screen", json!(video.0))]).unwrap();
+    assert_eq!(graphic(&again, filled).assets(), [video]);
 }
 
 #[test]

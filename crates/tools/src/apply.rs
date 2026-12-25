@@ -203,9 +203,9 @@ impl Run<'_> {
     fn set(&mut self, clip: Id, changes: &[Change]) -> Result<()> {
         some(changes, "changes")?;
         for change in changes {
-            let path = change.property.as_str();
             let now = self.project().clip(clip).cloned();
             let now = now.ok_or_else(|| missing("clip", clip, Vec::new()))?;
+            let path = &*props::resolved(&now, &change.property);
             if PropertyPath::from_str(path).is_ok_and(|path| now.keyframes.contains_key(&path)) {
                 return Err(ToolError::invalid(format!(
                     "{path} of clip {clip} moves over time; write new keyframes or remove them first"
@@ -488,7 +488,7 @@ impl Run<'_> {
             }
             AgentEdit::RemoveKeyframes { clip, property } => {
                 let clip = self.clip(clip)?;
-                self.clear_keyframes(&clip, &animated(property)?)?;
+                self.clear_keyframes(&clip, &animated(&props::resolved(&clip, property))?)?;
             }
             AgentEdit::Filter {
                 clips,
@@ -666,6 +666,11 @@ impl Run<'_> {
                     Some(preset) => state.set_camera_move(Some(clip), preset, aim, still),
                     None => state.remove_camera_move(Some(clip)),
                 })?;
+            }
+            AgentEdit::Device { clip, model } => {
+                let clip = self.clip(clip)?.id;
+                let model = model.as_deref();
+                self.act(None, |state| state.put_on_device(Some(clip), model))?;
             }
             AgentEdit::Mask { clip, shape } => {
                 let clip = self.clip(clip)?.id;
@@ -1174,7 +1179,7 @@ impl Run<'_> {
 
     fn keyframes(&mut self, clip: &Clip, property: &str, keys: &[Key]) -> Result<()> {
         some(keys, "keys")?;
-        let path = animated(property)?;
+        let path = animated(&props::resolved(clip, property))?;
         self.clear_keyframes(clip, &path)?;
         for key in keys {
             let at = self.time(&key.at, "keys")?;

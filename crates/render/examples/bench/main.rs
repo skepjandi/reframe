@@ -16,6 +16,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use reframe_core::clip::{Clip, ClipKind};
+use reframe_core::graphic::device::{Device, Screen};
 use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty, Paint};
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::project::{Asset, AssetKind, Id, Project, Track};
@@ -49,6 +50,7 @@ const CASES: &[&str] = &[
     "graphic-title",
     "graphic-chart-500",
     "graphic-blurred-background",
+    "graphic-device",
     "preview-100",
     "preview-50",
     "preview-25",
@@ -149,6 +151,7 @@ fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
         "graphic-title" => graphic(name, dir, title(), quick),
         "graphic-chart-500" => graphic(name, dir, chart(), quick),
         "graphic-blurred-background" => graphic(name, dir, blurred_background(), quick),
+        "graphic-device" => graphic(name, dir, device(), quick),
         "preview-100" => sequential(name, dir, FHD, 1.0, NORMAL, quick),
         "preview-50" => sequential(name, dir, FHD, 0.5, NORMAL, quick),
         "preview-25" => sequential(name, dir, FHD, 0.25, NORMAL, quick),
@@ -313,6 +316,22 @@ fn blurred_background() -> Vec<Node> {
             }
         })
         .collect()
+}
+
+/// A phone, turned, with a group of words on its screen, as high as the frame.
+fn device() -> Vec<Node> {
+    let shown = Node {
+        id: Id(1),
+        ..Node::group(title()).at(0.0, 0.0, 600.0, 1300.0)
+    };
+    let phone = Device {
+        turn: -28.0,
+        tilt: 8.0,
+        screen: Some(Screen::Node { node: Id(1) }),
+        ..Device::default()
+    };
+    let phone = Node::new(NodeKind::Device(Box::new(phone)));
+    vec![phone.at(0.0, 0.0, 1920.0, 1080.0), shown]
 }
 
 /// Playback-order frames of a graphic whose first node moves over a video-less canvas.

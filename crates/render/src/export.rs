@@ -1056,6 +1056,9 @@ mod tests {
                 (Preset::MovH264, ExportKind::Video(v)) => {
                     v.codec == VideoCodec::H264 && v.container == Container::Mov
                 }
+                (Preset::AppPreview, ExportKind::Video(v)) => {
+                    v.codec == VideoCodec::H264 && v.container == Container::Mp4
+                }
                 (Preset::Mp4Hevc, ExportKind::Video(v)) => v.codec == VideoCodec::Hevc,
                 (Preset::WebmVp9, ExportKind::Video(v)) => {
                     v.codec == VideoCodec::Vp9 && v.container == Container::Webm

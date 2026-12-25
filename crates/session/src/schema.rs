@@ -301,6 +301,8 @@ pub struct InspectorJson {
     /// The clip's on-canvas geometry, for the player's transform and mask handles.
     pub stage: Option<StageJson>,
     pub keyframes: Vec<KeyframeLaneJson>,
+    /// The graphic that is open to be worked in.
+    pub graphic: Option<crate::drawing::GraphicJson>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -485,6 +487,8 @@ pub struct RegistriesJson {
     pub filters: Vec<FilterEntry>,
     pub effects: Vec<EffectEntry>,
     pub transitions: Vec<TransitionEntry>,
+    /// The presets for a part of a graphic, by slot: `in`, `out`, `once` and `loop`.
+    pub node_animations: std::collections::BTreeMap<String, Vec<String>>,
     pub animations_in_out: Vec<String>,
     pub animations_loop: Vec<String>,
     pub camera_presets: Vec<String>,

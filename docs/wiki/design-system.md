@@ -69,6 +69,7 @@ The reusable components below are implemented and exercised with fixture data by
 | Progress | `Progress` and `ProgressRing`, determinate and indeterminate, with cancel | Built |
 | Media | `MediaCell` (thumbnail, kind, duration, loading, missing), `WaveformView`, `Timecode`, `Scrubber`, `PlayerFrame` (frame, safe areas, transport, empty stage with an import action) | Built |
 | Timeline | `TimelineView` (tracks, `ClipItem`, `Ruler`, `Playhead`, `SnapGuide`, `MarkerFlag`, `TrackHeader`, marquee, move, trim, split, zoom, scroll, snapping, culling) | Built |
+| Working in a graphic | `GraphicOverlay` (selection, handles, guides, drawing, pen, typing in place), `DrawPanel` (tools, arranging, layers), `MotionPanel` (presets shown on the player while pointed at, sliders, a curve), `MotionBars` (animations above the timeline) | Built |
 | Player overlays | `TransformOverlay` (move, scale, rotate, crop), `MaskOverlay` (rect, circle, linear, mirror, heart, star; feather, roundness; the outline is the renderer's), `OverlayHandle` (a gesture belongs to one handle; handles keep their distance on a small box), `GeometryMath` | Built |
 | Forms | `ExportForm` (format, size, frame rate, quality or bitrate, upscale, part, loudness, cover), shared by the desktop dialog and `ExportSheet`; `TemplateDialog` | Built, wired |
 | Not wired | `ModelRow` (model manager) | Built UI component |

@@ -257,6 +257,12 @@ pub fn build() -> RegistriesJson {
         filters,
         effects,
         transitions,
+        node_animations: ["in", "out", "once", "loop"]
+            .map(|slot| {
+                let presets = crate::drawing::presets(slot).into_iter();
+                (slot.to_owned(), presets.map(str::to_owned).collect())
+            })
+            .into(),
         animations_in_out: IN_OUT.iter().map(|s| (*s).to_owned()).collect(),
         animations_loop: LOOPS.iter().map(|s| (*s).to_owned()).collect(),
         camera_presets: CAMERA_PRESETS.iter().map(|id| (*id).to_owned()).collect(),

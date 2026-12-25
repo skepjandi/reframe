@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::downloads::Consent;
+use crate::drawing::{Grip, PenPoint, Tool, Way};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -169,6 +170,7 @@ pub const ACTIONS: &[&str] = &[
     "remove_animation",
     "set_camera_move",
     "remove_camera_move",
+    "put_on_device",
     "set_mask",
     "remove_mask",
     "set_chroma_key",
@@ -246,6 +248,30 @@ pub const ACTIONS: &[&str] = &[
     "set_cutout",
     "transcribe",
     "cancel_transcription",
+    // inside of a graphic
+    "open_graphic",
+    "close_graphic",
+    "pick_node",
+    "pick_nodes",
+    "select_nodes",
+    "step_node",
+    "leave_group",
+    "start_drag",
+    "drag_to",
+    "end_drag",
+    "nudge_nodes",
+    "arrange_nodes",
+    "move_layer",
+    "set_layer",
+    "draw_node",
+    "draw_path",
+    "set_node",
+    "toggle_node_key",
+    "style_words",
+    "try_motion",
+    "add_motion",
+    "set_motion",
+    "remove_motion",
     "templates",
     "add_template",
     "controls",
@@ -511,6 +537,17 @@ impl Args<'_> {
                 .map(Some)
                 .map_err(|e| AppError::invalid(e.to_string())),
         }
+    }
+
+    /// A point, or a distance, in canvas pixels.
+    fn point(&self, x: &str, y: &str) -> Result<[f64; 2]> {
+        let side = |key| {
+            let side = self
+                .opt_f64(key)?
+                .filter(|v| v.is_finite() && v.abs() < 1e6);
+            side.ok_or_else(|| bad(key, "a number"))
+        };
+        Ok([side(x)?, side(y)?])
     }
 
     fn path(&self, key: &str) -> Result<PathBuf> {
@@ -1202,6 +1239,7 @@ impl EditorState {
                     a.opt_bool("still_text")?.unwrap_or_default(),
                 )
             }
+            "put_on_device" => self.put_on_device(a.opt_id("clip")?, a.opt_str("model")?),
             "remove_camera_move" => self.remove_camera_move(a.opt_id("clip")?),
             "set_mask" => self.set_mask(a.opt_id("clip")?, a.str("shape")?),
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
@@ -1543,6 +1581,91 @@ impl EditorState {
                 self.cancel_transcription()?;
                 none
             }
+            "open_graphic" => self.open_graphic(a.opt_id("clip")?),
+            "close_graphic" => {
+                self.close_graphic();
+                none
+            }
+            "pick_node" => self.pick_node(
+                a.point("x", "y")?,
+                a.opt_f64("reach")?.unwrap_or(0.0),
+                a.flag("add", false)?,
+                a.flag("enter", false)?,
+            ),
+            "pick_nodes" => self.pick_nodes(
+                a.point("x", "y")?,
+                a.point("x2", "y2")?,
+                a.flag("add", false)?,
+            ),
+            "select_nodes" => match a.flag("all", false)? {
+                true => self.select_every_node(),
+                false => {
+                    self.select_nodes(a.ids("nodes")?.unwrap_or_default(), a.flag("add", false)?)
+                }
+            },
+            "step_node" => self.step_node(a.flag("back", false)?),
+            "leave_group" => self.leave_group(),
+            "start_drag" => {
+                let side = |key| Ok::<_, AppError>(a.opt_f64(key)?.unwrap_or(0.0).signum() as i8);
+                let grip = match a.str("grip")? {
+                    "move" => Grip::Move,
+                    "rotate" => Grip::Rotate,
+                    "pivot" => Grip::Pivot,
+                    "resize" => Grip::Resize([side("side_x")?, side("side_y")?]),
+                    _ => return Err(bad("grip", "move, resize, rotate or pivot")),
+                };
+                self.start_drag(grip, a.point("x", "y")?)
+            }
+            "drag_to" => self.drag_to(
+                a.point("x", "y")?,
+                Way {
+                    uniform: a.flag("uniform", false)?,
+                    centered: a.flag("centered", false)?,
+                    snap: a.opt_f64("snap")?.unwrap_or(0.0),
+                },
+            ),
+            "end_drag" => {
+                self.end_drag();
+                none
+            }
+            "nudge_nodes" => self.nudge_nodes(a.point("dx", "dy")?),
+            "arrange_nodes" => self.arrange_nodes(a.str("how")?),
+            "move_layer" => {
+                let index = a.opt_u32("index")?.unwrap_or(0) as usize;
+                self.move_layer(a.id("node")?, a.opt_id("parent")?, index)
+            }
+            "set_layer" => self.set_layer(a.id("node")?, a.fields("set")?),
+            "draw_node" => {
+                let tool = Tool::parse(a.str("tool")?);
+                self.draw_node(
+                    tool.ok_or_else(|| bad("tool", "something to draw"))?,
+                    a.point("x", "y")?,
+                    a.point("x2", "y2")?,
+                    a.flag("uniform", false)?,
+                    a.opt_id("picture")?,
+                )
+            }
+            "draw_path" => {
+                let points = a.get("points").cloned().unwrap_or_default();
+                let points: Vec<PenPoint> = serde_json::from_value(points)
+                    .map_err(|_| bad("points", "a list of points"))?;
+                self.draw_path(&points, a.flag("closed", false)?)
+            }
+            "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
+            "toggle_node_key" => self.toggle_node_key(a.str("path")?),
+            "style_words" => {
+                let at = |key| Ok::<_, AppError>(a.opt_u32(key)?.unwrap_or(0) as usize);
+                self.style_words(at("from")?, at("to")?, &a.fields("set")?)
+            }
+            "try_motion" => {
+                let part = a.opt_f64("part")?.unwrap_or(1.0);
+                let slot = a.opt_str("slot")?.unwrap_or("in");
+                self.try_motion(a.opt_str("preset")?.map(|preset| (preset, slot, part)));
+                none
+            }
+            "add_motion" => self.add_motion(a.str("preset")?, a.str("slot")?),
+            "set_motion" => self.set_motion(a.id("animation")?, &a.fields("set")?),
+            "remove_motion" => self.remove_motion(a.id("animation")?),
             "templates" => Ok(Outcome::data(self.templates())),
             "add_template" => self.add_template(
                 a.str("template")?,

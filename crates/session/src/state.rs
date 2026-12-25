@@ -28,6 +28,7 @@ use crate::check::CheckJob;
 use crate::dictation::Dictation;
 use crate::downloads::Downloads;
 use crate::drafts::Drafts;
+use crate::drawing::{Drawing, Tried};
 use crate::error::{AppError, Result};
 use crate::events::{Event, Events};
 use crate::export_job::{
@@ -369,6 +370,10 @@ pub struct EditorState {
     unkeyed: Option<Id>,
     /// Colours that the player shows instead of the project's, to see what would change.
     tried_color: Option<ColorSettings>,
+    /// An animation that the player shows without it being in the project.
+    pub(crate) tried_motion: Option<Tried>,
+    /// The graphic that is being worked in.
+    pub(crate) drawing: Drawing,
     /// The preview is measured.
     scopes: bool,
     /// What an HDR picture gets besides: its light for a window that shows HDR, and marks.
@@ -502,6 +507,8 @@ impl EditorState {
             prompter: PrompterClock::default(),
             unkeyed: None,
             tried_color: None,
+            tried_motion: None,
+            drawing: Drawing::default(),
             scopes: false,
             hdr_view: HdrView::default(),
             shown_instead: None,
@@ -710,6 +717,8 @@ impl EditorState {
         self.preview.cancel_pending();
         self.unkeyed = None;
         self.tried_color = None;
+        self.tried_motion = None;
+        self.close_graphic();
         self.shown_instead = None;
         self.versions = Versions::default();
         self.stills = Default::default();
@@ -1181,6 +1190,7 @@ impl EditorState {
         self.revision += 1;
         self.selection.prune(self.doc.project());
         self.prune_still();
+        self.tidy_drawing();
         let duration = self.doc.project().duration();
         if self.playhead > duration {
             self.playhead = duration;
@@ -1286,8 +1296,16 @@ impl EditorState {
             all.extend(group);
         }
         self.selection.select(project, &all, mode);
+        self.close_if_elsewhere();
         self.changed.selection = true;
         self.changed.inspector = true;
+    }
+
+    fn close_if_elsewhere(&mut self) {
+        let open = self.drawing.clip;
+        if open.is_some() && self.selection.primary() != open {
+            self.close_graphic();
+        }
     }
 
     pub fn select_track(&mut self, track: Option<Id>) -> Result<()> {
@@ -1300,6 +1318,7 @@ impl EditorState {
 
     pub fn clear_selection(&mut self) {
         self.selection.clear();
+        self.close_if_elsewhere();
         self.changed.selection = true;
         self.changed.inspector = true;
     }
@@ -1591,7 +1610,7 @@ impl EditorState {
             return None;
         }
         let still = self.still_in_player().map(Arc::new);
-        let time = if still.is_some() {
+        let mut time = if still.is_some() {
             Ticks::ZERO
         } else {
             self.playhead
@@ -1603,6 +1622,9 @@ impl EditorState {
         }
         if let Some(color) = self.tried_color {
             Arc::make_mut(&mut project).canvas.color = color;
+        }
+        if let Some(tried) = self.tried_motion.as_ref().filter(|_| !self.playing) {
+            (project, time) = (Arc::clone(&tried.project), tried.time);
         }
         let result = self.preview.request(preview::Request {
             project,

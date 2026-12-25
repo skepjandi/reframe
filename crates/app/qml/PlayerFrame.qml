@@ -47,6 +47,8 @@ FocusScope {
     signal cropToggled(bool on)
     // while the host waits for a point of the picture: a tap reports it (0..1) instead of playing
     property bool picking: false
+    // off while a tap on the picture is for what is on it
+    property bool tapPlays: true
     signal pointPicked(real x, real y)
     // while a note is placed: a tap reports a point, a drag a box (0..1), Enter the whole picture (null)
     property bool pinning: false
@@ -264,7 +266,7 @@ FocusScope {
                 }
             }
             TapHandler {
-                enabled: !root.stageEmpty && !root.picking && !root.pinning
+                enabled: !root.stageEmpty && !root.picking && !root.pinning && root.tapPlays
                 onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
             }
         }
@@ -281,81 +283,110 @@ FocusScope {
             onSeekRequested: ticks => root.seekRequested(ticks)
         }
 
-        RowLayout {
+        // A layout never gets narrower than what is in it, and the picture and the scrub bar would be
+        // stretched with it. So in a narrow player the buttons for the view go below, and what the
+        // keyboard and the scrub bar do too is left out.
+        GridLayout {
+            id: transport
             visible: !root.compact
             Layout.fillWidth: true
-            spacing: Theme.space1
-            Timecode {
-                ticks: root.position
-                fpsNum: root.fpsNum
-                fpsDen: root.fpsDen
-                large: true
+            columnSpacing: Theme.space1
+            rowSpacing: Theme.space1
+            columns: stacked ? 1 : 2
+            readonly property real stepWidth: stepBack.implicitWidth + Theme.space1
+            readonly property real least: now.implicitWidth + play.implicitWidth + 2 * stepWidth + 3 * Theme.space1
+            readonly property real skips: 2 * stepWidth
+            readonly property real all: least + skips + total.implicitWidth + Theme.space1
+            readonly property bool stacked: root.width < all + viewButtons.implicitWidth + Theme.space1
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space1
+                Timecode {
+                    id: now
+                    ticks: root.position
+                    fpsNum: root.fpsNum
+                    fpsDen: root.fpsDen
+                    large: true
+                }
+                Txt {
+                    id: total
+                    visible: !Theme.phone && root.width >= transport.all
+                    text: "/ " + Format.timecode(root.duration, root.fpsNum, root.fpsDen)
+                    mono: true
+                    muted: true
+                    elide: Text.ElideNone
+                    Accessible.ignored: true
+                }
+                Item { Layout.fillWidth: true }
+                IconBtn {
+                    icon: "skip-back"
+                    name: "Go to start"
+                    visible: !Theme.phone && root.width >= transport.least + transport.skips
+                    onActivated: root.seekRequested(0)
+                }
+                IconBtn { id: stepBack; icon: "step-back"; name: "Previous frame"; onActivated: root.stepRequested(-1) }
+                Btn {
+                    id: play
+                    icon: root.playing ? "pause" : "play"
+                    text: ""
+                    variant: "primary"
+                    name: root.playing ? "Pause" : "Play"
+                    tip: name
+                    implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
+                    implicitHeight: implicitWidth
+                    onActivated: root.playToggled(!root.playing)
+                }
+                IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }
+                IconBtn {
+                    icon: "skip-forward"
+                    name: "Go to end"
+                    visible: !Theme.phone && root.width >= transport.least + transport.skips
+                    onActivated: root.seekRequested(root.duration)
+                }
+                Item { visible: !Theme.phone; Layout.fillWidth: true }
             }
-            // the phone keeps only the frame stepper and play: the full row's implicit minimum
-            // (two timecodes and seven buttons) is wider than a phone screen, and a layout child
-            // never shrinks below its implicit width, so the row would push the stage and the
-            // scrub bar off the window
-            Txt {
-                visible: !Theme.phone
-                text: "/ " + Format.timecode(root.duration, root.fpsNum, root.fpsDen)
-                mono: true
-                muted: true
-                elide: Text.ElideNone
-                Accessible.ignored: true
-            }
-            Item { Layout.fillWidth: true }
-            IconBtn { icon: "skip-back"; name: "Go to start"; visible: !Theme.phone; onActivated: root.seekRequested(0) }
-            IconBtn { icon: "step-back"; name: "Previous frame"; onActivated: root.stepRequested(-1) }
-            Btn {
-                icon: root.playing ? "pause" : "play"
-                text: ""
-                variant: "primary"
-                name: root.playing ? "Pause" : "Play"
-                tip: name
-                implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
-                implicitHeight: implicitWidth
-                onActivated: root.playToggled(!root.playing)
-            }
-            IconBtn { icon: "step-forward"; name: "Next frame"; onActivated: root.stepRequested(1) }
-            IconBtn { icon: "skip-forward"; name: "Go to end"; visible: !Theme.phone; onActivated: root.seekRequested(root.duration) }
-            Item { visible: !Theme.phone; Layout.fillWidth: true }
-            IconBtn {
-                icon: "repeat"
-                name: "Loop playback"
-                visible: !Theme.phone
-                checkable: true
-                follows: root.looping
-                onToggled: v => root.loopToggled(v)
-            }
-            IconBtn {
-                icon: "crop"
-                name: "Crop the clip"
-                visible: !Theme.phone && root.canCrop
-                checkable: true
-                follows: root.cropping
-                onToggled: v => root.cropToggled(v)
-            }
-            IconBtn {
-                icon: "pencil"
-                name: "Add a note on the picture"
-                visible: !Theme.phone && !root.stageEmpty
-                checkable: true
-                follows: root.pinning
-                onToggled: on => root.pinningToggled(on)
-            }
-            IconBtn {
-                icon: "frame"
-                name: "Safe areas"
-                visible: !Theme.phone
-                checkable: true
-                follows: root.showSafeAreas
-                onToggled: v => { root.showSafeAreas = v; root.safeAreasToggled(v) }
-            }
-            IconBtn {
-                icon: root.fullscreen ? "minimize" : "maximize"
-                name: root.fullscreen ? "Exit full screen" : "Full screen"
-                visible: !Theme.phone || root.fullscreen
-                onActivated: root.fullscreenToggled(!root.fullscreen)
+            RowLayout {
+                id: viewButtons
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.space1
+                IconBtn {
+                    icon: "repeat"
+                    name: "Loop playback"
+                    visible: !Theme.phone
+                    checkable: true
+                    follows: root.looping
+                    onToggled: v => root.loopToggled(v)
+                }
+                IconBtn {
+                    icon: "crop"
+                    name: "Crop the clip"
+                    visible: !Theme.phone && root.canCrop
+                    checkable: true
+                    follows: root.cropping
+                    onToggled: v => root.cropToggled(v)
+                }
+                IconBtn {
+                    icon: "pencil"
+                    name: "Add a note on the picture"
+                    visible: !Theme.phone && !root.stageEmpty
+                    checkable: true
+                    follows: root.pinning
+                    onToggled: on => root.pinningToggled(on)
+                }
+                IconBtn {
+                    icon: "frame"
+                    name: "Safe areas"
+                    visible: !Theme.phone
+                    checkable: true
+                    follows: root.showSafeAreas
+                    onToggled: v => { root.showSafeAreas = v; root.safeAreasToggled(v) }
+                }
+                IconBtn {
+                    icon: root.fullscreen ? "minimize" : "maximize"
+                    name: root.fullscreen ? "Exit full screen" : "Full screen"
+                    visible: !Theme.phone || root.fullscreen
+                    onActivated: root.fullscreenToggled(!root.fullscreen)
+                }
             }
         }
     }

@@ -354,6 +354,12 @@ fn materialize(p: &Project, s: &Step) -> Option<Operation> {
                     index,
                     node: Box::new(ellipse(s.f)),
                 },
+                56 if s.x % 2 == 0 => Operation::MoveNodes {
+                    clip,
+                    nodes: vec![node, *nodes.last()?],
+                    parent: other.filter(|_| s.x > 5),
+                    index,
+                },
                 56 => Operation::MoveNode {
                     clip,
                     node,

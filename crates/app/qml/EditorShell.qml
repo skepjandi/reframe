@@ -47,12 +47,16 @@ FocusScope {
     property bool stageEmpty: true
     property bool hasMedia: false // imported, though nothing is on the timeline yet
     property string tool: "media"
+    // over the timeline while there is something to show in it
+    property Component barsSlot: null
+    property bool stageTaken: false // taps on the picture are for what is on it
     property var tools: [
         { id: "media", icon: "folder", label: "Media" },
         { id: "audio", icon: "audio-lines", label: "Audio" },
         { id: "text", icon: "type", label: "Text" },
         { id: "library", icon: "package", label: "Library" },
         { id: "stickers", icon: "sticker", label: "Stickers" },
+        { id: "draw", icon: "square-pen", label: "Draw" },
         { id: "templates", icon: "layout-list", label: "Templates" },
         { id: "charts", icon: "chart-spline", label: "Charts" },
         { id: "effects", icon: "sparkles", label: "Effects" },
@@ -347,6 +351,7 @@ FocusScope {
         hasMedia: root.hasMedia
         keySequences: root.keySequences
         compact: Theme.phone && !fullscreen
+        tapPlays: !root.stageTaken
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
@@ -443,6 +448,18 @@ FocusScope {
                 IconBtn { icon: "minus"; name: "Zoom out"; visible: !Theme.phone; onActivated: timelineView.zoomBy(0.8) }
                 IconBtn { icon: "plus"; name: "Zoom in"; visible: !Theme.phone; onActivated: timelineView.zoomBy(1.25) }
                 IconBtn { size: timelineTools.toolSize; icon: "scan-line"; name: "Fit timeline"; onActivated: timelineView.zoomToFit() }
+            }
+            ScrollArea {
+                id: bars
+                visible: root.barsSlot !== null && barsLoader.implicitHeight > 0
+                name: "Animations of the graphic"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(barsLoader.implicitHeight, 3.5 * (Theme.touch ? Theme.hitMinTouch : Theme.controlHeight))
+                Loader {
+                    id: barsLoader
+                    width: bars.width
+                    sourceComponent: root.barsSlot
+                }
             }
             TimelineView {
                 id: timelineView
@@ -645,7 +662,7 @@ FocusScope {
                 }
                 Item {
                     SplitView.fillWidth: true
-                    SplitView.minimumWidth: 240
+                    SplitView.minimumWidth: 320 // the time and the buttons to play, with room around
                     Panel {
                         anchors.fill: parent
                         title: "Player"

@@ -585,6 +585,13 @@ impl Project {
         crate::diff::diff(self, other).1
     }
 
+    /// The operation that turns `later`, this project after some edits, back into it.
+    pub fn way_back_from(&self, later: &Project) -> crate::op::Operation {
+        crate::op::Operation::Restore {
+            patch: Box::new(crate::diff::diff(self, later).0),
+        }
+    }
+
     /// Points a clip's setting, also inside a compound clip, at its measurement.
     pub fn record_analysis(&mut self, clip: Id, key: AnalysisKey) {
         visit_clips(&mut self.timeline, &mut |c| {
@@ -938,8 +945,11 @@ fn validate_clip(
                 let owner = if node.0 == 0 { id.0 } else { node.0 };
                 ProjectError::InvalidField { owner, field }
             })?;
+            let screens = graphic.on_screens();
             for asset in graphic.assets() {
-                if ctx.asset_of(id, asset)?.kind != AssetKind::Image {
+                let kind = ctx.asset_of(id, asset)?.kind;
+                let plays = kind == AssetKind::Video && screens.contains(&asset);
+                if kind != AssetKind::Image && !plays {
                     return Err(ProjectError::WrongAssetKind {
                         owner: id.0,
                         asset: asset.0,

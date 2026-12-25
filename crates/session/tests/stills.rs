@@ -330,6 +330,21 @@ fn a_translation_that_grows_out_of_its_button_is_reported() {
 }
 
 #[test]
+fn an_open_still_is_shown_whatever_the_playhead_says() {
+    let (_dir, mut state) = bench();
+    let still = json!({ "purpose": "youtube", "at": 0, "title": "Bread" });
+    must(&mut state, "add_still", still);
+    state.seek_frame(100).unwrap();
+    let wanted = state.request_preview().unwrap();
+    let shown = state.preview().wait_for(wanted, Duration::from_secs(60));
+    let shown = shown.unwrap().frame.unwrap();
+    // The lines of the video that the thumbnail was made from, not an empty canvas.
+    let row = (0..shown.width() / 4).map(|x| shown.pixel(x, shown.height() / 2).unwrap());
+    let (dark, light) = (row.clone().map(|p| p[0]).min(), row.map(|p| p[0]).max());
+    assert!(dark.unwrap() + 60 < light.unwrap(), "{dark:?} {light:?}");
+}
+
+#[test]
 fn good_moments_are_found_in_the_background() {
     let (_dir, mut state) = bench();
     must(&mut state, "find_moments", json!({}));

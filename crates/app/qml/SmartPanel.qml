@@ -14,6 +14,7 @@ ScrollArea {
     property bool hasClip: false
     property bool hasPicture: false
     property bool hasPhoto: false
+    property bool onDevice: false
     property bool hasSound: false
     property bool cutout: false
     property var measuring: ({})
@@ -76,6 +77,8 @@ ScrollArea {
             onActivated: root.startRequested("auto_reframe") }
         Btn { Layout.fillWidth: true; text: "Bring the photo to life"; name: "Living photo from selected clip"; enabled: root.hasPhoto && !root.busy
             onActivated: root.startRequested("living_photo") }
+        Btn { Layout.fillWidth: true; text: "Show it on a device"; name: "Put selected clip on a device"; enabled: root.hasClip && !root.onDevice
+            onActivated: root.actionRequested("put_on_device") }
         Btn { Layout.fillWidth: true; text: "Half speed"; name: "Half-speed selected clip"; enabled: root.hasClip
             onActivated: root.actionRequested("slowmo") }
         Btn { Layout.fillWidth: true; text: "Remove silences"; enabled: root.hasSound && !root.busy

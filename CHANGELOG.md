@@ -87,6 +87,18 @@ Not verified: phones, and an upload to a store. Whether eyes are open is not che
 
 Not verified: on a real phone. iOS before version 26 allows only about half a minute.
 
+### feat(render): your recording on a phone, tablet, laptop or monitor
+
+**Area:** `feat(core)`, `feat(render)`, `feat(app)`, `feat(agent)`
+
+- **Show it on a device** in the smart tools puts a video, photo, text or graphic on the screen of a 3D device. The sound goes on beside it.
+- Turn and tilt it, change its zoom, lens, finish, light, shadow and reflection, all with keyframes. Or draw it as a plain flat outline.
+- Ready moves: it turns into view, goes round, hovers, or the picture moves into the screen until that fills the frame.
+- Long screenshots can scroll, and taps and swipes can be shown.
+- The agent can do all of this too.
+
+The devices are neutral shapes of our own, not the products of a manufacturer.
+
 ### feat(render): a camera with depth, and photos that come to life
 
 **Area:** `feat(core)`, `feat(render)`, `feat(app)`, `feat(agent)`
@@ -426,6 +438,18 @@ No helper is part of reframe yet.
 - A download goes on after a broken connection or a restart, comes only from known servers, and only the pinned file is installed.
 
 Not verified: phones.
+
+### feat(ui): edit graphics by hand on the player
+
+**Area:** `feat(ui)`, `feat(core)`
+
+- Double-click a graphic, a text or a sticker to work on its parts. Select, move, size and turn them, alone or together; things catch on edges, middles, equal gaps and the safe area. Double-click a group to go into it, Esc comes out.
+- The new "Draw" tool has rectangle, ellipse, triangle, star, line, arrow, pen, text and picture, buttons to line up, spread, group and reorder, and the layers to name, hide, lock and drag.
+- Text is typed on the picture, and single words can have a look of their own. The details show fill, gradient, line, shadow, text and place of what is selected.
+- "Animations" works on the parts: pointing at one shows it on the player. Bars above the timeline show when each happens and can be dragged.
+- Everything works by keyboard, and every drag is one undo step.
+- What the camera moves is dragged as it is seen, and marks and masks go along into groups and copies.
+- Fixed: in a narrow player, such as on a tablet, the row of buttons stretched the picture out of the window. The row breaks now.
 
 ### feat(app): templates that stay editable, and one video per row of a table
 

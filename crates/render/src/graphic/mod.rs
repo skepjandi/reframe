@@ -9,6 +9,7 @@
 //! layer of its own. Blurs are worked out on a smaller layer the wider they are, which looks the
 //! same and takes a fraction of the time.
 
+pub(crate) mod device;
 mod far;
 mod hand;
 mod kept;
@@ -74,6 +75,8 @@ const MAX_LETTERS: f64 = 1024.0;
 struct At {
     /// From the coordinates of its parent to pixels.
     place: Transform,
+    /// The same of the graphic itself.
+    frame: Transform,
     alpha: f32,
     /// Whether it changes its place, and its size, while the clip plays.
     moves: bool,
@@ -222,7 +225,8 @@ fn to_pixmap(frame: &Frame) -> Result<Pixmap> {
 }
 
 /// How big the letters of `content` get, in the graphic's units.
-fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
+/// How large the text of a node is, with its letters scaled and its lines broken at `wrap`.
+pub fn measured(content: &TextContent, scale: f64, wrap: f64) -> [f64; 2] {
     // Letters larger than the engine draws are measured smaller.
     let by = (MAX_LETTERS / (content.size * scale)).min(1.0);
     let style = styled(content, scale * by, wrap * by);
@@ -296,11 +300,13 @@ impl Renderer {
         }
         let placed = graphic.layout(canvas, artist.moment, &measured);
         let mut picture = pixmap(size.0, size.1)?;
+        let place = Transform::from_scale(
+            (f64::from(size.0) / units[0]) as f32,
+            (f64::from(size.1) / units[1]) as f32,
+        );
         let at = At {
-            place: Transform::from_scale(
-                (f64::from(size.0) / units[0]) as f32,
-                (f64::from(size.1) / units[1]) as f32,
-            ),
+            place,
+            frame: place,
             alpha: 1.0,
             moves: false,
             grows: false,
@@ -330,14 +336,18 @@ impl Renderer {
     ) -> bool {
         let mut still =
             moving_nodes(clip).is_empty() && !films_by_hand(clip) && clip.animations.is_empty();
+        let stands = |asset: Id| {
+            let file = source::resolve(&self.root, &self.state, project, clip.id.0, asset);
+            file.is_ok_and(|file| source::is_still_image(&self.state, &file))
+        };
         graphic.visit(&mut |node| {
             still &= !changes_by_itself(node);
             still &= match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
                 NodeKind::Image { asset: Id(0), .. } => true,
-                NodeKind::Image { asset, .. } => {
-                    let file = source::resolve(&self.root, &self.state, project, clip.id.0, *asset);
-                    file.is_ok_and(|file| source::is_still_image(&self.state, &file))
+                NodeKind::Image { asset, .. } => stands(*asset),
+                NodeKind::Device(device) => {
+                    device.touches.is_empty() && device.asset().is_none_or(stands)
                 }
                 _ => true,
             };
@@ -423,16 +433,19 @@ impl Artist<'_> {
             })
     }
 
+    fn is_still_image(&self, asset: Id) -> bool {
+        self.image(asset)
+            .is_ok_and(|file| source::is_still_image(&self.renderer.state, &file))
+    }
+
+    fn file(&self, asset: Id) -> Result<source::Resolved> {
+        let (root, state) = (&self.renderer.root, &self.renderer.state);
+        source::resolve(root, state, self.ctx.project, self.clip.id.0, asset)
+    }
+
     fn image(&self, asset: Id) -> Result<source::Resolved> {
         let id = self.clip.id.0;
-        let project = self.ctx.project;
-        let file = source::resolve(
-            &self.renderer.root,
-            &self.renderer.state,
-            project,
-            id,
-            asset,
-        )?;
+        let file = self.file(asset)?;
         if file.kind != AssetKind::Image {
             return Err(RenderError::WrongAsset {
                 clip: id,
@@ -451,9 +464,13 @@ impl Artist<'_> {
             && match &node.kind {
                 NodeKind::Text { content, .. } => content.char_animation.is_none(),
                 NodeKind::Image { asset: Id(0), .. } => true,
-                NodeKind::Image { asset, .. } => self
-                    .image(*asset)
-                    .is_ok_and(|file| source::is_still_image(&self.renderer.state, &file)),
+                NodeKind::Image { asset, .. } => self.is_still_image(*asset),
+                NodeKind::Device(device) => {
+                    device.touches.is_empty()
+                        && device
+                            .asset()
+                            .is_none_or(|asset| self.is_still_image(asset))
+                }
                 _ => node.children().iter().all(|child| self.is_still(child)),
             }
     }
@@ -487,11 +504,10 @@ impl Artist<'_> {
         for i in 0..=nodes.len() {
             let joins = nodes.get(i).is_some_and(|placed| {
                 let node = placed.node;
-                let cutter = node.matte.and_then(|matte| by_id(matte.node));
                 let still = |placed: &Placed<'_>| {
                     placed.motion == Motion::REST && !placed.filmed && self.is_still(placed.node)
                 };
-                still(placed) && cutter.is_none_or(still) && !blends(node)
+                still(placed) && helpers(node).filter_map(by_id).all(still) && !blends(node)
             });
             if joins {
                 run.push(i);
@@ -531,8 +547,8 @@ impl Artist<'_> {
         let own: Vec<Node> = shown.iter().map(|placed| placed.node.clone()).collect();
         let cutting: Vec<&Node> = own
             .iter()
-            .filter_map(|node| node.matte)
-            .filter_map(|matte| nodes.iter().find(|p| p.node.id == matte.node))
+            .flat_map(helpers)
+            .filter_map(|id| nodes.iter().find(|p| p.node.id == id))
             .map(|placed| placed.node)
             .collect();
         let key = self.still(&own, &cutting, (canvas.width(), canvas.height()))?;
@@ -603,6 +619,7 @@ impl Artist<'_> {
         At {
             drift,
             place,
+            frame: parent.frame,
             alpha: parent.alpha,
             moves: parent.moves || grows || self.animated(node, &[P::Position]),
             grows,
@@ -628,6 +645,7 @@ impl Artist<'_> {
         }
         let parts = match &node.kind {
             NodeKind::Group { children, .. } => children.len() > 1,
+            NodeKind::Device(device) => device.flat,
             NodeKind::Chart { .. } => true,
             _ => (node.fill.is_some() && node.stroke.is_some()) || node.hand.is_some(),
         };
@@ -646,6 +664,7 @@ impl Artist<'_> {
                 | NodeKind::Image { .. }
                 | NodeKind::Chart { .. }
                 | NodeKind::Particles(_)
+                | NodeKind::Device(_)
         );
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
         // from the left.
@@ -665,7 +684,7 @@ impl Artist<'_> {
         if layered && self.layered(canvas, placed, beside, parent, at, mask)? {
             return Ok(());
         }
-        self.content(canvas, placed, at, mask)
+        self.content(canvas, placed, beside, at, mask)
     }
 
     /// Shakes the edges of letters and pictures, and lets the paper through.
@@ -728,10 +747,11 @@ impl Artist<'_> {
         let mut picture = pixmap((width / by).ceil() as u32, (height / by).ceil() as u32)?;
         let inside = At {
             place: onto_layer.pre_concat(at.place),
+            frame: onto_layer.pre_concat(at.frame),
             alpha: 1.0,
             ..at
         };
-        self.content(&mut picture, placed, inside, None)?;
+        self.content(&mut picture, placed, beside, inside, None)?;
         if worked_over(node) {
             picture = self.by_hand(picture, placed, inside.place);
         }
@@ -853,6 +873,7 @@ impl Artist<'_> {
         &mut self,
         canvas: &mut Pixmap,
         placed: &Placed<'_>,
+        beside: &[Placed<'_>],
         at: At,
         mask: Option<&Mask>,
     ) -> Result<()> {
@@ -885,6 +906,7 @@ impl Artist<'_> {
                 self.particles(canvas, placed, particles, at, mask);
                 Ok(())
             }
+            NodeKind::Device(device) => self.device(canvas, placed, beside, device, at, mask),
             _ => {
                 self.shape(canvas, placed, at, mask);
                 Ok(())
@@ -1354,6 +1376,9 @@ impl Artist<'_> {
                     .grown(w.min(h) * 0.03 * particles.size as f32)
                     .placed(place)
             }
+            // On the way into its screen it is larger than its box.
+            NodeKind::Device(_) if placed.motion.dive > 0.0 => Area([-1e5, -1e5, 1e5, 1e5]),
+            NodeKind::Device(_) => whole.placed(place),
             _ => {
                 let bounds = self.outline(placed)?.bounds();
                 // A sharp corner reaches up to four times half the width.
@@ -1443,10 +1468,21 @@ fn thin(sketch: &Sketch) -> f32 {
     }
 }
 
-/// The nodes that cut others and are not drawn themselves.
+/// The nodes that cut others, or are on their screens, and are not drawn themselves.
 fn cutters(nodes: &[Placed<'_>]) -> HashSet<Id> {
-    let mattes = nodes.iter().filter_map(|placed| placed.node.matte);
-    mattes.map(|matte| matte.node).collect()
+    nodes
+        .iter()
+        .flat_map(|placed| helpers(placed.node))
+        .collect()
+}
+
+/// The nodes beside `node` that only its picture shows: what cuts it, and what is on its screen.
+fn helpers(node: &Node) -> impl Iterator<Item = Id> {
+    let shown = match &node.kind {
+        NodeKind::Device(device) => device.shown(),
+        _ => None,
+    };
+    node.matte.map(|matte| matte.node).into_iter().chain(shown)
 }
 
 fn blends(node: &Node) -> bool {
@@ -1455,7 +1491,7 @@ fn blends(node: &Node) -> bool {
 
 /// How much work it is to draw, in plain nodes.
 fn effort(node: &Node) -> usize {
-    let heavy = matches!(node.kind, NodeKind::Chart { .. })
+    let heavy = matches!(node.kind, NodeKind::Chart { .. } | NodeKind::Device(_))
         || node.blur > 0.0
         || node.shadow.is_some()
         || node.matte.is_some()
