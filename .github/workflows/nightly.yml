@@ -54,7 +54,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/ffmpeg/x86_64-pc-windows-msvc
-          key: ffmpeg-windows-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
+          # Not the key of release.yml: this build is without the licence texts that a package needs.
+          key: ffmpeg-windows-nightly-${{ hashFiles('vendor/ffmpeg.toml', 'crates/xtask/src/build.rs', 'crates/xtask/src/fetch.rs', 'crates/xtask/src/platform.rs') }}
       - name: Build the pinned LGPL FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
