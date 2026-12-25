@@ -59,6 +59,8 @@ pub fn start(state: &mut EditorState, turn: &str, args: &Draft) -> Result<Starte
         What::Look => {
             let wanted = Look {
                 media: None,
+                still: None,
+                language: None,
                 at: args.at.clone(),
                 from: None,
                 to: None,

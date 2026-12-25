@@ -57,7 +57,7 @@ impl Selection {
         let valid: Vec<Id> = ids
             .iter()
             .copied()
-            .filter(|id| project.timeline.find_clip(*id).is_some())
+            .filter(|id| project.clip(*id).is_some())
             .collect();
         if mode == SelectMode::Replace {
             self.clips.clear();
@@ -89,8 +89,7 @@ impl Selection {
 
     /// Drops what no longer exists after an edit or an undo.
     pub fn prune(&mut self, project: &Project) {
-        self.clips
-            .retain(|id| project.timeline.find_clip(*id).is_some());
+        self.clips.retain(|id| project.clip(*id).is_some());
         if let Some(track) = self.track
             && project.timeline.track(track).is_none()
         {

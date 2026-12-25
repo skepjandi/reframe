@@ -219,6 +219,8 @@ pub struct Check {
 }
 
 /// What the parts of the check share.
+pub(crate) use text::of_still as still_flaws;
+
 struct Bench<'a> {
     project: &'a Project,
     infos: &'a HashMap<Id, AssetInfo>,

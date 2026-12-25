@@ -39,6 +39,7 @@ pub mod smart;
 pub mod smart_job;
 pub mod snapshots;
 pub mod state;
+pub mod stills;
 pub mod stock;
 pub mod strain;
 pub mod templates;

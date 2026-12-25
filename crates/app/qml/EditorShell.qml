@@ -98,6 +98,7 @@ FocusScope {
     signal rangeActionRequested(string action, real from, real to)
     signal notesRequested
     signal languageRequested
+    signal stillsRequested
     property Component mediaSlot: null
     property Component detailsSlot: null
     property Component stageSlot: null
@@ -124,6 +125,7 @@ FocusScope {
     readonly property var saveAsEntry: ({ id: "saveas", label: library ? qsTr("Save a copy") : qsTr("Save project as"), icon: "file-text" })
     readonly property var otherEditorEntry: ({ id: "timeline", label: qsTr("Export the cut for another editor"), icon: "upload" })
     readonly property var notesEntry: ({ id: "notes", label: qsTr("Notes on the picture"), icon: "pencil" })
+    readonly property var stillsEntry: ({ id: "stills", label: qsTr("Thumbnails and pictures"), icon: "images" })
     readonly property var agentEntry: ({ id: "agent", label: qsTr("AI settings"), icon: "bot" })
     readonly property var checkEntry: ({ id: "check", label: qsTr("Check the edit"), icon: "list-checks" })
     readonly property var modelsEntry: ({ id: "models", label: qsTr("On-device models"), icon: "download" })
@@ -274,6 +276,7 @@ FocusScope {
         else if (id === "check") root.checkRequested()
         else if (id === "notes") root.notesRequested()
         else if (id === "language") root.languageRequested()
+        else if (id === "stills") root.stillsRequested()
         else if (id === "snap") timelineView.snapping = !timelineView.snapping
         else if (id === "fit") timelineView.zoomToFit()
         else if (id === "magnet") root.magnetToggled(!root.magnet)
@@ -883,6 +886,7 @@ FocusScope {
             saveAsEntry,
             checkEntry,
             notesEntry,
+            stillsEntry,
             { separator: true },
             { id: "fullscreen", label: qsTr("Full-screen preview"), icon: "maximize" },
             { id: "loop", label: qsTr("Loop playback"), icon: "repeat", checked: playerFrame.looping },
@@ -900,7 +904,8 @@ FocusScope {
             { id: "save", label: qsTr("Save project"), icon: "save" },
             saveAsEntry,
             checkEntry,
-            notesEntry
+            notesEntry,
+            stillsEntry
         ], root.library ? [] : [otherEditorEntry], [
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard" }],

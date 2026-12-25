@@ -105,7 +105,7 @@ ApplicationWindow {
         var out = ({})
         for (var key in data) {
             var value = data[key]
-            var shown = typeof value === "string" && ["name", "label", "category"].indexOf(key) >= 0 && (data.id !== undefined || key !== "name")
+            var shown = typeof value === "string" && ["name", "label", "category", "description"].indexOf(key) >= 0 && (data.id !== undefined || key !== "name")
             out[key] = shown ? Language.of(value, language) : value !== null && typeof value === "object" ? named(value, language) : value
         }
         return out
@@ -202,10 +202,37 @@ ApplicationWindow {
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export finished"), "success")
+        else if (exportData.state === "failed" && stillExport !== null)
+            stillProblems.open()
         else if (exportData.state === "failed" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export failed: %1").arg(Format.told(exportData.error) || qsTr("unknown error")), "error")
         else if (exportData.state === "cancelled" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export cancelled"), "info")
+    }
+    // Pictures of the project that are not in the video. The player shows the open one in its place.
+    readonly property var openStill: project.open_still || null
+    readonly property var shownCanvas: openStill || project
+    property var stillPurposes: []
+    property var stillExport: null // what is being written: {stills, folder, anyway, replace}
+    function openStills() {
+        stillPurposes = named(act("still_purposes", {}).data, Language.shown)
+        stillsDialog.templates = named(act("templates", {}).data.templates, Language.shown)
+        stillsDialog.open()
+    }
+    function exportStills(stills) {
+        stillExport = { stills: stills }
+        if (project.stills.length === 0)
+            return
+        if (Theme.touch)
+            startStillExport({ folder: uniqueExportPath("pictures").replace(/\.pictures$/, "") })
+        else
+            stillFolderDialog.open()
+    }
+    function startStillExport(more) {
+        var wanted = Object.assign({}, stillExport, more)
+        stillExport = null
+        if (act("export_stills", wanted).ok)
+            stillExport = wanted
     }
     readonly property var updateData: JSON.parse(updater.state)
     property string lastUpdatePhase: "idle"
@@ -1221,7 +1248,7 @@ ApplicationWindow {
         anchors.fill: parent
         projectName: project.name
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
-        aspect: project.width / project.height
+        aspect: win.shownCanvas.width / win.shownCanvas.height
         fpsNum: project.fps_num
         fpsDen: project.fps_den
         duration: timelineData.duration
@@ -1237,7 +1264,7 @@ ApplicationWindow {
         exportStatus: exportData
         onExportCancelRequested: act("cancel_export", {})
         updatesSupported: updateData.supported
-        stageEmpty: project.clip_count === 0
+        stageEmpty: project.clip_count === 0 && win.openStill === null
         hasMedia: assetData.assets.length > 0
         keySequences: shortcutData.bindings
         shortcutGroups: shortcutData.groups
@@ -1253,6 +1280,7 @@ ApplicationWindow {
         onModelSettingsRequested: modelSettingsDialog.open()
         onCheckRequested: win.checkEdit()
         onNotesRequested: notesDialog.open()
+        onStillsRequested: win.openStills()
         onRangeActionRequested: (action, from, to) => {
             if (action === "ask") {
                 win.askAbout(qsTr("From %1 to %2:").arg(Format.timecode(from, project.fps_num, project.fps_den)).arg(Format.timecode(to, project.fps_num, project.fps_den)))
@@ -1270,10 +1298,11 @@ ApplicationWindow {
         stageSlot: Component {
             Item {
                 id: stageContent
-                readonly property real canvasScale: project.width > 0 && project.height > 0
-                                                    ? Math.min(width / project.width, height / project.height) : 1
-                readonly property real canvasOriginX: (width - project.width * canvasScale) / 2
-                readonly property real canvasOriginY: (height - project.height * canvasScale) / 2
+                readonly property var canvas: win.shownCanvas
+                readonly property real canvasScale: canvas.width > 0 && canvas.height > 0
+                                                    ? Math.min(width / canvas.width, height / canvas.height) : 1
+                readonly property real canvasOriginX: (width - canvas.width * canvasScale) / 2
+                readonly property real canvasOriginY: (height - canvas.height * canvasScale) / 2
                 readonly property var geometry: inspectorData.stage
                 // handles only while editing, on a clip the picture shows
                 readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pickingColor
@@ -1287,6 +1316,33 @@ ApplicationWindow {
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     asynchronous: true
+                }
+                Repeater { // what an app covers of a still
+                    model: stillBar.covered && win.openStill ? win.openStill.covered : []
+                    Rectangle {
+                        required property var modelData
+                        readonly property real wide: stageContent.canvas.width * stageContent.canvasScale
+                        readonly property real high: stageContent.canvas.height * stageContent.canvasScale
+                        x: stageContent.canvasOriginX + modelData.x * wide
+                        y: stageContent.canvasOriginY + modelData.y * high
+                        width: modelData.width * wide
+                        height: modelData.height * high
+                        color: Theme.scrim
+                        border.width: Theme.borderWidth
+                        border.color: Theme.safeArea
+                        Txt { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width); text: modelData.by; small: true }
+                    }
+                }
+                StillBar {
+                    id: stillBar
+                    anchors.fill: parent
+                    z: 30
+                    visible: win.openStill !== null
+                    still: win.openStill
+                    revision: project.revision
+                    onLanguagePicked: language => act("open_still", { still: win.openStill.id, language: language })
+                    onWordsRequested: stillWords.open()
+                    onClosed: act("open_still", {})
                 }
                 Badge {
                     visible: win.hdrProject && !backend.playing && !shell.fullscreen
@@ -1567,6 +1623,46 @@ ApplicationWindow {
         offer: win.agentStatus.offer || null
         aspect: project.width > 0 && project.height > 0 ? project.width / project.height : 1
         run: win.agent
+    }
+    StillsDialog {
+        id: stillsDialog
+        stills: win.project.stills || []
+        moments: win.project.still_moments || ({ state: "idle" })
+        purposes: win.stillPurposes
+        playhead: win.playheadData.playhead
+        hasVideo: win.project.clip_count > 0 && win.playheadData.playhead < win.project.duration
+        revision: win.project.revision
+        edit: win.act
+        onStillPicked: still => win.act("open_still", { still: still })
+        onExportRequested: stills => win.exportStills(stills)
+    }
+    StillWordsDialog {
+        id: stillWords
+        still: win.openStill
+        edit: win.act
+    }
+    Modal {
+        id: stillProblems
+        title: qsTr("Nothing was written")
+        // only words that do not fit and old files can be passed over; the rules of a store cannot
+        acceptText: qsTr("Write them anyway")
+        rejectText: qsTr("Close")
+        onAccepted: win.startStillExport({ anyway: true, replace: true })
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: (win.exportData.error || "").replace(/^Nothing was written.\n/, "").split("\n").map(Format.told).join("\n") + "\n\n"
+                  + qsTr("Words that do not fit and files that are there already can be passed over. The rules of a store cannot.")
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+    }
+    FolderDialog {
+        id: stillFolderDialog
+        title: qsTr("Choose a folder for the pictures")
+        acceptLabel: qsTr("Export here")
+        onAccepted: win.startStillExport({ folder: selectedFolder.toString() })
+        onRejected: win.stillExport = null
     }
     HelperDialog {
         id: helperDialog
@@ -2070,7 +2166,7 @@ ApplicationWindow {
                 var result = inspectorData.kind === "graphic" ? act("controls", {}) : null
                 controls = result !== null && result.ok ? result.data.controls : null
             }
-            function list() { templates = (act("templates", {}).data || { templates: [] }).templates }
+            function list() { templates = win.named((act("templates", {}).data || { templates: [] }).templates, Language.shown) }
             onSubjectChanged: reload()
             onRevisionChanged: list()
             Component.onCompleted: { list(); reload() }

@@ -39,7 +39,7 @@ pub use error::{RenderError, Result};
 pub use export::export_with_cutout_resolver;
 pub use export::{
     AudioOnly, ExportKind, ExportProgress, ExportRequest, GifExport, Preset, VideoExport,
-    check_export, export,
+    check_export, export, fit_app_preview,
 };
 pub use graphic::{NodePlace, measured as node_text_size, node_places};
 pub use kind::kind_of;

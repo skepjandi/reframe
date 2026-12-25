@@ -71,6 +71,7 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
             },
         markers: _,
         pins: _,
+        stills: _,
         captions: Captions { cues: _, sets: _ },
         groups: _,
         teleprompter: _,
@@ -99,6 +100,8 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
     // The user writes notes on the picture while a draft is made.
     let pins = [base, current, draft].map(|project| project.pins.as_slice());
     out.pins = merge.list("note", pins, |pin| pin.id);
+    let stills = [base, current, draft].map(|project| project.stills.as_slice());
+    out.stills = merge.list("still", stills, |still| still.id);
     let groups = [base, current, draft].map(|project| project.groups.as_slice());
     out.groups = merge.list("group", groups, |group| group.id);
 

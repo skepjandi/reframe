@@ -41,6 +41,7 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
         assets: None,
         markers: None,
         pins: None,
+        stills: None,
         captions: None,
         groups: None,
         teleprompter: None,
@@ -82,6 +83,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     if old.pins != new.pins {
         patch.pins = Some(old.pins.clone());
         kinds.insert(ChangeKind::Pins);
+    }
+    if old.stills != new.stills {
+        patch.stills = Some(old.stills.clone());
+        kinds.insert(ChangeKind::Stills);
     }
     if old.captions != new.captions {
         patch.captions = Some(old.captions.clone());
@@ -228,6 +233,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(pins) = &patch.pins {
         project.pins.clone_from(pins);
+    }
+    if let Some(stills) = &patch.stills {
+        project.stills.clone_from(stills);
     }
     if let Some(captions) = &patch.captions {
         project.captions = captions.clone();

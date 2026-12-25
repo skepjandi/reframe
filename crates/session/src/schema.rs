@@ -46,6 +46,15 @@ pub struct ProjectJson {
     pub dirty: bool,
     /// Bumps on every change of the project; QML can use it as a cache key.
     pub revision: u64,
+    /// Thumbnails, covers and store screenshots, in their order.
+    #[serde(default)]
+    pub stills: Vec<crate::stills::StillJson>,
+    /// The still that the player shows in place of the video.
+    #[serde(default)]
+    pub open_still: Option<crate::stills::OpenStillJson>,
+    /// The search for good moments: `{state, error?, moments?: [{at, room, worth}]}`.
+    #[serde(default)]
+    pub still_moments: Value,
     /// Edits from a crashed session wait for `recover_project` or `discard_recovery`.
     pub recovery_pending: usize,
     pub missing_media: Vec<MissingMediaJson>,

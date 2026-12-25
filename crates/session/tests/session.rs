@@ -1381,6 +1381,18 @@ fn every_action_errors_typed() {
         ("add_pin", json!({ "text": " " }).to_string()),
         ("set_pin", json!({ "pin": 999_999 }).to_string()),
         ("remove_pin", json!({ "pin": 999_999 }).to_string()),
+        // stills
+        ("add_still", json!({ "purpose": "nobody" }).to_string()),
+        ("copy_still", json!({ "still": 999_999 }).to_string()),
+        ("set_still", json!({ "still": 999_999 }).to_string()),
+        (
+            "translate_still",
+            json!({ "still": 999_999, "language": "de", "words": [] }).to_string(),
+        ),
+        ("remove_still", json!({ "still": 999_999 }).to_string()),
+        ("open_still", json!({ "still": 999_999 }).to_string()),
+        ("find_moments", String::new()), // the timeline is empty
+        ("export_stills", json!({ "folder": "/x" }).to_string()), // there are none
         (
             "move_marker",
             json!({ "marker": 999_999, "time": 0 }).to_string(),
@@ -1608,6 +1620,8 @@ fn every_action_errors_typed() {
     // error; they are covered by asserting they succeed on the same state.
     let never_fails = [
         "close_check",
+        "close_moments",
+        "still_purposes",
         "versions",
         "drafts",
         "undo",

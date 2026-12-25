@@ -21,6 +21,7 @@
 %1 is larger than the %2 byte limit
 %1 is missing
 %1 is missing from the project's media folder
+%1 is no language; write it like de or pt-BR
 %1 is not a bindable action
 %1 is not a blend mode
 %1 is not a file of at most %2 bytes
@@ -117,6 +118,7 @@ canvas %1x%2 is not allowed: sides are even and 16 to 8192
 caption cue %1 does not exist
 caption file is %1 bytes; the limit is %2
 caption lane is out of range
+choose a folder
 choose a folder to save the project in
 choose a picture first
 choose a place outside of the project folder
@@ -167,6 +169,7 @@ frame rate %1/%2 is not a whole number of ticks per frame
 frame rate numerator and denominator must be non-zero
 frame timestamp overflow
 give both start and end, or neither
+give both width and height
 give text or path
 give the text a box with a height first
 give the text a box with a width first
@@ -199,6 +202,7 @@ line %1: a data row needs exactly three numbers
 line %1: size %2 outside %3..=%4
 line %1: table size declared twice
 line %1: unknown or malformed keyword `%2`
+looking for moments
 malformed peak data: %1
 marker %1 does not exist
 missing argument %1
@@ -223,11 +227,16 @@ no conversion from %1 to %2 channels (supported layouts: 1, 2 and 6)
 no cues found
 no export is running
 no model %1
+no picture was made
 no preview picture yet
 no project
+no project is open
+no purpose %1; there are %2
 no scopes yet
 no smart tool is running
 no speech was found in that clip
+no still can have %1 × %2 pixels
+no still can have %1 × %2 pixels in %3 slices
 no style was copied
 no such background
 no track %1 in the project
@@ -262,6 +271,7 @@ opening the file
 parameter %1 needs a number
 parameter %1 needs a whole number
 parameter `%1` is out of range or not finite
+part %1 is no text of this still
 path %1 leaves the project folder
 playback is not set up
 preview scale must be %1 to %2, got %3
@@ -310,6 +320,7 @@ starting the check
 starting the download
 starting the export thread
 starting the import thread
+still %1 does not exist
 stop or cancel the voice-over before switching projects
 stop the download first
 strip too wide
@@ -386,6 +397,7 @@ the other job
 the output is too large
 the patch does not match the project it is applied to
 the path has no points
+the picture could not be kept
 the picture is empty
 the preset %1 gives an invalid %2
 the preview scale must be 0.05 to 1, got %1
@@ -394,6 +406,7 @@ the project changed since you read it: %1%2
 the project has no brand kit
 the project has no captions
 the project has no folder
+the project has no stills
 the project is open in another process
 the project was changed where the draft changed it too: %1%2. Nothing was applied
 the provider account has no credit left
@@ -422,6 +435,7 @@ the skill could not be saved: %1
 the sound thread did not start: %1
 the sources are too short to cut
 the span must be inside the asset, and not empty
+the still was not added
 the table has no rows
 the table is not text in UTF-8
 the table is too large
@@ -464,6 +478,7 @@ there is no free name for the picture
 there is no mask shape %1
 there is no network
 there is no next caption cue to merge
+there is no picture at this moment
 there is no picture to pick a colour from
 there is no place for settings
 there is no place for templates
@@ -473,6 +488,7 @@ there is no skill %1 of yours
 there is no slot %1
 there is no smart tool %1
 there is no speed curve %1
+there is no still %1
 there is no such brand kit
 there is no such draft; it was applied or thrown away
 there is no such note
@@ -490,6 +506,7 @@ there is nothing to export
 there is nothing to import
 there is nothing to recover
 these clips are not linked
+these files are there already: %1
 these models are installed already
 this app cannot download models
 this clip has no %1
@@ -518,6 +535,8 @@ this project is open; start or open another one before deleting it
 this project needs a newer version of reframe: it has format %1 and can be opened from format %2 on; this version reads up to %3
 this server cannot run on this device
 this sound has no length
+this still has no words in %1
+this still is gone
 this system has no secure place for keys
 this turn has no edits to undo
 this turn is over

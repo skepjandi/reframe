@@ -159,6 +159,14 @@ pub struct Point {
     pub y: f64,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub struct StillWords {
+    pub node: String,
+    pub text: String,
+}
+
 /// One edit. `do` says which.
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
@@ -571,6 +579,32 @@ pub enum AgentEdit {
         must_avoid: Option<Vec<String>>,
         /// A video of the project the user wants this one to be like, 0 for none
         reference: Option<u64>,
+    },
+    /// A thumbnail, cover or store screenshot: a graphic that is not in the video. Without `clip` a new one, like another, from a template or with the video `at` a moment; then `edit_graphic`
+    Still {
+        clip: Option<Ref>,
+        like: Option<Ref>,
+        /// From `list_catalog` still_purposes; it gives the size
+        purpose: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+        at: Option<Time>,
+        template: Option<String>,
+        title: Option<String>,
+        name: Option<String>,
+        set: Option<String>,
+        slices: Option<u32>,
+        r#as: Option<String>,
+    },
+    /// All its texts in another language; none remove it
+    TranslateStill {
+        clip: Ref,
+        /// Like `pt-BR`
+        language: String,
+        words: Vec<StillWords>,
+    },
+    RemoveStill {
+        clip: Ref,
     },
     /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for
     BrandKit {

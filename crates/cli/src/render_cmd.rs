@@ -9,12 +9,16 @@ use std::path::{Path, PathBuf};
 
 use reframe_core::Project;
 use reframe_core::otio::Draw;
+use reframe_core::still::purpose::Format;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
-use reframe_render::{ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export};
+use reframe_render::{
+    ExportKind, ExportRequest, Preset, RenderOptions, Renderer, export, fit_app_preview,
+};
 use reframe_session::batch::{Batch, Target};
 use reframe_session::error::AppError;
+use reframe_session::stills::StillExport;
 use reframe_session::timeline_file::TimelineFile;
 
 /// A point on the timeline as typed on the command line.
@@ -240,6 +244,36 @@ pub fn timeline(folder: &Path, file: &Path, draw: Draw) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes the stills of a project as pictures.
+pub fn stills(
+    folder: &Path,
+    out: &Path,
+    format: Option<&str>,
+    anyway: bool,
+    replace: bool,
+) -> Result<(), String> {
+    let project = load(folder)?;
+    let formats = Format::ALL.into_iter();
+    let format = format.map(|name| {
+        let mut known = formats.clone();
+        let found = known.find(|format| format.name().eq_ignore_ascii_case(name));
+        found.ok_or_else(|| format!("{name:?} is not png, jpeg or webp"))
+    });
+    let wanted = StillExport {
+        stills: Vec::new(),
+        folder: std::path::absolute(out).map_err(|e| e.to_string())?,
+        format: format.transpose()?,
+        anyway,
+        replace,
+    };
+    let cancel = CancelToken::new();
+    let written =
+        reframe_session::stills::export(&project, folder, wanted, &cancel, &mut |_, _| {})
+            .map_err(|e| e.to_string())?;
+    println!("exported {written}");
+    Ok(())
+}
+
 /// What to write, from the arguments.
 fn request_for(
     project: &Project,
@@ -298,6 +332,9 @@ fn request_for(
             None => project.timeline.duration(),
         };
         request.range = Some(start..end);
+    }
+    if preset == Preset::AppPreview {
+        fit_app_preview(project, &mut request).map_err(|e| e.to_string())?;
     }
     Ok(request)
 }

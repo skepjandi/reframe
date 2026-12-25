@@ -1,18 +1,34 @@
+A frame around something on the picture
+A heading and points that come one by one
+A headline with a line below it
+A last picture with logo, name and address
+A logo that appears, with a line below it
+A name and what the person does
+A name on a label
+A number and a name before the next part
+A number that counts up, and what it means
 Add
 Amber
 Amount
 Amplitude
+An arrow with words that point at something
 Angle
 Animated
 Animated GIF
 Animated WebP (graphics)
 Anticipate
+App Store preview
+App Store, iPad
+App Store, iPhone
+App Store, iPhone Duo
+App Store, large iPhone
 Ass
 Back
 Band
 Barn door horizontal
 Barn door vertical
 Basic
+Big number
 Black & white
 Black and white threshold
 Bleach Bypass
@@ -31,10 +47,13 @@ Bounce
 Box blur
 Brightness
 Bulge
+Call to action
+Callout
 Camera shake
 Cave
 Center x
 Center y
+Chapter card
 Char
 Checkerboard
 Chipmunk
@@ -51,6 +70,7 @@ Color r
 Colour
 Colour wash
 Comic Pop
+Comparison
 Contrast
 Cool
 Count
@@ -86,6 +106,7 @@ Edge detect
 Elastic
 Ember
 Emboss
+End card
 Exclusion
 Exposure
 FLAC audio
@@ -93,6 +114,7 @@ Fade
 Fade In
 Faded Film
 Fall
+Few words that come one after the other
 Film
 Film 400
 Film grain
@@ -112,6 +134,10 @@ Glitch slice
 Gloom
 Glow
 Golden Hour
+Google Play, feature graphic
+Google Play, icon
+Google Play, phone
+Google Play, tablet
 Grain
 Graphite
 Green
@@ -123,10 +149,12 @@ Headline
 Heart
 Highlight
 Highlight b
+Highlight box
 Highlight g
 Highlight r
 Highlights
 Hold
+How far something has come
 Hue
 Inner
 Instant
@@ -138,6 +166,7 @@ Italic
 Jitter
 Kaleidoscope
 Ken burns
+Kinetic title
 Label
 Lean
 Length
@@ -150,6 +179,10 @@ Lighten
 Line
 Line jitter
 Linear
+Link preview
+List
+Logo reveal
+Lower third
 Lrc
 Luma
 Luminosity
@@ -160,6 +193,7 @@ MOV (ProRes 4444)
 MP3 audio
 MP4 (H.264)
 MP4 (HEVC)
+Mac App Store
 Magenta
 Matte
 Megaphone
@@ -175,6 +209,7 @@ Moonlight
 Mosaic tiles
 Motion blur
 Multiply
+Name tag
 Neon Blue
 Neon Green
 Neon Night
@@ -203,8 +238,10 @@ Pixelate
 Plain
 Pop
 Pop Words
+Post
 Posterize
 Print
+Progress
 Pull out
 Pulse
 Purple
@@ -213,6 +250,7 @@ Push in
 Push left
 Push right
 Push up
+Quote
 RGB shift
 Radial wipe
 Radius
@@ -221,6 +259,7 @@ Rate
 Rectangle
 Red
 Red Outline
+Reels cover
 Retro
 Rgb split
 Ripple
@@ -273,6 +312,7 @@ Stamp
 Star
 Start
 Steps
+Story
 Strength
 Strobe
 Stylize
@@ -288,7 +328,9 @@ Temperature
 Threshold
 Tilt shift
 Tint
+Title
 Tritone
+Two things side by side
 Type
 Typewriter
 Underlined
@@ -305,6 +347,8 @@ Wave
 Wavelength
 WebM (AV1)
 WebM (VP9)
+What somebody said, with their name
+What to do next, on a button
 Wiggle
 Wind
 Wipe diagonal
@@ -314,6 +358,8 @@ Wipe right
 Wipe up
 Word
 Yellow
+YouTube Short thumbnail
+YouTube thumbnail
 Zoom
 Zoom blur
 Zoom in
