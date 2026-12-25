@@ -68,10 +68,12 @@ export REFRAME_LICENSES_DIR="$LICENSES_OUT"
 cargo build --locked -p reframe-mobile --target "$RUST_TARGET" "${cargo_profile_args[@]}"
 SO="${CARGO_TARGET_DIR:-target}/$RUST_TARGET/$profile_dir/libreframe_mobile.so"
 
-if "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED | grep -qE 'libQt6[A-Za-z0-9]*\.so\]'; then
+# No `grep -q` here: it stops at the first match, the program before it dies of the closed pipe, and
+# with pipefail a name that was found counts as missing.
+if "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED | grep -E 'libQt6[A-Za-z0-9]*\.so\]' >/dev/null; then
   echo "android-build: $SO has an unsuffixed Qt NEEDED entry; it would not load on a device" >&2; exit 1
 fi
-"$NDK_BIN/llvm-nm" -D --defined-only "$SO" | grep -qw main || { echo "android-build: $SO does not export main" >&2; exit 1; }
+"$NDK_BIN/llvm-nm" -D --defined-only "$SO" | grep -w main >/dev/null || { echo "android-build: $SO does not export main" >&2; exit 1; }
 
 # androiddeployqt wants libs/<abi>/lib<name>_<abi>.so and the Gradle project directory.
 OUT=android/build/apk
