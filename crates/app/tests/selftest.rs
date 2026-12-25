@@ -51,6 +51,11 @@ fn the_editor_window_loads_without_qml_warnings() {
     assert!(!log.contains("Error"), "the log has an error:\n{log}");
 }
 
+fn last_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(40)..].join("\n")
+}
+
 /// Runs the scripted UI session offscreen: every component, the three layout classes, synthesized
 /// mouse, touch, wheel and key input, accessibility, contrast, fonts, icons and timeline numbers.
 /// The process exits with its failure count and prints one `UITEST` line per result.
@@ -87,13 +92,15 @@ fn the_scripted_ui_session_passes() {
     }
     let output = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    // From the first failure on: a failure's details are on the lines after it.
-    let failure = stdout.find("UITEST FAIL").map(|at| &stdout[at..]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // From the first failure on: a failure's details are on the lines after it. One that crashed
+    // says nothing itself, but how far it came does.
+    let failure = stdout.find("UITEST FAIL").map(|at| stdout[at..].to_owned());
     assert!(
         failure.is_none() && output.status.success(),
         "exit {:?}\n{}",
         output.status,
-        failure.unwrap_or_default()
+        failure.unwrap_or_else(|| format!("{}\n--\n{}", last_lines(&stdout), last_lines(&stderr)))
     );
     assert!(
         stdout.contains("UITEST RESULT passed="),
