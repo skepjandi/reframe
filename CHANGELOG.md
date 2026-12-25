@@ -8,6 +8,26 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### chore(release): version 1.1.3, the first signed release
+
+**Area:** `chore(release)`, `feat(update)`
+
+- The app carries the owner's two public update keys. From this version on it installs only updates signed with one of them. Versions up to 1.1.2 check the checksum and update to this one as before.
+- `docs/wiki/store-release.md` says how to keep the private keys in the macOS Keychain and sign from there.
+
+### fix(core): Mute, Hide, Lock and Solo of a track work at once
+
+**Area:** `fix(core)`
+
+- The buttons in the header of a track seemed to do nothing. The switch was stored without a sign of it, came on with the next edit and could not be undone. Now picture, sound and button follow at once, undo takes the switch back, and it is saved like any other edit.
+- An agent can lock, mute, hide and solo tracks. Before, it was told that nothing was different, and the edit was dropped (#253).
+
+### fix(tools): error messages for an agent leave out the folders of your computer
+
+**Area:** `fix(tools)`
+
+- When a media file was missing, the error an agent got held the full path of the project, and with it the name of your account. The built-in agent sends such answers to the AI provider you set up. A file is now named as the project knows it, and the home folder is left out of every error of a tool.
+
 ### fix(build): nightly checks that can pass, and a sound test that does not depend on luck
 
 **Area:** `fix(build)`, `fix(audio)`

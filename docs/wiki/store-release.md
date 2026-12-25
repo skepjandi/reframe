@@ -145,6 +145,15 @@ cargo xtask release-key new spare --out ~/keys/reframe-spare.key
 
 Each prints one line with the *public* key; put both lines in `crates/update/keys/release.txt` through a pull request. The private files are readable by their owner only and are not encrypted, so keep them on an encrypted disk or in a password manager, keep the spare offline and apart, and never put either in this repository, a GitHub secret or a chat. The command refuses to write inside the repository. `cargo xtask release-key check` fails unless the app is built with two different keys, and a release build runs it first.
 
+On macOS the login Keychain can hold the keys, base64-encoded, as the item `reframe release signing key` with the accounts `reframe-release-current` and `reframe-release-spare`. To sign from it, write the key to a private temporary file and delete that file afterwards:
+
+```sh
+key="$(mktemp)"
+security find-generic-password -s "reframe release signing key" -a reframe-release-current -w | base64 -d > "$key"
+REFRAME_RELEASE_KEY="$key" scripts/sign-release.sh 1.2.0
+rm -f "$key"
+```
+
 **If the key in use is lost** (nobody else has it): sign the next release with the spare. Every installed app already trusts it. In that release, replace the lost key's line with a new spare.
 
 **If a key may have been copied:** treat its holder as able to sign an update. They still need to publish to this repository, so first secure the GitHub account. Then release at once, signed with the *other* key, with the copied key's line removed. Apps that have not updated yet keep trusting the copied key until they do; say so in the release notes.

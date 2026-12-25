@@ -4,7 +4,7 @@ members = ["crates/core", "crates/frame", "crates/cli", "crates/session", "crate
 default-members = ["crates/core", "crates/frame", "crates/cli", "crates/engine", "crates/fx", "crates/audio", "crates/xtask", "crates/ai", "crates/neural", "crates/update", "crates/agent", "crates/outside", "crates/skills", "crates/acp", "crates/vector"]
 
 [workspace.package]
-version = "1.1.2"
+version = "1.1.3"
 edition = "2024"
 rust-version = "1.90"
 license = "MPL-2.0"

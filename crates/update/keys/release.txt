@@ -1,3 +1,5 @@
 # Public Ed25519 keys whose signature an update must carry: one `<name> <64 hex digits>` per line.
 # Two keys are kept: the one in use and a spare, so a lost key can be replaced without stranding anyone.
 # Create them with `cargo xtask release-key new`; docs/wiki/store-release.md has the full guide.
+current a000df41fc4599037a3bb7f536d9cf364a708858309b8c221b5064401885aeb5
+spare ad6a1472c7e2e1f3afcfabafc71f41e4ac113aa748c3bd2d54cf73014fcb662d

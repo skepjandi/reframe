@@ -139,7 +139,19 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     for (id, before) in &old_tracks {
         match new_tracks.get(id) {
             Some(after) if after == before => continue,
-            Some(after) => collect_clip_changes(before, after, &mut touched_clips, &mut changes),
+            Some(after) => {
+                collect_clip_changes(before, after, &mut touched_clips, &mut changes);
+                if (before.locked, sounds_and_shows(before))
+                    != (after.locked, sounds_and_shows(after))
+                {
+                    kinds.insert(ChangeKind::TrackSwitches);
+                }
+                if sounds_and_shows(before) != sounds_and_shows(after) {
+                    // Solo silences the other tracks, and captions of a muted clip go with it.
+                    let end = old.duration().max(new.duration());
+                    widen(&mut changes.time_range, Ticks::ZERO, end);
+                }
+            }
             None => {
                 for clip in &before.clips {
                     touched_clips.insert(clip.id);
@@ -176,6 +188,20 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     changes.clips = touched_clips.into_iter().collect();
     changes.kinds = kinds.into_iter().collect();
     (patch, changes)
+}
+
+/// The switches that change picture or sound. Taking the track apart by name makes a new field fail to
+/// compile here until it counts as a change.
+fn sounds_and_shows(track: &Track) -> [bool; 3] {
+    let Track {
+        id: _,
+        clips: _,
+        locked: _,
+        muted,
+        hidden,
+        solo,
+    } = track;
+    [*muted, *hidden, *solo]
 }
 
 fn collect_clip_changes(

@@ -1989,6 +1989,28 @@ fn auto_duck_and_classical_vocal_modes_are_settable_and_undoable() {
         reframe_core::audio::VocalIsolation::Off
     );
 }
+
+#[test]
+fn a_track_switch_is_unsaved_work_and_undo_takes_it_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "Switches", dir.path());
+    import_video_clip(&mut state, dir.path(), 60);
+    state.save_project().unwrap();
+    assert!(!state.is_dirty());
+    let track = state.project().timeline.main.id.0;
+    must(
+        &mut state,
+        "set_track_switch",
+        &format!(r#"{{"track":"{track}","switch":"hidden","on":true}}"#),
+    );
+    assert!(state.is_dirty());
+    assert!(state.project().timeline.main.hidden);
+    must(&mut state, "undo", "{}");
+    assert!(!state.project().timeline.main.hidden);
+    assert_eq!(state.project().timeline.main.clips.len(), 1);
+}
+
 #[test]
 fn locked_track_refuses_trim_and_split_until_unlocked() {
     let dir = tempfile::tempdir().unwrap();
