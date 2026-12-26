@@ -5,10 +5,10 @@ import QtQuick.Layouts
 // Desktop and tablet: tap selects, double tap or "Add selected" adds, dragging onto the timeline
 // drops. Phone: a tap adds the clip at the playhead, and the pool is a three-column grid.
 // Properties: assets, selectedId, recent, exportStatus, importStatus.
-// Signals: importRequested(), saveAsRequested(), assetSelected(id), assetAdded(id),
+// Signals: importRequested(), assetSelected(id), assetAdded(id),
 //   assetDropped(id, x, y), assetRemoveRequested(id), assetActionRequested(id, action) ("sticker" |
-//   "look" | "captions" | "credit"), libraryRequested(), recentOpened(path), recentForgotten(path), exportCancelRequested(),
-//   importCancelRequested().
+//   "look" | "captions" | "credit"), libraryRequested(), recentOpened(path), recentForgotten(path),
+//   exportCancelRequested(), importCancelRequested().
 ColumnLayout {
     id: root
     property var assets: []
@@ -27,8 +27,6 @@ ColumnLayout {
     property alias importButton: importButton
     signal importRequested
     signal libraryRequested
-    property bool library: false // projects are kept in the app's storage, not in chosen folders
-    signal saveAsRequested
     signal assetSelected(string id, var ids)
     signal assetAdded(string id, var ids)
     signal assetDropped(var ids, real x, real y)
@@ -94,13 +92,6 @@ ColumnLayout {
             icon: "plus"
             name: qsTr("Import media")
             onActivated: root.importRequested()
-        }
-        Btn {
-            visible: !Theme.phone
-            text: root.library ? qsTr("Save a copy") : qsTr("Save as")
-            icon: "save"
-            name: root.library ? qsTr("Save a copy of the project") : qsTr("Save project as")
-            onActivated: root.saveAsRequested()
         }
         Btn {
             // elsewhere it is one of the tools

@@ -284,6 +284,11 @@ QtObject {
         t.check(!cap._loose && cap.attachPlan === null, "nothing is left to attach")
         t.clear()
 
+
+        var wrapped = t.make('ActionRow { width: 180; icon: "captions"; title: "Caption the speech"; subtitle: "Writes captions from the selected clip or media, with a long explanation that needs to wrap"; }')
+        t.settle()
+        t.check(wrapped.implicitHeight > Theme.rowTall, "ActionRow grows to show wrapped descriptions")
+        t.clear()
         var fld = t.make('Field { name: "Search"; x: 20; y: 20; width: 240; clearable: true; property var log: []; onEdited: s => log.push(s); onAccepted: log.push("enter") }')
         t.click(t.at(fld))
         t.key(Qt.Key_A, 0, "a")

@@ -23,6 +23,8 @@ use crate::project::{
 };
 
 pub const PROJECT_FILE: &str = "project.json";
+/// Small thumbnail for the recent-projects list, disposable and copied with a project.
+pub const PROJECT_POSTER: &str = "cache/project-poster.jpg";
 pub const MEDIA_DIR: &str = "media";
 pub const AUTOSAVE_DIR: &str = "autosave";
 pub const JOURNAL_FILE: &str = "journal.log";
@@ -235,6 +237,28 @@ fn copy_made(root: &Path, name: &str, folder: &Path) {
         }
     }
 }
+fn copy_made_file(root: &Path, name: &str, folder: &Path) {
+    let source = root.join(name);
+    if !source
+        .parent()
+        .and_then(|parent| fs::symlink_metadata(parent).ok())
+        .is_some_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+        || !fs::symlink_metadata(&source).is_ok_and(|metadata| metadata.file_type().is_file())
+    {
+        return;
+    }
+    let destination = folder.join(name);
+    let Some(parent) = destination.parent() else {
+        return;
+    };
+    if fs::create_dir_all(parent).is_err()
+        || !fs::symlink_metadata(parent)
+            .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+    {
+        return;
+    }
+    let _ = fs::copy(source, destination);
+}
 
 fn media_file(root: &Path, relative: &str) -> Result<Option<PathBuf>, StoreError> {
     let escape = || StoreError::PathEscape(relative.to_owned());
@@ -356,6 +380,7 @@ impl ProjectStore {
             let copy = Self::create(folder, project.clone())?;
             copy_made(root, ANALYSIS_DIR, folder);
             copy_made(root, INDEX_DIR, folder);
+            copy_made_file(root, PROJECT_POSTER, folder);
             Ok(copy)
         };
         match copy() {

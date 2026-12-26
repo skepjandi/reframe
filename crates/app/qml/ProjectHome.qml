@@ -2,10 +2,10 @@ import QtQuick
 
 // The phone's start page: the brand, one New project action and the recent projects as cards.
 // Everything on this page is local; there is no account or sign-in. It grows by the safe areas.
-// Properties: recent ([{path, name, exists}]), resumeName (the project still open in the editor,
-// "" for none) and resumeUnsaved. Signals: resumeRequested(), newRequested(), openRequested(),
-// recentOpened(path), recentForgotten(path), deleteRequested(path, name). With `library` the
-// projects are the ones in the app's own storage: they can be deleted, and no folder opened.
+// Properties: recent ([{path, name, folder, exists, modified, poster}]), resumeName (the project
+// still open in the editor, "" for none) and resumeUnsaved. Signals: resumeRequested(), newRequested(),
+// openRequested(), recentOpened(path), recentForgotten(path), deleteRequested(path, name). With
+// `library` the projects are the ones in the app's own storage: they can be deleted, and no folder opened.
 Item {
     id: root
     property var recent: []
@@ -126,6 +126,10 @@ Item {
                         id: card
                         required property var modelData
                         readonly property bool present: modelData.exists !== false
+                        readonly property string poster: String(modelData.poster || "")
+                        readonly property string dateText: modelData.modified > 0
+                            ? Qt.locale().toString(new Date(Number(modelData.modified)), Locale.ShortFormat)
+                            : qsTr("Date unavailable")
                         width: root._cardWidth
                         height: root._cardWidth * 0.62 + Theme.rowTall
                         excluded: more
@@ -147,11 +151,22 @@ Item {
                             height: parent.height - Theme.rowTall - Theme.space1
                             radius: Theme.radiusSheet - Theme.space1
                             color: Theme.field
+                            clip: true
+                            Image {
+                                id: posterImage
+                                anchors.fill: parent
+                                source: card.poster
+                                visible: card.poster !== ""
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                smooth: true
+                            }
                             Icon {
                                 anchors.centerIn: parent
                                 name: card.present ? "clapperboard" : "circle-exclamation-point"
                                 size: Theme.iconSizeLarge
                                 color: card.present ? Theme.muted : Theme.danger
+                                visible: !card.present || !posterImage.visible || posterImage.status !== Image.Ready
                             }
                         }
                         Column {
@@ -166,11 +181,9 @@ Item {
                                 font.weight: Font.Medium
                             }
                             Txt {
-                                width: parent.width
-                                text: card.present ? qsTr("On this device") : qsTr("Folder missing")
+                                text: card.present ? card.dateText : qsTr("Folder missing")
                                 small: true
                                 color: card.present ? Theme.muted : Theme.danger
-                            }
                         }
                         Rectangle {
                             anchors.fill: parent

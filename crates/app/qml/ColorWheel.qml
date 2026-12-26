@@ -34,7 +34,7 @@ FocusScope {
     implicitWidth: 160
     implicitHeight: 160 + (showLuma ? Theme.controlHeight : 0) + (label !== "" ? Theme.controlHeight : 0)
     Accessible.role: Accessible.Slider
-    Accessible.name: label !== "" ? qsTr("%1 wheel").arg(label) : qsTr("Color wheel")
+    Accessible.name: label !== "" ? qsTr("%1 wheel").arg(label) : qsTr("Colour wheel")
     Accessible.description: qsTr("Hue %1 degrees, strength %2 percent").arg(Math.round(hue * 360)).arg(Math.round(sat * 100))
     Accessible.focusable: true
     Keys.onPressed: event => {

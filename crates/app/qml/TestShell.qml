@@ -473,9 +473,13 @@ QtObject {
     // The start page lists the projects and starts a new one.
     function phoneHome() {
         t.setClass("phone")
-        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true}, {path: "/p/b", name: "Old draft", exists: false}];'
+        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: "file:///tmp/poster.jpg"}, {path: "/p/b", name: "Old draft", exists: false}];'
             + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]); onRecentForgotten: p => log.push(["forget", p]); onDeleteRequested: (p, n) => log.push(["delete", p, n]) }')
         t.settle()
+        var dateLabel = Qt.locale().toString(new Date(1760000000000), Locale.ShortFormat)
+        t.check(findByText(h, dateLabel) !== null, "recent project cards show their saved date")
+        var posters = itemsWith(h, function (it) { return it.source === "file:///tmp/poster.jpg" })
+        t.check(posters.length === 1, "recent project cards load their saved poster URL")
         t.tap(t.at(findByName(h, "New project")))
         t.tap(t.at(findByName(h, "Open a project folder")))
         t.tap(t.at(findByName(h, "Summer trip")))
@@ -858,7 +862,7 @@ QtObject {
         t.same(d.licenceText, "== inter/OFL.txt ==\n\ntext of inter/OFL.txt", "the selected component shows its licence text")
         t.check(shownRow(d.contentItem, "Inter").checked, "the selected row is marked")
         d.catalog = { installed: true, error: "qt/LICENSE.txt is missing", components: d.catalog.components }
-        t.check(findText(d.contentItem, "The licence folder could not be read. qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
+        t.check(findText(d.contentItem, "The licence folder could not be read. Qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
         t.key(Qt.Key_Escape)
         t.pause()
         t.check(!d.opened, "desktop: Escape closes the dialog")

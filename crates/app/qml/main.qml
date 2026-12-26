@@ -1588,8 +1588,6 @@ ApplicationWindow {
             timelineExportOptions.open()
         })
         onSaveRequested: win.save()
-        library: win.libraryFolder !== ""
-        onSaveAsRequested: win.saveAs()
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
@@ -1849,8 +1847,6 @@ ApplicationWindow {
             importStatus: importData
             onImportRequested: win.requestImport()
             onImportCancelRequested: act("cancel_import", {})
-            library: win.libraryFolder !== ""
-            onSaveAsRequested: win.saveAs()
             onLibraryRequested: win.openLibrary("")
             onAssetSelected: (id, ids) => win.mediaSelection = id
             onAssetAdded: (id, ids) => {

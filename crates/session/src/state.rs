@@ -8,6 +8,8 @@
 //! the history (so it is undoable and journaled), prunes the selection, refreshes the cached
 //! facts and asks the preview for a new picture.
 
+use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -859,6 +861,7 @@ impl EditorState {
         match &mut self.doc {
             Doc::Stored(store) => {
                 store.save()?;
+                self.write_project_poster(None);
                 self.changed.project = true;
                 self.remember();
                 Ok(())
@@ -891,6 +894,7 @@ impl EditorState {
                     self.set_error(Some(error.to_string()));
                 }
                 self.after_project_replaced();
+                self.write_project_poster(None);
                 self.remember();
                 return Ok(());
             }
@@ -902,9 +906,57 @@ impl EditorState {
         store.adopt_history(history);
         self.doc = Doc::Stored(Box::new(store));
         self.sync_context();
+        self.write_project_poster(None);
         self.remember();
         self.changed.project = true;
         Ok(())
+    }
+    fn write_project_poster(&self, ready: Option<Id>) -> bool {
+        let Some(folder) = self.folder() else {
+            return false;
+        };
+        let poster_path = folder.join(reframe_core::store::PROJECT_POSTER);
+        let visual = self
+            .project()
+            .assets
+            .iter()
+            .find(|asset| matches!(asset.kind, AssetKind::Video | AssetKind::Image));
+        let Some(asset) = visual else {
+            return ready.is_none() && fs::remove_file(poster_path).is_ok();
+        };
+        if ready.is_some_and(|id| id != asset.id) {
+            return false;
+        }
+        let Some(frame) = self.worker.analysis(asset.id).and_then(|analysis| analysis.poster) else {
+            return false;
+        };
+        let Ok(bytes) = reframe_media::encode_jpeg(&frame, 80) else {
+            return false;
+        };
+        let Some(parent) = poster_path.parent() else {
+            return false;
+        };
+        if fs::create_dir_all(parent).is_err() {
+            return false;
+        }
+        let part = poster_path.with_file_name("project-poster.jpg.part");
+        let Ok(mut file) = fs::File::create(&part) else {
+            return false;
+        };
+        if file
+            .write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .is_err()
+        {
+            let _ = fs::remove_file(part);
+            return false;
+        }
+        drop(file);
+        if fs::rename(&part, &poster_path).is_err() {
+            let _ = fs::remove_file(part);
+            return false;
+        }
+        true
     }
 
     /// Replays the journal of a crashed session.
@@ -2160,9 +2212,12 @@ impl EditorState {
             }
             // Whoever shows them was woken and looks.
             Event::VersionsDrawn => {}
-            Event::MediaReady(_) => {
+            Event::MediaReady(id) => {
                 self.changed.assets = true;
                 self.changed.timeline = true;
+                if self.write_project_poster(Some(id)) {
+                    self.changed.project = true;
+                }
             }
             Event::MediaFailed(id, message) => {
                 self.changed.assets = true;

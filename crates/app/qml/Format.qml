@@ -70,7 +70,7 @@ QtObject {
     }
     // `color_dodge` -> "Color dodge": a registry id shown as a label.
     function label(id) {
-        var text = String(id).replace(/_/g, " ")
+        var text = String(id).replace(/_/g, " ").replace(/\bcolor\b/g, "colour")
         return Language.of(text.charAt(0).toUpperCase() + text.slice(1), Language.shown)
     }
     // The place of a handle on a box, in words.
@@ -81,7 +81,10 @@ QtObject {
     }
     // What Rust said, in the language of the interface.
     function told(text) {
-        return text ? Language.of(text, Language.shown) : ""
+        if (!text)
+            return ""
+        var translated = Language.of(text, Language.shown)
+        return translated.charAt(0).toUpperCase() + translated.slice(1)
     }
     // A number for a text field: no trailing zeros, no float noise.
     function number(v) {
