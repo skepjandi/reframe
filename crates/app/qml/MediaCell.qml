@@ -17,7 +17,7 @@ Interactive {
     signal dragStarted
     signal dragDropped(real x, real y)
 
-    pointerActivates: false
+    keepsFocus: true
     name: title + (missing ? " (missing)" : "")
     implicitWidth: 112
     implicitHeight: 112 * 9 / 16 + (Theme.touch ? Theme.controlCompact : Theme.iconSizeLarge)
@@ -115,15 +115,6 @@ Interactive {
         text: root.title
         small: !Theme.touch
         muted: !root.selected
-    }
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-        onClicked: mouse => {
-            root.focusFromPointer()
-            root.activatedWithModifiers(mouse.modifiers)
-            root.activate()
-        }
     }
     TapHandler {
         onDoubleTapped: root.opened()

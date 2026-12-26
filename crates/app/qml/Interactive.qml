@@ -15,7 +15,10 @@ FocusScope {
     property bool selected: false
     property bool dragging: false
     property bool keyActivates: true
-    property bool pointerActivates: true
+    // a click leaves the keyboard with it, for its own keys; other controls give it back
+    property bool keepsFocus: false
+    property int heldKeys: Qt.NoModifier // Shift, Ctrl or Cmd held at the click, while `activated` is told
+    // controls inside this one that handle their own taps (a tap on them is not ours)
     property list<Item> excluded
     readonly property bool hovered: hover.hovered
     readonly property bool pressed: tap.pressed
@@ -25,7 +28,6 @@ FocusScope {
     property bool _keyboardFocus: false
     property bool _pointerFocus: false
     signal activated
-    signal activatedWithModifiers(int modifiers)
 
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : Theme.disabledOpacity
@@ -45,7 +47,8 @@ FocusScope {
     // editing on an outside press; popup controls remain within their popup focus scope.
     function focusFromPointer() {
         var focused = root.Window.activeFocusItem
-        if (focused && focused.cursorPosition !== undefined)
+        _pointerFocus = true
+        if (keepsFocus || (focused && focused.cursorPosition !== undefined))
             forceActiveFocus()
         _pointerFocus = activeFocus
         _keyboardFocus = false
@@ -63,11 +66,6 @@ FocusScope {
     }
     TapHandler {
         id: tap
-<<<<<<< HEAD
-=======
-        enabled: root.pointerActivates
-        onPressedChanged: if (pressed) root.focusFromPointer()
->>>>>>> fix/ui-media-panel
         onTapped: eventPoint => {
             root.focusFromPointer()
             for (var i = 0; i < root.excluded.length; i++) {
@@ -75,15 +73,14 @@ FocusScope {
                 if (item && item.visible && item.contains(item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)))
                     return
             }
-            root.activatedWithModifiers(Qt.NoModifier)
+            root.heldKeys = point.modifiers
             root.activate()
+            root.heldKeys = Qt.NoModifier
         }
     }
     Keys.onPressed: event => {
-        if (!root._keyboardFocus) {
-            event.accepted = false
+        if (!root._keyboardFocus)
             return
-        }
         if (root.keyActivates && (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                                   || event.key === Qt.Key_Enter)) {
             root.activate()

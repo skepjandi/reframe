@@ -24,20 +24,23 @@ FocusScope {
     function _follow() {
         if (selection !== undefined)
             current = selection
+        Qt.callLater(_reveal)
+    }
+    function _reveal() {
         if (!Theme.phone || current < 0 || current >= model.length)
             return
         var tab = phoneTabs.itemAt(current)
-        if (!tab)
+        if (!tab || !(phoneStrip.width > 0)) // not laid out yet
             return
         if (tab.x < phoneStrip.contentX)
             phoneStrip.contentX = tab.x
         else if (tab.x + tab.width > phoneStrip.contentX + phoneStrip.width)
             phoneStrip.contentX = tab.x + tab.width - phoneStrip.width
     }
-    onSelectionChanged: Qt.callLater(_follow)
-    onCurrentChanged: Qt.callLater(_follow)
-    onModelChanged: Qt.callLater(_follow)
-    Component.onCompleted: Qt.callLater(_follow)
+    onSelectionChanged: _follow()
+    onCurrentChanged: Qt.callLater(_reveal)
+    onModelChanged: Qt.callLater(_reveal)
+    Component.onCompleted: _follow()
 
     readonly property real _tabHeight: Theme.controlHeight + 2
     implicitHeight: Theme.phone ? _tabHeight : Math.max(_tabHeight, desktopFlow.childrenRect.height + 1)
@@ -125,7 +128,7 @@ FocusScope {
     }
     Flickable {
         id: phoneStrip
-        onWidthChanged: Qt.callLater(root._follow)
+        onWidthChanged: Qt.callLater(root._reveal)
         visible: Theme.phone
         anchors.left: parent.left
         anchors.right: parent.right
@@ -138,7 +141,7 @@ FocusScope {
         contentHeight: height
         Row {
             id: phoneRow
-            onImplicitWidthChanged: Qt.callLater(root._follow)
+            onImplicitWidthChanged: Qt.callLater(root._reveal)
             height: root._tabHeight
             spacing: Theme.space1
             Repeater {

@@ -186,10 +186,10 @@ ColumnLayout {
             title: modelData.made_by ? qsTr("Generated: %1").arg(modelData.name) : modelData.name
             duration: modelData.duration
             missing: modelData.missing
-            onActivatedWithModifiers: modifiers => {
+            onActivated: {
                 var id = String(modelData.id)
                 if (Theme.phone) root.assetAdded(id, [id])
-                else root._select(id, modifiers)
+                else root._select(id, heldKeys)
             }
             onOpened: {
                 var ids = root.selectedIds.indexOf(String(modelData.id)) >= 0 ? root.selectedIds : [String(modelData.id)]

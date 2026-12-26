@@ -178,6 +178,7 @@ QtObject {
 
         t.setClass("phone")
         s = shell(420, 820)
+        t.pause()
         t.tap(t.at(findByName(s, "Graphics")))
         t.pause()
         t.tap(t.at(findByName(s, "Draw")))
@@ -193,6 +194,7 @@ QtObject {
         t.clear()
 
         s = shell(420, 820)
+        t.pause()
         t.tap(t.at(findByName(s, "Colour")))
         t.pause()
         t.tap(t.at(findByName(s, "Adjust")))
@@ -263,6 +265,7 @@ QtObject {
             ;["graphics", "effects-group"].forEach(function (groupId) {
                 var s = shell(width, 820)
                 var group = s.toolGroups.filter(function (entry) { return entry.id === groupId })[0]
+                t.pause()
                 t.tap(t.at(findByName(s, group.label)))
                 t.pause()
                 var tabs = findByName(s, group.label + " tools")

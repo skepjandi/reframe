@@ -1410,14 +1410,11 @@ ApplicationWindow {
     EditorShell {
         id: shell
         anchors.fill: parent
-<<<<<<< HEAD
         // behind the start page it would still be there for a screen reader
         visible: !(home.visible && home.opacity === 1)
         toastParent: home.visible ? home : shell
-=======
         recentProjects: recentData
         currentProjectFolder: win.projectFolder
->>>>>>> fix/ui-media-panel
         projectName: project.name
         unsaved: project.dirty
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))

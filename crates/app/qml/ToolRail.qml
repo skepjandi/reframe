@@ -55,16 +55,19 @@ FocusScope {
         if (sticky)
             current = model[i].id
         picked(model[i].id)
-        Qt.callLater(_follow)
+        _follow()
     }
     function _follow() {
         if (selection !== undefined)
             current = selection
+        Qt.callLater(_reveal)
+    }
+    function _reveal() {
         var i = _index()
         if (i < 0)
             return
         var item = tools.itemAt(i)
-        if (!item)
+        if (!item || !(strip.width > 0) || !(strip.height > 0)) // not laid out yet
             return
         if (horizontal) {
             if (item.x < strip.contentX)
@@ -78,9 +81,9 @@ FocusScope {
                 strip.contentY = item.y + flow.y + item.height - strip.height
         }
     }
-    onSelectionChanged: Qt.callLater(_follow)
-    onCurrentChanged: Qt.callLater(_follow)
-    Component.onCompleted: Qt.callLater(_follow)
+    onSelectionChanged: _follow()
+    onCurrentChanged: Qt.callLater(_reveal)
+    Component.onCompleted: _follow()
     Keys.onPressed: event => {
         var next = horizontal ? Qt.Key_Right : Qt.Key_Down
         var prev = horizontal ? Qt.Key_Left : Qt.Key_Up
@@ -93,6 +96,8 @@ FocusScope {
     // Horizontal overflow keeps a half-visible trailing cell to show the strip continues.
     Flickable {
         id: strip
+        onWidthChanged: Qt.callLater(root._reveal)
+        onHeightChanged: Qt.callLater(root._reveal)
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
