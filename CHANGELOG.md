@@ -77,6 +77,7 @@ All notable changes to reframe are documented here.
 
 - Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
 - The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+
 ### fix(ui): scroll bars show only while they are of use, and cover nothing
 
 **Area:** `fix(ui)`
