@@ -32,7 +32,6 @@ ColumnLayout {
     signal assetSelected(string id, var ids)
     signal assetAdded(string id, var ids)
     signal assetDropped(var ids, real x, real y)
-    signal selectionChanged(var ids)
     signal assetRemoveRequested(string id)
     signal assetActionRequested(string id, string action)
     signal recentOpened(string path)
@@ -59,9 +58,8 @@ ColumnLayout {
             return ai - bi
         })
         root.selectedIds = ids
-        root.selectedId = ids.length ? ids[0] : ""
-        root.selectionChanged(ids)
-        root.assetSelected(id, ids)
+        // the one the host works with: what was clicked, unless that took it out
+        root.assetSelected(ids.indexOf(id) >= 0 ? id : ids.length ? ids[ids.length - 1] : "", ids)
     }
     readonly property var _noAsset: ({ id: "", kind: "video", name: "", duration: 0, missing: false, poster: "",
                                        uses: 0, has_audio: false })
@@ -206,10 +204,7 @@ ColumnLayout {
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_A && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) {
                     root.selectedIds = root.assets.map(function (asset) { return String(asset.id) })
-                    root.selectedId = root.selectedIds.length ? root.selectedIds[0] : ""
-                    root.selectionChanged(root.selectedIds)
-                    if (root.selectedId !== "")
-                        root.assetSelected(root.selectedId, root.selectedIds)
+                    root.assetSelected(root.selectedIds[0], root.selectedIds)
                 } else if (event.key === Qt.Key_Menu) {
                     var at = cell.mapToItem(null, cell.width / 2, cell.height / 2)
                     cellMenu.open(at.x, at.y)
@@ -259,6 +254,6 @@ ColumnLayout {
         icon: "plus"
         name: qsTr("Add selected media to timeline")
         enabled: root.selectedIds.length > 0
-        onActivated: root.assetAdded(root.selectedId, root.selectedIds)
+        onActivated: root.assetAdded(root.selectedIds[0], root.selectedIds)
     }
 }

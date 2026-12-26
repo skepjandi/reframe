@@ -8,9 +8,9 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
-### fix(ui): keep the media grid available and support ordered multi-select
+### fix(ui): the media grid keeps its place, takes several at once, and adds in order
 
-**Area:** `fix(ui)`
+**Area:** `fix(ui)`, `fix(session)`
 
 - Recent projects leave the media grid; up to three are shown only in an empty project, with the open project excluded. The project menu can open another recent project.
 - Shift, Ctrl/Cmd and Ctrl/Cmd+A select media in grid order; adding and dragging use the full selection.

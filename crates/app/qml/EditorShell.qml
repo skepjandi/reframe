@@ -24,7 +24,9 @@ import QtQuick.Layouts
 FocusScope {
     id: root
     property string projectName: qsTr("Untitled")
-    property var recentProjects: []
+    property var recentProjects: [] // the menu leaves out the one that is open
+    readonly property var otherProjects: recentProjects.filter(function (item) { return item.path !== root.currentProjectFolder })
+    signal recentsCleared(var paths)
     property string currentProjectFolder: ""
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
@@ -905,7 +907,7 @@ FocusScope {
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: qsTr("New project"), icon: "folder-plus" }],
                  [agentEntry, modelsEntry, languageEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: qsTr("New project"), icon: "folder-plus" }
-        ].concat(root.recentProjects.length ? [{ id: "recent", label: qsTr("Open recent"), icon: "folder-open" }] : [],
+        ].concat(root.otherProjects.length > 0 ? [{ id: "recent", label: qsTr("Open recent"), icon: "folder-open" }] : [],
                  root.library ? [] : [{ id: "open", label: qsTr("Open project"), icon: "folder-open" }], [
             { id: "save", label: qsTr("Save project"), icon: "save" },
             saveAsEntry,
@@ -921,9 +923,10 @@ FocusScope {
     PopupMenu {
         id: recentProjectsMenu
         name: qsTr("Open recent")
-        model: root.recentProjects.filter(function (item) { return item.path !== root.currentProjectFolder })
-            .map(function (item) { return { id: "recent:" + item.path, label: item.name, icon: "folder-open", enabled: item.exists } })
-        onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
+        model: root.otherProjects.map(function (item) { return { id: "recent:" + item.path, label: item.name, icon: "folder-open", enabled: item.exists } })
+            .concat([{ separator: true }, { id: "forget", label: qsTr("Clear this list"), icon: "x" }])
+        onTriggered: (index, entry) => entry.id === "forget" ? root.recentsCleared(root.otherProjects.map(function (item) { return item.path }))
+                                                             : root.projectMenuPicked(entry.id)
     }
     Modal {
         id: renameDialog

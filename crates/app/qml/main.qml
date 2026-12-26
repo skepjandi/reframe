@@ -1581,6 +1581,7 @@ ApplicationWindow {
         }
         onOpenRequested: openProjectDialog.open()
         onRecentOpenedRequested: path => win.openProject(path)
+        onRecentsCleared: paths => paths.forEach(function (path) { act("forget_recent", { folder: path }) })
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
         onTimelineExportRequested: withFolder(function () {

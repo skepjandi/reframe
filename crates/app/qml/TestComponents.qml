@@ -232,7 +232,7 @@ QtObject {
             + ' assets: [{ id: 1, name: "one", kind: "video", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 },'
             + ' { id: 2, name: "two", kind: "image", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 },'
             + ' { id: 3, name: "three", kind: "video", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 }]; property var additions: []; property var drops: [];'
-            + ' onAssetAdded: (id, ids) => additions.push(ids); onAssetDropped: (ids, x, y) => drops = ids }')
+            + ' onAssetSelected: id => selectedId = id; onAssetAdded: (id, ids) => additions.push(ids); onAssetDropped: (ids, x, y) => drops = ids }')
         t.settle()
         var first = media.gridView.itemAtIndex(0)
         var second = media.gridView.itemAtIndex(1)
@@ -240,6 +240,8 @@ QtObject {
         t.click(t.at(first))
         t.click(t.at(third), Qt.ControlModifier)
         t.same(media.selectedIds, ["1", "3"], "Ctrl selects another media item")
+        t.click(t.at(third), Qt.ControlModifier)
+        t.same([media.selectedIds, media.selectedId], [["1"], "1"], "a second one takes it out again")
         t.click(t.at(second), Qt.ShiftModifier)
         t.same(media.selectedIds, ["1", "2"], "Shift selects the contiguous grid range")
         t.click(t.at(media.addSelectedButton))
