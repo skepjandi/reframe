@@ -136,7 +136,7 @@ Node {
   hand { tool: pen | marker | pencil | chalk, rough, shading: solid | hachure | cross | scribble, seed, boil }?   // not for groups
   scroll [x, y]?                         // groups with a size: units a second
 }
-kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle { corner_radius } | ellipse
+kind    group { stack {direction, gap, align}?, clip, combine?, children[] } | rectangle { corner_radius } | ellipse
         | polygon { points, inner_ratio? } | path { data, view?, rule } | text { content: TextContent, fit: grow | shrink, vertical }
         | image { asset, fit: contain | cover | stretch, corner_radius }
         | mark { on, shape: underline | circle | box | cross_out | highlight | arrow, words?, gap }
@@ -323,7 +323,7 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 **v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
 
-**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn).
+**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn), and `combine` of a group node (`unite`, `subtract`, `intersect`, `exclude`): the shapes, texts and groups in it are drawn as one shape with the group's own `fill` and `stroke`.
 
 ## Operations
 

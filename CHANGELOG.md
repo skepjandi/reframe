@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): combine shapes
+
+**Area:** `feat(graphics)`, `feat(core)`
+
+- Shapes and texts are united, cut out of each other, or kept only where they meet or do not (*Arrange* in *Draw*). They stay as they are in a group, so a hole can still be moved, and animated. The group has its own fill and line (#309).
+- Finding the place on a curve that is nearest to the pointer no longer misses narrow bends.
+- *Make one path* turns the result into a path with curves and few points. An SVG has the result, too.
+- An agent sets `combine` on a group.
+
 ### feat(graphics): change the points of a path
 
 **Area:** `feat(graphics)`, `feat(core)`, `feat(tools)`

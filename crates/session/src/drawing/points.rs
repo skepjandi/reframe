@@ -534,7 +534,7 @@ impl EditorState {
                         let (scale, wrap) = (spot.text_scale, spot.wrap);
                         let size = spot.size;
                         let data =
-                            reframe_render::text_outline(content, scale, wrap, size, *vertical)?;
+                            reframe_render::text_outline(content, scale, wrap, size, *vertical);
                         let data = data.ok_or_else(|| {
                             AppError::state(
                                 "only text in one colour, without outline, shadow, box or emoji, can become a path",
@@ -579,6 +579,17 @@ impl EditorState {
         })?;
         let ops = ops.filter(|ops| !ops.is_empty());
         self.batch(ops.ok_or_else(|| AppError::state("only a path or a shape has points"))?)
+    }
+
+    /// Makes one path of a combined group.
+    pub fn flatten_node(&mut self, clip: Id, node: Id) -> Result<Outcome> {
+        let ops = self.with_arranger(self.project(), clip, |arranger, map| {
+            arranger.flatten(node, 0.1 / scale_of(map))
+        })?;
+        if ops.is_empty() {
+            return Err(AppError::state("select combined shapes first"));
+        }
+        self.batch(ops)
     }
 
     pub(super) fn points_shown(&self) -> Option<PointsJson> {

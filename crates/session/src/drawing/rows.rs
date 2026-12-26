@@ -2,6 +2,7 @@
 //! A path is where the value is in the project file, with dots; a few stand for more than one field.
 
 use reframe_core::clip::Clip;
+use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::device::{Device, DeviceModel};
 use reframe_core::graphic::{Node, NodeKind, NodeProperty as P, Paint, Stop};
 use reframe_core::keyframe::{Interpolation, KeyValue};
@@ -525,6 +526,10 @@ fn rows_of(
                 ));
             }
             rows.push(row("kind.clip", "Hide what is outside", "bool", *clip).or(false));
+            if let Some(how) = node.combined() {
+                let all = Combine::ALL.map(Combine::name);
+                rows.insert(0, choice("kind.combine", "Together", how.name(), all));
+            }
             sections.push(("group", "Group", rows));
         }
         NodeKind::Mark(mark) => {
@@ -576,7 +581,7 @@ fn rows_of(
             | NodeKind::Polygon { .. }
             | NodeKind::Path { .. }
             | NodeKind::Mark(_)
-    );
+    ) || node.combined().is_some();
     if shape {
         if !matches!(node.kind, NodeKind::Mark(_)) {
             let fill = paint_rows("fill", &PAINTS, node.fill.as_ref(), Some(P::FillColor));

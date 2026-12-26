@@ -1,11 +1,11 @@
 //! A graphic as an SVG file, as it is at rest and at its own size. Everything stands where the
 //! core's layout puts it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
-use reframe_core::Ticks;
 use reframe_core::color::Rgba;
+use reframe_core::graphic::combine::{self, Letters};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::path::{MAX_BYTES, MAX_COORD, MAX_SEGMENTS, Path, Seg};
 use reframe_core::graphic::{
@@ -14,6 +14,7 @@ use reframe_core::graphic::{
 use reframe_core::motion::Motions;
 use reframe_core::text::{Align, TextContent};
 use reframe_core::visual::BlendMode;
+use reframe_core::{Id, Ticks};
 
 /// How high a line of text is, and how far down the letters stand, for a size of 1.
 const LINE: f64 = 1.2;
@@ -28,20 +29,22 @@ struct Writer {
     notes: Vec<&'static str>,
     /// Pictures are named by their number in the project.
     media: bool,
+    /// What the shapes of combined groups come to, as path data.
+    combined: HashMap<Id, String>,
 }
 
-/// The file, and what is not in it.
-pub fn write(graphic: &Graphic) -> (String, Vec<String>) {
-    write_file(graphic, false)
+/// The file, and what is not in it. `letters` gives the outline of texts that are combined with shapes.
+pub fn write(graphic: &Graphic, letters: Letters<'_>) -> (String, Vec<String>) {
+    write_file(graphic, letters, false)
 }
 
 /// For [`super::read_with_media`]: pictures of the project stand in it as `media:12`. No other program can
 /// open those.
-pub fn write_with_media(graphic: &Graphic) -> (String, Vec<String>) {
-    write_file(graphic, true)
+pub fn write_with_media(graphic: &Graphic, letters: Letters<'_>) -> (String, Vec<String>) {
+    write_file(graphic, letters, true)
 }
 
-fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
+fn write_file(graphic: &Graphic, letters: Letters<'_>, media: bool) -> (String, Vec<String>) {
     let size = [graphic.width, graphic.height];
     let moment = Moment {
         keyframes: &BTreeMap::new(),
@@ -66,6 +69,7 @@ fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
         ..Writer::default()
     };
     let placed = graphic.layout(size, moment, &measure);
+    writer.combine(&placed, moment, letters);
     writer.all(&placed);
     let [width, height] = size;
     let Writer {
@@ -105,6 +109,18 @@ impl Writer {
     fn note(&mut self, note: &'static str) {
         if !self.notes.contains(&note) {
             self.notes.push(note);
+        }
+    }
+
+    fn combine(&mut self, nodes: &[Placed<'_>], moment: Moment<'_>, letters: Letters<'_>) {
+        for placed in nodes {
+            if placed.node.combined().is_none() {
+                self.combine(&placed.children, moment, letters);
+                continue;
+            }
+            let area = combine::area(placed, moment, letters, 0.01);
+            let data = combine::path(&area, 0.05).data();
+            self.combined.insert(placed.node.id, data);
         }
     }
 
@@ -237,6 +253,19 @@ impl Writer {
         let head = self.head(placed);
         let [w, h] = placed.size;
         match &placed.node.kind {
+            NodeKind::Group { .. } if placed.node.combined().is_some() => {
+                let points = self.combined.remove(&placed.node.id);
+                let path = points.and_then(|points| Path::parse(&points).ok());
+                let data = path.and_then(|path| path_data(path.segments(), [0.0, 0.0], 3));
+                let Some(data) = data else {
+                    self.note(
+                        "Combined shapes with nothing left, or too many points, are left out.",
+                    );
+                    return;
+                };
+                let look = self.look(placed, FillRule::NonZero);
+                let _ = writeln!(self.body, "<path{head} d=\"{data}\"{look}/>");
+            }
             NodeKind::Group { clip, .. } => {
                 let mut head = head;
                 if *clip {

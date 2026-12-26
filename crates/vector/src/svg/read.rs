@@ -180,6 +180,7 @@ impl Builder {
             child.y -= from[1];
         }
         let kind = NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children,
@@ -496,6 +497,7 @@ impl Builder {
         }
         (node.x, node.y) = (0.0, rise);
         let kind = NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children: vec![node],

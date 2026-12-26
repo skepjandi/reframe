@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 80676ba313f8beca7d1ba8b950d976bf4d9e219d6e1072167ceef021f1ea1c9c # shrinks to path = Points { contours: [Contour { anchors: [Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [41.963162747272364, 94.36155257753654], before: Some([0.0, 0.0]), after: Some([128.15707631032987, -121.8379675522466]) }, Anchor { at: [-134.2651693054664, 89.42772294092482], before: Some([194.6171706529318, 47.12136793059379]), after: None }], closed: false }] }, line = 0, from = 4, part = 0.6378676685021498
+cc 9dc95242a88b2aea7b7d464b619b16265b92c3460877c0892befed9fc9d4bd3c # shrinks to path = Points { contours: [Contour { anchors: [Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [0.0, 0.0], before: None, after: None }, Anchor { at: [64.53201722546633, -111.3668803937988], before: Some([0.0, 0.0]), after: Some([-97.91402391533381, 81.4633430959345]) }, Anchor { at: [160.45892404991412, 150.60753255289274], before: Some([-116.8017472010983, -168.60760057274402]), after: None }], closed: false }] }, line = 0, from = 3, part = 0.48531330056846717

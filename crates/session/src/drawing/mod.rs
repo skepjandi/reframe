@@ -13,6 +13,7 @@ use std::sync::Arc;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::arrange::{Area, Arranger, Axis, Copied, Edge, Guide, Ruled};
+use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::layout::Moment;
 use reframe_core::graphic::{Node, NodeKind};
 use reframe_core::project::Project;
@@ -127,6 +128,7 @@ impl EditorState {
         let canvas = project.size_around(clip.id).map(f64::from);
         let arranger = Arranger::new(clip, canvas, moment, &reframe_render::node_text_size);
         let mut arranger = arranger.ok_or_else(|| AppError::state("that is not a graphic"))?;
+        arranger.letters = Some(&reframe_render::text_shape);
         let map = crate::snapshots::graphic_on_canvas(canvas, clip, time, arranger.frame);
         Ok(f(&mut arranger, map))
     }
@@ -542,6 +544,33 @@ impl EditorState {
                 }
                 let ops = self.arranger(|arranger, _| arranger.distribute(&nodes, axis))?;
                 self.apply_some(ops)
+            }
+            "unite" | "subtract" | "intersect" | "exclude" => {
+                let how = Combine::from_name(how).unwrap_or(Combine::Unite);
+                let fresh = Id(self.project().next_id());
+                let ops = self.arranger(|arranger, _| arranger.combine(&nodes, how, fresh))?;
+                if ops.is_empty() {
+                    return Err(AppError::state("select two or more shapes first"));
+                }
+                let groups = nodes.len() > 1;
+                let made = self.batch(ops)?;
+                if groups {
+                    self.take(vec![fresh], false);
+                }
+                Ok(made)
+            }
+            "flatten" => {
+                let ops = self.arranger(|arranger, map| {
+                    let within = 0.1 / scale_of(map);
+                    let nodes = nodes.iter();
+                    nodes
+                        .flat_map(|id| arranger.flatten(*id, within))
+                        .collect::<Vec<_>>()
+                })?;
+                if ops.is_empty() {
+                    return Err(AppError::state("select combined shapes first"));
+                }
+                self.batch(ops)
             }
             "group" => {
                 let fresh = Id(self.project().next_id());

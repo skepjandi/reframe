@@ -8,6 +8,7 @@
 pub mod affine;
 pub mod arrange;
 pub mod chart;
+pub mod combine;
 pub mod control;
 pub mod device;
 pub(crate) mod edit;
@@ -24,6 +25,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use self::chart::Chart;
+use self::combine::Combine;
 use self::control::Control;
 use crate::camera::{self, Camera};
 use crate::color::Rgba;
@@ -227,6 +229,9 @@ pub enum NodeKind {
         /// Hides what lies outside the group's box.
         #[serde(default, skip_serializing_if = "is_default")]
         clip: bool,
+        /// Makes one shape of the shapes, texts and groups in it, with the group's own fill and line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combine: Option<Combine>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         children: Vec<Node>,
     },
@@ -627,6 +632,10 @@ impl Graphic {
     }
 
     /// Every node, each before its children.
+    pub(crate) fn needs_v8(&self) -> bool {
+        self.nodes.iter().any(Node::needs_v8)
+    }
+
     pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
         self.nodes.iter().for_each(|node| node.visit(f));
     }
@@ -895,6 +904,7 @@ impl Node {
 
     pub fn group(children: Vec<Node>) -> Node {
         Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children,
@@ -985,6 +995,32 @@ impl Node {
         Some(number.into())
     }
 
+    /// Whether it can be combined with others.
+    pub fn has_area(&self) -> bool {
+        match &self.kind {
+            NodeKind::Rectangle { .. }
+            | NodeKind::Ellipse {}
+            | NodeKind::Polygon { .. }
+            | NodeKind::Path { .. }
+            | NodeKind::Text { .. } => true,
+            NodeKind::Group { children, .. } => children.iter().all(Node::has_area),
+            _ => false,
+        }
+    }
+
+    /// How what is in it is made one shape.
+    pub fn combined(&self) -> Option<Combine> {
+        match self.kind {
+            NodeKind::Group { combine, .. } => combine,
+            _ => None,
+        }
+    }
+
+    /// Whether builds before format version 8 cannot read it.
+    fn needs_v8(&self) -> bool {
+        self.combined().is_some() || self.children().iter().any(Node::needs_v8)
+    }
+
     /// Everything about the node alone; its place in the tree is checked by the graphic.
     fn validate(&self) -> FieldResult {
         use NodeProperty as P;
@@ -1025,9 +1061,20 @@ impl Node {
             check(group && sized && speeds, "node.scroll")?;
         }
         let shape = match &self.kind {
-            NodeKind::Group { stack, .. } => {
+            NodeKind::Group {
+                stack,
+                combine,
+                children,
+                ..
+            } => {
                 let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
                 check(gap, "stack.gap")?;
+                if combine.is_some() {
+                    check(children.iter().all(Node::has_area), "group.combine")?;
+                    check(self.scroll.is_none(), "group.combine")?;
+                    // Its size may be that of what is in it.
+                    return Ok(());
+                }
                 false
             }
             NodeKind::Text { content, fit, .. } => {

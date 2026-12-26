@@ -168,6 +168,7 @@ impl<'a> Builder<'a> {
         clip: bool,
     ) -> Made<Node> {
         let kind = NodeKind::Group {
+            combine: None,
             stack: None,
             clip,
             children,

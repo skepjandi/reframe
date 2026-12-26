@@ -777,3 +777,34 @@ fn an_agent_gives_a_shape_another_outline() {
     let on_text = json!({ "clip": clip, "edits": [{ "do": "set", "node": "name", "changes": [{ "property": "d", "value": "M0 0L1 1" }] }] });
     draws.fails(on_text);
 }
+
+#[test]
+fn an_agent_combines_shapes_and_makes_one_path_of_them() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let set = |value: &str| json!([{ "do": "set", "node": "badge", "changes": [{ "property": "combine", "value": value }] }]);
+    let group = json!([{ "do": "group", "nodes": ["bar", "dot"], "name": "badge" }]);
+    draws.draw(json!({ "clip": clip, "edits": group }));
+    let mistake = draws.fails(json!({ "clip": clip, "edits": set("melt") }));
+    assert!(
+        mistake.choices.contains(&"exclude".to_owned()),
+        "{mistake:?}"
+    );
+    let told = draws.draw(json!({ "clip": clip, "edits": set("unite") }));
+    assert_eq!(part(&told, "badge")["combine"], "unite");
+    let fill = json!([{ "do": "set", "node": "badge", "changes": [{ "property": "fill", "value": "#00ff00" }] }]);
+    draws.draw(json!({ "clip": clip, "edits": fill }));
+    draws.draw(json!({ "clip": clip, "edits": set("flatten") }));
+    let badge = node(&draws, clip, "badge");
+    assert!(matches!(badge.kind, NodeKind::Path { .. }));
+    assert_eq!(badge.fill, Some(Paint::solid(Rgba::new(0, 255, 0, 255))));
+    draws.fails(json!({ "clip": clip, "edits": set("flatten") }));
+    // A picture has no outline to combine.
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([
+        { "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 },
+        { "do": "group", "nodes": ["sun", "name"], "name": "badge2" },
+        { "do": "set", "node": "badge2", "changes": [{ "property": "combine", "value": "unite" }] },
+    ]);
+    draws.fails(json!({ "clip": clip, "edits": place }));
+}

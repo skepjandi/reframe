@@ -176,7 +176,7 @@ impl EditorState {
                 "choose a place outside of the project folder",
             ));
         }
-        let (text, notes) = svg::write(graphic);
+        let (text, notes) = svg::write(graphic, &reframe_render::text_shape);
         std::fs::write(path, text).map_err(|error| AppError::io("writing the file", error))?;
         Ok(Outcome::data(json!({ "notes": notes })))
     }

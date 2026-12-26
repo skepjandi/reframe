@@ -25,6 +25,7 @@ use rayon::prelude::*;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::chart::Chart;
+use reframe_core::graphic::combine;
 use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
@@ -49,6 +50,7 @@ pub(crate) use kept::Kept;
 use kept::Still;
 pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
+pub use window::letters;
 pub use window::{Window, text_outline};
 
 use crate::error::{RenderError, Result};
@@ -649,7 +651,7 @@ impl Artist<'_> {
             return Ok(());
         }
         let parts = match &node.kind {
-            NodeKind::Group { children, .. } => children.len() > 1,
+            NodeKind::Group { children, .. } if node.combined().is_none() => children.len() > 1,
             NodeKind::Device(device) => device.flat,
             NodeKind::Chart { .. } => true,
             _ => (node.fill.is_some() && node.stroke.is_some()) || node.hand.is_some(),
@@ -662,15 +664,16 @@ impl Artist<'_> {
             || worked_over(node)
             || (alpha < 1.0 && parts);
         let at = At { alpha, ..at };
-        let shape = !matches!(
-            node.kind,
-            NodeKind::Group { .. }
-                | NodeKind::Text { .. }
-                | NodeKind::Image { .. }
-                | NodeKind::Chart { .. }
-                | NodeKind::Particles(_)
-                | NodeKind::Device(_)
-        );
+        let shape = node.combined().is_some()
+            || !matches!(
+                node.kind,
+                NodeKind::Group { .. }
+                    | NodeKind::Text { .. }
+                    | NodeKind::Image { .. }
+                    | NodeKind::Chart { .. }
+                    | NodeKind::Particles(_)
+                    | NodeKind::Device(_)
+            );
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
         // from the left.
         let grows = matches!(node.kind, NodeKind::Chart { .. });
@@ -883,6 +886,10 @@ impl Artist<'_> {
         mask: Option<&Mask>,
     ) -> Result<()> {
         let size = placed.size;
+        if placed.node.combined().is_some() {
+            self.shape(canvas, placed, at, mask);
+            return Ok(());
+        }
         match &placed.node.kind {
             NodeKind::Group { clip, .. } => {
                 let mut inner = None;
@@ -1061,8 +1068,14 @@ impl Artist<'_> {
     }
 
     /// The outline of a shape, on its way to another one if it is.
-    fn outline(&self, placed: &Placed<'_>) -> Option<tiny_skia::Path> {
+    /// `scale` is how many pixels a unit of it is.
+    fn outline(&self, placed: &Placed<'_>, scale: f32) -> Option<tiny_skia::Path> {
         let node = placed.node;
+        if node.combined().is_some() {
+            let within = 0.1 / f64::from(scale).max(1e-6);
+            let area = combine::area(placed, self.moment, &letters, within);
+            return shape::from_segments(combine::outline(&area), [1.0, 1.0]);
+        }
         if let NodeKind::Mark(mark) = &node.kind {
             return hand::mark(mark, self.marked(placed, mark)?);
         }
@@ -1078,7 +1091,7 @@ impl Artist<'_> {
 
     fn shape(&self, canvas: &mut Pixmap, placed: &Placed<'_>, at: At, mask: Option<&Mask>) {
         let (node, size) = (placed.node, placed.size);
-        let Some(outline) = self.outline(placed) else {
+        let Some(outline) = self.outline(placed, scale_of(at.place)) else {
             return;
         };
         let sketch = self.sketch(node);
@@ -1355,7 +1368,7 @@ impl Artist<'_> {
         let [w, h] = placed.size.map(|side| side as f32);
         let whole = Area([0.0, 0.0, w, h]);
         let own = match &node.kind {
-            NodeKind::Group { clip, .. } => {
+            NodeKind::Group { clip, .. } if node.combined().is_none() => {
                 let children = placed.children.iter();
                 let inside = children.filter_map(|child| self.ink(child, place));
                 let inside = inside.reduce(Area::union)?;
@@ -1391,7 +1404,7 @@ impl Artist<'_> {
             NodeKind::Device(_) if placed.motion.dive > 0.0 => Area([-1e5, -1e5, 1e5, 1e5]),
             NodeKind::Device(_) => whole.placed(place),
             _ => {
-                let bounds = self.outline(placed)?.bounds();
+                let bounds = self.outline(placed, scale_of(place))?.bounds();
                 // A sharp corner reaches up to four times half the width.
                 let line = self.broad(placed);
                 let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth)) as f32 * 2.0;
