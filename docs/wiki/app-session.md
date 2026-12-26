@@ -119,7 +119,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
 | `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops`. Until then every edit and save is refused with data `{recovery: count}` and no `last_error`; the window then asks again |
 | `discard_recovery` | — | — | "there is nothing to discard" |
-| `recent_projects` | — | data: the recent list `[{path, name, folder, exists}]` (same as the `recent` property); `folder` is the project folder's own name | — |
+| `recent_projects` | — | data: the recent list `[{path, name, folder, exists, modified, poster}]` (same as the `recent` property); `folder` is the project folder's own name | — |
 | `forget_recent` | `folder` (path) | — | — (a missing config directory is fine) |
 
 ### History
@@ -546,7 +546,7 @@ Which sections a clip gets (`props.rs`): an audio-only clip gets just `audio`; e
 
 ### `recent`
 
-`[{path, name, folder, exists}]`, most recent first; `folder` is the project folder's own name, `exists` whether `project.json` is still there. With a project library, the projects found in it, last saved first.
+`[{path, name, folder, exists, modified, poster}]`, most recent first; `folder` is the project folder's own name, `exists` whether `project.json` is still there, `modified` when it was last saved (ms since 1970, 0 when unknown), `poster` the file of a small picture of the project, or "". With a project library, the projects found in it, last saved first.
 
 ### `registries`
 

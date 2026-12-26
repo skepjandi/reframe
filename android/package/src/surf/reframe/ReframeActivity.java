@@ -64,6 +64,15 @@ public class ReframeActivity extends QtActivity {
         }
     }
 
+    /** Back on the first page: the app stays as it is, in the background. */
+    static void leave() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (open != null) {
+                open.moveTaskToBack(true);
+            }
+        });
+    }
+
     /**
      * Keeps the keyboard from covering a phone on its side with a typing view of its own, in which Qt's
      * text does not show. Qt 6.9 cannot say this (Qt.ImhNoFullscreen came later), so it is added to the

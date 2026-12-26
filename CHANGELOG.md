@@ -16,6 +16,14 @@ All notable changes to reframe are documented here.
 - New edits: `group`, `ungroup`, `duplicate`, `mask` and `align`. `set` knows gradients, shadows, blend modes, dashes, the fit of a picture and how a group lays out its parts.
 - The answer lists the layers with their group, place and what lies over them; `look` shows one layer alone, or all with outlines.
 - A layer that the user locked is not changed by any tool.
+### fix(ui): small problems found in a pass over all panels
+
+**Area:** `fix(ui)`
+
+- The project cards on the phone show a picture of the project and when it was last saved (#268).
+- The text of a title is edited in a box of the panel's full width, with several lines.
+- Error messages start with a capital letter, long descriptions in the panels wrap, and it is "colour" everywhere. *Save as* is only in the menu. *Reset all to defaults* in the keyboard shortcuts asks first.
+- On Android, Back on the first page leaves the app in the background. Opened again at once, it could end on the launcher.
 
 ### feat(ui): captions on the timeline, and room to edit them
 

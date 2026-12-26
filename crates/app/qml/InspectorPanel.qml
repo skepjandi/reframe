@@ -99,6 +99,7 @@ ScrollArea {
                                 id: rowLoader
                                 width: parent.width
                                 sourceComponent: {
+                                    if (rowHost.prop.type === "text" && rowHost.prop.path !== "") return boxRow
                                     if (!Theme.phone) return deskRow
                                     if (rowHost.prop.type === "bool") return switchRow
                                     if (rowHost.prop.type === "choice") return choiceRow
@@ -147,7 +148,7 @@ ScrollArea {
                         onPicked: hex => root.propertyEdited(prop.path, hex)
                     }
                     Field {
-                        visible: root._isNumber(prop) || prop.type === "text"
+                        visible: root._isNumber(prop)
                         Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                         name: prop.label
                         mono: root._isNumber(prop)
@@ -159,6 +160,20 @@ ScrollArea {
                         keyframeState: prop.key_here ? "on" : (prop.keyframed ? "between" : "off")
                         Accessible.name: qsTr("Toggle keyframe for %1").arg(prop.label)
                         onToggled: root.keyframeToggled(prop.path)
+                    }
+                }
+            }
+
+            Component {
+                id: boxRow
+                ColumnLayout {
+                    spacing: Theme.space1
+                    Txt { text: prop.label; muted: !Theme.phone; font.weight: Theme.phone ? Font.Medium : Font.Normal }
+                    TextBox {
+                        Layout.fillWidth: true
+                        name: prop.label
+                        follows: root._text(prop)
+                        onCommitted: text => root._commit(prop, text)
                     }
                 }
             }
