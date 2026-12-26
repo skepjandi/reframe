@@ -13,7 +13,8 @@ Interactive {
     property bool chevron: true
 
     name: title
-    implicitHeight: Theme.touch ? Theme.rowTall : Theme.controlProminent + Theme.space1
+    implicitHeight: Math.max(Theme.touch ? Theme.rowTall : Theme.controlProminent + Theme.space1,
+                             content.implicitHeight + 2 * Theme.space2)
     implicitWidth: 320
     Accessible.role: Accessible.Button
 
@@ -40,8 +41,9 @@ Interactive {
         }
     }
     Column {
+        id: content
         anchors.left: tile.visible ? tile.right : parent.left
-        anchors.leftMargin: tile.visible ? Theme.space3 : Theme.space3
+        anchors.leftMargin: Theme.space3
         anchors.right: trailing.left
         anchors.rightMargin: Theme.space2
         anchors.verticalCenter: parent.verticalCenter
@@ -50,6 +52,8 @@ Interactive {
             text: root.title
             color: root.danger ? Theme.danger : Theme.text
             font.weight: Font.Medium
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
         }
         Txt {
             visible: root.subtitle !== ""
@@ -57,6 +61,8 @@ Interactive {
             text: root.subtitle
             muted: true
             small: true
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
         }
     }
     Item {

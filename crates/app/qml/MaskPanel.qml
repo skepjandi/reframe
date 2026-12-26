@@ -15,7 +15,7 @@ ColumnLayout {
         name: qsTr("Mask shape")
         icon: "vector-square"
         noneLabel: qsTr("None")
-        model: root.shapes.map(function(shape) { return {id: shape, name: Format.label(shape)} })
+        model: root.shapes.map(function(shape) { return {id: shape, name: Format.label(shape), shape: shape} })
         current: root.inspector.mask ? root.inspector.mask.shape : ""
         onPicked: shape => root.shapePicked(shape)
         onCleared: root.cleared()

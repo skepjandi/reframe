@@ -41,6 +41,8 @@ ColumnLayout {
         name: qsTr("Text styles")
         model: root.presets
         icon: "type"
+        lookKind: "text"
+        lookKey: "style"
         onPicked: id => root.addRequested(textValue.text, id)
     }
     Item { visible: root.presets.length === 0; Layout.fillHeight: true }

@@ -173,6 +173,12 @@ QtObject {
         t.near(Format.contrast("#ffffff", "#000000"), 21, 0.001, "black/white contrast is 21")
         t.eq(Format.ticksToFrames(tps, 30, 1), 30, "frames in a second")
         t.eq(Format.ticksToFrames(Infinity, 30, 1), 0, "infinite ticks")
+        t.eq(Format.told("disk full").charAt(0), "D", "backend errors start with a capital letter")
+        t.eq(Format.fileUrl("/a b/50%#1.jpg"), "file:///a%20b/50%25%231.jpg", "a path as a URL")
+        t.eq(Format.fileUrl("C:\\x\\y.jpg"), "file:///C:/x/y.jpg", "a Windows path as a URL")
+        t.eq(Format.fileUrl("\\\\?\\C:\\x\\y.jpg"), "file:///C:/x/y.jpg", "and a resolved one")
+        t.eq(Format.label("color_dodge"), "Colour dodge", "registry colour ids get British labels")
+        t.eq(Format.told(""), "", "an empty backend error stays empty")
         t.eq(Format.secondsToTicks(1.5), 1058400000, "seconds to ticks")
     }
 

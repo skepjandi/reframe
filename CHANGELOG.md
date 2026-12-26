@@ -19,6 +19,23 @@ All notable changes to reframe are documented here.
 - *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
 
 Not verified: a real request to a service, pictures and speech on Windows, Linux and phones.
+### feat(ui): tiles show what a choice looks like
+
+**Area:** `feat(ui)`, `feat(session)`
+
+- The tiles of filters, looks, effects, transitions and animations show the selected clip with that choice on it. Transitions and animations play under the pointer, on a phone after they are picked (#262).
+- Text styles are written in themselves, stickers show their picture, masks and canvas ratios their shape.
+- The player no longer goes blank for a clip with *Box blur* while the preview is smaller than the video.
+
+### fix(ui): small problems found in a pass over all panels
+
+**Area:** `fix(ui)`
+
+- The project cards on the phone show a picture of the project and when it was last saved (#268).
+- The text of a title is edited in a box of the panel's full width, with several lines.
+- Error messages start with a capital letter, long descriptions in the panels wrap, and it is "colour" everywhere. *Save as* is only in the menu. *Reset all to defaults* in the keyboard shortcuts asks first.
+- On Android, Back on the first page leaves the app in the background. Opened again at once, it could end on the launcher.
+
 ### feat(ui): captions on the timeline, and room to edit them
 
 **Area:** `feat(ui)`, `fix(ui)`

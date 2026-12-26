@@ -79,7 +79,10 @@ pub fn catalog_json() -> Value {
             let assets: Vec<Value> = pack
                 .assets
                 .iter()
-                .map(|entry| json!({"key": entry.key, "name": entry.name}))
+                .map(|entry| {
+                    let file = asset_path(&entry.key).map(|(path, _)| path.display().to_string());
+                    json!({"key": entry.key, "name": entry.name, "file": file})
+                })
                 .collect();
             json!({
                 "id": pack.id,

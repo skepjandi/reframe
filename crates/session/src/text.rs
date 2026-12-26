@@ -19,7 +19,7 @@ pub fn char_animation_id(unit: Unit, effect: Effect) -> String {
     format!("{}_{}", unit_prefix(unit), effect.label().to_lowercase())
 }
 
-fn rgba(c: [u8; 4]) -> Rgba {
+pub(crate) fn rgba(c: [u8; 4]) -> Rgba {
     Rgba::new(c[0], c[1], c[2], c[3])
 }
 

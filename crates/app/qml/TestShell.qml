@@ -880,9 +880,11 @@ QtObject {
     // The start page lists the projects and starts a new one.
     function phoneHome() {
         t.setClass("phone")
-        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true}, {path: "/p/b", name: "Old draft", exists: false}];'
+        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: ""}, {path: "/p/b", name: "Old draft", exists: false}];'
             + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]); onRecentForgotten: p => log.push(["forget", p]); onDeleteRequested: (p, n) => log.push(["delete", p, n]) }')
         t.settle()
+        var dateLabel = Qt.locale().toString(new Date(1760000000000), Locale.ShortFormat)
+        t.check(findByText(h, dateLabel) !== null, "recent project cards show their saved date")
         t.tap(t.at(findByName(h, "New project")))
         t.tap(t.at(findByName(h, "Open a project folder")))
         t.tap(t.at(findByName(h, "Summer trip")))
@@ -940,6 +942,20 @@ QtObject {
         t.same(grid.log, ["a", "none"], "option tiles report their choice")
         t.clear()
 
+        // What the tiles ask the session for, which is not there in this test: no clip, so no pictures.
+        grid = t.make('OptionGrid { x: 0; y: 0; width: 360; height: 300; noneLabel: "None"; lookClip: 7; model: [{id: "fade", name: "Fade"}, {id: "key:luts/warm", name: "Warm", look: "warm"}, {id: "s", name: "Star", picture: "x.png"}] }')
+        t.eq(grid._picture(grid.model[0]), "", "no picture without a clip")
+        t.eq(grid._picture(grid.model[2]), "x.png", "a picture of its own")
+        t.clear()
+        var still = Qt.createQmlObject('OptionGrid { width: 360; height: 300; visible: false; model: []; noneLabel: "None"; lookClip: 7; lookKind: "head"; lookKey: "k" }', t)
+        var fade = { id: "fade", name: "Fade" }, side = Math.min(256, Math.ceil(Theme.rowTall * still.Screen.devicePixelRatio))
+        t.eq(still._picture(fade), "image://thumbs/look/7/head/fade/" + side + "/k", "a transition of the selected clip")
+        t.eq(still._picture({ id: "key:luts/warm", look: "warm" }), "image://thumbs/look/7/head/warm/" + side + "/k", "the name the session knows")
+        t.eq(still._picture(still.entries[0]), "", "None has no picture")
+        still.current = "fade"
+        t.eq(still._picture(fade), "image://thumbs/look/7/head/fade/" + side + "/k" + (Theme.reducedMotion ? "" : "/0"), "on touch the picked one moves")
+        still.destroy()
+
         var media = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; property var log: []; assets: [{id: 7, name: "clip.mp4", kind: "video", duration: 7056000000, missing: false, poster: ""}]; onAssetAdded: id => log.push(id); onImportRequested: log.push("import") }')
         t.settle()
         var cell = findByName(media, "clip.mp4")
@@ -955,6 +971,20 @@ QtObject {
         t.check(findByName(insp, "Opacity") === null, "a focused tool shows only its section")
         t.tap(t.at(findByName(insp, "2x")))
         t.same(insp.log, [["speed", 2]], "the speed tool offers preset rates")
+        insp.focusSection = ""
+        insp.log = []
+        insp.inspector = { clip: 1, sections: [{ id: "text", label: "Text", properties: [{ path: "text.text", label: "Text", type: "text", value: "One",
+            default: "", options: [], keyframable: false, keyframed: false, key_here: false }] }] }
+        t.pause(400)
+        var words = findWhere(insp, function (it) { return it.name === "Text" && it.lineCount !== undefined })
+        t.check(words.width > insp.width - 4 * Theme.space4, "the text of a title has the width of the panel: " + words.width)
+        words.forceActiveFocus()
+        words.cursorPosition = 3
+        t.key(Qt.Key_Return)
+        t.key(Qt.Key_A, 0, "a")
+        t.same(insp.log, [], "Enter makes a new line")
+        words.focus = false
+        t.same(insp.log, [["text.text", "One\na"]], "a text of several lines is kept when it is left")
         t.clear()
         t.setClass("desktop")
     }
@@ -1340,7 +1370,7 @@ QtObject {
         t.same(d.licenceText, "== inter/OFL.txt ==\n\ntext of inter/OFL.txt", "the selected component shows its licence text")
         t.check(shownRow(d.contentItem, "Inter").checked, "the selected row is marked")
         d.catalog = { installed: true, error: "qt/LICENSE.txt is missing", components: d.catalog.components }
-        t.check(findText(d.contentItem, "The licence folder could not be read. qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
+        t.check(findText(d.contentItem, "The licence folder could not be read. Qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
         t.key(Qt.Key_Escape)
         t.pause()
         t.check(!d.opened, "desktop: Escape closes the dialog")

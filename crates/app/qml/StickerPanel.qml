@@ -22,8 +22,8 @@ ColumnLayout {
         Layout.fillHeight: true
         name: qsTr("Stickers")
         icon: "sticker"
-        model: root.included.map(function (s) { return { id: "key:" + s.key, name: s.name } })
-                .concat(root.images.map(function (a) { return { id: String(a.id), name: a.name } }))
+        model: root.included.map(function (s) { return { id: "key:" + s.key, name: s.name, picture: Format.fileUrl(s.file) } })
+                .concat(root.images.map(function (a) { return { id: String(a.id), name: a.name, picture: a.poster || "" } }))
         onPicked: id => id.startsWith("key:") ? root.includedPicked(id.slice(4)) : root.imagePicked(id)
     }
     EmptyState {
