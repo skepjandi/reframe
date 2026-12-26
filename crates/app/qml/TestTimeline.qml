@@ -258,6 +258,11 @@ QtObject {
         t.same(view.log.filter(function (e) { return e[0] === "split" }), [["split", "A", 1 * tps], ["split", "M", 1 * tps]], "split signals in track order")
         view.log = []
         t.eq(view.splitAt(0), 0, "no split at a clip edge")
+        view.log = []
+        view.select(["B"])
+        t.eq(view.splitAt(1 * tps), 1, "with a different selected clip, Split targets the clip under the playhead")
+        t.same(view.log.filter(function (e) { return e[0] === "split" }), [["split", "A", 1 * tps]],
+               "the under-playhead clip is split instead of the selected clip")
         view.select(["A"])
         t.eq(view.splitAt(2 * tps - 1), 0, "no split leaving less than a frame")
         view.log = []
@@ -402,6 +407,18 @@ QtObject {
         view.zoomToFit()
         t.near(view.pixelsPerSecond, (view.laneWidth - 16) / 7, 1e-9, "zoomToFit fits the content")
         t.eq(view.scrollX, 0, "fit resets scroll")
+        view.playhead = 1 * tps
+        view.scrollTo(0, 0)
+        var headScreenX = view.tickX(view.playhead) - view.scrollX
+        view.zoomBy(1.25)
+        t.near(view.tickX(view.playhead) - view.scrollX, headScreenX, 1e-9,
+               "button zoom keeps an in-view playhead at the same screen position")
+        view.tracks = []
+        view.duration = 0
+        var scale = view.pixelsPerSecond
+        view.zoomToFit()
+        t.eq(view.pixelsPerSecond, scale, "fitting an empty timeline keeps the scale")
+        t.eq(view.canSplitAt(view.playhead), false, "split is unavailable when no clip can be split")
         t.clear()
 
         var tall = make(1100, 150)

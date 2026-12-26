@@ -23,6 +23,7 @@ FocusScope {
     // the state layer a subclass paints under its content
     readonly property color stateLayer: pressed ? Theme.pressedFill : (hovered ? Theme.hover : Theme.transparent)
     property bool _keyboardFocus: false
+    property bool _pointerFocus: false
     signal activated
 
     activeFocusOnTab: enabled
@@ -38,12 +39,21 @@ FocusScope {
         if (enabled)
             activated()
     }
-    // Focus from the pointer must not draw the keyboard ring.
+    // Pointer activation must not leave a button as the keyboard target. The shell ends text
+    // editing on an outside press; popup controls remain within their popup focus scope.
     function focusFromPointer() {
-        forceActiveFocus()
+        var focused = root.Window.activeFocusItem
+        if (focused && focused.cursorPosition !== undefined)
+            forceActiveFocus()
+        _pointerFocus = activeFocus
         _keyboardFocus = false
     }
-    onActiveFocusChanged: if (activeFocus) _keyboardFocus = true
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            _pointerFocus = false
+        else if (!_pointerFocus)
+            _keyboardFocus = true
+    }
 
     HoverHandler {
         id: hover
@@ -51,8 +61,8 @@ FocusScope {
     }
     TapHandler {
         id: tap
-        onPressedChanged: if (pressed) root.focusFromPointer()
         onTapped: eventPoint => {
+            root.focusFromPointer()
             for (var i = 0; i < root.excluded.length; i++) {
                 var item = root.excluded[i]
                 if (item && item.visible && item.contains(item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)))
@@ -62,7 +72,10 @@ FocusScope {
         }
     }
     Keys.onPressed: event => {
-        root._keyboardFocus = true
+        if (!root._keyboardFocus) {
+            event.accepted = false
+            return
+        }
         if (root.keyActivates && (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                                   || event.key === Qt.Key_Enter)) {
             root.activate()
