@@ -41,6 +41,13 @@ All notable changes to reframe are documented here.
 
 - A number out of range comes back with the name that was asked for and the range. A donut with a number below zero, a number too large for a chart, `morph` and `path` without `d`, and something that is no number or name each say what would work. Before, the answer was the name of a field, such as `6: invalid chart.values` (#269).
 
+### fix(session): the check for frozen pictures finds the part that stands still
+
+**Area:** `fix(session)`, `fix(tools)`
+
+- *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
+- A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`

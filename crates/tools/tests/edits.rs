@@ -544,3 +544,21 @@ fn a_chart_and_a_wrong_reference_say_what_would_work() {
     let when = told(json!({ "do": "add_marker", "at": [1], "label": "x" }));
     assert!(when.contains("375f"), "{when}");
 }
+
+/// Nothing stops a clip from being longer than its file, so the answer has to say it.
+#[test]
+fn an_agent_is_told_when_a_clip_is_longer_than_its_file() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let told = "file_is_over_and_last_picture_stays";
+    let made = bench.edit(json!([{ "do": "add_media", "media": video, "as": "film" }]));
+    assert!(made[told].is_null(), "{made}");
+    let clip = made["made"]["film"]["id"].clone();
+    let mut trim = |end: &str| bench.edit(json!([{ "do": "trim", "clip": clip, "end": end }]));
+    let long = trim("60");
+    assert_eq!(
+        long[told],
+        json!([{ "clip": clip, "from": "10", "to": "60" }])
+    );
+    assert!(trim("9")[told].is_null());
+}
