@@ -18,6 +18,7 @@ Item {
     readonly property bool _tight: height > 0 && height < _full
     readonly property bool _tighter: _tight && height < _full - badge.height - Theme.gap
     Accessible.role: Accessible.Grouping
+    Accessible.ignored: Covered.hides(root)
     Accessible.name: title + ". " + hint
 
     Column {

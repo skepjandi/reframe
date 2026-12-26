@@ -22,6 +22,8 @@ QtObject {
         exportColours()
         panelEdges()
         phoneSheets()
+        phoneKeyboard()
+        covered()
         phoneHome()
         phoneControls()
         renameProject()
@@ -319,6 +321,68 @@ QtObject {
         t.key(Qt.Key_Back)
         t.same(s.log, ["back"], "Back leaves for the projects")
         t.clear()
+        t.setClass("desktop")
+    }
+
+    // The keyboard takes the bottom of the window: the field in use and the picture stay in view.
+    function phoneKeyboard() {
+        t.setClass("phone")
+        var sizes = [[390, 844, 336], [360, 640, 260], [844, 390, 210]]
+        for (var i = 0; i < sizes.length; i++) {
+            var label = "typing at " + sizes[i][0] + "x" + sizes[i][1]
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.toolSlots = { text: t.component('Component { ScrollArea { Rectangle { width: 10; height: 500; color: "gray" } Field { y: 400; width: 200; name: "Words" } } }', s) }
+            s.pickPhoneTool("text")
+            t.pause()
+            var field = findByName(s, "Words")
+            field.forceActiveFocus()
+            LayoutClass.keyboardHeight = sizes[i][2]
+            t.pause()
+            var line = sizes[i][1] - sizes[i][2]
+            var at = rectOf(field)
+            t.check(at.y >= 0 && at.y + at.height <= line + 1, label + ": the field is above the keyboard: " + at.y + " to " + (at.y + at.height) + " of " + line)
+            t.check(rectOf(s.player).height >= 60, label + ": the picture stays: " + rectOf(s.player).height)
+            var whole = " at 0,0 " + sizes[i][0] + "x" + sizes[i][1] // the shell and its background
+            var bad = overflow(s, sizes[i][0], line).filter(function (b) { return b.indexOf(whole) < 0 })
+            t.same(bad, [], label + ": nothing is under the keyboard: " + bad.join("; "))
+            LayoutClass.keyboardHeight = 0
+            t.pause()
+            t.check(s.timeline.visible && s.timeline.height > Theme.trackHeight, label + ": the timeline comes back")
+            t.clear()
+        }
+        var md = t.make('Modal { title: "Rename"; acceptText: "Save"; Field { width: 200; name: "Words" } }')
+        md.open()
+        LayoutClass.keyboardHeight = 300
+        t.pause()
+        t.near(md.y + md.height, t.height - 300, 1, "a dialog stands on the keyboard")
+        md.close()
+        LayoutClass.keyboardHeight = 0
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // What is behind a dialog, a sheet or a menu is not there for a screen reader.
+    function covered() {
+        var kinds = ['Modal { title: "Ask"; Btn { text: "Inside" } }', 'BottomSheet { title: "Ask"; Btn { text: "Inside" } }',
+                     'PopupMenu { name: "Ask"; model: [{ label: "Inside" }] }']
+        var classes = ["desktop", "phone"]
+        for (var c = 0; c < classes.length; c++) {
+            for (var i = 0; i < kinds.length; i++) {
+                t.setClass(classes[c])
+                var behind = t.make('Btn { text: "Behind" }')
+                var popup = t.make(kinds[i])
+                t.check(!behind.Accessible.ignored, "a control is there at first")
+                popup.popupAt ? popup.popupAt(100, 100) : popup.open()
+                t.pause()
+                t.check(behind.Accessible.ignored, classes[c] + ": it is not behind " + kinds[i].split(" ")[0])
+                var inside = findByName(popup.contentItem, "Inside")
+                t.check(inside === null || !inside.Accessible.ignored, classes[c] + ": what is in it is there")
+                popup.close()
+                t.pause()
+                t.check(!behind.Accessible.ignored, classes[c] + ": and the rest again when it is closed")
+                t.clear()
+            }
+        }
         t.setClass("desktop")
     }
 

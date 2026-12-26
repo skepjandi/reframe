@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // A single-line text field (IME and right-to-left handled by TextInput). Properties: text,
 // placeholder, icon (leading), clearable, invalid, password, name (accessible name, required).
@@ -36,19 +35,13 @@ FocusScope {
             input.text = String(follows)
     }
 
-    function _inPopup() {
-        for (var item = root; item !== null; item = item.parent)
-            if (item === Overlay.overlay)
-                return true
-        return false
-    }
-
     activeFocusOnTab: true
     onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
     implicitHeight: Theme.controlHeight
     implicitWidth: 200
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.EditableText
+    Accessible.ignored: Covered.hides(root)
     Accessible.name: name
     Accessible.focusable: true
 
@@ -92,6 +85,7 @@ FocusScope {
         clip: true
         selectByMouse: true
         activeFocusOnTab: false
+        Accessible.ignored: Covered.hides(root)
         Accessible.name: root.name
         Accessible.role: Accessible.EditableText
         onTextEdited: root.edited(text)
@@ -107,7 +101,7 @@ FocusScope {
                 input.text = String(root.follows)
             root.focus = false
             // in a dialog the same press closes it
-            event.accepted = !root._inPopup()
+            event.accepted = !Covered.inPopup(root)
         }
         Txt {
             visible: input.text === "" && !input.preeditText

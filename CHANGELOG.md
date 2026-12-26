@@ -15,6 +15,13 @@ All notable changes to reframe are documented here.
 - whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
+### fix(ui): typing on a phone, and what a screen reader finds
+
+**Area:** `fix(ui)`, `fix(mobile)`
+
+- With the keyboard open the panel moves above it and the picture stays in view; the window as a whole no longer moves up, which on iPhone put the buttons under the clock and lost taps on *Add* (#293).
+- On Android in landscape one types in the app and sees it, in place of an empty full-screen box (#295).
+- The editor behind the start page, and the controls behind an open dialog, sheet or menu, are no longer there for a screen reader (#294). Messages show on the start page too.
 
 ### fix(ui): a click on the picture selects, and other faults of the player
 
