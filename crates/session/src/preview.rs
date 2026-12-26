@@ -28,6 +28,7 @@ use reframe_render::{Quality, RenderOptions, Renderer};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
+use crate::look::{self, Tile};
 use crate::media::Analysis;
 use crate::versions::Loops;
 use crate::waveform::{self, Pyramid, Slice};
@@ -525,6 +526,7 @@ pub enum ImageId {
         kind: String,
         look: String,
         height: u32,
+        key: String,
         phase: Option<u8>,
     },
     /// A still, or a moment of the video without its words.
@@ -582,11 +584,12 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
         }),
-        ["thumbs", "look", clip, kind, look, height, _, phase @ ..] => Ok(ImageId::Look {
+        ["thumbs", "look", clip, kind, look, height, key, phase @ ..] => Ok(ImageId::Look {
             clip: Id(number(clip)?),
             kind: (*kind).to_owned(),
             look: (*look).to_owned(),
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
+            key: (*key).to_owned(),
             phase: match phase {
                 [] => None,
                 [phase] => Some(phase.parse().map_err(|_| bad())?),
@@ -743,42 +746,40 @@ impl ProviderHub {
         Ok(Arc::new(renderer.render_frame_with(project, at, quality)?))
     }
 
-    fn look(
-        &self,
-        clip: Id,
-        kind: &str,
-        look: &str,
-        height: u32,
-        phase: Option<u8>,
-    ) -> Result<Arc<Frame>> {
+    fn known_look(&self, id: &str) -> Option<Arc<Frame>> {
+        let looks = lock(&self.looks);
+        let found = looks.iter().find(|(of, _)| of == id);
+        found.map(|(_, picture)| Arc::clone(picture))
+    }
+
+    fn keep_look(&self, id: String, picture: &Arc<Frame>) {
+        let mut looks = lock(&self.looks);
+        looks.truncate(LOOKS - 1);
+        looks.push_front((id, Arc::clone(picture)));
+    }
+
+    fn look(&self, tile: &Tile<'_>, height: u32, key: &str) -> Result<Arc<Frame>> {
         let (project, root) = self.open_project()?;
-        let sample = if kind == "text" {
-            crate::look::text_style(look)?
-        } else if project.timeline.find_clip(clip).is_some() {
-            crate::look::sample(&project, clip, kind, look, phase)?
-        } else {
+        if tile.kind != "text" && project.timeline.find_clip(tile.clip).is_none() {
             // Undone or deleted since the tile asked; the tile is about to go too.
             let blank = Frame::filled(1, 1, [0; 4]);
             return Ok(Arc::new(
                 blank.map_err(|e| AppError::invalid(e.to_string()))?,
             ));
-        };
-        let picture = self.small_picture(&root, &sample.project, sample.at, height)?;
-        let Some(path) = sample.included else {
-            return Ok(picture);
-        };
-        let table = std::fs::read(&path)
-            .map_err(|error| AppError::io(path.display().to_string(), error))?;
-        let lut = reframe_fx::Lut::parse_cube_bytes(&table)
-            .map_err(|error| AppError::invalid(error.to_string()))?;
-        let grade = reframe_fx::Look {
-            lut: Some(reframe_fx::LutLayer::new(lut, 1.0)),
-            ..Default::default()
-        };
-        let graded = grade.apply(&picture);
-        Ok(Arc::new(
-            graded.map_err(|error| AppError::invalid(error.to_string()))?,
-        ))
+        }
+        look::draw(&project, tile, &|shot| {
+            let id = format!("{}/{height}/{key}/{}", tile.clip.0, shot.name);
+            if !shot.name.is_empty()
+                && let Some(known) = self.known_look(&id)
+            {
+                return Ok(known);
+            }
+            let picture = self.small_picture(&root, &shot.project, shot.at, height)?;
+            if !shot.name.is_empty() {
+                self.keep_look(id, &picture);
+            }
+            Ok(picture)
+        })
     }
 
     pub fn image(&self, id: &str) -> Result<Arc<Frame>> {
@@ -827,15 +828,20 @@ impl ProviderHub {
                 kind,
                 look,
                 height,
+                key,
                 phase,
             } => {
-                if let Some((_, known)) = lock(&self.looks).iter().find(|(of, _)| of == id) {
-                    return Ok(Arc::clone(known));
+                if let Some(known) = self.known_look(id) {
+                    return Ok(known);
                 }
-                let picture = self.look(clip, &kind, &look, height, phase)?;
-                let mut looks = lock(&self.looks);
-                looks.truncate(LOOKS - 1);
-                looks.push_front((id.to_owned(), Arc::clone(&picture)));
+                let tile = Tile {
+                    clip,
+                    kind: &kind,
+                    id: &look,
+                    phase,
+                };
+                let picture = self.look(&tile, height, &key)?;
+                self.keep_look(id.to_owned(), &picture);
                 Ok(picture)
             }
             ImageId::Version { draft, picture } => {

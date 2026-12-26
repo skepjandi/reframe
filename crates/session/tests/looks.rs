@@ -91,17 +91,19 @@ fn every_choice_has_a_picture_of_the_selected_clip() {
             .map(|e| e["id"].as_str().or(e.as_str()).unwrap().to_owned())
             .collect()
     };
-    let plain = tile(&state, clip, "filter/none", "");
-    assert_eq!(plain.height(), 64);
-
-    for filter in ids("filters") {
-        let picture = tile(&state, clip, &format!("filter/{filter}"), "");
-        assert_ne!(picture.data(), plain.data(), "{filter}");
+    // No two filters or looks are the same picture.
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let filters = ids("filters").into_iter().map(|id| format!("filter/{id}"));
+    let looks = ["lut/warm-gold", "lut/cool-mist"].map(str::to_owned);
+    for what in filters.chain(looks) {
+        let picture = tile(&state, clip, &what, "");
+        assert_eq!(picture.height(), 64);
+        assert!(!seen.contains(&picture.data().to_vec()), "{what}");
+        seen.push(picture.data().to_vec());
     }
     for effect in ids("effects") {
         tile(&state, clip, &format!("effect/{effect}"), "");
     }
-    assert_ne!(tile(&state, clip, "lut/warm-gold", "").data(), plain.data());
 
     // Something that moves goes from one picture to the other.
     for transition in ids("transitions") {
@@ -112,6 +114,10 @@ fn every_choice_has_a_picture_of_the_selected_clip() {
             tile(&state, clip, &what, last),
         ];
         assert_ne!(round[0].data(), round[1].data(), "{transition}");
+    }
+    for what in ["tail/fade", "in/fade", "out/fade", "loop/pulse"] {
+        let round = ["/0", "/3"].map(|phase| tile(&state, clip, what, phase));
+        assert_ne!(round[0].data(), round[1].data(), "{what}");
     }
     for camera in ids("camera_presets") {
         tile(&state, clip, &format!("whole/{camera}"), "");
