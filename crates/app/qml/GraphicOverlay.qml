@@ -34,6 +34,7 @@ FocusScope {
     property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
     property bool takingFrom: false // the next press says where a repair takes from
     signal brushLookPicked(var look)
+    property bool pickAway: false // a press says what does not belong to the thing
     signal taken
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
@@ -377,7 +378,7 @@ FocusScope {
     }
     Item {
         id: frame
-        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible && !brushOverlay.visible
+        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible && !brushOverlay.visible && !pickOverlay.visible
         width: root.box ? root.box.width * root.canvasScale : 0
         height: root.box ? root.box.height * root.canvasScale : 0
         x: root.box ? root.stageX(root.box.x) - width / 2 : 0
@@ -497,7 +498,7 @@ FocusScope {
         id: partOverlay
         readonly property var own: root.graphic && root.graphic.parts ? root.graphic.parts[root.photoPart] || null : null
         readonly property var place: own !== null ? own.place : ({ x: 0, y: 0, width: 1, height: 1, rotation: 0 })
-        visible: own !== null && !own.painted && root.selecting && !cropOverlay.visible && !brushOverlay.visible
+        visible: own !== null && !own.painted && root.selecting && !cropOverlay.visible && !brushOverlay.visible && !pickOverlay.visible
         reference: root
         name: qsTr("Part %1 of the photo").arg(root.photoPart + 1)
         shape: own === null ? "circle" : own.shape === "rectangle" ? "rect" : own.shape
@@ -536,6 +537,14 @@ FocusScope {
         taking: root.takingFrom
         onLookPicked: look => root.brushLookPicked(look)
         onTaken: root.taken()
+    }
+    PickOverlay {
+        id: pickOverlay
+        anchors.fill: parent
+        stage: root
+        visible: pick !== null
+        pick: root.graphic ? root.graphic.pick || null : null
+        away: root.pickAway
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

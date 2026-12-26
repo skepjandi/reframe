@@ -5,6 +5,7 @@ pub mod error;
 pub mod models;
 
 pub use error::{NeuralError, Result};
+pub mod choose;
 pub mod denoise;
 pub mod faces;
 pub mod matte;

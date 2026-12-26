@@ -55,6 +55,8 @@ pub(crate) struct Drawing {
     crop: Option<photo::Open>,
     /// What is being painted on.
     brush: Option<brush::Open>,
+    /// The picture in which something is being chosen.
+    pub(crate) pick: Option<crate::pick::Open>,
     /// A small copy of a photo that is being repaired, with the project and asset it is of.
     small: Option<((u64, Id), Arc<Frame>)>,
     /// Pictures are shown without what was done to their colours.
@@ -162,7 +164,7 @@ impl EditorState {
         Ok(f(&mut arranger, map))
     }
 
-    fn open_clip(&self) -> Result<Id> {
+    pub(crate) fn open_clip(&self) -> Result<Id> {
         let clip = self.drawing.clip;
         clip.ok_or_else(|| AppError::state("open a graphic first"))
     }
@@ -207,7 +209,7 @@ impl EditorState {
         }
     }
 
-    fn redraw_handles(&mut self) {
+    pub(crate) fn redraw_handles(&mut self) {
         self.changed.inspector = true;
     }
 
@@ -281,6 +283,7 @@ impl EditorState {
     pub fn close_graphic(&mut self) {
         self.stop_cropping();
         self.close_brush();
+        self.close_pick();
         self.end_drag();
         self.try_motion(None);
         self.drawing.clip = None;
@@ -294,9 +297,10 @@ impl EditorState {
         &self.drawing.nodes
     }
 
-    fn take(&mut self, nodes: Vec<Id>, add: bool) {
+    pub(crate) fn take(&mut self, nodes: Vec<Id>, add: bool) {
         self.stop_cropping();
         self.close_brush();
+        self.close_pick();
         self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;
@@ -545,7 +549,7 @@ impl EditorState {
 
     // --------------------------------------------------------------- arranging
 
-    fn own_graphic(&self) -> Result<&Graphic> {
+    pub(crate) fn own_graphic(&self) -> Result<&Graphic> {
         let clip = clip_in(self.project(), self.open_clip()?)?;
         match &clip.kind {
             ClipKind::Graphic(graphic) => Ok(graphic),

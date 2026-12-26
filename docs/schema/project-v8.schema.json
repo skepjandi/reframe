@@ -5249,6 +5249,10 @@
     "Stroke2": {
       "additionalProperties": false,
       "properties": {
+        "area": {
+          "description": "What its way goes around is covered as well.",
+          "type": "boolean"
+        },
         "color": {
           "anyOf": [
             {

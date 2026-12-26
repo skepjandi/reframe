@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): choose a thing in a photo and lift it out
+
+**Area:** `feat(graphics)`, `feat(app)`, `feat(agent)`
+
+- **Choose a thing** in a photo by pressing on it: add more, take away, or draw a frame around it. It becomes a layer of its own in its exact place, with the gap behind it closed, or it is hidden, kept alone, or changed in light and colour (#321).
+- Works on this device after a download of 78 MB that reframe asks about. The original file stays, and one step back undoes it.
+- The agent does the same with `pick_thing`.
+
 ### feat(agent): designs in layers, and checks for them
 
 **Area:** `feat(agent)`, `feat(graphics)`, `feat(app)`, `feat(cli)`

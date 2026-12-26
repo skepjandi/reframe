@@ -11,6 +11,11 @@ use reframe_core::Id;
 pub enum Event {
     /// A new preview picture was published (its generation).
     PreviewReady(u64),
+    /// What was found at a place in a picture; `None` is nothing.
+    ThingFound {
+        id: u64,
+        result: std::result::Result<Option<Box<crate::pick::Shape>>, String>,
+    },
     /// There are more pictures of the versions to choose from.
     VersionsDrawn,
     /// Poster, waveform and similar background work for an asset finished.

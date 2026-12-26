@@ -41,6 +41,7 @@ use crate::drawing::{
 };
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
+use crate::pick::Then;
 use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
@@ -303,6 +304,12 @@ pub const ACTIONS: &[&str] = &[
     "take_from",
     "clear_brush",
     "turn_brush_over",
+    "open_pick",
+    "close_pick",
+    "pick_at",
+    "pick_in",
+    "pick_back",
+    "use_pick",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -1893,6 +1900,18 @@ impl EditorState {
             "take_from" => self.take_from(a.point("x", "y")?),
             "clear_brush" => self.clear_brush(a.flag("full", false)?),
             "turn_brush_over" => self.turn_brush_over(),
+            "open_pick" => self.open_pick(),
+            "close_pick" => {
+                self.close_pick();
+                none
+            }
+            "pick_at" => self.pick_at(a.point("x", "y")?, a.flag("away", false)?),
+            "pick_in" => self.pick_in(a.point("x", "y")?, a.point("to_x", "to_y")?),
+            "pick_back" => self.pick_back(),
+            "use_pick" => {
+                let then = Then::parse(a.str("as")?, a.flag("fill", true)?);
+                self.use_pick(then.ok_or_else(|| bad("as", "layer, hide, keep or part"))?)
+            }
             "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),

@@ -1108,6 +1108,35 @@ QtObject {
         t.same(tools.log[tools.log.length - 1], ["clear_brush", { full: true }], "all of a layer is shown again")
         t.clear()
 
+        // Choosing a thing: a press, one that takes away, a frame, and the keys.
+        var found = '{ state: "found", error: "", outlines: [[100, 100, 180, 100, 180, 160, 100, 160]], points: [{ x: 120, y: 120, away: false }] }'
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; originX: 10; originY: 0; graphic: ' + graphic.replace("nodes:", "pick: " + found + ", nodes:")
+                       + '; property var log: []; run: (action, args) => { log.push([action, args]); return { ok: true, data: null } } }', holder)
+        t.settle()
+        t.click(t.at(holder, 210, 200))
+        t.same(stage.log[0], ["pick_at", { x: 100, y: 100, away: false }], "a press chooses what is there")
+        stage.pickAway = true
+        t.click(t.at(holder, 210, 200))
+        t.same(stage.log[1][1].away, true, "and says what does not belong to it")
+        t.drag(t.at(holder, 110, 100), Qt.point(t.at(holder, 310, 300).x, t.at(holder, 310, 300).y))
+        t.same(stage.log[2], ["pick_in", { x: 50, y: 50, to_x: 150, to_y: 150 }], "a drag is a frame around it")
+        t.key(Qt.Key_Backspace)
+        t.key(Qt.Key_Escape)
+        t.same([stage.log[3][0], stage.log[4][0]], ["pick_back", "close_pick"], "the keys take back and end it")
+        t.clear()
+        tools = t.make('PickTools { width: 300; property var log: []; onRan: (action, args) => log.push([action, args]) }')
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Choose a thing in the picture"))))
+        tools.pick = { state: "found", error: "", outlines: [], points: [{ x: 1, y: 1, away: false }] }
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Make it a layer"))))
+        t.same(tools.log, [["open_pick", {}], ["use_pick", { as: "layer" }]], "what was chosen becomes a layer")
+        tools.pick = { state: "looking", error: "", outlines: [], points: [] }
+        t.settle()
+        t.check(findByAccessibleName(tools, qsTr("Make it a layer")) === null, "nothing is done before it is found")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

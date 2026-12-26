@@ -261,6 +261,11 @@ impl EditorState {
         found.ok_or_else(|| AppError::state("it is locked or hidden"))
     }
 
+    /// From the pixels of a picture's file to the canvas, and its size.
+    pub(crate) fn on_file(&self, node: &Node) -> Result<(Affine, [f64; 2])> {
+        self.paper(node, BrushFor::Heal)
+    }
+
     /// Begins to paint on the selected layer. A painting is made when none is selected.
     pub fn open_brush(&mut self, what: BrushFor) -> Result<Outcome> {
         let selected = match self.selected_nodes() {
@@ -307,6 +312,7 @@ impl EditorState {
         }
         self.paper(&node, what)?;
         self.stop_cropping();
+        self.close_pick();
         self.drawing.points = None;
         self.drawing.brush = Some(Open {
             node: node.id,
@@ -616,6 +622,7 @@ fn stroke(now: &Now, back: Affine, [w, h]: [f64; 2]) -> Stroke {
         size,
         softness: now.look.softness.clamp(0.0, 1.0),
         strength: now.look.strength.clamp(0.0, 1.0),
+        area: false,
         erase: now.look.erase,
         color: now.look.color,
     }

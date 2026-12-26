@@ -1537,6 +1537,14 @@ fn every_action_errors_typed() {
             json!({ "part": 0, "x": 1, "y": 1 }).to_string(),
         ),
         ("open_brush", json!({ "for": "layer" }).to_string()),
+        ("open_pick", String::new()), // no model, and nothing is open
+        ("pick_at", json!({ "x": 1, "y": 1 }).to_string()),
+        (
+            "pick_in",
+            json!({ "x": 1, "y": 1, "to_x": 9, "to_y": 9 }).to_string(),
+        ),
+        ("pick_back", String::new()),
+        ("use_pick", json!({ "as": "layer" }).to_string()),
         ("copy_as", json!({ "format": "svg" }).to_string()),
         ("still_to_video", String::new()),
         ("paste_svg", json!({ "text": "" }).to_string()),
@@ -1682,6 +1690,7 @@ fn every_action_errors_typed() {
         "export_colors",
         "used_colors",
         "close_brush",
+        "close_pick",
         "close_crop",
         "show_original",
         "kits",

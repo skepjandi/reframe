@@ -30,6 +30,7 @@ pub mod media;
 pub mod models;
 pub mod opened;
 mod photo;
+pub mod pick;
 pub mod pins;
 pub mod preview;
 pub mod props;

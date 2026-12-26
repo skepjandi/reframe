@@ -49,6 +49,7 @@ use crate::error::{AppError, Result};
 use crate::media::AssetInfo;
 use crate::models::CUTOUT_MODEL;
 use crate::photo;
+use crate::pick::{Finder, ThingRequest};
 use crate::state::EditorState;
 
 /// Analysis runs on a mono mix at this rate.
@@ -122,6 +123,8 @@ pub enum SmartRequest {
         clip: Id,
         preset: String,
     },
+    /// Something in a picture of a graphic, chosen by pointing at it.
+    Thing(Box<ThingRequest>),
 }
 
 /// The edit a tool worked out. `analysed` is the clip as the analysis saw it: the plan is only
@@ -138,12 +141,13 @@ pub struct SmartPlan {
 
 /// Everything a tool reads, detached from the session.
 pub struct SmartContext {
-    project: Arc<Project>,
-    root: PathBuf,
+    pub(crate) project: Arc<Project>,
+    pub(crate) root: PathBuf,
     assets: HashMap<Id, AssetInfo>,
     cancel: CancelToken,
-    progress: Box<dyn Fn(u64, u64) + Send>,
+    pub(crate) progress: Box<dyn Fn(u64, u64) + Send>,
     cutout: Option<Arc<dyn CutoutResolver>>,
+    pub(crate) finder: Option<Arc<dyn Finder>>,
 }
 
 impl SmartContext {
@@ -161,7 +165,13 @@ impl SmartContext {
             cancel,
             progress,
             cutout: None,
+            finder: None,
         }
+    }
+
+    /// What finds things in a picture, for a tool that needs it.
+    pub(crate) fn with_finder(self, finder: Option<Arc<dyn Finder>>) -> SmartContext {
+        SmartContext { finder, ..self }
     }
 
     /// What finds the subject of a picture, when it is installed.
@@ -192,10 +202,11 @@ impl SmartContext {
             } => self.auto_cut(*music, sources.as_deref(), config),
             SmartRequest::FindShorts { asset } => self.find_shorts(*asset),
             SmartRequest::LivingPhoto { clip, preset } => self.living_photo(*clip, preset),
+            SmartRequest::Thing(wanted) => self.thing(wanted),
         }
     }
 
-    fn check_cancelled(&self) -> Result<()> {
+    pub(crate) fn check_cancelled(&self) -> Result<()> {
         if self.cancel.is_cancelled() {
             return Err(AppError::Media(MediaError::Cancelled));
         }
@@ -210,13 +221,13 @@ impl SmartContext {
             .ok_or_else(|| AppError::missing(format!("clip {id} does not exist")))
     }
 
-    fn info(&self, asset: Id) -> Result<&AssetInfo> {
+    pub(crate) fn info(&self, asset: Id) -> Result<&AssetInfo> {
         self.assets
             .get(&asset)
             .ok_or_else(|| AppError::missing(format!("asset {asset} does not exist")))
     }
 
-    fn media_path(&self, asset: Id) -> Result<PathBuf> {
+    pub(crate) fn media_path(&self, asset: Id) -> Result<PathBuf> {
         let info = self.info(asset)?;
         if info.missing {
             return Err(AppError::state(format!("{} is missing", info.name)));
@@ -453,7 +464,7 @@ impl SmartContext {
     }
 
     /// The first picture of a video, or a still.
-    fn first_frame(&self, asset: Id) -> Result<Frame> {
+    pub(crate) fn first_frame(&self, asset: Id) -> Result<Frame> {
         let info = self.info(asset)?;
         let path = self.media_path(asset)?;
         match info.kind {
@@ -599,7 +610,7 @@ impl SmartContext {
     }
 
     /// Writes a picture made from an asset beside it, and returns its path in the project.
-    fn picture_file(&self, asset: Id, part: &str, picture: &Frame) -> Result<String> {
+    pub(crate) fn picture_file(&self, asset: Id, part: &str, picture: &Frame) -> Result<String> {
         let name = &self.info(asset)?.name;
         let stem = Path::new(name).file_stem().unwrap_or(name.as_ref());
         let stem: String = stem
@@ -1120,6 +1131,7 @@ impl EditorState {
             Box::new(|_, _| ()),
         );
         let context = context.with_cutout(self.cutout_of(request)?);
+        let context = context.with_finder(self.finder_of(request)?);
         let plan = context.plan(request)?;
         self.apply_smart(plan)
     }
@@ -1127,7 +1139,7 @@ impl EditorState {
     /// Applies a finished plan as one undo step, unless the clip it was made for changed.
     pub(crate) fn apply_smart(&mut self, plan: SmartPlan) -> Result<Outcome> {
         if let Some(analysed) = &plan.analysed
-            && self.project().timeline.clip(analysed.id) != Some(analysed)
+            && self.project().clip(analysed.id) != Some(analysed)
         {
             return Err(AppError::state(
                 "the clip changed while it was being analysed; run the tool again",
@@ -1456,6 +1468,14 @@ impl EditorState {
         match self.model_installed(CUTOUT_MODEL).unwrap_or_default() {
             true => self.installed_cutout(false).map(Some),
             false => Ok(None),
+        }
+    }
+
+    /// What finds things, for a tool that looks for one.
+    pub(crate) fn finder_of(&mut self, request: &SmartRequest) -> Result<Option<Arc<dyn Finder>>> {
+        match request {
+            SmartRequest::Thing(wanted) if wanted.shape.is_none() => self.ready_to_find().map(Some),
+            _ => Ok(None),
         }
     }
 

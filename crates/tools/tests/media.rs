@@ -269,3 +269,86 @@ fn the_effect_of_a_call_is_known_before_it_runs() {
     );
     assert_eq!(effect("export", json!({ "name": "x" })), Effect::File);
 }
+
+/// Finds the left half of every picture.
+struct LeftHalf;
+
+impl reframe_session::pick::Finder for LeftHalf {
+    fn find(
+        &self,
+        _: &str,
+        _: &dyn Fn() -> reframe_session::error::Result<reframe_frame::Frame>,
+        points: &[reframe_neural::choose::Point],
+        _: Option<[f64; 4]>,
+    ) -> reframe_session::error::Result<Option<reframe_session::pick::Shape>> {
+        let [point] = points else {
+            return Ok(None);
+        };
+        assert!(
+            (point.at[0] - 0.25).abs() < 1e-6 && (point.at[1] - 0.5).abs() < 1e-6,
+            "{point:?}"
+        );
+        let corners = [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0], [0.0, 0.0]];
+        let points = corners.map(|[x, y]| [x, y, 1.0]).to_vec();
+        Ok(Some(reframe_session::pick::Shape {
+            outlines: vec![reframe_core::graphic::brush::Stroke {
+                points: reframe_core::graphic::brush::Track(points),
+                size: 0.002,
+                softness: 0.0,
+                strength: 1.0,
+                erase: false,
+                area: true,
+                color: None,
+            }],
+            bounds: [0.0, 0.0, 0.5, 1.0],
+        }))
+    }
+}
+
+#[test]
+fn an_agent_points_at_a_thing_and_it_becomes_a_layer() {
+    let mut bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("two.png");
+    let picture = reframe_frame::Frame::filled(400, 200, [90, 120, 60, 255]).unwrap();
+    std::fs::write(&file, reframe_media::encode_png(&picture).unwrap()).unwrap();
+    let media = bench.state.import_media(&[file]).unwrap().imported[0];
+    bench.edit(json!([{ "do": "still", "width": 1000, "height": 800, "name": "Card" }]));
+    let clip = bench.state.project().stills[0].clip.id.0;
+    let place = json!([{ "do": "place", "media": media.0, "name": "photo", "x": 100, "y": 200, "width": 800, "height": 400 }]);
+    let revision = bench.state.revision();
+    bench.ok(
+        "edit_graphic",
+        json!({ "label": "Photo", "base_revision": revision, "clip": clip, "edits": place }),
+    );
+
+    let ask = |more: serde_json::Value| {
+        let mut edit = json!({ "do": "pick_thing", "clip": clip, "node": "photo", "then": "layer", "name": "left" });
+        for (key, value) in more.as_object().unwrap() {
+            edit[key] = value.clone();
+        }
+        json!({ "label": "Lift it out", "edit": edit })
+    };
+    let models = tempfile::tempdir().unwrap();
+    bench.state.set_models_dir(models.path().to_path_buf());
+    let error = bench.fails("smart_edit", ask(json!({ "on": [[300, 400]] })));
+    assert_eq!(error.code, Code::Missing);
+    bench.state.set_finder(std::sync::Arc::new(LeftHalf));
+    let error = bench.fails("smart_edit", ask(json!({ "on": [[30, 400]] })));
+    assert_eq!(error.code, Code::InvalidValue);
+    let error = bench.fails("smart_edit", ask(json!({ "frame": [1, 2, 3] })));
+    assert_eq!(error.field.as_deref(), Some("frame"));
+    bench.ok("smart_edit", ask(json!({ "on": [[300, 400]] })));
+    let graphic = bench.state.project().stills[0].graphic().unwrap();
+    let left = graphic
+        .nodes
+        .iter()
+        .find(|node| node.name == "left")
+        .unwrap();
+    assert!(left.by_agent && left.brush.is_some());
+    assert!(left.x == 100.0 && left.width.unwrap() < 430.0, "{left:?}");
+    assert!(
+        bench.state.selected_nodes().is_empty(),
+        "the user's selection is theirs"
+    );
+}

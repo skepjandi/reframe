@@ -382,6 +382,7 @@ ApplicationWindow {
                     auto_reframe: qsTr("The clip follows its subject"), color_match: qsTr("Matched the colour"),
                     beat_markers: qsTr("Added beat markers"), remove_silences: qsTr("Removed the silences"),
                     auto_cut: qsTr("Cut the videos to the music"),
+                    pick_thing: qsTr("The thing is ready"),
                     living_photo: data.layers === 2 ? qsTr("The photo moves in two layers")
                                 : data.model ? qsTr("The photo moves")
                                 : qsTr("The photo moves. No clear subject was found in it")
@@ -1933,6 +1934,7 @@ ApplicationWindow {
                             levelling: win.levelling
                             onLevelled: win.levelling = false
                             brushLook: win.brushLook
+                            pickAway: win.pickAway
                             takingFrom: win.takingFrom
                             onBrushLookPicked: look => win.brushLook = look
                             onTaken: win.takingFrom = false
@@ -2710,6 +2712,7 @@ ApplicationWindow {
     property string gradientPath: "" // whose handles are on the picture
     property int photoPart: -1 // the part of a photo whose handles are on the picture
     property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
+    property bool pickAway: false
     property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
     property bool takingFrom: false // the next press says where a repair takes from
     property bool levelling: false // the next drag over a photo draws a line that should be level
@@ -2794,6 +2797,10 @@ ApplicationWindow {
                     win.cropRatio = 0
                     win.levelling = false
                 }
+                if (action === "open_pick") {
+                    win.drawTool = "select"
+                    win.pickAway = false
+                }
                 if (action === "open_brush") {
                     win.drawTool = "select"
                     win.takingFrom = false
@@ -2802,6 +2809,8 @@ ApplicationWindow {
                 }
             }
             brushLook: win.brushLook
+            pickAway: win.pickAway
+            onPickAwayToggled: on => win.pickAway = on
             takingFrom: win.takingFrom
             onBrushLookPicked: look => win.brushLook = look
             onTakingToggled: on => win.takingFrom = on

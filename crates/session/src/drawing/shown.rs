@@ -48,6 +48,8 @@ pub struct GraphicJson {
     pub crop: Option<super::CropJson>,
     /// What is being painted on.
     pub brush: Option<super::BrushJson>,
+    /// What is being chosen in the selected picture.
+    pub pick: Option<crate::pick::PickJson>,
     /// Those of a single selected node, from the lowest.
     pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
@@ -367,6 +369,7 @@ impl EditorState {
             parts: self.parts_shown(),
             crop: self.crop_shown(),
             brush: self.brush_shown(),
+            pick: self.pick_shown(),
             gradients,
             touches: self.drawing.touches,
             touched,

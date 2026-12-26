@@ -52,6 +52,7 @@
 %1 needs at least one key (an empty list unbinds nothing)
 %1 needs text
 %1 needs true or false
+%1 places are enough
 %1 samples is not a whole number of %2-channel frames
 %1 seconds is not a usable duration
 %1: %2 (FFmpeg error %3)
@@ -84,6 +85,7 @@ a path cannot have more points than this
 a path goes on from one of its ends
 a path has 2 to %1 points
 a picture in it is damaged
+a place is not in the picture
 a project already exists in %1
 a project in no folder has no versions
 a quote is not closed
@@ -137,6 +139,7 @@ choose a point first
 choose a size
 choose either CRF or bitrate, not both
 choose some letters first
+choose something first
 choose the still that the layers are in
 choose two ends first
 clip %1 cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track
@@ -175,6 +178,7 @@ cut out the subject first
 degrees or a line are needed
 denominator must be non-zero
 domain minimum must be below domain maximum on every channel
+draw a frame around the thing
 draw a longer line
 expected %1 Hz / %2 ch, got %3 Hz / %4 ch
 feature unavailable in this build: %1
@@ -337,7 +341,9 @@ save the project first: the other editor reads its media folder
 save the project to a folder before adding this
 save the project to a folder before importing media
 saving the analysis
+say first in which picture to choose
 say first where to copy from: Alt and a click, or the button
+say where the thing is: places on it or a frame
 select a chart first
 select a clip first
 select a graphic first
@@ -373,6 +379,7 @@ starting the check
 starting the download
 starting the export thread
 starting the import thread
+starting to look
 still %1 does not exist
 stop or cancel the voice-over before switching projects
 stop the download first
@@ -384,6 +391,7 @@ that clip has no picture to match
 that clip has no video to analyse
 that clip has no visible frame
 that clip has too many frames to analyse
+that clip is no graphic
 that clip is not a photo
 that clip is too long to analyse in one go; split it into shorter clips
 that clip makes no sound
@@ -391,6 +399,7 @@ that is not a graphic
 that is not a picture of this project
 that is too long to analyse
 that is too many frames
+that layer is no picture
 that part is not in %1, which lasts %2 seconds
 that project is already open
 that track does not exist
@@ -408,6 +417,7 @@ the arguments must be a JSON object
 the brand kit has a value that is not allowed: %1
 the clip changed while it was being analysed; run the tool again
 the clip could not be split
+the clip does not exist
 the clip has no mask; add one with the set_mask action first
 the clip was removed while it was analysed
 the conversation could not be saved or read: %1
@@ -427,6 +437,8 @@ the graphic is too small to draw on
 the import created no asset
 the import needs %1 bytes of free space and %2 are free
 the import was cancelled
+the layer does not exist
+the layer is locked
 the layers could not be added
 the library has no %1
 the licence index %1 could not be read: %2
@@ -445,6 +457,7 @@ the microphone is in use already
 the model declined to answer
 the model did not write a skill: %1
 the model sent an empty answer
+the model that finds things is not installed
 the node cannot be changed: %1
 the numbers of the ease are out of range
 the old download
@@ -453,8 +466,10 @@ the other job
 the output is too large
 the patch does not match the project it is applied to
 the path has no points
+the picture could not be added
 the picture could not be kept
 the picture for the clipboard
+the picture is cut out already
 the picture is empty
 the preset %1 gives an invalid %2
 the preview scale must be 0.05 to 1, got %1
@@ -489,6 +504,7 @@ the server could not be started
 the server has no such tool
 the server needs sign-in
 the server took too long
+the size of the picture is not known
 the skill could not be saved: %1
 the sound thread did not start: %1
 the sources are too short to cut
@@ -535,6 +551,7 @@ there is no free folder name for the clips
 there is no free name for the picture
 there is no graphic
 there is no kind of project %1
+there is no layer %1 in this graphic
 there is no line there
 there is no mask shape %1
 there is no network
@@ -563,6 +580,7 @@ there is no video under the playhead to follow
 there is no voice preset %1
 there is no way to arrange %1
 there is not enough space: it needs %1 MB and %2 MB are free
+there is nothing at this place
 there is nothing to discard
 there is nothing to export
 there is nothing to import
@@ -596,6 +614,7 @@ this note is there already
 this part is gone
 this photo is too small to work on
 this picture is gone
+this place is not in the picture
 this project has no folder yet; use save_project_as
 this project has no room for a draft
 this project is open; start or open another one before deleting it
@@ -633,6 +652,7 @@ unknown parameter `%1`
 unknown preset %1
 unsaved edits from a crashed session are waiting; recover or discard them first
 wait until %1 is done, or cancel it
+wait until it is found
 waveform size out of range
 what arrived is not the file it should be, so it was deleted
 writing down the words
