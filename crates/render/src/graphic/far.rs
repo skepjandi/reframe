@@ -155,6 +155,32 @@ pub fn intersect(mask: &mut Mask, path: &Path, place: Transform) {
     }
 }
 
+/// `mask`, or everything, inside or outside of a shape.
+pub fn side(
+    mask: Option<&Mask>,
+    (width, height): (u32, u32),
+    path: &Path,
+    rule: FillRule,
+    place: Transform,
+    inside: bool,
+) -> Option<Mask> {
+    let mut own = Mask::new(width, height)?;
+    match reach(path, 0.0, place, (width, height)) {
+        Reach::Near => own.fill_path(path, rule, true, place),
+        Reach::Cut(path) => own.fill_path(&path, rule, true, Transform::identity()),
+        Reach::Outside => {}
+    }
+    if !inside {
+        own.invert();
+    }
+    if let Some(mask) = mask {
+        for (own, other) in own.data_mut().iter_mut().zip(mask.data()) {
+            *own = ((u16::from(*own) * u16::from(*other) + 127) / 255) as u8;
+        }
+    }
+    Some(own)
+}
+
 /// `tiny-skia` rounds a picture that is only moved, and not scaled, to whole pixels: what moves slowly
 /// would jerk. With a scale that is off by nothing one can see it does not.
 pub fn between_pixels(place: Transform) -> Transform {

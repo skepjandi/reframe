@@ -60,6 +60,11 @@ fn difference(a: &Pixmap, b: &Pixmap) -> f64 {
     far.count() as f64 / 80_000.0
 }
 
+/// No text is combined with shapes in these.
+fn write(graphic: &Graphic) -> (String, Vec<String>) {
+    super::write(graphic, &|_, _, _, _, _| None)
+}
+
 #[test]
 fn drawings_look_as_in_the_reference() {
     let fades = r##"<defs>
@@ -89,7 +94,7 @@ fn drawings_look_as_in_the_reference() {
         let file = svg(&body);
         let made = read_ok(&file);
         assert_eq!(made.notes, Vec::<String>::new(), "{name}");
-        let (again, missing) = super::write(&made.graphic);
+        let (again, missing) = write(&made.graphic);
         assert_eq!(missing, Vec::<String>::new(), "{name}");
         let reference = drawn(&file);
         let seen = reference.data().iter().filter(|byte| **byte > 0).count();
@@ -97,7 +102,7 @@ fn drawings_look_as_in_the_reference() {
         let far = difference(&reference, &drawn(&again));
         assert!(far < 0.01, "{name}: {:.1}% differs\n{again}", far * 100.0);
         // Once more, so that an agent can change what was written.
-        let twice = super::write(&read_ok(&again).graphic).0;
+        let twice = write(&read_ok(&again).graphic).0;
         let far = difference(&reference, &drawn(&twice));
         assert!(far < 0.015, "{name}, twice: {:.1}% differs", far * 100.0);
         accepted(made);
@@ -142,7 +147,7 @@ fn names_and_groups_stay() {
     assert_eq!((car.x, car.y, car.width), (40.0, 50.0, Some(60.0)));
     assert_eq!((car.children()[1].x, car.children()[1].y), (40.0, 0.0));
 
-    let written = super::write(&made.graphic).0;
+    let written = write(&made.graphic).0;
     for part in [
         r#"id="left-wheel" data-node="2""#,
         r#"viewBox="0 0 200 100""#,
@@ -194,7 +199,7 @@ fn text_stays_text() {
         "{:?}",
         made.notes
     );
-    let written = super::write(&made.graphic).0;
+    let written = write(&made.graphic).0;
     assert!(written.contains("Fish &amp; chips"), "{written}");
     accepted(made);
 }
@@ -277,7 +282,7 @@ fn a_graphic_of_the_app_can_be_written() {
     );
     let mut graphic = Graphic::new(200.0, 100.0);
     graphic.nodes = vec![star, shown];
-    let (file, notes) = super::write(&graphic);
+    let (file, notes) = write(&graphic);
     assert!(
         notes.is_empty() && file.contains(r#"id="a--star-" data-node="7""#),
         "{file}"
@@ -301,7 +306,7 @@ proptest! {
             bytes.truncate(cut % length);
         }
         if let Ok(made) = super::read(&bytes) {
-            let _ = super::write(&made.graphic);
+            let _ = write(&made.graphic);
             accepted(made);
         }
     }
@@ -525,12 +530,12 @@ fn pictures_of_the_project_are_read_and_written_by_their_number() {
     );
     assert!(first.pictures.is_empty());
 
-    let (text, notes) = super::write_with_media(&first.graphic);
+    let (text, notes) = super::write_with_media(&first.graphic, &|_, _, _, _, _| None);
     assert!(notes.is_empty(), "{notes:?}");
     let again = super::read_with_media(text.as_bytes(), &media).unwrap();
     assert_eq!(read(&again.graphic), shown, "{text}");
     // A file for other programs has no numbers of ours in it.
-    let (text, notes) = super::write(&first.graphic);
+    let (text, notes) = write(&first.graphic);
     assert!(!text.contains("media:") && !notes.is_empty());
     for bad in [
         "file:///etc/passwd",
@@ -543,4 +548,114 @@ fn pictures_of_the_project_are_read_and_written_by_their_number() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn combined_shapes_are_written_as_what_they_come_to() {
+    use reframe_core::graphic::combine::Combine;
+    let shape = |kind, x: f64, w: f64| Node {
+        fill: Some(Paint::solid(Rgba::new(10, 20, 30, 255))),
+        ..Node::new(kind).at(x, 0.0, w, 100.0)
+    };
+    let kind = NodeKind::Group {
+        stack: None,
+        clip: false,
+        combine: Some(Combine::Subtract),
+        children: vec![
+            shape(NodeKind::Ellipse {}, 0.0, 100.0),
+            shape(NodeKind::Rectangle { corner_radius: 0.0 }, 50.0, 100.0),
+        ],
+    };
+    let half = Node {
+        name: "half".into(),
+        fill: Some(Paint::solid(Rgba::new(200, 0, 0, 255))),
+        ..Node::new(kind).at(20.0, 30.0, 150.0, 100.0)
+    };
+    let graphic = Graphic {
+        nodes: vec![half],
+        ..Graphic::new(200.0, 200.0)
+    };
+    let (file, notes) = write(&graphic);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(file.matches("<path").count(), 1, "{file}");
+    assert!(!file.contains("<g") && file.contains("#c80000"), "{file}");
+    let back = read_ok(&file).graphic;
+    let node = &back.nodes[0];
+    assert!((node.x - 20.0).abs() < 0.2 && (node.width.unwrap() - 50.0).abs() < 0.2);
+}
+
+#[test]
+fn several_fills_and_lines_beside_the_edge_are_written() {
+    use reframe_core::graphic::{Coat, LineAlign, Outline};
+    use reframe_core::visual::BlendMode;
+    let coat = |look, opacity, blend, hidden| Coat {
+        look,
+        opacity,
+        blend,
+        hidden,
+    };
+    let red = Rgba::new(200, 0, 0, 255);
+    let line = |align| Outline {
+        align,
+        ..Outline::new(red, 10.0)
+    };
+    let square = |fills, stroke, x: f64| Node {
+        fill: Some(Paint::solid(Rgba::new(0, 0, 200, 255))),
+        fills,
+        stroke,
+        ..Node::new(NodeKind::Rectangle { corner_radius: 0.0 }).at(x, 20.0, 40.0, 40.0)
+    };
+    let half = coat(Paint::solid(red), 0.5, BlendMode::Normal, false);
+    let unseen = coat(Paint::solid(Rgba::WHITE), 1.0, BlendMode::Normal, true);
+    let mut round = square(vec![], None, 150.0);
+    round.corners = Some([20.0, 0.0, 0.0, 0.0]);
+    let graphic = Graphic {
+        nodes: vec![
+            square(vec![half, unseen], None, 0.0),
+            square(vec![], Some(line(LineAlign::Inside)), 50.0),
+            square(vec![], Some(line(LineAlign::Outside)), 100.0),
+            round,
+        ],
+        ..Graphic::new(200.0, 100.0)
+    };
+    let (file, notes) = write(&graphic);
+    assert!(notes.is_empty(), "{notes:?}");
+    let seen = drawn(&file);
+    let at = |x: u32, y: u32| {
+        let by = seen.width() / 200;
+        let color = seen.pixel(x * by + by / 2, y * by).unwrap().demultiply();
+        [color.red(), color.green(), color.blue(), color.alpha()]
+    };
+    let (red, blue) = ([200, 0, 0, 255], [0, 0, 200, 255]);
+    assert_eq!(at(20, 40), [100, 0, 100, 255]);
+    assert_eq!([at(47, 40), at(55, 40), at(65, 40)], [[0; 4], red, blue]);
+    assert_eq!([at(95, 40), at(103, 40)], [red, blue]);
+    assert_eq!([at(152, 22), at(187, 22)], [[0; 4], blue]);
+    // And again as a drawing that looks the same.
+    let (again, _) = write(&read_ok(&file).graphic);
+    assert!(difference(&seen, &drawn(&again)) < 0.01, "{again}");
+}
+
+#[test]
+fn a_gradient_around_a_point_is_named_as_lost() {
+    let stop = |at| reframe_core::graphic::Stop {
+        at,
+        color: Rgba::new(9, 9, 9, 255),
+    };
+    let paint = Paint::Angular {
+        center: [0.5; 2],
+        angle: 0.0,
+        stops: vec![stop(0.0), stop(1.0)],
+    };
+    let node = Node {
+        fill: Some(paint),
+        ..Node::new(NodeKind::Ellipse {}).at(0.0, 0.0, 50.0, 50.0)
+    };
+    let graphic = Graphic {
+        nodes: vec![node],
+        ..Graphic::new(100.0, 100.0)
+    };
+    let (file, notes) = write(&graphic);
+    assert_eq!(notes, ["Gradients around a point are one colour."]);
+    assert!(file.contains("#090909"), "{file}");
 }

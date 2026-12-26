@@ -1202,6 +1202,7 @@ impl EditorState {
 
     pub(crate) fn step_back(&mut self) -> Result<bool> {
         self.end_gesture();
+        self.forget_crop();
         let step = self.doc.undo()?;
         self.after_step(step.as_ref(), "undo");
         Ok(step.is_some())
@@ -1214,6 +1215,7 @@ impl EditorState {
 
     pub(crate) fn step_forward(&mut self) -> Result<bool> {
         self.end_gesture();
+        self.forget_crop();
         let step = self.doc.redo()?;
         self.after_step(step.as_ref(), "redo");
         Ok(step.is_some())
@@ -1745,6 +1747,9 @@ impl EditorState {
         if let Some(unkeyed) = self.unkeyed {
             show_as_the_key_sees_it(Arc::make_mut(&mut project), unkeyed);
         }
+        if self.changes_pictures() {
+            self.photo_view(Arc::make_mut(&mut project));
+        }
         if let Some(color) = self.tried_color {
             Arc::make_mut(&mut project).canvas.color = color;
         }
@@ -1824,7 +1829,7 @@ impl EditorState {
     /// that switched the cutout on. Without it the picture's own error says so.
     pub(crate) fn load_cutout_if_used(&mut self) {
         if self.cutout.is_none()
-            && uses_cutout(&self.project().timeline)
+            && uses_cutout(self.project())
             && let Ok(resolver) = self.installed_cutout(false)
         {
             self.cutout = Some(resolver);
@@ -1935,7 +1940,7 @@ impl EditorState {
     }
 
     fn cutout_for_export(&self) -> Result<Option<Arc<dyn CutoutResolver>>> {
-        let uses = uses_cutout(&self.project().timeline);
+        let uses = cuts_out(&self.project().timeline);
         uses.then(|| self.export_cutout()).transpose()
     }
 
@@ -2650,11 +2655,17 @@ pub fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
 }
 
 /// Whether any clip, nested ones included, has its background cut out.
-pub(crate) fn uses_cutout(timeline: &Timeline) -> bool {
+pub(crate) fn uses_cutout(project: &Project) -> bool {
+    let mut stills = project.stills.iter().filter_map(|still| still.graphic());
+    stills.any(|graphic| graphic.cuts_out()) || cuts_out(&project.timeline)
+}
+
+fn cuts_out(timeline: &Timeline) -> bool {
     timeline.tracks().any(|(track, _)| {
         track.clips.iter().any(|clip| {
             clip.cutout
-                || matches!(&clip.kind, ClipKind::Compound { timeline } if uses_cutout(timeline))
+                || matches!(&clip.kind, ClipKind::Graphic(graphic) if graphic.cuts_out())
+                || matches!(&clip.kind, ClipKind::Compound { timeline } if cuts_out(timeline))
         })
     })
 }

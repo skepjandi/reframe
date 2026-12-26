@@ -165,8 +165,19 @@ pub struct Gradient {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GradientShape {
-    Linear { from: [f32; 2], to: [f32; 2] },
-    Radial { center: [f32; 2], radius: f32 },
+    Linear {
+        from: [f32; 2],
+        to: [f32; 2],
+    },
+    Radial {
+        center: [f32; 2],
+        radius: f32,
+    },
+    /// Clockwise around the centre; `turn` is where it starts from the right, in turns.
+    Angular {
+        center: [f32; 2],
+        turn: f32,
+    },
 }
 
 impl Gradient {
@@ -179,6 +190,10 @@ impl Gradient {
             }
             GradientShape::Radial { center, radius } => {
                 (x - center[0]).hypot(y - center[1]) / radius.max(f32::MIN_POSITIVE)
+            }
+            GradientShape::Angular { center, turn } => {
+                let angle = (y - center[1]).atan2(x - center[0]);
+                (angle / std::f32::consts::TAU - turn).rem_euclid(1.0)
             }
         };
         let after = self.stops.partition_point(|(at, _)| *at <= along);

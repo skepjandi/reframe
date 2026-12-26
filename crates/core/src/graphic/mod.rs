@@ -7,13 +7,17 @@
 
 pub mod affine;
 pub mod arrange;
+pub mod brush;
 pub mod chart;
+pub mod combine;
 pub mod control;
 pub mod device;
 pub(crate) mod edit;
 pub mod hand;
 pub mod layout;
 pub mod path;
+pub mod photo;
+pub mod points;
 pub mod trace;
 
 use std::collections::{BTreeMap, HashSet};
@@ -23,13 +27,16 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use self::chart::Chart;
+use self::combine::Combine;
 use self::control::Control;
 use crate::camera::{self, Camera};
 use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
-use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
+use crate::visual::{
+    AdjustmentParam, BlendMode, FieldResult, check, in_range, is_default, is_one, one,
+};
 use hand::{Hand, MAX_SCROLL, Mark, Particles};
 
 use device::{Device, Screen};
@@ -41,6 +48,8 @@ pub const MAX_DEPTH: usize = 16;
 pub const MAX_PATH_BYTES: usize = 1024 * 1024;
 pub const MAX_STOPS: usize = 16;
 pub const MAX_DASHES: usize = 16;
+/// Fills, and lines, of one shape.
+pub const MAX_COATS: usize = 8;
 pub const MAX_SIDE: f64 = 32_768.0;
 const MAX_POSITION: f64 = 100_000.0;
 
@@ -116,6 +125,30 @@ pub enum Hold {
 pub struct Pin {
     pub x: Hold,
     pub y: Hold,
+}
+
+/// Whether a node in a row or column takes the room that is left there, across and down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Grow {
+    pub x: bool,
+    pub y: bool,
+}
+
+/// One more fill or line of a shape, above those before it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Coat<T> {
+    pub look: T,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    /// With what the shape has below it, not with what lies under the shape.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blend: BlendMode,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
 }
 
 /// Cuts a node to the shape of the node beside it with this id, which is not drawn itself.
@@ -206,6 +239,25 @@ pub struct Node {
     pub fill: Option<Paint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<Outline>,
+    /// More fills over `fill`, from the bottom to the top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<Coat<Paint>>,
+    /// More lines over `stroke`, from the bottom to the top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<Coat<Outline>>,
+    /// Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left
+    /// corner, in place of `corner_radius`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<[f64; 4]>,
+    /// Pictures only: how it is cropped, and its light and colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<Box<photo::Photo>>,
+    /// In a row or column only: takes the room that is left there, in place of its own size.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grow: Grow,
+    /// Which parts are seen, painted. Places are fractions of its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Box<brush::Brush>>,
     /// Drawn as if by hand. Not for groups: each thing is drawn by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand: Option<Hand>,
@@ -226,6 +278,9 @@ pub enum NodeKind {
         /// Hides what lies outside the group's box.
         #[serde(default, skip_serializing_if = "is_default")]
         clip: bool,
+        /// Makes one shape of the shapes, texts and groups in it, with the group's own fill and line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combine: Option<Combine>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         children: Vec<Node>,
     },
@@ -262,6 +317,11 @@ pub enum NodeKind {
     /// Has no place of its own: it lies on what it marks. Drawn with the stroke.
     Mark(Mark),
     Particles(Particles),
+    /// Painted by hand in its box, over which it may reach.
+    Painting {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        strokes: Vec<brush::Stroke>,
+    },
     Image {
         asset: Id,
         #[serde(default, skip_serializing_if = "is_default")]
@@ -329,6 +389,25 @@ pub struct Stack {
     /// Across the direction.
     #[serde(default, skip_serializing_if = "is_default")]
     pub align: Place,
+    /// Room inside of the group's edges: top, right, bottom and left.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub padding: [f64; 4],
+    /// Goes on in another row or column when the group's size is used up. The gap is between them, too.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wrap: bool,
+}
+
+impl Stack {
+    /// One after the other with nothing between them.
+    pub fn new(direction: Direction) -> Stack {
+        Stack {
+            direction,
+            gap: 0.0,
+            align: Place::Center,
+            padding: [0.0; 4],
+            wrap: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +437,15 @@ pub enum Paint {
         radius: f64,
         stops: Vec<Stop>,
     },
+    /// Runs clockwise around the centre.
+    Angular {
+        center: [f64; 2],
+        /// Where it starts, in clockwise degrees from the right. Always written, so that a paint put in place
+        /// of another one takes nothing of that.
+        #[serde(default)]
+        angle: f64,
+        stops: Vec<Stop>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -379,6 +467,9 @@ pub struct Outline {
     pub cap: Cap,
     #[serde(default, skip_serializing_if = "is_default")]
     pub join: Join,
+    /// Where it lies on a closed shape. An open line, one drawn by hand and a mark lie in the middle.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: LineAlign,
     /// Lengths of dashes and gaps in turn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dash: Vec<f64>,
@@ -402,6 +493,17 @@ pub enum Cap {
     Butt,
     Round,
     Square,
+}
+
+/// Which side of the edge a line is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LineAlign {
+    #[default]
+    Center,
+    Inside,
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -461,10 +563,42 @@ pub enum NodeProperty {
     DeviceGlare,
     DeviceScroll,
     DeviceFinish,
+    /// Light and colour of a picture.
+    Adjust(AdjustmentParam),
+    CropLeft,
+    CropTop,
+    CropRight,
+    CropBottom,
+    Straighten,
+    /// Which part of a picture that is larger than its box is seen.
+    FocusX,
+    FocusY,
 }
 
 impl NodeProperty {
-    pub const ALL: [NodeProperty; 30] = [
+    /// Those of a [`photo::Photo`].
+    pub const PHOTO: [NodeProperty; 19] = [
+        NodeProperty::Adjust(AdjustmentParam::Brightness),
+        NodeProperty::Adjust(AdjustmentParam::Contrast),
+        NodeProperty::Adjust(AdjustmentParam::Saturation),
+        NodeProperty::Adjust(AdjustmentParam::Exposure),
+        NodeProperty::Adjust(AdjustmentParam::Temperature),
+        NodeProperty::Adjust(AdjustmentParam::Tint),
+        NodeProperty::Adjust(AdjustmentParam::Highlights),
+        NodeProperty::Adjust(AdjustmentParam::Shadows),
+        NodeProperty::Adjust(AdjustmentParam::Sharpen),
+        NodeProperty::Adjust(AdjustmentParam::Vignette),
+        NodeProperty::Adjust(AdjustmentParam::Grain),
+        NodeProperty::Adjust(AdjustmentParam::Hue),
+        NodeProperty::CropLeft,
+        NodeProperty::CropTop,
+        NodeProperty::CropRight,
+        NodeProperty::CropBottom,
+        NodeProperty::Straighten,
+        NodeProperty::FocusX,
+        NodeProperty::FocusY,
+    ];
+    const OTHERS: [NodeProperty; 30] = [
         NodeProperty::Position,
         NodeProperty::Width,
         NodeProperty::Height,
@@ -496,6 +630,10 @@ impl NodeProperty {
         NodeProperty::DeviceScroll,
         NodeProperty::DeviceFinish,
     ];
+
+    pub fn all() -> impl Iterator<Item = NodeProperty> {
+        NodeProperty::OTHERS.into_iter().chain(NodeProperty::PHOTO)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -529,6 +667,27 @@ impl NodeProperty {
             NodeProperty::DeviceGlare => "device.glare",
             NodeProperty::DeviceScroll => "device.scroll",
             NodeProperty::DeviceFinish => "device.finish",
+            NodeProperty::Adjust(param) => match param {
+                AdjustmentParam::Brightness => "photo.brightness",
+                AdjustmentParam::Contrast => "photo.contrast",
+                AdjustmentParam::Saturation => "photo.saturation",
+                AdjustmentParam::Exposure => "photo.exposure",
+                AdjustmentParam::Temperature => "photo.temperature",
+                AdjustmentParam::Tint => "photo.tint",
+                AdjustmentParam::Highlights => "photo.highlights",
+                AdjustmentParam::Shadows => "photo.shadows",
+                AdjustmentParam::Sharpen => "photo.sharpen",
+                AdjustmentParam::Vignette => "photo.vignette",
+                AdjustmentParam::Grain => "photo.grain",
+                AdjustmentParam::Hue => "photo.hue",
+            },
+            NodeProperty::CropLeft => "photo.crop_left",
+            NodeProperty::CropTop => "photo.crop_top",
+            NodeProperty::CropRight => "photo.crop_right",
+            NodeProperty::CropBottom => "photo.crop_bottom",
+            NodeProperty::Straighten => "photo.straighten",
+            NodeProperty::FocusX => "photo.focus_x",
+            NodeProperty::FocusY => "photo.focus_y",
         }
     }
 
@@ -563,7 +722,15 @@ impl NodeProperty {
             NodeProperty::DeviceZoom => device::ZOOM.into(),
             NodeProperty::DeviceLens => device::LENS.into(),
             NodeProperty::DeviceLight => (-device::MAX_LIGHT, device::MAX_LIGHT),
+            NodeProperty::Adjust(param) => param.range(),
+            NodeProperty::CropLeft
+            | NodeProperty::CropTop
+            | NodeProperty::CropRight
+            | NodeProperty::CropBottom => (0.0, 0.99),
+            NodeProperty::Straighten => (-photo::MAX_STRAIGHTEN, photo::MAX_STRAIGHTEN),
             NodeProperty::Opacity
+            | NodeProperty::FocusX
+            | NodeProperty::FocusY
             | NodeProperty::DeviceShadow
             | NodeProperty::DeviceGlare
             | NodeProperty::DeviceScroll
@@ -591,7 +758,7 @@ impl fmt::Display for NodeProperty {
 impl FromStr for NodeProperty {
     type Err = ();
     fn from_str(text: &str) -> Result<Self, ()> {
-        let mut all = NodeProperty::ALL.into_iter();
+        let mut all = NodeProperty::all();
         all.find(|p| p.name() == text).ok_or(())
     }
 }
@@ -626,6 +793,10 @@ impl Graphic {
     }
 
     /// Every node, each before its children.
+    pub(crate) fn needs_v8(&self) -> bool {
+        self.nodes.iter().any(Node::needs_v8)
+    }
+
     pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
         self.nodes.iter().for_each(|node| node.visit(f));
     }
@@ -653,6 +824,20 @@ impl Graphic {
             _ => {}
         });
         found
+    }
+
+    /// The LUTs of its pictures.
+    pub fn luts(&self) -> Vec<Id> {
+        let mut found = Vec::new();
+        self.visit(&mut |node| found.extend(node.photo.as_ref().and_then(|photo| photo.lut)));
+        found
+    }
+
+    /// Whether it shows only the subject of a picture, which needs a model.
+    pub fn cuts_out(&self) -> bool {
+        let mut any = false;
+        self.visit(&mut |node| any |= node.photo.as_ref().is_some_and(|photo| photo.cutout));
+        any
     }
 
     /// The videos and pictures on screens of devices.
@@ -774,6 +959,30 @@ impl Paint {
         }
     }
 
+    /// The colours of a gradient.
+    pub fn stops(&self) -> Option<&[Stop]> {
+        match self {
+            Paint::Solid { .. } => None,
+            Paint::Linear { stops, .. }
+            | Paint::Radial { stops, .. }
+            | Paint::Angular { stops, .. } => Some(stops),
+        }
+    }
+
+    pub fn stops_mut(&mut self) -> Option<&mut Vec<Stop>> {
+        match self {
+            Paint::Solid { .. } => None,
+            Paint::Linear { stops, .. }
+            | Paint::Radial { stops, .. }
+            | Paint::Angular { stops, .. } => Some(stops),
+        }
+    }
+
+    /// Whether builds before format version 8 cannot read it.
+    pub(crate) fn needs_v8(&self) -> bool {
+        matches!(self, Paint::Angular { .. })
+    }
+
     pub(crate) fn validate(&self) -> FieldResult {
         let point = |p: &[f64; 2]| p.iter().all(|v| in_range(*v, -10.0, 10.0));
         let stops = match self {
@@ -789,6 +998,15 @@ impl Paint {
             } => {
                 check(point(center), "paint.points")?;
                 check(in_range(*radius, 0.001, 10.0), "paint.radius")?;
+                stops
+            }
+            Paint::Angular {
+                center,
+                angle,
+                stops,
+            } => {
+                check(point(center), "paint.points")?;
+                check(in_range(*angle, -360.0, 360.0), "paint.angle")?;
                 stops
             }
         };
@@ -808,6 +1026,7 @@ impl Outline {
             width,
             cap: Cap::Butt,
             join: Join::Miter,
+            align: LineAlign::Center,
             dash: Vec::new(),
             dash_offset: 0.0,
             trim_start: 0.0,
@@ -867,6 +1086,12 @@ impl Node {
             shadow: None,
             fill: None,
             stroke: None,
+            fills: Vec::new(),
+            strokes: Vec::new(),
+            corners: None,
+            photo: None,
+            grow: Grow::default(),
+            brush: None,
             hand: None,
             scroll: None,
         }
@@ -894,6 +1119,7 @@ impl Node {
 
     pub fn group(children: Vec<Node>) -> Node {
         Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children,
@@ -980,8 +1206,106 @@ impl Node {
             | P::DeviceShadow
             | P::DeviceGlare
             | P::DeviceScroll => device?.number(property)?,
+            P::Adjust(_)
+            | P::CropLeft
+            | P::CropTop
+            | P::CropRight
+            | P::CropBottom
+            | P::Straighten
+            | P::FocusX
+            | P::FocusY => match self.kind {
+                NodeKind::Image { .. } => match &self.photo {
+                    Some(photo) => photo.get(property)?,
+                    None => photo::Photo::default().get(property)?,
+                },
+                _ => return None,
+            },
         };
         Some(number.into())
+    }
+
+    /// Whether it can be combined with others.
+    pub fn has_area(&self) -> bool {
+        match &self.kind {
+            NodeKind::Rectangle { .. }
+            | NodeKind::Ellipse {}
+            | NodeKind::Polygon { .. }
+            | NodeKind::Path { .. }
+            | NodeKind::Text { .. } => true,
+            NodeKind::Group { children, .. } => children.iter().all(Node::has_area),
+            _ => false,
+        }
+    }
+
+    /// How what is in it is made one shape.
+    pub fn combined(&self) -> Option<Combine> {
+        match self.kind {
+            NodeKind::Group { combine, .. } => combine,
+            _ => None,
+        }
+    }
+
+    /// Whether builds before format version 8 cannot read it.
+    fn needs_v8(&self) -> bool {
+        let line = |line: &Outline| line.align != LineAlign::Center || line.paint.needs_v8();
+        let inside = match &self.kind {
+            NodeKind::Group {
+                stack: Some(stack), ..
+            } => stack.wrap || stack.padding != [0.0; 4],
+            NodeKind::Text { content, .. } => content.needs_v8(),
+            NodeKind::Painting { .. } => true,
+            _ => false,
+        };
+        inside
+            || self.combined().is_some()
+            || self.corners.is_some()
+            || self.photo.is_some()
+            || self.brush.is_some()
+            || self.grow != Grow::default()
+            || !(self.fills.is_empty() && self.strokes.is_empty())
+            || self.fill.as_ref().is_some_and(Paint::needs_v8)
+            || self.stroke.as_ref().is_some_and(line)
+            || self.children().iter().any(Node::needs_v8)
+    }
+
+    /// The radii of the corners as they are seen in a box of this size: upper left, upper right, lower
+    /// right, lower left. `radius` is the one for all of them.
+    pub fn radii(&self, [w, h]: [f64; 2], radius: f64) -> [f64; 4] {
+        let radii = self.corners.unwrap_or([radius; 4]).map(|r| r.max(0.0));
+        let [a, b, c, d] = radii;
+        // Two that meet get smaller, all by as much.
+        let sides = [(w, a + b), (h, b + c), (w, c + d), (h, d + a)];
+        let by = sides
+            .into_iter()
+            .filter(|(side, both)| both > side)
+            .map(|(side, both)| side / both)
+            .fold(1.0, f64::min);
+        radii.map(|r| r * by)
+    }
+
+    /// Every fill that is seen, from the bottom to the top.
+    pub fn all_fills(&self) -> impl Iterator<Item = &Paint> {
+        let more = self.fills.iter().filter(|coat| !coat.hidden);
+        self.fill.iter().chain(more.map(|coat| &coat.look))
+    }
+
+    /// Every line that is seen, from the bottom to the top.
+    pub fn all_strokes(&self) -> impl Iterator<Item = &Outline> {
+        let more = self.strokes.iter().filter(|coat| !coat.hidden);
+        self.stroke.iter().chain(more.map(|coat| &coat.look))
+    }
+
+    /// How far its lines reach out of its edge; `width` is what the lowest has now.
+    pub fn line_reach(&self, width: f64) -> f64 {
+        let out = |line: &Outline, width: f64| match line.align {
+            LineAlign::Center => width / 2.0,
+            LineAlign::Inside => 0.0,
+            LineAlign::Outside => width,
+        };
+        let lowest = self.stroke.as_ref().map_or(0.0, |line| out(line, width));
+        let more = self.strokes.iter().filter(|coat| !coat.hidden);
+        more.map(|coat| out(&coat.look, coat.look.width))
+            .fold(lowest, f64::max)
     }
 
     /// Everything about the node alone; its place in the tree is checked by the graphic.
@@ -1010,6 +1334,37 @@ impl Node {
         if let Some(stroke) = &self.stroke {
             stroke.validate()?;
         }
+        let coats = |more: usize, first: bool| more + usize::from(first) <= MAX_COATS;
+        check(coats(self.fills.len(), self.fill.is_some()), "node.fills")?;
+        check(
+            coats(self.strokes.len(), self.stroke.is_some()),
+            "node.strokes",
+        )?;
+        for coat in &self.fills {
+            P::Opacity.accepts(coat.opacity, "node.fills")?;
+            coat.look.validate()?;
+        }
+        for coat in &self.strokes {
+            P::Opacity.accepts(coat.opacity, "node.strokes")?;
+            coat.look.validate()?;
+        }
+        if let Some(corners) = self.corners {
+            let round = matches!(
+                self.kind,
+                NodeKind::Rectangle { .. } | NodeKind::Image { .. }
+            );
+            check(round, "node.corners")?;
+            for radius in corners {
+                P::CornerRadius.accepts(radius, "node.corners")?;
+            }
+        }
+        if let Some(photo) = &self.photo {
+            check(matches!(self.kind, NodeKind::Image { .. }), "node.photo")?;
+            photo.validate()?;
+        }
+        if let Some(brush) = &self.brush {
+            brush::validate_strokes(&brush.strokes)?;
+        }
         let sized = self.width.is_some() && self.height.is_some();
         let group = matches!(self.kind, NodeKind::Group { .. });
         if let Some(hand) = &self.hand {
@@ -1024,9 +1379,22 @@ impl Node {
             check(group && sized && speeds, "node.scroll")?;
         }
         let shape = match &self.kind {
-            NodeKind::Group { stack, .. } => {
+            NodeKind::Group {
+                stack,
+                combine,
+                children,
+                ..
+            } => {
                 let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
                 check(gap, "stack.gap")?;
+                let room = |s: &Stack| s.padding.iter().all(|v| in_range(*v, 0.0, MAX_SIDE));
+                check(stack.as_ref().is_none_or(room), "stack.padding")?;
+                if combine.is_some() {
+                    check(children.iter().all(Node::has_area), "group.combine")?;
+                    check(self.scroll.is_none(), "group.combine")?;
+                    // Its size may be that of what is in it.
+                    return Ok(());
+                }
                 false
             }
             NodeKind::Text { content, fit, .. } => {
@@ -1057,11 +1425,17 @@ impl Node {
             NodeKind::Ellipse {} => true,
             NodeKind::Mark(mark) => {
                 mark.validate()?;
-                check(self.fill.is_none(), "node.fill")?;
+                check(self.fill.is_none() && self.fills.is_empty(), "node.fill")?;
+                check(self.strokes.is_empty(), "node.strokes")?;
                 return check(self.stroke.is_some(), "node.stroke");
             }
             NodeKind::Particles(particles) => {
                 particles.validate()?;
+                check(sized, "node.size")?;
+                false
+            }
+            NodeKind::Painting { strokes } => {
+                brush::validate_strokes(strokes)?;
                 check(sized, "node.size")?;
                 false
             }
@@ -1082,7 +1456,9 @@ impl Node {
         };
         check(!shape || sized, "node.size")?;
         check(shape || self.fill.is_none(), "node.fill")?;
-        check(shape || self.stroke.is_none(), "node.stroke")
+        check(shape || self.stroke.is_none(), "node.stroke")?;
+        check(shape || self.fills.is_empty(), "node.fills")?;
+        check(shape || self.strokes.is_empty(), "node.strokes")
     }
 }
 
@@ -1125,7 +1501,7 @@ mod tests {
 
     #[test]
     fn property_names_round_trip() {
-        for property in NodeProperty::ALL {
+        for property in NodeProperty::all() {
             assert_eq!(property.name().parse(), Ok(property));
             let (min, max) = property.range();
             assert!(min < max);

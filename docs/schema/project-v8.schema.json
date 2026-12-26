@@ -824,6 +824,23 @@
       ],
       "type": "string"
     },
+    "Brush": {
+      "additionalProperties": false,
+      "description": "A mask that is painted.",
+      "properties": {
+        "full": {
+          "description": "It holds everything before the first stroke, and strokes that erase take from it.",
+          "type": "boolean"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/Stroke2"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "Camera": {
       "additionalProperties": false,
       "description": "Where the camera of a graphic is when no animation moves it.",
@@ -1731,6 +1748,54 @@
         }
       ]
     },
+    "Coat": {
+      "additionalProperties": false,
+      "description": "One more fill or line of a shape, above those before it.",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "description": "With what the shape has below it, not with what lies under the shape."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "look": {
+          "$ref": "#/$defs/Paint"
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "type": "object"
+    },
+    "Coat2": {
+      "additionalProperties": false,
+      "description": "One more fill or line of a shape, above those before it.",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "description": "With what the shape has below it, not with what lies under the shape."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "look": {
+          "$ref": "#/$defs/Outline"
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "type": "object"
+    },
     "ColorBlending": {
       "description": "How pictures are averaged: in transparency, blurs and resizing.",
       "oneOf": [
@@ -1847,6 +1912,30 @@
         }
       },
       "type": "object"
+    },
+    "Combine": {
+      "oneOf": [
+        {
+          "const": "unite",
+          "description": "Everything that is in one of them.",
+          "type": "string"
+        },
+        {
+          "const": "subtract",
+          "description": "The lowest without those above it.",
+          "type": "string"
+        },
+        {
+          "const": "intersect",
+          "description": "Only what is in all of them.",
+          "type": "string"
+        },
+        {
+          "const": "exclude",
+          "description": "What is in one of them and not in the next.",
+          "type": "string"
+        }
+      ]
     },
     "Control": {
       "additionalProperties": false,
@@ -2400,6 +2489,21 @@
       ],
       "type": "object"
     },
+    "Grow": {
+      "additionalProperties": false,
+      "description": "Whether a node in a row or column takes the room that is left there, across and down.",
+      "properties": {
+        "x": {
+          "default": false,
+          "type": "boolean"
+        },
+        "y": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Guides": {
       "additionalProperties": false,
       "description": "Where the lines lie, in pixels of the still from its left top corner.",
@@ -2930,6 +3034,15 @@
       },
       "type": "array"
     },
+    "LineAlign": {
+      "description": "Which side of the edge a line is on.",
+      "enum": [
+        "center",
+        "inside",
+        "outside"
+      ],
+      "type": "string"
+    },
     "Link": {
       "additionalProperties": false,
       "description": "Ties a clip to others that play in sync with it.",
@@ -2962,6 +3075,37 @@
       },
       "required": [
         "clip"
+      ],
+      "type": "object"
+    },
+    "LocalChange": {
+      "additionalProperties": false,
+      "description": "Adjustments of a part of a picture, after those of the whole.",
+      "properties": {
+        "adjustments": {
+          "$ref": "#/$defs/Adjustments"
+        },
+        "brush": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brush"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Painted, in place of the shape of `mask`."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "mask": {
+          "$ref": "#/$defs/Mask",
+          "description": "In the picture of the file, before it is turned and cropped."
+        }
+      },
+      "required": [
+        "mask"
       ],
       "type": "object"
     },
@@ -3280,6 +3424,30 @@
           "format": "double",
           "type": "number"
         },
+        "brush": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brush"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which parts are seen, painted. Places are fractions of its box."
+        },
+        "corners": {
+          "description": "Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left\ncorner, in place of `corner_radius`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "depth": {
           "description": "How much it moves with the camera of the graphic: 0 stays still, 1 moves with it, and more\nis in front. Only the topmost nodes have one.",
           "format": "double",
@@ -3295,6 +3463,17 @@
             }
           ],
           "description": "Shapes only; text has its own colours."
+        },
+        "fills": {
+          "description": "More fills over `fill`, from the bottom to the top.",
+          "items": {
+            "$ref": "#/$defs/Coat"
+          },
+          "type": "array"
+        },
+        "grow": {
+          "$ref": "#/$defs/Grow",
+          "description": "In a row or column only: takes the room that is left there, in place of its own size."
         },
         "hand": {
           "anyOf": [
@@ -3345,6 +3524,17 @@
         "opacity": {
           "format": "double",
           "type": "number"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Photo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pictures only: how it is cropped, and its light and colour."
         },
         "pin": {
           "$ref": "#/$defs/Pin"
@@ -3408,6 +3598,13 @@
             }
           ]
         },
+        "strokes": {
+          "description": "More lines over `stroke`, from the bottom to the top.",
+          "items": {
+            "$ref": "#/$defs/Coat2"
+          },
+          "type": "array"
+        },
         "width": {
           "description": "Absent: as big as the content. Text and groups only.",
           "format": "double",
@@ -3447,6 +3644,17 @@
             "clip": {
               "description": "Hides what lies outside the group's box.",
               "type": "boolean"
+            },
+            "combine": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Combine"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Makes one shape of the shapes, texts and groups in it, with the group's own fill and line."
             },
             "stack": {
               "anyOf": [
@@ -3683,6 +3891,26 @@
         },
         {
           "additionalProperties": false,
+          "description": "Painted by hand in its box, over which it may reach.",
+          "properties": {
+            "strokes": {
+              "items": {
+                "$ref": "#/$defs/Stroke2"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "painting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "asset": {
               "$ref": "#/$defs/Id"
@@ -3856,6 +4084,10 @@
     "Outline": {
       "additionalProperties": false,
       "properties": {
+        "align": {
+          "$ref": "#/$defs/LineAlign",
+          "description": "Where it lies on a closed shape. An open line, one drawn by hand and a mark lie in the middle."
+        },
         "cap": {
           "$ref": "#/$defs/Cap"
         },
@@ -3994,6 +4226,43 @@
             "type",
             "center",
             "radius",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Runs clockwise around the centre.",
+          "properties": {
+            "angle": {
+              "default": 0.0,
+              "description": "Where it starts, in clockwise degrees from the right. Always written, so that a paint put in place\nof another one takes nothing of that.",
+              "format": "double",
+              "type": "number"
+            },
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/Stop"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "angular",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
             "stops"
           ],
           "type": "object"
@@ -4160,6 +4429,93 @@
       ],
       "type": "object"
     },
+    "Photo": {
+      "additionalProperties": false,
+      "properties": {
+        "adjustments": {
+          "$ref": "#/$defs/Adjustments"
+        },
+        "crop": {
+          "$ref": "#/$defs/CropRect",
+          "description": "What is cut off, of the picture as it is turned and straightened."
+        },
+        "cutout": {
+          "description": "Only the subject is shown. Needs the model for that.",
+          "type": "boolean"
+        },
+        "cutout_strokes": {
+          "description": "Puts right what the model took for the subject or missed: strokes show, those that erase hide.",
+          "items": {
+            "$ref": "#/$defs/Stroke2"
+          },
+          "type": "array"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flip_h": {
+          "description": "Mirrored before it is turned.",
+          "type": "boolean"
+        },
+        "flip_v": {
+          "type": "boolean"
+        },
+        "focus": {
+          "description": "Which part is seen when it is larger than its box: 0 is the left or top, 1 the right or bottom.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "local": {
+          "items": {
+            "$ref": "#/$defs/LocalChange"
+          },
+          "type": "array"
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A LUT asset."
+        },
+        "repairs": {
+          "description": "Places covered with others, before anything else, one after the other.",
+          "items": {
+            "$ref": "#/$defs/Repair"
+          },
+          "type": "array"
+        },
+        "straighten": {
+          "description": "Clockwise degrees. The picture gets as much larger as it must to fill its corners.",
+          "format": "double",
+          "type": "number"
+        },
+        "turns": {
+          "description": "Clockwise quarter turns, 0 to 3.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "Pin": {
       "additionalProperties": false,
       "properties": {
@@ -4288,6 +4644,34 @@
       "required": [
         "num",
         "den"
+      ],
+      "type": "object"
+    },
+    "Repair": {
+      "additionalProperties": false,
+      "description": "Covers a part of a picture with another part of it.",
+      "properties": {
+        "from": {
+          "description": "From a covered place to the one that is seen there instead.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "heal": {
+          "description": "Matched to the light and colour around it.",
+          "type": "boolean"
+        },
+        "stroke": {
+          "$ref": "#/$defs/Stroke2"
+        }
+      },
+      "required": [
+        "stroke",
+        "from"
       ],
       "type": "object"
     },
@@ -4708,6 +5092,20 @@
         "gap": {
           "format": "double",
           "type": "number"
+        },
+        "padding": {
+          "description": "Room inside of the group's edges: top, right, bottom and left.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "wrap": {
+          "description": "Goes on in another row or column when the group's size is used up. The gap is between them, too.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -4841,6 +5239,48 @@
       "required": [
         "color",
         "width"
+      ],
+      "type": "object"
+    },
+    "Stroke2": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a painting. A mask has none."
+        },
+        "erase": {
+          "description": "Takes away instead of putting on.",
+          "type": "boolean"
+        },
+        "points": {
+          "$ref": "#/$defs/Track2"
+        },
+        "size": {
+          "description": "How broad it is where the pen presses fully.",
+          "format": "double",
+          "type": "number"
+        },
+        "softness": {
+          "description": "0 has a sharp edge, 1 fades from the middle on.",
+          "format": "double",
+          "type": "number"
+        },
+        "strength": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "points",
+        "size"
       ],
       "type": "object"
     },
@@ -5299,6 +5739,11 @@
         "clips"
       ],
       "type": "object"
+    },
+    "Track2": {
+      "description": "Points of a stroke with commas between: across, down and, where it is not 1, how hard it presses.",
+      "pattern": "^[-0-9. ,]+$",
+      "type": "string"
     },
     "Transform": {
       "additionalProperties": false,

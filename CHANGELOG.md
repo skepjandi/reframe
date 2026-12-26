@@ -19,6 +19,55 @@ All notable changes to reframe are documented here.
 - *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
 
 Not verified: a real request to a service, pictures and speech on Windows, Linux and phones.
+### feat(graphics): paint, hide and repair with a brush
+
+**Area:** `feat(graphics)`, `feat(app)`
+
+- **A brush for masks:** hide parts of any layer, paint where a change to a photo applies, and correct a cutout around hair. Size, softness and strength; a pen that presses harder paints broader (#312).
+- **A painting** is a layer with brush and eraser. Colours come from the picker, the project or the picture.
+- **Repair a spot** in a photo: reframe finds a fitting place nearby and matches its light and colour. *Copy from another place* takes exactly what you choose. No model is needed.
+- Everything is kept as strokes: undo goes stroke by stroke, and the photo's file never changes.
+
+### feat(graphics): edit photos
+
+**Area:** `feat(graphics)`, `feat(app)`, `feat(cli)`
+
+- **Crop on the picture:** drag edges and corners, keep a shape, straighten with a slider or a line, turn and mirror. What is cut off stays visible while you crop, and can be brought back later. A photo project gets the size of what is left (#311).
+- **Light and colour of a picture** in a design or photo: the panels for adjustments, curves, colour ranges, filters, LUTs and cutouts now work on the selected picture. Up to eight parts of it can be changed on their own.
+- *Hold to see the original* shows how it was. *Copy style* takes the look to other pictures.
+- A photo with more pixels than a picture can have is made smaller, and the app says so.
+- Exported pictures have no camera data. It can be kept, with or without the place.
+
+### feat(graphics): the everyday controls of a design tool
+
+**Area:** `feat(graphics)`, `feat(app)`
+
+- **Masks by hand.** *Use the upper layer as a mask* cuts the other selected layers to its shape; *Release the mask* gives them back. The list of layers shows which is which (#310).
+- **Gradients on the picture.** Start, end and colours are dragged; the *Draw* panel has them as a list. Gradients around a point are new.
+- **Colours.** Every colour field takes a colour from the picture, with a magnifier, and offers the colours that the project uses.
+- **Looks.** Lines lie inside, on or outside of the edge. Rectangles and pictures have a radius for each corner. A shape has up to eight fills and eight lines, each with its own strength and blending.
+- **Rows and columns** have room at their edges, break into more rows, and have parts that take the room that is left.
+- An agent sets all of it, too.
+
+### feat(graphics): combine shapes
+
+**Area:** `feat(graphics)`, `feat(core)`
+
+- Shapes and texts are united, cut out of each other, or kept only where they meet or do not (*Arrange* in *Draw*). They stay as they are in a group, so a hole can still be moved, and animated. The group has its own fill and line (#309).
+- Finding the place on a curve that is nearest to the pointer no longer misses narrow bends.
+- *Make one path* turns the result into a path with curves and few points. An SVG has the result, too.
+- An agent sets `combine` on a group.
+
+### feat(graphics): change the points of a path
+
+**Area:** `feat(graphics)`, `feat(core)`, `feat(tools)`
+
+- Double click a path or a shape, or press Enter, and drag its points and handles. Points can be added, deleted, made smooth or a corner, cut, joined and closed, and a line drawn by hand can get fewer of them (#308).
+- Points catch on each other, on guides and on what is around them. The keyboard does all of it: Tab goes from point to point, the arrows move them, and with Alt their handles.
+- The pen goes on from the end of the selected path, and is there on phones.
+- *Turn into a path* makes shapes and plain texts paths.
+- An agent gives a path a new outline with `d`.
+
 ### feat(ui): a canvas for photos and designs
 
 **Area:** `feat(ui)`, `feat(render)`, `feat(session)`

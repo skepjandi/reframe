@@ -4,10 +4,11 @@
 use std::path::{Path, PathBuf};
 
 use reframe_core::brand::Brand;
+use reframe_core::canvas::MIN_DIMENSION;
 use reframe_core::color::Role;
 use reframe_core::graphic::Graphic;
 use reframe_core::history::History;
-use reframe_core::still::{MAX_PIXELS, MAX_WIDTH, Still, canvas_like, everywhere, fits, purpose};
+use reframe_core::still::{Still, canvas_like, everywhere, fits, nearest_size, purpose};
 use reframe_core::store::ProjectStore;
 use reframe_core::{
     AssetKind, Canvas, FrameRate, Id, Operation, Project, ProjectKind, Rgba, Ticks, apply,
@@ -161,13 +162,10 @@ fn photo_size(photo: &Path) -> Result<(u32, u32)> {
     }
     let picture = ImageSource::open(photo)?;
     let frame = picture.frame_at(Ticks::ZERO);
-    let (width, height) = (f64::from(frame.width()), f64::from(frame.height()));
-    let most = (f64::from(MAX_WIDTH) / width)
-        .min(f64::from(reframe_core::canvas::MAX_DIMENSION) / height)
-        .min((MAX_PIXELS as f64 / (width * height)).sqrt())
-        .min(1.0);
-    let side = |side: f64| (side * most).floor() as u32;
-    let (width, height) = (side(width), side(height));
+    if frame.width().min(frame.height()) < MIN_DIMENSION {
+        return Err(AppError::invalid("this photo is too small to work on"));
+    }
+    let (width, height) = nearest_size(f64::from(frame.width()), f64::from(frame.height()));
     match fits(width, height, 1) {
         Ok(()) => Ok((width, height)),
         Err(_) => Err(AppError::invalid("this photo is too small to work on")),

@@ -78,7 +78,7 @@ impl EditorState {
     /// What cuts out people in `project`, for a renderer outside of the session. `None` when it has
     /// no cutout, or the model is not installed.
     pub fn cutout_for(&self, project: &Project) -> Option<Arc<dyn CutoutResolver>> {
-        if !crate::state::uses_cutout(&project.timeline) {
+        if !crate::state::uses_cutout(project) {
             return None;
         }
         let known = self.cutout.clone();

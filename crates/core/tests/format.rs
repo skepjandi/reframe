@@ -219,3 +219,147 @@ fn a_file_asks_for_v8_only_when_it_uses_something_of_it() {
     apply(&mut project, done.inverse).unwrap();
     assert_eq!(project, Project::untitled());
 }
+
+#[test]
+fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
+    use reframe_core::graphic::{Graphic, Node, NodeKind, Paint};
+    use reframe_core::still::Still;
+    let rectangle = Node {
+        fill: Some(Paint::solid(reframe_core::Rgba::WHITE)),
+        ..Node::new(NodeKind::Rectangle { corner_radius: 0.0 }).at(0.0, 0.0, 10.0, 10.0)
+    };
+    let row = Node::new(NodeKind::Group {
+        stack: Some(reframe_core::graphic::Stack::new(
+            reframe_core::graphic::Direction::Row,
+        )),
+        clip: false,
+        combine: None,
+        children: vec![rectangle.clone()],
+    });
+    let picture = Node::new(NodeKind::Image {
+        asset: reframe_core::Id(0),
+        fit: Default::default(),
+        corner_radius: 0.0,
+    });
+    let picture = picture.at(0.0, 0.0, 10.0, 10.0);
+    let graphic = Graphic {
+        nodes: vec![rectangle, row, picture],
+        ..Graphic::new(100.0, 100.0)
+    };
+    let mut project = Project::untitled();
+    let still = Box::new(Still::new("One", 100, 100, graphic));
+    apply(&mut project, Operation::AddStill { still }).unwrap();
+    let clip = project.stills[0].clip.id;
+    let graphic = project.stills[0].graphic().unwrap();
+    let [shape, row, picture] = [0, 1, 2].map(|i| graphic.nodes[i].id);
+    let stroke = json!({ "points": "0.1 0.2,0.3 0.4 0.5", "size": 0.1 });
+    let asked = |project: &Project| -> Value {
+        let file: Value = serde_json::from_str(&project.to_json().unwrap()).unwrap();
+        file.get("min_version").cloned().unwrap_or(json!(8))
+    };
+    assert_eq!(asked(&project), 7);
+    let white = json!({ "type": "solid", "color": "#FFFFFFFF" });
+    let coat = json!({ "look": white });
+    let angular = json!({ "type": "angular", "center": [0.5, 0.5], "stops": [
+        { "at": 0, "color": "#FFFFFFFF" }, { "at": 1, "color": "#000000FF" },
+    ] });
+    let update = |project: &mut Project, node, changes: &Value| {
+        let changes = changes.as_object().unwrap().clone();
+        apply(
+            project,
+            Operation::UpdateNode {
+                clip,
+                node,
+                changes,
+            },
+        )
+    };
+    for (node, changes) in [
+        (shape, json!({ "fills": [coat] })),
+        (
+            shape,
+            json!({ "strokes": [{ "look": { "paint": white, "width": 2 } }] }),
+        ),
+        (shape, json!({ "corners": [1, 2, 3, 4] })),
+        (shape, json!({ "grow": { "x": true } })),
+        (shape, json!({ "fill": angular })),
+        (
+            shape,
+            json!({ "stroke": { "paint": white, "width": 2, "align": "inside" } }),
+        ),
+        (
+            row,
+            json!({ "kind": { "stack": { "padding": [1, 1, 1, 1] } } }),
+        ),
+        (row, json!({ "kind": { "stack": { "wrap": true } } })),
+        (shape, json!({ "brush": { "strokes": [stroke] } })),
+        (
+            picture,
+            json!({ "photo": { "adjustments": { "exposure": 9 } } }),
+        ),
+        (
+            picture,
+            json!({ "photo": { "repairs": [{ "stroke": stroke, "from": [0.1, 0], "heal": true }] } }),
+        ),
+        (picture, json!({ "photo": { "cutout_strokes": [stroke] } })),
+        (
+            shape,
+            json!({ "kind": { "type": "painting", "strokes": [stroke] }, "fill": null }),
+        ),
+    ] {
+        let before = project.clone();
+        let done = update(&mut project, node, &changes).unwrap();
+        assert_eq!(asked(&project), 8, "{changes}");
+        let read = Project::from_json(&project.to_json().unwrap()).unwrap();
+        assert_eq!(read, project);
+        apply(&mut project, done.inverse).unwrap();
+        assert_eq!((asked(&project), &project), (json!(7), &before));
+    }
+    for (node, changes) in [
+        // With `fill` that is nine.
+        (shape, json!({ "fills": vec![coat.clone(); 8] })),
+        (shape, json!({ "fills": [{ "look": white, "opacity": 2 }] })),
+        (shape, json!({ "corners": [1, 2, 3, -4] })),
+        (row, json!({ "corners": [1, 2, 3, 4], "name": 5 })),
+        (row, json!({ "fills": [coat] })),
+        (
+            row,
+            json!({ "kind": { "stack": { "padding": [1, 1, 1, -1] } } }),
+        ),
+        (
+            shape,
+            json!({ "fill": { "type": "angular", "center": [99, 0], "stops": angular["stops"] } }),
+        ),
+        (picture, json!({ "photo": { "turns": 4 } })),
+        (
+            picture,
+            json!({ "photo": { "crop": { "left": 0.6, "right": 0.6 } } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": vec![stroke.clone(); 2_001] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "", "size": 0.1 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "1e9 0", "size": 0.1 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "0 0", "size": 0 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": vec![json!({ "points": vec!["0 0"; 4_000].join(","), "size": 0.1 }); 16] } }),
+        ),
+        (
+            picture,
+            json!({ "photo": { "repairs": [{ "stroke": stroke, "from": [9, 0] }] } }),
+        ),
+    ] {
+        assert!(update(&mut project, node, &changes).is_err(), "{changes}");
+    }
+}

@@ -248,3 +248,56 @@ impl Artist<'_> {
         Ok(true)
     }
 }
+
+/// The outline of a text in its box, as SVG path data. `None` when it is more than plain letters in one
+/// colour: with an outline, a shadow, a box, an emoji, or letters of several colours.
+pub fn text_outline(
+    content: &TextContent,
+    text_scale: f64,
+    wrap: f64,
+    size: [f64; 2],
+    vertical: Place,
+) -> Option<String> {
+    let plain = content.stroke.is_none()
+        && content.outlines.is_empty()
+        && content.shadow.is_none()
+        && content.background.is_none()
+        && content.char_animation.is_none()
+        && content.spans.iter().all(|span| span.color.is_none());
+    plain
+        .then(|| letters(content, text_scale, wrap, size, vertical))
+        .flatten()
+}
+
+/// The shape of the letters alone, whatever else the text looks like. `None` when some are pictures.
+pub fn letters(
+    content: &TextContent,
+    text_scale: f64,
+    wrap: f64,
+    size: [f64; 2],
+    vertical: Place,
+) -> Option<String> {
+    let by = OUTLINED / (content.size * text_scale);
+    let mut style = styled(content, text_scale * by, wrap * by);
+    (style.stroke, style.shadow, style.background) = (None, None, None);
+    style.outlines.clear();
+    for span in &mut style.spans {
+        span.highlight = None;
+    }
+    let found = text_letters(&style, &content.text).ok()??;
+    let x = (size[0] * by - f64::from(found.width)) * part_along(content.align);
+    let y = (size[1] * by - f64::from(found.height)) * part_down(vertical);
+    let at = |[px, py]: [f32; 2]| {
+        let (px, py) = ((f64::from(px) + x) / by, (f64::from(py) + y) / by);
+        format!("{px:.4} {py:.4} ")
+    };
+    let steps = found.letters.iter().flat_map(|letter| &letter.steps);
+    let steps = steps.map(|step| match *step {
+        Step::Move(p) => format!("M{}", at(p)),
+        Step::Line(p) => format!("L{}", at(p)),
+        Step::Quad(a, p) => format!("Q{}{}", at(a), at(p)),
+        Step::Curve(a, b, p) => format!("C{}{}{}", at(a), at(b), at(p)),
+        Step::Close => "Z".to_owned(),
+    });
+    Some(steps.collect())
+}

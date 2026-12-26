@@ -2,8 +2,12 @@
 //! dragging, and arranging. The geometry is [`reframe_core::graphic::arrange`]; every edit is an
 //! ordinary operation.
 
+mod brush;
+mod gradient;
 mod make;
 mod motion;
+mod photo;
+mod points;
 mod rows;
 mod shown;
 
@@ -12,19 +16,25 @@ use std::sync::Arc;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::arrange::{Area, Arranger, Axis, Copied, Edge, Guide, Ruled};
+use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::layout::Moment;
-use reframe_core::graphic::{Node, NodeKind};
+use reframe_core::graphic::{Graphic, Matte, Node, NodeKind};
 use reframe_core::project::Project;
 use reframe_core::{Id, Operation, Ticks};
+use reframe_frame::Frame;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
 use crate::state::EditorState;
 
+pub use brush::{BrushFor, BrushJson, BrushLook};
+pub use gradient::{GradientEdit, GradientJson, StopJson};
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
 pub use motion::presets;
+pub use photo::{CropEdit, CropJson, PartEdit, PartJson};
+pub use points::{ArmJson, Hold, PointsJson};
 pub use shown::{AwaitedJson, BoxJson, GraphicJson, LayerJson, MotionJson, WordsJson};
 
 /// How far a copy lies from what it was copied from.
@@ -39,6 +49,16 @@ pub(crate) struct Drawing {
     /// The group whose nodes are being edited; `None` for the graphic itself.
     group: Option<Id>,
     nodes: Vec<Id>,
+    /// The path whose points are worked on.
+    points: Option<points::Open>,
+    /// The picture that is being cropped.
+    crop: Option<photo::Open>,
+    /// What is being painted on.
+    brush: Option<brush::Open>,
+    /// A small copy of a photo that is being repaired, with the project and asset it is of.
+    small: Option<((u64, Id), Arc<Frame>)>,
+    /// Pictures are shown without what was done to their colours.
+    original: bool,
     drag: Option<Drag>,
     /// With the number of the opened project it is from.
     copied: Option<(u64, Copied)>,
@@ -56,6 +76,8 @@ pub enum Grip {
     Resize([i8; 2]),
     Rotate,
     Pivot,
+    /// Points of the open path.
+    Path(Hold),
 }
 
 struct Drag {
@@ -81,7 +103,21 @@ pub struct Way {
     pub grid: f64,
 }
 
-pub(crate) fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
+pub(crate) fn changed_nodes(
+    clip: Id,
+    changes: impl IntoIterator<Item = (Id, Value)>,
+) -> Vec<Operation> {
+    let one = |(node, changes)| match changes {
+        Value::Object(changes) => Some(Operation::UpdateNode {
+            clip,
+            node,
+            changes,
+        }),
+        _ => None,
+    };
+    changes.into_iter().filter_map(one).collect()
+}
+fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
     let clip = project.clip(id);
     clip.ok_or_else(|| AppError::missing("the graphic is gone"))
 }
@@ -121,6 +157,7 @@ impl EditorState {
         let canvas = project.size_around(clip.id).map(f64::from);
         let arranger = Arranger::new(clip, canvas, moment, &reframe_render::node_text_size);
         let mut arranger = arranger.ok_or_else(|| AppError::state("that is not a graphic"))?;
+        arranger.letters = Some(&reframe_render::text_shape);
         let map = crate::snapshots::graphic_on_canvas(canvas, clip, time, arranger.frame);
         Ok(f(&mut arranger, map))
     }
@@ -184,10 +221,20 @@ impl EditorState {
             self.drawing.clip = None;
             self.drawing.group = None;
             self.drawing.nodes.clear();
+            self.drawing.points = None;
+            self.drawing.crop = None;
             self.drawing.drag = None;
             return;
         };
         self.drawing.nodes.retain(|id| graphic.node(*id).is_some());
+        let gone = |open: &points::Open| graphic.node(open.node).is_none();
+        if self.drawing.points.as_ref().is_some_and(gone) {
+            self.drawing.points = None;
+        }
+        let gone = |open: photo::Open| graphic.node(open.node).is_none();
+        if self.drawing.crop.is_some_and(gone) {
+            self.drawing.crop = None;
+        }
         let group = self.drawing.group.and_then(|id| graphic.node(id));
         let group = group.filter(|node| matches!(node.kind, NodeKind::Group { .. }));
         self.drawing.group = group.map(|node| node.id);
@@ -228,11 +275,14 @@ impl EditorState {
     }
 
     pub fn close_graphic(&mut self) {
+        self.stop_cropping();
+        self.close_brush();
         self.end_drag();
         self.try_motion(None);
         self.drawing.clip = None;
         self.drawing.group = None;
         self.drawing.nodes.clear();
+        self.drawing.points = None;
         self.redraw_handles();
     }
 
@@ -241,6 +291,9 @@ impl EditorState {
     }
 
     fn take(&mut self, nodes: Vec<Id>, add: bool) {
+        self.stop_cropping();
+        self.close_brush();
+        self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;
         } else {
@@ -345,12 +398,18 @@ impl EditorState {
     }
 
     pub fn select_every_node(&mut self) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.choose_every_point();
+        }
         let all = self.members()?;
         self.take(all, false);
         Ok(Outcome::none())
     }
 
     pub fn step_node(&mut self, back: bool) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.step_point(back);
+        }
         let all = self.members()?;
         if all.is_empty() {
             return Ok(Outcome::none());
@@ -370,7 +429,9 @@ impl EditorState {
     /// One step out: from a node to its group, then to nothing selected, then out of the graphic.
     pub fn leave_group(&mut self) -> Result<Outcome> {
         self.open_clip()?;
-        if let Some(group) = self.drawing.group {
+        if self.drawing.points.is_some() {
+            self.leave_points();
+        } else if let Some(group) = self.drawing.group {
             let parent =
                 self.arranger(|arranger, _| arranger.spot(group).and_then(|spot| spot.parent))?;
             self.drawing.group = parent;
@@ -411,6 +472,7 @@ impl EditorState {
         let nodes = self.drawing.nodes.clone();
         let (grip, from, start) = (drag.grip, drag.from, Arc::clone(&drag.start));
         let undo = drag.undo.clone();
+        let points = self.drawing.points.clone();
         let guides = start.still_of(clip).map(|still| still.guides.clone());
         let stepped = self.with_arranger(&start, clip, |arranger, map| {
             let back = map.inverse()?;
@@ -422,16 +484,15 @@ impl EditorState {
                 ],
                 grid: way.grid / scale_of(map),
             };
-            let (ops, guides) = step(
-                arranger,
-                &nodes,
-                grip,
-                [from, to].map(|p| back.apply(p)),
-                Way {
-                    snap: way.snap / scale_of(map),
-                    ..way
-                },
-            );
+            let way = Way {
+                snap: way.snap / scale_of(map),
+                ..way
+            };
+            let ends = [from, to].map(|p| back.apply(p));
+            let (ops, guides) = match (grip, &points) {
+                (Grip::Path(hold), Some(open)) => points::drag(arranger, open, hold, ends, way),
+                _ => step(arranger, &nodes, grip, ends, way),
+            };
             let guides = guides.into_iter().map(|guide| {
                 let [a, b] = [guide.from, guide.to].map(|p| map.apply(p));
                 json!([a[0], a[1], b[0], b[1]])
@@ -463,6 +524,9 @@ impl EditorState {
 
     /// Moves the selection by so many units of the graphic.
     pub fn nudge_nodes(&mut self, by: [f64; 2]) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.nudge_points(by);
+        }
         let nodes = self.drawing.nodes.clone();
         let ops = self.arranger(|arranger, _| arranger.move_by(&nodes, by))?;
         self.apply_some(ops)
@@ -477,8 +541,42 @@ impl EditorState {
 
     // --------------------------------------------------------------- arranging
 
+    fn own_graphic(&self) -> Result<&Graphic> {
+        let clip = clip_in(self.project(), self.open_clip()?)?;
+        match &clip.kind {
+            ClipKind::Graphic(graphic) => Ok(graphic),
+            _ => Err(AppError::state("that is not a graphic")),
+        }
+    }
+
+    /// The uppermost of the nodes cuts the others to its shape.
+    fn masked(&self, nodes: &[Id]) -> Result<Vec<Operation>> {
+        fn beside<'a>(all: &'a [Node], ids: &[Id]) -> Option<&'a [Node]> {
+            if all.iter().any(|node| ids.contains(&node.id)) {
+                return Some(all);
+            }
+            all.iter().find_map(|node| beside(node.children(), ids))
+        }
+        let graphic = self.own_graphic()?;
+        let chosen = beside(&graphic.nodes, nodes).unwrap_or_default().iter();
+        let mut chosen: Vec<&Node> = chosen.filter(|node| nodes.contains(&node.id)).collect();
+        if chosen.len() < 2 || chosen.len() != nodes.len() {
+            let reason = "select two or more layers that lie beside each other; the upper one cuts";
+            return Err(AppError::state(reason));
+        }
+        let Some(cutter) = chosen.pop() else {
+            return Ok(Vec::new());
+        };
+        let matte = json!({ "matte": { "node": cutter.id.0 } });
+        let cut = chosen.into_iter().map(|node| (node.id, matte.clone()));
+        Ok(changed_nodes(self.open_clip()?, cut))
+    }
+
     /// Everything that is done to a selection with one press.
     pub fn arrange_nodes(&mut self, how: &str) -> Result<Outcome> {
+        if how == "delete" && self.drawing.points.is_some() {
+            return self.edit_points(how, None);
+        }
         let nodes = self.drawing.nodes.clone();
         let edge = match how {
             "left" => Some(Edge::Left),
@@ -515,6 +613,53 @@ impl EditorState {
                 }
                 let ops = self.arranger(|arranger, _| arranger.distribute(&nodes, axis))?;
                 self.apply_some(ops)
+            }
+            "unite" | "subtract" | "intersect" | "exclude" => {
+                let how = Combine::from_name(how).unwrap_or(Combine::Unite);
+                let fresh = Id(self.project().next_id());
+                let ops = self.arranger(|arranger, _| arranger.combine(&nodes, how, fresh))?;
+                if ops.is_empty() {
+                    return Err(AppError::state("select two or more shapes first"));
+                }
+                let groups = nodes.len() > 1;
+                let made = self.batch(ops)?;
+                if groups {
+                    self.take(vec![fresh], false);
+                }
+                Ok(made)
+            }
+            "mask" => {
+                let ops = self.masked(&nodes)?;
+                self.batch(ops)
+            }
+            "release_mask" => {
+                let graphic = self.own_graphic()?;
+                let mut ops = Vec::new();
+                graphic.visit(&mut |node| {
+                    let mine =
+                        |matte: Matte| nodes.contains(&node.id) || nodes.contains(&matte.node);
+                    if node.matte.is_some_and(mine) {
+                        ops.push((node.id, json!({ "matte": null })));
+                    }
+                });
+                if ops.is_empty() {
+                    return Err(AppError::state("nothing that is selected is cut by a mask"));
+                }
+                let clip = self.open_clip()?;
+                self.batch(changed_nodes(clip, ops))
+            }
+            "flatten" => {
+                let ops = self.arranger(|arranger, map| {
+                    let within = 0.1 / scale_of(map);
+                    let nodes = nodes.iter();
+                    nodes
+                        .flat_map(|id| arranger.flatten(*id, within))
+                        .collect::<Vec<_>>()
+                })?;
+                if ops.is_empty() {
+                    return Err(AppError::state("select combined shapes first"));
+                }
+                self.batch(ops)
             }
             "group" => {
                 let fresh = Id(self.project().next_id());
@@ -700,6 +845,7 @@ fn step(
             }
             (arranger.rotate(&free, degrees), Vec::new())
         }
+        Grip::Path(_) => (Vec::new(), Vec::new()),
         Grip::Pivot => match free.as_slice() {
             [one] => (arranger.set_pivot(*one, to), Vec::new()),
             _ => (Vec::new(), Vec::new()),

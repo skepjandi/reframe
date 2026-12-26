@@ -9,10 +9,12 @@
 //! layer of its own. Blurs are worked out on a smaller layer the wider they are, which looks the
 //! same and takes a fraction of the time.
 
+mod brush;
 pub(crate) mod device;
 mod far;
 mod hand;
 mod kept;
+mod photo;
 mod places;
 mod shape;
 mod window;
@@ -25,11 +27,12 @@ use rayon::prelude::*;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::chart::Chart;
+use reframe_core::graphic::combine;
 use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
-    Cap, Fit, Graphic, ImageFit, Join, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Paint,
-    Place,
+    Cap, Fit, Graphic, ImageFit, Join, LineAlign, Matte, MatteBy, Node, NodeKind,
+    NodeProperty as P, Paint, Place,
 };
 use reframe_core::motion::{Motion, Motions, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
@@ -49,7 +52,8 @@ pub(crate) use kept::Kept;
 use kept::Still;
 pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
-pub use window::Window;
+pub use window::letters;
+pub use window::{Window, text_outline};
 
 use crate::error::{RenderError, Result};
 use crate::look;
@@ -461,6 +465,18 @@ impl Artist<'_> {
         Ok(file)
     }
 
+    fn lut_file(&self, lut: Id) -> Result<source::Resolved> {
+        let file = self.file(lut)?;
+        if file.kind != AssetKind::Lut {
+            return Err(RenderError::WrongAsset {
+                clip: self.clip.id.0,
+                asset: lut.0,
+                expected: "a LUT",
+            });
+        }
+        Ok(file)
+    }
+
     /// Whether the node and everything in it looks the same at every moment.
     fn is_still(&self, node: &Node) -> bool {
         !self.moving.contains(&node.id)
@@ -493,8 +509,12 @@ impl Artist<'_> {
             .into_iter()
             .map(|asset| Ok(self.image(asset)?.path))
             .collect();
+        let mut files = files?;
+        for lut in of.luts() {
+            files.push(self.lut_file(lut)?.path);
+        }
         Ok(Still {
-            files: files?,
+            files,
             nodes: of.nodes,
             sizes: self.sizes,
             size,
@@ -649,32 +669,37 @@ impl Artist<'_> {
             return Ok(());
         }
         let parts = match &node.kind {
-            NodeKind::Group { children, .. } => children.len() > 1,
+            NodeKind::Group { children, .. } if node.combined().is_none() => children.len() > 1,
             NodeKind::Device(device) => device.flat,
             NodeKind::Chart { .. } => true,
-            _ => (node.fill.is_some() && node.stroke.is_some()) || node.hand.is_some(),
+            _ => node.all_fills().count() + node.all_strokes().count() > 1 || node.hand.is_some(),
         };
         let layered = node.shadow.is_some()
             || node.matte.is_some()
+            || node.brush.is_some()
             || node.blend != CoreBlend::Normal
             || self.blur_of(placed) > 0.0
             || motion.glow > 0.0
             || worked_over(node)
+            || mixes(node)
             || (alpha < 1.0 && parts);
         let at = At { alpha, ..at };
-        let shape = !matches!(
-            node.kind,
-            NodeKind::Group { .. }
-                | NodeKind::Text { .. }
-                | NodeKind::Image { .. }
-                | NodeKind::Chart { .. }
-                | NodeKind::Particles(_)
-                | NodeKind::Device(_)
-        );
+        let shape = node.combined().is_some()
+            || !matches!(
+                node.kind,
+                NodeKind::Group { .. }
+                    | NodeKind::Text { .. }
+                    | NodeKind::Image { .. }
+                    | NodeKind::Chart { .. }
+                    | NodeKind::Particles(_)
+                    | NodeKind::Painting { .. }
+                    | NodeKind::Device(_)
+            );
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
         // from the left.
         let grows = matches!(node.kind, NodeKind::Chart { .. });
-        let wipe = match grows || (shape && node.stroke.is_some()) {
+        let lined = node.all_strokes().next().is_some();
+        let wipe = match grows || (shape && lined) {
             true => motion.wipe,
             false => look::wiped(motion),
         };
@@ -759,6 +784,9 @@ impl Artist<'_> {
         self.content(&mut picture, placed, beside, inside, None)?;
         if worked_over(node) {
             picture = self.by_hand(picture, placed, inside.place);
+        }
+        if let Some(brush) = &node.brush {
+            self.brushed(&mut picture, brush, placed.size, inside.place)?;
         }
         if sigma > 0.0 {
             let frame = blur(&to_frame(picture)?, sigma / by, BlurKind::Gaussian)?;
@@ -883,6 +911,10 @@ impl Artist<'_> {
         mask: Option<&Mask>,
     ) -> Result<()> {
         let size = placed.size;
+        if placed.node.combined().is_some() {
+            self.shape(canvas, placed, at, mask);
+            return Ok(());
+        }
         match &placed.node.kind {
             NodeKind::Group { clip, .. } => {
                 let mut inner = None;
@@ -911,6 +943,7 @@ impl Artist<'_> {
                 self.particles(canvas, placed, particles, at, mask);
                 Ok(())
             }
+            NodeKind::Painting { strokes } => self.painting(canvas, strokes, size, at, mask),
             NodeKind::Device(device) => self.device(canvas, placed, beside, device, at, mask),
             _ => {
                 self.shape(canvas, placed, at, mask);
@@ -1061,8 +1094,14 @@ impl Artist<'_> {
     }
 
     /// The outline of a shape, on its way to another one if it is.
-    fn outline(&self, placed: &Placed<'_>) -> Option<tiny_skia::Path> {
+    /// `scale` is how many pixels a unit of it is.
+    fn outline(&self, placed: &Placed<'_>, scale: f32) -> Option<tiny_skia::Path> {
         let node = placed.node;
+        if node.combined().is_some() {
+            let within = 0.1 / f64::from(scale).max(1e-6);
+            let area = combine::area(placed, self.moment, &letters, within);
+            return shape::from_segments(combine::outline(&area), [1.0, 1.0]);
+        }
         if let NodeKind::Mark(mark) = &node.kind {
             return hand::mark(mark, self.marked(placed, mark)?);
         }
@@ -1078,29 +1117,40 @@ impl Artist<'_> {
 
     fn shape(&self, canvas: &mut Pixmap, placed: &Placed<'_>, at: At, mask: Option<&Mask>) {
         let (node, size) = (placed.node, placed.size);
-        let Some(outline) = self.outline(placed) else {
+        let Some(outline) = self.outline(placed, scale_of(at.place)) else {
             return;
         };
         let sketch = self.sketch(node);
         let drawn = placed.motion.drawn;
         let color = |property| self.moment.value(node, property)?.color();
-        if let Some(fill) = &node.fill {
-            // An outline that is being drawn fills up once most of it is there.
-            let filled = match node.stroke.is_some() {
-                true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
-                false => 1.0,
-            };
-            let rule = shape::fill_rule(node);
+        let lined = node.all_strokes().next().is_some();
+        // An outline that is being drawn fills up once most of it is there.
+        let filled = match lined {
+            true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
+            false => 1.0,
+        };
+        let rule = shape::fill_rule(node);
+        let fills = node.fill.iter().map(|fill| {
+            let color = color(P::FillColor);
+            (fill, color, 1.0, BlendMode::SourceOver)
+        });
+        let more = node.fills.iter().filter(|coat| !coat.hidden);
+        let more = more.map(|coat| {
+            let blend = sk_blend(coat.blend);
+            (&coat.look, None, coat.opacity as f32, blend)
+        });
+        for (fill, color, opacity, blend) in fills.chain(more) {
             let hatched = sketch.filter(|sketch| sketch.hand.shading != Shading::Solid);
             if let Some(sketch) = hatched {
                 // Line by line, after the outline when there is one.
-                let there = match node.stroke.is_some() {
+                let there = match lined {
                     true => (drawn - 0.5) / 0.5,
                     false => drawn,
                 };
                 let (lines, width) = sketch.hatching(&outline, rule, there as f32);
-                let alpha = at.alpha * thin(&sketch);
-                let paint = shape::paint_of(fill, color(P::FillColor), size, alpha);
+                let alpha = at.alpha * thin(&sketch) * opacity;
+                let mut paint = shape::paint_of(fill, color, size, alpha);
+                paint.blend_mode = blend;
                 let stroke = tiny_skia::Stroke {
                     width,
                     line_cap: tiny_skia::LineCap::Round,
@@ -1113,25 +1163,70 @@ impl Artist<'_> {
             } else {
                 let area = sketch.and_then(|sketch| sketch.area(&outline));
                 let area = area.as_ref().unwrap_or(&outline);
-                let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha * filled);
+                let mut paint = shape::paint_of(fill, color, size, at.alpha * filled * opacity);
+                paint.blend_mode = blend;
                 far::fill(canvas, area, &paint, rule, at.place, mask);
             }
         }
-        if let Some(stroke) = &node.stroke {
-            let trim = [P::TrimStart, P::TrimEnd].map(|property| self.number(node, property));
-            let broad = self.broad(placed);
+        let broad = self.broad(placed);
+        let trimmed = |start: f64, end: f64| [start, start + (end - start) * drawn];
+        let lines = node.stroke.iter().map(|stroke| {
+            let [start, end] = [P::TrimStart, P::TrimEnd].map(|p| self.number(node, p));
             let now = StrokeNow {
                 color: color(P::StrokeColor),
+                blend: BlendMode::SourceOver,
                 width: broad.unwrap_or_else(|| self.number(node, P::StrokeWidth)),
                 dash_offset: self.number(node, P::DashOffset),
-                trim: [trim[0], trim[0] + (trim[1] - trim[0]) * drawn],
+                trim: trimmed(start, end),
                 trim_offset: self.number(node, P::TrimOffset),
             };
+            (stroke, now, 1.0)
+        });
+        let more = node.strokes.iter().filter(|coat| !coat.hidden);
+        let more = more.map(|coat| {
+            let line = &coat.look;
+            let now = StrokeNow {
+                color: None,
+                blend: sk_blend(coat.blend),
+                width: line.width,
+                dash_offset: line.dash_offset,
+                trim: trimmed(line.trim_start, line.trim_end),
+                trim_offset: line.trim_offset,
+            };
+            (line, now, coat.opacity as f32)
+        });
+        for (stroke, now, opacity) in lines.chain(more) {
+            let alpha = at.alpha * opacity;
             let Some(sketch) = sketch else {
+                let side = match shape::closed(&outline) {
+                    true => stroke.align,
+                    false => LineAlign::Center,
+                };
+                if side == LineAlign::Center {
+                    shape::stroke(canvas, mask, &outline, stroke, now, size, at.place, alpha);
+                    continue;
+                }
+                // Twice as wide, and only the half that is wanted.
+                let inside = side == LineAlign::Inside;
+                let window = (canvas.width(), canvas.height());
+                let Some(half) = far::side(mask, window, &outline, rule, at.place, inside) else {
+                    continue;
+                };
+                let wide = StrokeNow {
+                    width: now.width * 2.0,
+                    ..now
+                };
                 shape::stroke(
-                    canvas, mask, &outline, stroke, now, size, at.place, at.alpha,
+                    canvas,
+                    Some(&half),
+                    &outline,
+                    stroke,
+                    wide,
+                    size,
+                    at.place,
+                    alpha,
                 );
-                return;
+                continue;
             };
             let round = reframe_core::graphic::Outline {
                 cap: if broad.is_some() {
@@ -1142,7 +1237,7 @@ impl Artist<'_> {
                 join: Join::Round,
                 ..stroke.clone()
             };
-            let alpha = at.alpha * thin(&sketch);
+            let alpha = alpha * thin(&sketch);
             for line in sketch.strokes(&outline) {
                 shape::stroke(canvas, mask, &line, &round, now, size, at.place, alpha);
             }
@@ -1254,31 +1349,29 @@ impl Artist<'_> {
     ) -> Result<()> {
         let file = self.image(asset)?;
         let frame = source::image_frame(&self.renderer.state, &file, self.moment.time)?;
-        let [w, h] = placed.size;
-        let (iw, ih) = (f64::from(frame.width()), f64::from(frame.height()));
-        let (sx, sy) = (w / iw, h / ih);
-        let (sx, sy) = match fit {
-            ImageFit::Contain => (sx.min(sy), sx.min(sy)),
-            ImageFit::Cover => (sx.max(sy), sx.max(sy)),
-            ImageFit::Stretch => (sx, sy),
+        let node = placed.node;
+        let photo = node.photo.as_ref();
+        let photo = photo.map(|photo| photo.at(|property| self.moment.number(node, property)));
+        let photo = photo.unwrap_or_default();
+        let native = [f64::from(frame.width()), f64::from(frame.height())];
+        let lie = photo.lie(native, placed.size, fit);
+        // From pixels of the file to those of the screen, along the side that is enlarged more.
+        let own = Affine {
+            e: 0.0,
+            f: 0.0,
+            ..lie.place
         };
-        let shown = sx.max(sy) * f64::from(scale_of(at.place));
+        let shown = own.a.hypot(own.b).max(own.c.hypot(own.d)) * f64::from(scale_of(at.place));
         if !shown.is_finite() || shown <= 0.0 {
             return Ok(());
         }
         // Halved until less than twice as big as it is shown, or fine detail would flicker.
         let halvings = (-shown.log2()).floor().clamp(0.0, 14.0) as u32;
-        let picture = self.halved(&frame, halvings)?;
-        let (sx, sy) = (
-            sx * iw / f64::from(picture.width()),
-            sy * ih / f64::from(picture.height()),
-        );
-        let (dw, dh) = (
-            sx * f64::from(picture.width()),
-            sy * f64::from(picture.height()),
-        );
-        let corner = [(w - dw) / 2.0, (h - dh) / 2.0].map(|v| v as f32);
-        let pattern = Transform::from_row(sx as f32, 0.0, 0.0, sy as f32, corner[0], corner[1]);
+        let picture = self.colored(node, &photo, &frame, halvings)?;
+        let pattern = sk_transform(lie.place.after(Affine::scale(
+            native[0] / f64::from(picture.width()),
+            native[1] / f64::from(picture.height()),
+        )));
         // What the outline is drawn with is applied to the picture as well.
         let pattern = match far::between_pixels(at.place.pre_concat(pattern)) {
             whole if whole == at.place.pre_concat(pattern) => pattern,
@@ -1297,12 +1390,14 @@ impl Artist<'_> {
             ),
             ..tiny_skia::Paint::default()
         };
-        let radius = self.number(placed.node, P::CornerRadius) as f32;
-        let seen = [w.min(dw) as f32, h.min(dh) as f32];
-        let Some(outline) = shape::rounded_rect(seen[0], seen[1], radius) else {
+        let [left, top, wide, high] = lie.seen;
+        let radius = self.number(node, P::CornerRadius);
+        let radii = node.radii([wide, high], radius);
+        let [left, top, wide, high] = [left, top, wide, high].map(|v| v as f32);
+        let Some(outline) = shape::corners_rect(wide, high, radii) else {
             return Ok(());
         };
-        let to = Transform::from_translate(corner[0].max(0.0), corner[1].max(0.0));
+        let to = Transform::from_translate(left, top);
         if let Some(outline) = outline.transform(to) {
             far::fill(canvas, &outline, &paint, FillRule::Winding, at.place, mask);
         }
@@ -1355,7 +1450,7 @@ impl Artist<'_> {
         let [w, h] = placed.size.map(|side| side as f32);
         let whole = Area([0.0, 0.0, w, h]);
         let own = match &node.kind {
-            NodeKind::Group { clip, .. } => {
+            NodeKind::Group { clip, .. } if node.combined().is_none() => {
                 let children = placed.children.iter();
                 let inside = children.filter_map(|child| self.ink(child, place));
                 let inside = inside.reduce(Area::union)?;
@@ -1376,6 +1471,16 @@ impl Artist<'_> {
                 whole.grown(around).placed(place)
             }
             NodeKind::Image { .. } => whole.placed(place),
+            NodeKind::Painting { strokes } => {
+                let spots = strokes.iter().flat_map(|stroke| {
+                    let half = stroke.size * f64::from(w.min(h)) / 2.0;
+                    stroke.points.0.iter().map(move |[x, y, _]| {
+                        let (x, y) = (x * f64::from(w), y * f64::from(h));
+                        Area([x - half, y - half, x + half, y + half].map(|v| v as f32))
+                    })
+                });
+                spots.reduce(Area::union)?.grown(1.0).placed(place)
+            }
             // Labels may reach a little past its box.
             NodeKind::Chart { chart } => {
                 let around = chart.style.size * 2.0 + text::reach(&chart.style, REACH);
@@ -1391,10 +1496,11 @@ impl Artist<'_> {
             NodeKind::Device(_) if placed.motion.dive > 0.0 => Area([-1e5, -1e5, 1e5, 1e5]),
             NodeKind::Device(_) => whole.placed(place),
             _ => {
-                let bounds = self.outline(placed)?.bounds();
+                let bounds = self.outline(placed, scale_of(place))?.bounds();
                 // A sharp corner reaches up to four times half the width.
                 let line = self.broad(placed);
-                let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth)) as f32 * 2.0;
+                let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth));
+                let line = node.line_reach(line) as f32 * 4.0;
                 let line = line + node.hand.map_or(0.0, |hand| hand::strays(&bounds, &hand));
                 let edges = [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()];
                 Area(edges).grown(line).placed(place)
@@ -1496,6 +1602,16 @@ fn helpers(node: &Node) -> impl Iterator<Item = Id> {
     node.matte.map(|matte| matte.node).into_iter().chain(shown)
 }
 
+/// Whether its fills and lines blend with each other, which needs a layer so that they do not with what is
+/// below.
+fn mixes(node: &Node) -> bool {
+    let fills = node.fills.iter().map(|coat| (coat.hidden, coat.blend));
+    let lines = node.strokes.iter().map(|coat| (coat.hidden, coat.blend));
+    fills
+        .chain(lines)
+        .any(|(hidden, blend)| !hidden && blend != CoreBlend::Normal)
+}
+
 fn blends(node: &Node) -> bool {
     node.blend != CoreBlend::Normal || node.children().iter().any(blends)
 }
@@ -1506,6 +1622,7 @@ fn effort(node: &Node) -> usize {
         || node.blur > 0.0
         || node.shadow.is_some()
         || node.matte.is_some()
+        || mixes(node)
         || node.hand.is_some();
     let own = if heavy { WORTH_KEEPING } else { 1 };
     own + node.children().iter().map(effort).sum::<usize>()

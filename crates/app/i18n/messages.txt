@@ -75,9 +75,13 @@ a clip cannot start before 0
 a clip could not be %1; switch that off or run it again, then export
 a clip is still being %1; export again when that is done
 a font is chosen in the settings of a text, it is not placed on the timeline
+a gradient needs two colours
 a layer has no %1
 a look has no place of its own
+a mark cannot be hidden in part
 a note has 1 to %1 letters on one line
+a path cannot have more points than this
+a path goes on from one of its ends
 a path has 2 to %1 points
 a picture in it is damaged
 a project already exists in %1
@@ -88,6 +92,7 @@ a smart tool is already running
 a speed curve replaces the constant rate; the rate must be 1
 a sticker is an image or a video
 a still does not move
+a stroke needs points
 a table for a chart has at most %1 bytes
 a template has at most %1 bytes
 a template needs a name
@@ -128,9 +133,11 @@ choose a photo
 choose a photo, not a video or a sound
 choose a picture first
 choose a place outside of the project folder
+choose a point first
 choose a size
 choose either CRF or bitrate, not both
 choose some letters first
+choose two ends first
 clip %1 cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track
 clip %1 does not exist
 clip %1 has a non-positive duration
@@ -163,8 +170,11 @@ could not start transcription: %1
 cube file is %1 bytes; the limit is %2
 cube file is not valid UTF-8
 cue times overflow
+cut out the subject first
+degrees or a line are needed
 denominator must be non-zero
 domain minimum must be below domain maximum on every channel
+draw a longer line
 expected %1 Hz / %2 ch, got %3 Hz / %4 ch
 feature unavailable in this build: %1
 font error: %1
@@ -197,9 +207,13 @@ it could not be read: %1
 it does not begin with a front matter between two lines of ---
 it does not say what it is for: the description is missing
 it has no SKILL.md
+it has no points to spare
 it has no usable name
 it holds too much: more than 64 texts, 1 MB, 1,000 files or 4 folders inside each other
 it is a link to another place
+it is locked
+it is locked or hidden
+it is not shown now
 keeping a picture
 keyframe time is negative
 keyframe times must be strictly increasing
@@ -235,7 +249,9 @@ no conversion from %1 to %2 channels (supported layouts: 1, 2 and 6)
 no cues found
 no export is running
 no folder for on-device models is known; start with --models, or name the settings folder of the app in REFRAME_CONFIG_DIR
+no line follows this point
 no model %1
+no picture is being cropped
 no picture was made
 no preview picture yet
 no project
@@ -247,10 +263,13 @@ no speech was found in that clip
 no still can have %1 × %2 pixels
 no still can have %1 × %2 pixels in %3 slices
 no still is for %1
+no stroke is being drawn
 no style was copied
 no such background
 no track %1 in the project
 no voice-over is recording
+no way to change a gradient: %1
+no way to change points: %1
 nobody is dictating
 node %1 is not a group
 not a background: %1
@@ -268,17 +287,25 @@ nothing in the project can be changed by a table; add a template first
 nothing in the project is named %1; there is %2
 nothing is being dragged
 nothing is being imported
+nothing that is selected is cut by a mask
 nothing to stack
 nothing was added
 nothing was copied
 only a clip of a video or sound can be tightened
 only a clip of a video or sound has sound
 only a grouped clip can be ungrouped
+only a mask can be turned over
+only a path or a shape has points
 only a project kept in the app's own storage can be deleted here
+only a repair takes from another place
 only a video media clip can be tracked
+only shapes and texts can become a path
+only text in one colour, without outline, shadow, box or emoji, can become a path
 only travel goes from or to a node
 open a graphic first
 open a still first
+open the brush first
+open the points of a path first
 opening the file
 parameter %1 needs a number
 parameter %1 needs a whole number
@@ -306,15 +333,25 @@ save the project first: the other editor reads its media folder
 save the project to a folder before adding this
 save the project to a folder before importing media
 saving the analysis
+say first where to copy from: Alt and a click, or the button
 select a chart first
 select a clip first
 select a graphic first
 select a graphic, a text or a sticker first
 select a group first
+select a picture to crop
+select a shape or a text first
 select a text in the graphic first
 select a text or sticker placed over the thing it should follow
+select combined shapes first
+select one layer to paint on first
+select one path or shape first
+select one picture first
+select one picture with changed parts first
+select one thing with a gradient first
 select something in the graphic first
 select three or more to spread them
+select two or more shapes first
 sequence too long for the time base
 sign-in failed: %1
 size mismatch: expected %1 bytes, found %2
@@ -395,6 +432,7 @@ the licence index is not valid: %1
 the licence index lists %1, which is not a relative path inside the folder
 the licence index lists more than 5000 components
 the licence of the font %1 does not allow a copy in the project; install it on each computer instead
+the line is closed already
 the loop must start at or after 0, end after it starts and stay inside the project
 the main track always exists
 the main track cannot be added, removed or reordered
@@ -440,6 +478,7 @@ the secure store did not work
 the secure store is locked, or access to it was refused
 the selected caption lane has no captions
 the selection has no %1
+the selection has no gradient %1
 the server address is not allowed: %1
 the server broke the protocol: %1
 the server could not be reached
@@ -492,6 +531,7 @@ there is no filter %1
 there is no free folder name for the clips
 there is no free name for the picture
 there is no kind of project %1
+there is no line there
 there is no mask shape %1
 there is no network
 there is no next caption cue to merge
@@ -538,6 +578,7 @@ this file is not in one of your folders
 this file is not there any more
 this folder is not there
 this installation does not update itself: %1
+this is an end already
 this is not a brand kit: %1
 this is not a sound
 this is not a template: %1
@@ -546,7 +587,9 @@ this model is not available with this key
 this model is not being downloaded
 this model is not installed
 this note is there already
+this part is gone
 this photo is too small to work on
+this picture is gone
 this project has no folder yet; use save_project_as
 this project has no room for a draft
 this project is open; start or open another one before deleting it
@@ -556,6 +599,7 @@ this sound has no length
 this still has no words in %1
 this still is gone
 this system has no secure place for keys
+this text is too long to become a path
 this turn has no edits to undo
 this turn is over
 this version is in the project already

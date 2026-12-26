@@ -132,11 +132,16 @@ Node {
   depth?                                 // 0 stays, 1 (the default) moves with the camera, up to 4 is in front; not inside groups
   rotation?, scale_x?, scale_y?, pivot_x?, pivot_y?, opacity?, blend?, blur?, shadow?
   matte { node, by: alpha | brightness, invert }?   // cut to the shape of a node beside it, which is not drawn itself
-  fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset }?   // shapes only
+  fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset, align: center | inside | outside }?   // shapes only
+  fills? [{ look: Paint, opacity?, blend?, hidden? }], strokes? [{ look: stroke, opacity?, blend?, hidden? }]   // over fill and stroke, each at most 8 together with it (v8)
+  corners [4 numbers]?                   // rectangles and pictures: upper left, upper right, lower right, lower left, in place of corner_radius (v8)
+  photo { crop {left, top, right, bottom}, turns, flip_h, flip_v, straighten, focus [x, y], cutout, adjustments, filter, lut, local [{mask, brush, adjustments, hidden}], cutout_strokes [stroke], repairs [{stroke, from [x, y], heal}] }?   // pictures: the types of a clip (v8)
+  brush { full, strokes [{points, size, softness, strength, erase, color}] }?   // which parts are seen (v8)
+  grow { x, y }?                         // in a row or column: takes the room that is left (v8)
   hand { tool: pen | marker | pencil | chalk, rough, shading: solid | hachure | cross | scribble, seed, boil }?   // not for groups
   scroll [x, y]?                         // groups with a size: units a second
 }
-kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle { corner_radius } | ellipse
+kind    group { stack {direction, gap, align, padding[4]?, wrap?}?, clip, combine?, children[] } | rectangle { corner_radius } | ellipse
         | polygon { points, inner_ratio? } | path { data, view?, rule } | text { content: TextContent, fit: grow | shrink, vertical }
         | image { asset, fit: contain | cover | stretch, corner_radius }
         | mark { on, shape: underline | circle | box | cross_out | highlight | arrow, words?, gap }
@@ -145,12 +150,24 @@ kind    group { stack {direction, gap, align}?, clip, children[] } | rectangle {
                    turn?, tilt?, roll?, zoom?, lens?, light?, shadow?, glare?, scroll? }
 Screen  media { asset, from?, speed?, fit? } | node { node }           // a node beside the device, which is not drawn itself
 Touch   { at, x, y, to?, duration? }                                  // times of the clip, places as fractions of the screen
-Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] }   // points are fractions of the node's box
+Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] } | angular { center, angle, stops[] }   // points are fractions of the node's box
 ```
 
 **Other shapes of canvas.** Nodes are placed for the design size. On another canvas a graphic with `fit: canvas` covers it: the shorter sides match, and the pins say what each node does with the longer one. It keeps its distance to an edge or to the middle, grows with the canvas (`stretch`), or moves and grows in proportion (`scale`). Groups pass this on to their children. `safe` moves a node inside the safe area, 5% from every edge, and breaks text into more lines or makes the node smaller if it must. With `fit: own` a graphic keeps its shape, one unit to a canvas pixel, like a sticker. Without a width or height a node is as big as its content, and `x` or `y` then says where its pin holds: an edge or the middle. A box turned by `rotation` counts as if it were upright.
 
 **Charts:** a node of the type `chart` keeps its data in `chart`: `{kind, labels[], series[]{name, color?, values[], x?}, states[]{name, values[][]}, first_state?, state, horizontal, stacked, number{decimals?, prefix, suffix, compact, decimal_comma}, range?, highlight?, title?, source?, values, style}`. The kinds are `bar`, `line`, `area`, `donut`, `progress`, `number`, `table`, `scatter` and `race`. `null` is a missing value: a line breaks there. `states` are other numbers for the same labels; keyframes of `node.<id>.chart.state` move from one to the next. The animation preset `draw` makes a chart grow. `style` is a `TextContent` for everything written in it. Bars and areas begin at zero unless `range` says otherwise, and then the axis gets a mark. At most 200 labels, 20 series, 200 states and 20,000 numbers.
+
+**Fills and lines** are drawn from the bottom to the top: `fill`, `fills`, `stroke`, `strokes`. Keyframes are for `fill` and `stroke` only. `blend` of one of the others is with what the shape has below it, not with what is under the shape. A line `inside` or `outside` needs a closed shape; an open line and one drawn by hand lie in the middle. `corners` that do not fit get smaller together, as in CSS. An `angular` paint runs clockwise around `center` from `angle` (0 points right) and is stretched with the box, as a `radial` one is.
+
+**A picture** (`graphic/photo.rs`, #311). `photo` has the same types as a clip, and the same functions draw it: a picture as a clip and in a graphic look the same with the same values (`crates/render/tests/photo.rs`). The order is that of a clip, too: cutout, filter, adjustments with curves and LUT, then up to 8 local changes, each through a mask, and the crop last. The crop is last so that a vignette is that of the whole picture, and moving a crop does not mean working out the colours again. `crop` counts from the edges of the picture once it is mirrored, turned by `turns` quarters and straightened; `straighten` enlarges it as much as it must so that no corner is empty. Masks of `local` lie on the picture of the file. The file in `media/` is never written. Keyframes: `photo.exposure` and the other adjustments, `photo.crop_left` and so on, `photo.straighten`, `photo.focus_x`, `photo.focus_y`.
+
+**What is painted** (`graphic/brush.rs`, #312) is kept as strokes, never as pixels: small, sharp at every size, plain to read in Git, and one step back is one stroke. A stroke is used in five places: `brush` of a layer (which parts are seen; `full` says that everything is before the first stroke), `brush` of a changed part of a picture (in place of its mask's shape), `cutout_strokes` (show or hide what the model got wrong), a node of the type `painting` (strokes with colours), and `repairs`, which cover a place of a picture with another one, `from` away. With `heal` the copy is matched to the light and colour around it.
+
+- `points` is text: `"0.1 0.2,0.15 0.22 0.5"`, across and down as parts of the box (or of the picture of the file), then how hard the pen pressed where that is not 1. `size` is a part of the shorter side. A stroke does not add up where it crosses itself; two strokes do.
+- Limits: 2,000 strokes and 60,000 points for one mask or painting, 4,000 points for one stroke, 500 repairs. Measured (M-series laptop, optimised, a photo of 24 megapixels in a window of 1500 × 1000 pixels, broad strokes): the next point of a stroke takes 16 ms to draw and 8 ms in the editor after 500 strokes, however many there are, because everything but the last stroke is kept in memory. The first picture, and each change of the zoom, draws all of them: 0.25 s for 50 strokes, 0.5 s for 500, 1.4 s for 2,000. Nothing of it is in `cache/`.
+- Healing works without a model: the difference between the copy and the surroundings of its place is spread smoothly over the place. Without a place to copy from, the editor looks for one nearby with alike surroundings and writes it down, so that the picture stays the same.
+
+**Rows and columns.** With a size and `wrap`, what does not fit goes on in another row; `gap` is between the rows, too. Children with `grow` share what the others leave along the row, and are as high as the row across it; without a size of the group there is nothing to share, and they keep their own.
 
 **Drawn by hand** (`graphic/hand.rs`, #123). `hand` makes the lines of a shape stray, puts its fill on in lines, and shakes the edges of letters and pictures. The same `seed` gives the same drawing; `boil` shows one of five drawings after the other, each for that time. A `mark` has no place of its own: it lies on the node beside it that it names, or on some words of it, moves and turns with it, and is deleted with it. `draw` and the trims draw it on. It cannot lie on another mark.
 
@@ -162,7 +179,7 @@ Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius
 
 **Text** breaks at the node's width, or at 90% of its parent's without one. `grow` makes the box as high as the text; `shrink` makes the letters smaller until they fit. Only the font knows how big text is, so `Graphic::layout(canvas, moment, measure)` takes that as a function. All other arithmetic is in the core, the same for player, export and editor.
 
-**Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`, and `device.turn`, `.tilt`, `.roll`, `.zoom`, `.lens`, `.light`, `.shadow`, `.glare`, `.scroll`, `.finish`.
+**Time** in a graphic is relative to its clip. Nodes are animated by keyframes of the clip under `node.<id>.<property>`, so trimming, splitting and undo need nothing extra. Properties: `position` (a point), `width`, `height`, `rotation`, `scale_x`, `scale_y`, `opacity`, `blur`, `corner_radius`, `fill.color`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end`, `stroke.trim_offset`, `text.color`, `text.size`, those of a picture (above), and `device.turn`, `.tilt`, `.roll`, `.zoom`, `.lens`, `.light`, `.shadow`, `.glare`, `.scroll`, `.finish`.
 
 **Limits:** 2,000 nodes, 1,000 particles in a node, groups 16 deep, 64 KB and 4,000 segments per path and 1 MB of path data together, 16 gradient stops, 16 dashes, sides up to 32,768. A matte names a node beside it that has none itself, so mattes cannot form a circle. An operation on a graphic of 500 paths takes 0.4 ms (median, M-series laptop, 2026-12-24).
 
@@ -323,7 +340,7 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 **v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
 
-**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn).
+**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn), and `combine` of a group node (`unite`, `subtract`, `intersect`, `exclude`): the shapes, texts and groups in it are drawn as one shape with the group's own `fill` and `stroke`. Also in v8, all optional: more fills and lines of a node (`fills`, `strokes`), a line inside or outside of the edge (`align`), `corners`, the `angular` paint, and in rows and columns `padding` (top, right, bottom, left), `wrap` and `grow`, `photo` of a picture, `brush`, and nodes of the type `painting`. A project without any of these still opens in the builds before.
 
 ## Operations
 

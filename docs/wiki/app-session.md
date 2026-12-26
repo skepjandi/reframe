@@ -273,6 +273,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `remove_chroma_key` | `clip?` | |
 | `start_color_pick` | `clip?`, `on?` (default true) | The player shows the clip alone in the colours its key works on, until `pick_color` or `on: false`. The project does not change |
 | `pick_color` | `x`, `y` (0..1 across the player's picture) | data: `{color}`; ends the pick |
+| `colors_around` | `x`, `y`, `reach?` (default 4) | data: `{colors}`, row by row, null outside of the picture. For a magnifier; changes nothing |
+| `used_colors` | | data: `{colors}`: at most 24 of the project, the most used first, without those of the brand kit |
 
 ### Charts, templates and batches
 
@@ -303,11 +305,28 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `leave_group` | none | One step out: of a group, of the selection, of the graphic |
 | `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?`, `grid?` (canvas pixels between its lines) | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
 | `nudge_nodes` | `dx`, `dy` | In units of the graphic |
-| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
+| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `unite`, `subtract`, `intersect`, `exclude`, `flatten`, `mask` (the upper one cuts the others), `release_mask`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
 | `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
 | `set_layer` | `node`, `set` (`name`, `hidden`, `locked`) | |
 | `draw_node` | `tool`, `x`, `y`, `x2`, `y2`, `uniform?`, `picture?` | Draws from corner to corner, or in the usual size for a click. Without an open graphic it makes one at the playhead |
-| `draw_path` | `points` (`{at, before?, after?}`), `closed?` | The pen |
+| `draw_path` | `points` (`{at, before?, after?}`), `closed?`, `from?` | The pen. With `from`, an end as `pen_end` gives it, the selected path goes on from there |
+| `pen_end` | `x`, `y`, `reach?` | Data: `end` and `at` of an open line near the pointer, or `end: null` |
+| `open_points`, `close_points` | `node?` | Shows the points of a path or shape in `graphic.points`. A shape becomes a path when one is changed, not before |
+| `pick_point`, `pick_points` | like `pick_node`, `pick_nodes` | Data: `found` is `handle` (with `side`), `point`, `line` or null. `select_nodes` with `all`, `step_node`, `nudge_nodes`, `leave_group` and `arrange_nodes` `delete` are about points while they are shown |
+| `add_point` | `x`, `y`, `reach?` | On the line; it looks as before |
+| `nudge_handle` | `side` (`before`, `after`), `dx`, `dy` | Of the chosen points |
+| `edit_points` | `how` (`corner`, `smooth`, `symmetric`, `add`, `delete`, `cut`, `join`, `close`, `reverse`, `simplify`), `within?` | `simplify` goes at most `within` canvas pixels off the line. Dragging: `start_drag` with the grip `points` or `handle` (`side?`; without one both are pulled out of a corner); `centered` parts the handles |
+| `edit_gradient` | `path` (as in `graphic.gradients`), `how` (`start`, `end`, `stop`, `add`, `remove`, `color`), `index?`, `x?`, `y?` or `at?`, `color?` | data: `{index}`. A stop stays between those beside it |
+| `open_crop`, `close_crop` | `node?` | While a picture is cropped the player shows all of it, and `graphic.crop` says where the crop is. In a photo project the page is as large as the photo meanwhile, and gets as large as what is left. Everything until `close_crop` is one undo step; selecting something else closes it |
+| `crop_photo` | `left?`, `top?`, `right?`, `bottom?` (parts of the picture), `ratio?` (width by height) | Sides that are given move, the others stay, or follow with a `ratio`. Both sides of an axis move the crop |
+| `turn_photo`, `flip_photo`, `level_photo` | `left?`; `down?`; `degrees?` or `x`, `y`, `x2`, `y2` | A line on the canvas becomes level or upright, whichever is nearer |
+| `place_part` | `part`, `x?`, `y?`, `width?`, `height?`, `rotation?` (canvas), `feather?` | A changed part of the selected picture, from `graphic.parts` |
+| `open_brush`, `close_brush` | `for`: `layer`, `part`, `cutout`, `painting`, `clone` or `heal`; `part?` | The brush paints on the selected layer until something else is selected. `part` without a number adds a part; `painting` without a painting selected adds one. `graphic.brush` says what is open. A part in which nothing is changed yet is shown in a colour |
+| `brush_stroke` | `points` ([x, y, pressure] on the canvas), `size?` (canvas pixels), `softness?`, `strength?`, `erase?`, `color?`, `on?` | A stroke, or with `on` the next points of the one that is being drawn. All of a stroke is one undo step |
+| `take_from` | `x`, `y` | Where `clone` and `heal` copy from. The next stroke says how far away that is, and later ones keep it |
+| `clear_brush`, `turn_brush_over` | `full?` | Takes all strokes away; swaps what a mask shows and hides |
+| `show_original` | `on?` (default true) | The player shows pictures without what was done to their colours. The project does not change |
+| `to_path` | | Shapes, and texts in one colour without outline, shadow or box, become paths |
 | `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
 | `style_words` | `from`, `to`, `set` | A look for some letters of the selected text |
 | `try_motion` | `preset?`, `slot?`, `part?` | Shows an animation on the player without changing anything |

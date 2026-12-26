@@ -26,7 +26,7 @@ The files come from strangers. `reframe-vector` opens no other file and no conne
 | Embedded PNG and JPEG | Media of the project |
 | Filters and patterns | A picture in twice the size |
 
-Stretched lines keep one width, gradients do not repeat, and text on a path is left out; the dialog says so.
+A line inside or outside of its edge is written with a clip or a mask, and a shape with several fills or lines as a group of shapes. A gradient around a point is written as one colour, and the dialog says so. On import, stretched lines keep one width, gradients do not repeat, and text on a path is left out; the dialog says so.
 
 ## Lottie
 

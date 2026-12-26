@@ -251,13 +251,11 @@ fn color(color: &mut Rgba, brand: &Brand) {
 }
 
 fn paint(paint: &mut Paint, brand: &Brand) {
-    match paint {
-        Paint::Solid { color: solid } => color(solid, brand),
-        Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => {
-            stops
-                .iter_mut()
-                .for_each(|stop| color(&mut stop.color, brand));
-        }
+    if let Paint::Solid { color: solid } = paint {
+        color(solid, brand);
+    }
+    for stop in paint.stops_mut().into_iter().flatten() {
+        color(&mut stop.color, brand);
     }
 }
 
@@ -303,6 +301,12 @@ fn of_node(node: &mut Node, brand: &Brand) {
             let own = particles.colors.iter_mut();
             own.for_each(|own| color(own, brand));
         }
+        NodeKind::Painting { strokes } => {
+            let own = strokes
+                .iter_mut()
+                .filter_map(|stroke| stroke.color.as_mut());
+            own.for_each(|own| color(own, brand));
+        }
         _ => {}
     }
     if let Some(shadow) = &mut node.shadow {
@@ -313,6 +317,12 @@ fn of_node(node: &mut Node, brand: &Brand) {
     }
     if let Some(stroke) = &mut node.stroke {
         outline(stroke, brand);
+    }
+    for coat in &mut node.fills {
+        paint(&mut coat.look, brand);
+    }
+    for coat in &mut node.strokes {
+        outline(&mut coat.look, brand);
     }
 }
 

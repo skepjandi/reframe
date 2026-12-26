@@ -280,7 +280,7 @@ mod tests {
             uid: Id(12),
             param: "radius".into(),
         });
-        paths.extend(NodeProperty::ALL.into_iter().map(|property| {
+        paths.extend(NodeProperty::all().map(|property| {
             let node = Id(3);
             PropertyPath::Node { node, property }
         }));

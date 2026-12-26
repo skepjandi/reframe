@@ -23,8 +23,8 @@ pub struct Copied {
 }
 
 /// How a node looks, without what it is.
-const LOOKS: [&str; 7] = [
-    "fill", "stroke", "shadow", "opacity", "blend", "blur", "hand",
+const LOOKS: [&str; 10] = [
+    "fill", "stroke", "fills", "strokes", "corners", "shadow", "opacity", "blend", "blur", "hand",
 ];
 /// What the style of a text is made of, besides its words.
 const NOT_STYLE: [&str; 4] = ["text", "spans", "area", "path"];
@@ -204,6 +204,7 @@ impl<'a> Arranger<'a> {
                 y: same(|pin| pin.y),
             },
             ..Node::new(NodeKind::Group {
+                combine: None,
                 stack: None,
                 clip: false,
                 children: Vec::new(),
@@ -393,6 +394,7 @@ impl<'a> Arranger<'a> {
         }
         // Added in a group, so that marks and masks among them find each other, and taken out of it.
         let mut together = vec![Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children: nodes,
@@ -487,6 +489,11 @@ impl<'a> Arranger<'a> {
             )
         };
         let mut style: Map<String, Value> = LOOKS.into_iter().map(look).collect();
+        if let NodeKind::Image { .. } = node.kind {
+            // How it is cropped is not a look.
+            let photo = node.photo.as_deref().cloned().unwrap_or_default();
+            style.insert("photo".into(), photo.color_changes());
+        }
         let kind = &all["kind"];
         if let Some(radius) = kind.get("corner_radius") {
             style.insert("corner_radius".into(), radius.clone());
@@ -521,10 +528,13 @@ impl<'a> Arranger<'a> {
             for (field, value) in style {
                 match field.as_str() {
                     // A text has no fill of its own to give.
-                    "fill" | "stroke" if shape && !from_text => {
+                    "fills" | "strokes" if matches!(kind, NodeKind::Mark(_)) => {}
+                    "fill" | "stroke" | "fills" | "strokes" if shape && !from_text => {
                         changes.insert(field.clone(), value.clone());
                     }
-                    "fill" | "stroke" => {}
+                    "fill" | "stroke" | "fills" | "strokes" => {}
+                    "corners" if !round => {}
+                    "photo" if !matches!(kind, NodeKind::Image { .. }) => {}
                     "content" if text => {
                         changes.insert("kind".into(), serde_json::json!({ "content": value }));
                     }
@@ -534,6 +544,8 @@ impl<'a> Arranger<'a> {
                     }
                     "content" | "corner_radius" => {}
                     "hand" if matches!(kind, NodeKind::Group { .. } | NodeKind::Particles(_)) => {}
+                    // Painted for this one thing.
+                    "brush" => {}
                     _ => {
                         changes.insert(field.clone(), value.clone());
                     }

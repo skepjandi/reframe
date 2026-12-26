@@ -3,13 +3,15 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::hand::{Hand, Mark, MarkShape, Particles, Weather};
 use reframe_core::graphic::{Fit, Graphic, Hold, Node, NodeKind, NodeProperty, Outline, Pin};
 use reframe_core::keyframe::{CurveEnd, Interpolation};
 use reframe_core::motion::{self, Animation, AnimationSlot, Order, Parts, Spread};
 use reframe_core::property::PropertyPath;
-use reframe_core::visual::BlendMode;
+use reframe_core::visual::{AdjustmentParam, BlendMode};
 use reframe_core::{Clip, ClipKind, Id, Operation, Project, Rgba, TICKS_PER_SECOND, Ticks};
+use reframe_fx::filters;
 use reframe_session::state::EditorState;
 use reframe_vector::svg;
 use schemars::JsonSchema;
@@ -318,6 +320,7 @@ fn add(state: &mut EditorState, clip: Id, drawn: Graphic) -> Result<()> {
     let cuts = drawn.nodes.iter().any(|node| node.matte.is_some());
     let nodes = match cuts {
         true => vec![Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children: drawn.nodes,
@@ -551,6 +554,22 @@ impl Work<'_> {
     }
 
     fn set(&mut self, node: &Node, change: &Change) -> Result<()> {
+        if change.property == "d" {
+            let Setting::Text(data) = &change.value else {
+                return Err(ToolError::invalid("`d` is an SVG path"));
+            };
+            self.state.set_path(self.clip, node.id, data)?;
+            return Ok(());
+        }
+        if change.property == "combine"
+            && matches!(&change.value, Setting::Text(how) if how == "flatten")
+        {
+            self.state.flatten_node(self.clip, node.id)?;
+            return Ok(());
+        }
+        if change.property == "cutout" && Value::from(&change.value) == true {
+            self.state.ready_to_cut_out()?;
+        }
         let (moving, changes) = changed(node, &change.property, &change.value)?;
         let keyframes = &self.clip()?.keyframes;
         let keyed = |property: &&NodeProperty| {
@@ -749,7 +768,9 @@ pub fn part<'a>(graphic: &'a Graphic, given: &str) -> Result<&'a Node> {
 pub fn properties() -> Vec<Value> {
     let about = |name: &str| match name {
         "scale" => "1 is as drawn",
-        "radius" => "of the corners of a rectangle or picture",
+        "radius" => {
+            "of the corners of a rectangle or picture; or four: upper left, upper right, lower right, lower left"
+        }
         "safe" => "true: stays off the edges of the video",
         "depth" => "with a camera move: 0 stands still, 1 goes along, more is in front",
         "pin_x" | "pin_y" => {
@@ -761,7 +782,46 @@ pub fn properties() -> Vec<Value> {
         "boil" => "seconds for each drawing, so that the lines tremble; 0 stands still",
         "scroll_x" | "scroll_y" => "units a second: a group with a size runs by without an end",
         "fill" | "stroke" => {
-            "#rrggbb, linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb) or none"
+            "#rrggbb, linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb), conic-gradient(from 90deg, #rrggbb, #rrggbb) or none"
+        }
+        "more_fills" => {
+            "over `fill`, from the lowest, with `;` between: a colour or gradient, then a blend mode and a strength if wanted, such as #ff0000 multiply 50%; none"
+        }
+        "more_strokes" => {
+            "over `stroke`, the same way with the width and the side after the colour, such as #ffffff 12; #000000 4 inside 50%; none"
+        }
+        "exposure" | "brightness" | "contrast" | "highlights" | "shadows" | "saturation"
+        | "temperature" | "tint" => "of a picture, -100 to 100",
+        "sharpen" | "vignette" | "grain" => "of a picture, 0 to 100",
+        "hue" => "of a picture, -180 to 180 degrees",
+        "crop" => {
+            "of a picture: what is cut off as parts of it, top, right, bottom and left, such as 0.1 0 0.1 0; none"
+        }
+        "straighten" => "of a picture: clockwise degrees, -45 to 45; its corners stay filled",
+        "quarter_turns" => "of a picture: 0 to 3, clockwise",
+        "mirror" => "of a picture: across, down, both or none",
+        "focus" => {
+            "of a picture that is larger than its box: which part is seen, across and down, 0 to 1, such as 0.5 0"
+        }
+        "filter" => "of a picture: one of the catalogue and its strength, such as mono 80%; none",
+        "lut" => "of a picture: the number of a LUT in the media; none",
+        "cutout" => "of a picture: true shows only the subject",
+        "parts" => {
+            "of a picture, changes to parts of it with `;` between: circle, linear, mirror, rectangle or heart, middle x and y, width and height as parts of the picture, softness, then what changes, such as circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10; invert after the shape means everything else; none"
+        }
+        "hide" => {
+            "hides parts under strokes with `;` between: breadth and softness, both 0 to 1, a colon, then points across and down as parts of its box, such as 0.1 0.5: 0.2 0.3, 0.4 0.5; none shows everything"
+        }
+        "repairs" => {
+            "of a picture, covers places with others, with `;` between: heal (matched to its surroundings) or clone, breadth, how far right and down it takes from, a colon, then points across and down, all as parts of the picture, such as heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5; none"
+        }
+        "stroke_align" => "center, inside or outside of the edge of a closed shape",
+        "padding" => {
+            "of a stack: room inside of its edges, one number or top, right, bottom and left"
+        }
+        "wrap" => "true: a stack with a size goes on in another row when it is full",
+        "grow" => {
+            "of a part in a stack: across, down, both or none; it takes the room that is left"
         }
         "pivot_x" | "pivot_y" => "what it turns about, 0 to 1 of its box",
         "blend" => "normal, multiply, screen, overlay, soft_light and the others known from photos",
@@ -774,6 +834,10 @@ pub fn properties() -> Vec<Value> {
         "stack" => "row, column or none: a group lays its parts out one after the other",
         "gap" => "between the parts of a stack",
         "align" => "left, center or right",
+        "combine" => {
+            "of a group: unite, subtract (from the lowest), intersect or exclude makes one shape of what is in it, with its own fill and stroke; none; flatten makes one path"
+        }
+        "d" => "the outline of a shape or path as an SVG path, from the corner of its box",
         _ => "",
     };
     let entry = |name: &&str| match about(name) {
@@ -870,7 +934,7 @@ fn changed(
         }
         "shadow" if nothing => (vec![], json!({ "shadow": null })),
         "shadow" => (vec![], json!({ "shadow": shadow_of(value)? })),
-        "dash" | "cap" | "join" if node.stroke.is_none() => {
+        "dash" | "cap" | "join" | "stroke_align" if node.stroke.is_none() => {
             return Err(ToolError::invalid("give it a `stroke` first"));
         }
         "dash" => {
@@ -884,12 +948,62 @@ fn changed(
             (vec![], json!({ "stroke": { "dash": lengths } }))
         }
         "cap" | "join" => (vec![], json!({ "stroke": { property: plain } })),
+        "stroke_align" => (vec![], json!({ "stroke": { "align": plain } })),
+        "more_fills" | "more_strokes" => {
+            let Setting::Text(text) = value else {
+                return Err(ToolError::invalid(NO_PAINT));
+            };
+            let parts = text.split(';').map(str::trim);
+            let parts = parts.filter(|part| !part.is_empty() && *part != "none");
+            let line = property == "more_strokes";
+            let coats: Result<Vec<Value>> = parts.map(|part| coat_of(part, line)).collect();
+            let field = if line { "strokes" } else { "fills" };
+            (vec![], json!({ field: coats? }))
+        }
+        "hide" => {
+            let strokes = listed(&plain, |text| {
+                let (look, way) = stroke_of(text)?;
+                let [size, softness] = look[..] else {
+                    return Err(ToolError::invalid(NO_STROKE));
+                };
+                Ok(json!({ "points": way, "size": size, "softness": softness, "erase": true }))
+            })?;
+            let brush = match strokes.is_empty() {
+                true => Value::Null,
+                false => json!({ "full": true, "strokes": strokes }),
+            };
+            (vec![], json!({ "brush": brush }))
+        }
+        _ if PHOTO.contains(&property) => {
+            if !matches!(node.kind, NodeKind::Image { .. }) {
+                let reason = format!("`{property}` is for pictures");
+                return Err(ToolError::invalid(reason));
+            }
+            let (moving, photo) = photo_change(node, property, value, &plain, nothing)?;
+            (moving, json!({ "photo": photo }))
+        }
         "fit" if matches!(node.kind, NodeKind::Image { .. }) => {
             (vec![], json!({ "kind": { "fit": plain } }))
         }
         "fit" => return Err(ToolError::invalid("only pictures have a `fit`")),
-        "clip" | "gap" | "stack" if !matches!(node.kind, NodeKind::Group { .. }) => {
+        "clip" | "gap" | "stack" | "combine" | "padding" | "wrap"
+            if !matches!(node.kind, NodeKind::Group { .. }) =>
+        {
             return Err(ToolError::invalid(format!("`{property}` is for groups")));
+        }
+        "combine" if nothing => (
+            vec![],
+            json!({
+                "kind": { "combine": null },
+                "fill": null, "stroke": null, "fills": null, "strokes": null,
+            }),
+        ),
+        "combine" => {
+            let how = plain.as_str().unwrap_or_default();
+            let all = Combine::ALL.map(|how| how.name().to_owned());
+            let how = Combine::from_name(how)
+                .ok_or_else(|| ToolError::unknown("way to combine", how, all))?;
+            (vec![], json!({ "kind": { "combine": how } }))
         }
         "clip" => (vec![], json!({ "kind": { "clip": plain } })),
         "stack" if nothing => (vec![], json!({ "kind": { "stack": null } })),
@@ -897,12 +1011,20 @@ fn changed(
             vec![],
             json!({ "kind": { "stack": { "direction": plain } } }),
         ),
-        "gap" => match &node.kind {
+        "gap" | "padding" | "wrap" => match &node.kind {
             NodeKind::Group { stack: Some(_), .. } => {
-                (vec![], json!({ "kind": { "stack": { "gap": plain } } }))
+                let value = match property {
+                    "padding" => json!(four(value, "padding")?),
+                    _ => plain,
+                };
+                (vec![], json!({ "kind": { "stack": { property: value } } }))
             }
             _ => return Err(ToolError::invalid("make it a `stack` first")),
         },
+        "grow" => {
+            let [x, y] = sides(&plain)?;
+            (vec![], json!({ "grow": { "x": x, "y": y } }))
+        }
         "pin_x" => (vec![], json!({ "pin": { "x": plain } })),
         "pin_y" => (vec![], json!({ "pin": { "y": plain } })),
         "fill" if is_text => {
@@ -939,10 +1061,16 @@ fn changed(
         ),
         "stroke_width" => return Err(ToolError::invalid("give it a `stroke` first")),
         "radius" => match node.kind {
-            NodeKind::Rectangle { .. } | NodeKind::Image { .. } => (
-                vec![P::CornerRadius],
-                json!({ "kind": { "corner_radius": plain } }),
-            ),
+            NodeKind::Rectangle { .. } | NodeKind::Image { .. } => {
+                let radii = four(value, "radius")?;
+                match radii.iter().all(|radius| *radius == radii[0]) {
+                    true => (
+                        vec![P::CornerRadius],
+                        json!({ "kind": { "corner_radius": radii[0] }, "corners": null }),
+                    ),
+                    false => (vec![P::CornerRadius], json!({ "corners": radii })),
+                }
+            }
             _ => {
                 return Err(ToolError::invalid(
                     "only rectangles and pictures have corners",
@@ -989,7 +1117,7 @@ fn changed(
     }
 }
 
-pub(crate) const PROPERTIES: [&str; 45] = [
+pub(crate) const PROPERTIES: [&str; 76] = [
     "depth",
     "x",
     "y",
@@ -1035,9 +1163,65 @@ pub(crate) const PROPERTIES: [&str; 45] = [
     "clip",
     "stack",
     "gap",
+    "d",
+    "combine",
+    "more_fills",
+    "more_strokes",
+    "stroke_align",
+    "padding",
+    "wrap",
+    "grow",
+    "exposure",
+    "brightness",
+    "contrast",
+    "highlights",
+    "shadows",
+    "saturation",
+    "temperature",
+    "tint",
+    "hue",
+    "sharpen",
+    "vignette",
+    "grain",
+    "crop",
+    "straighten",
+    "quarter_turns",
+    "mirror",
+    "focus",
+    "filter",
+    "lut",
+    "cutout",
+    "parts",
+    "repairs",
+    "hide",
+];
+/// Those of a picture.
+const PHOTO: [&str; 22] = [
+    "exposure",
+    "brightness",
+    "contrast",
+    "highlights",
+    "shadows",
+    "saturation",
+    "temperature",
+    "tint",
+    "hue",
+    "sharpen",
+    "vignette",
+    "grain",
+    "crop",
+    "straighten",
+    "quarter_turns",
+    "mirror",
+    "focus",
+    "filter",
+    "lut",
+    "cutout",
+    "parts",
+    "repairs",
 ];
 
-const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%) or radial-gradient(#rrggbb, #rrggbb)";
+const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb) or conic-gradient(from 90deg, #rrggbb, #rrggbb)";
 
 /// A colour or a gradient, as CSS writes them.
 fn paint_of(text: &str) -> Result<Value> {
@@ -1049,14 +1233,15 @@ fn paint_of(text: &str) -> Result<Value> {
             .strip_prefix('(')?
             .strip_suffix(')')
     };
-    let (parts, radial) = match (inside("linear-gradient"), inside("radial-gradient")) {
-        (Some(parts), _) => (parts, false),
-        (_, Some(parts)) => (parts, true),
-        _ => {
-            let color = hex(text).ok_or_else(wrong)?;
-            return Ok(json!({ "type": "solid", "color": color.to_string() }));
-        }
+    let kinds = ["linear-gradient", "radial-gradient", "conic-gradient"];
+    let found = kinds
+        .into_iter()
+        .find_map(|kind| Some((kind, inside(kind)?)));
+    let Some((kind, parts)) = found else {
+        let color = hex(text).ok_or_else(wrong)?;
+        return Ok(json!({ "type": "solid", "color": color.to_string() }));
     };
+    let (radial, conic) = (kind == kinds[1], kind == kinds[2]);
     let mut parts: Vec<&str> = parts.split(',').map(str::trim).collect();
     let angle = match parts.first().copied().unwrap_or_default() {
         "to top" => Some(0.0),
@@ -1064,6 +1249,9 @@ fn paint_of(text: &str) -> Result<Value> {
         "to bottom" => Some(180.0),
         "to left" => Some(270.0),
         first => first
+            .strip_prefix("from ")
+            .filter(|_| conic)
+            .unwrap_or(first)
             .strip_suffix("deg")
             .and_then(|angle| angle.trim().parse().ok()),
     };
@@ -1089,11 +1277,233 @@ fn paint_of(text: &str) -> Result<Value> {
         let center = [0.5, 0.5];
         return Ok(json!({ "type": "radial", "center": center, "radius": 0.5, "stops": stops }));
     }
+    if conic {
+        // 0 points up in CSS, and to the right here.
+        let from = (angle.unwrap_or(0.0_f64) - 90.0).rem_euclid(360.0);
+        let center = [0.5, 0.5];
+        return Ok(json!({ "type": "angular", "center": center, "angle": from, "stops": stops }));
+    }
     // From one side of the box to the other, as CSS does; 0 points up.
     let (across, up) = angle.unwrap_or(180.0_f64).to_radians().sin_cos();
     let half = (across.abs() + up.abs()) / 2.0;
     let end = |way: f64| [0.5 + way * across * half, 0.5 - way * up * half];
     Ok(json!({ "type": "linear", "from": end(-1.0), "to": end(1.0), "stops": stops }))
+}
+
+/// What is done to a picture, as changes of its `photo`.
+fn photo_change(
+    node: &Node,
+    property: &str,
+    value: &Setting,
+    plain: &Value,
+    nothing: bool,
+) -> Result<(Vec<NodeProperty>, Value)> {
+    use NodeProperty as P;
+    if let Some(param) = AdjustmentParam::from_name(property) {
+        let photo = json!({ "adjustments": { property: plain } });
+        return Ok((vec![P::Adjust(param)], photo));
+    }
+    let photo = node.photo.as_deref().cloned().unwrap_or_default();
+    Ok(match property {
+        "crop" => {
+            let [top, right, bottom, left] = match nothing {
+                true => [0.0; 4],
+                false => four(value, "crop")?,
+            };
+            let crop = json!({ "left": left, "top": top, "right": right, "bottom": bottom });
+            let moving = vec![P::CropLeft, P::CropTop, P::CropRight, P::CropBottom];
+            (moving, json!({ "crop": crop }))
+        }
+        "straighten" => (vec![P::Straighten], json!({ "straighten": plain })),
+        "quarter_turns" => {
+            let turns = plain.as_f64().unwrap_or(-1.0);
+            (vec![], json!({ "turns": turns.max(0.0) as u8 }))
+        }
+        "mirror" => {
+            let [across, down] = sides(plain)?;
+            (vec![], json!({ "flip_h": across, "flip_v": down }))
+        }
+        "focus" => {
+            let text = plain.as_str().unwrap_or_default();
+            let parts = text.split([' ', ',']).filter(|part| !part.is_empty());
+            let parts: Option<Vec<f64>> = parts.map(|part| part.parse().ok()).collect();
+            let parts = parts.filter(|parts| parts.len() == 2);
+            let parts = parts
+                .ok_or_else(|| ToolError::invalid("across and down, 0 to 1, such as \"0.5 0\""))?;
+            (vec![P::FocusX, P::FocusY], json!({ "focus": parts }))
+        }
+        "filter" if nothing => (vec![], json!({ "filter": null })),
+        "filter" => {
+            let text = plain.as_str().unwrap_or_default();
+            let (id, strength) = text.split_once(' ').unwrap_or((text, "100%"));
+            let known = || filters::all().iter().map(|filter| filter.id.to_owned());
+            if filters::get(id).is_none() {
+                return Err(ToolError::unknown("filter", id, known()));
+            }
+            let strength = strength.trim().trim_end_matches('%').parse::<f64>();
+            let strength =
+                strength.map_err(|_| ToolError::invalid("a strength is written as 80%"))?;
+            let filter = json!({ "id": id, "intensity": strength / 100.0 });
+            (vec![], json!({ "filter": filter }))
+        }
+        "lut" if nothing => (vec![], json!({ "lut": null })),
+        "lut" => {
+            let id = plain.as_f64().or_else(|| plain.as_str()?.parse().ok());
+            let id = id.ok_or_else(|| ToolError::invalid("the number of a LUT in the media"))?;
+            (vec![], json!({ "lut": id as u64 }))
+        }
+        "parts" => {
+            let text = plain.as_str().unwrap_or_default();
+            let parts = text.split(';').map(str::trim);
+            let parts = parts.filter(|part| !part.is_empty() && *part != "none");
+            let parts: Result<Vec<Value>> = parts.map(part_of_picture).collect();
+            (vec![], json!({ "local": parts? }))
+        }
+        "repairs" => {
+            let repairs = listed(plain, |text| {
+                let (heal, rest) = match text.split_once(' ') {
+                    Some(("heal", rest)) => (true, rest),
+                    Some(("clone", rest)) => (false, rest),
+                    _ => return Err(ToolError::invalid(NO_REPAIR)),
+                };
+                let (look, way) = stroke_of(rest)?;
+                let [size, right, down] = look[..] else {
+                    return Err(ToolError::invalid(NO_REPAIR));
+                };
+                let stroke = json!({ "points": way, "size": size, "softness": 0.3 });
+                Ok(json!({ "stroke": stroke, "from": [right, down], "heal": heal }))
+            })?;
+            (vec![], json!({ "repairs": repairs }))
+        }
+        _ => {
+            debug_assert_eq!(property, "cutout");
+            let on = plain.as_bool().unwrap_or(photo.cutout);
+            (vec![], json!({ "cutout": on }))
+        }
+    })
+}
+
+const NO_STROKE: &str =
+    "breadth and softness, a colon and points, such as \"0.1 0.5: 0.2 0.3, 0.4 0.5\"";
+const NO_REPAIR: &str = "heal or clone, breadth, how far right and down it takes from, a colon and points, such as \"heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5\"";
+
+/// What stands between semicolons; nothing for `none`.
+fn listed(plain: &Value, read: impl Fn(&str) -> Result<Value>) -> Result<Vec<Value>> {
+    let text = plain.as_str().unwrap_or_default();
+    let parts = text.split(';').map(str::trim);
+    let parts = parts.filter(|part| !part.is_empty() && *part != "none");
+    parts.map(read).collect()
+}
+
+/// The numbers before the colon, and the points after it.
+fn stroke_of(text: &str) -> Result<(Vec<f64>, String)> {
+    let wrong = || ToolError::invalid(NO_STROKE);
+    let (look, way) = text.split_once(':').ok_or_else(wrong)?;
+    let look: Option<Vec<f64>> = look
+        .split_whitespace()
+        .map(|word| word.parse().ok())
+        .collect();
+    Ok((look.ok_or_else(wrong)?, way.trim().to_owned()))
+}
+
+/// `across`, `down`, `both` or `none`.
+fn sides(value: &Value) -> Result<[bool; 2]> {
+    match value.as_str().unwrap_or_default() {
+        "across" => Ok([true, false]),
+        "down" => Ok([false, true]),
+        "both" => Ok([true, true]),
+        "none" => Ok([false, false]),
+        _ => Err(ToolError::invalid("across, down, both or none")),
+    }
+}
+
+/// `circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10`.
+fn part_of_picture(text: &str) -> Result<Value> {
+    let wrong = || {
+        let reason = "a shape, its middle and size as parts of the picture, a softness and what changes, such as \"circle 0.3 0.4 0.5 0.5 40 exposure 20\"";
+        ToolError::invalid(reason)
+    };
+    let mut words = text.split_whitespace().peekable();
+    let shape = match words.next() {
+        Some("rectangle") => json!({ "rectangle": { "corner_radius": 0.0 } }),
+        Some(shape @ ("circle" | "linear" | "mirror" | "heart")) => json!(shape),
+        _ => return Err(wrong()),
+    };
+    let invert = words.next_if_eq(&"invert").is_some();
+    let mut numbers = [0.0; 5];
+    for number in &mut numbers {
+        let word = words.next().ok_or_else(wrong)?;
+        *number = word.parse().map_err(|_| wrong())?;
+    }
+    let mut adjustments = Map::new();
+    while let Some(name) = words.next() {
+        if AdjustmentParam::from_name(name).is_none() {
+            let known = AdjustmentParam::ALL.map(|param| param.name().to_owned());
+            return Err(ToolError::unknown("change", name, known));
+        }
+        let value: f64 = words
+            .next()
+            .and_then(|word| word.parse().ok())
+            .ok_or_else(wrong)?;
+        adjustments.insert(name.to_owned(), json!(value));
+    }
+    let [x, y, width, height, feather] = numbers;
+    let mask = json!({
+        "shape": shape, "center_x": x, "center_y": y,
+        "width": width, "height": height, "feather": feather, "invert": invert,
+    });
+    Ok(json!({ "mask": mask, "adjustments": adjustments }))
+}
+
+/// One number for all four, or each of them.
+fn four(value: &Setting, property: &str) -> Result<[f64; 4]> {
+    let wrong = || {
+        let reason = format!("`{property}` is one number, or four such as \"8 8 0 0\"");
+        ToolError::invalid(reason)
+    };
+    let text = Value::from(value).to_string();
+    let parts = text.trim_matches('"').split([' ', ',']);
+    let parts = parts.filter(|part| !part.is_empty());
+    let numbers: Option<Vec<f64>> = parts.map(|part| part.parse().ok()).collect();
+    match numbers.as_deref() {
+        Some([one]) => Ok([*one; 4]),
+        Some([a, b, c, d]) => Ok([*a, *b, *c, *d]),
+        _ => Err(wrong()),
+    }
+}
+
+/// `#ff0000 multiply 50%`, and for a line `#ff0000 4 inside multiply 50%`.
+fn coat_of(text: &str, line: bool) -> Result<Value> {
+    // The paint ends with its bracket, or at the first space.
+    let end = text.rfind(')').map(|at| at + 1);
+    let end = end.or_else(|| text.find(' ')).unwrap_or(text.len());
+    let (paint, rest) = text.split_at(end);
+    let paint = paint_of(paint)?;
+    let (mut width, mut align) = (4.0, "center");
+    let mut coat = Map::new();
+    for word in rest.split_whitespace() {
+        if let Some(part) = word.strip_suffix('%') {
+            let part: f64 = part
+                .parse()
+                .map_err(|_| ToolError::invalid("a strength is written as 50%"))?;
+            coat.insert("opacity".into(), json!(part / 100.0));
+        } else if let Some(number) = word.parse().ok().filter(|_| line) {
+            width = number;
+        } else if line && ["center", "inside", "outside"].contains(&word) {
+            align = word;
+        } else if serde_json::from_value::<BlendMode>(json!(word)).is_ok() {
+            coat.insert("blend".into(), json!(word));
+        } else {
+            let reason = format!("{word:?} is no blend mode, strength, width or side");
+            return Err(ToolError::invalid(reason));
+        }
+    }
+    let look = match line {
+        true => json!({ "paint": paint, "width": width, "align": align }),
+        false => paint,
+    };
+    coat.insert("look".into(), look);
+    Ok(coat.into())
 }
 
 /// `4 6 12 #00000080`: how far right and down, how soft, and the colour.
@@ -1275,6 +1685,30 @@ impl Tree<'_> {
         if let Some(matte) = node.matte {
             part["cut_by"] = matte.node.0.into();
         }
+        if let Some(how) = node.combined() {
+            part["combine"] = how.name().into();
+        }
+        if let Some(photo) = &node.photo {
+            let mut told = json!(photo);
+            if let Some(light) = told["adjustments"].as_object_mut() {
+                light.retain(|_, value| *value != 0.0);
+            }
+            // Of strokes only how many: they say nothing in numbers and are many.
+            for field in ["repairs", "cutout_strokes"] {
+                if let Some(strokes) = told[field].as_array() {
+                    told[field] = strokes.len().into();
+                }
+            }
+            for local in told["local"].as_array_mut().into_iter().flatten() {
+                if let Some(strokes) = local["brush"]["strokes"].as_array() {
+                    local["brush"] = json!({ "strokes": strokes.len() });
+                }
+            }
+            part["photo"] = told;
+        }
+        if let Some(brush) = &node.brush {
+            part["hidden_by_strokes"] = brush.strokes.len().into();
+        }
         match &node.kind {
             NodeKind::Text { content, .. } => {
                 part["text"] = short(&content.text).into();
@@ -1303,7 +1737,7 @@ fn round(value: f64) -> f64 {
 
 /// The graphic as SVG, to read it as it was written. Pictures stand in it as `media:12`.
 pub fn as_svg(graphic: &Graphic) -> Value {
-    let (text, notes) = svg::write_with_media(graphic);
+    let (text, notes) = svg::write_with_media(graphic, &reframe_render::text_shape);
     if text.len() > MOST_SVG {
         return json!({ "left_out": format!("{} letters of SVG", text.len()) });
     }

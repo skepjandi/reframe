@@ -7,10 +7,10 @@ import QtQuick.Shapes
 // `originY` map canvas pixels to it. All decisions are the session's: `run(action, args)` runs one and
 // returns its result.
 // Properties: graphic (the inspector's `graphic`, or null), run, tool ("select" or something to draw),
-//   picture (asset id for the image tool), menu (entries of the selection's menu), showPivot.
+//   picture (asset id for the image tool), menu (entries of the selection's menu), showPivot, gradient.
 // Signals: toolDone() after something was drawn, menuPicked(entry).
 // Keys: arrows move by 1 (Shift 10), Tab and Shift+Tab go to the next one, Enter goes into a group or
-//   a text, Esc comes out, Delete deletes, [ and ] change the order (with Shift all the way), Ctrl with
+//   a text or shows the points of a path, Esc comes out, Delete deletes, [ and ] change the order (with Shift all the way), Ctrl with
 //   A, C, X, V, D, G selects all, copies, cuts, pastes, duplicates and groups (Shift+G ungroups),
 //   Ctrl+Alt with C and V copies a style.
 FocusScope {
@@ -26,6 +26,15 @@ FocusScope {
     property string tool: "select"
     property var picture: null
     property var menu: []
+    property var gradient: null // the one that is changed on the picture
+    property real cropRatio: 0 // of the shape a crop keeps to, 0: any
+    property bool levelling: false
+    property int photoPart: -1 // the changed part of a photo whose handles are shown
+    signal levelled
+    property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property bool takingFrom: false // the next press says where a repair takes from
+    signal brushLookPicked(var look)
+    signal taken
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
     property var pen: []
@@ -55,6 +64,15 @@ FocusScope {
 
     // ---- dragging: from any handle or the body
     property bool dragging: false
+    function beginPoints(grip, side, x, y) {
+        var p = toCanvas(x, y), args = { grip: grip, x: p.x, y: p.y }
+        if (side !== "")
+            args.side = side
+        dragging = run("start_drag", args).ok === true
+    }
+    function changePoints(how) {
+        return run("edit_points", { how: how, within: 1 / canvasScale })
+    }
     function beginDrag(grip, x, y, sideX, sideY) {
         var p = toCanvas(x, y)
         dragging = run("start_drag", { grip: grip, x: p.x, y: p.y, side_x: sideX || 0, side_y: sideY || 0 }).ok === true
@@ -89,10 +107,12 @@ FocusScope {
         var points = pen
         pen = []
         if (points.length > 1)
-            run("draw_path", { points: points, closed: closed })
+            run("draw_path", { points: points, closed: closed, from: penFrom })
+        penFrom = null
         toolDone()
     }
-    onToolChanged: { pen = []; typing = false }
+    property var penFrom: null // the end of a path that the pen goes on from
+    onToolChanged: { pen = []; penFrom = null; typing = false }
     onVisibleChanged: if (!visible) { typing = false; pen = [] }
 
     Keys.onPressed: event => {
@@ -123,6 +143,17 @@ FocusScope {
             event.accepted = true
             return
         }
+        var points = graphic ? graphic.points || null : null
+        if (alt && points !== null) {
+            // the handles of the chosen points: Alt the one after, with Shift the one before
+            var dx = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
+            var dy = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
+            if (dx !== 0 || dy !== 0) {
+                run("nudge_handle", { side: shift ? "before" : "after", dx: dx, dy: dy })
+                event.accepted = true
+            }
+            return
+        }
         if (alt) return
         if (event.key === Qt.Key_Escape) {
             if (pen.length > 0) endPen(false)
@@ -131,6 +162,9 @@ FocusScope {
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             if (pen.length > 0) endPen(false)
             else if (graphic && graphic.words) edit()
+            else if (points !== null) return
+            else if (graphic && graphic.can_open_points) run("open_points", {})
+            else if (graphic && graphic.can_crop) run("open_crop", {})
             else if (box) run("pick_node", { x: box.x, y: box.y, reach: reach, enter: true })
         } else if (event.key === Qt.Key_Tab) run("step_node", {})
         else if (event.key === Qt.Key_Backtab) run("step_node", { back: true })
@@ -162,7 +196,20 @@ FocusScope {
             var p = root.toCanvas(mouse.x, mouse.y)
             if (root.penning) {
                 var first = root.pen[0]
-                if (root.pen.length > 2 && Math.abs(first.at[0] - p.x) + Math.abs(first.at[1] - p.y) < 2 * root.reach) {
+                var end = root.run("pen_end", { x: p.x, y: p.y, reach: root.reach }).data
+                end = end && end.end ? end : null
+                if (!first && end !== null) {
+                    root.penFrom = end.end
+                    root.pen = [{ at: end.at }]
+                    doing = "pen"
+                    return
+                }
+                if (root.penFrom !== null && end !== null && end.end[0] === root.penFrom[0] && end.end[1] !== root.penFrom[1]) {
+                    root.pen = root.pen.concat([{ at: end.at }])
+                    root.endPen(true)
+                    return
+                }
+                if (root.penFrom === null && root.pen.length > 2 && Math.abs(first.at[0] - p.x) + Math.abs(first.at[1] - p.y) < 2 * root.reach) {
                     root.endPen(true)
                     return
                 }
@@ -233,6 +280,10 @@ FocusScope {
             var hit = root.run("pick_node", { x: p.x, y: p.y, reach: root.reach, enter: true })
             if (hit.ok && hit.data.type)
                 Qt.callLater(root.edit)
+            else if (root.graphic && root.graphic.can_open_points)
+                root.run("open_points", {})
+            else if (root.graphic && root.graphic.can_crop)
+                root.run("open_crop", {})
         }
         onPressAndHold: mouse => {
             if (Theme.touch && doing === "press" && root.boxes.length > 0) {
@@ -326,7 +377,7 @@ FocusScope {
     }
     Item {
         id: frame
-        visible: root.box !== null && root.selecting && !root.typing
+        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible && !brushOverlay.visible
         width: root.box ? root.box.width * root.canvasScale : 0
         height: root.box ? root.box.height * root.canvasScale : 0
         x: root.box ? root.stageX(root.box.x) - width / 2 : 0
@@ -425,6 +476,66 @@ FocusScope {
                 if (sections[i].properties[j].path === path)
                     return Number(sections[i].properties[j].value)
         return 0
+    }
+
+    PathOverlay {
+        id: pathOverlay
+        anchors.fill: parent
+        stage: root
+        visible: points !== null && root.selecting
+        points: root.graphic ? root.graphic.points || null : null
+    }
+
+    GradientOverlay {
+        anchors.fill: parent
+        stage: root
+        visible: gradient !== null && root.selecting && !pathOverlay.visible && !cropOverlay.visible
+        gradient: root.gradient
+    }
+
+    MaskOverlay { // where a part of a photo is changed
+        id: partOverlay
+        readonly property var own: root.graphic && root.graphic.parts ? root.graphic.parts[root.photoPart] || null : null
+        readonly property var place: own !== null ? own.place : ({ x: 0, y: 0, width: 1, height: 1, rotation: 0 })
+        visible: own !== null && !own.painted && root.selecting && !cropOverlay.visible && !brushOverlay.visible
+        reference: root
+        name: qsTr("Part %1 of the photo").arg(root.photoPart + 1)
+        shape: own === null ? "circle" : own.shape === "rectangle" ? "rect" : own.shape
+        inverted: own !== null && own.invert
+        feather: own !== null ? own.feather : 0
+        width: place.width * root.canvasScale
+        height: place.height * root.canvasScale
+        x: root.stageX(place.x) - width / 2
+        y: root.stageY(place.y) - height / 2
+        rotation: place.rotation
+        function put(args) { root.run("place_part", Object.assign({ part: root.photoPart }, args)) }
+        onGestureStarted: root.run("begin_gesture", {})
+        onGestureEnded: root.run("end_gesture", {})
+        onTranslated: (dx, dy) => put({ x: place.x + dx / root.canvasScale, y: place.y + dy / root.canvasScale })
+        onResized: (dw, dh) => put({ width: Math.max(1, place.width + dw / root.canvasScale), height: Math.max(1, place.height + dh / root.canvasScale) })
+        onRotated: degrees => put({ rotation: place.rotation + degrees })
+        onFeatherAdjusted: delta => put({ feather: feather + delta * 100 / Math.max(1, Math.min(width, height)) })
+    }
+    CropOverlay {
+        id: cropOverlay
+        anchors.fill: parent
+        stage: root
+        visible: crop !== null
+        crop: root.graphic ? root.graphic.crop || null : null
+        ratio: root.cropRatio
+        levelling: root.levelling
+        onLevelled: root.levelled()
+    }
+    BrushOverlay {
+        id: brushOverlay
+        anchors.fill: parent
+        stage: root
+        visible: brush !== null
+        brush: root.graphic ? root.graphic.brush || null : null
+        look: root.brushLook
+        taking: root.takingFrom
+        onLookPicked: look => root.brushLookPicked(look)
+        onTaken: root.taken()
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

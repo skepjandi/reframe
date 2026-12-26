@@ -461,6 +461,7 @@ fn see_through_groups_show_no_overlaps() {
 #[test]
 fn groups_cut_and_mattes_cut_by_shape_or_brightness() {
     let kind = NodeKind::Group {
+        combine: None,
         stack: None,
         clip: true,
         children: vec![rect(-20.0, 10.0, 100.0, 20.0)],

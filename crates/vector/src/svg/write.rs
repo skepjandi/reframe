@@ -1,19 +1,22 @@
 //! A graphic as an SVG file, as it is at rest and at its own size. Everything stands where the
 //! core's layout puts it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
-use reframe_core::Ticks;
 use reframe_core::color::Rgba;
+use reframe_core::graphic::combine::{self, Letters};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::path::{MAX_BYTES, MAX_COORD, MAX_SEGMENTS, Path, Seg};
+use reframe_core::graphic::points::Points;
 use reframe_core::graphic::{
-    Cap, FillRule, Graphic, ImageFit, Join, MatteBy, NodeKind, Outline, Paint, Stop,
+    Cap, Coat, FillRule, Graphic, ImageFit, Join, LineAlign, MatteBy, NodeKind, Outline, Paint,
+    Stop,
 };
 use reframe_core::motion::Motions;
 use reframe_core::text::{Align, TextContent};
 use reframe_core::visual::BlendMode;
+use reframe_core::{Id, Ticks};
 
 /// How high a line of text is, and how far down the letters stand, for a size of 1.
 const LINE: f64 = 1.2;
@@ -28,20 +31,22 @@ struct Writer {
     notes: Vec<&'static str>,
     /// Pictures are named by their number in the project.
     media: bool,
+    /// What the shapes of combined groups come to, as path data.
+    combined: HashMap<Id, String>,
 }
 
-/// The file, and what is not in it.
-pub fn write(graphic: &Graphic) -> (String, Vec<String>) {
-    write_file(graphic, false)
+/// The file, and what is not in it. `letters` gives the outline of texts that are combined with shapes.
+pub fn write(graphic: &Graphic, letters: Letters<'_>) -> (String, Vec<String>) {
+    write_file(graphic, letters, false)
 }
 
 /// For [`super::read_with_media`]: pictures of the project stand in it as `media:12`. No other program can
 /// open those.
-pub fn write_with_media(graphic: &Graphic) -> (String, Vec<String>) {
-    write_file(graphic, true)
+pub fn write_with_media(graphic: &Graphic, letters: Letters<'_>) -> (String, Vec<String>) {
+    write_file(graphic, letters, true)
 }
 
-fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
+fn write_file(graphic: &Graphic, letters: Letters<'_>, media: bool) -> (String, Vec<String>) {
     let size = [graphic.width, graphic.height];
     let moment = Moment {
         keyframes: &BTreeMap::new(),
@@ -66,6 +71,7 @@ fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
         ..Writer::default()
     };
     let placed = graphic.layout(size, moment, &measure);
+    writer.combine(&placed, moment, letters);
     writer.all(&placed);
     let [width, height] = size;
     let Writer {
@@ -79,6 +85,28 @@ fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n{defs}{body}</svg>\n"
     );
     (file, notes.into_iter().map(str::to_owned).collect())
+}
+
+fn blended(mode: BlendMode) -> String {
+    match mode {
+        BlendMode::Normal => String::new(),
+        BlendMode::Add => " style=\"mix-blend-mode:plus-lighter\"".to_owned(),
+        mode => {
+            let name = serde_json::to_value(mode).ok();
+            let name = name.as_ref().and_then(|name| name.as_str());
+            let name = name.unwrap_or("normal").replace('_', "-");
+            format!(" style=\"mix-blend-mode:{name}\"")
+        }
+    }
+}
+
+/// What one more fill or line has besides its look.
+fn coated<T>(coat: &Coat<T>) -> String {
+    let opacity = match coat.opacity < 1.0 {
+        true => format!(" opacity=\"{}\"", short(coat.opacity)),
+        false => String::new(),
+    };
+    opacity + &blended(coat.blend)
 }
 
 fn color(color: Rgba) -> String {
@@ -105,6 +133,18 @@ impl Writer {
     fn note(&mut self, note: &'static str) {
         if !self.notes.contains(&note) {
             self.notes.push(note);
+        }
+    }
+
+    fn combine(&mut self, nodes: &[Placed<'_>], moment: Moment<'_>, letters: Letters<'_>) {
+        for placed in nodes {
+            if placed.node.combined().is_none() {
+                self.combine(&placed.children, moment, letters);
+                continue;
+            }
+            let area = combine::area(placed, moment, letters, 0.01);
+            let data = combine::path(&area, 0.05).data();
+            self.combined.insert(placed.node.id, data);
         }
     }
 
@@ -205,19 +245,7 @@ impl Writer {
         if node.opacity < 1.0 {
             let _ = write!(out, " opacity=\"{}\"", short(node.opacity));
         }
-        match node.blend {
-            BlendMode::Normal => {}
-            BlendMode::Add => out.push_str(" style=\"mix-blend-mode:plus-lighter\""),
-            mode => {
-                let name = serde_json::to_value(mode).ok();
-                let name = name
-                    .as_ref()
-                    .and_then(|name| name.as_str())
-                    .unwrap_or("normal")
-                    .replace('_', "-");
-                let _ = write!(out, " style=\"mix-blend-mode:{name}\"");
-            }
-        }
+        out.push_str(&blended(node.blend));
         if node.blur > 0.0 {
             let number = self.fresh();
             let _ = writeln!(
@@ -230,6 +258,12 @@ impl Writer {
         if node.shadow.is_some() {
             self.note("Shadows are left out.");
         }
+        if node.brush.is_some() {
+            self.note("What a brush hides is there again.");
+        }
+        if node.photo.is_some() && self.media {
+            self.note("Pictures are as in their files, without crop, light and colour.");
+        }
         out
     }
 
@@ -237,6 +271,23 @@ impl Writer {
         let head = self.head(placed);
         let [w, h] = placed.size;
         match &placed.node.kind {
+            NodeKind::Group { .. } if placed.node.combined().is_some() => {
+                let points = self.combined.remove(&placed.node.id);
+                let path = points.and_then(|points| Path::parse(&points).ok());
+                let data = path.and_then(|path| path_data(path.segments(), [0.0, 0.0], 3));
+                let Some(data) = data else {
+                    self.note(
+                        "Combined shapes with nothing left, or too many points, are left out.",
+                    );
+                    return;
+                };
+                self.shape(
+                    &head,
+                    &format!("path d=\"{data}\""),
+                    placed,
+                    FillRule::NonZero,
+                );
+            }
             NodeKind::Group { clip, .. } => {
                 let mut head = head;
                 if *clip {
@@ -252,33 +303,35 @@ impl Writer {
                 self.body.push_str("</g>\n");
             }
             NodeKind::Rectangle { corner_radius } => {
-                let look = self.look(placed, FillRule::NonZero);
+                if placed.node.corners.is_some() {
+                    let points = Points::of_shape(placed.node, placed.size, *corner_radius);
+                    let data = points.map(|points| points.data()).unwrap_or_default();
+                    self.shape(
+                        &head,
+                        &format!("path d=\"{data}\""),
+                        placed,
+                        FillRule::NonZero,
+                    );
+                    return;
+                }
                 let round = corner_radius.min(w.min(h) / 2.0);
                 let round = if round > 0.0 {
                     format!(" rx=\"{}\"", short(round))
                 } else {
                     String::new()
                 };
-                let _ = writeln!(
-                    self.body,
-                    "<rect{head} width=\"{}\" height=\"{}\"{round}{look}/>",
-                    short(w),
-                    short(h)
-                );
+                let element = format!("rect width=\"{}\" height=\"{}\"{round}", short(w), short(h));
+                self.shape(&head, &element, placed, FillRule::NonZero);
             }
             NodeKind::Ellipse {} => {
-                let look = self.look(placed, FillRule::NonZero);
                 let (rx, ry) = (short(w / 2.0), short(h / 2.0));
-                let _ = writeln!(
-                    self.body,
-                    "<ellipse{head} cx=\"{rx}\" cy=\"{ry}\" rx=\"{rx}\" ry=\"{ry}\"{look}/>"
-                );
+                let element = format!("ellipse cx=\"{rx}\" cy=\"{ry}\" rx=\"{rx}\" ry=\"{ry}\"");
+                self.shape(&head, &element, placed, FillRule::NonZero);
             }
             NodeKind::Polygon {
                 points,
                 inner_ratio,
             } => {
-                let look = self.look(placed, FillRule::NonZero);
                 let corners = u32::from(*points) * if inner_ratio.is_some() { 2 } else { 1 };
                 let mut data = String::new();
                 for i in 0..corners {
@@ -294,7 +347,12 @@ impl Writer {
                         short(y)
                     );
                 }
-                let _ = writeln!(self.body, "<path{head} d=\"{data}Z\"{look}/>");
+                self.shape(
+                    &head,
+                    &format!("path d=\"{data}Z\""),
+                    placed,
+                    FillRule::NonZero,
+                );
             }
             NodeKind::Path { data, view, rule } => {
                 let by = view.map_or([1.0, 1.0], |view| [w / view[0], h / view[1]]);
@@ -316,8 +374,7 @@ impl Writer {
                     self.note("A shape has too many points and is left out.");
                     return;
                 };
-                let look = self.look(placed, *rule);
-                let _ = writeln!(self.body, "<path{head} d=\"{data}\"{look}/>");
+                self.shape(&head, &format!("path d=\"{data}\""), placed, *rule);
             }
             NodeKind::Text { content, .. } => self.text(&head, content, placed),
             NodeKind::Image {
@@ -330,8 +387,12 @@ impl Writer {
                     ImageFit::Cover => " preserveAspectRatio=\"xMidYMid slice\"",
                     ImageFit::Stretch => " preserveAspectRatio=\"none\"",
                 };
-                let round = match *corner_radius > 0.0 {
-                    true => format!(" rx=\"{}\"", short(*corner_radius)),
+                if placed.node.corners.is_some() {
+                    self.note("Pictures have the same radius on every corner.");
+                }
+                let radius = placed.node.corners.map_or(*corner_radius, |radii| radii[0]);
+                let round = match radius > 0.0 {
+                    true => format!(" rx=\"{}\"", short(radius)),
                     false => String::new(),
                 };
                 let _ = writeln!(
@@ -343,24 +404,94 @@ impl Writer {
                 );
             }
             NodeKind::Image { .. } => self.note("Pictures are left out."),
+            NodeKind::Painting { .. } => self.note("Paintings are left out."),
             // Charts, marks, particles, and what is still to come.
             _ => self.note("Charts and other things that are made of many parts are left out."),
         }
     }
 
-    fn look(&mut self, placed: &Placed<'_>, rule: FillRule) -> String {
+    /// Writes `element`, which has neither its end nor a look yet. Several fills and lines, and lines beside
+    /// the edge, become several elements in a group.
+    fn shape(&mut self, head: &str, element: &str, placed: &Placed<'_>, rule: FillRule) {
         let node = placed.node;
-        let mut out = match &node.fill {
-            Some(fill) => self.paint("fill", fill, placed.size),
-            None => " fill=\"none\"".to_owned(),
+        let rule = match rule {
+            FillRule::EvenOdd => " fill-rule=\"evenodd\"",
+            FillRule::NonZero => "",
         };
-        if rule == FillRule::EvenOdd {
-            out.push_str(" fill-rule=\"evenodd\"");
+        // Only closed shapes have a side.
+        let closed = match &node.kind {
+            NodeKind::Path { data, .. } => Path::parse(data)
+                .is_ok_and(|path| Points::of(&path).contours.iter().all(|line| line.closed)),
+            _ => true,
+        };
+        let beside = |line: &Outline| closed && line.align != LineAlign::Center;
+        let plain = node.fills.is_empty()
+            && node.strokes.is_empty()
+            && !node.stroke.as_ref().is_some_and(beside);
+        if plain {
+            let fill = match &node.fill {
+                Some(fill) => self.paint("fill", fill, placed.size),
+                None => " fill=\"none\"".to_owned(),
+            };
+            let line = node.stroke.as_ref();
+            let line = line.map(|line| self.line(line, placed.size));
+            let line = line.unwrap_or_default();
+            let (name, rest) = element.split_once(' ').unwrap_or((element, ""));
+            let _ = writeln!(self.body, "<{name}{head} {rest}{fill}{rule}{line}/>");
+            return;
         }
-        if let Some(line) = &node.stroke {
-            out.push_str(&self.line(line, placed.size));
+        let _ = writeln!(self.body, "<g{head}>");
+        if let Some(fill) = &node.fill {
+            let fill = self.paint("fill", fill, placed.size);
+            let _ = writeln!(self.body, "<{element}{fill}{rule}/>");
         }
-        out
+        for coat in node.fills.iter().filter(|coat| !coat.hidden) {
+            let fill = self.paint("fill", &coat.look, placed.size);
+            let own = coated(coat);
+            let _ = writeln!(self.body, "<{element}{fill}{rule}{own}/>");
+        }
+        let lowest = node.stroke.iter().map(|line| (line, String::new()));
+        let more = node.strokes.iter().filter(|coat| !coat.hidden);
+        let more = more.map(|coat| (&coat.look, coated(coat)));
+        for (line, own) in lowest.chain(more) {
+            if !beside(line) {
+                let line = self.line(line, placed.size);
+                let _ = writeln!(self.body, "<{element} fill=\"none\"{line}{own}/>");
+                continue;
+            }
+            // Twice as wide, and the half that is not wanted cut off.
+            let wide = Outline {
+                width: line.width * 2.0,
+                ..line.clone()
+            };
+            let number = self.fresh();
+            let by = match line.align {
+                LineAlign::Inside => {
+                    let rule = rule.replace("fill-rule", "clip-rule");
+                    let _ = writeln!(
+                        self.defs,
+                        "<clipPath id=\"side-{number}\"><{element}{rule}/></clipPath>"
+                    );
+                    "clip-path"
+                }
+                _ => {
+                    let long = placed.size[0].max(placed.size[1]) + 1.0;
+                    let around = (long + line.width * 8.0).ceil();
+                    let side = around * 2.0 + long;
+                    let _ = writeln!(
+                        self.defs,
+                        "<mask id=\"side-{number}\" maskUnits=\"userSpaceOnUse\" x=\"-100000\" y=\"-100000\" width=\"200000\" height=\"200000\"><rect x=\"-{around}\" y=\"-{around}\" width=\"{side}\" height=\"{side}\" fill=\"#ffffff\"/><{element} fill=\"#000000\"{rule}/></mask>"
+                    );
+                    "mask"
+                }
+            };
+            let line = self.line(&wide, placed.size);
+            let _ = writeln!(
+                self.body,
+                "<g {by}=\"url(#side-{number})\"{own}><{element} fill=\"none\"{line}/></g>"
+            );
+        }
+        self.body.push_str("</g>\n");
     }
 
     fn line(&mut self, line: &Outline, size: [f64; 2]) -> String {
@@ -425,6 +556,11 @@ impl Writer {
                     "radialGradient",
                     stops,
                 )
+            }
+            Paint::Angular { stops, .. } => {
+                self.note("Gradients around a point are one colour.");
+                let color = stops.first().map_or(Rgba::BLACK, |stop| stop.color);
+                return self.paint(what, &Paint::solid(color), [w, h]);
             }
         };
         let number = self.fresh();

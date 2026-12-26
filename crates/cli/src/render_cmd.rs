@@ -251,6 +251,7 @@ pub fn stills(
     format: Option<&str>,
     anyway: bool,
     replace: bool,
+    camera: reframe_media::CameraData,
 ) -> Result<(), String> {
     let project = load(folder)?;
     let formats = Format::ALL.into_iter();
@@ -265,6 +266,7 @@ pub fn stills(
         format: format.transpose()?,
         anyway,
         replace,
+        camera,
     };
     let cancel = CancelToken::new();
     let written =
@@ -272,6 +274,16 @@ pub fn stills(
             .map_err(|e| e.to_string())?;
     println!("exported {written}");
     Ok(())
+}
+
+pub fn parse_camera(text: &str) -> Result<reframe_media::CameraData, String> {
+    use reframe_media::CameraData;
+    match text {
+        "none" => Ok(CameraData::None),
+        "without-place" => Ok(CameraData::WithoutPlace),
+        "all" => Ok(CameraData::All),
+        _ => Err("none, without-place or all".to_owned()),
+    }
 }
 
 /// What to write, from the arguments.

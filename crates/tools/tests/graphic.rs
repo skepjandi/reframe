@@ -631,7 +631,7 @@ fn gradients_shadows_and_blend_modes_are_written_as_in_css() {
     );
     for (property, wrong) in [
         ("fill", "linear-gradient(#ff0000)"),
-        ("fill", "conic-gradient(#ff0000, #00ff00)"),
+        ("fill", "repeating-linear-gradient(#ff0000, #00ff00)"),
         ("shadow", "4 6 #000000"),
         ("blend", "mulitply"),
     ] {
@@ -675,8 +675,14 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         shadow: _,
         fill: _,
         stroke: _,
+        fills: _,
+        strokes: _,
+        corners: _,
+        photo: _,
+        grow: _,
         hand: _,
         scroll: _,
+        brush: _,
     } = node;
     let set = |property: &str, value: Value| {
         By(
@@ -698,6 +704,18 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         ("height", set("height", json!(9))),
         ("pin", set("pin_x", json!("end"))),
         ("safe", set("safe", json!(true))),
+        ("fills", set("more_fills", json!("#fff 50%"))),
+        ("strokes", set("more_strokes", json!("#fff 3"))),
+        (
+            "corners",
+            Not("a drawing has paths; `radius` is for pictures and rectangles"),
+        ),
+        ("grow", set("grow", json!("across"))),
+        (
+            "photo",
+            Not("a drawing has no pictures; `exposure`, `crop` and the others are for those"),
+        ),
+        ("brush", set("hide", json!("0.1 0.5: 0.2 0.3, 0.4 0.5"))),
         ("depth", set("depth", json!(0.5))),
         ("rotation", set("rotation", json!(12))),
         ("scale_x", set("scale_x", json!(2))),
@@ -757,4 +775,210 @@ fn an_agent_reaches_every_field_of_a_layer() {
     ]);
     draws.draw(json!({ "clip": clip, "edits": edits }));
     assert_eq!(node(&draws, clip, "both").scroll, Some([5.0, 0.0]));
+}
+
+#[test]
+fn an_agent_gives_a_shape_another_outline() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let before = node(&draws, clip, "bar");
+    let set = |d: &str| json!({ "clip": clip, "edits": [{ "do": "set", "node": "bar", "changes": [{ "property": "d", "value": d }] }] });
+    // An arrow that reaches 10 to the right of the box and 2 above it.
+    draws.draw(set("M0 0H30V-2L50 6L30 14V12H0Z"));
+    let bar = node(&draws, clip, "bar");
+    assert!(matches!(bar.kind, NodeKind::Path { .. }));
+    assert_eq!((bar.x, bar.y), (before.x, before.y - 2.0));
+    assert_eq!((bar.width, bar.height), (Some(50.0), Some(16.0)));
+    assert_eq!(bar.fill, before.fill);
+    let mistake = draws.fails(set("a line to the right"));
+    assert_eq!(mistake.field.as_deref(), Some("d"), "{mistake:?}");
+    let on_text = json!({ "clip": clip, "edits": [{ "do": "set", "node": "name", "changes": [{ "property": "d", "value": "M0 0L1 1" }] }] });
+    draws.fails(on_text);
+}
+
+#[test]
+fn an_agent_combines_shapes_and_makes_one_path_of_them() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let set = |value: &str| json!([{ "do": "set", "node": "badge", "changes": [{ "property": "combine", "value": value }] }]);
+    let group = json!([{ "do": "group", "nodes": ["bar", "dot"], "name": "badge" }]);
+    draws.draw(json!({ "clip": clip, "edits": group }));
+    let mistake = draws.fails(json!({ "clip": clip, "edits": set("melt") }));
+    assert!(
+        mistake.choices.contains(&"exclude".to_owned()),
+        "{mistake:?}"
+    );
+    let told = draws.draw(json!({ "clip": clip, "edits": set("unite") }));
+    assert_eq!(part(&told, "badge")["combine"], "unite");
+    let fill = json!([{ "do": "set", "node": "badge", "changes": [{ "property": "fill", "value": "#00ff00" }] }]);
+    draws.draw(json!({ "clip": clip, "edits": fill }));
+    draws.draw(json!({ "clip": clip, "edits": set("flatten") }));
+    let badge = node(&draws, clip, "badge");
+    assert!(matches!(badge.kind, NodeKind::Path { .. }));
+    assert_eq!(badge.fill, Some(Paint::solid(Rgba::new(0, 255, 0, 255))));
+    draws.fails(json!({ "clip": clip, "edits": set("flatten") }));
+    // A picture has no outline to combine.
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([
+        { "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 },
+        { "do": "group", "nodes": ["sun", "name"], "name": "badge2" },
+        { "do": "set", "node": "badge2", "changes": [{ "property": "combine", "value": "unite" }] },
+    ]);
+    draws.fails(json!({ "clip": clip, "edits": place }));
+}
+
+#[test]
+fn an_agent_gives_a_shape_more_looks() {
+    use reframe_core::graphic::LineAlign;
+    use reframe_core::visual::BlendMode;
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let set = |name: &str, property: &str, value: Value| json!([{ "do": "set", "node": name, "changes": [{ "property": property, "value": value }] }]);
+    let mut change = |name: &str, property: &str, value: Value| {
+        draws.draw(json!({ "clip": clip, "edits": set(name, property, value) }));
+        node(&draws, clip, name)
+    };
+    let bar = change(
+        "bar",
+        "more_fills",
+        json!("#ff000080; linear-gradient(90deg, #000, #fff) multiply 50%"),
+    );
+    assert_eq!(bar.fills.len(), 2);
+    assert_eq!(
+        (bar.fills[1].blend, bar.fills[1].opacity),
+        (BlendMode::Multiply, 0.5)
+    );
+    let bar = change("bar", "more_strokes", json!("#fff 12; #000 4 inside 50%"));
+    assert_eq!(bar.strokes[0].look.width, 12.0);
+    assert_eq!(bar.strokes[1].look.align, LineAlign::Inside);
+    let bar = change("bar", "more_strokes", json!("none"));
+    assert!(bar.strokes.is_empty());
+    change("bar", "stroke", json!("#123456"));
+    let bar = change("bar", "stroke_align", json!("outside"));
+    assert_eq!(bar.stroke.unwrap().align, LineAlign::Outside);
+    let bar = change(
+        "bar",
+        "fill",
+        json!("conic-gradient(from 90deg, #000, #fff)"),
+    );
+    assert!(matches!(bar.fill, Some(Paint::Angular { angle, .. }) if angle == 0.0));
+
+    let group = json!([{ "do": "group", "nodes": ["bar", "dot"], "name": "badge" }]);
+    draws.draw(json!({ "clip": clip, "edits": group }));
+    draws.fails(json!({ "clip": clip, "edits": set("badge", "padding", json!(5)) }));
+    for (name, property, value) in [
+        ("badge", "stack", json!("row")),
+        ("badge", "padding", json!("1 2 3 4")),
+        ("badge", "wrap", json!(true)),
+        ("bar", "grow", json!("across")),
+    ] {
+        draws.draw(json!({ "clip": clip, "edits": set(name, property, value) }));
+    }
+    let NodeKind::Group {
+        stack: Some(stack), ..
+    } = node(&draws, clip, "badge").kind
+    else {
+        panic!("no row");
+    };
+    assert_eq!((stack.padding, stack.wrap), ([1.0, 2.0, 3.0, 4.0], true));
+    let grow = node(&draws, clip, "bar").grow;
+    assert_eq!((grow.x, grow.y), (true, false));
+    for (name, property, value) in [
+        ("bar", "more_fills", "#fff melt"),
+        ("bar", "more_strokes", "4 #fff"),
+        ("bar", "grow", "up"),
+        ("bar", "stroke_align", "left"),
+    ] {
+        draws.fails(json!({ "clip": clip, "edits": set(name, property, json!(value)) }));
+    }
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([{ "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 }]);
+    draws.draw(json!({ "clip": clip, "edits": place }));
+    for (radius, corners) in [
+        (json!("4 4 0 0"), Some([4.0, 4.0, 0.0, 0.0])),
+        (json!(3), None),
+    ] {
+        draws.draw(json!({ "clip": clip, "edits": set("sun", "radius", radius) }));
+        assert_eq!(node(&draws, clip, "sun").corners, corners);
+    }
+    draws.fails(json!({ "clip": clip, "edits": set("sun", "radius", json!("1 2 3")) }));
+}
+
+#[test]
+fn an_agent_develops_a_picture() {
+    use reframe_core::visual::MaskShape;
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([{ "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 }]);
+    draws.draw(json!({ "clip": clip, "edits": place }));
+    let set = |name: &str, property: &str, value: Value| {
+        let change = json!({ "property": property, "value": value });
+        json!({ "clip": clip, "edits": [{ "do": "set", "node": name, "changes": [change] }] })
+    };
+    for (property, value) in [
+        ("exposure", json!(20)),
+        ("vignette", json!(35)),
+        ("crop", json!("0.1 0 0.2 0")),
+        ("straighten", json!(-3.5)),
+        ("quarter_turns", json!(1)),
+        ("mirror", json!("across")),
+        ("focus", json!("0.5 0")),
+        ("filter", json!("mono 80%")),
+        (
+            "parts",
+            json!(
+                "circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10; linear invert 0.5 0.5 1 1 60 shadows 30"
+            ),
+        ),
+        (
+            "repairs",
+            json!("heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5; clone 0.1 0 -0.2: 0.8 0.8"),
+        ),
+    ] {
+        draws.draw(set("sun", property, value));
+    }
+    let own = *node(&draws, clip, "sun").photo.unwrap();
+    assert_eq!(
+        (own.adjustments.exposure, own.adjustments.vignette),
+        (20.0, 35.0)
+    );
+    assert_eq!(
+        (own.crop.top, own.crop.bottom, own.straighten),
+        (0.1, 0.2, -3.5)
+    );
+    assert_eq!((own.turns, own.flip_h, own.flip_v), (1, true, false));
+    assert_eq!(own.focus, [0.5, 0.0]);
+    let filter = own.filter.unwrap();
+    assert_eq!((filter.id.as_str(), filter.intensity), ("mono", 0.8));
+    assert_eq!(own.local.len(), 2);
+    assert_eq!((own.repairs.len(), own.repairs[0].heal), (2, true));
+    assert_eq!(own.repairs[1].from, [0.0, -0.2]);
+    assert_eq!(own.local[0].mask.shape, MaskShape::Circle);
+    assert_eq!(own.local[0].adjustments.contrast, 10.0);
+    assert!(own.local[1].mask.invert);
+    for (name, property, value) in [
+        ("sun", "exposure", json!(400)),
+        ("sun", "filter", json!("grayest")),
+        ("sun", "crop", json!("0.6 0 0.6 0")),
+        ("sun", "repairs", json!("heal 0.05: 0.5 0.5")),
+        ("sun", "hide", json!("0.05 0.5: here")),
+        ("bar", "repairs", json!("heal 0.05 0 0: 0.5 0.5")),
+        ("sun", "parts", json!("blob 1 1 1 1 1")),
+        (
+            "sun",
+            "parts",
+            json!("circle 0.3 0.4 0.5 0.5 40 brightest 3"),
+        ),
+        ("sun", "lut", json!(photo)),
+        ("bar", "exposure", json!(3)),
+    ] {
+        draws.fails(set(name, property, value));
+    }
+    let told = draws.draw(set("sun", "parts", json!("none")));
+    let told = &part(&told, "sun")["photo"];
+    assert_eq!(
+        told["adjustments"],
+        json!({ "exposure": 20.0, "vignette": 35.0 })
+    );
 }

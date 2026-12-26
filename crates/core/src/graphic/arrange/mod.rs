@@ -17,7 +17,10 @@ pub use tree::Copied;
 use serde_json::{Map, Value, json};
 
 use super::affine::Affine;
+use super::combine::{self, Combine, Letters};
 use super::layout::{Measure, Moment, Placed};
+use super::path::Path;
+use super::points::Points;
 use super::{Graphic, Hold, Node, NodeKind, NodeProperty as P, Pin, TextFit};
 use crate::camera::View;
 use crate::clip::{Clip, ClipKind};
@@ -198,7 +201,9 @@ pub struct Spot<'a> {
     room: Room,
     /// What it was shrunk by to stay in the safe area.
     shrink: f64,
-    text_scale: f64,
+    pub text_scale: f64,
+    /// The width at which the lines of a text break, before that scale.
+    pub wrap: f64,
     /// What animations add at this moment.
     turned: f64,
     scaled: f64,
@@ -259,6 +264,9 @@ pub struct Arranger<'a> {
     pub spots: Vec<Spot<'a>>,
     /// More to catch on while something is dragged.
     pub ruled: Ruled,
+    canvas: [f64; 2],
+    /// How text becomes an outline, for shapes that are combined. Without it a text has none.
+    pub letters: Option<Letters<'a>>,
 }
 
 /// What somebody put around a picture to line things up.
@@ -290,6 +298,8 @@ impl<'a> Arranger<'a> {
             view: graphic.view(frame, moment, measure),
             spots: Vec::new(),
             ruled: Ruled::default(),
+            canvas,
+            letters: None,
         };
         let room = arranger.top_room();
         let placed = graphic.layout(canvas, moment, measure);
@@ -346,6 +356,7 @@ impl<'a> Arranger<'a> {
                 room,
                 shrink: 1.0,
                 text_scale: part.text_scale,
+                wrap: part.wrap,
                 turned: part.motion.rotation,
                 scaled: part.motion.scale,
                 offset: part.motion.offset(self.frame),
@@ -676,6 +687,153 @@ impl<'a> Arranger<'a> {
         self.write(spot.node, changes)
     }
 
+    /// The points of a path, or of a shape as if it were one, in units of the graphic.
+    pub fn points(&self, id: Id) -> Option<Points> {
+        let spot = self.spot(id)?;
+        let radius = self.number(spot.node, P::CornerRadius).unwrap_or(0.0);
+        let own = Points::of_node(spot.node, spot.size, radius)?;
+        Some(own.mapped(|p| spot.to_graphic.apply(p)))
+    }
+
+    /// The area of a combined group, in units of the graphic.
+    pub fn area_of(&self, id: Id, within: f64) -> Option<combine::Area> {
+        let spot = self.spot(id)?;
+        let scale = (spot.to_graphic.a * spot.to_graphic.d - spot.to_graphic.b * spot.to_graphic.c)
+            .abs()
+            .sqrt()
+            .max(TINY);
+        fn find<'p, 'a>(nodes: &'p [Placed<'a>], id: Id) -> Option<&'p Placed<'a>> {
+            let deeper = || nodes.iter().find_map(|placed| find(&placed.children, id));
+            nodes
+                .iter()
+                .find(|placed| placed.node.id == id)
+                .or_else(deeper)
+        }
+        let placed = self.graphic.layout(self.canvas, self.moment, self.measure);
+        let no_letters = |_: &_, _, _, _, _| None;
+        let letters = self.letters.unwrap_or(&no_letters);
+        let own = combine::area(find(&placed, id)?, self.moment, letters, within / scale);
+        let put = |line: Vec<[f64; 2]>| line.into_iter().map(|p| spot.to_graphic.apply(p));
+        Some(own.into_iter().map(|line| put(line).collect()).collect())
+    }
+
+    /// Groups shapes and makes one of them, or changes how a group that is alone does that. The group gets
+    /// the look of the lowest one. `fresh` is the next id of the project.
+    pub fn combine(&self, ids: &[Id], how: Combine, fresh: Id) -> Vec<Operation> {
+        let spots = self.free_spots(ids);
+        let clip = self.clip.id;
+        let (mut ops, group, first) = match spots.as_slice() {
+            [one] if matches!(one.node.kind, NodeKind::Group { .. }) => {
+                (Vec::new(), one.node.id, one.node.children().first())
+            }
+            [] | [_] => return Vec::new(),
+            [first, ..] => (self.group(ids, fresh), fresh, Some(first.node)),
+        };
+        fn look(node: &Node) -> (Option<Value>, Option<Value>) {
+            match &node.kind {
+                NodeKind::Text { content, .. } => {
+                    let plain = super::Paint::solid(content.color);
+                    (Some(json!(content.fill.as_ref().unwrap_or(&plain))), None)
+                }
+                NodeKind::Group { children, .. }
+                    if node.fill.is_none() && node.stroke.is_none() =>
+                {
+                    children.first().map_or((None, None), look)
+                }
+                _ => (
+                    node.fill.as_ref().map(|fill| json!(fill)),
+                    node.stroke.as_ref().map(|stroke| json!(stroke)),
+                ),
+            }
+        }
+        let mut changes = Map::new();
+        changes.insert("kind".into(), json!({ "combine": how }));
+        let known = spots
+            .iter()
+            .any(|spot| spot.node.id == group && spot.node.combined().is_some());
+        if !known {
+            let (fill, stroke) = first.map_or((None, None), look);
+            changes.extend(fill.map(|fill| ("fill".to_owned(), fill)));
+            changes.extend(stroke.map(|stroke| ("stroke".to_owned(), stroke)));
+            let more = first.filter(|node| !matches!(node.kind, NodeKind::Text { .. }));
+            for (field, coats) in more.into_iter().flat_map(|node| {
+                [
+                    ("fills", json!(node.fills)),
+                    ("strokes", json!(node.strokes)),
+                ]
+            }) {
+                changes.insert(field.into(), coats);
+            }
+            changes.insert("name".into(), "Shape".into());
+        }
+        if !ops.is_empty() || spots.len() == 1 {
+            ops.push(Operation::UpdateNode {
+                clip,
+                node: group,
+                changes,
+            });
+        }
+        ops
+    }
+
+    /// Makes one path of a combined group, with the ids of what was in it gone.
+    pub fn flatten(&self, id: Id, within: f64) -> Vec<Operation> {
+        let combined = self
+            .spot(id)
+            .is_some_and(|spot| spot.node.combined().is_some());
+        let area = combined.then(|| self.area_of(id, within / 4.0)).flatten();
+        let points = area.map(|area| combine::path(&area, within));
+        match points.filter(|points| !points.is_empty() && points.fits()) {
+            Some(points) => {
+                let clip = self.clip.id;
+                let inside = self.spot(id).map_or(&[][..], |spot| spot.node.children());
+                let gone = inside.iter().map(|child| Operation::DeleteNode {
+                    clip,
+                    node: child.id,
+                });
+                gone.chain(self.reshape(id, &points, Map::new())).collect()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// Makes a node the path through these points of the graphic. Its box becomes the one around them,
+    /// and `more` is changed with it.
+    pub fn reshape(&self, id: Id, points: &Points, more: Map<String, Value>) -> Vec<Operation> {
+        let Some(spot) = self.spot(id).filter(|spot| !spot.locked) else {
+            return Vec::new();
+        };
+        let Some(back) = spot.to_graphic.inverse() else {
+            return Vec::new();
+        };
+        let own = points.mapped(|p| back.apply(p));
+        let bounds = Path::parse(&own.data()).ok().and_then(|path| path.bounds());
+        let Some(bounds) = bounds else {
+            return Vec::new();
+        };
+        let mut shape = self.shape(spot);
+        shape.given = [true, true];
+        shape.size = [bounds.width, bounds.height].map(|side| side.max(LEAST_SIDE));
+        let corner = [bounds.x, bounds.y];
+        let target = spot.to_graphic.apply(corner);
+        let held = held(spot, &spot.room, shape.size, shape.given);
+        let spot_held = Spot {
+            node: held.as_ref().unwrap_or(spot.node),
+            ..spot.clone()
+        };
+        let into = (spot.room, spot.around);
+        let drift = self.drift(spot);
+        let mut changes = self.settle_in(&spot_held, &shape, [0.0, 0.0], target, into, drift);
+        if let Some(held) = &held {
+            changes.plain.insert("pin".into(), json!(held.pin));
+        }
+        let data = own.mapped(|p| sub(p, corner)).data();
+        let kind = json!({ "type": "path", "data": data, "view": shape.size });
+        changes.plain.insert("kind".into(), kind);
+        changes.plain.extend(more);
+        self.write(spot.node, changes)
+    }
+
     /// Drags a handle of a node. `handle` is -1, 0 or 1 on each axis; the opposite side stays, or
     /// the middle with `centered`. `by` is how far the pointer went in the graphic.
     pub fn resize(
@@ -729,6 +887,13 @@ impl<'a> Arranger<'a> {
             // From now on the drawing follows its box.
             let view = spot.size.map(|side| side.max(LEAST_SIDE));
             changes.plain.insert("kind".into(), json!({ "view": view }));
+        }
+        // A size of its own takes the place of the one that the row gave it.
+        let mut grow = spot.node.grow;
+        let same = |i: usize| (shape.size[i] - spot.size[i]).abs() < TINY;
+        (grow.x, grow.y) = (grow.x && same(0), grow.y && same(1));
+        if grow != spot.node.grow {
+            changes.plain.insert("grow".into(), json!(grow));
         }
         changes
     }

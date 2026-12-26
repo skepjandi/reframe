@@ -324,6 +324,7 @@ ApplicationWindow {
         stillsDialog.templates = named(act("templates", {}).data.templates, Language.shown)
         stillsDialog.open()
     }
+    property string cameraData: "none" // kept for this session only: a place should not go out by habit
     function exportStills(stills) {
         stillExport = { stills: stills }
         if (project.stills.length === 0)
@@ -334,7 +335,7 @@ ApplicationWindow {
             stillFolderDialog.open()
     }
     function startStillExport(more) {
-        var wanted = Object.assign({}, stillExport, more)
+        var wanted = Object.assign({ camera: cameraData }, stillExport, more)
         stillExport = null
         if (act("export_stills", wanted).ok) {
             stillExport = wanted
@@ -524,7 +525,9 @@ ApplicationWindow {
             mediaSelection = ""
     }
     property bool cropping: false
-    property bool pickingColor: false
+    property bool pickingColor: false // for the chroma key
+    readonly property bool pointing: pickingColor || Colors.asking
+    Binding { target: Colors; property: "pickable"; value: win.page === "editor" && !shell.player.stageEmpty }
     // Notes on the picture. One about a moment is shown for a second.
     property bool pinning: false
     readonly property var pinsNow: {
@@ -905,6 +908,9 @@ ApplicationWindow {
         if (!made.ok)
             return
         newProjectSheet.done()
+        if (made.data)
+            shell.toasts.show(qsTr("This photo has %1 × %2 pixels, more than a picture can have here. It is worked on and exported with %3 × %4; the file stays as it is.")
+                              .arg(made.data.photo[0]).arg(made.data.photo[1]).arg(made.data.still[0]).arg(made.data.still[1]), "info")
         if (wanted.kind !== "video")
             shell.tool = "draw"
         // a file that was opened with the app, and is to be part of a video
@@ -1296,6 +1302,14 @@ ApplicationWindow {
         var drawn = graphic.boxes[0]
         if (!drawn || Math.abs(drawn.width - 2) > 0.05 || Math.abs(drawn.x - side - 1) > 0.05)
             return e2eFail("what was drawn at 6400% is not where the pointer was: " + JSON.stringify(drawn))
+        // one corner of it, after a double click
+        var corner = Qt.point(graphicStage.stageX(side + 2), graphicStage.stageY(high + 2))
+        e2eAction("open_points", {})
+        e2eDragOnStage(corner, Qt.point(corner.x + look.scale, corner.y + look.scale))
+        var dot = graphic.points ? graphic.points.dots[2] : null
+        if (!dot || Math.abs(dot[0] - side - 3) > 0.1 || Math.abs(dot[1] - high - 3) > 0.1 || graphic.points.dots.length !== 4)
+            return e2eFail("a point was not dragged by one pixel: " + JSON.stringify(dot))
+        e2eAction("undo", {})
         canvasKey("canvas_fit")
         e2eAction("undo", {})
         var file = e2eArg("output") + ".photo.png", taken = false
@@ -1570,6 +1584,7 @@ ApplicationWindow {
         onTriggered: win.advanceE2e()
     }
     Component.onCompleted: {
+        Colors.used = function () { return act("used_colors", {}).data.colors || [] }
         showInPlace()
         // the scripted session gets its own config directory, so rebinding keys in the test
         // never touches the real user settings
@@ -1746,7 +1761,7 @@ ApplicationWindow {
                 readonly property real canvasOriginY: (height - canvas.height * canvasScale) / 2
                 readonly property var geometry: inspectorData.stage
                 // handles only while editing, on a clip the picture shows
-                readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pickingColor
+                readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pointing
                                                 && inspectorData.playhead_in_clip !== null
                 // a new mask is as large as the picture, so only one of the two has handles at a time
                 readonly property bool masking: handles && shell.tool === "mask" && (!Theme.phone || shell.toolPanel.opened)
@@ -1802,6 +1817,32 @@ ApplicationWindow {
                         Txt { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width); text: modelData.by; small: true }
                     }
                 }
+                PicturePicker {
+                    anchors.fill: parent
+                    z: 40
+                    visible: win.pointing
+                    pixel: stageContent.canvasScale
+                    colorsAt: (x, y) => {
+                        var result = act("colors_around", { x: x, y: y, reach: 4 })
+                        return result.ok ? result.data.colors : []
+                    }
+                    onCanceled: {
+                        Colors.cancel()
+                        if (win.pickingColor) {
+                            win.pickingColor = false
+                            act("start_color_pick", { on: false })
+                        }
+                    }
+                    onPicked: (x, y) => {
+                        var chroma = win.pickingColor
+                        win.pickingColor = false
+                        var result = act("pick_color", { x: x, y: y })
+                        if (Colors.asking)
+                            result.ok ? Colors.give(result.data.color) : Colors.cancel()
+                        else if (result.ok && chroma)
+                            act("set_property", { path: "chroma.color", value: result.data.color })
+                    }
+                }
                 StillBar {
                     id: stillBar
                     x: shell.player.stageBounds.x - shell.player.stageRect.x
@@ -1853,7 +1894,7 @@ ApplicationWindow {
                         GraphicOverlay {
                             id: graphicOverlay
                             grid: win.openStill !== null ? layoutSettings.grid : 0
-                            visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
+                            visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pointing
                             anchors.fill: parent
                             graphic: win.graphic
                             run: (action, args) => act(action, args)
@@ -1864,6 +1905,16 @@ ApplicationWindow {
                             picture: win.drawPicture
                             menu: win.arrangeMenu
                             showPivot: win.showPivot
+                            cropRatio: win.cropRatio
+                            photoPart: win.photoPart
+                            levelling: win.levelling
+                            onLevelled: win.levelling = false
+                            brushLook: win.brushLook
+                            takingFrom: win.takingFrom
+                            onBrushLookPicked: look => win.brushLook = look
+                            onTaken: win.takingFrom = false
+                            gradient: win.gradientPath !== "" && win.graphic !== null
+                                      ? (win.graphic.gradients || []).filter(function (own) { return own.path === win.gradientPath })[0] || null : null
                             onToolDone: win.drawTool = "select"
                             onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
                             Component.onCompleted: win.graphicStage = graphicOverlay
@@ -1993,7 +2044,7 @@ ApplicationWindow {
         player.onCopiesDeclined: win.tooHeavy = false
         player.cropping: win.cropping
         player.canCrop: win.canCrop
-        player.picking: win.pickingColor
+        player.picking: win.pointing
         player.pinning: win.pinning
         player.pins: win.pinsNow
         player.onPinningToggled: on => win.placeNote(on)
@@ -2006,12 +2057,6 @@ ApplicationWindow {
         player.onPinPicked: notesDialog.open()
         player.onLoopToggled: on => act("set_loop", { enabled: on })
         player.onCropToggled: on => win.cropping = on && win.canCrop
-        player.onPointPicked: (x, y) => {
-            win.pickingColor = false
-            var result = act("pick_color", { x: x, y: y })
-            if (result.ok)
-                act("set_property", { path: "chroma.color", value: result.data.color })
-        }
         onFullscreenToggled: on => win.setFullscreen(on)
         onMagnetToggled: on => act("set_magnet", { on: on })
         onPreviewScalePicked: scale => act("set_preview_scale", { scale: scale })
@@ -2158,6 +2203,8 @@ ApplicationWindow {
         revision: win.project.revision
         edit: win.act
         onStillPicked: still => win.act("open_still", { still: still })
+        cameraData: win.cameraData
+        onCameraDataPicked: what => win.cameraData = what
         onExportRequested: stills => win.exportStills(stills)
     }
     StillWordsDialog {
@@ -2646,6 +2693,12 @@ ApplicationWindow {
     property string drawTool: "select"
     property var drawPicture: null
     property bool showPivot: false
+    property string gradientPath: "" // whose handles are on the picture
+    property int photoPart: -1 // the part of a photo whose handles are on the picture
+    property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
+    property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property bool takingFrom: false // the next press says where a repair takes from
+    property bool levelling: false // the next drag over a photo draws a line that should be level
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
     readonly property var arrangeMenu: [
@@ -2678,6 +2731,37 @@ ApplicationWindow {
             tool: win.drawTool
             pivotShown: win.showPivot
             onPivotToggled: on => win.showPivot = on
+            gradientPath: win.gradientPath
+            kit: win.project.brand ? win.project.brand.colors : null
+            onGradientPicked: path => win.gradientPath = path
+            cropRatio: win.cropRatio
+            levelling: win.levelling
+            photoPart: win.photoPart
+            onPhotoPartPicked: part => win.photoPart = part
+            onPhotoRan: (action, args) => {
+                act(action, args)
+                if (action === "open_crop") {
+                    win.cropRatio = 0
+                    win.levelling = false
+                }
+                if (action === "open_brush") {
+                    win.drawTool = "select"
+                    win.takingFrom = false
+                    // hiding is what a layer that is seen needs, and showing what a new part does
+                    win.brushLook = Object.assign({}, win.brushLook, { erase: args["for"] === "layer" })
+                }
+            }
+            brushLook: win.brushLook
+            takingFrom: win.takingFrom
+            onBrushLookPicked: look => win.brushLook = look
+            onTakingToggled: on => win.takingFrom = on
+            onCropRatioPicked: ratio => {
+                win.cropRatio = ratio
+                if (ratio > 0)
+                    act("crop_photo", { ratio: ratio })
+            }
+            onLevellingToggled: on => win.levelling = on
+            onGradientEdited: args => act("edit_gradient", args)
             pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
             onToolPicked: (tool, picture) => {
                 win.drawPicture = picture === null ? null : Number(picture)
@@ -2688,6 +2772,13 @@ ApplicationWindow {
             onOpenRequested: win.openGraphic()
             onCloseRequested: act("close_graphic", {})
             onArranged: how => act("arrange_nodes", { how: how })
+            onPointsRequested: on => {
+                act(on ? "open_points" : "close_points", {})
+                if (win.graphicStage)
+                    win.graphicStage.forceActiveFocus()
+            }
+            onPointsEdited: how => win.graphicStage ? win.graphicStage.changePoints(how) : act("edit_points", { how: how })
+            onPathRequested: act("to_path", {})
             onLayerPicked: (id, add) => act("select_nodes", { nodes: [id], add: add })
             onLayerChanged: (id, set) => act("set_layer", { node: id, set: set })
             onLayerMoved: (id, parent, index) => act("move_layer", { node: id, parent: parent, index: index })

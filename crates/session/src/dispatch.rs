@@ -18,6 +18,7 @@ use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
+use reframe_core::graphic::points::Side;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
@@ -29,14 +30,16 @@ use reframe_core::{
     TrackKind,
 };
 use reframe_fx::effects::{self, ParamKind};
-use reframe_media::VideoColors;
+use reframe_media::{CameraData, VideoColors};
 use reframe_render::Window;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::begin::NewProject;
 use crate::downloads::Consent;
-use crate::drawing::{Grip, PenPoint, Tool, Way};
+use crate::drawing::{
+    BrushFor, BrushLook, CropEdit, GradientEdit, Grip, Hold, PartEdit, PenPoint, Tool, Way,
+};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -183,6 +186,8 @@ pub const ACTIONS: &[&str] = &[
     "remove_chroma_key",
     "start_color_pick",
     "pick_color",
+    "colors_around",
+    "used_colors",
     // speed, audio
     "set_speed",
     "reverse",
@@ -272,6 +277,30 @@ pub const ACTIONS: &[&str] = &[
     "set_layer",
     "draw_node",
     "draw_path",
+    "pen_end",
+    "open_points",
+    "close_points",
+    "pick_point",
+    "pick_points",
+    "add_point",
+    "nudge_handle",
+    "edit_points",
+    "edit_gradient",
+    "open_crop",
+    "close_crop",
+    "crop_photo",
+    "turn_photo",
+    "flip_photo",
+    "level_photo",
+    "show_original",
+    "place_part",
+    "open_brush",
+    "close_brush",
+    "brush_stroke",
+    "take_from",
+    "clear_brush",
+    "turn_brush_over",
+    "to_path",
     "set_node",
     "toggle_node_key",
     "style_words",
@@ -572,6 +601,14 @@ impl Args<'_> {
     }
 }
 
+fn side_of(name: &str) -> Result<Side> {
+    match name {
+        "before" => Ok(Side::Before),
+        "after" => Ok(Side::After),
+        _ => Err(bad("side", "before or after")),
+    }
+}
+
 fn project_kind(name: &str) -> Result<ProjectKind> {
     ProjectKind::from_name(name)
         .ok_or_else(|| AppError::invalid(format!("there is no kind of project {name:?}")))
@@ -813,7 +850,10 @@ impl EditorState {
                 };
                 let folder = a.opt_str("folder")?.map(path_from_url);
                 self.start_project(wanted, folder.as_deref(), a.flag("discard", false)?)?;
-                none
+                Ok(Outcome::data(match self.smaller_than_its_photo() {
+                    Some((photo, still)) => json!({ "photo": photo, "still": still }),
+                    None => Value::Null,
+                }))
             }
             "open_project" => {
                 let summary = self.open_project(&a.path("folder")?, a.flag("discard", false)?)?;
@@ -1288,6 +1328,11 @@ impl EditorState {
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
             "start_color_pick" => self.start_color_pick(a.opt_id("clip")?, a.flag("on", true)?),
             "pick_color" => self.pick_color(a.f64("x")?, a.f64("y")?),
+            "colors_around" => {
+                let reach = a.opt_u32("reach")?.unwrap_or(4) as usize;
+                self.colors_around(a.f64("x")?, a.f64("y")?, reach)
+            }
+            "used_colors" => Ok(self.used_colors()),
             "set_chroma_key" => self.set_chroma_key(
                 a.opt_id("clip")?,
                 a.color("color")?,
@@ -1423,6 +1468,12 @@ impl EditorState {
                     format: format.transpose()?,
                     anyway: a.flag("anyway", false)?,
                     replace: a.flag("replace", false)?,
+                    camera: match a.opt_str("camera")?.unwrap_or("none") {
+                        "none" => CameraData::None,
+                        "without_place" => CameraData::WithoutPlace,
+                        "all" => CameraData::All,
+                        _ => return Err(bad("camera", "none, without_place or all")),
+                    },
                 })?;
                 none
             }
@@ -1677,7 +1728,11 @@ impl EditorState {
                     "rotate" => Grip::Rotate,
                     "pivot" => Grip::Pivot,
                     "resize" => Grip::Resize([side("side_x")?, side("side_y")?]),
-                    _ => return Err(bad("grip", "move, resize, rotate or pivot")),
+                    "points" => Grip::Path(Hold::Points),
+                    "handle" => {
+                        Grip::Path(Hold::Handle(a.opt_str("side")?.map(side_of).transpose()?))
+                    }
+                    _ => return Err(bad("grip", "move, resize, rotate, pivot, points or handle")),
                 };
                 self.start_drag(grip, a.point("x", "y")?)
             }
@@ -1715,8 +1770,117 @@ impl EditorState {
                 let points = a.get("points").cloned().unwrap_or_default();
                 let points: Vec<PenPoint> = serde_json::from_value(points)
                     .map_err(|_| bad("points", "a list of points"))?;
-                self.draw_path(&points, a.flag("closed", false)?)
+                let closed = a.flag("closed", false)?;
+                match a.get("from").filter(|from| !from.is_null()) {
+                    Some(from) => {
+                        let from = serde_json::from_value(from.clone())
+                            .map_err(|_| bad("from", "an end as `pen_end` gives it"))?;
+                        self.extend_path(from, &points, closed)
+                    }
+                    None => self.draw_path(&points, closed),
+                }
             }
+            "pen_end" => self.pen_end(a.point("x", "y")?, a.opt_f64("reach")?.unwrap_or(0.0)),
+            "open_points" => self.open_points(a.opt_id("node")?),
+            "close_points" => {
+                self.close_points();
+                none
+            }
+            "pick_point" => self.pick_point(
+                a.point("x", "y")?,
+                a.opt_f64("reach")?.unwrap_or(0.0),
+                a.flag("add", false)?,
+            ),
+            "pick_points" => self.pick_points(
+                a.point("x", "y")?,
+                a.point("x2", "y2")?,
+                a.flag("add", false)?,
+            ),
+            "add_point" => self.add_point(a.point("x", "y")?, a.opt_f64("reach")?.unwrap_or(0.0)),
+            "nudge_handle" => self.nudge_handle(side_of(a.str("side")?)?, a.point("dx", "dy")?),
+            "edit_points" => self.edit_points(a.str("how")?, a.opt_f64("within")?),
+            "edit_gradient" => {
+                let edit = GradientEdit {
+                    how: a.str("how")?.to_owned(),
+                    index: a.opt_u32("index")?.unwrap_or(0) as usize,
+                    point: match a.opt_f64("x")? {
+                        Some(_) => Some(a.point("x", "y")?),
+                        None => None,
+                    },
+                    at: a.opt_f64("at")?,
+                    color: a.color("color")?,
+                };
+                self.edit_gradient(a.str("path")?, &edit)
+            }
+            "open_crop" => self.open_crop(a.opt_id("node")?),
+            "close_crop" => self.close_crop(),
+            "crop_photo" => self.crop_photo(&CropEdit {
+                left: a.opt_f64("left")?,
+                top: a.opt_f64("top")?,
+                right: a.opt_f64("right")?,
+                bottom: a.opt_f64("bottom")?,
+                ratio: a.opt_f64("ratio")?,
+            }),
+            "turn_photo" => {
+                let left = a.flag("left", false)?;
+                self.turn_photo(if left { -1 } else { 1 })
+            }
+            "flip_photo" => self.flip_photo(a.flag("down", false)?),
+            "level_photo" => {
+                let line = match a.opt_f64("x")? {
+                    Some(_) => Some((a.point("x", "y")?, a.point("x2", "y2")?)),
+                    None => None,
+                };
+                self.level_photo(a.opt_f64("degrees")?, line)
+            }
+            "place_part" => {
+                let edit = PartEdit {
+                    middle: match a.opt_f64("x")? {
+                        Some(_) => Some(a.point("x", "y")?),
+                        None => None,
+                    },
+                    width: a.opt_f64("width")?,
+                    height: a.opt_f64("height")?,
+                    rotation: a.opt_f64("rotation")?,
+                    feather: a.opt_f64("feather")?,
+                };
+                self.place_part(a.u32("part")? as usize, &edit)
+            }
+            "show_original" => {
+                self.show_original(a.flag("on", true)?);
+                none
+            }
+            "open_brush" => match (a.str("for")?, a.opt_u32("part")?) {
+                ("part", None) => self.paint_new_part(),
+                ("part", Some(part)) => self.open_brush(BrushFor::Part(part as usize)),
+                ("layer", _) => self.open_brush(BrushFor::Layer),
+                ("cutout", _) => self.open_brush(BrushFor::Cutout),
+                ("painting", _) => self.open_brush(BrushFor::Painting),
+                ("clone", _) => self.open_brush(BrushFor::Clone),
+                ("heal", _) => self.open_brush(BrushFor::Heal),
+                _ => Err(bad("for", "layer, part, cutout, painting, clone or heal")),
+            },
+            "close_brush" => {
+                self.close_brush();
+                none
+            }
+            "brush_stroke" => {
+                let way = a.get("points").cloned().unwrap_or_default();
+                let way: Vec<[f64; 3]> = serde_json::from_value(way)
+                    .map_err(|_| bad("points", "a list of [x, y, pressure]"))?;
+                let look = BrushLook {
+                    size: a.opt_f64("size")?.unwrap_or(40.0),
+                    softness: a.opt_f64("softness")?.unwrap_or(0.5),
+                    strength: a.opt_f64("strength")?.unwrap_or(1.0),
+                    erase: a.flag("erase", false)?,
+                    color: a.color("color")?,
+                };
+                self.brush_stroke(&way, look, a.flag("on", false)?)
+            }
+            "take_from" => self.take_from(a.point("x", "y")?),
+            "clear_brush" => self.clear_brush(a.flag("full", false)?),
+            "turn_brush_over" => self.turn_brush_over(),
+            "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),
             "style_words" => {

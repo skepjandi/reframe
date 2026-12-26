@@ -409,6 +409,8 @@ Effect: file.
 | `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
+| `colors_around` | for clicking on the picture |
+| `used_colors` | for choosing a colour by hand |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
 | `open_still` | what the player shows is up to the user |
@@ -437,6 +439,18 @@ Effect: file.
 | `drag_to` | for working on the picture by hand; the operations under it are the same |
 | `end_drag` | for working on the picture by hand; the operations under it are the same |
 | `nudge_nodes` | for working on the picture by hand; the operations under it are the same |
+| `pen_end` | for working on the picture by hand; the operations under it are the same |
+| `open_points` | for working on the picture by hand; the operations under it are the same |
+| `close_points` | for working on the picture by hand; the operations under it are the same |
+| `pick_point` | for working on the picture by hand; the operations under it are the same |
+| `pick_points` | for working on the picture by hand; the operations under it are the same |
+| `nudge_handle` | for working on the picture by hand; the operations under it are the same |
+| `open_crop` | for working on the picture by hand; the operations under it are the same |
+| `close_crop` | for working on the picture by hand; the operations under it are the same |
+| `show_original` | for working on the picture by hand; the operations under it are the same |
+| `open_brush` | for working on the picture by hand; the operations under it are the same |
+| `close_brush` | for working on the picture by hand; the operations under it are the same |
+| `take_from` | for working on the picture by hand; the operations under it are the same |
 | `toggle_node_key` | for working on the picture by hand; the operations under it are the same |
 | `style_words` | for working on the picture by hand; the operations under it are the same |
 | `try_motion` | for working on the picture by hand; the operations under it are the same |
