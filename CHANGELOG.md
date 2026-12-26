@@ -34,6 +34,7 @@ All notable changes to reframe are documented here.
 **Area:** `fix(ui)`, `fix(tools)`
 
 - MP4 (HEVC) was offered on Windows, Linux and Android, where the app has no encoder for it, and failed after the file name was chosen. A video format without an encoder is left out of the export window and of what agents are told (#289).
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
