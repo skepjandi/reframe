@@ -12,6 +12,7 @@
 //! [`ProviderHub`] is the Qt-free half of the QML image providers: it turns an image id
 //! (`frames/<generation>`, `thumbs/clip/...`, `thumbs/asset/...`) into pixels.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -493,11 +494,40 @@ pub struct ProviderHub {
     frames: FrameReader,
     context: Arc<Mutex<MediaContext>>,
     pyramids: Arc<Mutex<std::collections::HashMap<Id, Arc<Pyramid>>>>,
+    /// Rendered option pictures, bounded because each image can occupy tile-sized RGBA memory.
+    look_previews: Arc<Mutex<LookPreviewCache>>,
     /// Draws the thumbnails of the project in the folder beside it.
     thumbnails: Arc<Mutex<Option<ProjectRenderer>>>,
 }
 
 type ProjectRenderer = (PathBuf, Arc<Renderer>);
+const LOOK_PREVIEW_CAPACITY: usize = 128;
+
+#[derive(Default)]
+struct LookPreviewCache {
+    order: VecDeque<String>,
+    frames: HashMap<String, Arc<Frame>>,
+}
+
+impl LookPreviewCache {
+    fn get(&self, id: &str) -> Option<Arc<Frame>> {
+        self.frames.get(id).cloned()
+    }
+
+    fn insert(&mut self, id: String, frame: Arc<Frame>) {
+        if self.frames.contains_key(&id) {
+            self.frames.insert(id, frame);
+            return;
+        }
+        if self.frames.len() == LOOK_PREVIEW_CAPACITY {
+            if let Some(oldest) = self.order.pop_front() {
+                self.frames.remove(&oldest);
+            }
+        }
+        self.order.push_back(id.clone());
+        self.frames.insert(id, frame);
+    }
+}
 
 /// An image request that parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -511,6 +541,15 @@ pub enum ImageId {
         clip: Id,
         count: usize,
         height: u32,
+    },
+    /// A small rendered option tile. `phase` is used by motion previews.
+    Look {
+        clip: Id,
+        kind: String,
+        look: String,
+        height: u32,
+        cache_key: String,
+        phase: Option<u8>,
     },
     /// A still, or a moment of the video without its words.
     Still {
@@ -537,16 +576,47 @@ pub enum ImageId {
     },
 }
 
-/// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
-/// `thumbs/still/<id>/<height>[/<anything>]`, `thumbs/moment/<ticks>/<height>[/<anything>]`,
-/// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]`, `thumbs/stock/<name of a background>` and
-/// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
-/// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
+/// Parses frame, scope, thumbnail, look-preview and waveform image ids.
+/// Look previews use `thumbs/look/<clip or 0>/<filter|lut|effect|transition|animation>/<id>/<height>/<cache key>[/<phase>]`.
+/// The cache key is supplied by the session and the optional phase is a small animation sample.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
     let bad = || AppError::invalid(format!("unknown image id {id:?}"));
     let id = id.split('?').next().unwrap_or(id);
     let parts: Vec<&str> = id.split('/').collect();
     let number = |s: &str| s.parse::<u64>().map_err(|_| bad());
+    let make_look = |clip: &str, kind: &str, look: &str, height: &str, key: &str, phase: Option<&str>| {
+        let clip = Id(number(clip)?);
+        let height = u32::try_from(number(height)?).map_err(|_| bad())?;
+        if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') {
+            return Err(bad());
+        }
+        let known = match kind {
+            "filter" => reframe_fx::filters::get(look).is_some(),
+            "effect" => reframe_fx::effects::get(look).is_some(),
+            "lut" => look.parse::<u64>().is_ok() || crate::bundled::asset_path(&format!("luts/{look}"))
+                .is_some_and(|(_, asset_kind)| asset_kind == "lut"),
+            "transition" => reframe_engine::TransitionKind::catalog()
+                .into_iter()
+                .any(|transition| transition.name() == look),
+            "animation" => reframe_core::motion::is_known(reframe_core::motion::AnimationSlot::In, look)
+                || reframe_core::motion::is_known(reframe_core::motion::AnimationSlot::Whole, look),
+            _ => false,
+        };
+        if !known {
+            return Err(bad());
+        }
+        let phase = phase
+            .map(|value| value.parse::<u8>().ok().filter(|phase| *phase < 8).ok_or_else(bad))
+            .transpose()?;
+        Ok(ImageId::Look {
+            clip,
+            kind: kind.to_owned(),
+            look: look.to_owned(),
+            height,
+            cache_key: key.to_owned(),
+            phase,
+        })
+    };
     match parts.as_slice() {
         ["frames", generation] => Ok(ImageId::Frame(number(generation)?)),
         ["frames", "hdr", generation] => {
@@ -567,6 +637,12 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
         }),
+        ["thumbs", "look", clip, kind, look, height, key] => {
+            make_look(clip, kind, look, height, key, None)
+        }
+        ["thumbs", "look", clip, kind, look, height, key, phase] => {
+            make_look(clip, kind, look, height, key, Some(phase))
+        }
         ["thumbs", "version", draft, picture, ..] => Ok(ImageId::Version {
             draft: u32::try_from(number(draft)?).map_err(|_| bad())?,
             picture: usize::try_from(number(picture)?).map_err(|_| bad())?,
@@ -645,6 +721,61 @@ pub fn hstack(frames: &[Frame]) -> Result<Frame> {
     }
     Ok(out)
 }
+fn builtin_look_picture(kind: &str, look: &str, phase: Option<u8>, height: u32) -> Result<Frame> {
+    let mut frame = crate::stock::picture("gradient")?;
+    match kind {
+        "filter" => {
+            let filter = reframe_fx::filters::get(look)
+                .ok_or_else(|| AppError::invalid(format!("unknown filter {look:?}")))?;
+            frame = filter
+                .apply_with_strength(&frame, 1.0)
+                .map_err(|error| AppError::invalid(error.to_string()))?;
+        }
+        "effect" => {
+            let effect = reframe_fx::effects::get(look)
+                .ok_or_else(|| AppError::invalid(format!("unknown effect {look:?}")))?;
+            frame = effect
+                .apply_default(
+                    &frame,
+                    &reframe_fx::effects::Context::at(f64::from(phase.unwrap_or(0)) / 8.0),
+                )
+                .map_err(|error| AppError::invalid(error.to_string()))?;
+        }
+        "lut" => {
+            let (path, _) = crate::bundled::asset_path(&format!("luts/{look}"))
+                .ok_or_else(|| AppError::missing(format!("look {look:?} is unavailable")))?;
+            let bytes = std::fs::read(&path)
+                .map_err(|error| AppError::io(path.display().to_string(), error))?;
+            let lut = reframe_fx::Lut::parse_cube_bytes(&bytes)
+                .map_err(|error| AppError::invalid(error.to_string()))?;
+            let mut grade = reframe_fx::Look::default();
+            grade.lut = Some(reframe_fx::LutLayer::new(lut, 1.0));
+            frame = grade
+                .apply(&frame)
+                .map_err(|error| AppError::invalid(error.to_string()))?;
+        }
+        "transition" | "animation" => {}
+        _ => return Err(AppError::invalid(format!("unknown look kind {kind:?}"))),
+    }
+    resize_preview(frame, height)
+}
+
+fn resize_preview(frame: Frame, height: u32) -> Result<Frame> {
+    let height = height.clamp(16, 256);
+    let width = ((u64::from(frame.width()) * u64::from(height)) / u64::from(frame.height()))
+        .max(1) as u32;
+    let mut resized = Frame::new(width, height).map_err(|error| AppError::invalid(error.to_string()))?;
+    for y in 0..height {
+        let source_y = y * frame.height() / height;
+        for x in 0..width {
+            let source_x = x * frame.width() / width;
+            let source = (source_y * frame.width() + source_x) as usize * 4;
+            let target = (y * width + x) as usize * 4;
+            resized.data_mut()[target..target + 4].copy_from_slice(&frame.data()[source..source + 4]);
+        }
+    }
+    Ok(resized)
+}
 
 impl ProviderHub {
     pub fn new(frames: FrameReader, context: Arc<Mutex<MediaContext>>) -> ProviderHub {
@@ -652,6 +783,7 @@ impl ProviderHub {
             frames,
             context,
             pyramids: Arc::default(),
+            look_previews: Arc::default(),
             thumbnails: Arc::default(),
         }
     }
@@ -672,6 +804,7 @@ impl ProviderHub {
     /// Gives back the memory of the thumbnails' pictures and decoders, and of the preview's.
     pub fn release_memory(&self) {
         self.frames.release_memory();
+        self.clear_look_previews();
         let known = lock(&self.thumbnails);
         if let Some((_, renderer)) = &*known {
             renderer.release_memory();
@@ -713,6 +846,90 @@ impl ProviderHub {
         };
         let renderer = self.thumbnail_renderer(root)?;
         Ok(Arc::new(renderer.render_frame_with(project, at, quality)?))
+    }
+    fn look_picture(
+        &self,
+        image_id: &str,
+        clip_id: Id,
+        kind: &str,
+        look: &str,
+        height: u32,
+        phase: Option<u8>,
+    ) -> Result<Arc<Frame>> {
+        if let Some(picture) = lock(&self.look_previews).get(image_id) {
+            return Ok(picture);
+        }
+        if clip_id.0 == 0 {
+            let picture = Arc::new(builtin_look_picture(kind, look, phase, height)?);
+            lock(&self.look_previews).insert(image_id.to_owned(), Arc::clone(&picture));
+            return Ok(picture);
+        }
+        let (project, root) = self.open_project()?;
+        let mut shown = (*project).clone();
+        let loc = shown.timeline.find_clip(clip_id)
+            .ok_or_else(|| AppError::missing(format!("clip {} is gone", clip_id.0)))?;
+        let Some((track, _)) = shown.timeline.track(loc.track) else {
+            return Err(AppError::missing(format!("clip {} is gone", clip_id.0)));
+        };
+        let Some(source) = track.clips.get(loc.index) else {
+            return Err(AppError::missing(format!("clip {} is gone", clip_id.0)));
+        };
+        let start = source.start;
+        let duration = source.duration;
+        let effect_uid = (kind == "effect").then(|| shown.alloc_id());
+        let lut_asset_id = if kind == "lut" {
+            Some(if let Ok(id) = look.parse::<u64>() {
+                Id(id)
+            } else {
+                let (path, asset_kind) = crate::bundled::asset_path(&format!("luts/{look}"))
+                    .ok_or_else(|| AppError::missing(format!("look {look:?} is unavailable")))?;
+                if asset_kind != "lut" {
+                    return Err(AppError::missing(format!("look {look:?} is unavailable")));
+                }
+                let id = shown.alloc_id();
+                shown.assets.push(Asset::new(id, AssetKind::Lut, path.to_string_lossy().into_owned()));
+                id
+            })
+        } else {
+            None
+        };
+        let mut at = Ticks(start.0.saturating_add(duration.0 / 2));
+        let target = shown.timeline.track_mut(loc.track)
+            .and_then(|(track, _)| track.clips.get_mut(loc.index))
+            .ok_or_else(|| AppError::missing(format!("clip {} is gone", clip_id.0)))?;
+        match kind {
+            "filter" => {
+                target.filter = Some(reframe_core::visual::Filter { id: look.to_owned(), intensity: 1.0 });
+            }
+            "effect" => {
+                if let Some(uid) = effect_uid {
+                    target.effects.push(reframe_core::effects::EffectInstance {
+                        uid, id: look.to_owned(), version: 1, params: Default::default(), enabled: true,
+                    });
+                }
+            }
+            "lut" => target.lut = lut_asset_id,
+            "transition" => {
+                target.transition_in = Some(reframe_core::visual::Transition {
+                    kind: look.to_owned(), duration: Ticks((duration.0 / 3).max(1)),
+                    ease: reframe_core::visual::Interpolation::Linear,
+                });
+                at = Ticks(start.0.saturating_add(duration.0.saturating_mul(i64::from(phase.unwrap_or(0))) / 7));
+            }
+            "animation" => {
+                target.animations.push(reframe_core::motion::Animation::new(
+                    look, reframe_core::motion::AnimationSlot::In, Ticks((duration.0 / 3).max(1)),
+                ));
+                at = Ticks(start.0.saturating_add(duration.0.saturating_mul(i64::from(phase.unwrap_or(0))) / 7));
+            }
+            _ => return Err(AppError::invalid(format!("unknown look kind {kind:?}"))),
+        }
+        let picture = self.small_picture(&root, &shown, at, height)?;
+        lock(&self.look_previews).insert(image_id.to_owned(), Arc::clone(&picture));
+        Ok(picture)
+    }
+    fn clear_look_previews(&self) {
+        *lock(&self.look_previews) = LookPreviewCache::default();
     }
 
     pub fn image(&self, id: &str) -> Result<Arc<Frame>> {
@@ -756,6 +973,14 @@ impl ProviderHub {
                 }
                 Ok(Arc::new(hstack(&frames)?))
             }
+            ImageId::Look {
+                clip,
+                kind,
+                look,
+                height,
+                phase,
+                ..
+            } => self.look_picture(id, clip, &kind, &look, height, phase),
             ImageId::Version { draft, picture } => {
                 let versions = lock(&self.context).versions.clone();
                 let picture = versions.picture(draft, picture);
@@ -876,6 +1101,57 @@ mod tests {
         ] {
             assert!(parse_image_id(bad).is_err(), "{bad:?}");
         }
+    }
+    #[test]
+    fn look_previews_validate_ids_and_phases() {
+        let filter = reframe_fx::filters::all()[0].id;
+        assert_eq!(
+            parse_image_id(&format!("thumbs/look/0/filter/{filter}/56/cache-key")).unwrap(),
+            ImageId::Look {
+                clip: Id(0),
+                kind: "filter".to_owned(),
+                look: filter.to_owned(),
+                height: 56,
+                cache_key: "cache-key".to_owned(),
+                phase: None,
+            }
+        );
+        assert!(parse_image_id("thumbs/look/0/filter/not-a-filter/56/key").is_err());
+        assert!(parse_image_id("thumbs/look/0/animation/fade/56/key/8").is_err());
+        assert_eq!(
+            parse_image_id("thumbs/look/0/animation/fade/56/key/3")
+                .unwrap(),
+            ImageId::Look {
+                clip: Id(0),
+                kind: "animation".to_owned(),
+                look: "fade".to_owned(),
+                height: 56,
+                cache_key: "key".to_owned(),
+                phase: Some(3),
+            }
+        );
+    }
+
+    #[test]
+    fn filter_preview_changes_the_builtin_picture() {
+        let id = reframe_fx::filters::all()[0].id;
+        let plain = resize_preview(crate::stock::picture("gradient").unwrap(), 56).unwrap();
+        let graded = builtin_look_picture("filter", id, None, 56).unwrap();
+        assert_ne!(plain.data(), graded.data());
+    }
+
+    #[test]
+    fn look_preview_cache_evicts_oldest_entry_at_its_bound() {
+        let mut cache = LookPreviewCache::default();
+        for index in 0..=LOOK_PREVIEW_CAPACITY {
+            cache.insert(
+                index.to_string(),
+                Arc::new(Frame::filled(1, 1, [index as u8, 0, 0, 255]).unwrap()),
+            );
+        }
+        assert_eq!(cache.frames.len(), LOOK_PREVIEW_CAPACITY);
+        assert!(cache.get("0").is_none());
+        assert!(cache.get("128").is_some());
     }
 
     #[test]

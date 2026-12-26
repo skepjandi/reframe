@@ -18,6 +18,9 @@ ColumnLayout {
     property bool showAmount: false
     property real amount: 1
     property string hint: qsTr("Select a clip to apply this")
+    property string previewKind: ""
+    property var previewClip: 0
+    property string previewKey: "base"
     // a length in seconds, shown while something is applied
     property bool showLength: false
     property real seconds: 0.5
@@ -54,19 +57,22 @@ ColumnLayout {
         onMoved: v => root.lengthMoved(v)
     }
     OptionGrid {
-        visible: root.hasClip
+        visible: root.hasClip || root.previewKind !== ""
         Layout.fillWidth: true
         Layout.fillHeight: true
         name: root.name
         model: root.model
         current: root.current
         icon: root.icon
-        noneLabel: root.noneLabel
+        previewKind: root.previewKind
+        previewClip: root.previewClip
+        previewKey: root.previewKey
+        choicesEnabled: root.hasClip
         onPicked: id => root.picked(id)
         onCleared: root.cleared()
     }
     EmptyState {
-        visible: !root.hasClip
+        visible: !root.hasClip && root.previewKind === ""
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: root.icon

@@ -12,6 +12,7 @@ use reframe_core::{
 };
 use serde_json::json;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use crate::media::AssetInfo;
 use crate::props;
@@ -27,6 +28,14 @@ struct Stage<'a> {
     /// Text and stickers are drawn at their own pixel size, everything else fits the canvas.
     natural_size: bool,
     transform: &'a reframe_core::visual::Transform,
+}
+fn clip_preview_key(clip: &Clip) -> String {
+    let Ok(bytes) = serde_json::to_vec(clip) else {
+        return "unavailable".to_owned();
+    };
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hash);
+    format!("{:016x}", hash.finish())
 }
 
 /// Where the text of a text clip is on the canvas at the clip-relative time `at`, as the renderer
@@ -697,6 +706,7 @@ impl EditorState {
             start: 0,
             duration: 0,
             playhead_in_clip: None,
+            preview_key: "none".to_owned(),
             sections: Vec::new(),
             effects: Vec::new(),
             filter: None,
@@ -799,6 +809,7 @@ impl EditorState {
             start: clip.start.0,
             duration: clip.duration.0,
             playhead_in_clip: at.map(|t| t.0),
+            preview_key: clip_preview_key(clip),
             sections: props::sections(project, clip, at),
             effects: props::effect_instances(clip, at, project.still_of(clip.id).is_none()),
             filter: clip

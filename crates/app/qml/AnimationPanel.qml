@@ -49,6 +49,9 @@ ColumnLayout {
         model: (root._camera ? root.cameras : (root.slot === "loop" ? root.loops : root.inOut)).map(function(id) {
             return {id: id, name: Format.label(id)}
         })
+        previewKind: "animation"
+        previewClip: root.inspector.clip || 0
+        previewKey: root.inspector.preview_key || "base"
         current: root._applied ? root._applied.id : ""
         markNone: true
         onPicked: id => root._camera ? root.cameraPicked(id) : root.animationPicked(root.slot, id)

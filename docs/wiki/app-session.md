@@ -480,6 +480,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `kind`, `name` | string | As in the timeline |
 | `start`, `duration` | i64 | |
 | `playhead_in_clip` | i64 or null | The playhead relative to the clip's start, when inside it (keyframes use it) |
+| `preview_key` | string | Opaque session-computed cache key for look previews; changes when the inspected clip's picture changes |
 | `sections` | array | See below |
 | `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
 | `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
@@ -586,6 +587,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
   - `scopes/<waveform|vectorscope|histogram>/<generation>` — a diagram of the newest picture (`reframe_engine::Scopes`, 256 pixels square), while `set_scopes` is on. It measures the picture before it is made ready for a normal screen, so HDR projects show nits.
   - `waveforms/clip/<id>/<key>/<asset duration>/<from>/<columns>/<clip width>/<height>/<rrggbb>` — a part of a clip's waveform, one bar per column, drawn from the peaks of the whole file (100 per second, `waveform.rs`). Coarser levels above them keep a picture of an hour as cheap as one of a second. Trim, speed and direction are applied on the way.
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
+  - `thumbs/look/<clip or 0>/<filter|lut|effect|transition|animation>/<id>/<height>/<cache key>[/<phase>]` — rendered tile-sized pictures. A zero clip uses the built-in picture; nonzero clips render a copied project with the requested option. The session supplies the cache key and keeps at most 128 pictures. Motion phases are 0–7.
   - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).
 
 ## Export jobs

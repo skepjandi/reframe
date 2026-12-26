@@ -1932,6 +1932,9 @@ ApplicationWindow {
             icon: "blend"
             noneLabel: qsTr("None")
             showAmount: true
+            previewKind: "filter"
+            previewClip: inspectorData.clip || 0
+            previewKey: inspectorData.preview_key || "base"
             hasClip: inspectorData.clip !== null
             model: registriesData.filters
             current: inspectorData.filter ? inspectorData.filter.id : ""
@@ -1953,6 +1956,9 @@ ApplicationWindow {
                 icon: "sparkles"
                 hasClip: inspectorData.clip !== null
                 model: registriesData.effects
+                previewKind: "effect"
+                previewClip: inspectorData.clip || 0
+                previewKey: inspectorData.preview_key || "base"
                 onPicked: id => act("add_effect", { effect: id })
             }
             ScrollArea {
@@ -1993,6 +1999,9 @@ ApplicationWindow {
                 hasClip: inspectorData.clip !== null
                 hint: qsTr("Select a clip to edit its transition")
                 model: registriesData.transitions
+                previewKind: "transition"
+                previewClip: inspectorData.clip || 0
+                previewKey: inspectorData.preview_key || "base"
                 current: applied ? applied.id : ""
                 onPicked: id => {
                     act("set_transition", { edge: win.transitionEdge, kind: id })

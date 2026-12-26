@@ -532,6 +532,13 @@ QtObject {
         t.tap(t.at(findByName(grid, "None")))
         t.same(grid.log, ["a", "none"], "option tiles report their choice")
         t.clear()
+        var pictured = t.make('OptionGrid { x: 0; y: 0; width: 360; height: 300; model: [{id: "heart", name: "Heart", shape: "heart"}, {id: "ratio", name: "Portrait", ratioW: 9, ratioH: 16}, {id: "text", name: "Neon Blue", sample: "Neon Blue"}] }')
+        t.settle()
+        t.check(pictured.entries[0].shape !== pictured.entries[1].shape
+                && pictured.entries[1].ratioW !== pictured.entries[1].ratioH
+                && pictured.entries[2].sample === pictured.entries[2].name,
+                "option tiles keep distinct shape, ratio and text-style pictures")
+        t.clear()
 
         var media = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; property var log: []; assets: [{id: 7, name: "clip.mp4", kind: "video", duration: 7056000000, missing: false, poster: ""}]; onAssetAdded: id => log.push(id); onImportRequested: log.push("import") }')
         t.settle()
