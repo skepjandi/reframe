@@ -116,7 +116,7 @@ fn every_choice_has_a_picture_of_the_selected_clip() {
         assert_ne!(round[0].data(), round[1].data(), "{transition}");
     }
     for what in ["tail/fade", "in/fade", "out/fade", "loop/pulse"] {
-        let round = ["/0", "/3"].map(|phase| tile(&state, clip, what, phase));
+        let round = ["/0", "/5"].map(|phase| tile(&state, clip, what, phase));
         assert_ne!(round[0].data(), round[1].data(), "{what}");
     }
     for camera in ids("camera_presets") {

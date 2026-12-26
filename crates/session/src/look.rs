@@ -91,10 +91,11 @@ pub fn draw(
         })
     };
     let middle = start + clip.duration.0 / 2;
-    // How far a round is, from 0 to 1.
+    // How far a round is, from 0 to 1. Half way, a loop is back where it began.
+    let still = if kind == "loop" { 0.25 } else { 0.5 };
     let part = tile
         .phase
-        .map_or(0.5, |phase| (f64::from(phase) + 0.5) / f64::from(PHASES));
+        .map_or(still, |phase| (f64::from(phase) + 0.5) / f64::from(PHASES));
     match kind {
         "filter" => {
             let plain = shot("own", &own_shape(alone, &clip), middle)?;
