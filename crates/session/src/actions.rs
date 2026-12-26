@@ -1407,27 +1407,6 @@ impl EditorState {
         Ok(Outcome::none())
     }
 
-    /// The colour of the picture in the player at `x`, `y` (0..1 across and down). Ends the pick.
-    pub fn pick_color(&mut self, x: f64, y: f64) -> Result<Outcome> {
-        let shown = self.preview().latest_generation();
-        let picture = self
-            .preview()
-            .wait_for(shown, std::time::Duration::from_secs(2))
-            .or_else(|| self.preview().latest())
-            .and_then(|p| p.frame.ok());
-        self.show_unkeyed(None);
-        let picture =
-            picture.ok_or_else(|| AppError::state("there is no picture to pick a colour from"))?;
-        let at = |fraction: f64, size: u32| {
-            ((fraction * f64::from(size)).max(0.0) as u32).min(size.saturating_sub(1))
-        };
-        let pixel = picture
-            .pixel(at(x, picture.width()), at(y, picture.height()))
-            .ok_or_else(|| AppError::state("there is no picture to pick a colour from"))?;
-        let color = Rgba::new(pixel[0], pixel[1], pixel[2], 255);
-        Ok(Outcome::data(json!({ "color": color.to_string() })))
-    }
-
     pub fn set_chroma_key(
         &mut self,
         clip: Option<Id>,

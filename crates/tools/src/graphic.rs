@@ -764,7 +764,9 @@ pub fn part<'a>(graphic: &'a Graphic, given: &str) -> Result<&'a Node> {
 pub fn properties() -> Vec<Value> {
     let about = |name: &str| match name {
         "scale" => "1 is as drawn",
-        "radius" => "of the corners of a rectangle or picture",
+        "radius" => {
+            "of the corners of a rectangle or picture; or four: upper left, upper right, lower right, lower left"
+        }
         "safe" => "true: stays off the edges of the video",
         "depth" => "with a camera move: 0 stands still, 1 goes along, more is in front",
         "pin_x" | "pin_y" => {
@@ -776,7 +778,21 @@ pub fn properties() -> Vec<Value> {
         "boil" => "seconds for each drawing, so that the lines tremble; 0 stands still",
         "scroll_x" | "scroll_y" => "units a second: a group with a size runs by without an end",
         "fill" | "stroke" => {
-            "#rrggbb, linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb) or none"
+            "#rrggbb, linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb), conic-gradient(from 90deg, #rrggbb, #rrggbb) or none"
+        }
+        "more_fills" => {
+            "over `fill`, from the lowest, with `;` between: a colour or gradient, then a blend mode and a strength if wanted, such as #ff0000 multiply 50%; none"
+        }
+        "more_strokes" => {
+            "over `stroke`, the same way with the width and the side after the colour, such as #ffffff 12; #000000 4 inside 50%; none"
+        }
+        "stroke_align" => "center, inside or outside of the edge of a closed shape",
+        "padding" => {
+            "of a stack: room inside of its edges, one number or top, right, bottom and left"
+        }
+        "wrap" => "true: a stack with a size goes on in another row when it is full",
+        "grow" => {
+            "of a part in a stack: across, down, both or none; it takes the room that is left"
         }
         "pivot_x" | "pivot_y" => "what it turns about, 0 to 1 of its box",
         "blend" => "normal, multiply, screen, overlay, soft_light and the others known from photos",
@@ -889,7 +905,7 @@ fn changed(
         }
         "shadow" if nothing => (vec![], json!({ "shadow": null })),
         "shadow" => (vec![], json!({ "shadow": shadow_of(value)? })),
-        "dash" | "cap" | "join" if node.stroke.is_none() => {
+        "dash" | "cap" | "join" | "stroke_align" if node.stroke.is_none() => {
             return Err(ToolError::invalid("give it a `stroke` first"));
         }
         "dash" => {
@@ -903,16 +919,33 @@ fn changed(
             (vec![], json!({ "stroke": { "dash": lengths } }))
         }
         "cap" | "join" => (vec![], json!({ "stroke": { property: plain } })),
+        "stroke_align" => (vec![], json!({ "stroke": { "align": plain } })),
+        "more_fills" | "more_strokes" => {
+            let Setting::Text(text) = value else {
+                return Err(ToolError::invalid(NO_PAINT));
+            };
+            let parts = text.split(';').map(str::trim);
+            let parts = parts.filter(|part| !part.is_empty() && *part != "none");
+            let line = property == "more_strokes";
+            let coats: Result<Vec<Value>> = parts.map(|part| coat_of(part, line)).collect();
+            let field = if line { "strokes" } else { "fills" };
+            (vec![], json!({ field: coats? }))
+        }
         "fit" if matches!(node.kind, NodeKind::Image { .. }) => {
             (vec![], json!({ "kind": { "fit": plain } }))
         }
         "fit" => return Err(ToolError::invalid("only pictures have a `fit`")),
-        "clip" | "gap" | "stack" | "combine" if !matches!(node.kind, NodeKind::Group { .. }) => {
+        "clip" | "gap" | "stack" | "combine" | "padding" | "wrap"
+            if !matches!(node.kind, NodeKind::Group { .. }) =>
+        {
             return Err(ToolError::invalid(format!("`{property}` is for groups")));
         }
         "combine" if nothing => (
             vec![],
-            json!({ "kind": { "combine": null }, "fill": null, "stroke": null }),
+            json!({
+                "kind": { "combine": null },
+                "fill": null, "stroke": null, "fills": null, "strokes": null,
+            }),
         ),
         "combine" => {
             let how = plain.as_str().unwrap_or_default();
@@ -927,12 +960,26 @@ fn changed(
             vec![],
             json!({ "kind": { "stack": { "direction": plain } } }),
         ),
-        "gap" => match &node.kind {
+        "gap" | "padding" | "wrap" => match &node.kind {
             NodeKind::Group { stack: Some(_), .. } => {
-                (vec![], json!({ "kind": { "stack": { "gap": plain } } }))
+                let value = match property {
+                    "padding" => json!(four(value, "padding")?),
+                    _ => plain,
+                };
+                (vec![], json!({ "kind": { "stack": { property: value } } }))
             }
             _ => return Err(ToolError::invalid("make it a `stack` first")),
         },
+        "grow" => {
+            let [x, y] = match plain.as_str().unwrap_or_default() {
+                "across" => [true, false],
+                "down" => [false, true],
+                "both" => [true, true],
+                "none" => [false, false],
+                _ => return Err(ToolError::invalid("across, down, both or none")),
+            };
+            (vec![], json!({ "grow": { "x": x, "y": y } }))
+        }
         "pin_x" => (vec![], json!({ "pin": { "x": plain } })),
         "pin_y" => (vec![], json!({ "pin": { "y": plain } })),
         "fill" if is_text => {
@@ -969,10 +1016,16 @@ fn changed(
         ),
         "stroke_width" => return Err(ToolError::invalid("give it a `stroke` first")),
         "radius" => match node.kind {
-            NodeKind::Rectangle { .. } | NodeKind::Image { .. } => (
-                vec![P::CornerRadius],
-                json!({ "kind": { "corner_radius": plain } }),
-            ),
+            NodeKind::Rectangle { .. } | NodeKind::Image { .. } => {
+                let radii = four(value, "radius")?;
+                match radii.iter().all(|radius| *radius == radii[0]) {
+                    true => (
+                        vec![P::CornerRadius],
+                        json!({ "kind": { "corner_radius": radii[0] }, "corners": null }),
+                    ),
+                    false => (vec![P::CornerRadius], json!({ "corners": radii })),
+                }
+            }
             _ => {
                 return Err(ToolError::invalid(
                     "only rectangles and pictures have corners",
@@ -1019,7 +1072,7 @@ fn changed(
     }
 }
 
-pub(crate) const PROPERTIES: [&str; 47] = [
+pub(crate) const PROPERTIES: [&str; 53] = [
     "depth",
     "x",
     "y",
@@ -1067,9 +1120,15 @@ pub(crate) const PROPERTIES: [&str; 47] = [
     "gap",
     "d",
     "combine",
+    "more_fills",
+    "more_strokes",
+    "stroke_align",
+    "padding",
+    "wrap",
+    "grow",
 ];
 
-const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%) or radial-gradient(#rrggbb, #rrggbb)";
+const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb) or conic-gradient(from 90deg, #rrggbb, #rrggbb)";
 
 /// A colour or a gradient, as CSS writes them.
 fn paint_of(text: &str) -> Result<Value> {
@@ -1081,14 +1140,15 @@ fn paint_of(text: &str) -> Result<Value> {
             .strip_prefix('(')?
             .strip_suffix(')')
     };
-    let (parts, radial) = match (inside("linear-gradient"), inside("radial-gradient")) {
-        (Some(parts), _) => (parts, false),
-        (_, Some(parts)) => (parts, true),
-        _ => {
-            let color = hex(text).ok_or_else(wrong)?;
-            return Ok(json!({ "type": "solid", "color": color.to_string() }));
-        }
+    let kinds = ["linear-gradient", "radial-gradient", "conic-gradient"];
+    let found = kinds
+        .into_iter()
+        .find_map(|kind| Some((kind, inside(kind)?)));
+    let Some((kind, parts)) = found else {
+        let color = hex(text).ok_or_else(wrong)?;
+        return Ok(json!({ "type": "solid", "color": color.to_string() }));
     };
+    let (radial, conic) = (kind == kinds[1], kind == kinds[2]);
     let mut parts: Vec<&str> = parts.split(',').map(str::trim).collect();
     let angle = match parts.first().copied().unwrap_or_default() {
         "to top" => Some(0.0),
@@ -1096,6 +1156,9 @@ fn paint_of(text: &str) -> Result<Value> {
         "to bottom" => Some(180.0),
         "to left" => Some(270.0),
         first => first
+            .strip_prefix("from ")
+            .filter(|_| conic)
+            .unwrap_or(first)
             .strip_suffix("deg")
             .and_then(|angle| angle.trim().parse().ok()),
     };
@@ -1121,11 +1184,68 @@ fn paint_of(text: &str) -> Result<Value> {
         let center = [0.5, 0.5];
         return Ok(json!({ "type": "radial", "center": center, "radius": 0.5, "stops": stops }));
     }
+    if conic {
+        // 0 points up in CSS, and to the right here.
+        let from = (angle.unwrap_or(0.0_f64) - 90.0).rem_euclid(360.0);
+        let center = [0.5, 0.5];
+        return Ok(json!({ "type": "angular", "center": center, "angle": from, "stops": stops }));
+    }
     // From one side of the box to the other, as CSS does; 0 points up.
     let (across, up) = angle.unwrap_or(180.0_f64).to_radians().sin_cos();
     let half = (across.abs() + up.abs()) / 2.0;
     let end = |way: f64| [0.5 + way * across * half, 0.5 - way * up * half];
     Ok(json!({ "type": "linear", "from": end(-1.0), "to": end(1.0), "stops": stops }))
+}
+
+/// One number for all four, or each of them.
+fn four(value: &Setting, property: &str) -> Result<[f64; 4]> {
+    let wrong = || {
+        let reason = format!("`{property}` is one number, or four such as \"8 8 0 0\"");
+        ToolError::invalid(reason)
+    };
+    let text = Value::from(value).to_string();
+    let parts = text.trim_matches('"').split([' ', ',']);
+    let parts = parts.filter(|part| !part.is_empty());
+    let numbers: Option<Vec<f64>> = parts.map(|part| part.parse().ok()).collect();
+    match numbers.as_deref() {
+        Some([one]) => Ok([*one; 4]),
+        Some([a, b, c, d]) => Ok([*a, *b, *c, *d]),
+        _ => Err(wrong()),
+    }
+}
+
+/// `#ff0000 multiply 50%`, and for a line `#ff0000 4 inside multiply 50%`.
+fn coat_of(text: &str, line: bool) -> Result<Value> {
+    // The paint ends with its bracket, or at the first space.
+    let end = text.rfind(')').map(|at| at + 1);
+    let end = end.or_else(|| text.find(' ')).unwrap_or(text.len());
+    let (paint, rest) = text.split_at(end);
+    let paint = paint_of(paint)?;
+    let (mut width, mut align) = (4.0, "center");
+    let mut coat = Map::new();
+    for word in rest.split_whitespace() {
+        if let Some(part) = word.strip_suffix('%') {
+            let part: f64 = part
+                .parse()
+                .map_err(|_| ToolError::invalid("a strength is written as 50%"))?;
+            coat.insert("opacity".into(), json!(part / 100.0));
+        } else if let Some(number) = word.parse().ok().filter(|_| line) {
+            width = number;
+        } else if line && ["center", "inside", "outside"].contains(&word) {
+            align = word;
+        } else if serde_json::from_value::<BlendMode>(json!(word)).is_ok() {
+            coat.insert("blend".into(), json!(word));
+        } else {
+            let reason = format!("{word:?} is no blend mode, strength, width or side");
+            return Err(ToolError::invalid(reason));
+        }
+    }
+    let look = match line {
+        true => json!({ "paint": paint, "width": width, "align": align }),
+        false => paint,
+    };
+    coat.insert("look".into(), look);
+    Ok(coat.into())
 }
 
 /// `4 6 12 #00000080`: how far right and down, how soft, and the colour.

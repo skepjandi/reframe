@@ -649,20 +649,21 @@ impl Points {
         };
         match &node.kind {
             NodeKind::Rectangle { .. } => {
-                let r = corner_radius.clamp(0.0, w.min(h) / 2.0);
                 let corners = [
                     ([0.0, 0.0], [0.0, 1.0], [1.0, 0.0]),
                     ([w, 0.0], [-1.0, 0.0], [0.0, 1.0]),
                     ([w, h], [0.0, -1.0], [-1.0, 0.0]),
                     ([0.0, h], [1.0, 0.0], [0.0, -1.0]),
                 ];
-                if r <= 0.0 {
-                    return one(corners.map(|(at, _, _)| Anchor::corner(at)).to_vec());
-                }
-                let left = r * (1.0 - ROUND);
-                let two = corners.into_iter().flat_map(|(at, back, on)| {
+                let radii = node.radii([w, h], corner_radius);
+                let corners = corners.into_iter().zip(radii);
+                let all = corners.flat_map(|((at, back, on), r)| {
+                    if r <= 0.0 {
+                        return vec![Anchor::corner(at)];
+                    }
+                    let left = r * (1.0 - ROUND);
                     let (from, to) = (add(at, times(back, r)), add(at, times(on, r)));
-                    [
+                    vec![
                         Anchor {
                             after: Some(add(at, times(back, left))),
                             ..Anchor::corner(from)
@@ -673,7 +674,7 @@ impl Points {
                         },
                     ]
                 });
-                one(two.collect())
+                one(all.collect())
             }
             NodeKind::Ellipse {} => {
                 let (x, y) = (w / 2.0, h / 2.0);

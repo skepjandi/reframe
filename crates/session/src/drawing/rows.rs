@@ -4,7 +4,9 @@
 use reframe_core::clip::Clip;
 use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::device::{Device, DeviceModel};
-use reframe_core::graphic::{Node, NodeKind, NodeProperty as P, Paint, Stop};
+use reframe_core::graphic::{
+    Coat, Graphic, MAX_COATS, Node, NodeKind, NodeProperty as P, Outline, Paint, Stop,
+};
 use reframe_core::keyframe::{Interpolation, KeyValue};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Shadow, Span, TextContent};
@@ -18,9 +20,32 @@ use crate::schema::{PropertyJson, SectionJson};
 use crate::state::EditorState;
 
 const NONE: &str = "none";
-const PAINTS: [&str; 4] = [NONE, "solid", "linear", "radial"];
-const TEXT_PAINTS: [&str; 3] = ["solid", "linear", "radial"];
+const PAINTS: [&str; 5] = [NONE, "solid", "linear", "radial", "angular"];
+const TEXT_PAINTS: [&str; 4] = ["solid", "linear", "radial", "angular"];
 const NO_PICTURE: &str = "No picture";
+
+/// What a node is in, which decides how it can be placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Within {
+    Graphic,
+    Group,
+    Stack,
+}
+
+impl Within {
+    pub fn of(graphic: &Graphic, id: Id) -> Within {
+        let mut within = Within::Graphic;
+        graphic.visit(&mut |node| {
+            if node.children().iter().any(|child| child.id == id) {
+                within = match node.kind {
+                    NodeKind::Group { stack: Some(_), .. } => Within::Stack,
+                    _ => Within::Group,
+                };
+            }
+        });
+        within
+    }
+}
 
 struct Row {
     path: String,
@@ -104,24 +129,24 @@ fn named(value: &impl serde::Serialize) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-fn paint_kind(paint: Option<&Paint>) -> &'static str {
+pub(super) fn paint_kind(paint: Option<&Paint>) -> &'static str {
     match paint {
         None => NONE,
         Some(Paint::Solid { .. }) => "solid",
         Some(Paint::Linear { .. }) => "linear",
         Some(Paint::Radial { .. }) => "radial",
+        Some(Paint::Angular { .. }) => "angular",
     }
 }
 
 /// The first and the last colour.
 fn ends(paint: &Paint) -> [Rgba; 2] {
-    match paint {
-        Paint::Solid { color } => [*color; 2],
-        Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => {
-            let first = stops.first().map_or(Rgba::WHITE, |stop| stop.color);
-            [first, stops.last().map_or(first, |stop| stop.color)]
-        }
+    if let Paint::Solid { color } = paint {
+        return [*color; 2];
     }
+    let stops = paint.stops().unwrap_or_default();
+    let first = stops.first().map_or(Rgba::WHITE, |stop| stop.color);
+    [first, stops.last().map_or(first, |stop| stop.color)]
 }
 
 fn angle(from: [f64; 2], to: [f64; 2]) -> f64 {
@@ -152,7 +177,8 @@ fn with_kind(paint: Option<&Paint>, kind: &str) -> Option<Paint> {
     };
     let stops = || {
         let stop = |at, color| Stop { at, color };
-        vec![stop(0.0, first), stop(1.0, last)]
+        let own = paint.and_then(Paint::stops).map(<[_]>::to_vec);
+        own.unwrap_or_else(|| vec![stop(0.0, first), stop(1.0, last)])
     };
     match kind {
         "solid" => Some(Paint::Solid { color: first }),
@@ -169,26 +195,52 @@ fn with_kind(paint: Option<&Paint>, kind: &str) -> Option<Paint> {
             radius: 0.5,
             stops: stops(),
         }),
+        "angular" => Some(Paint::Angular {
+            center: [0.5, 0.5],
+            angle: 0.0,
+            stops: stops(),
+        }),
         _ => None,
     }
 }
 
 fn with_end(paint: &Paint, last: bool, color: Rgba) -> Paint {
     let mut paint = paint.clone();
-    match &mut paint {
-        Paint::Solid { color: own } => *own = color,
-        Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => {
-            let stop = if last {
-                stops.last_mut()
-            } else {
-                stops.first_mut()
-            };
-            if let Some(stop) = stop {
-                stop.color = color;
-            }
-        }
+    if let Paint::Solid { color: own } = &mut paint {
+        *own = color;
+    }
+    let stop = paint.stops_mut().and_then(|stops| match last {
+        true => stops.last_mut(),
+        false => stops.first_mut(),
+    });
+    if let Some(stop) = stop {
+        stop.color = color;
     }
     paint
+}
+
+/// The paint with what one of its rows says.
+fn repainted(paint: Option<&Paint>, field: &str, value: &Value) -> Option<Paint> {
+    let said = value.as_str().unwrap_or_default();
+    let turn = value.as_f64().unwrap_or_default();
+    match (field, paint) {
+        ("kind", paint) => with_kind(paint, said),
+        ("color" | "color2", Some(paint)) => {
+            let color = said.parse().unwrap_or(Rgba::WHITE);
+            Some(with_end(paint, field == "color2", color))
+        }
+        ("angle", Some(Paint::Linear { stops, .. })) => {
+            let (from, to) = along(turn);
+            let stops = stops.clone();
+            Some(Paint::Linear { from, to, stops })
+        }
+        ("angle", Some(Paint::Angular { center, stops, .. })) => Some(Paint::Angular {
+            center: *center,
+            angle: turn,
+            stops: stops.clone(),
+        }),
+        (_, paint) => paint.cloned(),
+    }
 }
 
 /// The rows of a paint at `path`; `by` animates a plain colour.
@@ -207,16 +259,114 @@ fn paint_rows(path: &str, kinds: &[&str], paint: Option<&Paint>, by: Option<P>) 
     }
     rows.push(plain);
     rows.push(color(&at("color2"), "Second colour", last));
-    if let Paint::Linear { from, to, .. } = paint {
-        let row = num(
-            &at("angle"),
-            "Direction",
-            angle(*from, *to),
-            (-180.0, 180.0, 1.0),
-        );
-        rows.push(row.unit("°").or(90.0));
+    let turn = match paint {
+        Paint::Linear { from, to, .. } => Some((angle(*from, *to), 90.0)),
+        Paint::Angular { angle, .. } => Some((*angle, 0.0)),
+        _ => None,
+    };
+    if let Some((turn, usual)) = turn {
+        let row = num(&at("angle"), "Direction", turn, (-180.0, 180.0, 1.0));
+        rows.push(row.unit("°").or(usual));
     }
     rows
+}
+
+/// What one more fill or line has besides its look.
+fn coat_rows<T>(path: &str, coat: &Coat<T>) -> Vec<Row> {
+    let at = |field: &str| format!("{path}.{field}");
+    vec![
+        num(&at("opacity"), "Opacity", coat.opacity, PART).or(1.0),
+        choice(
+            &at("blend"),
+            "Blending",
+            named(&coat.blend),
+            BlendMode::ALL.map(|mode| named(&mode)),
+        ),
+        row(&at("hidden"), "Hidden", "bool", coat.hidden).or(false),
+    ]
+}
+
+/// What a line has besides its paint and width.
+fn line_rows(path: &str, line: &Outline, sides: bool) -> Vec<Row> {
+    let at = |field: &str| format!("{path}.{field}");
+    let mut rows = Vec::new();
+    if sides {
+        rows.push(choice(
+            &at("align"),
+            "Side",
+            named(&line.align),
+            ["center", "inside", "outside"],
+        ));
+    }
+    rows.extend([
+        choice(
+            &at("cap"),
+            "Ends",
+            named(&line.cap),
+            ["butt", "round", "square"],
+        ),
+        choice(
+            &at("join"),
+            "Joins",
+            named(&line.join),
+            ["miter", "round", "bevel"],
+        ),
+        num(
+            &at("dash"),
+            "Dashes",
+            line.dash.first().copied().unwrap_or(0.0),
+            (0.0, 500.0, 1.0),
+        ),
+    ]);
+    rows
+}
+
+const FILLS: [&str; MAX_COATS] = [
+    "Fill", "Fill 2", "Fill 3", "Fill 4", "Fill 5", "Fill 6", "Fill 7", "Fill 8",
+];
+const LINES: [&str; MAX_COATS] = [
+    "Line", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7", "Line 8",
+];
+const MORE_FILLS: [&str; MAX_COATS] = [
+    "fill2", "fill3", "fill4", "fill5", "fill6", "fill7", "fill8", "fill9",
+];
+const MORE_LINES: [&str; MAX_COATS] = [
+    "line2", "line3", "line4", "line5", "line6", "line7", "line8", "line9",
+];
+const EDGES: [(&str, &str); 4] = [
+    ("kind.stack.padding.0", "Space above"),
+    ("kind.stack.padding.1", "Space right"),
+    ("kind.stack.padding.2", "Space below"),
+    ("kind.stack.padding.3", "Space left"),
+];
+const CORNERS: [(&str, &str); 4] = [
+    ("corners.0", "Upper left"),
+    ("corners.1", "Upper right"),
+    ("corners.2", "Lower right"),
+    ("corners.3", "Lower left"),
+];
+
+/// One radius, or one for each corner.
+fn corner_rows(node: &Node, radius: f64) -> Vec<Row> {
+    let long = (0.0, 2_000.0, 1.0);
+    let each = row(
+        "corners.on",
+        "Each corner by itself",
+        "bool",
+        node.corners.is_some(),
+    );
+    let each = each.or(false);
+    match node.corners {
+        None => vec![
+            num("kind.corner_radius", "Corners", radius, long).by(P::CornerRadius),
+            each,
+        ],
+        Some(radii) => {
+            let own = CORNERS.into_iter().zip(radii);
+            let own = own.map(|((path, label), radius)| num(path, label, radius, long));
+            std::iter::once(each).chain(own).collect()
+        }
+    }
 }
 
 const LONG: (f64, f64, f64) = (-32_000.0, 32_000.0, 1.0);
@@ -441,20 +591,14 @@ fn device_rows(project: &Project, device: &Device) -> Vec<Row> {
 fn rows_of(
     project: &Project,
     node: &Node,
-    top: bool,
+    within: Within,
 ) -> Vec<(&'static str, &'static str, Vec<Row>)> {
     const HOLDS: [&str; 5] = ["start", "center", "end", "stretch", "scale"];
     let mut sections = Vec::new();
     match &node.kind {
         NodeKind::Text { content, .. } => sections.extend(text_rows(content, node)),
         NodeKind::Rectangle { corner_radius } => {
-            let corners = num(
-                "kind.corner_radius",
-                "Corners",
-                *corner_radius,
-                (0.0, 2_000.0, 1.0),
-            );
-            sections.push(("shape", "Shape", vec![corners.by(P::CornerRadius)]));
+            sections.push(("shape", "Shape", corner_rows(node, *corner_radius)));
         }
         NodeKind::Polygon {
             points,
@@ -482,26 +626,17 @@ fn rows_of(
             let now = now.map_or(NO_PICTURE, |(_, name)| name);
             let options =
                 std::iter::once(NO_PICTURE).chain(names.iter().map(|(_, name)| name.as_str()));
-            sections.push((
-                "picture",
-                "Picture",
-                vec![
-                    choice("kind.asset", "File", now, options),
-                    choice(
-                        "kind.fit",
-                        "In its box",
-                        named(fit),
-                        ["contain", "cover", "stretch"],
-                    ),
-                    num(
-                        "kind.corner_radius",
-                        "Corners",
-                        *corner_radius,
-                        (0.0, 2_000.0, 1.0),
-                    )
-                    .by(P::CornerRadius),
-                ],
-            ));
+            let mut rows = vec![
+                choice("kind.asset", "File", now, options),
+                choice(
+                    "kind.fit",
+                    "In its box",
+                    named(fit),
+                    ["contain", "cover", "stretch"],
+                ),
+            ];
+            rows.extend(corner_rows(node, *corner_radius));
+            sections.push(("picture", "Picture", rows));
         }
         NodeKind::Group { stack, clip, .. } => {
             let how = stack.map_or(NONE.into(), |stack| named(&stack.direction));
@@ -524,6 +659,19 @@ fn rows_of(
                     named(&stack.align),
                     ["start", "center", "end"],
                 ));
+                rows.push(
+                    row(
+                        "kind.stack.wrap",
+                        "Break into more rows",
+                        "bool",
+                        stack.wrap,
+                    )
+                    .or(false),
+                );
+                let edges = EDGES.into_iter().zip(stack.padding);
+                rows.extend(edges.map(|((path, label), room)| {
+                    num(path, label, room, (0.0, 5_000.0, 1.0)).or(0.0)
+                }));
             }
             rows.push(row("kind.clip", "Hide what is outside", "bool", *clip).or(false));
             if let Some(how) = node.combined() {
@@ -585,44 +733,73 @@ fn rows_of(
     if shape {
         if !matches!(node.kind, NodeKind::Mark(_)) {
             let fill = paint_rows("fill", &PAINTS, node.fill.as_ref(), Some(P::FillColor));
-            sections.push(("fill", "Fill", fill));
+            sections.push(("fill", FILLS[0], fill));
+            for (index, coat) in node.fills.iter().enumerate() {
+                let path = format!("fills.{index}");
+                let look = Some(&coat.look);
+                let mut rows = paint_rows(&format!("{path}.look"), &PAINTS, look, None);
+                rows.extend(coat_rows(&path, coat));
+                sections.push((
+                    MORE_FILLS[index % MORE_FILLS.len()],
+                    FILLS[(index + 1) % MAX_COATS],
+                    rows,
+                ));
+            }
+            let count = node.fills.len() + usize::from(node.fill.is_some());
+            if count > 0
+                && count < MAX_COATS
+                && let Some((_, _, rows)) = sections.last_mut()
+            {
+                rows.push(choice("fills.more", "One more", NONE, PAINTS));
+            }
         }
         let stroke = node.stroke.as_ref();
         let paint = stroke.map(|stroke| &stroke.paint);
+        let mark = matches!(node.kind, NodeKind::Mark(_));
         // A mark is nothing but its line.
-        let kinds = match &node.kind {
-            NodeKind::Mark(_) => &PAINTS[1..],
-            _ => &PAINTS[..],
-        };
+        let kinds = if mark { &PAINTS[1..] } else { &PAINTS[..] };
         let mut rows = paint_rows("stroke.paint", kinds, paint, Some(P::StrokeColor));
         if let Some(stroke) = stroke {
-            rows.extend([
+            rows.push(
                 num("stroke.width", "Width", stroke.width, (0.0, 500.0, 0.5)).by(P::StrokeWidth),
-                choice(
-                    "stroke.cap",
-                    "Ends",
-                    named(&stroke.cap),
-                    ["butt", "round", "square"],
-                ),
-                choice(
-                    "stroke.join",
-                    "Joins",
-                    named(&stroke.join),
-                    ["miter", "round", "bevel"],
-                ),
-                num(
-                    "stroke.dash",
-                    "Dashes",
-                    stroke.dash.first().copied().unwrap_or(0.0),
-                    (0.0, 500.0, 1.0),
-                ),
+            );
+            rows.extend(line_rows("stroke", stroke, !mark));
+            rows.extend([
                 num("stroke.trim_start", "Drawn from", stroke.trim_start, PART).by(P::TrimStart),
                 num("stroke.trim_end", "Drawn to", stroke.trim_end, PART)
                     .by(P::TrimEnd)
                     .or(1.0),
             ]);
         }
-        sections.push(("line", "Line", rows));
+        sections.push(("line", LINES[0], rows));
+        for (index, coat) in node.strokes.iter().enumerate() {
+            let path = format!("strokes.{index}");
+            let look = format!("{path}.look");
+            let paint = Some(&coat.look.paint);
+            let mut rows = paint_rows(&format!("{look}.paint"), &PAINTS, paint, None);
+            let width = coat.look.width;
+            rows.push(num(
+                &format!("{look}.width"),
+                "Width",
+                width,
+                (0.0, 500.0, 0.5),
+            ));
+            rows.extend(line_rows(&look, &coat.look, true));
+            rows.extend(coat_rows(&path, coat));
+            sections.push((
+                MORE_LINES[index % MORE_LINES.len()],
+                LINES[(index + 1) % MAX_COATS],
+                rows,
+            ));
+        }
+        let count = node.strokes.len() + usize::from(node.stroke.is_some());
+        if !mark
+            && count > 0
+            && count < MAX_COATS
+            && let Some((_, _, rows)) = sections.last_mut()
+        {
+            rows.push(choice("strokes.more", "One more", NONE, PAINTS));
+        }
     }
     if !matches!(node.kind, NodeKind::Group { .. } | NodeKind::Particles(_)) {
         let hand = node.hand;
@@ -673,7 +850,11 @@ fn rows_of(
         choice("pin.x", "Holds on across", named(&node.pin.x), HOLDS),
         choice("pin.y", "Holds on down", named(&node.pin.y), HOLDS),
     ]);
-    if top {
+    if within == Within::Stack {
+        layout.push(row("grow.x", "Take the room across", "bool", node.grow.x).or(false));
+        layout.push(row("grow.y", "Take the room down", "bool", node.grow.y).or(false));
+    }
+    if within == Within::Graphic {
         layout.push(
             num(
                 "depth",
@@ -725,7 +906,7 @@ pub(super) fn sections(
     project: &Project,
     clip: &Clip,
     node: &Node,
-    top: bool,
+    within: Within,
     at: Ticks,
 ) -> Vec<SectionJson> {
     let moves = project.still_of(clip.id).is_none();
@@ -753,7 +934,7 @@ pub(super) fn sections(
             key_here: track.is_some_and(|t| t.keys().iter().any(|key| key.time == at)),
         }
     };
-    let sections = rows_of(project, node, top).into_iter();
+    let sections = rows_of(project, node, within).into_iter();
     let sections = sections.map(|(id, label, rows)| SectionJson {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -798,6 +979,94 @@ fn nested(path: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(first.to_owned(), rest)])
 }
 
+/// Changes in the values that are lists in the project file, which are written whole.
+fn coat_changes(node: &Node, path: &str, value: &Value) -> Option<Map<String, Value>> {
+    fn change<T: Clone>(
+        coats: &[Coat<T>],
+        path: &str,
+        value: &Value,
+        look: impl FnOnce(Option<&T>, &str) -> Option<T>,
+    ) -> Option<Vec<Coat<T>>> {
+        let mut coats = coats.to_vec();
+        if path == "more" {
+            coats.extend(look(None, "").map(|look| Coat {
+                look,
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                hidden: false,
+            }));
+            return Some(coats);
+        }
+        let (index, field) = path.split_once('.')?;
+        let index: usize = index.parse().ok()?;
+        let coat = coats.get_mut(index)?;
+        match field.split_once('.') {
+            Some(("look", field)) => match look(Some(&coat.look), field) {
+                Some(look) => coat.look = look,
+                None => drop(coats.remove(index)),
+            },
+            _ => match field {
+                "opacity" => coat.opacity = value.as_f64()?,
+                "hidden" => coat.hidden = value.as_bool()?,
+                _ => coat.blend = serde_json::from_value(value.clone()).ok()?,
+            },
+        }
+        Some(coats)
+    }
+    let number = |list: [f64; 4], index: &str| {
+        let mut list = list;
+        *list.get_mut(index.parse::<usize>().ok()?)? = value.as_f64()?;
+        Some(json!(list))
+    };
+    if let Some(path) = path.strip_prefix("fills.") {
+        let coats = change(&node.fills, path, value, |paint, field| {
+            let field = if paint.is_some() { field } else { "kind" };
+            repainted(paint, field, value)
+        });
+        return Some(nested("fills", json!(coats?)));
+    }
+    if let Some(path) = path.strip_prefix("strokes.") {
+        let coats = change(&node.strokes, path, value, |line, field| {
+            let Some(line) = line else {
+                let paint = with_kind(None, value.as_str().unwrap_or_default())?;
+                let line = Outline::new(Rgba::WHITE, 4.0);
+                return Some(Outline { paint, ..line });
+            };
+            let mut line = line.clone();
+            if let Some(field) = field.strip_prefix("paint.") {
+                line.paint = repainted(Some(&line.paint), field, value)?;
+                return Some(line);
+            }
+            let text = || value.clone();
+            match field {
+                "width" => line.width = value.as_f64().unwrap_or(line.width),
+                "dash" => {
+                    let long = value.as_f64().filter(|long| *long > 0.0);
+                    line.dash = long.map_or_else(Vec::new, |long| vec![long; 2]);
+                }
+                "align" => line.align = serde_json::from_value(text()).unwrap_or(line.align),
+                "cap" => line.cap = serde_json::from_value(text()).unwrap_or(line.cap),
+                _ => line.join = serde_json::from_value(text()).unwrap_or(line.join),
+            }
+            Some(line)
+        });
+        return Some(nested("strokes", json!(coats?)));
+    }
+    if let Some(index) = path.strip_prefix("kind.stack.padding.") {
+        let NodeKind::Group {
+            stack: Some(stack), ..
+        } = &node.kind
+        else {
+            return None;
+        };
+        return Some(nested("kind.stack.padding", number(stack.padding, index)?));
+    }
+    let index = path
+        .strip_prefix("corners.")
+        .filter(|field| *field != "on")?;
+    Some(nested("corners", number(node.corners?, index)?))
+}
+
 /// What to change in a node, for a checked value in one of its rows.
 fn changes(project: &Project, node: &Node, path: &str, value: &Value) -> Map<String, Value> {
     let text = match &node.kind {
@@ -819,19 +1088,7 @@ fn changes(project: &Project, node: &Node, path: &str, value: &Value) -> Map<Str
         _ => None,
     };
     if let Some(paint) = paint {
-        let new = match (field, &paint) {
-            ("kind", paint) => with_kind(paint.as_ref(), said),
-            ("color" | "color2", Some(paint)) => {
-                let color = said.parse().unwrap_or(Rgba::WHITE);
-                Some(with_end(paint, field == "color2", color))
-            }
-            ("angle", Some(Paint::Linear { stops, .. })) => {
-                let (from, to) = along(value.as_f64().unwrap_or(90.0));
-                let stops = stops.clone();
-                Some(Paint::Linear { from, to, stops })
-            }
-            (_, paint) => paint.clone(),
-        };
+        let new = repainted(paint.as_ref(), field, value);
         return match (place, new) {
             ("stroke.paint", None) => nested("stroke", Value::Null),
             ("stroke.paint", Some(paint)) if node.stroke.is_none() => {
@@ -845,8 +1102,24 @@ fn changes(project: &Project, node: &Node, path: &str, value: &Value) -> Map<Str
             (place, paint) => nested(place, json!(paint)),
         };
     }
+    if let Some(changes) = coat_changes(node, path, value) {
+        return changes;
+    }
     let outline = json!({ "color": "#000000FF", "width": 4.0 });
     match (path, on) {
+        ("corners.on", true) => {
+            let radius = node.base_value(P::CornerRadius);
+            let radius = radius.and_then(KeyValue::number).unwrap_or(0.0);
+            let all = [radius; 4];
+            nested("corners", json!(all))
+        }
+        ("corners.on", false) => {
+            // The first one becomes that of all.
+            let first = node.corners.map_or(0.0, |radii| radii[0]);
+            let mut changes = nested("kind.corner_radius", json!(first));
+            changes.insert("corners".into(), Value::Null);
+            changes
+        }
         ("shadow.on" | "kind.content.shadow.on", true) => {
             let shadow = Shadow {
                 color: Rgba::new(0, 0, 0, 160),
@@ -919,7 +1192,7 @@ impl EditorState {
             .iter()
             .filter_map(|id| graphic.node(*id));
         let found = nodes.filter_map(|node| {
-            let rows = rows_of(self.project(), node, true);
+            let rows = rows_of(self.project(), node, Within::of(graphic, node.id));
             let mut rows = rows.into_iter().flat_map(|(_, _, rows)| rows);
             Some((node.clone(), rows.find(|row| row.path == path)?))
         });

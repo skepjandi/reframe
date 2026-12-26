@@ -273,6 +273,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `remove_chroma_key` | `clip?` | |
 | `start_color_pick` | `clip?`, `on?` (default true) | The player shows the clip alone in the colours its key works on, until `pick_color` or `on: false`. The project does not change |
 | `pick_color` | `x`, `y` (0..1 across the player's picture) | data: `{color}`; ends the pick |
+| `colors_around` | `x`, `y`, `reach?` (default 4) | data: `{colors}`, row by row, null outside of the picture. For a magnifier; changes nothing |
+| `used_colors` | | data: `{colors}`: at most 24 of the project, the most used first, without those of the brand kit |
 
 ### Charts, templates and batches
 
@@ -303,7 +305,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `leave_group` | none | One step out: of a group, of the selection, of the graphic |
 | `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?`, `grid?` (canvas pixels between its lines) | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
 | `nudge_nodes` | `dx`, `dy` | In units of the graphic |
-| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `unite`, `subtract`, `intersect`, `exclude`, `flatten`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
+| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `unite`, `subtract`, `intersect`, `exclude`, `flatten`, `mask` (the upper one cuts the others), `release_mask`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
 | `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
 | `set_layer` | `node`, `set` (`name`, `hidden`, `locked`) | |
 | `draw_node` | `tool`, `x`, `y`, `x2`, `y2`, `uniform?`, `picture?` | Draws from corner to corner, or in the usual size for a click. Without an open graphic it makes one at the playhead |
@@ -314,6 +316,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `add_point` | `x`, `y`, `reach?` | On the line; it looks as before |
 | `nudge_handle` | `side` (`before`, `after`), `dx`, `dy` | Of the chosen points |
 | `edit_points` | `how` (`corner`, `smooth`, `symmetric`, `add`, `delete`, `cut`, `join`, `close`, `reverse`, `simplify`), `within?` | `simplify` goes at most `within` canvas pixels off the line. Dragging: `start_drag` with the grip `points` or `handle` (`side?`; without one both are pulled out of a corner); `centered` parts the handles |
+| `edit_gradient` | `path` (as in `graphic.gradients`), `how` (`start`, `end`, `stop`, `add`, `remove`, `color`), `index?`, `x?`, `y?` or `at?`, `color?` | data: `{index}`. A stop stays between those beside it |
 | `to_path` | | Shapes, and texts in one colour without outline, shadow or box, become paths |
 | `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
 | `style_words` | `from`, `to`, `set` | A look for some letters of the selected text |

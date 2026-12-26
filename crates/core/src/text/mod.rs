@@ -225,6 +225,11 @@ fn one() -> f64 {
 }
 
 impl TextContent {
+    /// Whether builds before format version 8 cannot read it.
+    pub(crate) fn needs_v8(&self) -> bool {
+        self.fill.as_ref().is_some_and(Paint::needs_v8)
+    }
+
     pub fn new(text: &str) -> TextContent {
         TextContent {
             text: text.to_owned(),

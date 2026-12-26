@@ -1731,6 +1731,54 @@
         }
       ]
     },
+    "Coat": {
+      "additionalProperties": false,
+      "description": "One more fill or line of a shape, above those before it.",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "description": "With what the shape has below it, not with what lies under the shape."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "look": {
+          "$ref": "#/$defs/Paint"
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "type": "object"
+    },
+    "Coat2": {
+      "additionalProperties": false,
+      "description": "One more fill or line of a shape, above those before it.",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "description": "With what the shape has below it, not with what lies under the shape."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "look": {
+          "$ref": "#/$defs/Outline"
+        },
+        "opacity": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "type": "object"
+    },
     "ColorBlending": {
       "description": "How pictures are averaged: in transparency, blurs and resizing.",
       "oneOf": [
@@ -2424,6 +2472,21 @@
       ],
       "type": "object"
     },
+    "Grow": {
+      "additionalProperties": false,
+      "description": "Whether a node in a row or column takes the room that is left there, across and down.",
+      "properties": {
+        "x": {
+          "default": false,
+          "type": "boolean"
+        },
+        "y": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Guides": {
       "additionalProperties": false,
       "description": "Where the lines lie, in pixels of the still from its left top corner.",
@@ -2954,6 +3017,15 @@
       },
       "type": "array"
     },
+    "LineAlign": {
+      "description": "Which side of the edge a line is on.",
+      "enum": [
+        "center",
+        "inside",
+        "outside"
+      ],
+      "type": "string"
+    },
     "Link": {
       "additionalProperties": false,
       "description": "Ties a clip to others that play in sync with it.",
@@ -3304,6 +3376,19 @@
           "format": "double",
           "type": "number"
         },
+        "corners": {
+          "description": "Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left\ncorner, in place of `corner_radius`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "depth": {
           "description": "How much it moves with the camera of the graphic: 0 stays still, 1 moves with it, and more\nis in front. Only the topmost nodes have one.",
           "format": "double",
@@ -3319,6 +3404,17 @@
             }
           ],
           "description": "Shapes only; text has its own colours."
+        },
+        "fills": {
+          "description": "More fills over `fill`, from the bottom to the top.",
+          "items": {
+            "$ref": "#/$defs/Coat"
+          },
+          "type": "array"
+        },
+        "grow": {
+          "$ref": "#/$defs/Grow",
+          "description": "In a row or column only: takes the room that is left there, in place of its own size."
         },
         "hand": {
           "anyOf": [
@@ -3431,6 +3527,13 @@
               "type": "null"
             }
           ]
+        },
+        "strokes": {
+          "description": "More lines over `stroke`, from the bottom to the top.",
+          "items": {
+            "$ref": "#/$defs/Coat2"
+          },
+          "type": "array"
         },
         "width": {
           "description": "Absent: as big as the content. Text and groups only.",
@@ -3891,6 +3994,10 @@
     "Outline": {
       "additionalProperties": false,
       "properties": {
+        "align": {
+          "$ref": "#/$defs/LineAlign",
+          "description": "Where it lies on a closed shape. An open line, one drawn by hand and a mark lie in the middle."
+        },
         "cap": {
           "$ref": "#/$defs/Cap"
         },
@@ -4029,6 +4136,43 @@
             "type",
             "center",
             "radius",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Runs clockwise around the centre.",
+          "properties": {
+            "angle": {
+              "default": 0.0,
+              "description": "Where it starts, in clockwise degrees from the right. Always written, so that a paint put in place\nof another one takes nothing of that.",
+              "format": "double",
+              "type": "number"
+            },
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/Stop"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "angular",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
             "stops"
           ],
           "type": "object"
@@ -4743,6 +4887,20 @@
         "gap": {
           "format": "double",
           "type": "number"
+        },
+        "padding": {
+          "description": "Room inside of the group's edges: top, right, bottom and left.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "wrap": {
+          "description": "Goes on in another row or column when the group's size is used up. The gap is between them, too.",
+          "type": "boolean"
         }
       },
       "required": [

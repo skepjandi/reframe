@@ -8,8 +8,9 @@ use reframe_core::graphic::path::{Path as PathData, Seg};
 use reframe_core::graphic::trace;
 use reframe_core::graphic::{Cap, FillRule, Join, Node, NodeKind, Outline, Paint, Stop};
 use tiny_skia::{
-    Color, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Path, PathBuilder, PathSegment,
-    Pixmap, Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
+    BlendMode, Color, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Path, PathBuilder,
+    PathSegment, Pixmap, Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash,
+    SweepGradient, Transform,
 };
 
 use super::far;
@@ -25,6 +26,7 @@ const MAX_DASHES: f32 = 20_000.0;
 #[derive(Debug, Clone, Copy)]
 pub struct StrokeNow {
     pub color: Option<Rgba>,
+    pub blend: BlendMode,
     pub width: f64,
     pub dash_offset: f64,
     pub trim: [f64; 2],
@@ -35,7 +37,7 @@ pub struct StrokeNow {
 pub fn outline(node: &Node, [w, h]: [f64; 2], corner_radius: f64) -> Option<Path> {
     let (fw, fh) = (w as f32, h as f32);
     match &node.kind {
-        NodeKind::Rectangle { .. } => rounded_rect(fw, fh, corner_radius as f32),
+        NodeKind::Rectangle { .. } => corners_rect(fw, fh, node.radii([w, h], corner_radius)),
         NodeKind::Ellipse {} => PathBuilder::from_oval(Rect::from_xywh(0.0, 0.0, fw, fh)?),
         NodeKind::Polygon {
             points,
@@ -74,6 +76,30 @@ pub fn rounded_rect(w: f32, h: f32, radius: f32) -> Option<Path> {
     p.cubic_to(r - c, h, 0.0, h - r + c, 0.0, h - r);
     p.line_to(0.0, r);
     p.cubic_to(0.0, r - c, r - c, 0.0, r, 0.0);
+    p.close();
+    p.finish()
+}
+
+/// A rectangle with a radius for each corner: upper left, upper right, lower right, lower left.
+pub fn corners_rect(w: f32, h: f32, radii: [f64; 4]) -> Option<Path> {
+    let [a, b, c, d] = radii.map(|r| r as f32);
+    if a == b && b == c && c == d {
+        return rounded_rect(w, h, a);
+    }
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    const K: f32 = 1.0 - 0.552_284_8;
+    let mut p = PathBuilder::new();
+    p.move_to(a, 0.0);
+    p.line_to(w - b, 0.0);
+    p.cubic_to(w - b * K, 0.0, w, b * K, w, b);
+    p.line_to(w, h - c);
+    p.cubic_to(w, h - c * K, w - c * K, h, w - c, h);
+    p.line_to(d, h);
+    p.cubic_to(d * K, h, 0.0, h - d * K, 0.0, h - d);
+    p.line_to(0.0, a);
+    p.cubic_to(0.0, a * K, a * K, 0.0, a, 0.0);
     p.close();
     p.finish()
 }
@@ -178,6 +204,20 @@ fn lines(path: &Path) -> Vec<trace::Line> {
     trace::flatten(segs)
 }
 
+/// Whether every line of it is closed.
+pub fn closed(path: &Path) -> bool {
+    let mut open = false;
+    for seg in path.segments() {
+        match seg {
+            PathSegment::MoveTo(_) if open => return false,
+            PathSegment::MoveTo(_) => {}
+            PathSegment::Close => open = false,
+            _ => open = true,
+        }
+    }
+    !open
+}
+
 pub fn fill_rule(node: &Node) -> tiny_skia::FillRule {
     match &node.kind {
         NodeKind::Path {
@@ -232,6 +272,26 @@ pub fn paint_of(
             );
             shader.unwrap_or_else(|| flat(stops, alpha))
         }
+        (
+            Paint::Angular {
+                center,
+                angle,
+                stops,
+            },
+            _,
+        ) => {
+            let middle = Point::from_xy(center[0] as f32, center[1] as f32);
+            let shader = SweepGradient::new(
+                middle,
+                0.0,
+                360.0,
+                sk_stops(stops, alpha),
+                SpreadMode::Pad,
+                Transform::from_scale(size[0] as f32, size[1] as f32)
+                    .pre_concat(Transform::from_rotate_at(*angle as f32, middle.x, middle.y)),
+            );
+            shader.unwrap_or_else(|| flat(stops, alpha))
+        }
     };
     tiny_skia::Paint {
         shader,
@@ -274,7 +334,8 @@ pub fn stroke(
     if now.width <= 0.0 {
         return;
     }
-    let paint = paint_of(&look.paint, now.color, size, alpha);
+    let mut paint = paint_of(&look.paint, now.color, size, alpha);
+    paint.blend_mode = now.blend;
     let mut stroke = Stroke {
         width: now.width as f32,
         line_cap: match look.cap {

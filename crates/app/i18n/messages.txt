@@ -75,6 +75,7 @@ a clip cannot start before 0
 a clip could not be %1; switch that off or run it again, then export
 a clip is still being %1; export again when that is done
 a font is chosen in the settings of a text, it is not placed on the timeline
+a gradient needs two colours
 a layer has no %1
 a look has no place of its own
 a note has 1 to %1 letters on one line
@@ -206,6 +207,7 @@ it has no usable name
 it holds too much: more than 64 texts, 1 MB, 1,000 files or 4 folders inside each other
 it is a link to another place
 it is locked
+it is not shown now
 keeping a picture
 keyframe time is negative
 keyframe times must be strictly increasing
@@ -258,6 +260,7 @@ no style was copied
 no such background
 no track %1 in the project
 no voice-over is recording
+no way to change a gradient: %1
 no way to change points: %1
 nobody is dictating
 node %1 is not a group
@@ -276,6 +279,7 @@ nothing in the project can be changed by a table; add a template first
 nothing in the project is named %1; there is %2
 nothing is being dragged
 nothing is being imported
+nothing that is selected is cut by a mask
 nothing to stack
 nothing was added
 nothing was copied
@@ -328,6 +332,7 @@ select a text in the graphic first
 select a text or sticker placed over the thing it should follow
 select combined shapes first
 select one path or shape first
+select one thing with a gradient first
 select something in the graphic first
 select three or more to spread them
 select two or more shapes first
@@ -454,6 +459,7 @@ the secure store did not work
 the secure store is locked, or access to it was refused
 the selected caption lane has no captions
 the selection has no %1
+the selection has no gradient %1
 the server address is not allowed: %1
 the server broke the protocol: %1
 the server could not be reached

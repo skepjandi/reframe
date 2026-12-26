@@ -583,3 +583,79 @@ fn combined_shapes_are_written_as_what_they_come_to() {
     let node = &back.nodes[0];
     assert!((node.x - 20.0).abs() < 0.2 && (node.width.unwrap() - 50.0).abs() < 0.2);
 }
+
+#[test]
+fn several_fills_and_lines_beside_the_edge_are_written() {
+    use reframe_core::graphic::{Coat, LineAlign, Outline};
+    use reframe_core::visual::BlendMode;
+    let coat = |look, opacity, blend, hidden| Coat {
+        look,
+        opacity,
+        blend,
+        hidden,
+    };
+    let red = Rgba::new(200, 0, 0, 255);
+    let line = |align| Outline {
+        align,
+        ..Outline::new(red, 10.0)
+    };
+    let square = |fills, stroke, x: f64| Node {
+        fill: Some(Paint::solid(Rgba::new(0, 0, 200, 255))),
+        fills,
+        stroke,
+        ..Node::new(NodeKind::Rectangle { corner_radius: 0.0 }).at(x, 20.0, 40.0, 40.0)
+    };
+    let half = coat(Paint::solid(red), 0.5, BlendMode::Normal, false);
+    let unseen = coat(Paint::solid(Rgba::WHITE), 1.0, BlendMode::Normal, true);
+    let mut round = square(vec![], None, 150.0);
+    round.corners = Some([20.0, 0.0, 0.0, 0.0]);
+    let graphic = Graphic {
+        nodes: vec![
+            square(vec![half, unseen], None, 0.0),
+            square(vec![], Some(line(LineAlign::Inside)), 50.0),
+            square(vec![], Some(line(LineAlign::Outside)), 100.0),
+            round,
+        ],
+        ..Graphic::new(200.0, 100.0)
+    };
+    let (file, notes) = write(&graphic);
+    assert!(notes.is_empty(), "{notes:?}");
+    let seen = drawn(&file);
+    let at = |x: u32, y: u32| {
+        let by = seen.width() / 200;
+        let color = seen.pixel(x * by + by / 2, y * by).unwrap().demultiply();
+        [color.red(), color.green(), color.blue(), color.alpha()]
+    };
+    let (red, blue) = ([200, 0, 0, 255], [0, 0, 200, 255]);
+    assert_eq!(at(20, 40), [100, 0, 100, 255]);
+    assert_eq!([at(47, 40), at(55, 40), at(65, 40)], [[0; 4], red, blue]);
+    assert_eq!([at(95, 40), at(103, 40)], [red, blue]);
+    assert_eq!([at(152, 22), at(187, 22)], [[0; 4], blue]);
+    // And again as a drawing that looks the same.
+    let (again, _) = write(&read_ok(&file).graphic);
+    assert!(difference(&seen, &drawn(&again)) < 0.01, "{again}");
+}
+
+#[test]
+fn a_gradient_around_a_point_is_named_as_lost() {
+    let stop = |at| reframe_core::graphic::Stop {
+        at,
+        color: Rgba::new(9, 9, 9, 255),
+    };
+    let paint = Paint::Angular {
+        center: [0.5; 2],
+        angle: 0.0,
+        stops: vec![stop(0.0), stop(1.0)],
+    };
+    let node = Node {
+        fill: Some(paint),
+        ..Node::new(NodeKind::Ellipse {}).at(0.0, 0.0, 50.0, 50.0)
+    };
+    let graphic = Graphic {
+        nodes: vec![node],
+        ..Graphic::new(100.0, 100.0)
+    };
+    let (file, notes) = write(&graphic);
+    assert_eq!(notes, ["Gradients around a point are one colour."]);
+    assert!(file.contains("#090909"), "{file}");
+}

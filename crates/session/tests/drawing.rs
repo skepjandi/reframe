@@ -289,7 +289,10 @@ fn every_row_of_every_kind_takes_what_it_offers() {
                     let Some(after) = after.find(|other| other.path == row.path) else {
                         continue;
                     };
-                    if round == 1 && row.kind != "color" {
+                    // Without its look a fill is gone, and the next one has its place.
+                    let list = row.path.starts_with("fills.") || row.path.starts_with("strokes.");
+                    let moves = list && (value == "none" || row.path.ends_with(".more"));
+                    if round == 1 && row.kind != "color" && !moves {
                         let same = match (after.value.as_f64(), value.as_f64()) {
                             (Some(a), Some(b)) => (a - b).abs() < 0.11,
                             _ => after.value == value,

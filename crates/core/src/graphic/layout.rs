@@ -162,7 +162,7 @@ impl Graphic {
             top: true,
             frame,
         };
-        let mut nodes = place_all(&self.nodes, None, &room, moment, measure);
+        let mut nodes = place_all(&self.nodes, None, None, &room, moment, measure);
         put_marks(&mut nodes);
         nodes.into_iter().map(Loose::placed).collect()
     }
@@ -252,6 +252,7 @@ fn hold(
 fn place_all<'a>(
     nodes: &'a [Node],
     group: Option<Id>,
+    stack: Option<&InStack<'_>>,
     room: &Room,
     moment: Moment<'a>,
     measure: Measure<'_>,
@@ -267,15 +268,22 @@ fn place_all<'a>(
     let count = shown().count();
     let children = shown().enumerate().map(|(index, node)| {
         let part = moment.motions.child(group, index, count);
-        place(node, part, room, moment, measure)
+        (node, part)
     });
-    children.collect()
+    match stack {
+        Some(stack) => line_up(children.collect(), stack, room, moment, measure),
+        None => children
+            .map(|(node, part)| place(node, part, [None; 2], room, moment, measure))
+            .collect(),
+    }
 }
 
-/// `part` is what moves it as one of the children of its group.
+/// `part` is what moves it as one of the children of its group, `grown` the sides that its row or column
+/// gives it.
 fn place<'a>(
     node: &'a Node,
     part: Motion,
+    grown: [Option<f64>; 2],
     room: &Room,
     moment: Moment<'a>,
     measure: Measure<'_>,
@@ -286,7 +294,8 @@ fn place<'a>(
         Some(KeyValue::Point { point }) => point,
         _ => [node.x, node.y],
     };
-    let given = [number(NodeProperty::Width), number(NodeProperty::Height)];
+    let own = [number(NodeProperty::Width), number(NodeProperty::Height)];
+    let given = [0, 1].map(|i| grown[i].or(own[i]));
     let pins = [node.pin.x, node.pin.y];
     let designed = room.designed.unwrap_or_default();
     let [(x, width), (y, height)] =
@@ -328,14 +337,29 @@ fn place<'a>(
                 top: false,
                 frame: room.frame,
             };
-            let mut loose = place_all(children, Some(node.id), &inside, moment, measure);
-            if let Some(stack) = stack {
-                line_up(&mut loose, stack, [width, height]);
-            }
+            let pad = stack.as_ref().map_or([0.0; 4], |stack| stack.padding);
+            let [top, right, bottom, left] = pad;
+            let sides = [left + right, top + bottom];
+            let inside = Room {
+                actual: [0, 1].map(|i| (inside.actual[i] - sides[i]).max(0.0)),
+                ..inside
+            };
+            let stack = stack.as_ref().map(|stack| InStack {
+                stack,
+                given: [0, 1].map(|i| Some(([width, height][i]? - sides[i]).max(0.0))),
+            });
+            let mut loose = place_all(
+                children,
+                Some(node.id),
+                stack.as_ref(),
+                &inside,
+                moment,
+                measure,
+            );
             put_marks(&mut loose);
             let reach = |i: usize| {
                 let ends = loose.iter().map(|child| child.corner[i] + child.size()[i]);
-                ends.fold(0.0, f64::max)
+                ends.fold(0.0, f64::max) + [right, bottom][i]
             };
             let size = [
                 width.unwrap_or_else(|| reach(0)),
@@ -450,29 +474,133 @@ pub fn shrink_to_fit(size_at: impl Fn(f64) -> [f64; 2], room: [f64; 2]) -> f64 {
     low * 0.998
 }
 
-fn line_up(children: &mut [Loose<'_>], stack: &Stack, given: [Option<f64>; 2]) {
-    let children: Vec<&mut Loose<'_>> = children
-        .iter_mut()
-        .filter(|child| !matches!(child.placed.node.kind, NodeKind::Mark(_)))
-        .collect();
+/// A row or column, and the room inside of it on the axes on which it has a size.
+struct InStack<'s> {
+    stack: &'s Stack,
+    given: [Option<f64>; 2],
+}
+
+/// Puts the children one after the other. Those that take the room that is left are measured once the
+/// others are, so that each is placed only once.
+fn line_up<'a>(
+    children: Vec<(&'a Node, Motion)>,
+    within: &InStack<'_>,
+    room: &Room,
+    moment: Moment<'a>,
+    measure: Measure<'_>,
+) -> Vec<Loose<'a>> {
+    let InStack { stack, given } = within;
     let (along, across) = match stack.direction {
         Direction::Row => (0, 1),
         Direction::Column => (1, 0),
     };
-    let widest = children.iter().map(|child| child.size()[across]);
-    let room = given[across].unwrap_or_else(|| widest.fold(0.0, f64::max));
-    let mut at = 0.0;
-    for child in children {
-        let size = child.size();
-        let left = room - size[across];
-        child.corner[along] += at;
-        child.corner[across] += match stack.align {
-            Place::Start => 0.0,
-            Place::Center => left / 2.0,
-            Place::End => left,
-        };
-        at += size[along] + stack.gap;
+    let mark = |node: &Node| matches!(node.kind, NodeKind::Mark(_));
+    let grows = |node: &Node| [node.grow.x, node.grow.y];
+    let one =
+        |(node, part): (&'a Node, Motion), grown| place(node, part, grown, room, moment, measure);
+    // What does not depend on the others.
+    let mut placed: Vec<Option<Loose<'a>>> = children
+        .iter()
+        .map(|child| {
+            let grows = !mark(child.0) && grows(child.0).contains(&true);
+            (!grows).then(|| one(*child, [None; 2]))
+        })
+        .collect();
+    let long = |index: usize, placed: &[Option<Loose<'a>>]| match &placed[index] {
+        Some(child) => child.size()[along],
+        None => {
+            let node = children[index].0;
+            let own = [node.width, node.height][along];
+            own.filter(|_| !grows(node)[along]).unwrap_or(0.0)
+        }
+    };
+
+    let mut lines: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut used = 0.0;
+    for (index, (node, _)) in children.iter().enumerate() {
+        if mark(node) {
+            continue;
+        }
+        let size = long(index, &placed);
+        let full = given[along].is_some_and(|room| used + size > room + 1e-6);
+        match lines.last_mut() {
+            Some(line) if !(stack.wrap && full && !line.is_empty()) => line.push(index),
+            _ => {
+                lines.push(vec![index]);
+                used = 0.0;
+            }
+        }
+        used += size + stack.gap;
     }
+
+    let alone = lines.len() == 1;
+    let mut rooms = Vec::with_capacity(lines.len());
+    for line in &lines {
+        // Those that only get as high as they need have to be asked how high that is.
+        let open = |index: &usize| !grows(children[*index].0)[along];
+        for &index in line.iter().filter(|index| open(index)) {
+            let child = children[index];
+            if placed[index].is_none() && given[across].is_some() && alone {
+                let mut grown = [None; 2];
+                grown[across] = given[across];
+                placed[index] = Some(one(child, grown));
+            }
+        }
+        let count = line.iter().filter(|index| !open(index)).count();
+        let gaps = stack.gap * line.len().saturating_sub(1) as f64;
+        let taken: f64 = line.iter().map(|index| long(*index, &placed)).sum();
+        let share = given[along].map(|room| ((room - taken - gaps) / count as f64).max(0.0));
+        let share = share.filter(|_| count > 0);
+        let side = |index: usize, across_room: Option<f64>| {
+            let grows = grows(children[index].0);
+            let mut grown = [None; 2];
+            grown[along] = share.filter(|_| grows[along]);
+            grown[across] = across_room.filter(|_| grows[across]);
+            grown
+        };
+        for &index in line {
+            if placed[index].is_none() && !grows(children[index].0)[across] {
+                placed[index] = Some(one(children[index], side(index, None)));
+            }
+        }
+        let high = line.iter().filter_map(|index| placed[*index].as_ref());
+        let high = high.map(|child| child.size()[across]).reduce(f64::max);
+        let high = given[across].filter(|_| alone).or(high);
+        for &index in line {
+            if placed[index].is_none() {
+                placed[index] = Some(one(children[index], side(index, high)));
+            }
+        }
+        let sizes = line.iter().filter_map(|index| placed[*index].as_ref());
+        let widest = sizes.map(|child| child.size()[across]).fold(0.0, f64::max);
+        rooms.push(high.unwrap_or(widest));
+    }
+
+    let part = match stack.align {
+        Place::Start => 0.0,
+        Place::Center => 0.5,
+        Place::End => 1.0,
+    };
+    let [top, _, _, left] = stack.padding;
+    let start = [left, top];
+    let gaps = stack.gap * lines.len().saturating_sub(1) as f64;
+    let whole = rooms.iter().sum::<f64>() + gaps;
+    let spare = given[across].map_or(0.0, |room| (room - whole) * part);
+    let mut down = start[across] + spare;
+    for (line, room) in lines.iter().zip(rooms) {
+        let mut at = start[along];
+        for &index in line {
+            let Some(child) = &mut placed[index] else {
+                continue;
+            };
+            let size = child.size();
+            child.corner[along] += at;
+            child.corner[across] += down + (room - size[across]) * part;
+            at += size[along] + stack.gap;
+        }
+        down += room + stack.gap;
+    }
+    placed.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -685,6 +813,7 @@ mod tests {
             direction: Direction::Row,
             gap: 10.0,
             align: Place::End,
+            ..Stack::new(Direction::Row)
         };
         let group = Node::new(NodeKind::Group {
             combine: None,
@@ -703,6 +832,153 @@ mod tests {
         near(span(&placed[0].children[0]), [0.0, 0.0, 50.0, 40.0]);
         near(span(&placed[0].children[1]), [60.0, 25.0, 100.0, 20.0]);
         assert_eq!(placed[0].size, [160.0, 45.0]);
+    }
+
+    /// What a row or column makes of its children, and its size.
+    fn stacked(
+        stack: Stack,
+        size: [Option<f64>; 2],
+        children: Vec<Node>,
+    ) -> (Vec<[f64; 4]>, [f64; 2]) {
+        let kind = NodeKind::Group {
+            combine: None,
+            stack: Some(stack),
+            clip: false,
+            children,
+        };
+        let group = Node {
+            width: size[0],
+            height: size[1],
+            ..Node::new(kind)
+        };
+        let graphic = wide(vec![pinned(group, Hold::Start, Hold::Start)]);
+        let keyframes = at_rest();
+        let moment = Moment {
+            keyframes: &keyframes,
+            time: Ticks::ZERO,
+            motions: &Motions::rest(),
+        };
+        let placed = graphic.layout([1920.0, 1080.0], moment, &measure);
+        (
+            placed[0].children.iter().map(span).collect(),
+            placed[0].size,
+        )
+    }
+
+    fn growing(x: bool, y: bool) -> Node {
+        Node {
+            grow: crate::graphic::Grow { x, y },
+            ..rect().at(0.0, 0.0, 30.0, 30.0)
+        }
+    }
+
+    fn row() -> Stack {
+        Stack {
+            gap: 10.0,
+            align: Place::Start,
+            ..Stack::new(Direction::Row)
+        }
+    }
+
+    #[test]
+    fn padding_is_around_the_children_and_counts_in_the_size() {
+        let stack = Stack {
+            padding: [1.0, 2.0, 3.0, 4.0],
+            ..row()
+        };
+        let two = || {
+            vec![
+                rect().at(0.0, 0.0, 50.0, 40.0),
+                rect().at(0.0, 0.0, 20.0, 20.0),
+            ]
+        };
+        let (boxes, size) = stacked(stack, [None; 2], two());
+        near(boxes[0], [4.0, 1.0, 50.0, 40.0]);
+        near(boxes[1], [64.0, 1.0, 20.0, 20.0]);
+        assert_eq!(size, [86.0, 44.0]);
+        let end = Stack {
+            align: Place::End,
+            ..stack
+        };
+        let (boxes, _) = stacked(end, [Some(200.0), Some(100.0)], two());
+        near(boxes[1], [64.0, 77.0, 20.0, 20.0]);
+    }
+
+    #[test]
+    fn what_does_not_fit_goes_on_in_another_row() {
+        let stack = Stack {
+            wrap: true,
+            ..row()
+        };
+        let three = || {
+            (0..3)
+                .map(|_| rect().at(0.0, 0.0, 50.0, 40.0))
+                .collect::<Vec<_>>()
+        };
+        let (boxes, size) = stacked(stack, [Some(110.0), None], three());
+        near(boxes[1], [60.0, 0.0, 50.0, 40.0]);
+        near(boxes[2], [0.0, 50.0, 50.0, 40.0]);
+        assert_eq!(size, [110.0, 90.0]);
+        // Without a width there is room for all of them, and one that is too wide is alone.
+        let (boxes, _) = stacked(stack, [None; 2], three());
+        near(boxes[2], [120.0, 0.0, 50.0, 40.0]);
+        let (boxes, _) = stacked(stack, [Some(20.0), None], three());
+        near(boxes[2], [0.0, 100.0, 50.0, 40.0]);
+    }
+
+    #[test]
+    fn growing_children_share_what_the_others_leave() {
+        let fixed = || rect().at(0.0, 0.0, 50.0, 40.0);
+        let children = vec![growing(true, false), fixed(), growing(true, true)];
+        let (boxes, size) = stacked(row(), [Some(230.0), None], children);
+        near(boxes[0], [0.0, 0.0, 80.0, 30.0]);
+        near(boxes[1], [90.0, 0.0, 50.0, 40.0]);
+        near(boxes[2], [150.0, 0.0, 80.0, 40.0]);
+        assert_eq!(size, [230.0, 40.0]);
+        // No room is left, or none is known.
+        let children = vec![fixed(), growing(true, false)];
+        let (boxes, _) = stacked(row(), [Some(40.0), None], children);
+        assert_eq!(boxes[1][2], 0.0);
+        let (boxes, _) = stacked(row(), [None; 2], vec![growing(true, true)]);
+        near(boxes[0], [0.0, 0.0, 30.0, 30.0]);
+    }
+
+    #[test]
+    fn a_growing_text_breaks_its_lines_and_makes_its_row_higher() {
+        let mut text = Node::text(TextContent {
+            size: 20.0,
+            ..TextContent::new("one two three four")
+        });
+        text.grow.x = true;
+        let fixed = rect().at(0.0, 0.0, 50.0, 10.0);
+        let (boxes, size) = stacked(
+            row(),
+            [Some(140.0), None],
+            vec![fixed, text, growing(false, true)],
+        );
+        assert_eq!(boxes[1][2], 40.0);
+        assert_eq!(boxes[1][3], 4.0 * 24.0);
+        assert_eq!([boxes[2][3], size[1]], [96.0, 96.0]);
+    }
+
+    #[test]
+    fn growing_groups_in_each_other_do_not_take_forever() {
+        let mut node = growing(true, true);
+        for _ in 0..crate::graphic::MAX_DEPTH - 2 {
+            node = Node {
+                grow: crate::graphic::Grow { x: true, y: true },
+                ..Node::new(NodeKind::Group {
+                    combine: None,
+                    stack: Some(row()),
+                    clip: false,
+                    children: vec![node.clone(), rect().at(0.0, 0.0, 1.0, 1.0)],
+                })
+            };
+        }
+        let start = std::time::Instant::now();
+        let (boxes, _) = stacked(row(), [Some(1000.0), Some(500.0)], vec![node]);
+        near(boxes[0], [0.0, 0.0, 1000.0, 500.0]);
+        assert!(start.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]

@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): the everyday controls of a design tool
+
+**Area:** `feat(graphics)`, `feat(app)`
+
+- **Masks by hand.** *Use the upper layer as a mask* cuts the other selected layers to its shape; *Release the mask* gives them back. The list of layers shows which is which (#310).
+- **Gradients on the picture.** Start, end and colours are dragged; the *Draw* panel has them as a list. Gradients around a point are new.
+- **Colours.** Every colour field takes a colour from the picture, with a magnifier, and offers the colours that the project uses.
+- **Looks.** Lines lie inside, on or outside of the edge. Rectangles and pictures have a radius for each corner. A shape has up to eight fills and eight lines, each with its own strength and blending.
+- **Rows and columns** have room at their edges, break into more rows, and have parts that take the room that is left.
+- An agent sets all of it, too.
+
 ### feat(graphics): combine shapes
 
 **Area:** `feat(graphics)`, `feat(core)`

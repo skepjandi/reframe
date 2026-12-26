@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 // A colour property: a swatch that opens the colour picker beside it.
 // Properties: name, follows (the host's "#rrggbb[aa]", with a role of the brand kit after it or not),
+// The colours of the project and taking one from the picture come from `Colors`.
 // alphaEnabled, kit (the colours of the brand kit by role, or null). Signal: picked(string hex); one of
 // the kit comes with its role, and then follows the kit.
 Item {
@@ -33,7 +34,9 @@ Item {
         margins: Theme.space2
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property var used: []
         onAboutToShow: {
+            used = Colors.used().map(hex => Format.projectColor(hex, Theme.text))
             var at = swatch.mapToItem(parent, 0, swatch.height + Theme.space1)
             x = at.x
             y = at.y
@@ -65,6 +68,12 @@ Item {
                 width: parent.width
                 follows: root._shown
                 alphaEnabled: root.alphaEnabled
+                swatches: popup.used
+                eyedropper: Colors.pickable
+                onEyedropperRequested: {
+                    popup.close()
+                    Colors.ask(hex => root.picked(root.alphaEnabled ? hex : hex.slice(0, 7)))
+                }
                 onPicked: color => root.picked(root.alphaEnabled ? Format.hexAlpha(color) : Format.hex(color))
             }
         }

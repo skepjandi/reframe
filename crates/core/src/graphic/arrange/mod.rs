@@ -755,6 +755,15 @@ impl<'a> Arranger<'a> {
             let (fill, stroke) = first.map_or((None, None), look);
             changes.extend(fill.map(|fill| ("fill".to_owned(), fill)));
             changes.extend(stroke.map(|stroke| ("stroke".to_owned(), stroke)));
+            let more = first.filter(|node| !matches!(node.kind, NodeKind::Text { .. }));
+            for (field, coats) in more.into_iter().flat_map(|node| {
+                [
+                    ("fills", json!(node.fills)),
+                    ("strokes", json!(node.strokes)),
+                ]
+            }) {
+                changes.insert(field.into(), coats);
+            }
             changes.insert("name".into(), "Shape".into());
         }
         if !ops.is_empty() || spots.len() == 1 {
@@ -878,6 +887,13 @@ impl<'a> Arranger<'a> {
             // From now on the drawing follows its box.
             let view = spot.size.map(|side| side.max(LEAST_SIDE));
             changes.plain.insert("kind".into(), json!({ "view": view }));
+        }
+        // A size of its own takes the place of the one that the row gave it.
+        let mut grow = spot.node.grow;
+        let same = |i: usize| (shape.size[i] - spot.size[i]).abs() < TINY;
+        (grow.x, grow.y) = (grow.x && same(0), grow.y && same(1));
+        if grow != spot.node.grow {
+            changes.plain.insert("grow".into(), json!(grow));
         }
         changes
     }

@@ -36,6 +36,8 @@ pub struct GraphicJson {
     pub points: Option<super::PointsJson>,
     /// The selected node has points.
     pub can_open_points: bool,
+    /// Those of a single selected node, from the lowest.
+    pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
     pub touches: u64,
     pub touched: Vec<BoxJson>,
@@ -64,6 +66,10 @@ pub struct LayerJson {
     pub kind: String,
     /// What a group makes of the shapes in it, or empty.
     pub combine: String,
+    /// The layer beside it that cuts it to its shape.
+    pub cut_by: Option<u64>,
+    /// It is not drawn itself but cuts another one.
+    pub cuts: bool,
     pub depth: usize,
     pub parent: Option<u64>,
     /// Its place in its group, from the bottom.
@@ -189,6 +195,10 @@ impl EditorState {
                 name: name_of(node),
                 kind: kind_name(&node.kind).to_owned(),
                 combine: node.combined().map_or("", |how| how.name()).to_owned(),
+                cut_by: node.matte.map(|matte| matte.node.0),
+                cuts: nodes
+                    .iter()
+                    .any(|other| other.matte.is_some_and(|matte| matte.node == node.id)),
                 depth,
                 parent: parent.map(|id| id.0),
                 index,
@@ -224,6 +234,9 @@ impl EditorState {
                 [one] => arranger.spot(*one),
                 _ => None,
             };
+            let gradients = one.map_or_else(Vec::new, |spot| {
+                super::gradient::shown(spot.node, spot.size, map.after(spot.to_graphic))
+            });
             let pivot = one.map(|spot| map.apply(spot.pivot()));
             let scale = super::scale_of(map);
             let words = one.and_then(|spot| match &spot.node.kind {
@@ -248,10 +261,10 @@ impl EditorState {
                 place: boxed(map.after(spot.to_graphic), spot.size),
                 name: spot.node.name.clone(),
             });
-            let marks = (touched.collect(), awaited.collect());
+            let marks = (touched.collect(), awaited.collect(), gradients);
             (boxes.collect(), around, pivot, scale, words, marks)
         });
-        let (boxes, around, pivot, scale, words, (touched, awaited)) = shown.ok()?;
+        let (boxes, around, pivot, scale, words, (touched, awaited, gradients)) = shown.ok()?;
         let last = nodes.last().and_then(|id| graphic.node(*id));
         let can_open_points = nodes.len() == 1
             && last.is_some_and(|node| {
@@ -264,8 +277,8 @@ impl EditorState {
                 )
             });
         let sections = last.map(|node| {
-            let top = self.drawing.group.is_none();
-            rows::sections(project, clip, node, top, self.time_in(clip))
+            let within = rows::Within::of(graphic, node.id);
+            rows::sections(project, clip, node, within, self.time_in(clip))
         });
         let times = clip.animation_times();
         let animations = clip.animations.iter().zip(times).map(|(own, (from, to))| {
@@ -311,6 +324,7 @@ impl EditorState {
             words,
             points: self.points_shown(),
             can_open_points,
+            gradients,
             touches: self.drawing.touches,
             touched,
             awaited,
