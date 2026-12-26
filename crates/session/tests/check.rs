@@ -55,6 +55,8 @@ fn detailed(seed: u32, shift: u32, light: u8) -> Frame {
 enum Look {
     Moving(u32),
     Still(u32),
+    /// A moving one that stopped at a step.
+    Stopped(u32, u32),
     Bright(u32),
     Black,
 }
@@ -80,6 +82,7 @@ fn video(path: &Path, parts: &[(f64, Look)], loud: &[(f64, f64)], level: f64) {
             let frame = match look {
                 Look::Moving(seed) => detailed(*seed, step, 70),
                 Look::Still(seed) => detailed(*seed, 0, 70),
+                Look::Stopped(seed, step) => detailed(*seed, *step, 70),
                 Look::Bright(seed) => detailed(*seed, step, 190),
                 Look::Black => Frame::filled(WIDTH, HEIGHT, [0, 0, 0, 255]).unwrap(),
             };
@@ -377,6 +380,36 @@ fn flaws_of_the_footage_are_found_where_they_are_shown() {
     assert_eq!(clips, [clip]);
     let (from, to, _) = one(&report, Code::FrozenPicture);
     assert!(close(from, 1.0) && close(to, 2.5), "{from} {to}");
+}
+
+/// Every finding of the kind, from and to.
+fn spans(report: &Report, code: Code) -> Vec<(f64, f64)> {
+    let found = report.findings.iter().filter(|f| f.code == code);
+    let tenth = |time: Ticks| (time.as_secs_f64() * 10.0).round() / 10.0;
+    found.map(|f| (tenth(f.from), tenth(f.to))).collect()
+}
+
+#[test]
+fn only_the_part_that_stands_still_is_blamed() {
+    let frozen = |parts: &[(f64, Look)], from: f64, to: f64| {
+        let mut bench = Bench::new();
+        let media = bench.import("b.mp4", |file| video(file, parts, &[], 0.0));
+        let main = bench.main();
+        bench.place(main, media, 0.0, from, to);
+        let report = bench.check(Target::default());
+        assert_eq!(spans(&report, Code::BlackPicture), []);
+        spans(&report, Code::FrozenPicture)
+    };
+    // The still picture goes on from the last moving one, so all of it is one shot.
+    let late = [(6.0, Look::Moving(1)), (5.0, Look::Stopped(1, 179))];
+    assert_eq!(frozen(&late, 0.0, 11.0), [(6.0, 11.0)]);
+    let early = [(2.0, Look::Moving(1)), (4.0, Look::Stopped(1, 59))];
+    assert_eq!(frozen(&early, 0.0, 6.0), [(2.0, 6.0)]);
+    assert_eq!(frozen(&early, 0.0, 2.0), []);
+    // Its file is over after two seconds, and the last picture stays.
+    let whole = [(2.0, Look::Moving(1))];
+    assert_eq!(frozen(&whole, 0.0, 8.0), [(2.0, 8.0)]);
+    assert_eq!(frozen(&whole, 0.0, 2.5), []);
 }
 
 #[test]

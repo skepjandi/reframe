@@ -755,3 +755,38 @@ fn buttons_come_from_the_one_family() {
         }
     }
 }
+
+/// "Open with Reframe" of a desktop: the project that is named on the command line is open.
+#[test]
+fn a_project_on_the_command_line_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("My film");
+    let mut state = reframe_session::state::EditorState::new();
+    let rate = reframe_core::FrameRate::FPS_30;
+    state
+        .new_project("My film", 640, 360, rate, Some(&project), false)
+        .unwrap();
+    state.save_project().unwrap();
+    drop(state);
+    let config = dir.path().join("config");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_reframe-app"))
+        .current_dir(dir.path())
+        .arg(format!("--e2e-config={}", config.display()))
+        .arg("My film")
+        .env("HOME", dir.path())
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .env("QT_QUICK_BACKEND", "software")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let recent = config.join("recent-projects.json");
+    let opened = || std::fs::read_to_string(&recent).is_ok_and(|list| list.contains("My film"));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !opened() && Instant::now() < deadline && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    assert!(opened(), "the project was not opened");
+}

@@ -151,6 +151,15 @@ fn shots_and_sound_are_found_with_their_flaws() {
         .map(|shot| shot.flaws.as_slice())
         .collect();
     assert_eq!(flaws, [&[][..], &[], &[Flaw::Black], &[Flaw::Frozen]]);
+    let faults = picture.faults.iter();
+    let faults: Vec<_> = faults
+        .map(|fault| (fault.flaw, fault.from.0, fault.to.0))
+        .collect();
+    let expected = [(Flaw::Black, 4, 5), (Flaw::Frozen, 5, 8)];
+    assert_eq!(
+        faults,
+        expected.map(|(flaw, from, to)| (flaw, from * SECOND, to * SECOND))
+    );
     for (number, shot) in picture.shots.iter().enumerate() {
         let middle = (shot.from.0 + shot.to.0) / 2;
         assert!((shot.at.0 - middle).abs() < SECOND / 2, "{shot:?}");
@@ -256,6 +265,7 @@ fn a_search_goes_on_where_it_stopped() {
     // As if the app was closed after two shots. A mark shows that they are kept.
     let kept = Picture {
         shots: whole.shots[..2].to_vec(),
+        faults: Vec::new(),
         complete: false,
     };
     let mut marked = kept.clone();

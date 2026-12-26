@@ -498,6 +498,8 @@ pub struct RegistriesJson {
     pub text_animations: TextAnimationsEntry,
     pub voice_presets: Vec<VoiceEntry>,
     pub aspect_presets: Vec<AspectEntry>,
+    /// Endings of the files that can be imported, graphics included.
+    pub import_endings: Vec<String>,
     pub export_presets: Vec<ExportPresetEntry>,
     pub export_resolutions: Vec<u32>,
     pub export_frame_rates: Vec<f64>,

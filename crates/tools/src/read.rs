@@ -618,6 +618,7 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
             json!({ "slots": ["in", "out"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::In) }),
             json!({ "slots": ["loop"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Loop) }),
             json!({ "slots": ["once"], "for": "edit_graphic", "ids": crate::graphic::known(AnimationSlot::Once) }),
+            json!({ "ids": reframe_core::motion::PATHS, "for": "edit_graphic", "needs": "`d`, an SVG path: the way to go (path) or the shape to become (morph)" }),
         ],
         Catalog::StillPurposes => {
             let all = reframe_session::stills::purposes();
@@ -673,6 +674,7 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {
             let presets = all.export_presets.iter();
+            let presets = presets.filter(|preset| crate::export::offers(&preset.id));
             presets
                 .map(|p| json!({ "id": p.id, "label": p.label }))
                 .collect()

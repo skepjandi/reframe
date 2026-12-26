@@ -8,12 +8,76 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(session): the list of on-device models is there after a normal start
+
+**Area:** `fix(session)`
+
+- *On-device models* was empty until something about the models changed, because the list was published before the settings folder was known (#288).
+
+### fix(tools): five things an agent was told it can do, and could not
+
+**Area:** `fix(tools)`, `fix(session)`, `fix(mcp)`
+
+- Sounds, music and stickers of the library, and stills from a moment of the video, can be added. The file goes into `media/` in the same undo step, and away again when the edits fail or are only tried (#254).
+- `listen` works for files with sound only (#250).
+- `reframe-app mcp` uses the settings folder of the app, so speech, cutouts, brand kits and templates of your own work there. `reframe mcp` takes `--models <folder>`, and both read `REFRAME_CONFIG_DIR` (#251).
+- `list_catalog` leaves out the export preset `png-sequence`, and `export` says that the user exports it in the editor (#255).
+
+### fix(cli): `reframe import` refuses broken and empty files
+
+**Area:** `fix(cli)`
+
+- With the feature `render` it looks into the file first, like the app. Without it, it refuses an empty file and says that it did not check the rest (#252).
+
+### fix(ui): only formats this device can write are offered for export
+
+**Area:** `fix(ui)`, `fix(tools)`
+
+- MP4 (HEVC) was offered on Windows, Linux and Android, where the app has no encoder for it, and failed after the file name was chosen. A video format without an encoder is left out of the export window and of what agents are told (#289).
+
+### feat(tools): error messages an agent can act on
+
+**Area:** `feat(tools)`
+
+- A number out of range comes back with the name that was asked for and the range. A donut with a number below zero, a number too large for a chart, `morph` and `path` without `d`, and something that is no number or name each say what would work. Before, the answer was the name of a field, such as `6: invalid chart.values` (#269).
+
+### fix(session): the check for frozen pictures finds the part that stands still
+
+**Area:** `fix(session)`, `fix(tools)`
+
+- *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
+- A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
+
+### fix(app): the Mac App Store build exports to any folder and opens recent projects
+
+**Area:** `fix(app)`, `fix(media)`
+
+- In the App Sandbox an export failed unless it went into the project folder, because the app may write the chosen file and nothing beside it. The unfinished file now goes where macOS has a place for it. An export with more than one file asks for a folder (#283).
+- Recent projects and library folders open again after a restart; before, macOS had forgotten that they were chosen (#282).
+
+### fix(app): "Open with Reframe" opens the files, and Linux uses the desktop's file dialogs
+
+**Area:** `fix(app)`, `fix(build)`
+
+- Files that the app is started with are imported into a new project, and the folder of a project (or its `project.json`) opens that project. Before, they were ignored (#285).
+- On a Linux desktop with `xdg-desktop-portal` the app shows the desktop's own file dialogs, with new folders, several files at once and the suggested name. The start script of the AppImage no longer stands in the way on GNOME and XFCE (#284).
+- Without a portal, the app suggests a new folder for the project instead of a dialog that cannot make one. All dialogs start in the Videos folder on Linux, and the import dialog lists media files only, with *All files* as a second choice.
+
+### fix(app): an exported video can leave the app on iPhone and Android
+
+**Area:** `fix(app)`, `fix(mobile)`
+
+- The finished sheet has **Share**, and on iPhone **Save to Photos**. On Android 10 and later the export is moved to the shared Movies, Music or Pictures folder by itself, where the gallery shows it. Before, it stayed in a folder of the app that nothing else can see (#291).
+- The sheet says where the file is in words and no longer shows a path inside of the app. On iPhone the app's folder, with projects and exports, is in the Files app under *On My iPhone*.
+- The iPhone app says why it uses the microphone. Without that text iOS ends the app when a voice-over starts.
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
 
 - Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
 - The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+
 ### fix(ui): scroll bars show only while they are of use, and cover nothing
 
 **Area:** `fix(ui)`
