@@ -54,6 +54,15 @@ All notable changes to reframe are documented here.
 - Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
 - The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
 
+### fix(ui): scroll bars show only while they are of use, and cover nothing
+
+**Area:** `fix(ui)`
+
+- A scroll bar fades in while the pointer is over a list or it scrolls, and fades out afterwards. It was a grey line that never went away.
+- It has room of its own beside effects, library items, media, captions and shortcuts. Before, it lay on top of them.
+- The media grid, the licence list, the phone's project list, the skill editor and the agent's message field scrolled without a bar. They have one.
+- A panel that fits no longer loses clicks at its right edge to a bar that is not there.
+
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
 **Area:** `fix(build)`, `fix(neural)`

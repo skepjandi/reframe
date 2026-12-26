@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 
 // The skills an agent can read: the list with a switch for each, the text of one, and the draft of a
@@ -204,9 +205,10 @@ Modal {
                 contentHeight: editor.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ThemedScrollBar {}
                 TextEdit {
                     id: editor
-                    width: page.width
+                    width: page.width - (Theme.phone ? 0 : Theme.space3)
                     height: Math.max(implicitHeight, page.height)
                     text: root.draft !== null ? root.draft.text : ""
                     textFormat: TextEdit.PlainText

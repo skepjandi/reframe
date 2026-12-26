@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 
 // The media pool: import, the project's assets and (off the phone) the recent projects.
@@ -158,11 +159,12 @@ ColumnLayout {
         Layout.fillHeight: true
         visible: root.assets.length > 0
         readonly property int columns: Theme.phone ? 3 : Math.max(1, Math.floor(width / (Theme.touch ? 144 : 128)))
-        cellWidth: Math.floor(width / columns)
+        cellWidth: Math.floor((width - bar.gutter) / columns)
         cellHeight: Theme.phone ? cellWidth + Theme.controlCompact + Theme.space1 : (Theme.touch ? 120 : 104)
         model: root.assets.length  // cells are kept by position, so a new poster does not end a drag
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        Controls.ScrollBar.vertical: ThemedScrollBar { id: bar }
         Accessible.name: qsTr("Media assets")
         delegate: MediaCell {
             id: cell
