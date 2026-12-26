@@ -228,6 +228,39 @@ QtObject {
         cell.forceActiveFocus()
         t.key(Qt.Key_Return)
         t.same(cell.log.slice(0, 2), ["a", "o"], "MediaCell select and open by Enter")
+        var media = t.make('MediaPanel { x: 20; y: 20; width: 440; height: 500;'
+            + ' assets: [{ id: 1, name: "one", kind: "video", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 },'
+            + ' { id: 2, name: "two", kind: "image", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 },'
+            + ' { id: 3, name: "three", kind: "video", duration: 0, missing: false, poster: "", has_audio: false, uses: 0 }]; property var additions: []; property var drops: [];'
+            + ' onAssetSelected: id => selectedId = id; onAssetAdded: (id, ids) => additions.push(ids); onAssetDropped: (ids, x, y) => drops = ids }')
+        t.settle()
+        var first = media.gridView.itemAtIndex(0)
+        var second = media.gridView.itemAtIndex(1)
+        var third = media.gridView.itemAtIndex(2)
+        t.click(t.at(first))
+        t.click(t.at(third), Qt.ControlModifier)
+        t.same(media.selectedIds, ["1", "3"], "Ctrl selects another media item")
+        t.click(t.at(third), Qt.ControlModifier)
+        t.same([media.selectedIds, media.selectedId], [["1"], "1"], "a second one takes it out again")
+        t.click(t.at(second), Qt.ShiftModifier)
+        t.same(media.selectedIds, ["1", "2"], "Shift selects the contiguous grid range")
+        t.click(t.at(media.addSelectedButton))
+        t.same(media.additions, [["1", "2"]], "Add selected sends all selected media in grid order")
+        first.forceActiveFocus()
+        t.key(Qt.Key_A, Qt.ControlModifier)
+        t.same(media.selectedIds, ["1", "2", "3"], "Ctrl+A selects every media item in grid order")
+        t.drag(t.at(first), t.at(second))
+        t.same(media.drops, ["1", "2", "3"], "dragging a selected media item sends all selected items in grid order")
+        t.eq(media.recentProjectCount, 0, "recent projects do not take space from a populated media grid")
+        var emptyMedia = t.make('MediaPanel { x: 20; y: 20; width: 440; height: 500; openProject: "/open";'
+            + ' recent: [{ path: "/open", name: "Open", folder: "Open", exists: true },'
+            + ' { path: "/1", name: "One", folder: "One", exists: true },'
+            + ' { path: "/2", name: "Two", folder: "Two", exists: true },'
+            + ' { path: "/3", name: "Three", folder: "Three", exists: true },'
+            + ' { path: "/4", name: "Four", folder: "Four", exists: true }] }')
+        t.settle()
+        t.eq(emptyMedia.recentProjectCount, 3, "empty project shows at most three recent projects, excluding itself")
+        t.check(!emptyMedia.importButton.visible, "the top import button is hidden in an empty project")
         t.clear()
 
         var kd = t.make('KeyframeDiamond { x: 20; y: 20; property var log: []; onToggled: log.push("t") }')

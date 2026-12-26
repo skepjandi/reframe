@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): the media grid keeps its place, takes several at once, and adds in order
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- Recent projects leave the media grid; up to three are shown only in an empty project, with the open project excluded. The project menu can open another recent project.
+- Shift, Ctrl/Cmd and Ctrl/Cmd+A select media in grid order; adding and dragging use the full selection.
+- Clips added one after another by button, double click or menu follow each other: a new one goes behind the clip the player shows, and the player goes to it. A dropped clip lands where it is dropped.
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`

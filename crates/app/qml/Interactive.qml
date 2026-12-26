@@ -15,7 +15,7 @@ FocusScope {
     property bool selected: false
     property bool dragging: false
     property bool keyActivates: true
-    // controls inside this one that handle their own taps (a tap on them is not ours)
+    property bool pointerActivates: true
     property list<Item> excluded
     readonly property bool hovered: hover.hovered
     readonly property bool pressed: tap.pressed
@@ -24,6 +24,7 @@ FocusScope {
     readonly property color stateLayer: pressed ? Theme.pressedFill : (hovered ? Theme.hover : Theme.transparent)
     property bool _keyboardFocus: false
     signal activated
+    signal activatedWithModifiers(int modifiers)
 
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : Theme.disabledOpacity
@@ -51,6 +52,7 @@ FocusScope {
     }
     TapHandler {
         id: tap
+        enabled: root.pointerActivates
         onPressedChanged: if (pressed) root.focusFromPointer()
         onTapped: eventPoint => {
             for (var i = 0; i < root.excluded.length; i++) {
@@ -58,6 +60,7 @@ FocusScope {
                 if (item && item.visible && item.contains(item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)))
                     return
             }
+            root.activatedWithModifiers(Qt.NoModifier)
             root.activate()
         }
     }
