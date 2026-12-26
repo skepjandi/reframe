@@ -168,8 +168,9 @@ ColumnLayout {
         Layout.fillHeight: true
         visible: root.assets.length > 0
         readonly property int columns: Theme.phone ? 3 : Math.max(1, Math.floor(width / (Theme.touch ? 144 : 128)))
-        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.assets.length, columns, cellHeight, height))) / columns)
-        cellHeight: Theme.phone ? cellWidth + Theme.controlCompact + Theme.space1 : (Theme.touch ? 120 : 104)
+        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.assets.length, columns, _rowHeight, height))) / columns)
+        readonly property real _rowHeight: Theme.touch ? 120 : 104 // not on a phone, where it follows from the width
+        cellHeight: Theme.phone ? cellWidth + Theme.controlCompact + Theme.space1 : _rowHeight
         model: root.assets.length  // cells are kept by position, so a new poster does not end a drag
         clip: true
         boundsBehavior: Flickable.StopAtBounds
