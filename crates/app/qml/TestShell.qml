@@ -10,6 +10,7 @@ QtObject {
 
     function run() {
         arrangement()
+        desktopBounds()
         resizing()
         slots()
         globalKeys()
@@ -24,6 +25,7 @@ QtObject {
         phoneSheets()
         phoneKeyboard()
         covered()
+        phoneExportFooter()
         phoneHome()
         phoneControls()
         renameProject()
@@ -99,6 +101,22 @@ QtObject {
         var unnamed = JSON.parse(t.drv.a11yScan()).filter(function (e) { return e.name === "" })
         t.same(unnamed.map(function (e) { return e["class"] }), [], "phone shell: every control is named")
         t.clear()
+        t.setClass("desktop")
+    }
+    function desktopBounds() {
+        var sizes = [[1440, 900], [1440, 789], [1280, 720], [1280, 640], [1100, 600], [1100, 560]]
+        t.setClass("desktop")
+        for (var i = 0; i < sizes.length; i++) {
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [] }]
+            t.settle()
+            var pictureHeight = s.player.stageRect.height
+            var timelineHeight = s.timeline.height
+            t.check(pictureHeight >= 200, "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps a 200 px picture: " + pictureHeight)
+            t.check(timelineHeight >= Theme.rulerHeight + s.timeline.trackPitch,
+                    "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps the timeline tracks")
+            t.clear()
+        }
         t.setClass("desktop")
     }
 
@@ -294,8 +312,14 @@ QtObject {
         s.timeline.select(["A"])
         t.settle()
         t.same(s.clipTools.map(function (e) { return e.id }),
-               ["back", "split", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "duplicate", "crop", "more", "delete"],
-               "a selected video clip offers every clip action and tool")
+               ["back", "split", "delete", "duplicate", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "crop", "more"],
+               "the back tile leads, then the cutting actions and tools")
+        var clipRail = itemsWith(s, function (it) { return it.horizontal === true && it.model !== undefined })[0]
+        var strip = itemsWith(clipRail, function (it) { return it.contentWidth !== undefined })[0]
+        t.check(strip.contentWidth > strip.width && strip.clip, "the clipped edge shows that more clip actions and tools follow")
+        var actionRects = ["Split", "Delete", "Duplicate"].map(function (name) { return rectOf(findByName(s, name)) })
+        t.check(actionRects[0].x < actionRects[1].x && actionRects[1].x < actionRects[2].x
+                && actionRects[2].x + actionRects[2].width <= 420, "the three cutting actions fit behind the leading Back tile")
         ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
             t.check(findByName(s, name) !== null, "the toolbar shows " + name)
         })
@@ -310,11 +334,36 @@ QtObject {
         t.check(s.toolPanel.opened && s.tool === "adjust", "a clip tool opens its panel")
         t.tap(t.at(findByName(s, "Done")))
         t.pause()
-        var strip = findByName(s, "Tools")
-        t.tap(t.at(strip, Theme.toolRailWidth / 2, strip.height / 2))
+        var back = itemsWith(s, function (it) { return it.name === "Tools" && it.selected !== undefined })[0]
+        t.tap(t.at(back))
         t.same(s.timeline.selection, [], "the back tile clears the selection")
         t.check(names(s).indexOf("Split") < 0, "the tools are back")
         t.clear()
+        ;[320, 360, 390, 412, 430].forEach(function (width) {
+            var narrow = shell(width, 820)
+            narrow.timeline.select(["A"])
+            t.settle()
+            var narrowRail = itemsWith(narrow, function (it) { return it.horizontal === true && it.model !== undefined })[0]
+            var narrowStrip = itemsWith(narrowRail, function (it) { return it.contentWidth !== undefined })[0]
+            var cells = itemsWith(narrowRail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+            var edgeFraction = 0
+            var edgeCell = null
+            for (var i = 0; i < cells.count; i++) {
+                var cell = cells.itemAt(i)
+                var position = cell.mapToItem(narrowStrip, 0, 0)
+                if (position.x < narrowStrip.width && position.x + cell.width > narrowStrip.width) {
+                    edgeCell = cell
+                    edgeFraction = (narrowStrip.width - position.x) / cell.width
+                    break
+                }
+            }
+            t.check(edgeCell !== null && edgeFraction >= 0.25 && edgeFraction <= 0.75,
+                    "the phone toolbar exposes half a cell at " + width + " px (" + edgeFraction + ")")
+            t.check(edgeCell !== null && edgeCell.width >= Theme.hitMinTouch
+                    && Math.abs(edgeCell.width - Theme.toolRailWidth) <= Theme.space4,
+                    "toolbar cells stay touch-sized and near nominal at " + width + " px")
+            t.clear()
+        })
         t.setClass("desktop")
     }
 
@@ -518,17 +567,25 @@ QtObject {
         t.clear()
 
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
-            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
+            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160]; ranges: [{label: "Whole timeline"}, {label: "Selected clip", clip: "A"}];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
         ex.open()
         t.pause()
-        // the button is reachable whatever the height: the sheet scrolls to it
-        var scroll = findByName(ex.contentItem, "Export").parent
-        while (scroll && scroll.contentY === undefined)
-            scroll = scroll.parent
-        scroll.contentY = scroll.contentHeight - scroll.height
+        var moreOptions = findByName(ex.contentItem, "More options")
+        t.check(moreOptions !== null, "the phone export form groups rarely changed fields")
+        var formScroll = moreOptions
+        while (formScroll && formScroll.contentY === undefined)
+            formScroll = formScroll.parent
+        formScroll.contentY = formScroll.contentHeight - formScroll.height
         t.settle()
-        t.tap(t.at(findByName(ex.contentItem, "Export")))
+        t.tap(t.at(moreOptions))
+        t.pause()
+        t.check(findByName(ex.contentItem, "Part to export") !== null, "the selected clip is in More options")
+        var exportButton = findByName(ex.contentItem, "Export")
+        var footerPosition = exportButton.mapToItem(ex.contentItem, 0, 0)
+        t.check(footerPosition.y + exportButton.height <= ex.contentItem.height - ex.safeBottom,
+                "the Export button stays visible above the safe area")
+        t.tap(t.at(exportButton))
         t.pause()
         t.same([ex.started.preset, ex.started.crf, ex.started.short_side], ["mp4_h264", 23, undefined], "Export reports the choices")
         ex.status = { state: "running", fraction: 0.4, output: "", error: "" }
@@ -543,6 +600,30 @@ QtObject {
         t.pause()
         t.check(!ex.opened, "Done closes the export sheet")
         t.clear()
+        t.setClass("desktop")
+    }
+    function phoneExportFooter() {
+        t.setClass("phone")
+        var sizes = [[390, 844], [360, 640], [844, 390]]
+        for (var i = 0; i < sizes.length; i++) {
+            t.width = sizes[i][0]
+            t.height = sizes[i][1]
+            LayoutClass.windowWidth = sizes[i][0]
+            var ex = t.make('ExportSheet { ranges: [{label: "Whole timeline"}, {label: "Selected clip", clip: "A"}];'
+                + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}] }')
+            ex.open()
+            t.pause()
+            var button = findByName(ex.contentItem, "Export")
+            t.check(button !== null && button.visible, "Export is present at " + sizes[i][0] + "x" + sizes[i][1])
+            var p = button.mapToItem(ex.contentItem, 0, 0)
+            t.check(p.y + button.height <= ex.contentItem.height - ex.safeBottom,
+                    "Export stays above the safe area at " + sizes[i][0] + "x" + sizes[i][1])
+            ex.close()
+            t.pause()
+            t.clear()
+        }
+        t.width = 420
+        t.height = 820
         t.setClass("desktop")
     }
 

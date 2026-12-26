@@ -219,7 +219,9 @@ FocusScope {
         var picture = kind !== "audio"
         var media = kind === "video" || kind === "audio" || kind === "image"
         var list = [{ id: "back", icon: "chevron-left", label: qsTr("Tools") },
-                    { id: "split", icon: "scissors", label: qsTr("Split") }]
+                    { id: "split", icon: "scissors", label: qsTr("Split") },
+                    { id: "delete", icon: "trash", label: qsTr("Delete") },
+                    { id: "duplicate", icon: "copy", label: qsTr("Duplicate") }]
         if (!audio)
             list.push({ id: "adjust", icon: "sliders-horizontal", label: qsTr("Adjust") })
         if (media)
@@ -235,11 +237,9 @@ FocusScope {
             list.push({ id: "mask", icon: "vector-square", label: qsTr("Mask") })
             list.push({ id: "chroma", icon: "droplet", label: qsTr("Chroma key") })
         }
-        list.push({ id: "duplicate", icon: "copy", label: qsTr("Duplicate") })
         if (kind === "video" || kind === "image")
             list.push({ id: "crop", icon: "crop", label: qsTr("Crop") })
         list.push({ id: "more", icon: "ellipsis", label: qsTr("More") })
-        list.push({ id: "delete", icon: "trash", label: qsTr("Delete") })
         return list
     }
     function toolLabel(id) {
@@ -654,7 +654,7 @@ FocusScope {
             SplitPane {
                 id: top
                 SplitView.fillHeight: true
-                SplitView.minimumHeight: 160
+                SplitView.minimumHeight: 340
                 orientation: Qt.Horizontal
                 storeKey: "shell.top." + LayoutClass.name
                 name: qsTr("Panel divider")
@@ -712,7 +712,7 @@ FocusScope {
                     SplitView.minimumWidth: 320 // the time and the buttons to play, with room around
                     Panel {
                         anchors.fill: parent
-                        title: qsTr("Player")
+                        title: root.height <= 640 ? "" : qsTr("Player")
                         Item {
                             id: deskPlayerHost
                             anchors.fill: parent
@@ -739,7 +739,9 @@ FocusScope {
             Item {
                 id: deskTimelineHost
                 SplitView.preferredHeight: vertical.stored(1, timelineBox.implicitHeight)
-                SplitView.minimumHeight: timelineBox.implicitHeight * 0.6
+                SplitView.minimumHeight: Math.min(timelineBox.implicitHeight * 0.6,
+                        timelineTools.height + Theme.rulerHeight
+                        + Math.max(1, root.tracks.length) * timelineView.trackPitch + Theme.space2)
             }
         }
     }
