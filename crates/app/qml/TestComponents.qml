@@ -603,7 +603,82 @@ QtObject {
         t.key(Qt.Key_Space)
         t.same(pf.log[4], ["play", false], "Space pauses while playing")
         t.clear()
+
+        // the buttons to play stay where they are, whatever is selected
+        var steady = t.make('PlayerFrame { x: 0; y: 0; width: 700; height: 500; aspect: 1.7778; stageEmpty: true; duration: 7056000000; property var log: [];'
+            + ' onPlayToggled: p => log.push(["play", p]); onPictureTapped: (x, y) => log.push(["tap", x, y]); onPictureOpened: (x, y) => log.push(["open", x, y]);'
+            + ' onImportRequested: log.push("import"); onAddRequested: log.push("add") }')
+        t.settle()
+        var button = function (name) { return findByName(steady, name) }
+        var middle = function () { return t.at(button("Play")).x }
+        var home = middle()
+        t.near(home, 350, 1, "Play is in the middle of the player")
+        t.check(!button("Crop the clip").enabled && !button("Add a note on the picture").enabled, "what does not apply is there and disabled")
+        t.click(t.at(button("Import media")))
+        steady.hasMedia = true
+        t.settle()
+        t.click(t.at(button("Add to timeline")))
+        t.same(steady.log, ["import", "add"], "the empty stage imports, or adds what is imported")
+        steady.stageEmpty = false
+        t.settle()
+        t.eq(middle(), home, "clips on the timeline do not move Play")
+        steady.canCrop = true
+        t.settle()
+        t.eq(middle(), home, "nor does a selected clip")
+        steady.duration = 0
+        t.check(!button("Play").enabled && !button("Next frame").enabled, "there is nothing to play in an empty project")
+        steady.duration = 7056000000
+        for (var width = 300; width <= 900; width += 60) {
+            steady.width = width
+            t.settle()
+            var first = button("Previous frame"), last = button("Next frame"), view = button("Loop playback")
+            var right = last.mapToItem(steady, last.width, 0), beside = view.mapToItem(steady, 0, 0)
+            t.check(first.mapToItem(steady, 0, 0).x > 0 && right.x <= width && (beside.x >= right.x || beside.y > right.y),
+                    "the buttons do not overlap in a player " + width + " wide")
+        }
+        steady.width = 700
+        t.settle()
+
+        // a click is for what is on the picture, not for playing
+        var stage = steady.stageRect
+        var spot = t.at(steady, stage.x + stage.width / 4, stage.y + stage.height / 2)
+        steady.log = []
+        t.click(spot)
+        t.eq(steady.log.length, 1, "one click is one tap: " + JSON.stringify(steady.log))
+        t.eq(steady.log[0][0], "tap", "a click selects")
+        t.near(steady.log[0][1], 0.25, 0.01, "at its share of the width")
+        t.near(steady.log[0][2], 0.5, 0.01, "and of the height")
+        steady.log = []
+        t.drv.mouse(3, spot.x, spot.y, 1, 0)
+        t.settle()
+        t.same(steady.log.map(function (e) { return e[0] }), ["tap", "open"], "a double click selects and opens")
+        steady.log = []
+        steady.playing = true
+        t.click(spot)
+        t.same(steady.log, [["play", false]], "a click pauses while it plays")
+        t.clear()
+
+        var prompter = t.make('TeleprompterPanel { width: 300; height: 600 }')
+        t.settle()
+        var script = findByAccessibleName(prompter, "Teleprompter script")
+        t.check(Format.contrast(script.placeholderTextColor, Theme.field) >= 4.5, "the hint of the script box can be read")
+        t.clear()
     }
+
+    function findWhere(item, test) {
+        if (!item.visible)
+            return null
+        if (test(item))
+            return item
+        for (var i = 0; i < item.children.length; i++) {
+            var found = findWhere(item.children[i], test)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    function findByName(item, name) { return findWhere(item, function (it) { return it.name === name }) }
+    function findByAccessibleName(item, name) { return findWhere(item, function (it) { return it.Accessible.name === name }) }
 
     // ---- player overlays -----------------------------------------------------------------------------------
     function overlays() {
@@ -665,6 +740,39 @@ QtObject {
         var turned = 0
         ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "r" }).forEach(function (e) { turned += e[1] })
         t.near(turned, 90, 8, "rotate handle swings about 90 degrees")
+        // a box as large as the picture, turned, or beside it: every handle is inside of the bounds
+        ov.bounds = Qt.rect(0, 0, 600, 400)
+        var boxes = [[0, 0, 600, 400, 0], [200, 0, 200, 400, 0], [-100, -80, 800, 560, 0], [150, 100, 300, 300, 45], [500, 300, 300, 300, 0]]
+        for (var b = 0; b < boxes.length; b++) {
+            ov.x = boxes[b][0]
+            ov.y = boxes[b][1]
+            ov.width = boxes[b][2]
+            ov.height = boxes[b][3]
+            ov.rotation = boxes[b][4]
+            t.settle()
+            var outside = [], spots = []
+            for (var h = 0; h < ov.children.length; h++) {
+                var grips = ov.children[h]
+                if (grips.knob === undefined)
+                    continue
+                var spot = grips.mapToItem(holder, grips.width / 2, grips.height / 2)
+                if (spot.x < grips.width / 2 - 1 || spot.y < grips.height / 2 - 1 || spot.x > 600 - grips.width / 2 + 1 || spot.y > 400 - grips.height / 2 + 1)
+                    outside.push(grips.name)
+                spots.push([grips.name, spot])
+                t.check(ov.onHandle(spot.x, spot.y), "a point on " + grips.name + " is on a handle")
+            }
+            t.same(outside, [], "every handle is inside of the player for box " + b)
+            var rotate = spots.filter(function (s) { return s[0] === "Rotate" })[0][1]
+            var top = spots.filter(function (s) { return s[0] === "Scale top" })[0][1]
+            t.check(Math.hypot(rotate.x - top.x, rotate.y - top.y) >= Theme.space5 - 1, "the rotate handle is not on the top one for box " + b)
+        }
+        ov.rotation = 0
+        ov.bounds = Qt.rect(0, 0, 0, 0)
+        ov.x = 200
+        ov.y = 150
+        ov.width = 200
+        ov.height = 100
+        t.settle()
         ov.log = []
         // keyboard
         ov.forceActiveFocus()

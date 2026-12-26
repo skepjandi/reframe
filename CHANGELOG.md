@@ -8,6 +8,22 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): a click on the picture selects, and other faults of the player
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- A click on the picture selects the topmost clip there and no longer starts playback; a double click opens a text, a sticker or a graphic, as it was meant to (#275). While the video plays a click pauses it.
+- Handles stay inside the player: the one for turning can be reached on a clip that fills the picture, and none lies over the buttons of a phone (#257).
+- The play button stays in the middle, whatever is selected (#265). The preview keeps the last picture until the next one is there, in place of a black flash (#276).
+- The colour and canvas panels open without errors in the log, and an HDR window on an HDR screen is recognised (#264). The hint in the script box of the prompter can be read (#266).
+
+### fix(ui): the window fits the screen, and waiting edits can be recovered later
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- The first start on a small screen fills it, and later starts have the last size and place (#286).
+- After *Decide later* a bar over the timeline offers to recover or discard the edits of a crashed session. An edit that is refused because of them asks again (#287).
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`
