@@ -60,6 +60,12 @@ Phone: the app opens on a **project list** (`ProjectHome`: New project, recent p
 
 Touch targets are at least 48 dp (Android) and 44 pt (iOS) `[INFERENCE]` from the platforms' human-interface guidance; the [Design System](./design-system.md) lists the rest.
 
+## File dialogs, and files the app is started with
+
+`QtQuick.Dialogs` shows the dialogs of the system. On Linux Qt reaches them through `xdg-desktop-portal`, with a plug-in that it loads by itself only in Flatpak and Snap. `crates/app/src/portal.rs` sets `QT_QPA_PLATFORMTHEME=xdgdesktopportal` before Qt starts, when there is a session bus, a portal service and a backend with a file chooser, and the user has not set another theme. It is not set blindly, because the plug-in shows nothing at all when no portal answers. Then Qt Quick's own dialogs are used, which cannot make a folder: `backend.nativeDialogs` is false, and saving a project asks for the folder in a field with a new one suggested.
+
+`main.qml` gives the arguments of the program to `reframe_session::opened`: a project opens, other files are imported as if they had been dropped on the window. Qt takes its own options out first, and what begins with `-` is no file. The Linux package registers for MP4, WebM and QuickTime (`surf.reframe.desktop`).
+
 ## Timeline rendering
 
 The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, snapping, drag and pinch-zoom at 60 fps. Options: delegates in a `ListView`/`Repeater` (simple, slow past a few hundred items), a custom `QQuickItem` with scene-graph nodes (fast, more C++/Rust glue), or drawing clips as one batched texture. Whichever wins, clip geometry is computed in Rust from `Ticks` and pixels-per-second and published in the timeline JSON (`x`, `width`, `playhead_x`), so QML never does time arithmetic ([App Session](./app-session.md#published-json)).

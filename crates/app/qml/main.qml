@@ -365,7 +365,7 @@ ApplicationWindow {
                 proceed()
         } else {
             afterSave = proceed
-            saveProjectDialog.open()
+            askForFolder()
         }
     }
     // Phones and tablets have no folders to choose from: every project is kept in the app's storage.
@@ -373,9 +373,20 @@ ApplicationWindow {
             : Qt.platform.os === "ios" ? StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Projects"
             : Qt.platform.os === "android" ? StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/Projects" : ""
     function save() { project.folder ? act("save_project", {}) : saveAs() }
+    // a dialog that cannot make a folder stops everybody who has none yet, so a new one is suggested instead
+    function askForFolder() { backend.nativeDialogs ? saveProjectDialog.open() : projectPlaceDialog.start() }
+    function saveProjectIn(folder) {
+        var saved = act("save_project_as", { folder: folder })
+        var next = afterSave
+        afterSave = null
+        if (saved.ok && next)
+            next()
+        else if (!saved.ok)
+            pendingReplace = null
+    }
     function saveAs() {
         if (libraryFolder === "")
-            saveProjectDialog.open()
+            askForFolder()
         else if (act("save_project_as", {}).ok)
             shell.toasts.show(qsTr("Saved as “%1”").arg(project.folder.split("/").pop()), "success")
     }
@@ -696,6 +707,14 @@ ApplicationWindow {
         guardedReplace(function (discard) {
             win.openEditorWith(act("open_project", { folder: path, discard: discard }))
         })
+    }
+    // "Open with Reframe" of the desktop, and files on the command line
+    function openWhatWasGiven() {
+        var given = JSON.parse(backend.openedWith(Qt.application.arguments.slice(1)))
+        if (given.project)
+            openProject(given.project)
+        else if (given.files.length > 0)
+            importPaths(given.files)
     }
     function newProject(width, height) {
         guardedReplace(function (discard) {
@@ -1238,6 +1257,10 @@ ApplicationWindow {
             Qt.callLater(startAgentSession)
         } else {
             updater.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+            if (Qt.platform.os === "linux")  // elsewhere the system remembers the last folder
+                importDialog.currentFolder = saveProjectDialog.currentFolder = openProjectDialog.currentFolder = saveFolder
+            if (!Theme.touch)
+                Qt.callLater(openWhatWasGiven)
             if (LayoutClass.touchPrimary || LayoutClass.phone)
                 page = "home"
         }
@@ -2539,19 +2562,53 @@ ApplicationWindow {
         id: saveProjectDialog
         title: qsTr("Choose a project folder")
         acceptLabel: qsTr("Save project here")
-        onAccepted: {
-            var saved = act("save_project_as", { folder: selectedFolder.toString() })
-            var next = win.afterSave
-            win.afterSave = null
-            if (saved.ok && next)
-                next()
-            else if (!saved.ok)
-                win.pendingReplace = null
-        }
+        onAccepted: win.saveProjectIn(selectedFolder.toString())
         onRejected: {
             win.afterSave = null
             win.pendingReplace = null
         }
+    }
+    Modal {
+        id: projectPlaceDialog
+        title: qsTr("Choose a project folder")
+        acceptText: qsTr("Save project here")
+        acceptEnabled: projectPlace.text.trim().startsWith("/")
+        function start() {
+            projectPlace.text = backend.freeFolder(StandardPaths.writableLocation(StandardPaths.MoviesLocation))
+            open()
+        }
+        onAccepted: win.saveProjectIn(projectPlace.text.trim())
+        onRejected: {
+            win.afterSave = null
+            win.pendingReplace = null
+        }
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: qsTr("The project and its media are kept in this folder. It is made when it is not there yet.")
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Field {
+                id: projectPlace
+                width: parent.width
+                name: qsTr("Project folder")
+                onAccepted: if (projectPlaceDialog.acceptEnabled) projectPlaceDialog.accept()
+            }
+            Btn {
+                text: qsTr("Browse")
+                onActivated: projectParentDialog.open()
+            }
+        }
+    }
+    FolderDialog {
+        id: projectParentDialog
+        title: qsTr("Choose the folder for the project's own folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.MoviesLocation)
+        onAccepted: projectPlace.text = backend.freeFolder(selectedFolder.toString())
     }
     ShareSheet {
         id: shareSheet
@@ -2574,7 +2631,7 @@ ApplicationWindow {
         id: importDialog
         title: qsTr("Import media")
         fileMode: FileDialog.OpenFiles
-        nameFilters: [qsTr("Media files (*)")]
+        nameFilters: [qsTr("Media files (%1)").arg(registriesData.import_endings.map(function (e) { return "*." + e }).join(" ")), qsTr("All files (*)")]
         onAccepted: win.importPaths(selectedFiles.map(function (file) { return file.toString() }))
     }
     FolderDialog {

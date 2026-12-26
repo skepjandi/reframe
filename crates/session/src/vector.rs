@@ -17,12 +17,14 @@ use crate::state::EditorState;
 /// Keyframes set in one operation.
 const KEYS_AT_ONCE: usize = 500;
 
+pub const ENDINGS: [&str; 3] = ["svg", "lottie", "json"];
+
 /// Whether a file is one for [`EditorState::import_vector`], going by its name.
 pub fn is_vector(path: &Path) -> bool {
     let ending = path.extension().and_then(|ending| ending.to_str());
     ending.is_some_and(|ending| {
-        let known = ["svg", "lottie", "json"];
-        known.iter().any(|known| ending.eq_ignore_ascii_case(known))
+        let mut known = ENDINGS.iter();
+        known.any(|known| ending.eq_ignore_ascii_case(known))
     })
 }
 

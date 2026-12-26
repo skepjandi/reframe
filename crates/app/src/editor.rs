@@ -16,6 +16,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
     }
 
     extern "RustQt" {
@@ -35,6 +37,7 @@ pub mod qobject {
         #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
         #[qproperty(QString, smart_status, cxx_name = "smartStatus")]
         #[qproperty(bool, recording)]
+        #[qproperty(bool, native_dialogs, cxx_name = "nativeDialogs")]
         #[qproperty(QString, recent)]
         #[qproperty(QString, export_status, cxx_name = "exportStatus")]
         #[qproperty(QString, shortcuts)]
@@ -88,6 +91,16 @@ pub mod qobject {
         #[qinvokable]
         fn seek(self: Pin<&mut Self>, time: i64);
 
+        /// What the app was started with: `{project, files}`, from its arguments without the program.
+        #[qinvokable]
+        #[cxx_name = "openedWith"]
+        fn opened_with(self: &Self, arguments: &QStringList) -> QString;
+
+        /// A folder in `parent` for the open project that nothing uses yet.
+        #[qinvokable]
+        #[cxx_name = "freeFolder"]
+        fn free_folder(self: &Self, parent: &QString) -> QString;
+
         /// Where the recent-projects list is kept (the app's config directory).
         #[qinvokable]
         #[cxx_name = "setConfigDir"]
@@ -138,7 +151,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QStringList};
 use reframe_assistant::Assistant;
 use reframe_assistant::secrets::{SecretStore, SessionStore, System};
 use reframe_core::{FrameRate, Ticks};
@@ -173,6 +186,7 @@ pub struct EditorRust {
     transcribe_status: QString,
     smart_status: QString,
     recording: bool,
+    native_dialogs: bool,
     recent: QString,
     shortcuts: QString,
     preview_url: QString,
@@ -215,6 +229,7 @@ impl Default for EditorRust {
             transcribe_status: QString::from(&state.transcribe_json()),
             smart_status: QString::from(&state.smart_json()),
             recording: false,
+            native_dialogs: crate::portal::has_native_dialogs(),
             recent: QString::from(&state.recent_json()),
             shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),
@@ -574,6 +589,20 @@ impl qobject::Editor {
             let rate = FrameRate::new(num, den)?;
             state.new_project(&name, w, h, rate, None, false)
         });
+    }
+
+    pub fn opened_with(&self, arguments: &QStringList) -> QString {
+        let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
+        let folder = std::env::current_dir().unwrap_or_default();
+        let opened = reframe_session::opened::opened_with(&arguments, &folder);
+        QString::from(&serde_json::to_string(&opened).unwrap_or_default())
+    }
+
+    pub fn free_folder(&self, parent: &QString) -> QString {
+        let parent = reframe_session::dispatch::path_from_url(&parent.to_string());
+        let name = &self.rust().state.project().name;
+        let folder = reframe_session::library::free_folder(&parent, name);
+        QString::from(&*folder.to_string_lossy())
     }
 
     pub fn has_media_picker(&self, kind: &QString) -> bool {
