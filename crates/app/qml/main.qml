@@ -645,7 +645,9 @@ ApplicationWindow {
     }
     // The result stays until the project is closed; only a changed project is checked again by itself.
     function checkEdit() {
-        if (checkDialog.check.state !== "running" && (!checkDialog.report || checkDialog.report.revision !== project.revision)
+        var about = openStill !== null ? openStill.clip : null
+        var same = checkDialog.report && checkDialog.report.revision === project.revision && (checkDialog.report.still || null) === (about || null)
+        if (checkDialog.check.state !== "running" && !same
                 && !act("check_edit", {}).ok)
             return
         checkDialog.open()
@@ -1670,6 +1672,7 @@ ApplicationWindow {
 
     EditorShell {
         id: shell
+        designing: win.openStill !== null
         anchors.fill: parent
         // behind the start page it would still be there for a screen reader
         visible: !(home.visible && home.opacity === 1)
@@ -2308,6 +2311,13 @@ ApplicationWindow {
             close()
             if (win.workspace === "chat" && Theme.phone)
                 win.pickWorkspace("edit")
+            if (design) {
+                if (finding.nodes.length > 0 && (win.graphic !== null || act("open_graphic", {}).ok)) {
+                    shell.tool = "draw"
+                    act("select_nodes", { nodes: finding.nodes })
+                }
+                return
+            }
             act("seek", { time: String(finding.from) })
             if (finding.clips.length > 0)
                 act("select", { clips: finding.clips.map(String), mode: "replace" })

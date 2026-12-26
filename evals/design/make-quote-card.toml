@@ -1,0 +1,24 @@
+ask = ["A square card for a post with the words: Good bread takes its time. Under it, small: An old saying."]
+design = [1080, 1080]
+expect = [
+  { check = "words", texts = ["Good bread takes its time", "An old saying"] },
+  { check = "layers", least = 3 },
+  { check = "size", text = "Good bread", least = 0.07 },
+  { check = "pictures", min = 0, max = 1 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><rect id="background" x="0" y="0" width="1080" height="1080" fill="#f4ecdf"/><text id="quote-1" x="110" y="400" font-size="130" fill="#3a2618" text-anchor="start">Good bread</text><text id="quote-2" x="110" y="560" font-size="130" fill="#3a2618" text-anchor="start">takes its time</text><text id="from" x="110" y="760" font-size="48" fill="#7a4a28" text-anchor="start">An old saying</text></svg>''' },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "from", changes = [{ property = "text", value = "An old saying from Rome" }] }] },
+]
+fails = ["words"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "quote-2", changes = [{ property = "y", value = 320 }] }] },
+]
+fails = ["well_made"]

@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): designs in layers, and checks for them
+
+**Area:** `feat(agent)`, `feat(graphics)`, `feat(app)`, `feat(cli)`
+
+- **The agent designs in layers:** ask for a poster, a banner or a logo and you get named layers with real text, not one finished picture. A later request changes only what it is about, and what you changed by hand stays (#317).
+- **Check the design** in the project menu finds text on a busy part, layers nobody can see, pictures shown too large, fringes around cutouts, edges that almost line up, uneven margins and too many fonts. Pick a finding to go to its layer. Also `reframe check --still`.
+- The list of layers says which ones the agent made and which are generated, and with which words.
+- **24 tasks for designs** in `evals/design` measure how well an agent designs, with a stand-in for picture models that costs nothing (#322). No run with a real model was made yet.
+
 ### feat(graphics): designs as SVG and PDF, and SVG as a design
 
 **Area:** `feat(graphics)`, `feat(app)`, `feat(cli)`

@@ -1,0 +1,10 @@
+# Generated pictures, made here (MPL-2.0): boxes with a label. Nobody's face and no brand is in them.
+
+[cup]
+picture = { size = [900, 900], label = "Blue cup, product photo", free = true }
+
+[logo]
+picture = { size = [600, 600], label = "Logo of the bakery", free = true }
+
+[shore]
+picture = { size = [1600, 2000], label = "Shore in the evening" }

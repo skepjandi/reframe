@@ -214,7 +214,7 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
 }
 
 /// What is drawn around or behind the letters.
-fn backing(content: &TextContent) -> Option<Rgba> {
+pub(super) fn backing(content: &TextContent) -> Option<Rgba> {
     let outline = content
         .stroke
         .filter(|stroke| stroke.width >= content.size * 0.02);
@@ -342,6 +342,13 @@ fn clips(shown: &Shown) -> Vec<Id> {
     shown.clip.into_iter().collect()
 }
 
+/// Says which layers the last finding is about.
+fn name_layers(bench: &mut Bench, shown: &[&Shown]) {
+    if let Some(finding) = bench.findings.last_mut() {
+        finding.nodes = shown.iter().filter_map(|shown| shown.node).collect();
+    }
+}
+
 fn place(bench: &mut Bench, shown: &Shown) {
     let canvas = &bench.project.canvas;
     let (width, height) = (f64::from(canvas.width), f64::from(canvas.height));
@@ -366,6 +373,7 @@ fn place(bench: &mut Bench, shown: &Shown) {
         return;
     };
     bench.add(code, (shown.from, shown.to), &clips(shown), message);
+    name_layers(bench, &[shown]);
 }
 
 fn size(bench: &mut Bench, shown: &Shown) {
@@ -382,6 +390,7 @@ fn size(bench: &mut Bench, shown: &Shown) {
             &clips(shown),
             message,
         );
+        name_layers(bench, &[shown]);
     }
 }
 
@@ -414,6 +423,7 @@ fn time(bench: &mut Bench, shown: &Shown) {
             &clips(shown),
             message,
         );
+        name_layers(bench, &[shown]);
     }
 }
 
@@ -442,6 +452,7 @@ fn overlap(bench: &mut Bench, one: &Shown, other: &Shown) {
         let message = format!("{first:?} and {second:?} are drawn over one another");
         let clips: Vec<Id> = one.clip.into_iter().chain(other.clip).collect();
         bench.add(Code::TextOverlap, both, &clips, message);
+        name_layers(bench, &[one, other]);
     }
 }
 
@@ -547,6 +558,7 @@ fn contrast(
                 &clips(shown),
                 message,
             );
+            name_layers(bench, &[shown]);
         }
     }
     if every > 1 {

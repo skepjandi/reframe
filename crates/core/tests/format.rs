@@ -275,6 +275,7 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
         )
     };
     for (node, changes) in [
+        (shape, json!({ "by_agent": true })),
         (shape, json!({ "fills": [coat] })),
         (
             shape,

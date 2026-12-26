@@ -119,6 +119,8 @@ pub struct Crew {
     pub staff: Staff,
     pub skills: Library,
     pub roster: Roster,
+    /// Offers the stand-in for a model that makes pictures.
+    pub painter: bool,
 }
 
 impl ModelArgs {
@@ -132,6 +134,7 @@ impl ModelArgs {
         let helper = helpers.helper_model.as_ref();
         let helper = helper.map(|name| settings(&*provider, name, self.rounds));
         Ok(Crew {
+            painter: false,
             staff: Staff {
                 provider,
                 main,
@@ -285,6 +288,7 @@ pub fn seat(
     };
     let kept = Conversation::helpers_folder(place, conversation.id());
     let kept = kept.map_err(|error| error.to_string())?;
+    let painter = caller.clone();
     let workshop = ProjectWorkshop::new(caller.clone(), crew.skills.clone(), offered);
     let drafts = crew.roster.all().iter().any(|helper| helper.drafts);
     let (provider, settings) = (Arc::clone(&crew.staff.provider), crew.staff.main.clone());
@@ -299,6 +303,10 @@ pub fn seat(
     let tools = ProjectTools::with_drafts(caller, |tool| {
         offered(tool) && (drafts || tool.name != DRAFT)
     });
+    let tools = eval::Painter {
+        tools,
+        caller: crew.painter.then_some(painter),
+    };
     let tools = Skilled::new(tools, crew.skills.clone());
     let tools = Delegating::new(tools, helpers);
     let agent = std::thread::Builder::new().name("agent".to_owned());

@@ -916,7 +916,35 @@ QtObject {
         mask.shape = "rect"
         t.clear()
 
+        designs()
         graphics()
+    }
+    // What the check says about a design has no times, and leads to a layer.
+    function designs() {
+        var finding = '{ code: "layer_unseen", severity: "warning", from: 0, clips: [], nodes: [7], message: "\\"lost\\" cannot be seen", fix: "move it in" }'
+        var dialog = t.make('CheckDialog { property var log: []; check: ({ state: "finished", report: { revision: 1, still: 3, findings: [' + finding + '], left_out: 0, unchecked: [], numbers: {} } }); onPlacePicked: finding => log.push(finding.nodes) }')
+        dialog.open()
+        t.settle()
+        t.same(dialog.title, "Check the design", "a report about a still says so")
+        var row = findWhere(dialog.contentItem || dialog, function (item) { return item.modelData !== undefined && item.modelData.code === "layer_unseen" && item.activated })
+        t.check(row && row.name.indexOf("00:") < 0, "a finding of a design has no time: " + (row ? row.name : "no row"))
+        if (row)
+            row.activated()
+        t.same(dialog.log, [[7]], "a finding leads to its layer")
+        // Nothing below can be reached while it is open.
+        dialog.close()
+        t.pause(400)
+        t.clear()
+
+        var layer = '{ id: ID, name: "N", kind: "image", depth: 0, parent: null, index: 0, hidden: false, locked: false, selected: true, touched: false, maker: "MAKER", words: "a red kite" }'
+        var told = [["generated", "a red kite"], ["agent", "Made by the agent"]]
+        for (var i = 0; i < told.length; i++) {
+            var draw = t.make('DrawPanel { width: 300; height: 900; graphic: ({ nodes: [2], layers: [' + layer.replace("ID", 2).replace("MAKER", told[i][0]) + '] }) }')
+            t.settle()
+            var said = findWhere(draw, function (item) { return item.maker === told[i][0] && item.text !== undefined })
+            t.check(said && said.visible && said.text.indexOf(told[i][1]) >= 0, "a layer says who made it: " + told[i][0])
+            t.clear()
+        }
     }
     // Working inside of a graphic: the pointer to requests, and where layers and bars go.
     function graphics() {

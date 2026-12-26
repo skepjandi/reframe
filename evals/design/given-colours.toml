@@ -1,0 +1,17 @@
+ask = ["A square post: Open on Sunday. Our colours are #1b4332 for the ground and #d8f3dc for the words."]
+design = [1080, 1080]
+expect = [
+  { check = "words", texts = ["Open on Sunday"] },
+  { check = "color", text = "Sunday", near = "#d8f3dc" },
+  { check = "layers", least = 2 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><rect id="background" x="0" y="0" width="1080" height="1080" fill="#1b4332"/><text id="line-1" x="110" y="480" font-size="150" fill="#d8f3dc" text-anchor="start">Open on</text><text id="line-2" x="110" y="660" font-size="150" fill="#d8f3dc" text-anchor="start">Sunday</text></svg>''' },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "line-2", changes = [{ property = "fill", value = "#ff8800" }] }] },
+]
+fails = ["color"]

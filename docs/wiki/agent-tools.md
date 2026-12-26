@@ -114,7 +114,7 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design are looked over instead: words on a busy part, edges that almost line up, uneven margins, fringes, layers nobody can see. Use it before you say that you are done; it does not judge the story or the taste.
 
 Effect: read.
 
@@ -125,6 +125,7 @@ Effect: read.
 | `fps` | number, optional |  |
 | `loudness` | number, optional | The loudness it should have in LUFS, such as -14 |
 | `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with. The one of the brief is used without it |
+| `still` | number or text, optional | The clip of a still: then its layers are looked over, and not the timeline |
 
 ## `apply_edits`
 

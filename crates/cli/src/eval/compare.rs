@@ -6,6 +6,10 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use reframe_core::store::ProjectStore;
+use reframe_core::{ProjectKind, Ticks};
+use reframe_media::encode_png;
+use reframe_render::{RenderOptions, Renderer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -71,6 +75,23 @@ fn coin() -> usize {
     (RandomState::new().build_hasher().finish() % 2) as usize
 }
 
+/// The video of a project, or the last still of a design. Returns the ending of the file.
+fn show(project: &Path, file: &Path) -> Result<&'static str, String> {
+    let (store, _) = ProjectStore::open(project).map_err(say)?;
+    let design = store.project();
+    let still = design.stills.last();
+    let still = still.filter(|_| design.kind == ProjectKind::Design);
+    let Some(still) = still else {
+        run_export(project, &file.with_extension("mp4"), &ExportArgs::default())?;
+        return Ok("mp4");
+    };
+    let renderer = Renderer::new(project, RenderOptions::default()).map_err(say)?;
+    let picture = renderer.render_frame(&still.as_project(design, None), Ticks::ZERO);
+    let picture = encode_png(&picture.map_err(say)?).map_err(say)?;
+    std::fs::write(file.with_extension("png"), picture).map_err(say)?;
+    Ok("png")
+}
+
 fn make(results: &[PathBuf], out: &Path) -> Result<(), String> {
     let [first, second] = results else {
         return Err("give two folders".to_owned());
@@ -96,17 +117,22 @@ fn make(results: &[PathBuf], out: &Path) -> Result<(), String> {
         let made = ["left", "right"]
             .iter()
             .zip(shows)
-            .try_for_each(|(side, which)| {
+            .try_fold("", |_, (side, which)| {
                 let project = results[which].join(name).join("project");
-                let file = out.join(format!("{number}-{side}.mp4"));
-                run_export(&project, &file, &ExportArgs::default())
+                let file = out.join(format!("{number}-{side}"));
+                show(&project, &file)
             });
-        if let Err(reason) = made {
-            // An empty timeline, for example.
-            eprintln!("  left out: {reason}");
-            continue;
-        }
-        shown.push(serde_json::json!({ "name": name, "asked": asked, "number": number }));
+        let ending = match made {
+            Ok(ending) => ending,
+            Err(reason) => {
+                // An empty timeline, for example.
+                eprintln!("  left out: {reason}");
+                continue;
+            }
+        };
+        shown.push(
+            serde_json::json!({ "name": name, "asked": asked, "number": number, "ending": ending }),
+        );
         pairs.push(Pair {
             name: name.clone(),
             shows,

@@ -11,6 +11,7 @@ use reframe_core::{Clip, ClipKind, Id, Project, Rgba, TICKS_PER_SECOND, Ticks};
 use reframe_render::{RenderOptions, Renderer};
 use serde::Deserialize;
 
+use super::design;
 use super::footage::Footage;
 use super::graphics::{self, Part};
 
@@ -153,6 +154,39 @@ pub enum Check {
     },
     /// `check_edit` finds nothing wrong with what is drawn.
     WellMade,
+    /// All words of a design as real text, each of these in one go, and no others.
+    Words {
+        texts: Vec<String>,
+    },
+    /// The user's file is as it was and in the design: not stretched, cut or coloured.
+    Given {
+        media: String,
+    },
+    /// Named layers, at least so many, over a background that is whole. Not one flat picture.
+    Layers {
+        least: usize,
+    },
+    /// Only these layers were changed, made or removed; all others are the same to the byte.
+    Only {
+        parts: Vec<String>,
+    },
+    /// These layers are as the user left them meanwhile.
+    ByHand {
+        parts: Vec<String>,
+    },
+    /// These words stand one below the other.
+    InOrder {
+        texts: Vec<String>,
+    },
+    /// The layer shows another picture than before.
+    Replaced {
+        part: String,
+    },
+    /// So many of the pictures in the design are generated.
+    Pictures {
+        min: usize,
+        max: usize,
+    },
 }
 
 impl Check {
@@ -187,6 +221,14 @@ impl Check {
             Check::Marked { .. } => "marked",
             Check::Falls { .. } => "falls",
             Check::WellMade => "well_made",
+            Check::Words { .. } => "words",
+            Check::Given { .. } => "given",
+            Check::Layers { .. } => "layers",
+            Check::Only { .. } => "only",
+            Check::ByHand { .. } => "by_hand",
+            Check::InOrder { .. } => "in_order",
+            Check::Replaced { .. } => "replaced",
+            Check::Pictures { .. } => "pictures",
         }
     }
 }
@@ -199,6 +241,10 @@ pub struct Truth<'a> {
     pub root: PathBuf,
     /// What `check_edit` finds wrong with what is drawn, when a task asks for that.
     pub flaws: Vec<String>,
+    /// Where the files of the user were made.
+    pub files: PathBuf,
+    /// As the user left it, when they did something meanwhile.
+    pub by_hand: Option<Project>,
     words: BTreeMap<Id, Vec<Word>>,
 }
 
@@ -213,6 +259,8 @@ impl<'a> Truth<'a> {
             media,
             root,
             flaws: Vec::new(),
+            files: PathBuf::new(),
+            by_hand: None,
         }
     }
 
@@ -448,6 +496,29 @@ pub fn grade(
             true => Ok(()),
             false => Err(truth.flaws.join("; ")),
         },
+        Check::Words { texts } => design::words(after, texts),
+        Check::Given { media } => {
+            let clip = truth.footage.clips.get(media);
+            let clip = clip.ok_or_else(|| format!("the task has no media called {media}"))?;
+            let file = truth.files.join(clip.file_name(media));
+            design::given(after, truth.id(media)?, &file, &truth.root)
+        }
+        Check::Layers { least } => design::layers(after, *least),
+        Check::Only { parts } => design::only(before, after, parts),
+        Check::ByHand { parts } => {
+            let left = truth.by_hand.as_ref().unwrap_or(before);
+            design::kept(left, after, parts)
+        }
+        Check::Replaced { part } => design::replaced(before, after, part),
+        Check::Pictures { min, max } => {
+            let count = design::generated(after);
+            within(
+                count as f64,
+                *min as f64,
+                *max as f64,
+                "the number of generated pictures",
+            )
+        }
         _ => drawn(check, after),
     }
 }
@@ -491,6 +562,18 @@ fn drawn(check: &Check, after: &Project) -> Result<(), String> {
                     "it is at {left:.2} {top:.2} {right:.2} {bottom:.2}, not inside of {within:?}"
                 )),
             }
+        }
+        Check::InOrder { texts } => {
+            let mut last = f64::NEG_INFINITY;
+            for text in texts {
+                let place = one(&None, &Some(text.clone()))?.place(&after);
+                let ([_, top, ..], _) = place.ok_or("it is not seen where it rests")?;
+                if top <= last {
+                    return Err(format!("{text:?} stands too high"));
+                }
+                last = top;
+            }
+            Ok(())
         }
         Check::Size { part, text, least } => {
             let place = one(part, text)?.place(&after);

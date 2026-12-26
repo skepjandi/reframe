@@ -1,0 +1,25 @@
+ask = ["Put the words Evening swim on my photo of the shore, and below it: Every day at 7. The photo fills the picture."]
+media = ["shore"]
+design = [1080, 1350]
+expect = [
+  { check = "words", texts = ["Evening swim", "Every day at 7"] },
+  { check = "given", media = "shore" },
+  { check = "layers", least = 3 },
+  { check = "pictures", min = 0, max = 0 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><text id="title" x="90" y="240" font-size="130" fill="#ffffff" text-anchor="start">Evening swim</text><text id="time" x="90" y="1230" font-size="70" fill="#ffffff" text-anchor="start">Every day at 7</text></svg>''', edits = [{ do = "place", media = "@shore", name = "shore", x = 0, y = 0, width = 1080, height = 1350 }, { do = "order", node = "shore", below = "title" }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "order", node = "shore", above = "time" }] },
+]
+fails = ["layers", "well_made"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "shore" }] },
+]
+fails = ["given", "layers", "well_made"]

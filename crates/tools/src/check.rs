@@ -27,6 +27,8 @@ pub struct CheckEdit {
     pub loudness: Option<f64>,
     /// A video of the project whose pace and rhythm to compare with. The one of the brief is used without it
     pub reference: Option<Ref>,
+    /// The clip of a still: then its layers are looked over, and not the timeline
+    pub still: Option<Ref>,
 }
 
 fn shape(text: &str) -> Option<(u32, u32)> {
@@ -41,6 +43,17 @@ fn shape(text: &str) -> Option<(u32, u32)> {
 }
 
 pub fn check(state: &EditorState, args: &CheckEdit) -> Result<crate::Work> {
+    if let Some(given) = &args.still {
+        let clip = id(given, "still")?;
+        let still = state.project().still_of(clip).map(|still| still.id);
+        let still = still.or(state.project().still(clip).map(|still| still.id));
+        let still =
+            still.ok_or_else(|| ToolError::invalid("there is no such still").at("still"))?;
+        let check = state.check_still(still)?;
+        return Ok(Box::new(move |cancel| {
+            Ok(tell(&check.run(cancel)?, true)?.from_others())
+        }));
+    }
     let rate = state.project().canvas.frame_rate;
     let duration = args.duration.as_ref().map(|time| time.ticks(rate));
     let aspect = args.aspect.as_deref().map(|text| {
@@ -56,18 +69,23 @@ pub fn check(state: &EditorState, args: &CheckEdit) -> Result<crate::Work> {
     };
     let check = state.check(target, reference.transpose()?)?;
     Ok(Box::new(move |cancel| {
-        Ok(tell(&check.run(cancel)?)?.from_others())
+        Ok(tell(&check.run(cancel)?, false)?.from_others())
     }))
 }
 
-fn finding(finding: &Finding) -> Value {
+fn finding(finding: &Finding, still: bool) -> Value {
     let mut told = json!({
         "code": finding.code,
         "severity": finding.severity,
-        "from": show(finding.from),
-        "to": show(finding.to),
         "what": finding.message,
     });
+    if !finding.nodes.is_empty() {
+        told["layers"] = finding.nodes.iter().map(|node| json!(node.0)).collect();
+    }
+    if still {
+        return told;
+    }
+    (told["from"], told["to"]) = (show(finding.from).into(), show(finding.to).into());
     if !finding.clips.is_empty() {
         told["clips"] = finding.clips.iter().map(|clip| json!(clip.0)).collect();
     }
@@ -100,16 +118,18 @@ fn numbers(measures: &Measures) -> Value {
     told
 }
 
-fn tell(report: &Report) -> Result<Reply> {
+fn tell(report: &Report, still: bool) -> Result<Reply> {
     let codes = report.findings.iter().map(|finding| finding.code);
     let fixes: BTreeMap<String, &str> = codes
         .filter_map(|code| Some((json!(code).as_str()?.to_owned(), code.fix())))
         .collect();
     let mut out = json!({
         "revision": report.revision,
-        "findings": report.findings.iter().map(finding).collect::<Vec<_>>(),
-        "numbers": numbers(&report.measures),
+        "findings": report.findings.iter().map(|own| finding(own, still)).collect::<Vec<_>>(),
     });
+    if !still {
+        out["numbers"] = numbers(&report.measures);
+    }
     if !fixes.is_empty() {
         out["what_usually_helps"] = json!(fixes);
     }
