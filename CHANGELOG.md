@@ -19,6 +19,20 @@ All notable changes to reframe are documented here.
 - *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
 
 Not verified: a real request to a service, pictures and speech on Windows, Linux and phones.
+### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
+
+**Area:** `fix(build)`
+
+- Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
+- The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+### fix(ui): scroll bars show only while they are of use, and cover nothing
+
+**Area:** `fix(ui)`
+
+- A scroll bar fades in while the pointer is over a list or it scrolls, and fades out afterwards. It was a grey line that never went away.
+- It has room of its own beside effects, library items, media, captions and shortcuts. Before, it lay on top of them.
+- The media grid, the licence list, the phone's project list, the skill editor and the agent's message field scrolled without a bar. They have one.
+- A panel that fits no longer loses clicks at its right edge to a bar that is not there.
 
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
@@ -93,6 +107,7 @@ Not verified: a real request to a service, pictures and speech on Windows, Linux
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(neural): the model that sees whether eyes are open can be downloaded
 
 **Area:** `feat(neural)`

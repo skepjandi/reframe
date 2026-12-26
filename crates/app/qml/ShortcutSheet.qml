@@ -85,7 +85,7 @@ Modal {
             visible: root.capture === ""
             Column {
                 id: column
-                width: parent.width
+                width: parent.width - (Theme.phone ? 0 : Theme.space3)
                 spacing: Theme.space3
                 Repeater {
                     model: root.groups

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // Where the user writes: a field that grows to six lines, send, and stop while the agent works.
 // Enter sends, Shift+Enter starts a new line; on a phone Enter starts a new line. A message sent
@@ -160,10 +161,11 @@ Column {
             contentHeight: input.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ThemedScrollBar {}
             FontMetrics { id: metrics; font: input.font }
             TextEdit {
                 id: input
-                width: scroll.width
+                width: scroll.width - (Theme.phone ? 0 : Theme.space3)
                 enabled: root.ready
                 activeFocusOnTab: true
                 textFormat: TextEdit.PlainText

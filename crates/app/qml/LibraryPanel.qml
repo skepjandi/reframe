@@ -85,10 +85,10 @@ ColumnLayout {
         clip: true
         model: root.items
         readonly property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 2)))
-        cellWidth: Math.floor(width / columns)
+        cellWidth: Math.floor((width - bar.gutter) / columns)
         cellHeight: Theme.rowTall * 2 + Theme.space4
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ThemedScrollBar {}
+        ScrollBar.vertical: ThemedScrollBar { id: bar }
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Library")
         delegate: Item {

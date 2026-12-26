@@ -180,7 +180,7 @@ ColumnLayout {
             id: row
             required property int index
             readonly property var modelData: root.laneCues[index] || root._noCue
-            width: ListView.view ? ListView.view.width : 0
+            width: ListView.view ? ListView.view.width - (Theme.phone ? 0 : Theme.space3) : 0
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: Theme.rowTall
