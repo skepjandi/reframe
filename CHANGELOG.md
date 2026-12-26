@@ -62,6 +62,7 @@ All notable changes to reframe are documented here.
 - Files that the app is started with are imported into a new project, and the folder of a project (or its `project.json`) opens that project. Before, they were ignored (#285).
 - On a Linux desktop with `xdg-desktop-portal` the app shows the desktop's own file dialogs, with new folders, several files at once and the suggested name. The start script of the AppImage no longer stands in the way on GNOME and XFCE (#284).
 - Without a portal, the app suggests a new folder for the project instead of a dialog that cannot make one. All dialogs start in the Videos folder on Linux, and the import dialog lists media files only, with *All files* as a second choice.
+
 ### fix(app): an exported video can leave the app on iPhone and Android
 
 **Area:** `fix(app)`, `fix(mobile)`
