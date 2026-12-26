@@ -83,7 +83,7 @@ FocusScope {
         { id: "colour-group", icon: "palette", label: qsTr("Colour"), tools: ["color", "adjust"] },
         { id: "captions", icon: "captions", label: qsTr("Captions"), tools: ["captions"] },
         { id: "canvas-group", icon: "ratio", label: qsTr("Canvas and brand"), tools: ["canvas", "brand"] },
-        { id: "smart-group", icon: "sparkles", label: qsTr("Smart tools"), tools: ["smart", "teleprompter"] }
+        { id: "smart-group", icon: "wand-sparkles", label: qsTr("Smart tools"), tools: ["smart", "teleprompter"] }
     ]
     readonly property var railTools: toolGroups.map(function (group) {
         return { id: group.id, icon: group.icon, label: group.label }
