@@ -158,6 +158,19 @@ fn main() {
             .cpp_file("cpp/media_picker_android.cpp")
             .cpp_file("cpp/background_android.cpp");
     }
+    // What Qt cannot say about the frame of the window (qml/WindowChrome.qml).
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => {
+            builder = builder.cpp_file("cpp/window_chrome_macos.mm");
+            println!("cargo::rustc-link-lib=framework=AppKit");
+        }
+        Ok("windows") => {
+            builder = builder.cpp_file("cpp/window_chrome_windows.cpp");
+            println!("cargo::rustc-link-lib=user32");
+            println!("cargo::rustc-link-lib=shell32");
+        }
+        _ => {}
+    }
     // Without it MSVC reads our sources in the code page of the computer.
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
         // SAFETY: it only says how the sources are written.

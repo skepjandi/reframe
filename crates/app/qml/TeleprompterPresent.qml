@@ -33,6 +33,8 @@ Popup {
     width: Overlay.overlay.width
     height: Overlay.overlay.height
     padding: Theme.space4
+    topPadding: Theme.space4 + WindowChrome.height
+    Overlay.modal: Scrim { }
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
