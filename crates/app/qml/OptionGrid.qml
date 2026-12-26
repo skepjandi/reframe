@@ -27,10 +27,10 @@ FocusScope {
         anchors.fill: parent
         clip: true
         model: root.entries
-        cellWidth: Math.floor(width / root.columns)
+        cellWidth: Math.floor((width - bar.gutter) / root.columns)
         cellHeight: Theme.rowTall + Theme.space5
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ThemedScrollBar {}
+        ScrollBar.vertical: ThemedScrollBar { id: bar }
         delegate: Item {
             id: cell
             required property var modelData
