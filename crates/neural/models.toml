@@ -67,6 +67,58 @@ source_url = "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/r
 attribution = "MediaPipe Face Landmarker (c) The MediaPipe Authors (Google), Apache License 2.0; the unchanged file, hosted by litert-community on Hugging Face."
 runtime = "tract-tflite"
 
+[[model]]
+id = "sam2-1-tiny-picture"
+name = "SAM 2.1 tiny, picture"
+feature = "choose"
+file = "vision_encoder_fp16.onnx_data"
+size = 67005504
+sha256 = "a4dd3759e9b6a476d991fb3493787992e78777e51462695e1bede71ae258103e"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/facebookresearch/sam2/main/LICENSE"
+source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/vision_encoder_fp16.onnx_data"
+attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
+runtime = "tract-onnx"
+
+[[model]]
+id = "sam2-1-tiny-picture-graph"
+name = "SAM 2.1 tiny, picture (graph)"
+feature = "choose"
+file = "vision_encoder_fp16.onnx"
+size = 314925
+sha256 = "7773e79d589dada8e1e630cc7eb18b17b2c5b4faeb1eaab5ebf9df618ecbd50a"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/facebookresearch/sam2/main/LICENSE"
+source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/vision_encoder_fp16.onnx"
+attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
+runtime = "tract-onnx"
+
+[[model]]
+id = "sam2-1-tiny-choice"
+name = "SAM 2.1 tiny, choice"
+feature = "choose"
+file = "prompt_encoder_mask_decoder_fp16.onnx_data"
+size = 10454016
+sha256 = "027b457a53f5bd76bb401c59555448451d04b4eab6d2f6a6758406b40133ee2c"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/facebookresearch/sam2/main/LICENSE"
+source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx_data"
+attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
+runtime = "tract-onnx"
+
+[[model]]
+id = "sam2-1-tiny-choice-graph"
+name = "SAM 2.1 tiny, choice (graph)"
+feature = "choose"
+file = "prompt_encoder_mask_decoder_fp16.onnx"
+size = 229799
+sha256 = "00ac7200451f246e8307aa1a1648113f47dc45625738406403a0e6b86c69fc55"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/facebookresearch/sam2/main/LICENSE"
+source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx"
+attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
+runtime = "tract-onnx"
+
 # Components compiled into the binary that carry their own notice (shown on the About screen).
 [[notice]]
 name = "RNNoise weights (via nnnoiseless)"

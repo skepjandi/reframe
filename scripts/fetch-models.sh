@@ -16,6 +16,10 @@ MODELS=(
   "ggml-silero-v6.2.0.bin|2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987|https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"
   "u2netp.onnx|309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8|https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
   "face_landmarker.task|64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff|https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task"
+  "vision_encoder_fp16.onnx|7773e79d589dada8e1e630cc7eb18b17b2c5b4faeb1eaab5ebf9df618ecbd50a|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/vision_encoder_fp16.onnx"
+  "vision_encoder_fp16.onnx_data|a4dd3759e9b6a476d991fb3493787992e78777e51462695e1bede71ae258103e|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/vision_encoder_fp16.onnx_data"
+  "prompt_encoder_mask_decoder_fp16.onnx|00ac7200451f246e8307aa1a1648113f47dc45625738406403a0e6b86c69fc55|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx"
+  "prompt_encoder_mask_decoder_fp16.onnx_data|027b457a53f5bd76bb401c59555448451d04b4eab6d2f6a6758406b40133ee2c|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx_data"
   # Small ONNX test model (onnx/models, Apache-2.0) for the generic runtime smoke test.
   "mnist-8.onnx|2f06e72de813a8635c9bc0397ac447a601bdbfa7df4bebc278723b958831c9bf|https://github.com/onnx/models/raw/main/validated/vision/classification/mnist/model/mnist-8.onnx"
 )

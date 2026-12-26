@@ -139,7 +139,7 @@ tools! {
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
-        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design are looked over instead: words on a busy part, edges that almost line up, uneven margins, fringes, layers nobody can see. Use it before you say that you are done; it does not judge the story or the taste."
+        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design instead. Use it before you say that you are done; it does not judge the story or the taste."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "edit_graphic" EditGraphic(EditGraphic) Edit
@@ -605,6 +605,12 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("level_photo", By("edit_graphic set")),
         ("show_original", Left(BY_HAND)),
         ("place_part", By("edit_graphic set")),
+        ("open_pick", Left(BY_HAND)),
+        ("close_pick", Left(BY_HAND)),
+        ("pick_at", By("smart_edit pick_thing")),
+        ("pick_in", By("smart_edit pick_thing")),
+        ("pick_back", Left(BY_HAND)),
+        ("use_pick", By("smart_edit pick_thing")),
         ("open_brush", Left(BY_HAND)),
         ("close_brush", Left(BY_HAND)),
         ("brush_stroke", By("edit_graphic set")),

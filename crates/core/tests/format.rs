@@ -305,6 +305,10 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
         (picture, json!({ "photo": { "cutout_strokes": [stroke] } })),
         (
             shape,
+            json!({ "brush": { "strokes": [{ "points": "0.1 0.2,0.3 0.4,0.1 0.4", "size": 0.1, "area": true }] } }),
+        ),
+        (
+            shape,
             json!({ "kind": { "type": "painting", "strokes": [stroke] }, "fill": null }),
         ),
     ] {

@@ -18,16 +18,16 @@ use crate::time::{Time, show};
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckEdit {
-    /// How long it should be. The brief of the project is used without it
+    /// How long it should be; the brief's without it
     pub duration: Option<Time>,
     /// The shape it should have, such as `9:16`, if not the one of the brief
     pub aspect: Option<String>,
     pub fps: Option<f64>,
     /// The loudness it should have in LUFS, such as -14
     pub loudness: Option<f64>,
-    /// A video of the project whose pace and rhythm to compare with. The one of the brief is used without it
+    /// A video to compare the pace with; the brief's without it
     pub reference: Option<Ref>,
-    /// The clip of a still: then its layers are looked over, and not the timeline
+    /// Of a still, to check its layers
     pub still: Option<Ref>,
 }
 

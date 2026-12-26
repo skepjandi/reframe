@@ -48,6 +48,9 @@ pub struct Stroke {
     /// Takes away instead of putting on.
     #[serde(default, skip_serializing_if = "is_default")]
     pub erase: bool,
+    /// What its way goes around is covered as well.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub area: bool,
     /// Of a painting. A mask has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Rgba>,
@@ -285,11 +288,27 @@ impl Stroke {
             let far = (q[0] - along[0] * t).hypot(q[1] - along[1] * t);
             far <= from + (to - from) * t + reach
         };
-        !self.erase
+        let within = || {
+            let mut points = points.iter().map(|p| [p[0] * room[0], p[1] * room[1]]);
+            let mut inside = false;
+            if let Some(first) = points.next() {
+                let mut last = first;
+                for next in points.chain([first]) {
+                    if (last[1] > at[1]) != (next[1] > at[1]) {
+                        let along = (at[1] - last[1]) / (next[1] - last[1]);
+                        inside ^= at[0] < last[0] + (next[0] - last[0]) * along;
+                    }
+                    last = next;
+                }
+            }
+            inside
+        };
+        let way = !self.erase
             && match points.as_slice() {
                 [one] => near(*one, *one),
                 points => points.windows(2).any(|two| near(two[0], two[1])),
-            }
+            };
+        way || (self.area && !self.erase && within())
     }
 
     /// What it covers of a picture of `size` pixels, before its strength. `place` goes from a box of `room`
@@ -376,11 +395,45 @@ impl Stroke {
                 }
             }
         }
+        if self.area {
+            let corners = points.iter().map(|[x, y, _]| place.apply([*x, *y]));
+            fill(&mut data, &corners.collect::<Vec<_>>(), [left, top], width);
+        }
         Some(Cover {
             at: [left, top],
             size: [width, height],
             data,
         })
+    }
+}
+
+/// Covers every pixel whose middle is inside of a closed way.
+fn fill(data: &mut [u8], corners: &[[f64; 2]], [left, top]: [u32; 2], width: u32) {
+    let width = width as usize;
+    let rows = data.len() / width.max(1);
+    // Where the way crosses the middle of each row.
+    let mut crossings = vec![Vec::new(); rows];
+    let ends = corners.iter().cycle().skip(1);
+    for (a, b) in corners.iter().zip(ends) {
+        let (low, high) = if a[1] <= b[1] { (a, b) } else { (b, a) };
+        let row = |y: f64| (y - f64::from(top) - 0.5).ceil().clamp(0.0, rows as f64) as usize;
+        let slope = (high[0] - low[0]) / (high[1] - low[1]);
+        for (index, row) in crossings
+            .iter_mut()
+            .enumerate()
+            .take(row(high[1]))
+            .skip(row(low[1]))
+        {
+            let y = f64::from(top) + index as f64 + 0.5;
+            row.push(low[0] + (y - low[1]) * slope);
+        }
+    }
+    for (row, mut found) in data.chunks_exact_mut(width).zip(crossings) {
+        found.sort_by(f64::total_cmp);
+        let column = |x: f64| (x - f64::from(left) - 0.5).ceil().clamp(0.0, width as f64) as usize;
+        for pair in found.as_chunks::<2>().0 {
+            row[column(pair[0])..column(pair[1])].fill(255);
+        }
     }
 }
 
@@ -468,6 +521,7 @@ mod tests {
             softness: 0.0,
             strength: 1.0,
             erase: false,
+            area: false,
             color: None,
         }
     }
@@ -612,5 +666,43 @@ mod tests {
         );
         let dot = Track(vec![[0.5, 0.5, 1.0], [0.501, 0.5, 1.0]]);
         assert_eq!(dot.thinned(0.1).0.len(), 2);
+    }
+
+    #[test]
+    fn an_area_covers_what_its_way_goes_around() {
+        let square = [
+            [0.2, 0.2, 1.0],
+            [0.8, 0.2, 1.0],
+            [0.8, 0.8, 1.0],
+            [0.2, 0.8, 1.0],
+        ];
+        let mut closed = square.to_vec();
+        closed.push(square[0]);
+        let area = Stroke {
+            area: true,
+            ..stroke(&closed, 0.001)
+        };
+        let hole = Stroke {
+            erase: true,
+            points: Track(
+                closed
+                    .iter()
+                    .map(|[x, y, p]| [x / 2.0 + 0.25, y / 2.0 + 0.25, *p])
+                    .collect(),
+            ),
+            ..area.clone()
+        };
+        let mask = painted(&[area.clone(), hole]);
+        let at = |x: usize, y: usize| mask[y * SIDE as usize + x];
+        assert_eq!(
+            (at(25, 50), at(75, 25), at(50, 50), at(10, 50), at(90, 90)),
+            (255, 255, 0, 0, 0)
+        );
+        assert!(area.touches([50.0, 50.0], [100.0, 100.0], 0.0));
+        assert!(!area.touches([10.0, 50.0], [100.0, 100.0], 0.0));
+        // Hardly in the picture.
+        let place = Affine::translate(-79.0, 0.0).after(Affine::scale(100.0, 100.0));
+        let cover = area.cover([1.0, 1.0], place, [SIDE; 2]).unwrap();
+        assert!(cover.size[0] <= 4 && cover.data.contains(&255));
     }
 }

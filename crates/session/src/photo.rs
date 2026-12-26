@@ -11,6 +11,10 @@ use crate::error::{AppError, Result};
 /// Longer side of the picture in which the gap behind the subject is filled. The fill is soft, so
 /// more would not be seen.
 const FILL_SIDE: u32 = 512;
+/// The same behind something that was chosen: finer and closer, as the edge is known better and the rest of
+/// the picture has to stay what it is.
+const CLOSE_SIDE: u32 = 1024;
+const CLOSE_REACH: usize = 6;
 /// How far around the subject the fill reaches, in pixels of that picture: hair and soft edges are
 /// not to stay behind.
 const REACH: usize = 8;
@@ -30,9 +34,18 @@ pub fn subject(photo: &Frame, alpha: &Alpha) -> Result<Frame> {
 
 /// The photo without its subject: where that was, the colours around it run into one another.
 pub fn behind(photo: &Frame, alpha: &Alpha) -> Result<Frame> {
+    filled(photo, alpha, FILL_SIDE, REACH)
+}
+
+/// The same with only a narrow edge around the subject.
+pub fn behind_closely(photo: &Frame, alpha: &Alpha) -> Result<Frame> {
+    filled(photo, alpha, CLOSE_SIDE, CLOSE_REACH)
+}
+
+fn filled(photo: &Frame, alpha: &Alpha, side: u32, reach: usize) -> Result<Frame> {
     let (w, h) = (photo.width() as usize, photo.height() as usize);
     let longer = w.max(h) as f64;
-    let by = (f64::from(FILL_SIDE) / longer).min(1.0);
+    let by = (f64::from(side) / longer).min(1.0);
     let small = |side: usize| ((side as f64 * by).round() as usize).max(1);
     let (sw, sh) = (small(w), small(h));
 
@@ -43,7 +56,7 @@ pub fn behind(photo: &Frame, alpha: &Alpha) -> Result<Frame> {
             line[x * sw / w] |= *value > SUBJECT;
         }
     }
-    let covered = grown(&covered, sw, REACH);
+    let covered = grown(&covered, sw, reach);
 
     // Colours of what is behind, the mean of the pixels that fall together.
     let mut sums = vec![[0f32; 4]; sw * sh];
@@ -62,7 +75,7 @@ pub fn behind(photo: &Frame, alpha: &Alpha) -> Result<Frame> {
         }
     }
     let filled = spread(sums, sw, sh);
-    let gone = softened(&covered, sw, sh, REACH / 2);
+    let gone = softened(&covered, sw, sh, reach / 2);
 
     let mut out = photo.data().to_vec();
     for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {

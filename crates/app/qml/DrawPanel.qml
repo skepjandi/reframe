@@ -31,6 +31,9 @@ ScrollArea {
     property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
     property bool takingFrom: false
     signal brushLookPicked(var look)
+    readonly property var pick: graphic ? graphic.pick || null : null
+    property bool pickAway: false
+    signal pickAwayToggled(bool on)
     signal takingToggled(bool on)
     signal photoRan(string action, var args)
     signal cropRatioPicked(real ratio)
@@ -251,8 +254,16 @@ ScrollArea {
             onRatioPicked: ratio => root.cropRatioPicked(ratio)
             onLevellingToggled: on => root.levellingToggled(on)
         }
+        PickTools {
+            visible: root.pick !== null || (root.crop === null && root.brush === null && root.chosenKinds.length === 1 && root.chosenKinds[0] === "image")
+            Layout.fillWidth: true
+            pick: root.pick
+            away: root.pickAway
+            onRan: (action, args) => root.photoRan(action, args)
+            onAwayToggled: on => root.pickAwayToggled(on)
+        }
         BrushTools {
-            visible: root.crop === null && (root.brush !== null || root.selected === 1)
+            visible: root.crop === null && root.pick === null && (root.brush !== null || root.selected === 1)
             Layout.fillWidth: true
             brush: root.brush
             look: root.brushLook

@@ -318,6 +318,8 @@ pub struct EditorState {
     use_proxies: bool,
     /// The U²-Net-P cutout resolver, loaded once the model is installed.
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
+    /// What finds the thing at a place in a picture, opened when it is first needed.
+    pub(crate) finder: Option<Arc<dyn crate::pick::Finder>>,
     pub(crate) revision: u64,
     opened: u64,
     pub(crate) log: ChangeLog,
@@ -469,6 +471,7 @@ impl EditorState {
             preview_scale: DEFAULT_PREVIEW_SCALE,
             use_proxies: false,
             cutout: None,
+            finder: None,
             revision: 0,
             opened: 0,
             log: ChangeLog::default(),
@@ -2381,6 +2384,7 @@ impl EditorState {
             Event::ModelProgress { id, done } => self.download_progress(id, done),
             Event::ModelFinished { id, result } => self.finish_download(id, result),
             Event::CheckFinished { id, result } => self.finish_check(id, result),
+            Event::ThingFound { id, result } => self.finish_pick(id, result),
             Event::MomentsFound { id, result } => self.finish_moments(id, result),
             Event::DictationFinished { id, result } => self.finish_dictation(id, result),
             Event::ProxyProgress { asset, done, total } => {
@@ -2503,6 +2507,7 @@ impl EditorState {
             progress_events(id, sink.clone()),
         );
         let context = context.with_cutout(self.cutout_of(&request)?);
+        let context = context.with_finder(self.finder_of(&request)?);
         SmartJob::start(id, context, cancel, request, sink)
     }
 
@@ -2523,6 +2528,9 @@ impl EditorState {
         });
         match applied {
             Ok(outcome) => {
+                if self.job_turn.is_none() && self.smart_status.tool == "pick_thing" {
+                    self.select_layers(&outcome.created);
+                }
                 self.smart_status.state = SmartState::Finished;
                 self.smart_status.data = outcome.data;
             }

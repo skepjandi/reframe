@@ -2,8 +2,9 @@
 //! time, and what they change is one undo step of the turn that asked.
 
 use reframe_ai::planner::AutoCutConfig;
-use reframe_core::{Id, Ticks};
+use reframe_core::{ClipKind, Id, Ticks};
 use reframe_session::models::{CUTOUT_MODEL, model_missing};
+use reframe_session::pick::{Then, ThingRequest};
 use reframe_session::smart::SmartRequest;
 use reframe_session::smart_job::SmartState;
 use reframe_session::state::EditorState;
@@ -15,6 +16,7 @@ use serde_json::json;
 use crate::Job;
 use crate::edit::Ref;
 use crate::error::{Code, Result, ToolError};
+use crate::graphic::part;
 use crate::read::id;
 use crate::reply::Reply;
 
@@ -48,7 +50,7 @@ pub enum SmartKind {
         /// 4 without it
         beats_per_bar: Option<u32>,
     },
-    /// Replace the main track with shots that change on the beat of a sound file
+    /// Fill the main track with shots that change on the beat
     CutToMusic {
         music: Ref,
         /// Videos and images to use; all without it
@@ -60,18 +62,43 @@ pub enum SmartKind {
     Deflicker { clip: Ref },
     /// Keep the subject in view when the clip is wider or taller than the canvas
     FollowSubject { clip: Ref },
-    /// Move the camera over a photo, its subject apart from what is behind it
+    /// Move the camera over a photo, its subject apart
     LivingPhoto {
         clip: Ref,
-        /// Moves the photo as one, which needs no model
+        /// As one; needs no model
         simple: Option<bool>,
         /// One of `camera_moves`; `push_in` without it
         preset: Option<String>,
+    },
+    /// Point at a thing in a picture of a graphic: it becomes a layer or a mask
+    PickThing {
+        clip: Ref,
+        node: String,
+        /// `[x, y]` on it, in units of the graphic; one is often enough
+        on: Option<Vec<Vec<f64>>>,
+        /// Beside it
+        off: Option<Vec<Vec<f64>>>,
+        /// Around it: left, top, right, bottom
+        frame: Option<Vec<f64>>,
+        then: ThingUse,
+        name: Option<String>,
     },
     /// Make the colours of a clip like those of a media file
     MatchColor { clip: Ref, media: Ref },
     /// Find parts that would work as a short video; changes nothing
     FindShorts { media: Ref },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+pub enum ThingUse {
+    Layer,
+    Hide,
+    /// Hides everything else
+    Keep,
+    /// To change its light and colour
+    Part,
 }
 
 fn clip(state: &EditorState, given: &Ref) -> Result<Id> {
@@ -176,6 +203,49 @@ pub fn start(state: &mut EditorState, turn: &str, args: &SmartEdit) -> Result<Jo
                 preset: preset.clone().unwrap_or_else(|| "push_in".to_owned()),
             };
             ("living_photo", request)
+        }
+        SmartKind::PickThing {
+            clip: c,
+            node,
+            on,
+            off,
+            frame,
+            then,
+            name,
+        } => {
+            let clip = clip(state, c)?;
+            let graphic = match state.project().clip(clip).map(|clip| &clip.kind) {
+                Some(ClipKind::Graphic(graphic)) => graphic,
+                _ => return Err(ToolError::invalid("that clip is no graphic").at("clip")),
+            };
+            let node = part(graphic, node).map_err(|error| error.at("node"))?.id;
+            let mut points = Vec::new();
+            for (places, field, away) in [(on, "on", false), (off, "off", true)] {
+                for place in places.iter().flatten() {
+                    let place = <[f64; 2]>::try_from(place.as_slice());
+                    let wrong = |_| ToolError::invalid("a place is `[x, y]`").at(field);
+                    points.push((place.map_err(wrong)?, away));
+                }
+            }
+            let frame = frame.as_ref().map(|frame| {
+                let four = <[f64; 4]>::try_from(frame.as_slice());
+                four.map_err(|_| {
+                    ToolError::invalid("a frame is left, top, right and bottom").at("frame")
+                })
+            });
+            let then = match then {
+                ThingUse::Layer => Then::Layer { fill: true },
+                ThingUse::Hide => Then::Hide,
+                ThingUse::Keep => Then::Keep,
+                ThingUse::Part => Then::Part,
+            };
+            let request = state.thing_at(clip, node, &points, frame.transpose()?, then)?;
+            let request = ThingRequest {
+                name: name.clone(),
+                by_agent: state.project().still_of(clip).is_some(),
+                ..request
+            };
+            ("pick_thing", SmartRequest::Thing(Box::new(request)))
         }
         SmartKind::MatchColor {
             clip: c,
