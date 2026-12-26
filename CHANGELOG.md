@@ -14,6 +14,7 @@ All notable changes to reframe are documented here.
 
 - *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
 - A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
+
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
 **Area:** `fix(build)`, `fix(neural)`
@@ -87,6 +88,7 @@ All notable changes to reframe are documented here.
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(neural): the model that sees whether eyes are open can be downloaded
 
 **Area:** `feat(neural)`
