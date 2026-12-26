@@ -110,6 +110,16 @@ Windows and Linux are the only platforms published as GitHub Release files. `.gi
 
 The landing page (`reframe-landing`) links to these exact names through `releases/latest/download/`; do not rename them. Not done: Authenticode signing of the Windows build and installer (needs the owner's certificate; SmartScreen warns until then), Linux arm64, and any run of either package on a real machine.
 
+**Processors.** whisper.cpp (ggml) picks its instructions when it is compiled, not when it runs. `GGML_NATIVE = "OFF"` in `.cargo/config.toml` keeps it from using those of the build machine. What a package then needs for speech:
+
+| Package | Baseline | Where it comes from |
+|---|---|---|
+| Windows, Linux x86_64 | AVX2, FMA, F16C, BMI2 (Intel since 2013, AMD since 2015) | ggml's own default for a build that is not native. Without them, loading a speech model gives an error; the rest of the app runs |
+| macOS arm64 | Apple M1 | the compiler's default for the target |
+| Android, iOS | the compiler's default for the target | cross-compiled |
+
+`scripts/check-cpu-baseline.sh` disassembles the compiled libraries and fails on AVX-512, AVX-VNNI, AMX, i8mm, bf16, SVE or SME; every desktop packaging script runs it after the build. A test on the build machine cannot find this, because that machine has the instructions ([#290](https://github.com/skepjandi/reframe/issues/290)).
+
 **Licence texts.** Every package has a `licenses/` folder (Windows: in the app folder; AppImage: `usr/bin/licenses`; macOS: `Contents/Resources/licenses`; phones: compiled into the app). `cargo xtask licenses` writes it and nothing in it is kept by hand:
 
 | What | Where the text comes from |

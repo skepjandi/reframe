@@ -13,6 +13,20 @@ All notable changes to reframe are documented here.
 **Area:** `feat(tools)`
 
 - A number out of range comes back with the name that was asked for and the range. A donut with a number below zero, a number too large for a chart, `morph` and `path` without `d`, and something that is no number or name each say what would work. Before, the answer was the name of a field, such as `6: invalid chart.values` (#269).
+### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
+
+**Area:** `fix(build)`
+
+- Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
+- The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+
+### fix(build): captions from speech no longer crash on processors without AVX-512
+
+**Area:** `fix(build)`, `fix(neural)`
+
+- whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
+- An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
+- The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
 
 ### fix(build): the iOS package builds with CMake 4.5
 
@@ -79,6 +93,7 @@ All notable changes to reframe are documented here.
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(neural): the model that sees whether eyes are open can be downloaded
 
 **Area:** `feat(neural)`

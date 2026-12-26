@@ -313,6 +313,7 @@ size mismatch: expected %1 bytes, found %2
 size mismatch: expected %1x%2, got %3x%4
 slow motion applies to a clip at its recorded speed
 sound longer than two hours cannot be analysed
+speech recognition needs a processor with AVX2 (Intel since 2013, AMD since 2015)
 speed %1 is outside 1/100 to 100 or too precise
 speed curve handle %1 is too large or too precise
 speed curve leaves the 1/100 to 100 range between points
