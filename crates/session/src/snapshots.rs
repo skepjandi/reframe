@@ -12,6 +12,7 @@ use reframe_core::{
 };
 use serde_json::json;
 use std::collections::HashMap;
+use std::time::UNIX_EPOCH;
 
 use crate::media::AssetInfo;
 use crate::props;
@@ -983,18 +984,29 @@ impl EditorState {
         registries_json()
     }
 
-    /// The recent projects as `[{path, name, folder, exists}]`; `folder` is the project folder's
-    /// own name, which tells apart projects that share a title.
+    /// The recent projects as `[{path, name, folder, exists, modified, poster}]`; `folder` is the
+    /// project folder's own name, which tells apart projects that share a title, `modified` the
+    /// time of the last save in ms (0 when unknown), and `poster` the picture's file, or "".
     pub fn recent_json(&self) -> String {
         let list: Vec<serde_json::Value> = self
             .recent_projects()
             .into_iter()
             .map(|p| {
+                let project_file = p.path.join(reframe_core::store::PROJECT_FILE);
+                let modified = std::fs::metadata(&project_file)
+                    .and_then(|metadata| metadata.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |time| time.as_millis() as u64);
+                let poster = p.path.join(reframe_core::store::PROJECT_POSTER);
+                let poster = if poster.is_file() { poster.display().to_string() } else { String::new() };
                 json!({
                     "path": p.path.display().to_string(),
                     "name": p.name,
                     "folder": p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                    "exists": p.path.join(reframe_core::store::PROJECT_FILE).is_file(),
+                    "exists": project_file.is_file(),
+                    "modified": modified,
+                    "poster": poster,
                 })
             })
             .collect();

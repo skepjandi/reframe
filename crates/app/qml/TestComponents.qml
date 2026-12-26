@@ -301,6 +301,11 @@ QtObject {
         t.check(!cap._loose && cap.attachPlan === null, "nothing is left to attach")
         t.clear()
 
+
+        var wrapped = t.make('ActionRow { width: 180; icon: "captions"; title: "Caption the speech"; subtitle: "Writes captions from the selected clip or media, with a long explanation that needs to wrap"; }')
+        t.settle()
+        t.check(wrapped.implicitHeight > Theme.rowTall, "ActionRow grows to show wrapped descriptions")
+        t.clear()
         // at the size it has in a window of 1280 x 720 one caption can be edited without scrolling the panel
         var few = t.make('CaptionPanel { width: 300; height: 330; property var log: []; property var cueList: [];'
             + ' onCueOpened: (key, start) => { openCue = key; log.push(["open", key, start]) } onCueRemoveRequested: id => log.push(["remove", id]);'

@@ -1763,7 +1763,7 @@ ApplicationWindow {
         onDuplicateRequested: edit("duplicate_clips", {})
         onBackRequested: win.page = "home"
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
-        onShortcutsResetRequested: win.resetShortcuts()
+        onShortcutsResetRequested: resetShortcutsDialog.open()
         onToolPicked: id => {
             if (win.pickingColor) {
                 win.pickingColor = false
@@ -1788,8 +1788,6 @@ ApplicationWindow {
             timelineExportOptions.open()
         })
         onSaveRequested: win.save()
-        library: win.libraryFolder !== ""
-        onSaveAsRequested: win.saveAs()
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
@@ -2049,8 +2047,6 @@ ApplicationWindow {
             importStatus: importData
             onImportRequested: win.requestImport()
             onImportCancelRequested: act("cancel_import", {})
-            library: win.libraryFolder !== ""
-            onSaveAsRequested: win.saveAs()
             onLibraryRequested: win.openLibrary("")
             onAssetSelected: (id, ids) => win.mediaSelection = id
             onAssetAdded: (id, ids) => {
@@ -3061,6 +3057,20 @@ ApplicationWindow {
             x: Theme.space4
             width: parent.width - 2 * Theme.space4
             text: qsTr("The project stays as it was last saved. This cannot be undone.")
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+    }
+    Modal {
+        id: resetShortcutsDialog
+        title: qsTr("Reset all shortcuts?")
+        acceptText: qsTr("Reset")
+        destructive: true
+        onAccepted: win.resetShortcuts()
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: qsTr("Every key you changed goes back to its default. This cannot be undone.")
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }

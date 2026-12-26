@@ -23,6 +23,8 @@ use crate::project::{
 };
 
 pub const PROJECT_FILE: &str = "project.json";
+/// A small picture of the project for the start page. It is made again at every save.
+pub const PROJECT_POSTER: &str = "cache/project-poster.jpg";
 pub const MEDIA_DIR: &str = "media";
 pub const AUTOSAVE_DIR: &str = "autosave";
 pub const JOURNAL_FILE: &str = "journal.log";
