@@ -46,7 +46,7 @@ Popup {
     }
     enter: docked ? _rise : _fade
     exit: null
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: Scrim { }
     background: Rectangle {
         color: Theme.overlay
         radius: root.docked ? Theme.radiusSheet : Theme.radius
@@ -94,7 +94,7 @@ Popup {
                 id: scroll
                 width: parent.width
                 height: Math.min(contentHeight, (Overlay.overlay ? Overlay.overlay.height : contentHeight)
-                                 - 2 * Theme.controlHeight - 5 * Theme.space4 - root.safeBottom)
+                                 - 2 * Theme.controlHeight - 5 * Theme.space4 - root.safeBottom - WindowChrome.height)
                 contentHeight: bodyArea.height
                 clip: interactive
                 interactive: contentHeight > height

@@ -220,9 +220,19 @@ impl EditorState {
     /// fails, nothing changes. The same when something it touches was changed by someone else after
     /// `base_revision`: the agent has to read the project again.
     ///
-    /// `edit` works on a copy of the project through the ordinary editing actions. It cannot import
-    /// or save.
+    /// `edit` works on a copy of the project through the ordinary editing actions. It cannot save.
+    /// What it imports goes into the folder of the project, and away again when it is not used.
     pub fn agent_edit<T, E: From<AppError>>(
+        &mut self,
+        edits: AgentEdits,
+        edit: impl FnOnce(&mut EditorState) -> Result<T, E>,
+    ) -> Result<(T, EditReceipt), E> {
+        let edited = self.edit_for_turn(edits, edit);
+        self.forget_unused_files();
+        edited
+    }
+
+    fn edit_for_turn<T, E: From<AppError>>(
         &mut self,
         edits: AgentEdits,
         edit: impl FnOnce(&mut EditorState) -> Result<T, E>,
@@ -308,16 +318,17 @@ impl EditorState {
     /// Runs `edit` on a copy of the open project and returns the copy.
     fn on_a_copy<T>(&mut self, edit: impl FnOnce(&mut EditorState) -> T) -> (T, Project) {
         let copy = Doc::scratch(self.project().clone());
-        let open = std::mem::replace(&mut self.doc, copy);
+        self.original = Some(std::mem::replace(&mut self.doc, copy));
         let view = (self.revision, self.playhead, self.selection.clone());
-        self.on_copy = true;
         let result = edit(self);
-        self.on_copy = false;
         self.end_gesture();
         (self.revision, self.playhead, self.selection) = view;
         self.forget_snapshot();
-        let edited = std::mem::replace(&mut self.doc, open);
-        (result, edited.project().clone())
+        let edited = self.project().clone();
+        if let Some(open) = self.original.take() {
+            self.doc = open;
+        }
+        (result, edited)
     }
 
     fn keep_version(&mut self, turn: &ActiveTurn) -> Result<()> {

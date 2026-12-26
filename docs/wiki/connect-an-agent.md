@@ -24,6 +24,7 @@ The client starts this program itself and talks to it over standard input and ou
 
 - **The project is locked** while the server runs, so the app cannot open it at the same time. Edits are saved half a second after the last one, and when the client hangs up.
 - **Nobody is there to ask.** Editing works, and exports go to `exports/` in the project. Everything else is refused. `--read-only` allows looking only.
+- **On-device models, brand kits, templates and library folders of your own** come from the settings folder of the app. `reframe-app mcp` knows where that is. `reframe mcp` has to be told: `REFRAME_CONFIG_DIR=<folder>`, or `--models <folder>` for the models alone. Without a model, a tool that needs it names the one that is missing; nothing is downloaded here.
 - Edits of a crashed session have to be recovered first (`reframe recover`).
 
 ## The project that is open in the app

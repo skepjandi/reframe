@@ -1683,6 +1683,17 @@ pub fn sections(project: &Project, clip: &Clip, at: Option<Ticks>) -> Vec<Sectio
         .collect()
 }
 
+/// The smallest and the largest number of a property, as the inspector offers them.
+pub fn range(project: &Project, clip: &Clip, path: &str) -> Option<(f64, f64)> {
+    let sections = sections(project, clip, None).into_iter();
+    let effects = effect_instances(clip, None, true).into_iter();
+    let mut all = sections
+        .flat_map(|section| section.properties)
+        .chain(effects.flat_map(|effect| effect.properties));
+    let found = all.find(|property| property.path == path)?;
+    Some((found.min?, found.max?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

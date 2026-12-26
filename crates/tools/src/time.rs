@@ -18,7 +18,10 @@ pub struct Time(pub String);
 
 /// Models write 12.5 as often as "12.5".
 #[derive(Deserialize)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected a time: seconds (12.5), \"1:02.5\", frames (\"375f\") or timecode (\"00:01:02:15\")"
+)]
 enum Written {
     Text(String),
     Number(serde_json::Number),

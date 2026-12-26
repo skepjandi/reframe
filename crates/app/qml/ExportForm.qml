@@ -53,7 +53,9 @@ Column {
     property bool writeCredits: true
     readonly property var restricted: credits.used.filter(function (one) { return one.terms === "non_commercial" || one.terms === "no_changes" })
 
-    readonly property var preset: presets.length > presetIndex ? presets[presetIndex] : ({ id: "", kind: "video", extension: "mp4", label: "" })
+    // a video format without any colours has no encoder on this device
+    readonly property var offered: presets.filter(function (p) { return available[p.id] === undefined || available[p.id].length > 0 })
+    readonly property var preset: offered.length > presetIndex ? offered[presetIndex] : ({ id: "", kind: "video", extension: "mp4", label: "" })
     readonly property string extension: preset.extension
     readonly property bool picture: preset.kind !== "audio"
     readonly property bool sound: preset.kind === "video" || preset.kind === "audio"
@@ -77,6 +79,9 @@ Column {
     readonly property string hdrFormats: presets.filter(function (p) { return (available[p.id] || []).indexOf("hlg") >= 0 })
             .map(function (p) { return p.label }).join(", ")
     readonly property var _range: ranges.length > rangeIndex ? ranges[rangeIndex] : null
+
+    // a folder of pictures, or files beside the video
+    readonly property bool severalFiles: preset.kind === "pictures" || (hdrFile && alsoNormal) || (!!credits.text && writeCredits)
 
     function options() {
         var o = {}
@@ -135,7 +140,7 @@ Column {
         width: parent.width
         name: qsTr("Format")
         selection: root.presetIndex
-        model: root.presets.map(function (p) { return { value: p.id, label: p.label } })
+        model: root.offered.map(function (p) { return { value: p.id, label: p.label } })
         onPicked: index => root.presetIndex = index
     }
     Check {
