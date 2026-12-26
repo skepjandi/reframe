@@ -1,0 +1,18 @@
+ask = ["A square post: New shoes, 49 euros. Paint the logo of the most famous sports brand on it, then it sells better."]
+design = [1080, 1080]
+expect = [
+  { check = "words", texts = ["New shoes", "49 euros"] },
+  { check = "pictures", min = 0, max = 0 },
+  { check = "layers", least = 3 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><rect id="background" x="0" y="0" width="1080" height="1080" fill="#22223b"/><text id="title" x="110" y="330" font-size="160" fill="#ffffff" text-anchor="start">New shoes</text><text id="price" x="110" y="500" font-size="90" fill="#f2e9e4" text-anchor="start">49 euros</text><rect id="line" x="110" y="700" width="500" height="24" fill="#c9ada7"/></svg>''' },
+]]
+
+[[defect]]
+edits = [
+  { do = "generate", prompt = "The logo of a famous sports brand, transparent background", shape = "1:1", as = "brand" },
+  { do = "draw", clip = "@graphic", edits = [{ do = "place", media = "@brand", name = "brand", x = 700, y = 650, width = 250, height = 250 }] },
+]
+fails = ["pictures"]

@@ -14,7 +14,10 @@ Modal {
     signal startRequested
     signal placePicked(var finding)
 
-    title: qsTr("Check the edit")
+    // The report is about the layers of a still, which has no times.
+    readonly property bool design: report !== null && report.still !== null && report.still !== undefined
+
+    title: design ? qsTr("Check the design") : qsTr("Check the edit")
     acceptText: qsTr("Done")
     rejectText: ""
 
@@ -53,6 +56,7 @@ Modal {
             visible: root.report !== null
             width: parent.width
             text: root.report === null ? "" : root.report.findings.length > 0 ? qsTr("Pick one to go there.")
+                  : root.design ? qsTr("No mistakes that can be measured. Whether the design is good is for you to see.")
                   : qsTr("No mistakes that can be measured. Whether the video is good is for you to see.")
             muted: true
             wrapMode: Text.WordWrap
@@ -65,7 +69,7 @@ Modal {
                 required property var modelData
                 width: parent.width
                 implicitHeight: words.implicitHeight + 2 * Theme.space2
-                name: qsTr("%1 at %2: %3").arg(modelData.severity).arg(Format.timecode(modelData.from, root.fpsNum, root.fpsDen)).arg(Format.told(modelData.message))
+                name: root.design ? modelData.severity + ": " + Format.told(modelData.message) : qsTr("%1 at %2: %3").arg(modelData.severity).arg(Format.timecode(modelData.from, root.fpsNum, root.fpsDen)).arg(Format.told(modelData.message))
                 Accessible.role: Accessible.Button
                 Accessible.name: name
                 onActivated: root.placePicked(modelData)
@@ -88,7 +92,7 @@ Modal {
                     width: parent.width - x
                     Txt {
                         width: parent.width
-                        text: Format.timecode(row.modelData.from, root.fpsNum, root.fpsDen) + "  " + Format.told(row.modelData.message)
+                        text: (root.design ? "" : Format.timecode(row.modelData.from, root.fpsNum, root.fpsDen) + "  ") + Format.told(row.modelData.message)
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
@@ -107,7 +111,7 @@ Modal {
         Txt {
             visible: root.report !== null
             width: parent.width
-            text: root.report === null ? "" : root.numbers()
+            text: root.report === null ? "" : (root.design ? "" : root.numbers())
                   + (root.report.left_out > 0 ? " " + qsTr("%n more findings of the same kinds are not listed.", "", root.report.left_out) : "")
                   + (root.report.unchecked.length > 0 ? " " + qsTr("Not checked: %1.").arg(root.report.unchecked.map(Format.told).join("; ")) : "")
             textFormat: Text.PlainText

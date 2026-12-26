@@ -44,6 +44,22 @@ A list full of false alarms is not read, so the limits are cautious, and at most
 
 Texts inside of graphics are checked like titles, each at the moment and place where it rests (`reframe_render::node_places`). Movement is measured from the same places, at up to 150 moments of a graphic, and not judged by a model. Movement that follows a sound is not looked at.
 
+## A design
+
+A still has no time, so its layers are looked over instead: *Check the design* in the project menu while one is open, `check_edit` with `still`, or `reframe check <folder> --still <number>` (`check/design.rs`). Picking a finding selects the layer. Texts are checked as above, and:
+
+| Code | Weight | When |
+|---|---|---|
+| `text_on_busy_part` | warning | A fifth of what is behind the letters is edges, and there is no outline, box or shadow |
+| `layer_unseen` | warning | The picture is the same without the layer: covered, empty or outside |
+| `picture_enlarged` | warning | A picture is shown more than 1.5 times larger than its pixels |
+| `cutout_fringe` | warning | Four tenths of the soft edge of a cut-out picture are much brighter or darker than what is inside of it |
+| `nearly_aligned` | note | Two layers begin, end or have their middle 0.15% to 1.2% of the shorter side apart. Text counts only on the side it is set to |
+| `uneven_margins` | note | The room on two opposite sides is less than 12% and differs by more than a third |
+| `too_many_fonts` | note | More than two fonts, or more than four sizes |
+
+The first 80 layers are looked at one by one, on a picture with 480 pixels on its longer side. The limits were tried on the solutions and mistakes in `evals/design`, not on real designs.
+
 ## Numbers
 
 Cuts and cuts per minute, also over time; the longest and the middle time without a cut; the first cut and the first words; the share of speech and of silence; the share of cuts on a beat, going by the music clips themselves, because a voice hides the beats of a mix; how many files and shots are seen. Cuts inside of the footage count like those of the timeline, and what a clip on top hides does not.

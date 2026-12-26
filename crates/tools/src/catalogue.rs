@@ -139,7 +139,7 @@ tools! {
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
-        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story."
+        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design are looked over instead: words on a busy part, edges that almost line up, uneven margins, fringes, layers nobody can see. Use it before you say that you are done; it does not judge the story or the taste."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "edit_graphic" EditGraphic(EditGraphic) Edit

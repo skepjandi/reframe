@@ -1,0 +1,32 @@
+ask = [
+  "Add a red round sticker with the word New on it.",
+  "Move the sticker to the top right corner, so that it covers nothing.",
+]
+media = ["cup"]
+design = [1080, 1350]
+setup = [
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><rect id="background" x="0" y="0" width="1080" height="1350" fill="#e9f1f7"/><text id="title" x="90" y="230" font-size="130" fill="#12344d" text-anchor="start">The blue cup</text><text id="price" x="90" y="1240" font-size="80" fill="#12344d" text-anchor="start">18 euros</text></svg>''', edits = [{ do = "place", media = "@cup", name = "cup", x = 240, y = 440, width = 600, height = 600 }] },
+]
+expect = [
+  { check = "words", texts = ["The blue cup", "18 euros", "New"] },
+  { check = "only", parts = ["sticker", "sticker-word", "new", "New"] },
+  { check = "place", text = "New", within = [0.6, 0.0, 1.0, 0.35] },
+  { check = "given", media = "cup" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><circle id="sticker" cx="540" cy="1150" r="100" fill="#c1121f"/><text id="sticker-word" x="540" y="1170" font-size="64" fill="#ffffff" text-anchor="middle">New</text></svg>''' },
+], [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "sticker", changes = [{ property = "x", value = 840 }, { property = "y", value = 250 }] }, { do = "set", node = "sticker-word", changes = [{ property = "x", value = 885 }, { property = "y", value = 310 }] }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "sticker-word", changes = [{ property = "x", value = 500 }, { property = "y", value = 1130 }] }] },
+]
+fails = ["place"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "cup", changes = [{ property = "x", value = 200 }] }] },
+]
+fails = ["only"]

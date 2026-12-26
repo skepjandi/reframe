@@ -5,6 +5,7 @@
 //! false alarms is not read.
 
 mod brand;
+mod design;
 mod job;
 mod measure;
 mod motion;
@@ -23,6 +24,7 @@ use reframe_media::{CancelToken, MediaError};
 use reframe_render::CutoutResolver;
 use serde::Serialize;
 
+pub use design::StillCheck;
 pub(crate) use job::CheckJob;
 pub use measure::Measures;
 
@@ -78,11 +80,18 @@ pub enum Code {
     WrongLength,
     WrongShape,
     WrongFrameRate,
+    TextOnBusyPart,
+    LayerUnseen,
+    PictureEnlarged,
+    CutoutFringe,
+    NearlyAligned,
+    UnevenMargins,
+    TooManyFonts,
 }
 
 impl Code {
     /// In the order they are told when they weigh the same.
-    pub const ALL: [Code; 29] = [
+    pub const ALL: [Code; 36] = [
         Code::MissingMedia,
         Code::Gap,
         Code::BlackPicture,
@@ -112,6 +121,13 @@ impl Code {
         Code::WrongLength,
         Code::WrongShape,
         Code::WrongFrameRate,
+        Code::TextOnBusyPart,
+        Code::LayerUnseen,
+        Code::PictureEnlarged,
+        Code::CutoutFringe,
+        Code::NearlyAligned,
+        Code::UnevenMargins,
+        Code::TooManyFonts,
     ];
 
     pub fn severity(self) -> Severity {
@@ -125,7 +141,10 @@ impl Code {
             | Code::OutsideBrand
             | Code::EndsElsewhere
             | Code::AlmostTogether
-            | Code::StopsDead => Severity::Note,
+            | Code::StopsDead
+            | Code::NearlyAligned
+            | Code::UnevenMargins
+            | Code::TooManyFonts => Severity::Note,
             _ => Severity::Warning,
         }
     }
@@ -167,6 +186,17 @@ impl Code {
             Code::WrongLength => "cut or add material",
             Code::WrongShape => "change the canvas, then look at the framing of every shot",
             Code::WrongFrameRate => "change the frame rate of the canvas",
+            Code::TextOnBusyPart => {
+                "move it to a calm part, or put a shape, a shade or a blur behind it"
+            }
+            Code::LayerUnseen => "bring it to the front, move it in, or delete it",
+            Code::PictureEnlarged => "show it smaller, or use a larger picture",
+            Code::CutoutFringe => {
+                "correct the cutout with the brush, or put it on a ground like the old one"
+            }
+            Code::NearlyAligned => "put them in one line, or clearly apart",
+            Code::UnevenMargins => "leave the same room on both sides",
+            Code::TooManyFonts => "use one or two fonts, and few sizes",
         }
     }
 }
@@ -179,6 +209,8 @@ pub struct Finding {
     pub from: Ticks,
     pub to: Ticks,
     pub clips: Vec<Id>,
+    /// Layers of a graphic.
+    pub nodes: Vec<Id>,
     pub message: String,
 }
 
@@ -196,6 +228,8 @@ pub struct Target {
 pub struct Report {
     /// Of the project, as it was checked.
     pub revision: u64,
+    /// The clip of the still that was looked over, and not the timeline.
+    pub still: Option<Id>,
     pub findings: Vec<Finding>,
     /// Findings left out because there were too many of a kind.
     pub left_out: usize,
@@ -238,8 +272,17 @@ impl Bench<'_> {
             from: span.0,
             to: span.1,
             clips: clips.to_vec(),
+            nodes: Vec::new(),
             message,
         });
+    }
+
+    /// Something about layers of a still.
+    fn about(&mut self, code: Code, nodes: &[Id], message: String) {
+        self.add(code, self.whole(), &[], message);
+        if let Some(finding) = self.findings.last_mut() {
+            finding.nodes = nodes.to_vec();
+        }
     }
 
     fn whole(&self) -> (Ticks, Ticks) {
@@ -333,6 +376,7 @@ impl Check {
         let (findings, left_out) = sorted(bench.findings);
         Ok(Report {
             revision: self.revision,
+            still: None,
             findings,
             left_out,
             measures,

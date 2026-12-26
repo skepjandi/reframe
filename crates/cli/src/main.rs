@@ -129,6 +129,9 @@ enum Command {
         /// The loudness it should have in LUFS.
         #[arg(long, allow_hyphen_values = true)]
         loudness: Option<f64>,
+        /// Look over the layers of this still and not the video, by its number.
+        #[arg(long, conflicts_with_all = ["duration", "shape", "loudness"])]
+        still: Option<u64>,
         /// Print JSON.
         #[arg(long)]
         json: bool,
@@ -495,8 +498,9 @@ fn run(command: Command) -> Result<(), String> {
             duration,
             shape,
             loudness,
+            still,
             json,
-        } => check_cmd::run(&folder, duration, shape, loudness, json),
+        } => check_cmd::run(&folder, duration, shape, loudness, still, json),
         #[cfg(feature = "render")]
         Command::Smart { folder, command } => smart_cmd::run(&folder, command),
         #[cfg(feature = "render")]

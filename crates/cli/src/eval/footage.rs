@@ -28,6 +28,8 @@ const LOUD: f32 = 0.004;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
+    /// A picture and no film: its size, and what it is of. A product stands free, a logo is a shape.
+    picture: Option<Picture>,
     /// Without any it is a sound file.
     #[serde(default)]
     scenes: Vec<Scene>,
@@ -40,6 +42,16 @@ pub struct Clip {
     seconds: f64,
     #[serde(default = "usual_rate")]
     frames_per_second: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Picture {
+    size: [u32; 2],
+    label: String,
+    /// See-through around it.
+    #[serde(default)]
+    free: bool,
 }
 
 fn usual_rate() -> u32 {
@@ -95,6 +107,15 @@ impl Clip {
         lines.flat_map(|line| words(&line.says, line.at)).collect()
     }
 
+    pub fn file_name(&self, name: &str) -> String {
+        let ending = match (&self.picture, self.scenes.is_empty()) {
+            (Some(_), _) => "png",
+            (None, true) => "wav",
+            (None, false) => "mp4",
+        };
+        format!("{name}.{ending}")
+    }
+
     fn length(&self) -> f64 {
         let scenes: f64 = self.scenes.iter().map(|scene| scene.seconds).sum();
         scenes.max(self.seconds)
@@ -130,8 +151,11 @@ impl Footage {
     pub fn make(&self, name: &str, folder: &Path) -> Result<PathBuf, String> {
         let clip = self.clips.get(name);
         let clip = clip.ok_or_else(|| format!("there is no footage called {name}"))?;
-        let ending = if clip.scenes.is_empty() { "wav" } else { "mp4" };
-        let file = folder.join(format!("{name}.{ending}"));
+        let file = folder.join(clip.file_name(name));
+        if let Some(picture) = clip.picture.as_ref().filter(|_| !file.exists()) {
+            let drawn = super::painter::draw(picture.size, &picture.label, picture.free)?;
+            std::fs::write(&file, drawn).map_err(|error| error.to_string())?;
+        }
         if !file.exists() {
             let sound = self.sound(clip);
             if clip.scenes.is_empty() {

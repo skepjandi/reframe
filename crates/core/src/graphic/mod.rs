@@ -190,6 +190,9 @@ pub struct Node {
     /// Not to be selected or changed by hand on the picture.
     #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
+    /// An agent made it, and not the user. Only told about the layers of a still.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub by_agent: bool,
     /// The upper left corner in the parent. On an axis without a size, where the pin holds: the
     /// left edge, the middle or the right edge.
     #[serde(default)]
@@ -1103,6 +1106,7 @@ impl Node {
             kind,
             hidden: false,
             locked: false,
+            by_agent: false,
             x: 0.0,
             y: 0.0,
             width: None,
@@ -1293,6 +1297,7 @@ impl Node {
             _ => false,
         };
         inside
+            || self.by_agent
             || self.combined().is_some()
             || self.corners.is_some()
             || self.photo.is_some()

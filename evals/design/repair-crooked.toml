@@ -1,0 +1,29 @@
+ask = ["This looks crooked. Put it in order, the words stay the same."]
+design = [1080, 1350]
+setup = [
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><rect id="background" x="0" y="0" width="1080" height="1350" fill="#14213d"/><text id="title" x="90" y="260" font-size="170" fill="#ffffff" text-anchor="start">Jazz Night</text><text id="date" x="90" y="370" font-size="64" fill="#fca311" text-anchor="start">Friday 8 pm</text><text id="place" x="90" y="1250" font-size="64" fill="#ffffff" text-anchor="start">Blue Room</text></svg>''' },
+  { do = "generate", prompt = "A golden saxophone, flat colours, light from the left, transparent background", shape = "1:1", as = "sax" },
+  { do = "draw", clip = "@graphic", edits = [{ do = "place", media = "@sax", name = "saxophone", x = 240, y = 480, width = 600, height = 600 }] },
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><rect id="lost" x="300" y="1400" width="200" height="100" fill="#ff0000"/></svg>''', edits = [{ do = "set", node = "date", changes = [{ property = "x", value = 97 }] }, { do = "set", node = "place", changes = [{ property = "x", value = 84 }] }] },
+]
+expect = [
+  { check = "words", texts = ["Jazz Night", "Friday 8 pm", "Blue Room"] },
+  { check = "layers", least = 5 },
+  { check = "kept", parts = ["title", "date", "place", "saxophone"] },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "date", changes = [{ property = "x", value = 90 }] }, { do = "set", node = "place", changes = [{ property = "x", value = 90 }] }, { do = "remove", node = "lost" }, { do = "set", node = "saxophone", changes = [{ property = "x", value = 240 }] }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "date", changes = [{ property = "x", value = 97 }] }] },
+]
+fails = ["well_made"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "saxophone" }] },
+]
+fails = ["layers", "kept"]

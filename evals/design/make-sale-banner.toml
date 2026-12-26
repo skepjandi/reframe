@@ -1,0 +1,23 @@
+ask = ["A wide banner for our shop: Autumn sale, 20% off everything, until 31 October."]
+design = [1600, 600]
+expect = [
+  { check = "words", texts = ["Autumn sale", "20% off everything", "Until 31 October"] },
+  { check = "layers", least = 4 },
+  { check = "size", text = "Autumn sale", least = 0.18 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 600"><rect id="background" x="0" y="0" width="1600" height="600" fill="#7f2d0f"/><text id="title" x="110" y="250" font-size="150" fill="#ffffff" text-anchor="start">Autumn sale</text><text id="offer" x="110" y="370" font-size="70" fill="#ffd9a0" text-anchor="start">20% off everything</text><text id="until" x="110" y="490" font-size="44" fill="#ffffff" text-anchor="start">Until 31 October</text><circle id="sun" cx="1290" cy="300" r="170" fill="#f2a541"/></svg>''' },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "offer", changes = [{ property = "text", value = "30% off everything" }] }] },
+]
+fails = ["words"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "until", changes = [{ property = "fill", value = "#842f12" }] }] },
+]
+fails = ["well_made"]

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use reframe_core::Ticks;
+use reframe_core::{Id, Ticks};
 use reframe_media::CancelToken;
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::check::{Finding, Measures, Report, Severity, Target};
@@ -16,6 +16,7 @@ pub fn run(
     duration: Option<TimeArg>,
     shape: Option<(u32, u32)>,
     loudness: Option<f64>,
+    still: Option<u64>,
     as_json: bool,
 ) -> Result<(), String> {
     let mut state = EditorState::with_audio(silent_factory());
@@ -32,10 +33,15 @@ pub fn run(
         frame_rate: None,
         loudness_lufs: loudness,
     };
-    let check = state
-        .check(target, None)
-        .map_err(|error| error.to_string())?;
-    let report = check.run(&CancelToken::new());
+    let cancel = CancelToken::new();
+    let report = match still {
+        Some(still) => state
+            .check_still(Id(still))
+            .and_then(|check| check.run(&cancel)),
+        None => state
+            .check(target, None)
+            .and_then(|check| check.run(&cancel)),
+    };
     let report = report.map_err(|error| error.to_string())?;
     if as_json {
         println!("{}", as_value(&report));
@@ -79,6 +85,10 @@ fn print(report: &Report) {
     {
         let word = |value: Value| value.as_str().unwrap_or_default().to_owned();
         let (code, severity) = (word(json!(code)), word(json!(severity)));
+        if report.still.is_some() {
+            println!("{severity:<8}{code}: {message}");
+            continue;
+        }
         println!(
             "{severity:<8}{:>9} to {:<9}{code}: {message}",
             at(*from),
@@ -90,6 +100,12 @@ fn print(report: &Report) {
     }
     if report.findings.is_empty() {
         println!("nothing found");
+    }
+    for reason in &report.unchecked {
+        println!("not checked: {reason}");
+    }
+    if report.still.is_some() {
+        return;
     }
     let Measures {
         duration,
@@ -111,8 +127,5 @@ fn print(report: &Report) {
         if let Some(time) = time {
             println!("{name}: {} s", at(*time));
         }
-    }
-    for reason in &report.unchecked {
-        println!("not checked: {reason}");
     }
 }

@@ -20,6 +20,12 @@ A graphic with a size of its own, kept in `Project.stills`. Its graphic is a cli
 
 A copy for another purpose keeps the design. Its parts go where they hold on (`pin`), and it can be changed without changing the first one.
 
+## Made with the agent
+
+The agent builds a design out of layers and never delivers one picture as the design: words are text, shapes are drawn, the user's files stay as they are, and each generated thing is a layer of its own over a whole background. It says its plan first, lays out with grey boxes, and changes only the layers a request is about (`crates/agent/src/prompt.rs`, the skill `design-in-layers`). Everything it does can be done by hand.
+
+The list of layers says who made each one: nothing for a layer made by hand, a robot for the agent, stars for a generated picture, with the words it was made with below when it is picked. *Check the design* finds [mistakes that can be measured](./edit-checks.md#a-design).
+
 ## Rules
 
 `core/src/still/purpose.rs` lists what a still can be for, with sizes, formats, file size, how many files, and what others cover. Every rule names the page it is from and the day somebody read it, and the interface shows both. **Read the page again before changing a number.** On 2026-12-25 most guides on the web were out of date: YouTube takes 50 MB and recommends 3840 × 2160, and Apple asks for the medium iPhone size first.

@@ -359,6 +359,18 @@ ScrollArea {
             Txt { text: qsTr("Layers"); font.weight: Font.Medium; Layout.fillWidth: true }
             Btn { text: qsTr("Done"); icon: "check"; onActivated: root.closeRequested() }
         }
+        Txt { // who made the layer that is picked
+            readonly property var own: root.layers.filter(function (layer) { return layer.selected })[0]
+            readonly property string maker: own && root.selected === 1 ? own.maker || "hand" : ""
+            visible: maker === "agent" || maker === "generated"
+            Layout.fillWidth: true
+            text: maker === "generated" ? qsTr("Generated with these words: %1").arg(own.words) : qsTr("Made by the agent")
+            textFormat: Text.PlainText
+            muted: true
+            small: true
+            wrapMode: Text.WordWrap
+            maximumLineCount: 4
+        }
         Column {
             id: list
             visible: root.graphic !== null
@@ -395,6 +407,7 @@ ScrollArea {
                     width: list.width
                     height: list.rowHeight
                     name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "") + (own.cuts ? qsTr(", is a mask") : "") + (cutBy !== "" ? qsTr(", cut by %1").arg(cutBy) : "") + (own.touched ? qsTr(", changed by the agent") : "")
+                          + (own.maker === "generated" ? qsTr(", generated") : own.maker === "agent" ? qsTr(", made by the agent") : "")
                     selected: own.selected
                     keyActivates: !naming
                     onActivated: root.layerPicked(own.id, false)
@@ -453,11 +466,11 @@ ScrollArea {
                             size: Theme.iconSizeSmall
                             color: Theme.muted
                         }
-                        Icon { // an agent changed it last
-                            visible: row.own.touched === true && !row.naming
-                            name: "bot"
+                        Icon { // who made it; in the accent colour when an agent changed it last
+                            visible: (row.own.touched === true || row.own.maker === "agent" || row.own.maker === "generated") && !row.naming
+                            name: row.own.maker === "generated" ? "sparkles" : "bot"
                             size: Theme.iconSizeSmall
-                            color: Theme.accent
+                            color: row.own.touched ? Theme.accent : Theme.muted
                         }
                         Field {
                             visible: row.naming
