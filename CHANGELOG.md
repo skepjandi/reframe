@@ -14,6 +14,7 @@ All notable changes to reframe are documented here.
 
 - In the App Sandbox an export failed unless it went into the project folder, because the app may write the chosen file and nothing beside it. The unfinished file now goes where macOS has a place for it. An export with more than one file asks for a folder (#283).
 - Recent projects and library folders open again after a restart; before, macOS had forgotten that they were chosen (#282).
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
