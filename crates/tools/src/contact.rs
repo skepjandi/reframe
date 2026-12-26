@@ -44,6 +44,47 @@ fn write(sheet: &mut Frame, text: &str, x: u32, y: u32) {
     }
 }
 
+/// A number on a dark ground, where it fits into the picture.
+fn label(picture: &mut Frame, text: &str, x: u32, y: u32) {
+    let size = (text.len() as u32 * 4 * DOT + 2, 5 * DOT + 4);
+    if x + size.0 > picture.width() || y + size.1 > picture.height() {
+        return;
+    }
+    for (dx, dy) in (0..size.0).flat_map(|dx| (0..size.1).map(move |dy| (dx, dy))) {
+        picture.set_pixel(x + dx, y + dy, [16, 16, 16, 255]);
+    }
+    write(picture, text, x + 2, y + 2);
+}
+
+/// Boxes with a number each over a picture that shows this part of the canvas: left, top, width and
+/// height in its pixels. A box is its left, top, right and bottom.
+pub fn outlines(picture: &mut Frame, [left, top, width, _]: [f64; 4], boxes: &[(u64, [f64; 4])]) {
+    let scale = f64::from(picture.width()) / width;
+    let (right, bottom) = (picture.width() - 1, picture.height() - 1);
+    let place = |value: f64, from: f64, last: u32| {
+        ((value - from) * scale).round().clamp(0.0, f64::from(last)) as u32
+    };
+    for (_, [x, y, x1, y1]) in boxes {
+        let (x0, x1) = (place(*x, left, right), place(*x1, left, right));
+        let (y0, y1) = (place(*y, top, bottom), place(*y1, top, bottom));
+        // Light and dark in turn, to be seen on anything.
+        let mut dot = |x: u32, y: u32| {
+            let shade = if ((x + y) / 4).is_multiple_of(2) {
+                255
+            } else {
+                0
+            };
+            picture.set_pixel(x, y, [shade, shade, shade, 255]);
+        };
+        (x0..=x1).for_each(|x| [y0, y1].into_iter().for_each(|y| dot(x, y)));
+        (y0..=y1).for_each(|y| [x0, x1].into_iter().for_each(|x| dot(x, y)));
+    }
+    for (number, [x, y, _, _]) in boxes {
+        let (x, y) = (place(*x, left, right), place(*y, top, bottom));
+        label(picture, &number.to_string(), x + 1, y + 1);
+    }
+}
+
 /// The narrowest distance between two lines that leaves room for a number of four figures.
 const APART: f64 = 5.0 * 4.0 * DOT as f64;
 
@@ -74,17 +115,7 @@ pub fn grid(picture: &mut Frame, [left, top, width, height]: [f64; 4]) {
     for y in lines(top, height).map(|y| place(y, top)) {
         (0..columns).for_each(|x| dot(x, y));
     }
-    let mut label = |value: f64, x: u32, y: u32| {
-        let text = format!("{value:.0}");
-        let size = (text.len() as u32 * 4 * DOT + 2, 5 * DOT + 4);
-        if x + size.0 > picture.width() || y + size.1 > picture.height() {
-            return;
-        }
-        for (dx, dy) in (0..size.0).flat_map(|dx| (0..size.1).map(move |dy| (dx, dy))) {
-            picture.set_pixel(x + dx, y + dy, [16, 16, 16, 255]);
-        }
-        write(picture, &text, x + 2, y + 2);
-    };
+    let mut label = |value: f64, x: u32, y: u32| label(picture, &format!("{value:.0}"), x, y);
     for x in lines(left, width) {
         label(x, place(x, left) + 1, 0);
     }

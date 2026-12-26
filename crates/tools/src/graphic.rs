@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::edit::{Change, Ref, Setting};
 use crate::error::{Result, ToolError};
-use crate::layers::{self, Along, How, Placing, Side};
+use crate::layers::{self, Side};
 use crate::read::{id, short};
 use crate::time::{Time, show};
 
@@ -119,22 +119,16 @@ pub enum GraphicEdit {
     Remove {
         node: String,
     },
-    /// A picture of the project as a part of its own. Without a size it is in the middle
+    /// A picture, by its number from `find_media`, as a part on top; without a size in the middle
     Place {
-        /// The number from `find_media`
         media: Ref,
         name: Option<String>,
         x: Option<f64>,
         y: Option<f64>,
         width: Option<f64>,
         height: Option<f64>,
-        fit: Option<How>,
-        /// Of its corners
-        radius: Option<f64>,
-        above: Option<String>,
-        below: Option<String>,
     },
-    /// Another picture in the same part. Place, size, mask, movement and name stay
+    /// Another picture in the same part; all else stays
     Replace {
         node: String,
         media: Ref,
@@ -146,28 +140,22 @@ pub enum GraphicEdit {
     Ungroup {
         node: String,
     },
-    /// The copy lies right over it
+    /// Right over the first one
     Duplicate {
         node: String,
         name: Option<String>,
     },
-    /// Shows `node` only where the part `by` is, which is not drawn itself then. Without `by` all of it again
+    /// Shows `node` only where the part `by` is, or where that is bright. Without `by` all of it again
     Mask {
         node: String,
         by: Option<String>,
-        /// Where `by` is bright, not where it is
         bright: Option<bool>,
         invert: Option<bool>,
     },
-    /// Lines parts up with each other, a single one with the whole graphic
+    /// Lines parts up with each other, one with the whole graphic, or makes the gaps between them equal
     Align {
         nodes: Vec<String>,
         to: Side,
-    },
-    /// The same gap between three or more
-    Spread {
-        nodes: Vec<String>,
-        along: Along,
     },
     /// Marks a part, or words of a text, by hand; it goes along
     Mark {
@@ -419,9 +407,7 @@ impl Work<'_> {
             }
             GraphicEdit::Order { node, above, below } => {
                 let node = self.node(node, "node")?.id;
-                let spot = self.beside(above.as_deref(), below.as_deref(), Some(node))?;
-                let (parent, index) =
-                    spot.ok_or_else(|| ToolError::invalid("give `above` or `below`").at("above"))?;
+                let (parent, index) = self.beside(node, above.as_deref(), below.as_deref())?;
                 self.op(Operation::MoveNode {
                     clip: self.clip,
                     node,
@@ -436,19 +422,7 @@ impl Work<'_> {
                 y,
                 width,
                 height,
-                fit,
-                radius,
-                above,
-                below,
-            } => self.place(&Placing {
-                media,
-                name: name.as_deref(),
-                place: [*x, *y, *width, *height],
-                fit: *fit,
-                radius: *radius,
-                above: above.as_deref(),
-                below: below.as_deref(),
-            }),
+            } => self.place(media, name.as_deref(), [*x, *y, *width, *height]),
             GraphicEdit::Replace { node, media } => self.replace(node, media),
             GraphicEdit::Group { nodes, name } => self.group(nodes, name.as_deref()),
             GraphicEdit::Ungroup { node } => self.ungroup(node),
@@ -463,7 +437,6 @@ impl Work<'_> {
                 self.mask(node, by.as_deref(), bright, invert)
             }
             GraphicEdit::Align { nodes, to } => self.align(nodes, *to),
-            GraphicEdit::Spread { nodes, along } => self.spread(nodes, *along),
             GraphicEdit::Mark {
                 on,
                 shape,

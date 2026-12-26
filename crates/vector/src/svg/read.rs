@@ -695,7 +695,7 @@ impl Builder {
         let ts = base.pre_concat(image.abs_transform());
         let size = image.size();
         let size = [f64::from(size.width()), f64::from(size.height())];
-        let Some(place) = self.turned_box(ts, [0.0, 0.0], size) else {
+        let Some(spot) = self.turned_box(ts, [0.0, 0.0], size) else {
             return Ok(Vec::new());
         };
         // The same picture is stored once, however many places show it.
@@ -713,7 +713,7 @@ impl Builder {
             fit: ImageFit::Stretch,
             corner_radius: 0.0,
         };
-        Ok(vec![place.put(self.node(kind, image.id())?)])
+        Ok(vec![spot.put(self.node(kind, image.id())?)])
     }
 
     /// A picture of the project, where a rectangle stands for it.

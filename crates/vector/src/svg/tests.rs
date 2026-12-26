@@ -3,7 +3,7 @@
 //! reading and writing it, and both have to look the same.
 
 use proptest::prelude::*;
-use reframe_core::graphic::{Graphic, Matte, MatteBy, Node, NodeKind, Paint};
+use reframe_core::graphic::{Graphic, ImageFit, Matte, MatteBy, Node, NodeKind, Paint};
 use reframe_core::project::TrackKind;
 use reframe_core::{ClipKind, Id, Operation, Project, Rgba, TICKS_PER_SECOND, Ticks, apply};
 use resvg::tiny_skia::{Pixmap, Transform};
@@ -467,7 +467,7 @@ fn accepted(mut imported: Imported) {
 
 #[test]
 fn pictures_of_the_project_are_read_and_written_by_their_number() {
-    let media = Media::from([(12, [400.0, 200.0])]);
+    let media = super::Media::from([(12, [400.0, 200.0])]);
     let body = r#"<g transform="translate(10 5)"><image id="product" href="media:12" x="20" y="10" width="80" height="60" preserveAspectRatio="xMidYMid slice" rx="4"/></g>
         <image id="small" xlink:href="media:12" width="40" transform="rotate(90)" opacity="0.5" xmlns:xlink="http://www.w3.org/1999/xlink"/>"#;
     let file =

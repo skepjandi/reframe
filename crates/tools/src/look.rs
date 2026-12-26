@@ -18,7 +18,7 @@ use reframe_session::state::EditorState;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::contact::{grid, sheet};
+use crate::contact::{grid, outlines, sheet};
 use crate::edit::Ref;
 use crate::error::{Code, Result, ToolError};
 use crate::read::id;
@@ -103,9 +103,13 @@ impl Area {
 pub struct Look {
     /// See this file in its own time. Without it, the timeline
     pub media: Option<Ref>,
-    /// See a still, by its clip
+    /// See a still, or a graphic of the timeline by itself, by its clip
     pub still: Option<Ref>,
     pub language: Option<String>,
+    /// Only this part of the `still`
+    pub layer: Option<String>,
+    /// Boxes around the parts of the `still`, with their numbers
+    pub outlines: Option<bool>,
     /// Exactly these moments
     pub at: Option<Vec<Time>>,
     /// Or `count` moments spread over this part (12 without a number, 36 at most)
@@ -299,7 +303,11 @@ fn main_clips(project: &Project) -> Vec<Shot> {
 
 pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
     if let Some(still) = &args.still {
-        return look_at_still(state, still, args);
+        return look_at_design(state, still, args);
+    }
+    if args.layer.is_some() || args.outlines.is_some() {
+        let reason = "say of which `still`";
+        return Err(ToolError::invalid(reason).at("layer"));
     }
     let (project, root) = subject(state, args.media.as_ref())?;
     let media = args.media.as_ref().map(|media| id(media, "media"));
@@ -321,6 +329,7 @@ pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
         area,
         detail,
         grid: args.grid == Some(true),
+        outlined: None,
     };
     if args.per_shot != Some(true) {
         let shown = Shown::at(moments(&view.project, args, most)?);
@@ -361,24 +370,55 @@ pub fn look(state: &EditorState, args: &Look) -> Result<crate::Work> {
     }))
 }
 
-fn look_at_still(state: &EditorState, still: &Ref, args: &Look) -> Result<crate::Work> {
-    let project = state.project();
+/// The project with nothing but this still or graphic, and the moment to look at.
+fn design(project: &Project, clip: Id, language: Option<&str>) -> Result<(Project, Ticks)> {
+    if let Some(still) = project.still_of(clip) {
+        return Ok((still.as_project(project, language), Ticks::ZERO));
+    }
+    let clips = project
+        .timeline
+        .tracks()
+        .flat_map(|(track, _)| &track.clips);
+    let graphics = clips.filter(|clip| matches!(clip.kind, ClipKind::Graphic(_)));
+    let graphics: Vec<_> = graphics.collect();
+    let Some(graphic) = graphics.iter().find(|one| one.id == clip) else {
+        let stills = project.stills.iter().map(|still| &still.clip);
+        let known = stills.chain(graphics).map(|clip| clip.id.to_string());
+        return Err(ToolError::unknown("still", &clip.to_string(), known).at("still"));
+    };
+    let middle = Ticks(graphic.start.0 + graphic.duration.0 / 2);
+    let mut shown = project.clone();
+    shown.captions = reframe_core::caption::Captions::default();
+    let timeline = &mut shown.timeline;
+    let tracks = timeline.overlay.iter_mut().chain([&mut timeline.main]);
+    for track in tracks.chain(&mut timeline.audio) {
+        track.clips.retain(|one| one.id == clip);
+    }
+    Ok((shown, middle))
+}
+
+fn look_at_design(state: &EditorState, still: &Ref, args: &Look) -> Result<crate::Work> {
     let clip = id(still, "still")?;
-    let still = project.still_of(clip).ok_or_else(|| {
-        let known = project.stills.iter().map(|still| still.clip.id.to_string());
-        ToolError::unknown("still", &clip.to_string(), known).at("still")
-    })?;
+    let (mut project, at) = design(state.project(), clip, args.language.as_deref())?;
+    if let Some(layer) = &args.layer {
+        crate::layers::alone(&mut project, clip, layer).map_err(|error| error.at("layer"))?;
+    }
+    let outlined = (args.outlines == Some(true)).then_some(clip);
     let view = View {
-        project: Arc::new(still.as_project(project, args.language.as_deref())),
+        project: Arc::new(project),
         root: state.root(),
         cutout: None,
         area: args.area.map(Area::check).transpose()?,
         detail: args.detail.unwrap_or_default(),
         grid: args.grid == Some(true),
+        outlined,
     };
     let shown = Shown {
-        times: vec![Ticks::ZERO],
-        about: "the still".to_owned(),
+        times: vec![at],
+        about: match &args.layer {
+            Some(layer) => format!("only the part {layer:?}, on grey"),
+            None => "the still".to_owned(),
+        },
         ready: None,
     };
     Ok(Box::new(move |cancel| view.answer(shown, cancel)))
@@ -392,6 +432,8 @@ struct View {
     area: Option<Area>,
     detail: Detail,
     grid: bool,
+    /// The graphic whose parts get a box.
+    outlined: Option<Id>,
 }
 
 fn failed(error: impl std::fmt::Display) -> ToolError {
@@ -406,13 +448,21 @@ impl View {
             Some(frames) => frames,
             None => self.draw(&shown.times, if single { alone } else { on_sheet }, cancel)?,
         };
+        let canvas = [self.project.canvas.width, self.project.canvas.height].map(f64::from);
+        let [w, h] = canvas;
+        let shows = self.area.map_or([0.0, 0.0, w, h], |area| {
+            [area.x * w, area.y * h, area.width * w, area.height * h]
+        });
+        if let Some(clip) = self.outlined.and_then(|clip| self.project.clip(clip)) {
+            for (frame, time) in frames.iter_mut().zip(&shown.times) {
+                let time = Ticks(time.0 - clip.start.0);
+                let places = reframe_render::node_places(canvas, clip, time).into_iter();
+                let boxes = places.map(|place| (place.node.0, place.area));
+                let boxes: Vec<_> = boxes.collect();
+                outlines(frame, shows, &boxes);
+            }
+        }
         if self.grid {
-            let (width, height) = (self.project.canvas.width, self.project.canvas.height);
-            let whole = [0.0, 0.0, f64::from(width), f64::from(height)];
-            let shows = self.area.map_or(whole, |area| {
-                let [_, _, w, h] = whole;
-                [area.x * w, area.y * h, area.width * w, area.height * h]
-            });
             for frame in &mut frames {
                 grid(frame, shows);
             }

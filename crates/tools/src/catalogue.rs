@@ -143,7 +143,7 @@ tools! {
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "edit_graphic" EditGraphic(EditGraphic) Edit
-        "Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Each part is a layer with a name that says what it is. Pictures of the project go in as `<image href=\"media:12\" …>` or with `place`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
+        "Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Name each part for what it is. Pictures of the project go in as `<image href=\"media:12\" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit
@@ -576,18 +576,18 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("drag_to", Left(BY_HAND)),
         ("end_drag", Left(BY_HAND)),
         ("nudge_nodes", Left(BY_HAND)),
-        ("arrange_nodes", Left(BY_HAND)),
-        ("move_layer", Left(BY_HAND)),
-        ("set_layer", Left(BY_HAND)),
-        ("draw_node", Left(BY_HAND)),
-        ("draw_path", Left(BY_HAND)),
-        ("set_node", Left(BY_HAND)),
+        ("arrange_nodes", By("edit_graphic align")),
+        ("move_layer", By("edit_graphic order")),
+        ("set_layer", By("edit_graphic set")),
+        ("draw_node", By("edit_graphic place")),
+        ("draw_path", By("edit_graphic")),
+        ("set_node", By("edit_graphic set")),
         ("toggle_node_key", Left(BY_HAND)),
         ("style_words", Left(BY_HAND)),
         ("try_motion", Left(BY_HAND)),
-        ("add_motion", Left(BY_HAND)),
-        ("set_motion", Left(BY_HAND)),
-        ("remove_motion", Left(BY_HAND)),
+        ("add_motion", By("edit_graphic animate")),
+        ("set_motion", By("edit_graphic animate")),
+        ("remove_motion", By("edit_graphic still")),
         ("templates", By("list_catalog")),
         ("add_template", By("apply_edits add_template")),
         ("controls", By("get_clips")),

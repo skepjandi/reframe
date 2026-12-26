@@ -38,12 +38,14 @@ Differences between OpenAI-compatible servers are rows in `model/quirks.rs`, not
 
 `reframe-tools` holds what an agent can do in an open project. The chat, the MCP server and the command line use the same list, so they cannot differ. [Agent Tools](./agent-tools.md) shows every argument and is generated from the code.
 
-- **Few tools, many edits.** 13 tools; `apply_edits` takes a batch of about 60 kinds of edit. All schemas together are under 32,000 letters (a test holds that), because they are sent with every request.
+- **Few tools, many edits.** 13 tools; `apply_edits` takes a batch of about 60 kinds of edit. All schemas together are under 48,000 letters (a test holds that), because they are sent with every request.
 - **A batch happens completely or not at all.** `EditorState::agent_edit` runs it on a copy of the project through the same actions the buttons use, and records the difference as one undo step. The answer names the edit that failed.
 - **Nothing depends on the screen.** Every edit names its clips and times; the selection and the playhead are the user's.
 - **Times are text** (`"12.5"`, `"1:02.5"`, `"375f"`, `"00:01:02:15"`), read with whole-number arithmetic and set on a frame. A time that was shown names the same frame when it comes back.
 - **Errors tell what would be right:** a stable code, the argument, and the closest names or numbers that exist.
 - **No tool takes a path.** Media comes from the user. An export goes to `exports/` in the project, under a new name.
+- **A design is a stack of layers** (`graphic.rs`, `layers.rs`). A picture is named by its number in the project, `media:12`, also in the SVG that is read and written; a number that is no picture of the project is refused with the known ones. A test goes through every field of a layer and says which edit reaches it, or why none does.
+- **What the user locked stays.** `Locks` compares every locked layer, its movement and its keyframes before and after a batch of `edit_graphic` or `apply_edits`, and refuses the batch when one is different. A whole clip may still be moved or taken away.
 - **`Call::effect`** says before anything runs whether a call reads, shows, edits or writes a file. Permissions go by that.
 - **Long work** comes back as `Work`, to run on another thread, or as a `Job` of the session. A job's changes belong to the turn that asked.
 - **Schemas** come from the Rust types and are reduced to the part every provider reads: no references, no `oneOf`, no null.

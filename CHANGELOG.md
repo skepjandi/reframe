@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(tools): the agent works with pictures as layers
+
+**Area:** `feat(tools)`, `feat(vector)`
+
+- An agent puts pictures of the project into a design as layers of their own: in the SVG as `<image href="media:12">`, or with `place`, and swaps one with `replace`. A design is read back as SVG with its pictures (#316).
+- New edits: `group`, `ungroup`, `duplicate`, `mask` and `align`. `set` knows gradients, shadows, blend modes, dashes, the fit of a picture and how a group lays out its parts.
+- The answer lists the layers with their group, place and what lies over them; `look` shows one layer alone, or all with outlines.
+- A layer that the user locked is not changed by any tool.
+
 ### feat(ui): captions on the timeline, and room to edit them
 
 **Area:** `feat(ui)`, `fix(ui)`

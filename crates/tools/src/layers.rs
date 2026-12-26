@@ -3,13 +3,14 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::canvas::Background;
 use reframe_core::graphic::arrange::{Area, Arranger, Axis, Edge};
 use reframe_core::graphic::layout::Moment;
 use reframe_core::graphic::{Graphic, ImageFit, Node, NodeKind};
 use reframe_core::keyframe::{KeyValue, KeyframeTrack};
 use reframe_core::motion::{Animation, Motions};
 use reframe_core::property::PropertyPath;
-use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Ticks};
+use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Rgba, Ticks};
 use reframe_session::state::EditorState;
 use reframe_vector::svg::Media;
 use schemars::JsonSchema;
@@ -29,27 +30,6 @@ const MOST_COVERS: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(inline)]
-pub enum How {
-    /// All of the picture, inside the box
-    Contain,
-    /// All of the box, the picture cut
-    Cover,
-    Stretch,
-}
-
-impl From<How> for ImageFit {
-    fn from(how: How) -> ImageFit {
-        match how {
-            How::Contain => ImageFit::Contain,
-            How::Cover => ImageFit::Cover,
-            How::Stretch => ImageFit::Stretch,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(inline)]
 pub enum Side {
     Left,
     Center,
@@ -57,26 +37,8 @@ pub enum Side {
     Top,
     Middle,
     Bottom,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(inline)]
-pub enum Along {
-    Across,
-    Down,
-}
-
-/// A picture that is put into a graphic.
-pub struct Placing<'a> {
-    pub media: &'a Ref,
-    pub name: Option<&'a str>,
-    /// x, y, width and height, as far as they are given.
-    pub place: [Option<f64>; 4],
-    pub fit: Option<How>,
-    pub radius: Option<f64>,
-    pub above: Option<&'a str>,
-    pub below: Option<&'a str>,
+    SpreadAcross,
+    SpreadDown,
 }
 
 /// The pictures of the project and their sizes.
@@ -158,42 +120,41 @@ impl Work<'_> {
         found.map(Id).map_err(|error| error.at("media"))
     }
 
-    /// The group and the place in it that `above` or `below` names.
+    /// The group and the place in it for `node` that `above` or `below` names.
     pub(crate) fn beside(
         &self,
+        node: Id,
         above: Option<&str>,
         below: Option<&str>,
-        moving: Option<Id>,
-    ) -> Result<Option<(Option<Id>, usize)>> {
+    ) -> Result<(Option<Id>, usize)> {
         let (other, field, after) = match (above, below) {
             (Some(other), None) => (other, "above", 1),
             (None, Some(other)) => (other, "below", 0),
-            (None, None) => return Ok(None),
             _ => return Err(ToolError::invalid("give `above` or `below`").at("above")),
         };
         let other = self.node(other, field)?.id;
-        if moving == Some(other) {
+        if node == other {
             return Err(ToolError::invalid("that is the same part").at("node"));
         }
         let (parent, order) = around(&self.graphic()?.nodes, None, other)
             .ok_or_else(|| ToolError::invalid("this part is gone").at(field))?;
         // Places are counted without the one that moves.
-        let mut order = order.into_iter().filter(|id| Some(*id) != moving);
+        let mut order = order.into_iter().filter(|id| *id != node);
         let place = order.position(|id| id == other).unwrap_or(0);
-        Ok(Some((parent, place + after)))
+        Ok((parent, place + after))
     }
 
-    pub(crate) fn place(&mut self, placing: &Placing<'_>) -> Result<()> {
-        let asset = self.given_picture(placing.media)?;
+    pub(crate) fn place(
+        &mut self,
+        given: &Ref,
+        name: Option<&str>,
+        [x, y, width, height]: [Option<f64>; 4],
+    ) -> Result<()> {
+        let asset = self.given_picture(given)?;
         let own = media(self.state).get(&asset.0).copied();
         let [w, h] = own.unwrap_or([100.0, 100.0]);
-        let spot = self.beside(placing.above, placing.below, None)?;
         let graphic = self.graphic()?;
-        let within = match spot.and_then(|(parent, _)| graphic.node(parent?)) {
-            Some(group) => [group.width, group.height].map(|side| side.unwrap_or(graphic.width)),
-            None => [graphic.width, graphic.height],
-        };
-        let [x, y, width, height] = placing.place;
+        let within = [graphic.width, graphic.height];
         let (width, height) = match (width, height) {
             (Some(width), Some(height)) => (width, height),
             (Some(width), None) => (width, width * h / w),
@@ -205,11 +166,11 @@ impl Work<'_> {
         };
         let kind = NodeKind::Image {
             asset,
-            fit: placing.fit.unwrap_or(How::Contain).into(),
-            corner_radius: placing.radius.unwrap_or(0.0),
+            fit: ImageFit::Contain,
+            corner_radius: 0.0,
         };
         let node = Node {
-            name: placing.name.unwrap_or("picture").to_owned(),
+            name: name.unwrap_or("picture").to_owned(),
             ..Node::new(kind).at(
                 x.unwrap_or((within[0] - width) / 2.0),
                 y.unwrap_or((within[1] - height) / 2.0),
@@ -219,8 +180,8 @@ impl Work<'_> {
         };
         self.op(Operation::AddNode {
             clip: self.clip,
-            parent: spot.and_then(|(parent, _)| parent),
-            index: spot.map(|(_, index)| index),
+            parent: None,
+            index: None,
             node: Box::new(node),
         })
     }
@@ -344,21 +305,18 @@ impl Work<'_> {
             Side::Top => Edge::Top,
             Side::Middle => Edge::Middle,
             Side::Bottom => Edge::Bottom,
+            Side::SpreadAcross | Side::SpreadDown => {
+                if ids.len() < 3 {
+                    let reason = "name three or more to spread them";
+                    return Err(ToolError::invalid(reason).at("nodes"));
+                }
+                let across = to == Side::SpreadAcross;
+                let axis = if across { Axis::Across } else { Axis::Down };
+                let ops = self.arrange(|all| all.distribute(&ids, axis))?;
+                return self.all(ops);
+            }
         };
         let ops = self.arrange(|all| all.align(&ids, edge))?;
-        self.all(ops)
-    }
-
-    pub(crate) fn spread(&mut self, nodes: &[String], along: Along) -> Result<()> {
-        let ids = self.ids(nodes)?;
-        if ids.len() < 3 {
-            return Err(ToolError::invalid("name three or more to spread them").at("nodes"));
-        }
-        let axis = match along {
-            Along::Across => Axis::Across,
-            Along::Down => Axis::Down,
-        };
-        let ops = self.arrange(|all| all.distribute(&ids, axis))?;
         self.all(ops)
     }
 }
@@ -421,10 +379,19 @@ fn shared(area: Area, other: Area) -> f64 {
     side(0) * side(1) / (w * h).max(1e-9)
 }
 
-/// The graphic with only this part, what is in it and what cuts it.
-pub fn alone(graphic: &mut Graphic, given: &str) -> Result<()> {
-    let id = part(graphic, given)?.id;
-    only(&mut graphic.nodes, id);
+/// Leaves only this part of the graphic, with what is in it and what cuts it, on a ground on which
+/// light and dark are seen.
+pub fn alone(project: &mut Project, clip: Id, given: &str) -> Result<()> {
+    let ground = Rgba::new(0x59, 0x61, 0x6B, 0xFF);
+    project.canvas.background = Background::Solid(ground);
+    let timeline = &mut project.timeline;
+    let tracks = timeline.overlay.iter_mut().chain([&mut timeline.main]);
+    let mut clips = tracks.flat_map(|track| &mut track.clips);
+    if let Some(ClipKind::Graphic(graphic)) = clips.find(|one| one.id == clip).map(|c| &mut c.kind)
+    {
+        let id = part(graphic, given)?.id;
+        only(&mut graphic.nodes, id);
+    }
     Ok(())
 }
 
