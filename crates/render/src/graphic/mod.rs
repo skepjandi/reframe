@@ -13,6 +13,7 @@ pub(crate) mod device;
 mod far;
 mod hand;
 mod kept;
+mod photo;
 mod places;
 mod shape;
 mod window;
@@ -463,6 +464,18 @@ impl Artist<'_> {
         Ok(file)
     }
 
+    fn lut_file(&self, lut: Id) -> Result<source::Resolved> {
+        let file = self.file(lut)?;
+        if file.kind != AssetKind::Lut {
+            return Err(RenderError::WrongAsset {
+                clip: self.clip.id.0,
+                asset: lut.0,
+                expected: "a LUT",
+            });
+        }
+        Ok(file)
+    }
+
     /// Whether the node and everything in it looks the same at every moment.
     fn is_still(&self, node: &Node) -> bool {
         !self.moving.contains(&node.id)
@@ -495,8 +508,12 @@ impl Artist<'_> {
             .into_iter()
             .map(|asset| Ok(self.image(asset)?.path))
             .collect();
+        let mut files = files?;
+        for lut in of.luts() {
+            files.push(self.lut_file(lut)?.path);
+        }
         Ok(Still {
-            files: files?,
+            files,
             nodes: of.nodes,
             sizes: self.sizes,
             size,
@@ -1325,31 +1342,29 @@ impl Artist<'_> {
     ) -> Result<()> {
         let file = self.image(asset)?;
         let frame = source::image_frame(&self.renderer.state, &file, self.moment.time)?;
-        let [w, h] = placed.size;
-        let (iw, ih) = (f64::from(frame.width()), f64::from(frame.height()));
-        let (sx, sy) = (w / iw, h / ih);
-        let (sx, sy) = match fit {
-            ImageFit::Contain => (sx.min(sy), sx.min(sy)),
-            ImageFit::Cover => (sx.max(sy), sx.max(sy)),
-            ImageFit::Stretch => (sx, sy),
+        let node = placed.node;
+        let photo = node.photo.as_ref();
+        let photo = photo.map(|photo| photo.at(|property| self.moment.number(node, property)));
+        let photo = photo.unwrap_or_default();
+        let native = [f64::from(frame.width()), f64::from(frame.height())];
+        let lie = photo.lie(native, placed.size, fit);
+        // From pixels of the file to those of the screen, along the side that is enlarged more.
+        let own = Affine {
+            e: 0.0,
+            f: 0.0,
+            ..lie.place
         };
-        let shown = sx.max(sy) * f64::from(scale_of(at.place));
+        let shown = own.a.hypot(own.b).max(own.c.hypot(own.d)) * f64::from(scale_of(at.place));
         if !shown.is_finite() || shown <= 0.0 {
             return Ok(());
         }
         // Halved until less than twice as big as it is shown, or fine detail would flicker.
         let halvings = (-shown.log2()).floor().clamp(0.0, 14.0) as u32;
-        let picture = self.halved(&frame, halvings)?;
-        let (sx, sy) = (
-            sx * iw / f64::from(picture.width()),
-            sy * ih / f64::from(picture.height()),
-        );
-        let (dw, dh) = (
-            sx * f64::from(picture.width()),
-            sy * f64::from(picture.height()),
-        );
-        let corner = [(w - dw) / 2.0, (h - dh) / 2.0].map(|v| v as f32);
-        let pattern = Transform::from_row(sx as f32, 0.0, 0.0, sy as f32, corner[0], corner[1]);
+        let picture = self.colored(node, &photo, &frame, halvings)?;
+        let pattern = sk_transform(lie.place.after(Affine::scale(
+            native[0] / f64::from(picture.width()),
+            native[1] / f64::from(picture.height()),
+        )));
         // What the outline is drawn with is applied to the picture as well.
         let pattern = match far::between_pixels(at.place.pre_concat(pattern)) {
             whole if whole == at.place.pre_concat(pattern) => pattern,
@@ -1368,14 +1383,14 @@ impl Artist<'_> {
             ),
             ..tiny_skia::Paint::default()
         };
-        let seen = [w.min(dw), h.min(dh)];
-        let radius = self.number(placed.node, P::CornerRadius);
-        let radii = placed.node.radii(seen, radius);
-        let [wide, high] = seen.map(|side| side as f32);
+        let [left, top, wide, high] = lie.seen;
+        let radius = self.number(node, P::CornerRadius);
+        let radii = node.radii([wide, high], radius);
+        let [left, top, wide, high] = [left, top, wide, high].map(|v| v as f32);
         let Some(outline) = shape::corners_rect(wide, high, radii) else {
             return Ok(());
         };
-        let to = Transform::from_translate(corner[0].max(0.0), corner[1].max(0.0));
+        let to = Transform::from_translate(left, top);
         if let Some(outline) = outline.transform(to) {
             far::fill(canvas, &outline, &paint, FillRule::Winding, at.place, mask);
         }

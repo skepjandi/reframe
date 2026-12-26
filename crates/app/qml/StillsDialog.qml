@@ -20,6 +20,9 @@ Modal {
     readonly property var found: moments.state === "finished" ? moments.moments : []
     signal stillPicked(var still)
     signal exportRequested(var stills)
+    // what a camera wrote into a photo: "none", "without_place" or "all"
+    property string cameraData: "none"
+    signal cameraDataPicked(string what)
 
     title: qsTr("Thumbnails and pictures")
     acceptText: qsTr("Done")
@@ -114,6 +117,19 @@ Modal {
                         name: qsTr("More for %1").arg(row.modelData.name)
                         onActivated: { menu.still = row.modelData; menu.openAt(more) }
                     }
+                }
+            }
+            Row {
+                width: parent.width
+                spacing: Theme.gap
+                Txt { text: qsTr("Camera data of a photo"); height: Theme.controlHeight; verticalAlignment: Text.AlignVCenter }
+                Dropdown {
+                    name: qsTr("Camera data of a photo")
+                    readonly property var kinds: ["none", "without_place", "all"]
+                    model: [{ value: "none", label: qsTr("Leave it out") }, { value: "without_place", label: qsTr("Keep it, without the place") },
+                            { value: "all", label: qsTr("Keep it, with the place") }]
+                    selection: kinds.indexOf(root.cameraData)
+                    onPicked: (index, value) => root.cameraDataPicked(value)
                 }
             }
             Btn {

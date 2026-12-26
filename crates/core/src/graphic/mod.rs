@@ -15,6 +15,7 @@ pub(crate) mod edit;
 pub mod hand;
 pub mod layout;
 pub mod path;
+pub mod photo;
 pub mod points;
 pub mod trace;
 
@@ -32,7 +33,9 @@ use crate::color::Rgba;
 use crate::keyframe::{KeyValue, ValueKind};
 use crate::project::{Id, MAX_NAME_CHARS};
 use crate::text::{Shadow, TextContent};
-use crate::visual::{BlendMode, FieldResult, check, in_range, is_default, is_one, one};
+use crate::visual::{
+    AdjustmentParam, BlendMode, FieldResult, check, in_range, is_default, is_one, one,
+};
 use hand::{Hand, MAX_SCROLL, Mark, Particles};
 
 use device::{Device, Screen};
@@ -245,6 +248,9 @@ pub struct Node {
     /// corner, in place of `corner_radius`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corners: Option<[f64; 4]>,
+    /// Pictures only: how it is cropped, and its light and colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<Box<photo::Photo>>,
     /// In a row or column only: takes the room that is left there, in place of its own size.
     #[serde(default, skip_serializing_if = "is_default")]
     pub grow: Grow,
@@ -548,10 +554,42 @@ pub enum NodeProperty {
     DeviceGlare,
     DeviceScroll,
     DeviceFinish,
+    /// Light and colour of a picture.
+    Adjust(AdjustmentParam),
+    CropLeft,
+    CropTop,
+    CropRight,
+    CropBottom,
+    Straighten,
+    /// Which part of a picture that is larger than its box is seen.
+    FocusX,
+    FocusY,
 }
 
 impl NodeProperty {
-    pub const ALL: [NodeProperty; 30] = [
+    /// Those of a [`photo::Photo`].
+    pub const PHOTO: [NodeProperty; 19] = [
+        NodeProperty::Adjust(AdjustmentParam::Brightness),
+        NodeProperty::Adjust(AdjustmentParam::Contrast),
+        NodeProperty::Adjust(AdjustmentParam::Saturation),
+        NodeProperty::Adjust(AdjustmentParam::Exposure),
+        NodeProperty::Adjust(AdjustmentParam::Temperature),
+        NodeProperty::Adjust(AdjustmentParam::Tint),
+        NodeProperty::Adjust(AdjustmentParam::Highlights),
+        NodeProperty::Adjust(AdjustmentParam::Shadows),
+        NodeProperty::Adjust(AdjustmentParam::Sharpen),
+        NodeProperty::Adjust(AdjustmentParam::Vignette),
+        NodeProperty::Adjust(AdjustmentParam::Grain),
+        NodeProperty::Adjust(AdjustmentParam::Hue),
+        NodeProperty::CropLeft,
+        NodeProperty::CropTop,
+        NodeProperty::CropRight,
+        NodeProperty::CropBottom,
+        NodeProperty::Straighten,
+        NodeProperty::FocusX,
+        NodeProperty::FocusY,
+    ];
+    const OTHERS: [NodeProperty; 30] = [
         NodeProperty::Position,
         NodeProperty::Width,
         NodeProperty::Height,
@@ -583,6 +621,10 @@ impl NodeProperty {
         NodeProperty::DeviceScroll,
         NodeProperty::DeviceFinish,
     ];
+
+    pub fn all() -> impl Iterator<Item = NodeProperty> {
+        NodeProperty::OTHERS.into_iter().chain(NodeProperty::PHOTO)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -616,6 +658,27 @@ impl NodeProperty {
             NodeProperty::DeviceGlare => "device.glare",
             NodeProperty::DeviceScroll => "device.scroll",
             NodeProperty::DeviceFinish => "device.finish",
+            NodeProperty::Adjust(param) => match param {
+                AdjustmentParam::Brightness => "photo.brightness",
+                AdjustmentParam::Contrast => "photo.contrast",
+                AdjustmentParam::Saturation => "photo.saturation",
+                AdjustmentParam::Exposure => "photo.exposure",
+                AdjustmentParam::Temperature => "photo.temperature",
+                AdjustmentParam::Tint => "photo.tint",
+                AdjustmentParam::Highlights => "photo.highlights",
+                AdjustmentParam::Shadows => "photo.shadows",
+                AdjustmentParam::Sharpen => "photo.sharpen",
+                AdjustmentParam::Vignette => "photo.vignette",
+                AdjustmentParam::Grain => "photo.grain",
+                AdjustmentParam::Hue => "photo.hue",
+            },
+            NodeProperty::CropLeft => "photo.crop_left",
+            NodeProperty::CropTop => "photo.crop_top",
+            NodeProperty::CropRight => "photo.crop_right",
+            NodeProperty::CropBottom => "photo.crop_bottom",
+            NodeProperty::Straighten => "photo.straighten",
+            NodeProperty::FocusX => "photo.focus_x",
+            NodeProperty::FocusY => "photo.focus_y",
         }
     }
 
@@ -650,7 +713,15 @@ impl NodeProperty {
             NodeProperty::DeviceZoom => device::ZOOM.into(),
             NodeProperty::DeviceLens => device::LENS.into(),
             NodeProperty::DeviceLight => (-device::MAX_LIGHT, device::MAX_LIGHT),
+            NodeProperty::Adjust(param) => param.range(),
+            NodeProperty::CropLeft
+            | NodeProperty::CropTop
+            | NodeProperty::CropRight
+            | NodeProperty::CropBottom => (0.0, 0.99),
+            NodeProperty::Straighten => (-photo::MAX_STRAIGHTEN, photo::MAX_STRAIGHTEN),
             NodeProperty::Opacity
+            | NodeProperty::FocusX
+            | NodeProperty::FocusY
             | NodeProperty::DeviceShadow
             | NodeProperty::DeviceGlare
             | NodeProperty::DeviceScroll
@@ -678,7 +749,7 @@ impl fmt::Display for NodeProperty {
 impl FromStr for NodeProperty {
     type Err = ();
     fn from_str(text: &str) -> Result<Self, ()> {
-        let mut all = NodeProperty::ALL.into_iter();
+        let mut all = NodeProperty::all();
         all.find(|p| p.name() == text).ok_or(())
     }
 }
@@ -744,6 +815,20 @@ impl Graphic {
             _ => {}
         });
         found
+    }
+
+    /// The LUTs of its pictures.
+    pub fn luts(&self) -> Vec<Id> {
+        let mut found = Vec::new();
+        self.visit(&mut |node| found.extend(node.photo.as_ref().and_then(|photo| photo.lut)));
+        found
+    }
+
+    /// Whether it shows only the subject of a picture, which needs a model.
+    pub fn cuts_out(&self) -> bool {
+        let mut any = false;
+        self.visit(&mut |node| any |= node.photo.as_ref().is_some_and(|photo| photo.cutout));
+        any
     }
 
     /// The videos and pictures on screens of devices.
@@ -995,6 +1080,7 @@ impl Node {
             fills: Vec::new(),
             strokes: Vec::new(),
             corners: None,
+            photo: None,
             grow: Grow::default(),
             hand: None,
             scroll: None,
@@ -1110,6 +1196,20 @@ impl Node {
             | P::DeviceShadow
             | P::DeviceGlare
             | P::DeviceScroll => device?.number(property)?,
+            P::Adjust(_)
+            | P::CropLeft
+            | P::CropTop
+            | P::CropRight
+            | P::CropBottom
+            | P::Straighten
+            | P::FocusX
+            | P::FocusY => match self.kind {
+                NodeKind::Image { .. } => match &self.photo {
+                    Some(photo) => photo.get(property)?,
+                    None => photo::Photo::default().get(property)?,
+                },
+                _ => return None,
+            },
         };
         Some(number.into())
     }
@@ -1148,6 +1248,7 @@ impl Node {
         inside
             || self.combined().is_some()
             || self.corners.is_some()
+            || self.photo.is_some()
             || self.grow != Grow::default()
             || !(self.fills.is_empty() && self.strokes.is_empty())
             || self.fill.as_ref().is_some_and(Paint::needs_v8)
@@ -1244,6 +1345,10 @@ impl Node {
             for radius in corners {
                 P::CornerRadius.accepts(radius, "node.corners")?;
             }
+        }
+        if let Some(photo) = &self.photo {
+            check(matches!(self.kind, NodeKind::Image { .. }), "node.photo")?;
+            photo.validate()?;
         }
         let sized = self.width.is_some() && self.height.is_some();
         let group = matches!(self.kind, NodeKind::Group { .. });
@@ -1376,7 +1481,7 @@ mod tests {
 
     #[test]
     fn property_names_round_trip() {
-        for property in NodeProperty::ALL {
+        for property in NodeProperty::all() {
             assert_eq!(property.name().parse(), Ok(property));
             let (min, max) = property.range();
             assert!(min < max);

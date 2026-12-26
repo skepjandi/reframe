@@ -317,6 +317,11 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `nudge_handle` | `side` (`before`, `after`), `dx`, `dy` | Of the chosen points |
 | `edit_points` | `how` (`corner`, `smooth`, `symmetric`, `add`, `delete`, `cut`, `join`, `close`, `reverse`, `simplify`), `within?` | `simplify` goes at most `within` canvas pixels off the line. Dragging: `start_drag` with the grip `points` or `handle` (`side?`; without one both are pulled out of a corner); `centered` parts the handles |
 | `edit_gradient` | `path` (as in `graphic.gradients`), `how` (`start`, `end`, `stop`, `add`, `remove`, `color`), `index?`, `x?`, `y?` or `at?`, `color?` | data: `{index}`. A stop stays between those beside it |
+| `open_crop`, `close_crop` | `node?` | While a picture is cropped the player shows all of it, and `graphic.crop` says where the crop is. In a photo project the page is as large as the photo meanwhile, and gets as large as what is left. Everything until `close_crop` is one undo step; selecting something else closes it |
+| `crop_photo` | `left?`, `top?`, `right?`, `bottom?` (parts of the picture), `ratio?` (width by height) | Sides that are given move, the others stay, or follow with a `ratio`. Both sides of an axis move the crop |
+| `turn_photo`, `flip_photo`, `level_photo` | `left?`; `down?`; `degrees?` or `x`, `y`, `x2`, `y2` | A line on the canvas becomes level or upright, whichever is nearer |
+| `place_part` | `part`, `x?`, `y?`, `width?`, `height?`, `rotation?` (canvas), `feather?` | A changed part of the selected picture, from `graphic.parts` |
+| `show_original` | `on?` (default true) | The player shows pictures without what was done to their colours. The project does not change |
 | `to_path` | | Shapes, and texts in one colour without outline, shadow or box, become paths |
 | `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
 | `style_words` | `from`, `to`, `set` | A look for some letters of the selected text |

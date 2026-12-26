@@ -323,6 +323,7 @@ ApplicationWindow {
         stillsDialog.templates = named(act("templates", {}).data.templates, Language.shown)
         stillsDialog.open()
     }
+    property string cameraData: "none" // kept for this session only: a place should not go out by habit
     function exportStills(stills) {
         stillExport = { stills: stills }
         if (project.stills.length === 0)
@@ -333,7 +334,7 @@ ApplicationWindow {
             stillFolderDialog.open()
     }
     function startStillExport(more) {
-        var wanted = Object.assign({}, stillExport, more)
+        var wanted = Object.assign({ camera: cameraData }, stillExport, more)
         stillExport = null
         if (act("export_stills", wanted).ok) {
             stillExport = wanted
@@ -906,6 +907,9 @@ ApplicationWindow {
         if (!made.ok)
             return
         newProjectSheet.done()
+        if (made.data)
+            shell.toasts.show(qsTr("This photo has %1 × %2 pixels, more than a picture can have here. It is worked on and exported with %3 × %4; the file stays as it is.")
+                              .arg(made.data.photo[0]).arg(made.data.photo[1]).arg(made.data.still[0]).arg(made.data.still[1]), "info")
         if (wanted.kind !== "video")
             shell.tool = "draw"
         // a file that was opened with the app, and is to be part of a video
@@ -1900,6 +1904,10 @@ ApplicationWindow {
                             picture: win.drawPicture
                             menu: win.arrangeMenu
                             showPivot: win.showPivot
+                            cropRatio: win.cropRatio
+                            photoPart: win.photoPart
+                            levelling: win.levelling
+                            onLevelled: win.levelling = false
                             gradient: win.gradientPath !== "" && win.graphic !== null
                                       ? (win.graphic.gradients || []).filter(function (own) { return own.path === win.gradientPath })[0] || null : null
                             onToolDone: win.drawTool = "select"
@@ -2189,6 +2197,8 @@ ApplicationWindow {
         revision: win.project.revision
         edit: win.act
         onStillPicked: still => win.act("open_still", { still: still })
+        cameraData: win.cameraData
+        onCameraDataPicked: what => win.cameraData = what
         onExportRequested: stills => win.exportStills(stills)
     }
     StillWordsDialog {
@@ -2654,6 +2664,9 @@ ApplicationWindow {
     property var drawPicture: null
     property bool showPivot: false
     property string gradientPath: "" // whose handles are on the picture
+    property int photoPart: -1 // the part of a photo whose handles are on the picture
+    property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
+    property bool levelling: false // the next drag over a photo draws a line that should be level
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
     readonly property var arrangeMenu: [
@@ -2689,6 +2702,23 @@ ApplicationWindow {
             gradientPath: win.gradientPath
             kit: win.project.brand ? win.project.brand.colors : null
             onGradientPicked: path => win.gradientPath = path
+            cropRatio: win.cropRatio
+            levelling: win.levelling
+            photoPart: win.photoPart
+            onPhotoPartPicked: part => win.photoPart = part
+            onPhotoRan: (action, args) => {
+                act(action, args)
+                if (action === "open_crop") {
+                    win.cropRatio = 0
+                    win.levelling = false
+                }
+            }
+            onCropRatioPicked: ratio => {
+                win.cropRatio = ratio
+                if (ratio > 0)
+                    act("crop_photo", { ratio: ratio })
+            }
+            onLevellingToggled: on => win.levelling = on
             onGradientEdited: args => act("edit_gradient", args)
             pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
             onToolPicked: (tool, picture) => {

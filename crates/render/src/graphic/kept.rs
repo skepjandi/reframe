@@ -8,6 +8,7 @@ use reframe_core::graphic::{Graphic, Node};
 use reframe_frame::Frame;
 use tiny_skia::Pixmap;
 
+use super::photo::Colored;
 use crate::pool::BUDGET;
 
 /// Nodes that do not move, and everything else their picture depends on.
@@ -65,6 +66,9 @@ pub struct Kept {
     /// Neighbouring nodes that do not move while others do.
     pub layers: Recent<Still, Pixmap>,
     pub images: Recent<Shrunk, Pixmap>,
+    /// Pictures with their light and colour changed, and what that is done on.
+    pub colored: Recent<Colored, Pixmap>,
+    pub grounds: Recent<(Arc<Frame>, u32, bool), Frame>,
 }
 
 impl Kept {
@@ -74,6 +78,8 @@ impl Kept {
             frames: Recent::new(each),
             layers: Recent::new(each),
             images: Recent::new(each),
+            colored: Recent::new(each),
+            grounds: Recent::new(each),
         }
     }
 }

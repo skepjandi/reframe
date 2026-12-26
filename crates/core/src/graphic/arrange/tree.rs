@@ -489,6 +489,11 @@ impl<'a> Arranger<'a> {
             )
         };
         let mut style: Map<String, Value> = LOOKS.into_iter().map(look).collect();
+        if let NodeKind::Image { .. } = node.kind {
+            // How it is cropped is not a look.
+            let photo = node.photo.as_deref().cloned().unwrap_or_default();
+            style.insert("photo".into(), photo.color_changes());
+        }
         let kind = &all["kind"];
         if let Some(radius) = kind.get("corner_radius") {
             style.insert("corner_radius".into(), radius.clone());
@@ -529,6 +534,7 @@ impl<'a> Arranger<'a> {
                     }
                     "fill" | "stroke" | "fills" | "strokes" => {}
                     "corners" if !round => {}
+                    "photo" if !matches!(kind, NodeKind::Image { .. }) => {}
                     "content" if text => {
                         changes.insert("kind".into(), serde_json::json!({ "content": value }));
                     }

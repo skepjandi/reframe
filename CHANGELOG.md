@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): edit photos
+
+**Area:** `feat(graphics)`, `feat(app)`, `feat(cli)`
+
+- **Crop on the picture:** drag edges and corners, keep a shape, straighten with a slider or a line, turn and mirror. What is cut off stays visible while you crop, and can be brought back later. A photo project gets the size of what is left (#311).
+- **Light and colour of a picture** in a design or photo: the panels for adjustments, curves, colour ranges, filters, LUTs and cutouts now work on the selected picture. Up to eight parts of it can be changed on their own.
+- *Hold to see the original* shows how it was. *Copy style* takes the look to other pictures.
+- A photo with more pixels than a picture can have is made smaller, and the app says so.
+- Exported pictures have no camera data. It can be kept, with or without the place.
+
 ### feat(graphics): the everyday controls of a design tool
 
 **Area:** `feat(graphics)`, `feat(app)`

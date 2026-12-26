@@ -3061,6 +3061,26 @@
       ],
       "type": "object"
     },
+    "LocalChange": {
+      "additionalProperties": false,
+      "description": "Adjustments of a part of a picture, after those of the whole.",
+      "properties": {
+        "adjustments": {
+          "$ref": "#/$defs/Adjustments"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "mask": {
+          "$ref": "#/$defs/Mask",
+          "description": "In the picture of the file, before it is turned and cropped."
+        }
+      },
+      "required": [
+        "mask"
+      ],
+      "type": "object"
+    },
     "Logo": {
       "additionalProperties": false,
       "description": "A version of the logo, for example one for dark backgrounds.",
@@ -3465,6 +3485,17 @@
         "opacity": {
           "format": "double",
           "type": "number"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Photo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pictures only: how it is cropped, and its light and colour."
         },
         "pin": {
           "$ref": "#/$defs/Pin"
@@ -4337,6 +4368,79 @@
         "x",
         "y"
       ],
+      "type": "object"
+    },
+    "Photo": {
+      "additionalProperties": false,
+      "properties": {
+        "adjustments": {
+          "$ref": "#/$defs/Adjustments"
+        },
+        "crop": {
+          "$ref": "#/$defs/CropRect",
+          "description": "What is cut off, of the picture as it is turned and straightened."
+        },
+        "cutout": {
+          "description": "Only the subject is shown. Needs the model for that.",
+          "type": "boolean"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flip_h": {
+          "description": "Mirrored before it is turned.",
+          "type": "boolean"
+        },
+        "flip_v": {
+          "type": "boolean"
+        },
+        "focus": {
+          "description": "Which part is seen when it is larger than its box: 0 is the left or top, 1 the right or bottom.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "local": {
+          "items": {
+            "$ref": "#/$defs/LocalChange"
+          },
+          "type": "array"
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A LUT asset."
+        },
+        "straighten": {
+          "description": "Clockwise degrees. The picture gets as much larger as it must to fill its corners.",
+          "format": "double",
+          "type": "number"
+        },
+        "turns": {
+          "description": "Clockwise quarter turns, 0 to 3.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
       "type": "object"
     },
     "Pin": {

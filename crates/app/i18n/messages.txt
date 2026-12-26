@@ -168,8 +168,10 @@ could not start transcription: %1
 cube file is %1 bytes; the limit is %2
 cube file is not valid UTF-8
 cue times overflow
+degrees or a line are needed
 denominator must be non-zero
 domain minimum must be below domain maximum on every channel
+draw a longer line
 expected %1 Hz / %2 ch, got %3 Hz / %4 ch
 feature unavailable in this build: %1
 font error: %1
@@ -207,6 +209,7 @@ it has no usable name
 it holds too much: more than 64 texts, 1 MB, 1,000 files or 4 folders inside each other
 it is a link to another place
 it is locked
+it is locked or hidden
 it is not shown now
 keeping a picture
 keyframe time is negative
@@ -245,6 +248,7 @@ no export is running
 no folder for on-device models is known; start with --models, or name the settings folder of the app in REFRAME_CONFIG_DIR
 no line follows this point
 no model %1
+no picture is being cropped
 no picture was made
 no preview picture yet
 no project
@@ -327,11 +331,14 @@ select a clip first
 select a graphic first
 select a graphic, a text or a sticker first
 select a group first
+select a picture to crop
 select a shape or a text first
 select a text in the graphic first
 select a text or sticker placed over the thing it should follow
 select combined shapes first
 select one path or shape first
+select one picture first
+select one picture with changed parts first
 select one thing with a gradient first
 select something in the graphic first
 select three or more to spread them
@@ -569,6 +576,7 @@ this model is not being downloaded
 this model is not installed
 this note is there already
 this photo is too small to work on
+this picture is gone
 this project has no folder yet; use save_project_as
 this project has no room for a draft
 this project is open; start or open another one before deleting it

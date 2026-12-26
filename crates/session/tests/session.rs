@@ -1527,6 +1527,15 @@ fn every_action_errors_typed() {
             json!({ "side": "up", "dx": 1, "dy": 1 }).to_string(),
         ),
         ("edit_points", json!({ "how": "delete" }).to_string()),
+        ("open_crop", String::new()), // no graphic is open
+        ("crop_photo", json!({ "left": 0.1 }).to_string()),
+        ("turn_photo", String::new()),
+        ("flip_photo", String::new()),
+        ("level_photo", json!({ "degrees": 1 }).to_string()),
+        (
+            "place_part",
+            json!({ "part": 0, "x": 1, "y": 1 }).to_string(),
+        ),
         (
             "edit_gradient",
             json!({ "path": "fill", "how": "remove" }).to_string(),
@@ -1664,6 +1673,8 @@ fn every_action_errors_typed() {
         "close_dictation",
         "export_colors",
         "used_colors",
+        "close_crop",
+        "show_original",
         "kits",
         "credits",
         "templates",

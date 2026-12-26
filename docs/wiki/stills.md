@@ -33,7 +33,7 @@ All files are made in a folder beside the target. Only when nothing is wrong do 
 - JPEGs are made smaller until they fit the limit. A picture that nobody can see through gets no alpha channel.
 - `slices` cuts one wide picture into screens. It is drawn once and then cut, so the screens line up to the pixel. All of them together have at most 7680 × 4320 pixels: eight iPhone screens.
 - Every language becomes a folder. Words that leave the picture, lie on others, or grow out of the shape they stand in are reported. This can be passed over; the rules cannot.
-- `reframe stills <project> --out <folder>` does the same without the app.
+- `reframe stills <project> --out <folder>` does the same without the app. `--camera without-place` or `all` keeps what a camera wrote into a photo (in the app: *Thumbnails and pictures*); otherwise nothing of it goes out. This works for JPEG, PNG, WebP and TIFF originals, not for HEIC.
 
 **App previews** are videos: the export preset *App Store preview* gives them Apple's size, bit rate and frame rate, and refuses a video of another shape or one that is not 15 to 30 seconds long.
 

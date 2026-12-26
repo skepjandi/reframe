@@ -2,6 +2,7 @@
 
 use reframe_core::clip::ClipKind;
 use reframe_core::graphic::affine::Affine;
+use reframe_core::graphic::photo::Photo;
 use reframe_core::graphic::{Node, NodeKind};
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
@@ -36,6 +37,15 @@ pub struct GraphicJson {
     pub points: Option<super::PointsJson>,
     /// The selected node has points.
     pub can_open_points: bool,
+    /// The selected node is a picture that can be cropped, and its width by its height.
+    pub can_crop: bool,
+    pub photo_ratio: Option<f64>,
+    /// Something was done to the colours of a picture in it.
+    pub has_photo_look: bool,
+    /// Parts of the selected picture that are changed.
+    pub parts: Vec<super::PartJson>,
+    /// The picture that is being cropped.
+    pub crop: Option<super::CropJson>,
     /// Those of a single selected node, from the lowest.
     pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
@@ -158,7 +168,7 @@ fn name_of(node: &Node) -> String {
     }
 }
 
-fn boxed(map: Affine, [w, h]: [f64; 2]) -> BoxJson {
+pub(super) fn boxed(map: Affine, [w, h]: [f64; 2]) -> BoxJson {
     let [x, y] = map.apply([w / 2.0, h / 2.0]);
     let across = map.a.hypot(map.b);
     let area = (map.a * map.d - map.b * map.c).abs();
@@ -276,6 +286,14 @@ impl EditorState {
                         | NodeKind::Polygon { .. }
                 )
             });
+        let photo_ratio = last
+            .filter(|node| nodes.len() == 1 && !node.locked)
+            .and_then(|node| self.photo_ratio(node));
+        let mut has_photo_look = false;
+        graphic.visit(&mut |node| {
+            let photo = node.photo.as_ref();
+            has_photo_look |= photo.is_some_and(|photo| photo.colors() != Photo::default());
+        });
         let sections = last.map(|node| {
             let within = rows::Within::of(graphic, node.id);
             rows::sections(project, clip, node, within, self.time_in(clip))
@@ -324,6 +342,11 @@ impl EditorState {
             words,
             points: self.points_shown(),
             can_open_points,
+            can_crop: photo_ratio.is_some(),
+            photo_ratio,
+            has_photo_look,
+            parts: self.parts_shown(),
+            crop: self.crop_shown(),
             gradients,
             touches: self.drawing.touches,
             touched,

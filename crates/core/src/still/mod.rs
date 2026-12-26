@@ -118,6 +118,23 @@ pub fn fits(width: u32, height: u32, slices: u32) -> FieldResult {
     check(whole && width / slices >= MIN_DIMENSION, "still.slices")
 }
 
+/// The size that a still can have which is nearest to this one, in the same shape: smaller when it would have
+/// too many pixels.
+pub fn nearest_size(width: f64, height: f64) -> (u32, u32) {
+    let most = (f64::from(MAX_WIDTH) / width)
+        .min(f64::from(MAX_DIMENSION) / height)
+        .min((MAX_PIXELS as f64 / (width * height)).sqrt());
+    let side = |side: f64| match most < 1.0 {
+        true => (side * most).floor(),
+        false => side.round(),
+    };
+    let least = f64::from(MIN_DIMENSION);
+    (
+        side(width).max(least) as u32,
+        side(height).max(least) as u32,
+    )
+}
+
 /// A picture that fills all of a still, whatever shape it gets.
 pub fn everywhere(asset: Id, width: f64, height: f64) -> Node {
     let kind = NodeKind::Image {

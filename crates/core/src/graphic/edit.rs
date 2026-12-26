@@ -183,6 +183,9 @@ pub(crate) fn update(clip: &mut Clip, id: Id, changes: &Map<String, Value>) -> R
     ) {
         changed.corners = None;
     }
+    if !matches!(changed.kind, NodeKind::Image { .. }) {
+        changed.photo = None;
+    }
     match changed.children_mut() {
         Some(slot) => *slot = children,
         None if children.is_empty() => {}

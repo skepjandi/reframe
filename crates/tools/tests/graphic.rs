@@ -678,6 +678,7 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         fills: _,
         strokes: _,
         corners: _,
+        photo: _,
         grow: _,
         hand: _,
         scroll: _,
@@ -709,6 +710,10 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
             Not("a drawing has paths; `radius` is for pictures and rectangles"),
         ),
         ("grow", set("grow", json!("across"))),
+        (
+            "photo",
+            Not("a drawing has no pictures; `exposure`, `crop` and the others are for those"),
+        ),
         ("depth", set("depth", json!(0.5))),
         ("rotation", set("rotation", json!(12))),
         ("scale_x", set("scale_x", json!(2))),
@@ -895,4 +900,74 @@ fn an_agent_gives_a_shape_more_looks() {
         assert_eq!(node(&draws, clip, "sun").corners, corners);
     }
     draws.fails(json!({ "clip": clip, "edits": set("sun", "radius", json!("1 2 3")) }));
+}
+
+#[test]
+fn an_agent_develops_a_picture() {
+    use reframe_core::visual::MaskShape;
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([{ "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 }]);
+    draws.draw(json!({ "clip": clip, "edits": place }));
+    let set = |name: &str, property: &str, value: Value| {
+        let change = json!({ "property": property, "value": value });
+        json!({ "clip": clip, "edits": [{ "do": "set", "node": name, "changes": [change] }] })
+    };
+    for (property, value) in [
+        ("exposure", json!(20)),
+        ("vignette", json!(35)),
+        ("crop", json!("0.1 0 0.2 0")),
+        ("straighten", json!(-3.5)),
+        ("quarter_turns", json!(1)),
+        ("mirror", json!("across")),
+        ("focus", json!("0.5 0")),
+        ("filter", json!("mono 80%")),
+        (
+            "parts",
+            json!(
+                "circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10; linear invert 0.5 0.5 1 1 60 shadows 30"
+            ),
+        ),
+    ] {
+        draws.draw(set("sun", property, value));
+    }
+    let own = *node(&draws, clip, "sun").photo.unwrap();
+    assert_eq!(
+        (own.adjustments.exposure, own.adjustments.vignette),
+        (20.0, 35.0)
+    );
+    assert_eq!(
+        (own.crop.top, own.crop.bottom, own.straighten),
+        (0.1, 0.2, -3.5)
+    );
+    assert_eq!((own.turns, own.flip_h, own.flip_v), (1, true, false));
+    assert_eq!(own.focus, [0.5, 0.0]);
+    let filter = own.filter.unwrap();
+    assert_eq!((filter.id.as_str(), filter.intensity), ("mono", 0.8));
+    assert_eq!(own.local.len(), 2);
+    assert_eq!(own.local[0].mask.shape, MaskShape::Circle);
+    assert_eq!(own.local[0].adjustments.contrast, 10.0);
+    assert!(own.local[1].mask.invert);
+    for (name, property, value) in [
+        ("sun", "exposure", json!(400)),
+        ("sun", "filter", json!("grayest")),
+        ("sun", "crop", json!("0.6 0 0.6 0")),
+        ("sun", "parts", json!("blob 1 1 1 1 1")),
+        (
+            "sun",
+            "parts",
+            json!("circle 0.3 0.4 0.5 0.5 40 brightest 3"),
+        ),
+        ("sun", "lut", json!(photo)),
+        ("bar", "exposure", json!(3)),
+    ] {
+        draws.fails(set(name, property, value));
+    }
+    let told = draws.draw(set("sun", "parts", json!("none")));
+    let told = &part(&told, "sun")["photo"];
+    assert_eq!(
+        told["adjustments"],
+        json!({ "exposure": 20.0, "vignette": 35.0 })
+    );
 }
