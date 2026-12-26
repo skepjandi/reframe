@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 // Makes a picture, a voice-over, music, a sound effect or a video, on this device or with the user's
@@ -50,6 +49,7 @@ ScrollArea {
     property string wantedWay: ""
     readonly property int wayIndex: Math.max(0, ways.findIndex(function (way) { return way.key === root.wantedWay }))
     readonly property var way: ways.length > 0 ? ways[wayIndex] : null
+    property string prompt: ""
     property string voice: ""
     property string shape: ""
     property int seconds: 0
@@ -143,29 +143,15 @@ ScrollArea {
             selection: root.wayIndex
             onPicked: (index, value) => root.wantedWay = value
         }
-        TextArea {
+        TextBox {
             id: words
-            objectName: "generate-words"
             visible: root.way !== null
             Layout.fillWidth: true
-            Layout.preferredHeight: Theme.rowTall * 2
-            Accessible.name: root.kind === "voice_over" ? qsTr("Words to speak") : qsTr("Description")
+            name: root.kind === "voice_over" ? qsTr("Words to speak") : qsTr("Description")
             placeholderText: root.hints[root.kind] || ""
             placeholderTextColor: Theme.muted
-            wrapMode: TextEdit.Wrap
-            selectByMouse: true
-            color: Theme.text
-            selectionColor: Theme.accent
-            selectedTextColor: Theme.textOnAccent
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSize
-            background: Rectangle {
-                color: Theme.field
-                radius: Theme.radiusSmall
-                border.width: words.activeFocus ? Theme.focusWidth : Theme.borderWidth
-                border.color: words.activeFocus ? Theme.accent : Theme.outline
-            }
-            Keys.onEscapePressed: focus = false
+            follows: root.prompt
+            onCommitted: text => root.prompt = text
         }
         Dropdown {
             visible: root.kind === "voice_over" && root.way !== null && root.way.can.voices.length > 0
@@ -253,7 +239,7 @@ ScrollArea {
                 }
                 Hint {
                     visible: job.modelData.state === "failed"
-                    text: job.modelData.state === "failed" ? qsTr("It did not work: %1.").arg(Format.told(job.modelData.error)) : ""
+                    text: job.modelData.state === "failed" ? qsTr("It did not work. %1.").arg(Format.told(job.modelData.error)) : ""
                     color: Theme.danger
                 }
                 RowLayout {
