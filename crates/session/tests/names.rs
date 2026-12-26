@@ -24,6 +24,8 @@ fn collect(value: &Value, names: &mut BTreeSet<String>) {
         Value::Object(fields) => {
             for (key, value) in fields {
                 match value {
+                    // `mp4` is no word.
+                    _ if key == "import_endings" => {}
                     Value::String(text) if SHOWN.contains(&key.as_str()) => {
                         names.insert(match key.as_str() {
                             "name" if fields.contains_key("kind") && !fields.contains_key("id") => {
