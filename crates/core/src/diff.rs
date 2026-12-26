@@ -37,6 +37,7 @@ fn span(clip: &Clip) -> (Ticks, Ticks) {
 pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     let mut patch = Patch {
         name: None,
+        kind: None,
         canvas: None,
         assets: None,
         markers: None,
@@ -56,6 +57,10 @@ pub(crate) fn diff(old: &Project, new: &Project) -> (Patch, ChangeSet) {
     let mut kinds = BTreeSet::new();
     if old.name != new.name {
         patch.name = Some(old.name.clone());
+        kinds.insert(ChangeKind::Meta);
+    }
+    if old.kind != new.kind {
+        patch.kind = Some(old.kind);
         kinds.insert(ChangeKind::Meta);
     }
     if old.canvas != new.canvas {
@@ -271,6 +276,9 @@ pub(crate) fn restore(project: &mut Project, patch: &Patch) -> Result<(), OpErro
     }
     if let Some(teleprompter) = &patch.teleprompter {
         project.teleprompter = teleprompter.clone();
+    }
+    if let Some(kind) = patch.kind {
+        project.kind = kind;
     }
     if let Some(brief) = &patch.brief {
         project.brief = brief.clone();

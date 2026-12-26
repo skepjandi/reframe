@@ -42,6 +42,7 @@ pub fn apply_with(
     links::regroup(&mut work, &run.copies);
     crate::apply_captions::drop_unused(&mut work);
     crate::brand::bind(&mut work);
+    work.stamp();
     work.validate_with(registry)?;
     let (patch, changes) = diff(project, &work);
     let created = (first_id..work.next_id()).map(Id).collect();
@@ -966,6 +967,10 @@ impl Run {
 
             O::SetTeleprompter { teleprompter } => {
                 p.teleprompter = teleprompter.clone();
+                Ok(())
+            }
+            O::SetProjectKind { kind } => {
+                p.kind = *kind;
                 Ok(())
             }
             O::SetBrief { brief } => {

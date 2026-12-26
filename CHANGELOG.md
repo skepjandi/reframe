@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(core): a project can begin as a photo or a design
+
+**Area:** `feat(core)`, `feat(session)`, `feat(ui)`, `feat(cli)`
+
+- *New project* asks what to make: a video (Enter, as before), a photo or a design. A photo gives the project its size; a design takes one from what it is for, a shape, or two numbers (#306).
+- Photo and design projects open with their picture, show it in the list of projects, and are exported as pictures. All panels stay, and with a clip on the timeline the project is a video like any other.
+- With an AI provider set up, the same dialog has a field for what you want to make. It is the first message to the agent.
+- A picture opened with reframe can become a photo project.
+- `reframe new --kind photo --photo beach.jpg`, and `--kind design`.
+- The project format is version 8. Files that use nothing new are still read by version 7.
+
 ### feat(tools): the agent works with pictures as layers
 
 **Area:** `feat(tools)`, `feat(vector)`
@@ -16,6 +27,7 @@ All notable changes to reframe are documented here.
 - New edits: `group`, `ungroup`, `duplicate`, `mask` and `align`. `set` knows gradients, shadows, blend modes, dashes, the fit of a picture and how a group lays out its parts.
 - The answer lists the layers with their group, place and what lies over them; `look` shows one layer alone, or all with outlines.
 - A layer that the user locked is not changed by any tool.
+
 ### fix(ui): small problems found in a pass over all panels
 
 **Area:** `fix(ui)`

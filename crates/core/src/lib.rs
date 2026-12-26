@@ -65,7 +65,7 @@ pub use graphic::Graphic;
 pub use op::{Applied, ChangeKind, ChangeSet, OpError, Operation, Patch};
 pub use project::{
     Asset, AssetKind, FORMAT_VERSION, Group, Id, LutColors, Made, Marker, Project, ProjectError,
-    TableColors, Timeline, Track, TrackKind,
+    ProjectKind, TableColors, Timeline, Track, TrackKind,
 };
 pub use teleprompter::Teleprompter;
 pub use time::{FrameRate, TICKS_PER_SECOND, Ticks, TimeError};

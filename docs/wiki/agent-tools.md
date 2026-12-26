@@ -386,6 +386,7 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_project_kind` | what opens first is up to the user |
 | `set_color` | HDR changes the look of the whole project; a person who sees it decides |
 | `try_color` | settings belong to the user |
 | `set_scopes` | settings belong to the user |

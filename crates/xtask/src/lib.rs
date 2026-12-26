@@ -144,7 +144,7 @@ pub enum ReleaseKeyCommand {
 }
 
 /// The published schema, from the repository's root.
-pub const SCHEMA_PATH: &str = "docs/schema/project-v7.schema.json";
+pub const SCHEMA_PATH: &str = "docs/schema/project-v8.schema.json";
 
 /// The schema as it is published.
 pub fn schema_text() -> String {

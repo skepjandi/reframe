@@ -1,4 +1,4 @@
-//! Project format v7: files from newer versions, data of other programs, and the copy of the
+//! Project formats from v7 on: files from newer versions, data of other programs, and the copy of the
 //! older file.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -6,16 +6,17 @@ use std::fs;
 
 use reframe_core::op::Operation;
 use reframe_core::store::ProjectStore;
-use reframe_core::{FORMAT_VERSION, Project, ProjectError, Ticks, TrackKind};
+use reframe_core::{FORMAT_VERSION, Project, ProjectError, ProjectKind, Ticks, TrackKind, apply};
 use serde_json::{Value, json};
 
-const FIXTURES: [(u32, &str); 6] = [
+const FIXTURES: [(u32, &str); 7] = [
     (1, include_str!("fixtures/project_v1.json")),
     (2, include_str!("fixtures/project_v2.json")),
     (3, include_str!("fixtures/project_v3.json")),
     (4, include_str!("fixtures/project_v4.json")),
     (5, include_str!("fixtures/project_v5.json")),
     (6, include_str!("fixtures/project_v6.json")),
+    (7, include_str!("fixtures/project_v7.json")),
 ];
 
 fn v6() -> Value {
@@ -186,4 +187,35 @@ fn a_current_project_gets_no_copy() {
             .map(|f| f.file_name())
             .all(|name| name != "project.v7.json")
     );
+}
+
+/// 1.1.3 shipped with v7 and refuses what it does not know, so only what uses v8 may ask for it.
+#[test]
+fn a_file_asks_for_v8_only_when_it_uses_something_of_it() {
+    let written =
+        |project: &Project| -> Value { serde_json::from_str(&project.to_json().unwrap()).unwrap() };
+    for (version, file) in FIXTURES {
+        let project = Project::from_json(file).unwrap();
+        assert_eq!(project.kind, ProjectKind::Video, "v{version}");
+        let saved = written(&project);
+        assert_eq!(
+            (&saved["format_version"], &saved["min_version"]),
+            (&json!(8), &json!(7))
+        );
+        assert!(saved.get("kind").is_none());
+    }
+    let mut project = Project::untitled();
+    let kind = ProjectKind::Design;
+    let done = apply(&mut project, Operation::SetProjectKind { kind }).unwrap();
+    let saved = written(&project);
+    assert_eq!(
+        (&saved["kind"], saved.get("min_version")),
+        (&json!("design"), None)
+    );
+    assert_eq!(
+        Project::from_json(&project.to_json().unwrap()).unwrap(),
+        project
+    );
+    apply(&mut project, done.inverse).unwrap();
+    assert_eq!(project, Project::untitled());
 }

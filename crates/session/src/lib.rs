@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod audio_engine;
 pub mod batch;
+pub mod begin;
 pub mod brand;
 pub mod bundled;
 pub mod charts;

@@ -27,7 +27,8 @@ use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
 use crate::pin::Pin;
 use crate::project::{
-    Asset, AssetKind, Group, Id, LutColors, Made, Marker, ProjectError, Track, TrackKind,
+    Asset, AssetKind, Group, Id, LutColors, Made, Marker, ProjectError, ProjectKind, Track,
+    TrackKind,
 };
 use crate::property::PropertyPath;
 use crate::rational::Rational;
@@ -669,6 +670,10 @@ pub enum Operation {
     SetTeleprompter {
         teleprompter: Teleprompter,
     },
+    /// Says what is shown first when the project is opened.
+    SetProjectKind {
+        kind: ProjectKind,
+    },
     /// Sets what the video is for. Whoever builds it goes by [`Brief::change`].
     SetBrief {
         brief: Box<Brief>,
@@ -848,6 +853,8 @@ pub struct Patch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ProjectKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<Canvas>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assets: Option<Vec<Asset>>,
@@ -910,6 +917,7 @@ impl Patch {
         }
         let Patch {
             name,
+            kind,
             canvas,
             assets,
             markers,
@@ -926,6 +934,7 @@ impl Patch {
             next_id: _,
         } = later;
         keep_older(&mut self.name, name);
+        keep_older(&mut self.kind, kind);
         keep_older(&mut self.canvas, canvas);
         keep_older(&mut self.assets, assets);
         keep_older(&mut self.markers, markers);

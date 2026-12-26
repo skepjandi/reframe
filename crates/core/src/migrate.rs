@@ -18,6 +18,8 @@
 //!   again and keeps the values beside the project ([`crate::analysis`]).
 //!   `animation_in`, `animation_out` and `animation_loop` become the list `animations`.
 //!   The `bold` switch of text becomes `weight`.
+//! * v7 -> v8: version stamp only; v8 adds the optional `kind` of a project. A file without anything
+//!   of v8 says with `min_version` that v7 can read it.
 
 use serde_json::{Value, json};
 
@@ -56,6 +58,9 @@ pub fn upgrade(value: &mut Value) -> Result<(), ProjectError> {
     }
     if version <= 6 {
         v6_to_v7(value);
+    }
+    if version <= 7 {
+        v7_to_v8(value);
     }
     // Also for files of version 7 that builds between two releases have written.
     list_animations(value);
@@ -131,6 +136,14 @@ fn v6_to_v7(value: &mut Value) {
         each_clip(timeline, &mut drop_measured);
     }
     value["format_version"] = json!(7);
+}
+
+fn v7_to_v8(value: &mut Value) {
+    value["format_version"] = json!(8);
+    if let Some(project) = value.as_object_mut() {
+        // It was about the file as version 7 wrote it.
+        project.remove("min_version");
+    }
 }
 
 /// Every clip of a timeline, with those in compound clips.

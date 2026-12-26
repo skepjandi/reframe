@@ -290,6 +290,7 @@ impl EditorState {
         };
         ProjectJson {
             name: project.name.clone(),
+            kind: project.kind,
             width: canvas.width,
             height: canvas.height,
             fps_num: canvas.frame_rate.num(),
@@ -1001,6 +1002,7 @@ impl EditorState {
                     "exists": project_file.is_file(),
                     "modified": modified,
                     "poster": poster,
+                    "kind": p.kind,
                 })
             })
             .collect();

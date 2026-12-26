@@ -17,14 +17,15 @@ use reframe_core::import::Imported;
 use reframe_core::origin::{Entered, Origin};
 use reframe_core::store::{ProjectStore, RecoveryReport, StoreError};
 use reframe_core::{
-    Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Made, Operation,
-    Project, TICKS_PER_SECOND, Ticks, Timeline,
+    Applied, Asset, AssetKind, ClipKind, ColorSettings, FrameRate, Id, Made, Operation, Project,
+    ProjectKind, TICKS_PER_SECOND, Ticks, Timeline,
 };
 use reframe_media::{CancelToken, ImageSource, MediaError};
 use reframe_render::{CutoutResolver, ExportRequest, RenderOptions, Renderer, SoundCache};
 
 use crate::audio_engine::{AudioEngine, BackendFactory, default_factory};
 use crate::batch::{Batch, Target};
+use crate::begin::NewProject;
 use crate::check::CheckJob;
 use crate::dictation::Dictation;
 use crate::downloads::Downloads;
@@ -794,7 +795,7 @@ impl EditorState {
         } else if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
             let name = self.doc.project().name.clone();
             kept_folders::keep(dir, folder);
-            if let Err(error) = recent::touch(dir, folder, &name) {
+            if let Err(error) = recent::touch(dir, folder, &name, self.doc.project().kind) {
                 self.set_error(Some(error.to_string()));
             }
         }
@@ -812,23 +813,56 @@ impl EditorState {
         folder: Option<&Path>,
         discard: bool,
     ) -> Result<()> {
+        let wanted = NewProject {
+            name: Some(name.to_owned()),
+            size: Some((width, height)),
+            fps,
+            ..NewProject::default()
+        };
+        self.start_project(wanted, folder, discard)
+    }
+
+    /// [`EditorState::new_project`] for a video, a photo or a design. The first picture of the other two is
+    /// open afterwards.
+    pub fn start_project(
+        &mut self,
+        mut wanted: NewProject,
+        folder: Option<&Path>,
+        discard: bool,
+    ) -> Result<()> {
         self.refuse_while_recording()?;
+        let name = wanted.name();
         let own = self.library.as_ref();
-        let own = own.map(|(library, _)| library::free_folder(library, name));
+        let own = own.map(|(library, _)| library::free_folder(library, &name));
         // Named as its folder, "Untitled 2" is not one more "Untitled" in the list.
         let own_name = own.as_ref().and_then(|f| f.file_name()?.to_str());
-        let name = own_name.filter(|_| folder.is_none()).unwrap_or(name);
-        let mut project = Project::new(name, Canvas::new(width, height, fps))?;
-        project.brand = self.first_brand();
+        let own_name = own_name.filter(|_| folder.is_none());
+        wanted.name = Some(own_name.map_or(name, str::to_owned));
+        let brand = self.first_brand();
         let doc = match folder.or(own.as_deref()) {
-            Some(folder) => Doc::Stored(Box::new(ProjectStore::create(folder, project)?)),
-            None => Doc::scratch(project),
+            Some(folder) => Doc::Stored(Box::new(wanted.in_folder(folder, brand)?)),
+            None => Doc::scratch(wanted.in_memory(brand)?),
         };
         self.replace_doc(doc, discard);
+        self.refresh_assets();
         self.sync_context();
+        self.show_first_picture();
+        self.save_poster();
         self.remember();
         self.request_preview();
         Ok(())
+    }
+
+    /// Opens the first picture of a project that is no video, unless it became one.
+    fn show_first_picture(&mut self) {
+        let project = self.project();
+        let first = project.stills.first().map(|still| still.id);
+        if project.kind != ProjectKind::Video && project.clip_count() == 0 {
+            let opened = first.map_or(Ok(()), |still| self.open_still(Some(still), None));
+            if let Err(error) = opened {
+                self.set_error(Some(error.to_string()));
+            }
+        }
     }
 
     /// Opens the project in `folder`. Missing media is reported, never dropped; edits from a
@@ -854,6 +888,7 @@ impl EditorState {
             .collect();
         self.refresh_assets();
         self.sync_context();
+        self.show_first_picture();
         self.remember();
         self.request_preview();
         self.load_fonts();
@@ -933,13 +968,21 @@ impl EditorState {
     fn save_poster(&self) {
         let Some(folder) = self.folder() else { return };
         let file = folder.join(reframe_core::store::PROJECT_POSTER);
-        let mut visual = self.project().assets.iter();
-        let Some(asset) = visual.find(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image))
-        else {
-            let _ = std::fs::remove_file(file);
-            return;
+        let project = self.project();
+        let mut visual = project.assets.iter();
+        let visual = visual.find(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image));
+        let first = project.stills.first().filter(|_| project.clip_count() == 0);
+        let poster = match (first, visual) {
+            (Some(still), _) => {
+                let id = format!("thumbs/still/{}/{}", still.id, crate::media::POSTER_HEIGHT);
+                self.provider_hub().image(&id).ok()
+            }
+            (None, Some(asset)) => self.worker.analysis(asset.id).and_then(|a| a.poster),
+            (None, None) => {
+                let _ = std::fs::remove_file(file);
+                return;
+            }
         };
-        let poster = self.worker.analysis(asset.id).and_then(|a| a.poster);
         if let Some(bytes) = poster.and_then(|p| reframe_media::encode_jpeg(&p, 80).ok())
             && let Some(cache) = file.parent()
             && std::fs::create_dir_all(cache).is_ok()

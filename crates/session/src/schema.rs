@@ -7,7 +7,7 @@
 //! ticks to pixels with the zoom (`pps`, pixels per second) it gets from the `zoom` snapshot.
 
 use reframe_core::caption::CaptionStyle;
-use reframe_core::{ColorSettings, LutColors};
+use reframe_core::{ColorSettings, LutColors, ProjectKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -16,6 +16,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectJson {
     pub name: String,
+    /// What it was started as: `video`, `photo` or `design`.
+    pub kind: ProjectKind,
     pub width: u32,
     pub height: u32,
     pub fps_num: u32,

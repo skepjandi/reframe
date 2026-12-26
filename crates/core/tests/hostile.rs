@@ -53,7 +53,7 @@ fn structurally_hostile_projects_are_rejected_with_typed_errors() {
         Project::from_json(&v.to_string())
     };
     assert!(matches!(
-        mutate(&|v| v["format_version"] = 99.into()),
+        mutate(&|v| (v["format_version"], v["min_version"]) = (99.into(), 99.into())),
         Err(ProjectError::UnsupportedVersion { .. })
     ));
     assert!(matches!(

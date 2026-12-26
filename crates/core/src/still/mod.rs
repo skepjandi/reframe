@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::canvas::{Background, MAX_DIMENSION, MIN_DIMENSION};
 use crate::clip::{Clip, ClipKind};
 use crate::color::Rgba;
-use crate::graphic::{Fit, Graphic, NodeKind};
+use crate::graphic::{Fit, Graphic, Hold, ImageFit, Node, NodeKind, Pin};
 use crate::project::{Id, MAX_NAME_CHARS, Project};
 use crate::time::{TICKS_PER_SECOND, Ticks};
 use crate::visual::{FieldResult, check};
@@ -20,7 +20,7 @@ pub const MAX_SLICES: u32 = 10;
 pub const MAX_LANGUAGES: usize = 60;
 /// More than this a graphic is not drawn in full detail, and a wide picture would be blurred.
 pub const MAX_PIXELS: u64 = 7680 * 4320;
-const MAX_WIDTH: u32 = 2 * MAX_DIMENSION;
+pub const MAX_WIDTH: u32 = 2 * MAX_DIMENSION;
 const MAX_WORDS_CHARS: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +92,30 @@ pub fn fits(width: u32, height: u32, slices: u32) -> FieldResult {
     check(sized, "still.size")?;
     let whole = (1..=MAX_SLICES).contains(&slices) && width.is_multiple_of(slices);
     check(whole && width / slices >= MIN_DIMENSION, "still.slices")
+}
+
+/// A picture that fills all of a still, whatever shape it gets.
+pub fn everywhere(asset: Id, width: f64, height: f64) -> Node {
+    let kind = NodeKind::Image {
+        asset,
+        fit: ImageFit::Cover,
+        corner_radius: 0.0,
+    };
+    Node {
+        name: "picture".to_owned(),
+        pin: Pin {
+            x: Hold::Stretch,
+            y: Hold::Stretch,
+        },
+        ..Node::new(kind).at(0.0, 0.0, width, height)
+    }
+}
+
+/// The canvas for a video of a project that begins with a picture of this size: the same shape, as
+/// far as a video can have it.
+pub fn canvas_like(width: u32, height: u32) -> (u32, u32) {
+    let even = |side: u32| (side & !1).clamp(MIN_DIMENSION, MAX_DIMENSION);
+    (even(width), even(height))
 }
 
 impl Still {

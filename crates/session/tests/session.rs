@@ -1254,6 +1254,7 @@ fn every_action_errors_typed() {
         ("set_preview_scale", json!({ "scale": 5 }).to_string()),
         // project
         ("rename_project", json!({ "name": 7 }).to_string()), // a number where text goes
+        ("set_project_kind", json!({ "kind": "poster" }).to_string()),
         (
             "set_canvas",
             json!({ "width": "a", "height": 10 }).to_string(),

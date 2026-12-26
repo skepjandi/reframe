@@ -8,7 +8,7 @@ Thumbnails, covers, social cards and store screenshots that belong to a project 
 
 A graphic with a size of its own, kept in `Project.stills`. Its graphic is a clip that stands on no track. `Project::clip` and the operations for the parts of graphics find it there, so the inspector, editing by hand, the brand kit and the agent's `edit_graphic` work on stills without knowing of them. What moves, cuts or sorts clips looks on the timeline and never finds one.
 
-`Still::as_project` gives a project that shows only this still, at rest and in one language. The player, the export and the check of texts take that project. There are no pages, artboards or a design mode.
+`Still::as_project` gives a project that shows only this still, at rest and in one language. The player, the export and the check of texts take that project. There are no pages or artboards. A project of the kind `photo` or `design` ([Project Format](./project-format.md#project-kind)) opens with its first still; the editor is the same. *Export* exports the timeline; when that is empty and there are stills, it exports the open still, or all of them.
 
 ## Making one
 

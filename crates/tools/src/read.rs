@@ -190,6 +190,7 @@ pub fn project(state: &EditorState, args: &GetProject) -> Result<Reply> {
     let captions = project.placed_cues().len();
     let mut out = json!({
         "name": short(&project.name),
+        "kind": project.kind,
         "revision": state.revision(),
         "canvas": {
             "width": canvas.width,

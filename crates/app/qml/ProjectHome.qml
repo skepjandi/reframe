@@ -3,13 +3,14 @@ import QtQuick.Controls
 
 // The phone's start page: the brand, one New project action and the recent projects as cards.
 // Everything on this page is local; there is no account or sign-in. It grows by the safe areas.
-// Properties: recent ([{path, name, folder, exists, modified, poster}]), resumeName (the project
+// Properties: recent ([{path, name, folder, exists, modified, poster, kind}]), resumeName (the project
 // still open in the editor, "" for none) and resumeUnsaved. Signals: resumeRequested(), newRequested(),
 // openRequested(), recentOpened(path), recentForgotten(path), deleteRequested(path, name). With
 // `library` the projects are the ones in the app's own storage: they can be deleted, and no folder opened.
 Item {
     id: root
     property var recent: []
+    readonly property var icons: ({ photo: "image", design: "square-pen" })
     property string resumeName: ""
     property bool resumeUnsaved: false
     property bool canAsk: false // an AI provider is set up
@@ -162,7 +163,7 @@ Item {
                             }
                             Icon {
                                 anchors.centerIn: parent
-                                name: card.present ? "clapperboard" : "circle-exclamation-point"
+                                name: card.present ? (root.icons[card.modelData.kind] || "clapperboard") : "circle-exclamation-point"
                                 size: Theme.iconSizeLarge
                                 color: card.present ? Theme.muted : Theme.danger
                                 visible: posterImage.status !== Image.Ready
@@ -181,7 +182,9 @@ Item {
                             }
                             Txt {
                                 width: parent.width
-                                text: card.present ? card.dateText : qsTr("Folder missing")
+                                text: !card.present ? qsTr("Folder missing")
+                                    : card.modelData.kind === "photo" ? qsTr("Photo · %1").arg(card.dateText)
+                                    : card.modelData.kind === "design" ? qsTr("Design · %1").arg(card.dateText) : card.dateText
                                 small: true
                                 color: card.present ? Theme.muted : Theme.danger
                             }

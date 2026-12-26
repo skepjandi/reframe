@@ -256,7 +256,7 @@ FocusScope {
                 OptionGrid { width: 320; height: 190; name: "Filter tiles"; noneLabel: "None"; current: "b"; icon: "blend"
                              model: [{ id: "a", name: "Vivid" }, { id: "b", name: "Noir" }, { id: "c", name: "Warm" }] }
                 MediaCell { title: "tap to add.mp4"; addable: true; duration: 12 * Format.ticksPerSecond }
-                Btn { text: "New project sheet"; onActivated: newProject.open() }
+                Btn { text: "New project sheet"; onActivated: newProject.start(null) }
                 Btn { text: "Export sheet"; onActivated: exportSheet.open() }
                 Btn { text: "Import sheet"; onActivated: importSheet.open() }
                 NewProjectSheet { id: newProject

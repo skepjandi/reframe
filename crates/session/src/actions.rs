@@ -25,7 +25,7 @@ use reframe_core::property::PropertyPath;
 use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Graphic,
-    Id, LutColors, Operation, TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    Id, LutColors, Operation, ProjectKind, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -172,6 +172,11 @@ impl EditorState {
             "rename_project",
         )?;
         Ok(Outcome::created(&applied.created))
+    }
+
+    /// What is shown first when the project is opened; nothing in it changes.
+    pub fn set_project_kind(&mut self, kind: ProjectKind) -> Result<Outcome> {
+        self.batch(vec![Operation::SetProjectKind { kind }])
     }
 
     pub fn set_canvas(

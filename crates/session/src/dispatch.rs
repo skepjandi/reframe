@@ -25,13 +25,15 @@ use reframe_core::otio::Draw;
 use reframe_core::still::purpose::Format;
 use reframe_core::store::StoreError;
 use reframe_core::{
-    Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
+    Background, ColorSettings, FrameRate, Id, LutColors, ProjectKind, TICKS_PER_SECOND, Ticks,
+    TrackKind,
 };
 use reframe_fx::effects::{self, ParamKind};
 use reframe_media::VideoColors;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
+use crate::begin::NewProject;
 use crate::downloads::Consent;
 use crate::drawing::{Grip, PenPoint, Tool, Way};
 use crate::error::{AppError, Result};
@@ -94,6 +96,7 @@ pub const ACTIONS: &[&str] = &[
     "set_preview_scale",
     // project
     "rename_project",
+    "set_project_kind",
     "set_canvas",
     "set_aspect",
     "set_background",
@@ -567,6 +570,11 @@ impl Args<'_> {
     }
 }
 
+fn project_kind(name: &str) -> Result<ProjectKind> {
+    ProjectKind::from_name(name)
+        .ok_or_else(|| AppError::invalid(format!("there is no kind of project {name:?}")))
+}
+
 /// A file path from a path or a `file://` URL (what a QML file dialog returns), percent-decoded.
 pub fn path_from_url(text: &str) -> PathBuf {
     let Some(rest) = text.strip_prefix("file://") else {
@@ -787,15 +795,22 @@ impl EditorState {
                     a.opt_u32("fps_num")?.unwrap_or(30),
                     a.opt_u32("fps_den")?.unwrap_or(1),
                 )?;
-                let folder = a.opt_str("folder")?.map(path_from_url);
-                self.new_project(
-                    a.opt_str("name")?.unwrap_or("Untitled"),
-                    a.u32("width")?,
-                    a.u32("height")?,
+                let kind = a.opt_str("kind")?.unwrap_or("video");
+                let size = match (a.opt_u32("width")?, a.opt_u32("height")?) {
+                    (Some(width), Some(height)) => Some((width, height)),
+                    (None, None) => None,
+                    _ => return Err(AppError::invalid("give `width` and `height`")),
+                };
+                let wanted = NewProject {
+                    name: a.opt_str("name")?.map(str::to_owned),
+                    kind: project_kind(kind)?,
+                    size,
                     fps,
-                    folder.as_deref(),
-                    a.flag("discard", false)?,
-                )?;
+                    purpose: a.opt_str("purpose")?.map(str::to_owned),
+                    photo: a.opt_str("photo")?.map(path_from_url),
+                };
+                let folder = a.opt_str("folder")?.map(path_from_url);
+                self.start_project(wanted, folder.as_deref(), a.flag("discard", false)?)?;
                 none
             }
             "open_project" => {
@@ -994,6 +1009,7 @@ impl EditorState {
             }
             // ---------------- project
             "rename_project" => self.rename_project(a.str("name")?),
+            "set_project_kind" => self.set_project_kind(project_kind(a.str("kind")?)?),
             "set_canvas" => {
                 let fps = match (a.opt_u32("fps_num")?, a.opt_u32("fps_den")?) {
                     (Some(n), d) => Some(FrameRate::new(n, d.unwrap_or(1))?),
