@@ -12,6 +12,7 @@
 //! [`ProviderHub`] is the Qt-free half of the QML image providers: it turns an image id
 //! (`frames/<generation>`, `thumbs/clip/...`, `thumbs/asset/...`) into pixels.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -27,6 +28,7 @@ use reframe_render::{Quality, RenderOptions, Renderer};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
+use crate::look::{self, Tile};
 use crate::media::Analysis;
 use crate::versions::Loops;
 use crate::waveform::{self, Pyramid, Slice};
@@ -493,10 +495,16 @@ pub struct ProviderHub {
     frames: FrameReader,
     context: Arc<Mutex<MediaContext>>,
     pyramids: Arc<Mutex<std::collections::HashMap<Id, Arc<Pyramid>>>>,
+    /// The newest pictures of the option tiles, by image id.
+    looks: Arc<Mutex<Tiles>>,
     /// Draws the thumbnails of the project in the folder beside it.
     thumbnails: Arc<Mutex<Option<ProjectRenderer>>>,
 }
 
+/// How many tiles are kept: every filter and effect of a clip, and a few that move.
+const LOOKS: usize = 160;
+
+type Tiles = VecDeque<(String, Arc<Frame>)>;
 type ProjectRenderer = (PathBuf, Arc<Renderer>);
 
 /// An image request that parsed.
@@ -511,6 +519,15 @@ pub enum ImageId {
         clip: Id,
         count: usize,
         height: u32,
+    },
+    /// What a choice in a grid of options looks like (see [`crate::look`]).
+    Look {
+        clip: Id,
+        kind: String,
+        look: String,
+        height: u32,
+        key: String,
+        phase: Option<u8>,
     },
     /// A still, or a moment of the video without its words.
     Still {
@@ -538,7 +555,7 @@ pub enum ImageId {
 }
 
 /// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
-/// `thumbs/still/<id>/<height>[/<anything>]`, `thumbs/moment/<ticks>/<height>[/<anything>]`,
+/// `thumbs/look/<clip>/<kind>/<choice>/<height>/<key>[/<phase>]`, `thumbs/still/<id>/<height>[/<anything>]`, `thumbs/moment/<ticks>/<height>[/<anything>]`,
 /// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]`, `thumbs/stock/<name of a background>` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
@@ -566,6 +583,18 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
             clip: Id(number(clip)?),
             count: usize::try_from(number(count)?).map_err(|_| bad())?,
             height: u32::try_from(number(height)?).map_err(|_| bad())?,
+        }),
+        ["thumbs", "look", clip, kind, look, height, key, phase @ ..] => Ok(ImageId::Look {
+            clip: Id(number(clip)?),
+            kind: (*kind).to_owned(),
+            look: (*look).to_owned(),
+            height: u32::try_from(number(height)?).map_err(|_| bad())?,
+            key: (*key).to_owned(),
+            phase: match phase {
+                [] => None,
+                [phase] => Some(phase.parse().map_err(|_| bad())?),
+                _ => return Err(bad()),
+            },
         }),
         ["thumbs", "version", draft, picture, ..] => Ok(ImageId::Version {
             draft: u32::try_from(number(draft)?).map_err(|_| bad())?,
@@ -652,6 +681,7 @@ impl ProviderHub {
             frames,
             context,
             pyramids: Arc::default(),
+            looks: Arc::default(),
             thumbnails: Arc::default(),
         }
     }
@@ -672,6 +702,7 @@ impl ProviderHub {
     /// Gives back the memory of the thumbnails' pictures and decoders, and of the preview's.
     pub fn release_memory(&self) {
         self.frames.release_memory();
+        lock(&self.looks).clear();
         let known = lock(&self.thumbnails);
         if let Some((_, renderer)) = &*known {
             renderer.release_memory();
@@ -715,6 +746,42 @@ impl ProviderHub {
         Ok(Arc::new(renderer.render_frame_with(project, at, quality)?))
     }
 
+    fn known_look(&self, id: &str) -> Option<Arc<Frame>> {
+        let looks = lock(&self.looks);
+        let found = looks.iter().find(|(of, _)| of == id);
+        found.map(|(_, picture)| Arc::clone(picture))
+    }
+
+    fn keep_look(&self, id: String, picture: &Arc<Frame>) {
+        let mut looks = lock(&self.looks);
+        looks.truncate(LOOKS - 1);
+        looks.push_front((id, Arc::clone(picture)));
+    }
+
+    fn look(&self, tile: &Tile<'_>, height: u32, key: &str) -> Result<Arc<Frame>> {
+        let (project, root) = self.open_project()?;
+        if tile.kind != "text" && project.timeline.find_clip(tile.clip).is_none() {
+            // Undone or deleted since the tile asked; the tile is about to go too.
+            let blank = Frame::filled(1, 1, [0; 4]);
+            return Ok(Arc::new(
+                blank.map_err(|e| AppError::invalid(e.to_string()))?,
+            ));
+        }
+        look::draw(&project, tile, &|shot| {
+            let id = format!("{}/{height}/{key}/{}", tile.clip.0, shot.name);
+            if !shot.name.is_empty()
+                && let Some(known) = self.known_look(&id)
+            {
+                return Ok(known);
+            }
+            let picture = self.small_picture(&root, &shot.project, shot.at, height)?;
+            if !shot.name.is_empty() {
+                self.keep_look(id, &picture);
+            }
+            Ok(picture)
+        })
+    }
+
     pub fn image(&self, id: &str) -> Result<Arc<Frame>> {
         match parse_image_id(id)? {
             ImageId::Frame(_) => {
@@ -755,6 +822,27 @@ impl ProviderHub {
                     return Err(AppError::missing(format!("clip {} has no picture", clip.0)));
                 }
                 Ok(Arc::new(hstack(&frames)?))
+            }
+            ImageId::Look {
+                clip,
+                kind,
+                look,
+                height,
+                key,
+                phase,
+            } => {
+                if let Some(known) = self.known_look(id) {
+                    return Ok(known);
+                }
+                let tile = Tile {
+                    clip,
+                    kind: &kind,
+                    id: &look,
+                    phase,
+                };
+                let picture = self.look(&tile, height, &key)?;
+                self.keep_look(id.to_owned(), &picture);
+                Ok(picture)
             }
             ImageId::Version { draft, picture } => {
                 let versions = lock(&self.context).versions.clone();

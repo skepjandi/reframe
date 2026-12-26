@@ -700,6 +700,7 @@ impl EditorState {
             start: 0,
             duration: 0,
             playhead_in_clip: None,
+            look_key: String::new(),
             sections: Vec::new(),
             effects: Vec::new(),
             filter: None,
@@ -779,6 +780,11 @@ impl EditorState {
             start: clip.start.0,
             duration: clip.duration.0,
             playhead_in_clip: at.map(|t| t.0),
+            look_key: loc
+                .and_then(|l| project.timeline.track(l.track))
+                .filter(|(_, kind)| *kind != TrackKind::Audio)
+                .map(|_| crate::look::key(self.folder(), project, clip))
+                .unwrap_or_default(),
             sections: props::sections(project, clip, at),
             effects: props::effect_instances(clip, at, project.still_of(clip.id).is_none()),
             filter: clip

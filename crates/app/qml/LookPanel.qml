@@ -17,6 +17,9 @@ ColumnLayout {
     property string name: qsTr("Options")
     property bool showAmount: false
     property real amount: 1
+    // the pictures of the tiles (see OptionGrid)
+    property string lookKind: ""
+    property var inspector: ({})
     property string hint: qsTr("Select a clip to apply this")
     // a length in seconds, shown while something is applied
     property bool showLength: false
@@ -61,6 +64,9 @@ ColumnLayout {
         model: root.model
         current: root.current
         icon: root.icon
+        lookKind: root.lookKind
+        lookClip: root.inspector.clip || 0
+        lookKey: root.inspector.look_key || ""
         noneLabel: root.noneLabel
         onPicked: id => root.picked(id)
         onCleared: root.cleared()

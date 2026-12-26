@@ -114,9 +114,12 @@ ColumnLayout {
         Layout.fillHeight: true
         name: qsTr("Colour looks")
         icon: "pipette"
+        lookKind: "lut"
+        lookClip: root.inspector.clip || 0
+        lookKey: root.inspector.look_key || ""
         noneLabel: qsTr("None")
         model: root.luts.map(function (l) { return { id: String(l.id), name: l.name } })
-                .concat(root.included.map(function (l) { return { id: "key:" + l.key, name: l.name } }))
+                .concat(root.included.map(function (l) { return { id: "key:" + l.key, name: l.name, look: l.key.split("/").pop() } }))
         current: root.inspector.lut === null || root.inspector.lut === undefined ? "" : String(root.inspector.lut)
         onPicked: id => id.startsWith("key:") ? root.includedPicked(id.slice(4)) : root.lutPicked(id)
         onCleared: root.lutCleared()

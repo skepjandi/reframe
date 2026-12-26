@@ -28,6 +28,14 @@ All notable changes to reframe are documented here.
 - The answer lists the layers with their group, place and what lies over them; `look` shows one layer alone, or all with outlines.
 - A layer that the user locked is not changed by any tool.
 
+### feat(ui): tiles show what a choice looks like
+
+**Area:** `feat(ui)`, `feat(session)`
+
+- The tiles of filters, looks, effects, transitions and animations show the selected clip with that choice on it. Transitions and animations play under the pointer, on a phone after they are picked (#262).
+- Text styles are written in themselves, stickers show their picture, masks and canvas ratios their shape.
+- The player no longer goes blank for a clip with *Box blur* while the preview is smaller than the video.
+
 ### fix(ui): small problems found in a pass over all panels
 
 **Area:** `fix(ui)`

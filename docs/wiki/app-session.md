@@ -11,7 +11,7 @@ Two layers, one rule:
 | `EditorState` | `crates/session/src/state.rs` | The editor session in its own crate, `reframe-session`, with no Qt and no `unsafe`. The app, `reframe smart` and the tests drive the same named actions. It holds the open project (a `ProjectStore` with its lock and autosave journal, or an in-memory scratch project), the selection, the playhead, zoom, preview/media/export workers, the audio clock. Unit-tested without a window |
 | `Editor` QObject | `crates/app/src/editor.rs` | The one QObject QML talks to (cxx-qt, `org.reframe.app`). Forwards every call to `EditorState`, publishes the JSON snapshots as properties. No project logic lives here |
 
-Supporting modules in `crates/session/src`: `actions.rs` (editing actions), `smart.rs` (AI actions), `dispatch.rs` (the JSON entry point), `props.rs` (clip properties by path), `snapshots.rs` + `schema.rs` (the published JSON), `preview.rs` (pictures; `providers.rs` and `cpp/frame_provider.cpp` in `crates/app` hand them to QML), `media.rs` (asset facts and the media worker), `export_job.rs` (exports), `recent.rs`, `events.rs`, `selection.rs`, `audio_engine.rs`, `text.rs`, `registries.rs`, `error.rs`.
+Supporting modules in `crates/session/src`: `look.rs` (what a choice in a grid looks like), `actions.rs` (editing actions), `smart.rs` (AI actions), `dispatch.rs` (the JSON entry point), `props.rs` (clip properties by path), `snapshots.rs` + `schema.rs` (the published JSON), `preview.rs` (pictures; `providers.rs` and `cpp/frame_provider.cpp` in `crates/app` hand them to QML), `media.rs` (asset facts and the media worker), `export_job.rs` (exports), `recent.rs`, `events.rs`, `selection.rs`, `audio_engine.rs`, `text.rs`, `registries.rs`, `error.rs`.
 
 The invariant: **every project change goes through `EditorState::apply(Operation)`**, which runs the operation through the history (so it is undoable and journaled), prunes the selection, bumps the revision, refreshes cached facts and asks the preview for a new picture. QML never constructs an operation, never does time arithmetic, never touches the project file. Time is `Ticks` (1 tick = 1/705,600,000 s, an integer); pixel geometry (`x`, `width`, `playhead_x`) is computed in Rust from the zoom and published in the JSON, so QML only places things.
 
@@ -482,6 +482,7 @@ The primary selected clip; all-zeroes with `clip: null` when nothing is selected
 | `kind`, `name` | string | As in the timeline |
 | `start`, `duration` | i64 | |
 | `playhead_in_clip` | i64 or null | The playhead relative to the clip's start, when inside it (keyframes use it) |
+| `look_key` | string | For the pictures of the option tiles (`thumbs/look/…`): changes when they do; "" when the clip has none |
 | `sections` | array | See below |
 | `effects` | array | `{uid, id, name, enabled, properties}`; each property's `path` is `effect.<uid>.<param>`, which `set_property` accepts |
 | `filter` | `{id, amount}` or null | `amount` is the intensity (0..1) |
@@ -588,6 +589,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
   - `scopes/<waveform|vectorscope|histogram>/<generation>` — a diagram of the newest picture (`reframe_engine::Scopes`, 256 pixels square), while `set_scopes` is on. It measures the picture before it is made ready for a normal screen, so HDR projects show nits.
   - `waveforms/clip/<id>/<key>/<asset duration>/<from>/<columns>/<clip width>/<height>/<rrggbb>` — a part of a clip's waveform, one bar per column, drawn from the peaks of the whole file (100 per second, `waveform.rs`). Coarser levels above them keep a picture of an hour as cheap as one of a second. Trim, speed and direction are applied on the way.
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
+  - `thumbs/look/<clip>/<kind>/<choice>/<height>/<key>[/<phase>]` — what a choice does before it is picked (`look.rs`): the clip alone, without its own filter, look, effects and motion, with this one applied. `kind` is `filter`, `lut`, `effect`, `head` or `tail` (transitions), `in`, `out`, `loop` or `whole` (animations), or `text` (a text style; the clip is not looked at). `phase` 0 to 7 is a moment of something that moves; without one it is half way. The clip is drawn once and the choice put over its picture; animations are drawn by the renderer. The newest 160 pictures are kept; a clip that is gone gives a transparent pixel.
   - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).
 
 ## Export jobs
