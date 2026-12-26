@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // A sheet that rises from the bottom edge (phone: new project, export). Properties:
-// title, heightFraction (of the window, default 0.6), autoHeight (fit the body, at most 90% of the
-// window), body (default property). Signal: dismissed().
+// title, heightFraction (of the window, default 0.6), autoHeight (fit the body and footer, at most
+// 90% of the window), body (default property) and footer (fixed above the safe area). Signal: dismissed().
 // Dragging the grip down more than a quarter of the sheet, Esc, or the scrim closes it; the slide
 // is 160 ms ease-out and instant under reduced motion.
 Popup {
@@ -11,10 +11,12 @@ Popup {
     property string title: ""
     property real heightFraction: 0.6
     property bool autoHeight: false
-    default property alias body: bodyArea.data
+    property alias footer: footerArea.data
     readonly property real safeBottom: Overlay.overlay ? Overlay.overlay.SafeArea.margins.bottom : 0
     // the body's own implicit height (not its children's extent, which follows the sheet's height)
     readonly property real _bodyHeight: bodyArea.children.length > 0 ? bodyArea.children[0].implicitHeight : 0
+    readonly property real _footerHeight: footerArea.height
+    default property alias body: bodyArea.data
     signal dismissed
 
     parent: Overlay.overlay
@@ -22,7 +24,7 @@ Popup {
     width: Overlay.overlay ? Overlay.overlay.width : 0
     height: !Overlay.overlay ? 0
             : (autoHeight ? Math.min(Math.round(Overlay.overlay.height * 0.9),
-                                     header.height + _bodyHeight + safeBottom + Theme.space3)
+                                     header.height + _bodyHeight + _footerHeight + safeBottom + Theme.space3)
                           : Math.round(Overlay.overlay.height * heightFraction))
     y: Overlay.overlay ? Overlay.overlay.height - height : 0
     modal: true
@@ -98,11 +100,10 @@ Popup {
                 onActiveChanged: if (!active && activeTranslation.y > root.height / 4) root.close()
             }
         }
-        Flickable {  // a body taller than the sheet scrolls
+        Flickable {  // a body taller than the sheet scrolls; the footer stays fixed
             id: scroll
             anchors.top: header.bottom
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.safeBottom
+            anchors.bottom: footerArea.top
             width: parent.width
             clip: true
             contentHeight: root.autoHeight ? Math.max(height, root._bodyHeight) : height
@@ -114,6 +115,14 @@ Popup {
                 width: scroll.width
                 height: scroll.contentHeight
             }
+        }
+        Item {
+            id: footerArea
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.safeBottom
+            height: childrenRect.height
         }
     }
 }
