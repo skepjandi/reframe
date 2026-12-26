@@ -28,7 +28,7 @@ pub fn is_vector(path: &Path) -> bool {
     })
 }
 
-fn read(path: &Path) -> Result<Imported> {
+pub(crate) fn read(path: &Path) -> Result<Imported> {
     let file = std::fs::File::open(path);
     let file = file.map_err(|error| AppError::io("opening the file", error))?;
     let mut bytes = Vec::new();
@@ -41,6 +41,16 @@ fn read(path: &Path) -> Result<Imported> {
         false => svg::read(&bytes),
     };
     imported.map_err(|error| AppError::invalid(error.to_string()))
+}
+
+/// Gives the pictures of an imported graphic their places in the project.
+pub(crate) fn take_pictures(graphic: &mut Graphic, assets: &[Id]) {
+    graphic.visit_images(&mut |asset| {
+        let place = usize::try_from(asset.0).unwrap_or(usize::MAX);
+        if let Some(real) = place.checked_sub(1).and_then(|place| assets.get(place)) {
+            *asset = *real;
+        }
+    });
 }
 
 /// The ids of all nodes, in the order in which they are visited.
@@ -89,6 +99,61 @@ impl EditorState {
         placed
     }
 
+    /// Puts the text of an SVG file into the open graphic, in its middle and not larger than it; without one
+    /// onto the timeline. The same checks apply as to a file.
+    pub fn paste_svg(&mut self, text: &str) -> Result<Outcome> {
+        if text.len() > MAX_BYTES {
+            return Err(AppError::invalid("this is too large"));
+        }
+        let imported = svg::read(text.as_bytes());
+        let imported = imported.map_err(|error| AppError::invalid(error.to_string()))?;
+        if !imported.pictures.is_empty() && self.folder().is_none() {
+            let reason = "save the project to a folder before importing media";
+            return Err(AppError::state(reason));
+        }
+        let grouped = self.gesture_active();
+        if !grouped {
+            self.begin_gesture();
+        }
+        let revision = self.revision();
+        let done = match self.open_graphic_clip() {
+            Some(_) => self.put_vector(imported),
+            None => {
+                let source = Source {
+                    file: "SVG".to_owned(),
+                    credit: String::new(),
+                };
+                self.place_vector(imported, source, None)
+            }
+        };
+        if !grouped {
+            self.end_gesture();
+        }
+        if done.is_err() && !grouped && self.revision() != revision {
+            self.undo()?;
+        }
+        done
+    }
+
+    fn put_vector(&mut self, imported: Imported) -> Result<Outcome> {
+        let assets = self.keep_pictures(&imported.pictures)?;
+        let mut graphic = imported.graphic;
+        take_pictures(&mut graphic, &assets);
+        self.put_drawing(graphic)?;
+        Ok(Outcome::data(json!({ "notes": imported.notes })))
+    }
+
+    fn keep_pictures(&mut self, pictures: &[Vec<u8>]) -> Result<Vec<Id>> {
+        let mut assets = Vec::with_capacity(pictures.len());
+        for picture in pictures {
+            let kept = keep(picture).map_err(|error| AppError::io("keeping a picture", error))?;
+            let report = self.import_media(&[PathBuf::from(&*kept)])?;
+            let asset = report.imported.first().copied();
+            assets.push(asset.ok_or_else(|| AppError::invalid("a picture in it is damaged"))?);
+        }
+        Ok(assets)
+    }
+
     fn place_vector(
         &mut self,
         imported: Imported,
@@ -102,19 +167,8 @@ impl EditorState {
             pictures,
             notes,
         } = imported;
-        let mut assets = Vec::with_capacity(pictures.len());
-        for picture in &pictures {
-            let kept = keep(picture).map_err(|error| AppError::io("keeping a picture", error))?;
-            let report = self.import_media(&[PathBuf::from(&*kept)])?;
-            let asset = report.imported.first().copied();
-            assets.push(asset.ok_or_else(|| AppError::invalid("a picture in it is damaged"))?);
-        }
-        graphic.visit_images(&mut |asset| {
-            let place = usize::try_from(asset.0).unwrap_or(usize::MAX);
-            if let Some(real) = place.checked_sub(1).and_then(|place| assets.get(place)) {
-                *asset = *real;
-            }
-        });
+        let assets = self.keep_pictures(&pictures)?;
+        take_pictures(&mut graphic, &assets);
         graphic.source = Some(source);
         let before = ids(&graphic);
         let start = start.unwrap_or(self.playhead());
@@ -166,23 +220,18 @@ impl EditorState {
 impl EditorState {
     /// Writes a graphic clip to `path` as SVG, as it is at rest. `data.notes` says what is missing.
     pub fn save_vector(&self, clip: Id, path: &Path) -> Result<Outcome> {
-        let found = self.project().clip(clip);
-        let kind = found.map(|clip| &clip.kind);
-        let Some(ClipKind::Graphic(graphic)) = kind else {
-            return Err(AppError::invalid("this clip is no graphic"));
-        };
         if self.folder().is_some_and(|folder| path.starts_with(folder)) {
             return Err(AppError::invalid(
                 "choose a place outside of the project folder",
             ));
         }
-        let (text, notes) = svg::write(graphic, &reframe_render::text_shape);
+        let (text, notes) = self.graphic_as_svg(clip)?;
         std::fs::write(path, text).map_err(|error| AppError::io("writing the file", error))?;
         Ok(Outcome::data(json!({ "notes": notes })))
     }
 }
 
-fn keep(picture: &[u8]) -> std::io::Result<tempfile::TempPath> {
+pub(crate) fn keep(picture: &[u8]) -> std::io::Result<tempfile::TempPath> {
     let ending = match picture.starts_with(&[0xff, 0xd8]) {
         true => ".jpg",
         false => ".png",

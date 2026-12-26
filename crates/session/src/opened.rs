@@ -15,6 +15,8 @@ pub struct Opened {
     pub files: Vec<PathBuf>,
     /// The only file, when it is a picture: it may be a photo to work on.
     pub photo: Option<PathBuf>,
+    /// The only file, when it is an SVG: a design to work on.
+    pub drawing: Option<PathBuf>,
 }
 
 /// Reads the arguments that are no options. Paths are taken from `folder` on, where the app was started. A
@@ -42,6 +44,13 @@ pub fn opened_with(arguments: &[String], folder: &Path) -> Opened {
         && ProjectStore::media_kind(file) == Some(AssetKind::Image)
     {
         opened.photo = Some(file.clone());
+    }
+    if let [file] = &opened.files[..]
+        && file
+            .extension()
+            .is_some_and(|ending| ending.eq_ignore_ascii_case("svg"))
+    {
+        opened.drawing = Some(file.clone());
     }
     opened
 }
@@ -72,6 +81,8 @@ mod tests {
         // One picture may be a photo to work on; several, or a video, are media.
         assert_eq!(open(&["a.JPG"]).photo, Some(dir.path().join("a.JPG")));
         assert_eq!(open(&["a.jpg", "b.jpg"]).photo, None);
+        assert_eq!(open(&["a.svg"]).drawing, Some(dir.path().join("a.svg")));
+        assert_eq!(open(&["a.svg", "b.jpg"]).drawing, None);
         assert_eq!(open(&["gone.mp4"]).photo, None);
         for argument in ["My film", "My film/project.json"] {
             let opened = open(&["a b.mp4", argument]);

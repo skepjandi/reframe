@@ -493,6 +493,8 @@ pub struct ExportJson {
     pub fraction: f64,
     pub output: Option<String>,
     pub error: Option<String>,
+    /// What in the files is not as in the project.
+    pub notes: Vec<String>,
 }
 
 // ---------------------------------------------------------------- registries

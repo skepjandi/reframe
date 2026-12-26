@@ -274,6 +274,10 @@ impl EditorState {
         Ok(Outcome::data(json!({ "clip": id.0 })))
     }
 
+    pub(crate) fn open_graphic_clip(&self) -> Option<Id> {
+        self.drawing.clip
+    }
+
     pub fn close_graphic(&mut self) {
         self.stop_cropping();
         self.close_brush();

@@ -3,6 +3,7 @@
 
 pub mod app_args;
 pub mod background;
+pub mod clipboard;
 pub mod device;
 pub mod editor;
 pub mod language;

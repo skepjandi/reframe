@@ -35,6 +35,15 @@ All files are made in a folder beside the target. Only when nothing is wrong do 
 - Every language becomes a folder. Words that leave the picture, lie on others, or grow out of the shape they stand in are reported. This can be passed over; the rules cannot.
 - `reframe stills <project> --out <folder>` does the same without the app. `--camera without-place` or `all` keeps what a camera wrote into a photo (in the app: *Thumbnails and pictures*); otherwise nothing of it goes out. This works for JPEG, PNG, WebP and TIFF originals, not for HEIC.
 
+**SVG and PDF** (#313). *Export* in a photo or a design asks for the format first: PNG, JPEG, WebP, SVG or PDF; which pictures; and how large. A PDF is one file with a page for each still, and one pixel is one point.
+
+- Shapes, charts and text stay what they are. Photos, and what the format has no words for, are pictures in the file at three times their size (a photo with up to as many pixels as it has). `render/src/graphic/parts.rs` draws them, so they look as in the export; shadows lie under their shapes as pictures of their own. Whatever a user might not expect is said after the export.
+- Text in a PDF can be selected and searched. When a font says that it may not be put into documents (`OS/2` `fsType`), its letters are shapes, and the app says so.
+- *Only the selected layers* cuts to what can be seen of them, without the background. *Copy as a picture* and *Copy as SVG* do the same for the clipboard, and an SVG from there is pasted into the open graphic after the checks of an import.
+- *Use in the video* puts a copy of a still on the timeline.
+- On the command line: `reframe stills <project> --out <folder> --format pdf`, `--still 5 --layers 7 --scale 3`, and `reframe new <folder> --kind design --drawing logo.svg`.
+- `cargo test -p reframe-render --test pdf -- --ignored` compares a page with what Poppler shows of it.
+
 **App previews** are videos: the export preset *App Store preview* gives them Apple's size, bit rate and frame rate, and refuses a video of another shape or one that is not 15 to 30 seconds long.
 
 ## The canvas

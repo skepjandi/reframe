@@ -137,6 +137,7 @@ choose a point first
 choose a size
 choose either CRF or bitrate, not both
 choose some letters first
+choose the still that the layers are in
 choose two ends first
 clip %1 cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track
 clip %1 does not exist
@@ -203,6 +204,7 @@ invalid model manifest: %1
 invalid parameter `%1`: %2
 invalid render options: %1
 invalid shape: %1
+it cannot be this small or large
 it could not be read: %1
 it does not begin with a front matter between two lines of ---
 it does not say what it is for: the description is missing
@@ -293,6 +295,7 @@ nothing was added
 nothing was copied
 only a clip of a video or sound can be tightened
 only a clip of a video or sound has sound
+only a design begins with an SVG file
 only a grouped clip can be ungrouped
 only a mask can be turned over
 only a path or a shape has points
@@ -303,6 +306,7 @@ only shapes and texts can become a path
 only text in one colour, without outline, shadow, box or emoji, can become a path
 only travel goes from or to a node
 open a graphic first
+open a picture first
 open a still first
 open the brush first
 open the points of a path first
@@ -393,6 +397,7 @@ that track does not exist
 that video has too many frames to analyse
 the %1 preset has no colours to choose
 the %1 preset has no video stream to rate-control
+the PDF could not be made: %1
 the address is not allowed
 the address is not usable: %1
 the animation cannot be changed: %1
@@ -449,6 +454,7 @@ the output is too large
 the patch does not match the project it is applied to
 the path has no points
 the picture could not be kept
+the picture for the clipboard
 the picture is empty
 the preset %1 gives an invalid %2
 the preview scale must be 0.05 to 1, got %1
@@ -527,11 +533,13 @@ there is no export preset %1
 there is no filter %1
 there is no free folder name for the clips
 there is no free name for the picture
+there is no graphic
 there is no kind of project %1
 there is no line there
 there is no mask shape %1
 there is no network
 there is no next caption cue to merge
+there is no picture
 there is no picture at this moment
 there is no picture to pick a colour from
 there is no place for settings
@@ -559,13 +567,13 @@ there is nothing to discard
 there is nothing to export
 there is nothing to import
 there is nothing to recover
+there is nothing to see in what is selected
 these clips are not linked
 these files are there already: %1
 these models are installed already
 this app cannot download models
 this clip has no %1
 this clip is in no group
-this clip is no graphic
 this clip is not linked
 this conversation is full; start a new one
 this file has no sound
@@ -580,6 +588,7 @@ this is not a brand kit: %1
 this is not a sound
 this is not a template: %1
 this is not what was shown; look at the models again
+this is too large
 this model is not available with this key
 this model is not being downloaded
 this model is not installed

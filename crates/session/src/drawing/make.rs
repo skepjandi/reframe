@@ -272,6 +272,32 @@ impl EditorState {
         })
     }
 
+    /// Puts a drawing into the open graphic: in its middle, and not larger than it.
+    pub(crate) fn put_drawing(&mut self, drawing: Graphic) -> Result<Outcome> {
+        let Graphic {
+            nodes,
+            width,
+            height,
+            ..
+        } = drawing;
+        let [w, h] = self.arranger(|arranger, _| arranger.frame)?;
+        let scale = (w / width).min(h / height).min(1.0);
+        let (x, y) = ((w - width) / 2.0, (h - height) / 2.0);
+        let node = Node {
+            name: "SVG".into(),
+            scale_x: scale,
+            scale_y: scale,
+            ..Node::new(NodeKind::Group {
+                stack: None,
+                clip: false,
+                combine: None,
+                children: nodes,
+            })
+            .at(x, y, width, height)
+        };
+        self.add_drawn(node)
+    }
+
     fn add_drawn(&mut self, node: Node) -> Result<Outcome> {
         let copied = Copied {
             nodes: vec![node],

@@ -9,11 +9,11 @@ use std::path::PathBuf;
 use reframe_core::brand::TypeRole;
 use reframe_core::color::Role;
 use reframe_core::graphic::control::{Control, ControlKind};
-use reframe_core::graphic::{Graphic, Hold, Node, NodeKind, Pin};
+use reframe_core::graphic::{Fit, Graphic, Hold, Node, NodeKind, Paint, Pin};
 use reframe_core::still::purpose::{self, Covered, Purpose};
-use reframe_core::still::{Guides, Still, Translation, Words};
+use reframe_core::still::{Guides, Still, Translation, Words, nearest_size};
 use reframe_core::text::{Align, Shadow, TextContent};
-use reframe_core::{Id, Operation, Project, Rgba, Ticks};
+use reframe_core::{ClipKind, Id, Operation, Project, Rgba, Ticks};
 use reframe_render::{RenderOptions, Renderer, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ use crate::state::EditorState;
 use moments::MomentJob;
 pub(crate) use moments::without_words;
 pub use moments::{Moment, Room};
-pub use write::StillExport;
+pub use write::{Output, StillExport, Written};
 
 /// A picture of the video is kept as a JPEG of this quality.
 const QUALITY: u8 = 95;
@@ -54,8 +54,8 @@ pub fn export(
     wanted: StillExport,
     cancel: &reframe_media::CancelToken,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<String> {
-    write::Job::new(project, root.to_owned(), wanted)?.run(cancel, progress)
+) -> Result<Written> {
+    write::Job::new(project, root.to_owned(), wanted, None)?.run(cancel, progress)
 }
 
 /// What a new still is made from.
@@ -590,9 +590,125 @@ impl EditorState {
     /// Writes stills to files, in the background and with the progress of an export. Nothing is
     /// written when one of them breaks a rule.
     pub fn export_stills(&mut self, wanted: StillExport) -> Result<()> {
-        let job = write::Job::new(self.project(), self.root(), wanted)?;
+        self.stop_cropping();
+        let cutout = self.cutout_for_stills()?;
+        let job = write::Job::new(self.project(), self.root(), wanted, cutout)?;
         let folder: PathBuf = job.folder().to_owned();
         self.write_files(folder, move |cancel, progress| job.run(cancel, progress))
+    }
+
+    /// The selected layers, or the open still when none are, as a file for the clipboard: a PNG in the
+    /// folder for temporary files, or the text of an SVG.
+    pub fn copy_as(&mut self, svg: bool, scale: f64) -> Result<Outcome> {
+        let clip = self.open_graphic_clip();
+        let clip = clip.ok_or_else(|| AppError::state("open a graphic first"))?;
+        let job = self.job_for(clip, self.selected_nodes().to_vec(), scale)?;
+        Ok(Outcome::data(match svg {
+            true => {
+                let (text, notes) = job.text()?;
+                json!({ "text": text, "notes": notes })
+            }
+            false => {
+                let file = job.picture()?;
+                json!({ "file": file.display().to_string() })
+            }
+        }))
+    }
+
+    pub(crate) fn graphic_as_svg(&self, clip: Id) -> Result<(String, Vec<String>)> {
+        self.job_for(clip, Vec::new(), 1.0)?.text()
+    }
+
+    /// Layers of a graphic, of a still or on the timeline, on their way to one file.
+    fn job_for(&self, clip: Id, layers: Vec<Id>, scale: f64) -> Result<write::Job> {
+        let mut project = self.project().clone();
+        let still = match project.still_of(clip) {
+            Some(still) => still.id,
+            None => {
+                let still = self.as_still(clip)?;
+                let id = still.id;
+                project.stills.push(still);
+                id
+            }
+        };
+        let graphic = project.still(still).and_then(|still| still.graphic());
+        let cuts = graphic.is_some_and(|graphic| graphic.cuts_out());
+        let cutout = cuts.then(|| self.export_cutout()).transpose()?;
+        let wanted = StillExport {
+            stills: vec![still],
+            layers,
+            scale: Some(scale),
+            ..StillExport::default()
+        };
+        Ok(write::Job::new_for_clipboard(
+            project,
+            self.root(),
+            wanted,
+            cutout,
+        ))
+    }
+
+    /// A graphic of the timeline as a still of the size of the video.
+    fn as_still(&self, clip: Id) -> Result<Still> {
+        let found = self.project().clip(clip).map(|clip| &clip.kind);
+        let Some(ClipKind::Graphic(graphic)) = found else {
+            return Err(AppError::state("open a graphic first"));
+        };
+        let canvas = &self.project().canvas;
+        let (width, height) = match graphic.fit {
+            Fit::Own => nearest_size(graphic.width, graphic.height),
+            Fit::Canvas => (canvas.width, canvas.height),
+        };
+        let mut still = Still::new("Graphic", width, height, (**graphic).clone());
+        still.id = Id(self.project().next_id());
+        still.background = Rgba::new(0, 0, 0, 0);
+        Ok(still)
+    }
+
+    /// Puts a still on the timeline at the playhead, as a graphic that can be moved. The still stays as it
+    /// is, and does not follow what is done to the clip.
+    pub fn still_to_video(&mut self, still: Option<Id>) -> Result<Outcome> {
+        let open = self.stills.open.as_ref().map(|(id, _)| *id);
+        let id = still.or(open);
+        let id = id.ok_or_else(|| AppError::state("open a picture first"))?;
+        let still = self.project().still(id).cloned();
+        let still = still.ok_or_else(|| AppError::missing(format!("still {id} does not exist")))?;
+        let start = self.playhead();
+        let length = crate::media::STILL_DURATION;
+        let (track, mut ops) = self.overlay_for(start, length, None);
+        let mut kind = still.clip.kind.clone();
+        if let ClipKind::Graphic(graphic) = &mut kind
+            && still.background.a > 0
+        {
+            graphic.nodes.insert(
+                0,
+                Node {
+                    name: "Background".into(),
+                    fill: Some(Paint::solid(still.background)),
+                    pin: Pin {
+                        x: Hold::Stretch,
+                        y: Hold::Stretch,
+                    },
+                    ..Node::new(NodeKind::Rectangle { corner_radius: 0.0 }).at(
+                        0.0,
+                        0.0,
+                        graphic.width,
+                        graphic.height,
+                    )
+                },
+            );
+        }
+        ops.push(Operation::AddClip {
+            track,
+            kind,
+            start,
+            duration: length,
+            trim_in: Ticks::ZERO,
+        });
+        let made = self.batch(ops)?;
+        self.open_still(None, None)?;
+        self.selecting(made.clone());
+        Ok(made)
     }
 
     pub(crate) fn stills_snapshot(&self) -> Vec<StillJson> {

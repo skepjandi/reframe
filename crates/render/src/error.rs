@@ -20,6 +20,11 @@ pub enum RenderError {
     /// A clip, background or LUT names an asset whose file is not in the project folder.
     #[error("asset {asset} is missing: {path} does not exist")]
     MissingMedia { asset: u64, path: PathBuf },
+    /// There is no graphic to take apart.
+    #[error("there is no picture")]
+    NoPicture,
+    #[error("the PDF could not be made: {0}")]
+    Pdf(String),
     /// The asset path resolves outside the project folder (a symlink or a hostile project).
     #[error("asset {asset}: {path} resolves outside the project folder")]
     PathEscape { asset: u64, path: PathBuf },

@@ -84,6 +84,9 @@ enum Command {
         /// The picture that a photo project begins with.
         #[arg(long, required_if_eq("kind", "photo"))]
         photo: Option<PathBuf>,
+        /// An SVG file that a design begins with. It gives the size.
+        #[arg(long, conflicts_with = "photo")]
+        drawing: Option<PathBuf>,
         /// Frame rate as an integer or NUM/DEN, e.g. 30 or 30000/1001.
         #[arg(long, default_value = "30", value_parser = parse_fps)]
         fps: FrameRate,
@@ -149,21 +152,8 @@ enum Command {
     #[cfg(feature = "render")]
     Stills {
         folder: PathBuf,
-        /// The folder to write to.
-        #[arg(long)]
-        out: PathBuf,
-        /// png, jpeg or webp; without it, what each one is for decides.
-        #[arg(long)]
-        format: Option<String>,
-        /// Write also when words are cut off or lie on one another.
-        #[arg(long)]
-        anyway: bool,
-        /// Replace files with the same names.
-        #[arg(long)]
-        replace: bool,
-        /// What the camera wrote into a photo: none, without-place or all. For a still with one photo.
-        #[arg(long, value_parser = render_cmd::parse_camera, default_value = "none")]
-        camera: reframe_media::CameraData,
+        #[command(flatten)]
+        args: render_cmd::StillArgs,
     },
     /// Export the project to a video, audio or GIF file (read-only on the project).
     #[cfg(feature = "render")]
@@ -408,8 +398,9 @@ fn run(command: Command) -> Result<(), String> {
             kind,
             size,
             photo,
+            drawing,
             fps,
-        } => new_project(&folder, name, kind, size, photo, fps),
+        } => new_project(&folder, name, kind, size, (photo, drawing), fps),
         Command::Info { folder } => info(&folder),
         Command::Import { folder, file } => import(&folder, &file),
         Command::Ops {
@@ -446,14 +437,7 @@ fn run(command: Command) -> Result<(), String> {
             clear,
         } => camera_move(&folder, clip, preset.as_deref(), clear),
         #[cfg(feature = "render")]
-        Command::Stills {
-            folder,
-            out,
-            format,
-            anyway,
-            replace,
-            camera,
-        } => render_cmd::stills(&folder, &out, format.as_deref(), anyway, replace, camera),
+        Command::Stills { folder, args } => render_cmd::stills(&folder, args),
         #[cfg(feature = "render")]
         Command::Render {
             folder,
@@ -631,7 +615,7 @@ fn new_project(
     name: Option<String>,
     kind: ProjectKind,
     size: (u32, u32),
-    photo: Option<PathBuf>,
+    (photo, drawing): (Option<PathBuf>, Option<PathBuf>),
     fps: FrameRate,
 ) -> Result<(), String> {
     let wanted = reframe_session::begin::NewProject {
@@ -640,6 +624,7 @@ fn new_project(
         size: Some(size),
         fps,
         photo,
+        drawing,
         purpose: None,
     };
     wanted.in_folder(folder, None).map_err(|e| e.to_string())?;
@@ -653,7 +638,7 @@ fn new_project(
     name: Option<String>,
     kind: ProjectKind,
     (width, height): (u32, u32),
-    _photo: Option<PathBuf>,
+    _files: (Option<PathBuf>, Option<PathBuf>),
     frame_rate: FrameRate,
 ) -> Result<(), String> {
     if kind != ProjectKind::Video {

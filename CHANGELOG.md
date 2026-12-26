@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): designs as SVG and PDF, and SVG as a design
+
+**Area:** `feat(graphics)`, `feat(app)`, `feat(cli)`
+
+- **Export** in a photo or a design asks how: PNG, JPEG, WebP, **SVG** or **PDF**, at 1×, 2×, 3× or a width you type. A PDF has a page for each picture, and its text can be selected (#313).
+- **Only the selected layers**, cut to their size. *Copy as a picture* and *Copy as SVG* put them on the clipboard; an SVG on the clipboard can be pasted.
+- An SVG file opened with reframe becomes a design of its size. Files from Illustrator are no longer refused for their `DOCTYPE` line.
+- *Use in the video* puts a picture on the timeline.
+- On the command line: `reframe stills --format pdf`, `--still`, `--layers`, `--scale`, and `reframe new --drawing`.
+
 ### feat(graphics): paint, hide and repair with a brush
 
 **Area:** `feat(graphics)`, `feat(app)`

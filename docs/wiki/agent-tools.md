@@ -477,4 +477,6 @@ Effect: file.
 | `close_dictation` | only the user switches the microphone on |
 | `import_vector` | only the user picks files |
 | `save_vector` | only the user picks files |
+| `copy_as` | the clipboard is the user's |
+| `still_to_video` | for working on the picture by hand; the operations under it are the same |
 | `cancel_export` | stopping the turn stops its tools |

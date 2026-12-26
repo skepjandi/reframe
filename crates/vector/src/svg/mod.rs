@@ -9,7 +9,7 @@ mod write;
 #[cfg(test)]
 mod tests;
 
-pub use write::{write, write_with_media};
+pub use write::{Picture, Whole, write, write_whole, write_with_media};
 
 use std::collections::BTreeMap;
 
@@ -41,6 +41,7 @@ fn read_file(file: &[u8], media: Option<&Media>) -> Result<Imported, VectorError
         std::str::from_utf8(file).map_err(|_| VectorError::NotReadable("it is not UTF-8 text"))?;
     // A byte order mark is allowed in front of the XML; the XML parser would not skip it.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = &guard::without_plain_doctype(text);
     let scan = guard::check(text, media.is_some())?;
     read::build(text, &scan, media)
 }

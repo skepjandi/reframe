@@ -4,14 +4,20 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use reframe_core::graphic::NodeKind;
-use reframe_core::still::Still;
+use reframe_core::canvas::Background;
+use reframe_core::graphic::layout::Placed;
+use reframe_core::graphic::{Fit, Node, NodeKind};
 use reframe_core::still::purpose::{Format, Made};
-use reframe_core::{Id, Project, Ticks};
+use reframe_core::still::{Still, fits};
+use reframe_core::{ClipKind, Id, Project, Rgba, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{CameraData, CancelToken, camera_data, encode_picture_with, kept_camera_data};
-use reframe_render::{RenderOptions, Renderer, node_places};
+use reframe_render::{
+    CutoutResolver, RenderOptions, Renderer, Sheet, node_places, part_of, visible_part,
+};
+use reframe_vector::svg;
 
 use crate::check::still_flaws;
 use crate::error::{AppError, Result};
@@ -30,13 +36,53 @@ pub struct StillExport {
     pub stills: Vec<Id>,
     pub folder: PathBuf,
     /// Without one, what the purpose takes; PNG when there is none.
-    pub format: Option<Format>,
+    pub format: Option<Output>,
+    /// Only these layers of a single still, cut to their size and without its background.
+    pub layers: Vec<Id>,
+    /// How many times larger than it is.
+    pub scale: Option<f64>,
     /// Write also when words are cut off or lie on one another. Rules hold in any case.
     pub anyway: bool,
     /// Put new files in the place of old ones with the same names.
     pub replace: bool,
     /// What the camera wrote into a photo, for a still with just one.
     pub camera: CameraData,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    Pixels(Format),
+    Svg,
+    /// One file with a page for each still.
+    Pdf,
+}
+
+impl Output {
+    pub fn parse(name: &str) -> Option<Output> {
+        let name = name.to_ascii_lowercase();
+        let pixels = |format: &Format| format.name().eq_ignore_ascii_case(&name);
+        match name.as_str() {
+            "svg" => Some(Output::Svg),
+            "pdf" => Some(Output::Pdf),
+            _ => Format::ALL.into_iter().find(pixels).map(Output::Pixels),
+        }
+    }
+}
+
+/// Where the files went, and what in them is not as in the project.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Written {
+    pub place: String,
+    pub notes: Vec<String>,
+}
+
+impl From<String> for Written {
+    fn from(place: String) -> Written {
+        Written {
+            place,
+            notes: Vec::new(),
+        }
+    }
 }
 
 /// One picture of a still in one language.
@@ -52,6 +98,7 @@ pub struct Job {
     project: Project,
     root: PathBuf,
     wanted: StillExport,
+    cutout: Option<Arc<dyn CutoutResolver>>,
 }
 
 /// The name of a file as messages say it: with `/` on every system.
@@ -98,6 +145,116 @@ fn pages<'a>(stills: &[&'a Still]) -> Vec<Page<'a>> {
         }
     }
     out
+}
+
+/// A still as a project that shows only it. A graphic that keeps its own size lies in the middle of one that
+/// is as large as the still, so that all of it can be enlarged.
+fn shown(still: &Still, project: &Project, language: Option<&str>) -> Project {
+    let mut shown = still.as_project(project, language);
+    let group = shown.alloc_id();
+    let (w, h) = (f64::from(still.width), f64::from(still.height));
+    let clip = shown.timeline.main.clips.first_mut();
+    if let Some(ClipKind::Graphic(graphic)) = clip.map(|clip| &mut clip.kind)
+        && graphic.fit == Fit::Own
+    {
+        let own = [graphic.width, graphic.height];
+        let nodes = std::mem::take(&mut graphic.nodes);
+        let kind = NodeKind::Group {
+            stack: None,
+            clip: false,
+            combine: None,
+            children: nodes,
+        };
+        let (x, y) = ((w - own[0]) / 2.0, (h - own[1]) / 2.0);
+        graphic.nodes.push(Node {
+            id: group,
+            ..Node::new(kind).at(x, y, own[0], own[1])
+        });
+        (graphic.width, graphic.height, graphic.fit) = (w, h, Fit::Canvas);
+    }
+    shown
+}
+
+fn said_once(notes: &mut Vec<String>, more: Vec<String>) {
+    for note in more {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+}
+
+fn put(making: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
+    let to = making.join(file);
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(|e| AppError::io(parent.display().to_string(), e))?;
+    }
+    fs::write(&to, bytes).map_err(|e| AppError::io(to.display().to_string(), e))
+}
+
+/// The only graphic of a project as an SVG file, and what is not in it.
+pub(crate) fn as_svg(
+    shown: &Project,
+    renderer: &Renderer,
+    view: Option<[u32; 4]>,
+    scale: f64,
+) -> Result<(String, Vec<String>)> {
+    let clip = shown.timeline.main.clips.first();
+    let Some(ClipKind::Graphic(graphic)) = clip.map(|clip| &clip.kind) else {
+        return Err(AppError::state("there is no graphic"));
+    };
+    let background = match shown.canvas.background {
+        Background::Solid(ground) => ground,
+        _ => Rgba::new(0, 0, 0, 0),
+    };
+    let mut failed = None;
+    let written = renderer.parts(shown, |parts| {
+        let mut pictures = |placed: &Placed<'_>, beside: &[Placed<'_>], only_shadow: bool| {
+            let drawn = parts.picture(placed, beside, None, only_shadow);
+            let file = drawn.map(|drawn| {
+                let drawn = drawn?;
+                let format = match is_see_through(&drawn.frame) {
+                    true => reframe_media::PictureFormat::Png,
+                    false => reframe_media::PictureFormat::Jpeg,
+                };
+                let file = reframe_media::encode_picture(&drawn.frame, format, QUALITIES[0]);
+                Some(file.map(|file| svg::Picture {
+                    area: drawn.area,
+                    file,
+                }))
+            });
+            match file {
+                Ok(None) => None,
+                Ok(Some(Ok(picture))) => Some(picture),
+                Ok(Some(Err(error))) => {
+                    failed = Some(AppError::from(error));
+                    None
+                }
+                Err(error) => {
+                    failed = Some(AppError::from(error));
+                    None
+                }
+            }
+        };
+        Ok(svg::write_whole(
+            graphic,
+            svg::Whole {
+                canvas: [
+                    f64::from(shown.canvas.width),
+                    f64::from(shown.canvas.height),
+                ],
+                view: view.map(|view| view.map(f64::from)),
+                scale,
+                background,
+                letters: &reframe_render::text_shape,
+                measure: &reframe_render::node_text_size,
+                pictures: &mut pictures,
+            },
+        ))
+    })?;
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(written),
+    }
 }
 
 fn is_see_through(frame: &Frame) -> bool {
@@ -164,7 +321,27 @@ fn out_of_shape(still: &Still, project: &Project, language: &str) -> Vec<String>
 }
 
 impl Job {
-    pub fn new(project: &Project, root: PathBuf, wanted: StillExport) -> Result<Job> {
+    /// Of a still that is in `project`, and layers that are in it. Without a folder it writes no files.
+    pub fn new_for_clipboard(
+        project: Project,
+        root: PathBuf,
+        wanted: StillExport,
+        cutout: Option<Arc<dyn CutoutResolver>>,
+    ) -> Job {
+        Job {
+            project,
+            root,
+            wanted,
+            cutout,
+        }
+    }
+
+    pub fn new(
+        project: &Project,
+        root: PathBuf,
+        wanted: StillExport,
+        cutout: Option<Arc<dyn CutoutResolver>>,
+    ) -> Result<Job> {
         if let Some(lost) = wanted
             .stills
             .iter()
@@ -175,6 +352,13 @@ impl Job {
         if project.stills.is_empty() {
             return Err(AppError::state("the project has no stills"));
         }
+        if !wanted.layers.is_empty() && wanted.stills.len() != 1 {
+            return Err(AppError::invalid("choose the still that the layers are in"));
+        }
+        let known = |scale: f64| (0.01..=100.0).contains(&scale);
+        if !wanted.scale.is_none_or(known) {
+            return Err(AppError::invalid("it cannot be this small or large"));
+        }
         if !wanted.folder.is_absolute() {
             return Err(AppError::invalid("choose a folder"));
         }
@@ -182,6 +366,7 @@ impl Job {
             project: project.clone(),
             root,
             wanted,
+            cutout,
         })
     }
 
@@ -191,7 +376,7 @@ impl Job {
 
     /// Makes, checks and moves the files; returns the folder. `progress` gets how many are done and
     /// how many there are.
-    pub fn run(&self, cancel: &CancelToken, progress: &mut dyn FnMut(u64, u64)) -> Result<String> {
+    pub fn run(&self, cancel: &CancelToken, progress: &mut dyn FnMut(u64, u64)) -> Result<Written> {
         let folder = &self.wanted.folder;
         let new = !folder.exists();
         let making = folder.with_extension("making");
@@ -201,32 +386,38 @@ impl Job {
         };
         let _ = fs::remove_dir_all(&making);
         fs::create_dir_all(&making).map_err(failed(&making))?;
-        let made = self.make(&making, cancel, progress).and_then(|files| {
-            if !self.wanted.replace {
-                let old = files.iter().filter(|file| folder.join(file).exists());
-                let old: Vec<String> = old.map(|file| said(file)).collect();
-                if !old.is_empty() {
-                    return Err(AppError::invalid(format!(
-                        "these files are there already: {}",
-                        old.join(", ")
-                    )));
+        let mut notes = Vec::new();
+        let made = self
+            .make(&making, cancel, progress, &mut notes)
+            .and_then(|files| {
+                if !self.wanted.replace {
+                    let old = files.iter().filter(|file| folder.join(file).exists());
+                    let old: Vec<String> = old.map(|file| said(file)).collect();
+                    if !old.is_empty() {
+                        return Err(AppError::invalid(format!(
+                            "these files are there already: {}",
+                            old.join(", ")
+                        )));
+                    }
                 }
-            }
-            for file in &files {
-                let to = folder.join(file);
-                if let Some(parent) = to.parent() {
-                    fs::create_dir_all(parent).map_err(failed(parent))?;
+                for file in &files {
+                    let to = folder.join(file);
+                    if let Some(parent) = to.parent() {
+                        fs::create_dir_all(parent).map_err(failed(parent))?;
+                    }
+                    fs::rename(making.join(file), &to).map_err(failed(&to))?;
                 }
-                fs::rename(making.join(file), &to).map_err(failed(&to))?;
-            }
-            Ok(())
-        });
+                Ok(())
+            });
         let _ = fs::remove_dir_all(&making);
         if made.is_err() && new {
             // Only when it is empty.
             let _ = fs::remove_dir(folder);
         }
-        made.map(|()| folder.display().to_string())
+        made.map(|()| Written {
+            place: folder.display().to_string(),
+            notes,
+        })
     }
 
     /// The files in `making`, by their names in it, or everything that is wrong with them.
@@ -235,16 +426,19 @@ impl Job {
         making: &Path,
         cancel: &CancelToken,
         progress: &mut dyn FnMut(u64, u64),
+        notes: &mut Vec<String>,
     ) -> Result<Vec<PathBuf>> {
         let wanted = &self.wanted.stills;
         let stills = self.project.stills.iter();
         let stills: Vec<&Still> = stills
             .filter(|still| wanted.is_empty() || wanted.contains(&still.id))
             .collect();
-        let renderer = Renderer::new(&self.root, RenderOptions::default())?;
+        let renderer = self.renderer()?;
         let pages = pages(&stills);
         let mut problems: Vec<String> = Vec::new();
         let mut files = Vec::new();
+        // The pages of each language, for a PDF.
+        let mut sheets: BTreeMap<Option<&str>, Vec<Sheet>> = BTreeMap::new();
         // The files of each set in each language, by what they are for.
         let mut counts: BTreeMap<(&str, Option<&str>, &str), usize> = BTreeMap::new();
         for (done, page) in pages.iter().enumerate() {
@@ -252,16 +446,44 @@ impl Job {
                 return Err(AppError::Media(reframe_media::MediaError::Cancelled));
             }
             let still = page.still;
-            let shown = still.as_project(&self.project, page.language);
+            let mut shown = shown(still, &self.project, page.language);
             let called = said(&page.stem);
-            if !self.wanted.anyway {
+            // A part is taken as it is.
+            if !self.wanted.anyway && self.wanted.layers.is_empty() {
                 let mut flaws = still_flaws(&shown, &self.root, cancel)?;
                 if let Some(language) = page.language {
                     flaws.extend(out_of_shape(still, &self.project, language));
                 }
                 problems.extend(flaws.into_iter().map(|flaw| format!("{called}: {flaw}")));
             }
-            let picture = renderer.render_frame(&shown, Ticks::ZERO)?;
+            let view = self.only_layers(&mut shown, &renderer)?;
+            let mut write = |file: PathBuf, bytes: &[u8]| {
+                put(making, &file, bytes)?;
+                files.push(file);
+                Ok::<_, AppError>(())
+            };
+            match self.wanted.format {
+                Some(Output::Svg) => {
+                    let (text, missing) = as_svg(&shown, &renderer, view, self.scale())?;
+                    said_once(notes, missing);
+                    let mut name = page.stem.clone().into_os_string();
+                    name.push(".svg");
+                    write(name.into(), text.as_bytes())?;
+                    progress(done as u64 + 1, pages.len() as u64);
+                    continue;
+                }
+                Some(Output::Pdf) => {
+                    sheets.entry(page.language).or_default().push(Sheet {
+                        project: shown,
+                        view,
+                        scale: self.scale(),
+                    });
+                    progress(done as u64 + 1, pages.len() as u64);
+                    continue;
+                }
+                _ => {}
+            }
+            let picture = self.pixels(shown, &renderer, view)?;
             let exif = self.camera_data(still);
             for index in 0..still.slices {
                 let part = match still.slices {
@@ -285,15 +507,21 @@ impl Job {
                         problems.push(format!("{}: {rule}", said(&file)));
                     }
                 }
-                let to = making.join(&file);
-                if let Some(parent) = to.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| AppError::io(parent.display().to_string(), e))?;
-                }
-                fs::write(&to, bytes).map_err(|e| AppError::io(to.display().to_string(), e))?;
-                files.push(file);
+                write(file, &bytes)?;
             }
             progress(done as u64 + 1, pages.len() as u64);
+        }
+        for (language, sheets) in sheets {
+            let name = match stills.as_slice() {
+                [still] => &still.name,
+                _ => &self.project.name,
+            };
+            let (bytes, missing) = renderer.pdf(&sheets, name)?;
+            said_once(notes, missing);
+            let mut file: PathBuf = language.into_iter().collect();
+            file.push(format!("{}.pdf", file_stem(name, "pictures")));
+            put(making, &file, &bytes)?;
+            files.push(file);
         }
         // Choosing one of a set writes a part of it on purpose.
         for ((set, language, purpose), count) in counts.iter().filter(|_| wanted.is_empty()) {
@@ -315,6 +543,99 @@ impl Job {
             "Nothing was written.\n{}",
             problems.join("\n")
         )))
+    }
+
+    fn renderer(&self) -> Result<Renderer> {
+        Ok(match &self.cutout {
+            Some(cutout) => Renderer::with_cutout_resolver(
+                &self.root,
+                RenderOptions::default(),
+                Arc::clone(cutout),
+            )?,
+            None => Renderer::new(&self.root, RenderOptions::default())?,
+        })
+    }
+
+    /// The only still that is wanted, as it is shown.
+    fn single(&self, renderer: &Renderer) -> Result<(Project, Option<[u32; 4]>)> {
+        let still = self.wanted.stills.first();
+        let still = still.and_then(|id| self.project.still(*id));
+        let still = still.ok_or_else(|| AppError::state("open a picture first"))?;
+        let mut shown = shown(still, &self.project, None);
+        let view = self.only_layers(&mut shown, renderer)?;
+        Ok((shown, view))
+    }
+
+    pub fn text(&self) -> Result<(String, Vec<String>)> {
+        let renderer = self.renderer()?;
+        let (shown, view) = self.single(&renderer)?;
+        as_svg(&shown, &renderer, view, self.scale())
+    }
+
+    /// A PNG in the folder for temporary files.
+    pub fn picture(&self) -> Result<PathBuf> {
+        let renderer = self.renderer()?;
+        let (shown, view) = self.single(&renderer)?;
+        let picture = self.pixels(shown, &renderer, view)?;
+        let bytes = reframe_media::encode_png(&picture)?;
+        let failed = |error| AppError::io("the picture for the clipboard", error);
+        let mut file = tempfile::Builder::new()
+            .prefix("reframe-copy-")
+            .suffix(".png")
+            .tempfile()
+            .map_err(failed)?;
+        std::io::Write::write_all(&mut file, &bytes).map_err(failed)?;
+        let (_, path) = file.keep().map_err(|error| failed(error.error))?;
+        Ok(path)
+    }
+
+    fn scale(&self) -> f64 {
+        self.wanted.scale.unwrap_or(1.0)
+    }
+
+    /// Leaves only the wanted layers to be seen, and says where they are in pixels of the still. `None` when
+    /// all of it is wanted.
+    fn only_layers(&self, shown: &mut Project, renderer: &Renderer) -> Result<Option<[u32; 4]>> {
+        if self.wanted.layers.is_empty() {
+            return Ok(None);
+        }
+        shown.canvas.background = Background::Solid(Rgba::new(0, 0, 0, 0));
+        for clip in &mut shown.timeline.main.clips {
+            if let ClipKind::Graphic(graphic) = &mut clip.kind {
+                graphic.show_only(&self.wanted.layers);
+            }
+        }
+        let picture = renderer.render_frame(shown, Ticks::ZERO)?;
+        visible_part(&picture)
+            .map(Some)
+            .ok_or_else(|| AppError::state("there is nothing to see in what is selected"))
+    }
+
+    /// As large as it is wanted, and only the part in `view`.
+    fn pixels(
+        &self,
+        mut shown: Project,
+        renderer: &Renderer,
+        view: Option<[u32; 4]>,
+    ) -> Result<Frame> {
+        let scale = self.scale();
+        if scale != 1.0 {
+            let side = |side: u32| (f64::from(side) * scale).round().max(1.0) as u32;
+            (shown.canvas.width, shown.canvas.height) =
+                (side(shown.canvas.width), side(shown.canvas.height));
+            let fits = fits(shown.canvas.width, shown.canvas.height, 1);
+            fits.map_err(|_| AppError::invalid("it cannot be this small or large"))?;
+        }
+        let picture = renderer.render_frame(&shown, Ticks::ZERO)?;
+        let Some([left, top, width, height]) = view else {
+            return Ok(picture);
+        };
+        let at = |v: u32, most: u32| ((f64::from(v) * scale) as u32).min(most - 1);
+        let (left, top) = (at(left, picture.width()), at(top, picture.height()));
+        let side = |v: u32, room: u32| ((f64::from(v) * scale).ceil() as u32).clamp(1, room);
+        let width = side(width, picture.width() - left);
+        let height = side(height, picture.height() - top);
+        Ok(part_of(&picture, [left, top, width, height])?)
     }
 
     /// What is wanted of the data of the only photo in a still.
@@ -340,9 +661,9 @@ impl Job {
         let purpose = still.purpose();
         let see_through = is_see_through(picture);
         let formats: Vec<Format> = match (self.wanted.format, purpose) {
-            (Some(format), _) => vec![format],
+            (Some(Output::Pixels(format)), _) => vec![format],
             (None, Some(purpose)) => purpose.formats.to_vec(),
-            (None, None) => vec![Format::Png],
+            _ => vec![Format::Png],
         };
         let most = purpose.map_or(u64::MAX, |purpose| purpose.bytes);
         let mut last = None;
