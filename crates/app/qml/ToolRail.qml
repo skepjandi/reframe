@@ -28,7 +28,15 @@ FocusScope {
     // (the horizontal phone toolbar uses a taller cell: icon over label, easy to hit with a thumb)
     readonly property real _cell: horizontal && Theme.phone ? Theme.rowTall
             : (Theme.touch ? Theme.hitMinTouch : Theme.controlProminent)
-    readonly property real _cellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
+    readonly property real _nominalCellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
+    readonly property real _cellWidth: {
+        var gap = Theme.space1
+        var overflow = model.length * _nominalCellWidth + Math.max(0, model.length - 1) * gap > width
+        if (!horizontal || !overflow)
+            return _nominalCellWidth
+        var fullCells = Math.floor((width + gap) / (_nominalCellWidth + gap))
+        return Math.max(Theme.hitMinTouch, (width - fullCells * gap) / (fullCells + 0.5))
+    }
     implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
     implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
@@ -82,8 +90,7 @@ FocusScope {
         event.accepted = true
     }
 
-    // The horizontal strip scrolls: nine 64 px cells are wider than a phone screen, and a Grid
-    // larger than its rail simply drew past the window edge.
+    // Horizontal overflow keeps a half-visible trailing cell to show the strip continues.
     Flickable {
         id: strip
         anchors.top: parent.top
