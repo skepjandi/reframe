@@ -170,6 +170,7 @@ ApplicationWindow {
                 entries.push({
                     key: asset.key,
                     name: asset.name,
+                    file: asset.file,
                     pack: pack.id,
                     packName: pack.name,
                     icon: pack.kind === "audio" ? "audio-lines" : (pack.kind === "image" ? "image" : "pipette")

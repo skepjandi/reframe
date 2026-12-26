@@ -77,7 +77,7 @@ QtObject {
     function fileUrl(path) {
         if (!path)
             return ""
-        var slashed = path.replace(/\\/g, "/")
+        var slashed = path.replace(/^\\\\\?\\/, "").replace(/\\/g, "/") // "\\?\" is how Windows says a full path
         return "file://" + (slashed.startsWith("/") ? "" : "/") + encodeURI(slashed).replace(/[?#]/g, encodeURIComponent)
     }
     // The place of a handle on a box, in words.
