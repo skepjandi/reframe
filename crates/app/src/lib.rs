@@ -8,6 +8,7 @@ pub mod editor;
 pub mod language;
 pub mod media_picker;
 pub mod messages;
+pub mod portal;
 pub mod providers;
 pub mod ui_driver;
 pub mod updater;
@@ -148,6 +149,11 @@ where
     // reads one. Qt starts its threads with the application below, and we have started none. On Android
     // there are those of the system, where Qt's own loader sets variables in the same way.
     unsafe { reframe_choose_qml_code() };
+    #[cfg(target_os = "linux")]
+    if let Some(theme) = portal::theme(&|name| std::env::var_os(name)) {
+        // SAFETY: as above, no other thread exists yet that could read the environment.
+        unsafe { std::env::set_var(portal::THEME, theme) };
+    }
     let mut app = app_args::gui_application_with_args(args);
     #[cfg(target_os = "android")]
     share_android_context();
