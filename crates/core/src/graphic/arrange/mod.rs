@@ -18,6 +18,8 @@ use serde_json::{Map, Value, json};
 
 use super::affine::Affine;
 use super::layout::{Measure, Moment, Placed};
+use super::path::Path;
+use super::points::Points;
 use super::{Graphic, Hold, Node, NodeKind, NodeProperty as P, Pin, TextFit};
 use crate::camera::View;
 use crate::clip::{Clip, ClipKind};
@@ -198,7 +200,9 @@ pub struct Spot<'a> {
     room: Room,
     /// What it was shrunk by to stay in the safe area.
     shrink: f64,
-    text_scale: f64,
+    pub text_scale: f64,
+    /// The width at which the lines of a text break, before that scale.
+    pub wrap: f64,
     /// What animations add at this moment.
     turned: f64,
     scaled: f64,
@@ -346,6 +350,7 @@ impl<'a> Arranger<'a> {
                 room,
                 shrink: 1.0,
                 text_scale: part.text_scale,
+                wrap: part.wrap,
                 turned: part.motion.rotation,
                 scaled: part.motion.scale,
                 offset: part.motion.offset(self.frame),
@@ -673,6 +678,59 @@ impl<'a> Arranger<'a> {
         if let Some(held) = &held {
             changes.plain.insert("pin".into(), json!(held.pin));
         }
+        self.write(spot.node, changes)
+    }
+
+    /// The points of a path, or of a shape as if it were one, in units of the graphic.
+    pub fn points(&self, id: Id) -> Option<Points> {
+        let spot = self.spot(id)?;
+        let own = match &spot.node.kind {
+            NodeKind::Path { data, view, .. } => {
+                let by = view.map_or([1.0; 2], |view| [0, 1].map(|i| spot.size[i] / view[i]));
+                Points::of(&Path::parse(data).ok()?).mapped(|p| times(p, by))
+            }
+            _ => {
+                let radius = self.number(spot.node, P::CornerRadius).unwrap_or(0.0);
+                Points::of_shape(spot.node, spot.size, radius)?
+            }
+        };
+        Some(own.mapped(|p| spot.to_graphic.apply(p)))
+    }
+
+    /// Makes a node the path through these points of the graphic. Its box becomes the one around them,
+    /// and `more` is changed with it.
+    pub fn reshape(&self, id: Id, points: &Points, more: Map<String, Value>) -> Vec<Operation> {
+        let Some(spot) = self.spot(id).filter(|spot| !spot.locked) else {
+            return Vec::new();
+        };
+        let Some(back) = spot.to_graphic.inverse() else {
+            return Vec::new();
+        };
+        let own = points.mapped(|p| back.apply(p));
+        let bounds = Path::parse(&own.data()).ok().and_then(|path| path.bounds());
+        let Some(bounds) = bounds else {
+            return Vec::new();
+        };
+        let mut shape = self.shape(spot);
+        shape.given = [true, true];
+        shape.size = [bounds.width, bounds.height].map(|side| side.max(LEAST_SIDE));
+        let corner = [bounds.x, bounds.y];
+        let target = spot.to_graphic.apply(corner);
+        let held = held(spot, &spot.room, shape.size, shape.given);
+        let spot_held = Spot {
+            node: held.as_ref().unwrap_or(spot.node),
+            ..spot.clone()
+        };
+        let into = (spot.room, spot.around);
+        let drift = self.drift(spot);
+        let mut changes = self.settle_in(&spot_held, &shape, [0.0, 0.0], target, into, drift);
+        if let Some(held) = &held {
+            changes.plain.insert("pin".into(), json!(held.pin));
+        }
+        let data = own.mapped(|p| sub(p, corner)).data();
+        let kind = json!({ "type": "path", "data": data, "view": shape.size });
+        changes.plain.insert("kind".into(), kind);
+        changes.plain.extend(more);
         self.write(spot.node, changes)
     }
 

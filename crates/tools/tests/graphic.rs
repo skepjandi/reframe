@@ -758,3 +758,22 @@ fn an_agent_reaches_every_field_of_a_layer() {
     draws.draw(json!({ "clip": clip, "edits": edits }));
     assert_eq!(node(&draws, clip, "both").scroll, Some([5.0, 0.0]));
 }
+
+#[test]
+fn an_agent_gives_a_shape_another_outline() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let before = node(&draws, clip, "bar");
+    let set = |d: &str| json!({ "clip": clip, "edits": [{ "do": "set", "node": "bar", "changes": [{ "property": "d", "value": d }] }] });
+    // An arrow that reaches 10 to the right of the box and 2 above it.
+    draws.draw(set("M0 0H30V-2L50 6L30 14V12H0Z"));
+    let bar = node(&draws, clip, "bar");
+    assert!(matches!(bar.kind, NodeKind::Path { .. }));
+    assert_eq!((bar.x, bar.y), (before.x, before.y - 2.0));
+    assert_eq!((bar.width, bar.height), (Some(50.0), Some(16.0)));
+    assert_eq!(bar.fill, before.fill);
+    let mistake = draws.fails(set("a line to the right"));
+    assert_eq!(mistake.field.as_deref(), Some("d"), "{mistake:?}");
+    let on_text = json!({ "clip": clip, "edits": [{ "do": "set", "node": "name", "changes": [{ "property": "d", "value": "M0 0L1 1" }] }] });
+    draws.fails(on_text);
+}

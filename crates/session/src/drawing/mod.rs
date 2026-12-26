@@ -4,6 +4,7 @@
 
 mod make;
 mod motion;
+mod points;
 mod rows;
 mod shown;
 
@@ -25,6 +26,7 @@ use crate::state::EditorState;
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
 pub use motion::presets;
+pub use points::{ArmJson, Hold, PointsJson};
 pub use shown::{AwaitedJson, BoxJson, GraphicJson, LayerJson, MotionJson, WordsJson};
 
 /// How far a copy lies from what it was copied from.
@@ -39,6 +41,8 @@ pub(crate) struct Drawing {
     /// The group whose nodes are being edited; `None` for the graphic itself.
     group: Option<Id>,
     nodes: Vec<Id>,
+    /// The path whose points are worked on.
+    points: Option<points::Open>,
     drag: Option<Drag>,
     /// With the number of the opened project it is from.
     copied: Option<(u64, Copied)>,
@@ -56,6 +60,8 @@ pub enum Grip {
     Resize([i8; 2]),
     Rotate,
     Pivot,
+    /// Points of the open path.
+    Path(Hold),
 }
 
 struct Drag {
@@ -184,10 +190,15 @@ impl EditorState {
             self.drawing.clip = None;
             self.drawing.group = None;
             self.drawing.nodes.clear();
+            self.drawing.points = None;
             self.drawing.drag = None;
             return;
         };
         self.drawing.nodes.retain(|id| graphic.node(*id).is_some());
+        let gone = |open: &points::Open| graphic.node(open.node).is_none();
+        if self.drawing.points.as_ref().is_some_and(gone) {
+            self.drawing.points = None;
+        }
         let group = self.drawing.group.and_then(|id| graphic.node(id));
         let group = group.filter(|node| matches!(node.kind, NodeKind::Group { .. }));
         self.drawing.group = group.map(|node| node.id);
@@ -233,6 +244,7 @@ impl EditorState {
         self.drawing.clip = None;
         self.drawing.group = None;
         self.drawing.nodes.clear();
+        self.drawing.points = None;
         self.redraw_handles();
     }
 
@@ -241,6 +253,7 @@ impl EditorState {
     }
 
     fn take(&mut self, nodes: Vec<Id>, add: bool) {
+        self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;
         } else {
@@ -345,12 +358,18 @@ impl EditorState {
     }
 
     pub fn select_every_node(&mut self) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.choose_every_point();
+        }
         let all = self.members()?;
         self.take(all, false);
         Ok(Outcome::none())
     }
 
     pub fn step_node(&mut self, back: bool) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.step_point(back);
+        }
         let all = self.members()?;
         if all.is_empty() {
             return Ok(Outcome::none());
@@ -370,7 +389,9 @@ impl EditorState {
     /// One step out: from a node to its group, then to nothing selected, then out of the graphic.
     pub fn leave_group(&mut self) -> Result<Outcome> {
         self.open_clip()?;
-        if let Some(group) = self.drawing.group {
+        if self.drawing.points.is_some() {
+            self.leave_points();
+        } else if let Some(group) = self.drawing.group {
             let parent =
                 self.arranger(|arranger, _| arranger.spot(group).and_then(|spot| spot.parent))?;
             self.drawing.group = parent;
@@ -411,6 +432,7 @@ impl EditorState {
         let nodes = self.drawing.nodes.clone();
         let (grip, from, start) = (drag.grip, drag.from, Arc::clone(&drag.start));
         let undo = drag.undo.clone();
+        let points = self.drawing.points.clone();
         let guides = start.still_of(clip).map(|still| still.guides.clone());
         let stepped = self.with_arranger(&start, clip, |arranger, map| {
             let back = map.inverse()?;
@@ -422,16 +444,15 @@ impl EditorState {
                 ],
                 grid: way.grid / scale_of(map),
             };
-            let (ops, guides) = step(
-                arranger,
-                &nodes,
-                grip,
-                [from, to].map(|p| back.apply(p)),
-                Way {
-                    snap: way.snap / scale_of(map),
-                    ..way
-                },
-            );
+            let way = Way {
+                snap: way.snap / scale_of(map),
+                ..way
+            };
+            let ends = [from, to].map(|p| back.apply(p));
+            let (ops, guides) = match (grip, &points) {
+                (Grip::Path(hold), Some(open)) => points::drag(arranger, open, hold, ends, way),
+                _ => step(arranger, &nodes, grip, ends, way),
+            };
             let guides = guides.into_iter().map(|guide| {
                 let [a, b] = [guide.from, guide.to].map(|p| map.apply(p));
                 json!([a[0], a[1], b[0], b[1]])
@@ -463,6 +484,9 @@ impl EditorState {
 
     /// Moves the selection by so many units of the graphic.
     pub fn nudge_nodes(&mut self, by: [f64; 2]) -> Result<Outcome> {
+        if self.drawing.points.is_some() {
+            return self.nudge_points(by);
+        }
         let nodes = self.drawing.nodes.clone();
         let ops = self.arranger(|arranger, _| arranger.move_by(&nodes, by))?;
         self.apply_some(ops)
@@ -479,6 +503,9 @@ impl EditorState {
 
     /// Everything that is done to a selection with one press.
     pub fn arrange_nodes(&mut self, how: &str) -> Result<Outcome> {
+        if how == "delete" && self.drawing.points.is_some() {
+            return self.edit_points(how, None);
+        }
         let nodes = self.drawing.nodes.clone();
         let edge = match how {
             "left" => Some(Edge::Left),
@@ -700,6 +727,7 @@ fn step(
             }
             (arranger.rotate(&free, degrees), Vec::new())
         }
+        Grip::Path(_) => (Vec::new(), Vec::new()),
         Grip::Pivot => match free.as_slice() {
             [one] => (arranger.set_pivot(*one, to), Vec::new()),
             _ => (Vec::new(), Vec::new()),

@@ -1295,6 +1295,14 @@ ApplicationWindow {
         var drawn = graphic.boxes[0]
         if (!drawn || Math.abs(drawn.width - 2) > 0.05 || Math.abs(drawn.x - side - 1) > 0.05)
             return e2eFail("what was drawn at 6400% is not where the pointer was: " + JSON.stringify(drawn))
+        // one corner of it, after a double click
+        var corner = Qt.point(graphicStage.stageX(side + 2), graphicStage.stageY(high + 2))
+        e2eAction("open_points", {})
+        e2eDragOnStage(corner, Qt.point(corner.x + look.scale, corner.y + look.scale))
+        var dot = graphic.points ? graphic.points.dots[2] : null
+        if (!dot || Math.abs(dot[0] - side - 3) > 0.1 || Math.abs(dot[1] - high - 3) > 0.1 || graphic.points.dots.length !== 4)
+            return e2eFail("a point was not dragged by one pixel: " + JSON.stringify(dot))
+        e2eAction("undo", {})
         canvasKey("canvas_fit")
         e2eAction("undo", {})
         var file = e2eArg("output") + ".photo.png", taken = false
@@ -2662,6 +2670,13 @@ ApplicationWindow {
             onOpenRequested: win.openGraphic()
             onCloseRequested: act("close_graphic", {})
             onArranged: how => act("arrange_nodes", { how: how })
+            onPointsRequested: on => {
+                act(on ? "open_points" : "close_points", {})
+                if (win.graphicStage)
+                    win.graphicStage.forceActiveFocus()
+            }
+            onPointsEdited: how => win.graphicStage ? win.graphicStage.changePoints(how) : act("edit_points", { how: how })
+            onPathRequested: act("to_path", {})
             onLayerPicked: (id, add) => act("select_nodes", { nodes: [id], add: add })
             onLayerChanged: (id, set) => act("set_layer", { node: id, set: set })
             onLayerMoved: (id, parent, index) => act("move_layer", { node: id, parent: parent, index: index })

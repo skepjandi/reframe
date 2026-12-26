@@ -307,7 +307,14 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
 | `set_layer` | `node`, `set` (`name`, `hidden`, `locked`) | |
 | `draw_node` | `tool`, `x`, `y`, `x2`, `y2`, `uniform?`, `picture?` | Draws from corner to corner, or in the usual size for a click. Without an open graphic it makes one at the playhead |
-| `draw_path` | `points` (`{at, before?, after?}`), `closed?` | The pen |
+| `draw_path` | `points` (`{at, before?, after?}`), `closed?`, `from?` | The pen. With `from`, an end as `pen_end` gives it, the selected path goes on from there |
+| `pen_end` | `x`, `y`, `reach?` | Data: `end` and `at` of an open line near the pointer, or `end: null` |
+| `open_points`, `close_points` | `node?` | Shows the points of a path or shape in `graphic.points`. A shape becomes a path when one is changed, not before |
+| `pick_point`, `pick_points` | like `pick_node`, `pick_nodes` | Data: `found` is `handle` (with `side`), `point`, `line` or null. `select_nodes` with `all`, `step_node`, `nudge_nodes`, `leave_group` and `arrange_nodes` `delete` are about points while they are shown |
+| `add_point` | `x`, `y`, `reach?` | On the line; it looks as before |
+| `nudge_handle` | `side` (`before`, `after`), `dx`, `dy` | Of the chosen points |
+| `edit_points` | `how` (`corner`, `smooth`, `symmetric`, `add`, `delete`, `cut`, `join`, `close`, `reverse`, `simplify`), `within?` | `simplify` goes at most `within` canvas pixels off the line. Dragging: `start_drag` with the grip `points` or `handle` (`side?`; without one both are pulled out of a corner); `centered` parts the handles |
+| `to_path` | | Shapes, and texts in one colour without outline, shadow or box, become paths |
 | `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
 | `style_words` | `from`, `to`, `set` | A look for some letters of the selected text |
 | `try_motion` | `preset?`, `slot?`, `part?` | Shows an animation on the player without changing anything |

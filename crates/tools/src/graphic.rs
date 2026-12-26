@@ -551,6 +551,13 @@ impl Work<'_> {
     }
 
     fn set(&mut self, node: &Node, change: &Change) -> Result<()> {
+        if change.property == "d" {
+            let Setting::Text(data) = &change.value else {
+                return Err(ToolError::invalid("`d` is an SVG path"));
+            };
+            self.state.set_path(self.clip, node.id, data)?;
+            return Ok(());
+        }
         let (moving, changes) = changed(node, &change.property, &change.value)?;
         let keyframes = &self.clip()?.keyframes;
         let keyed = |property: &&NodeProperty| {
@@ -774,6 +781,7 @@ pub fn properties() -> Vec<Value> {
         "stack" => "row, column or none: a group lays its parts out one after the other",
         "gap" => "between the parts of a stack",
         "align" => "left, center or right",
+        "d" => "the outline of a shape or path as an SVG path, from the corner of its box",
         _ => "",
     };
     let entry = |name: &&str| match about(name) {
@@ -989,7 +997,7 @@ fn changed(
     }
 }
 
-pub(crate) const PROPERTIES: [&str; 45] = [
+pub(crate) const PROPERTIES: [&str; 46] = [
     "depth",
     "x",
     "y",
@@ -1035,6 +1043,7 @@ pub(crate) const PROPERTIES: [&str; 45] = [
     "clip",
     "stack",
     "gap",
+    "d",
 ];
 
 const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%) or radial-gradient(#rrggbb, #rrggbb)";

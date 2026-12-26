@@ -437,6 +437,12 @@ Effect: file.
 | `drag_to` | for working on the picture by hand; the operations under it are the same |
 | `end_drag` | for working on the picture by hand; the operations under it are the same |
 | `nudge_nodes` | for working on the picture by hand; the operations under it are the same |
+| `pen_end` | for working on the picture by hand; the operations under it are the same |
+| `open_points` | for working on the picture by hand; the operations under it are the same |
+| `close_points` | for working on the picture by hand; the operations under it are the same |
+| `pick_point` | for working on the picture by hand; the operations under it are the same |
+| `pick_points` | for working on the picture by hand; the operations under it are the same |
+| `nudge_handle` | for working on the picture by hand; the operations under it are the same |
 | `toggle_node_key` | for working on the picture by hand; the operations under it are the same |
 | `style_words` | for working on the picture by hand; the operations under it are the same |
 | `try_motion` | for working on the picture by hand; the operations under it are the same |

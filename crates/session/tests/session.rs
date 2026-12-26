@@ -1513,6 +1513,20 @@ fn every_action_errors_typed() {
             json!({ "tool": "teapot", "x": 1, "y": 1, "x2": 2, "y2": 2 }).to_string(),
         ),
         ("draw_path", json!({ "points": [] }).to_string()),
+        ("pen_end", json!({ "x": 1 }).to_string()),
+        ("open_points", json!({}).to_string()),
+        ("pick_point", json!({ "x": 1, "y": 1 }).to_string()),
+        (
+            "pick_points",
+            json!({ "x": 1, "y": 1, "x2": 2, "y2": 2 }).to_string(),
+        ),
+        ("add_point", json!({ "x": 1, "y": 1 }).to_string()),
+        (
+            "nudge_handle",
+            json!({ "side": "up", "dx": 1, "dy": 1 }).to_string(),
+        ),
+        ("edit_points", json!({ "how": "delete" }).to_string()),
+        ("to_path", json!({}).to_string()),
         ("set_node", json!({ "path": "x", "value": 1 }).to_string()),
         ("toggle_node_key", json!({ "path": "x" }).to_string()),
         ("style_words", json!({ "from": 0, "to": 1 }).to_string()),
@@ -1648,6 +1662,7 @@ fn every_action_errors_typed() {
         "credits",
         "templates",
         "close_graphic",
+        "close_points",
         "end_drag",
         "try_motion",
     ];

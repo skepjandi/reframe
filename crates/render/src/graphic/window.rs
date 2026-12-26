@@ -248,3 +248,42 @@ impl Artist<'_> {
         Ok(true)
     }
 }
+
+/// The outline of a text in its box, as SVG path data. `None` when it is more than plain letters in one
+/// colour: with an outline, a shadow, a box, an emoji, or letters of several colours.
+pub fn text_outline(
+    content: &TextContent,
+    text_scale: f64,
+    wrap: f64,
+    size: [f64; 2],
+    vertical: Place,
+) -> Result<Option<String>> {
+    let by = OUTLINED / (content.size * text_scale);
+    let style = styled(content, text_scale * by, wrap * by);
+    let plain = style.stroke.is_none()
+        && style.outlines.is_empty()
+        && content.char_animation.is_none()
+        && style.spans.iter().all(|span| span.color.is_none());
+    let found = match plain {
+        true => text_letters(&style, &content.text)?,
+        false => None,
+    };
+    let Some(found) = found else {
+        return Ok(None);
+    };
+    let x = (size[0] * by - f64::from(found.width)) * part_along(content.align);
+    let y = (size[1] * by - f64::from(found.height)) * part_down(vertical);
+    let at = |[px, py]: [f32; 2]| {
+        let (px, py) = ((f64::from(px) + x) / by, (f64::from(py) + y) / by);
+        format!("{px:.4} {py:.4} ")
+    };
+    let steps = found.letters.iter().flat_map(|letter| &letter.steps);
+    let steps = steps.map(|step| match *step {
+        Step::Move(p) => format!("M{}", at(p)),
+        Step::Line(p) => format!("L{}", at(p)),
+        Step::Quad(a, p) => format!("Q{}{}", at(a), at(p)),
+        Step::Curve(a, b, p) => format!("C{}{}{}", at(a), at(b), at(p)),
+        Step::Close => "Z".to_owned(),
+    });
+    Ok(Some(steps.collect()))
+}

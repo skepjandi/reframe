@@ -18,6 +18,7 @@ use reframe_core::caption::CaptionStyle;
 use reframe_core::color::Rgba;
 use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
+use reframe_core::graphic::points::Side;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
@@ -36,7 +37,7 @@ use serde_json::{Map, Value, json};
 use crate::actions::Outcome;
 use crate::begin::NewProject;
 use crate::downloads::Consent;
-use crate::drawing::{Grip, PenPoint, Tool, Way};
+use crate::drawing::{Grip, Hold, PenPoint, Tool, Way};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -272,6 +273,15 @@ pub const ACTIONS: &[&str] = &[
     "set_layer",
     "draw_node",
     "draw_path",
+    "pen_end",
+    "open_points",
+    "close_points",
+    "pick_point",
+    "pick_points",
+    "add_point",
+    "nudge_handle",
+    "edit_points",
+    "to_path",
     "set_node",
     "toggle_node_key",
     "style_words",
@@ -569,6 +579,14 @@ impl Args<'_> {
 
     fn path(&self, key: &str) -> Result<PathBuf> {
         Ok(path_from_url(self.str(key)?))
+    }
+}
+
+fn side_of(name: &str) -> Result<Side> {
+    match name {
+        "before" => Ok(Side::Before),
+        "after" => Ok(Side::After),
+        _ => Err(bad("side", "before or after")),
     }
 }
 
@@ -1677,7 +1695,11 @@ impl EditorState {
                     "rotate" => Grip::Rotate,
                     "pivot" => Grip::Pivot,
                     "resize" => Grip::Resize([side("side_x")?, side("side_y")?]),
-                    _ => return Err(bad("grip", "move, resize, rotate or pivot")),
+                    "points" => Grip::Path(Hold::Points),
+                    "handle" => {
+                        Grip::Path(Hold::Handle(a.opt_str("side")?.map(side_of).transpose()?))
+                    }
+                    _ => return Err(bad("grip", "move, resize, rotate, pivot, points or handle")),
                 };
                 self.start_drag(grip, a.point("x", "y")?)
             }
@@ -1715,8 +1737,36 @@ impl EditorState {
                 let points = a.get("points").cloned().unwrap_or_default();
                 let points: Vec<PenPoint> = serde_json::from_value(points)
                     .map_err(|_| bad("points", "a list of points"))?;
-                self.draw_path(&points, a.flag("closed", false)?)
+                let closed = a.flag("closed", false)?;
+                match a.get("from").filter(|from| !from.is_null()) {
+                    Some(from) => {
+                        let from = serde_json::from_value(from.clone())
+                            .map_err(|_| bad("from", "an end as `pen_end` gives it"))?;
+                        self.extend_path(from, &points, closed)
+                    }
+                    None => self.draw_path(&points, closed),
+                }
             }
+            "pen_end" => self.pen_end(a.point("x", "y")?, a.opt_f64("reach")?.unwrap_or(0.0)),
+            "open_points" => self.open_points(a.opt_id("node")?),
+            "close_points" => {
+                self.close_points();
+                none
+            }
+            "pick_point" => self.pick_point(
+                a.point("x", "y")?,
+                a.opt_f64("reach")?.unwrap_or(0.0),
+                a.flag("add", false)?,
+            ),
+            "pick_points" => self.pick_points(
+                a.point("x", "y")?,
+                a.point("x2", "y2")?,
+                a.flag("add", false)?,
+            ),
+            "add_point" => self.add_point(a.point("x", "y")?, a.opt_f64("reach")?.unwrap_or(0.0)),
+            "nudge_handle" => self.nudge_handle(side_of(a.str("side")?)?, a.point("dx", "dy")?),
+            "edit_points" => self.edit_points(a.str("how")?, a.opt_f64("within")?),
+            "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),
             "style_words" => {
