@@ -4,7 +4,7 @@ import QtQuick
 // video at once. Properties: presets (the registry's aspect list [{id, label, ratio_w, ratio_h, width,
 // height}]), purposes (what a picture can be for [{id, name, sizes}]), canAsk (an AI provider is set up),
 // photo (a file that is already chosen, "" for none), words (what the agent is told; kept until `done`).
-// Signal: chosen({kind, width, height, purpose, photo, words}).
+// Signals: chosen({kind, width, height, purpose, photo, words}), drawingRequested() for a design from a file.
 Modal {
     id: root
     property var presets: []
@@ -18,6 +18,7 @@ Modal {
     property int sideWidth: 1080
     property int sideHeight: 1080
     signal chosen(var project)
+    signal drawingRequested // a design begins with an SVG file
 
     title: qsTr("New project")
     acceptText: kind !== "photo" ? qsTr("Create project") : photo === "" ? qsTr("Choose a photo") : qsTr("Open the photo")
@@ -180,6 +181,12 @@ Modal {
                 follows: root.sideHeight
                 onEdited: value => { root.current = root.purposeIndex = -1; root.sideHeight = value }
             }
+        }
+        Btn {
+            visible: root.kind === "design"
+            text: qsTr("Begin with an SVG file")
+            icon: "folder-open"
+            onActivated: root.drawingRequested()
         }
         Field {
             id: wish

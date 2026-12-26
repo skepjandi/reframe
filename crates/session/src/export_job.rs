@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 use crate::schema::ExportJson;
+use crate::stills::Written;
 
 /// Progress events are sent at most this often (the last one always is).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
@@ -306,7 +307,7 @@ impl ExportJob {
         ExportJob::run(sink, move |cancel, progress| {
             let cutout = cutout.as_ref();
             let first = write_all(&root, &project, &requests, cutout, cancel, progress)?;
-            Ok(first.display().to_string())
+            Ok(first.display().to_string().into())
         })
     }
 
@@ -314,7 +315,7 @@ impl ExportJob {
     /// folder it wrote.
     pub fn run(
         sink: EventSink,
-        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<String> + Send + 'static,
+        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<Written> + Send + 'static,
     ) -> Result<ExportJob> {
         let cancel = CancelToken::new();
         let token = cancel.clone();
@@ -395,6 +396,8 @@ pub struct ExportStatus {
     pub total: u64,
     pub output: Option<String>,
     pub error: Option<String>,
+    /// What in the files is not as in the project.
+    pub notes: Vec<String>,
 }
 
 impl ExportStatus {
@@ -405,6 +408,7 @@ impl ExportStatus {
             total: 0,
             output: None,
             error: None,
+            notes: Vec::new(),
         }
     }
 
@@ -421,6 +425,7 @@ impl ExportStatus {
             fraction,
             output: self.output.clone(),
             error: self.error.clone(),
+            notes: self.notes.clone(),
         }
     }
 }

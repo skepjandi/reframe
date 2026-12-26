@@ -32,9 +32,9 @@ pub enum Event {
         done: u64,
         total: u64,
     },
-    /// `Ok(path)` or an error message; cancelled exports finish with `Err("cancelled")`.
+    /// What was written or an error message; cancelled exports finish with `Err("cancelled")`.
     ExportFinished {
-        result: Result<String, String>,
+        result: Result<crate::stills::Written, String>,
     },
     /// A smart tool's analysis: pictures done of the total. `id` names the job.
     SmartProgress {

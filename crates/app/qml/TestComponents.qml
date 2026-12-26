@@ -1093,6 +1093,20 @@ QtObject {
         t.check(draw.cut && findByName(draw, "Release the mask").enabled, "and can be released")
         t.clear()
 
+        var asked = t.make('PictureExportDialog { property var log: []; stills: [{ id: 3, name: "Card", width: 400, height: 200, purpose: "", about: "400 × 200" }, { id: 4, name: "Back", width: 400, height: 200, purpose: "", about: "" }]; layers: [7]; onWanted: args => log.push(args); onCopyRequested: (format, scale) => log.push([format, scale]) }')
+        asked.start(3, false)
+        t.same(asked.kinds.length, 3, "one picture, its selected layers, or all")
+        asked.format = "svg"
+        asked.what = "layers"
+        asked.larger = 2
+        asked.accept()
+        t.same(asked.log, [{ format: "svg", layers: [7], scale: 2, stills: [3] }], "only the selected layers are exported, twice as large")
+        asked.log = []
+        asked.start(3, true)
+        asked.accept()
+        t.same(asked.log, [{ format: "png", layers: [], scale: 1, stills: [] }], "all pictures as they are")
+        t.clear()
+
         holder = t.make('Item { x: 20; y: 20; width: 400; height: 300 }')
         var picker = t.make('PicturePicker { width: 400; height: 300; pixel: 2; property var log: []; colorsAt: (x, y) => ["#111111FF", "#222222FF", "#333333FF", "#444444FF", "#555555FF", "#666666FF", "#777777FF", "#888888FF", "#999999FF"];'
                             + ' onPicked: (x, y) => log.push([x, y]); onCanceled: log.push("no") }', holder)

@@ -657,6 +657,9 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("export_colors", By("export")),
         ("import_vector", Left("only the user picks files")),
         ("save_vector", Left("only the user picks files")),
+        ("paste_svg", By("edit_graphic")),
+        ("copy_as", Left("the clipboard is the user's")),
+        ("still_to_video", Left(BY_HAND)),
         ("start_export", By("export")),
         ("cancel_export", Left("stopping the turn stops its tools")),
     ]

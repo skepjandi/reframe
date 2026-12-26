@@ -364,7 +364,10 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `open_still` | `still?`, `language?` | | The player shows it and its graphic is selected; without one the video is back |
 | `look_at` | `x`, `y` (left top corner in pixels of the still), `scale` (pixels to draw for one of the still), `width`, `height` (pixels to draw); nothing for all of it | Only the player: the project stays as it is |
 | `find_moments`, `close_moments` | `eyes?` | `eyes` and the model for faces is not here (an offer) | Looks for good moments in the background; `project.still_moments` follows. Its `eyes` says whether people have their eyes open in them, which it finds out whenever the model is here |
-| `export_stills` | `folder`, `stills?` (ids), `format?`, `anyway?`, `replace?` | | Runs as an export (`exportStatus`). Nothing is written when something is wrong |
+| `export_stills` | `folder`, `stills?` (ids), `format?` (`png`, `jpeg`, `webp`, `svg` or `pdf`), `layers?` (of one still), `scale?`, `camera?` (`none`, `without_place` or `all`), `anyway?`, `replace?` | | Runs as an export (`exportStatus`). Nothing is written when something is wrong. `exportStatus.notes` says what in the files is not as in the project |
+| `copy_as` | `format` (`png` or `svg`), `scale?` | `file` or `text`, `notes` | The selected layers, or all of the open graphic, for the clipboard: a PNG among the temporary files that the caller deletes, or a text |
+| `still_to_video` | `still?` | | Puts a copy of a still on the timeline at the playhead |
+| `paste_svg` | `text` | `notes` | An SVG into the open graphic, or onto the timeline when none is open. The checks of an import apply |
 
 ### Captions
 

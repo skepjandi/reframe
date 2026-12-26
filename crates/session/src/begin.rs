@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use reframe_core::brand::Brand;
 use reframe_core::canvas::MIN_DIMENSION;
 use reframe_core::color::Role;
-use reframe_core::graphic::Graphic;
+use reframe_core::graphic::{Fit, Graphic};
 use reframe_core::history::History;
 use reframe_core::still::{Still, canvas_like, everywhere, fits, nearest_size, purpose};
 use reframe_core::store::ProjectStore;
@@ -14,6 +14,7 @@ use reframe_core::{
     AssetKind, Canvas, FrameRate, Id, Operation, Project, ProjectKind, Rgba, Ticks, apply,
 };
 use reframe_media::ImageSource;
+use reframe_vector::Imported;
 
 use crate::error::{AppError, Result};
 use crate::state::inspect_media;
@@ -31,6 +32,8 @@ pub struct NewProject {
     pub purpose: Option<String>,
     /// The file of a photo project. It gives the size.
     pub photo: Option<PathBuf>,
+    /// An SVG file that a design begins with. It gives the size.
+    pub drawing: Option<PathBuf>,
 }
 
 impl Default for NewProject {
@@ -42,13 +45,15 @@ impl Default for NewProject {
             fps: FrameRate::FPS_30,
             purpose: None,
             photo: None,
+            drawing: None,
         }
     }
 }
 
 impl NewProject {
     pub fn name(&self) -> String {
-        let of_photo = self.photo.as_deref().and_then(Path::file_stem);
+        let file = self.photo.as_deref().or(self.drawing.as_deref());
+        let of_photo = file.and_then(Path::file_stem);
         let of_photo = of_photo.map(|stem| stem.to_string_lossy().into_owned());
         let name = self.name.clone().filter(|name| !name.trim().is_empty());
         name.or(of_photo).unwrap_or_else(|| "Untitled".to_owned())
@@ -113,6 +118,9 @@ impl NewProject {
 
     /// A project in memory. A photo needs a folder to be copied to.
     pub fn in_memory(&self, brand: Option<Box<Brand>>) -> Result<Project> {
+        if self.drawing.is_some() {
+            return Err(AppError::state("choose a folder for the project first"));
+        }
         if self.kind == ProjectKind::Photo {
             return Err(AppError::state("choose a folder for the project first"));
         }
@@ -127,18 +135,57 @@ impl NewProject {
 
     /// A project in `folder`, saved. When something is wrong nothing is left there.
     pub fn in_folder(&self, folder: &Path, brand: Option<Box<Brand>>) -> Result<ProjectStore> {
-        let ProjectKind::Photo = self.kind else {
+        if self.kind != ProjectKind::Photo && self.drawing.is_none() {
             return Ok(ProjectStore::create(folder, self.in_memory(brand)?)?);
+        }
+        let drawing = match &self.drawing {
+            Some(_) if self.kind != ProjectKind::Design => {
+                return Err(AppError::invalid("only a design begins with an SVG file"));
+            }
+            Some(file) => Some(crate::vector::read(file)?),
+            None => None,
         };
-        let size = self.sides()?;
+        let size = match &drawing {
+            Some(drawing) => nearest_size(drawing.graphic.width, drawing.graphic.height),
+            None => self.sides()?,
+        };
         let project = self.empty(size, brand)?;
         let was_there = folder.exists();
         let made = ProjectStore::create(folder, project)?;
-        self.with_photo(made, size).inspect_err(|_| {
+        let filled = match drawing {
+            Some(drawing) => self.with_drawing(made, size, drawing),
+            None => self.with_photo(made, size),
+        };
+        filled.inspect_err(|_| {
             if !was_there {
                 let _ = std::fs::remove_dir_all(folder);
             }
         })
+    }
+
+    fn with_drawing(
+        &self,
+        mut store: ProjectStore,
+        size: (u32, u32),
+        drawing: Imported,
+    ) -> Result<ProjectStore> {
+        let mut assets = Vec::with_capacity(drawing.pictures.len());
+        for picture in &drawing.pictures {
+            let kept = crate::vector::keep(picture);
+            let kept = kept.map_err(|error| AppError::io("keeping a picture", error))?;
+            assets.push(store.import_media_as(&kept, Some(AssetKind::Image))?);
+        }
+        let mut still = self.still(size, store.project(), None);
+        still.background = Rgba::new(0, 0, 0, 0);
+        let mut graphic = drawing.graphic;
+        crate::vector::take_pictures(&mut graphic, &assets);
+        graphic.fit = Fit::Canvas;
+        still.clip.kind = reframe_core::ClipKind::Graphic(Box::new(graphic));
+        let still = Box::new(still);
+        store.apply(Operation::AddStill { still }, None)?;
+        store.adopt_history(History::default());
+        store.save()?;
+        Ok(store)
     }
 
     fn with_photo(&self, mut store: ProjectStore, size: (u32, u32)) -> Result<ProjectStore> {

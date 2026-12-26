@@ -13,6 +13,7 @@
 
 mod anim;
 mod draw;
+mod glyphs;
 mod layout;
 mod letters;
 mod path;
@@ -32,6 +33,7 @@ use reframe_frame::Frame;
 use crate::error::{FxError, check_range};
 
 pub use anim::{Effect, ElementState, MAX_STAGGER, TextAnimation, Unit, element_state};
+pub use glyphs::{Face, Glyph, Glyphs, Run};
 pub use letters::{Letter, Letters, Step};
 pub use path::{Line, TextPath};
 pub use pieces::{Edge, Piece, Pieces};
@@ -623,6 +625,11 @@ pub fn render_text_in_pieces(
 /// The outlines of the letters, with the shared bundled-font engine; see [`TextEngine::letters`].
 pub fn text_letters(style: &TextStyle, text: &str) -> Result<Option<Letters>, FxError> {
     shared().letters(style, text)
+}
+
+/// The glyphs of a text, with the shared bundled-font engine; see [`TextEngine::glyphs`].
+pub fn text_glyphs(style: &TextStyle, text: &str) -> Result<Option<Glyphs>, FxError> {
+    shared().glyphs(style, text)
 }
 
 /// Measured layout size with the shared bundled-font engine.

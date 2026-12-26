@@ -2,6 +2,7 @@
 //! without end, and count the parts so the reader stays within its limits.
 
 use crate::VectorError;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use usvg::roxmltree::{Document, Node, ParsingOptions};
 
@@ -19,6 +20,23 @@ const MAX_XML_NODES: u32 = 400_000;
 pub struct Scan {
     /// There is animation, which is not kept.
     pub animated: bool,
+}
+
+/// Without a line such as `<!DOCTYPE svg PUBLIC "…" "…">`, which Illustrator and others write. It only names
+/// the version of SVG, and nothing is loaded for it. One with definitions of its own (`[…]`) stays, and the
+/// file is refused.
+pub fn without_plain_doctype(text: &str) -> Cow<'_, str> {
+    let Some((before, rest)) = text.split_once("<!DOCTYPE") else {
+        return Cow::Borrowed(text);
+    };
+    let Some((named, after)) = rest.split_once('>') else {
+        return Cow::Borrowed(text);
+    };
+    let of_svg = named.split_whitespace().next() == Some("svg");
+    match of_svg && !named.contains(['[', '<']) {
+        true => Cow::Owned([before, after].concat()),
+        false => Cow::Borrowed(text),
+    }
 }
 
 /// # Errors

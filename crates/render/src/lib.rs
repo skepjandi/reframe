@@ -42,7 +42,8 @@ pub use export::{
     check_export, export, fit_app_preview,
 };
 pub use graphic::{
-    NodePlace, Window, letters as text_shape, measured as node_text_size, node_places, text_outline,
+    Drawn, NodePlace, Parts, Sheet, Window, letters as text_shape, measured as node_text_size,
+    node_places, part_of, text_outline, visible_part,
 };
 pub use kind::kind_of;
 pub use options::RenderOptions;

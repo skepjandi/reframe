@@ -4,14 +4,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
+use base64::Engine;
+
 use reframe_core::color::Rgba;
 use reframe_core::graphic::combine::{self, Letters};
-use reframe_core::graphic::layout::{Moment, Placed};
+use reframe_core::graphic::layout::{Measure, Moment, Placed};
 use reframe_core::graphic::path::{MAX_BYTES, MAX_COORD, MAX_SEGMENTS, Path, Seg};
 use reframe_core::graphic::points::Points;
 use reframe_core::graphic::{
-    Cap, Coat, FillRule, Graphic, ImageFit, Join, LineAlign, MatteBy, NodeKind, Outline, Paint,
-    Stop,
+    Cap, Coat, FillRule, Graphic, ImageFit, Join, LineAlign, MatteBy, Node, NodeKind, NodeProperty,
+    Outline, Paint, Stop,
 };
 use reframe_core::motion::Motions;
 use reframe_core::text::{Align, TextContent};
@@ -22,8 +24,32 @@ use reframe_core::{Id, Ticks};
 const LINE: f64 = 1.2;
 const RISE: f64 = 0.95;
 
-#[derive(Default)]
-struct Writer {
+/// A part that SVG has no words for, or none that other programs read, as a picture.
+pub struct Picture {
+    /// Left, top, width and height, in the units of the parent of the part.
+    pub area: [f64; 4],
+    /// PNG or JPEG.
+    pub file: Vec<u8>,
+}
+
+/// Makes the picture of a part, given those beside it; or only that of its shadow.
+pub type Pictures<'a> = &'a mut dyn FnMut(&Placed<'_>, &[Placed<'_>], bool) -> Option<Picture>;
+
+/// What a whole picture is written with.
+pub struct Whole<'a> {
+    /// In pixels.
+    pub canvas: [f64; 2],
+    /// Only this part of it: left, top, width and height.
+    pub view: Option<[f64; 4]>,
+    /// How many times larger than that the file says it is.
+    pub scale: f64,
+    pub background: Rgba,
+    pub letters: Letters<'a>,
+    pub measure: Measure<'a>,
+    pub pictures: Pictures<'a>,
+}
+
+struct Writer<'a> {
     defs: String,
     body: String,
     made: usize,
@@ -33,6 +59,8 @@ struct Writer {
     media: bool,
     /// What the shapes of combined groups come to, as path data.
     combined: HashMap<Id, String>,
+    measure: Measure<'a>,
+    pictures: Option<Pictures<'a>>,
 }
 
 /// The file, and what is not in it. `letters` gives the outline of texts that are combined with shapes.
@@ -46,45 +74,33 @@ pub fn write_with_media(graphic: &Graphic, letters: Letters<'_>) -> (String, Vec
     write_file(graphic, letters, true)
 }
 
+/// Without fonts this is a guess; it only counts for text that holds on to its middle or end.
+fn guessed(content: &TextContent, scale: f64, _: f64) -> [f64; 2] {
+    #[expect(clippy::cast_precision_loss)]
+    let count = |line: &str| line.chars().count() as f64;
+    let longest = content.text.lines().map(count).fold(0.0, f64::max);
+    #[expect(clippy::cast_precision_loss)]
+    let lines = content.text.lines().count().max(1) as f64;
+    let size = content.size * scale;
+    [
+        longest * size * 0.55,
+        lines * size * LINE * content.line_spacing,
+    ]
+}
+
 fn write_file(graphic: &Graphic, letters: Letters<'_>, media: bool) -> (String, Vec<String>) {
     let size = [graphic.width, graphic.height];
-    let moment = Moment {
-        keyframes: &BTreeMap::new(),
-        time: Ticks::ZERO,
-        motions: &Motions::rest(),
-    };
-    // Without fonts this is a guess; it only counts for text that holds on to its middle or end.
-    let measure = |content: &TextContent, scale: f64, _: f64| {
-        #[expect(clippy::cast_precision_loss)]
-        let count = |line: &str| line.chars().count() as f64;
-        let longest = content.text.lines().map(count).fold(0.0, f64::max);
-        #[expect(clippy::cast_precision_loss)]
-        let lines = content.text.lines().count().max(1) as f64;
-        let size = content.size * scale;
-        [
-            longest * size * 0.55,
-            lines * size * LINE * content.line_spacing,
-        ]
-    };
-    let mut writer = Writer {
-        media,
-        ..Writer::default()
-    };
-    let placed = graphic.layout(size, moment, &measure);
-    writer.combine(&placed, moment, letters);
-    writer.all(&placed);
-    let [width, height] = size;
-    let Writer {
-        defs, body, notes, ..
-    } = writer;
-    let defs = match defs.is_empty() {
-        true => String::new(),
-        false => format!("<defs>\n{defs}</defs>\n"),
-    };
-    let file = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n{defs}{body}</svg>\n"
-    );
-    (file, notes.into_iter().map(str::to_owned).collect())
+    let writer = Writer::new(&guessed, media, None);
+    writer.file(graphic, letters, size, None, None, 1.0)
+}
+
+/// A still as a file: with its background and at its size in pixels. Photos, and what SVG cannot say, are
+/// pictures in the file.
+pub fn write_whole(graphic: &Graphic, whole: Whole<'_>) -> (String, Vec<String>) {
+    let writer = Writer::new(whole.measure, false, Some(whole.pictures));
+    let ground = (whole.background.a > 0).then_some(whole.background);
+    let (view, scale) = (whole.view, whole.scale);
+    writer.file(graphic, whole.letters, whole.canvas, ground, view, scale)
 }
 
 fn blended(mode: BlendMode) -> String {
@@ -129,7 +145,126 @@ fn escaped(text: &str) -> String {
     out
 }
 
-impl Writer {
+fn at_rest<T>(run: impl FnOnce(Moment<'_>) -> T) -> T {
+    run(Moment {
+        keyframes: &BTreeMap::new(),
+        time: Ticks::ZERO,
+        motions: &Motions::rest(),
+    })
+}
+
+/// Whether SVG has no words for it that other programs read, too.
+fn needs_picture(node: &Node) -> bool {
+    let whole = |line: &Outline| (line.trim_start, line.trim_end) == (0.0, 1.0);
+    let known = match &node.kind {
+        NodeKind::Group { .. } => node.scroll.is_none(),
+        NodeKind::Image { .. }
+        | NodeKind::Device(_)
+        | NodeKind::Mark(_)
+        | NodeKind::Particles(_)
+        | NodeKind::Painting { .. } => false,
+        _ => true,
+    };
+    let turned = node.matte.is_some_and(|matte| matte.invert);
+    let around = node
+        .all_fills()
+        .chain(node.all_strokes().map(|line| &line.paint))
+        .any(|paint| matches!(paint, Paint::Angular { .. }));
+    !known
+        || turned
+        || (node.matte.is_some() && node.shadow.is_some())
+        || around
+        || node.hand.is_some()
+        || node.brush.is_some()
+        || !node.all_strokes().all(whole)
+}
+
+impl<'a> Writer<'a> {
+    fn new(measure: Measure<'a>, media: bool, pictures: Option<Pictures<'a>>) -> Writer<'a> {
+        Writer {
+            defs: String::new(),
+            body: String::new(),
+            made: 0,
+            names: HashSet::new(),
+            notes: Vec::new(),
+            media,
+            combined: HashMap::new(),
+            measure,
+            pictures,
+        }
+    }
+
+    fn file(
+        mut self,
+        graphic: &Graphic,
+        letters: Letters<'_>,
+        canvas: [f64; 2],
+        ground: Option<Rgba>,
+        view: Option<[f64; 4]>,
+        scale: f64,
+    ) -> (String, Vec<String>) {
+        let ([width, height], unit) = graphic.frame(canvas);
+        if let Some(ground) = ground {
+            let look = self.paint("fill", &Paint::solid(ground), [width, height]);
+            let _ = writeln!(
+                self.body,
+                "<rect id=\"background\" width=\"{width}\" height=\"{height}\"{look}/>"
+            );
+            self.names.insert("background".to_owned());
+        }
+        at_rest(|moment| {
+            let placed = graphic.layout(canvas, moment, self.measure);
+            self.combine(&placed, moment, letters);
+            self.all(&placed);
+        });
+        let Writer {
+            defs, body, notes, ..
+        } = self;
+        let defs = match defs.is_empty() {
+            true => String::new(),
+            false => format!("<defs>\n{defs}</defs>\n"),
+        };
+        let seen = view.unwrap_or([0.0, 0.0, canvas[0], canvas[1]]);
+        let [wide, high] = [seen[2], seen[3]].map(|side| side * scale);
+        let [x, y, width, height] = match view {
+            Some(view) => view.map(|v| v / unit),
+            None => [0.0, 0.0, width, height],
+        };
+        let file = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{wide}\" height=\"{high}\" viewBox=\"{x} {y} {width} {height}\">\n{defs}{body}</svg>\n"
+        );
+        (file, notes.into_iter().map(str::to_owned).collect())
+    }
+
+    /// Puts the picture of a part in; `false` when this file has none, or there is nothing to see.
+    fn picture(&mut self, placed: &Placed<'_>, beside: &[Placed<'_>], only_shadow: bool) -> bool {
+        let Some(pictures) = &mut self.pictures else {
+            return false;
+        };
+        let Some(Picture { area, file }) = pictures(placed, beside, only_shadow) else {
+            return true;
+        };
+        let kind = match file.starts_with(&[0xff, 0xd8]) {
+            true => "jpeg",
+            false => "png",
+        };
+        let data = base64::engine::general_purpose::STANDARD.encode(file);
+        let id = match only_shadow || placed.node.name.is_empty() {
+            true => String::new(),
+            false => format!(" id=\"{}\"", self.id(&placed.node.name)),
+        };
+        let blend = match only_shadow {
+            true => String::new(),
+            false => blended(placed.node.blend),
+        };
+        let [x, y, w, h] = area.map(short);
+        let _ = writeln!(
+            self.body,
+            "<image{id} x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\"{blend} href=\"data:image/{kind};base64,{data}\"/>"
+        );
+        true
+    }
+
     fn note(&mut self, note: &'static str) {
         if !self.notes.contains(&note) {
             self.notes.push(note);
@@ -187,6 +322,16 @@ impl Writer {
                     nodes.iter().find(|other| other.node.id == matte.node)?,
                 ))
             });
+            if self.pictures.is_some() && placed.node.opacity <= 0.0 {
+                continue;
+            }
+            if self.pictures.is_some() && needs_picture(placed.node) {
+                self.picture(placed, nodes, false);
+                continue;
+            }
+            if placed.node.shadow.is_some() {
+                self.picture(placed, nodes, true);
+            }
             let Some((matte, cutter)) = cutter else {
                 self.node(placed);
                 continue;
@@ -255,7 +400,7 @@ impl Writer {
             );
             let _ = write!(out, " filter=\"url(#blur-{number})\"");
         }
-        if node.shadow.is_some() {
+        if node.shadow.is_some() && self.pictures.is_none() {
             self.note("Shadows are left out.");
         }
         if node.brush.is_some() {
@@ -405,6 +550,21 @@ impl Writer {
             }
             NodeKind::Image { .. } => self.note("Pictures are left out."),
             NodeKind::Painting { .. } => self.note("Paintings are left out."),
+            NodeKind::Chart { chart } if self.pictures.is_some() => {
+                let size = placed.size.map(|side| side.max(1.0));
+                let _ = writeln!(self.body, "<g{head}>");
+                at_rest(|moment| {
+                    let state = moment.number(placed.node, NodeProperty::ChartState);
+                    let nodes = chart.nodes(size, state.unwrap_or_default(), 1.0, self.measure);
+                    let inside = Graphic {
+                        nodes,
+                        ..Graphic::new(size[0], size[1])
+                    };
+                    let inside = inside.layout(size, moment, self.measure);
+                    self.all(&inside);
+                });
+                self.body.push_str("</g>\n");
+            }
             // Charts, marks, particles, and what is still to come.
             _ => self.note("Charts and other things that are made of many parts are left out."),
         }

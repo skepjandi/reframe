@@ -3,6 +3,7 @@
 //! reading and writing it, and both have to look the same.
 
 use proptest::prelude::*;
+use reframe_core::graphic::layout::Placed;
 use reframe_core::graphic::{Graphic, ImageFit, Matte, MatteBy, Node, NodeKind, Paint};
 use reframe_core::project::TrackKind;
 use reframe_core::{ClipKind, Id, Operation, Project, Rgba, TICKS_PER_SECOND, Ticks, apply};
@@ -658,4 +659,82 @@ fn a_gradient_around_a_point_is_named_as_lost() {
     let (file, notes) = write(&graphic);
     assert_eq!(notes, ["Gradients around a point are one colour."]);
     assert!(file.contains("#090909"), "{file}");
+}
+
+#[test]
+fn the_line_that_illustrator_writes_is_no_reason_to_refuse_a_file() {
+    let named = r##"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">"##;
+    let body = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>"##;
+    let made = read_ok(&format!("<?xml version=\"1.0\"?>\n{named}\n{body}"));
+    assert_eq!(made.graphic.nodes.len(), 1);
+    for bad in [
+        format!("{named}{named}{body}"),
+        format!(r##"<!DOCTYPE svg SYSTEM "a" [<!ENTITY x "y">]>{body}"##),
+        format!(r##"<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/hosts">]>{body}"##),
+        format!("<!DOCTYPE html>{body}"),
+        format!("<!DOCTYPE svg <!ENTITY x>{body}"),
+    ] {
+        assert_eq!(
+            read_err(&bad),
+            VectorError::Refused("document type definitions"),
+            "{bad}"
+        );
+    }
+}
+
+/// Files made by other programs, in a folder that is not in this repository:
+/// `REFRAME_SVG_FOLDER=… cargo test -p reframe-vector real_files -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs a folder of files"]
+fn real_files_look_as_in_the_reference() {
+    let folder = std::env::var("REFRAME_SVG_FOLDER").unwrap();
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .map(|file| file.path())
+        .collect();
+    files.retain(|file| file.extension().is_some_and(|ending| ending == "svg"));
+    files.sort();
+    let (mut read, mut alike) = (0, 0);
+    for file in &files {
+        let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(file).unwrap();
+        let made = match super::read(&bytes) {
+            Ok(made) => made,
+            Err(error) => {
+                println!("{name}: refused, {error}");
+                continue;
+            }
+        };
+        read += 1;
+        let text = String::from_utf8_lossy(&bytes);
+        let mut pictures = |placed: &Placed<'_>, _: &[Placed<'_>], _: bool| {
+            let NodeKind::Image { asset, .. } = placed.node.kind else {
+                return None;
+            };
+            let [x, y] = placed.local.apply([0.0, 0.0]);
+            Some(super::Picture {
+                area: [x, y, placed.size[0], placed.size[1]],
+                file: made.pictures.get(asset.0 as usize - 1)?.clone(),
+            })
+        };
+        let whole = super::Whole {
+            canvas: [made.graphic.width, made.graphic.height],
+            view: None,
+            scale: 1.0,
+            background: Rgba::new(0, 0, 0, 0),
+            letters: &|_, _, _, _, _| None,
+            measure: &|content, scale, _| [content.size * scale, content.size * scale],
+            pictures: &mut pictures,
+        };
+        let (again, missing) = super::write_whole(&made.graphic, whole);
+        let far = difference(&drawn(&text), &drawn(&again)) * 100.0;
+        alike += usize::from(far < 2.0);
+        let nodes = all(&made.graphic).len();
+        println!(
+            "{name}: {nodes} parts, {far:.1}% differs, {:?} {missing:?}",
+            made.notes
+        );
+    }
+    println!("{} files, {read} read, {alike} alike", files.len());
 }

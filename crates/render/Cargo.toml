@@ -24,6 +24,7 @@ reframe-fx = { path = "../fx" }
 reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }
 reframe-media = { path = "../media" }
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 rayon.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true

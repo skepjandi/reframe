@@ -127,6 +127,7 @@ impl Renderer {
             sizes: [[graphic.width, graphic.height], units],
             allowance: LAYER_ALLOWANCE * f64::from(window.width) * f64::from(window.height),
             close: true,
+            shadow_of: None,
         };
         let placed = graphic.layout(canvas, artist.moment, &measured);
         let to_canvas = [canvas[0] / units[0], canvas[1] / units[1]].map(|by| by as f32);
@@ -158,7 +159,7 @@ impl Renderer {
     }
 }
 
-fn path(steps: &[Step]) -> Option<Path> {
+pub(super) fn path(steps: &[Step]) -> Option<Path> {
     let mut path = PathBuilder::new();
     for step in steps {
         match *step {
