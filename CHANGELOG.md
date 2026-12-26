@@ -15,6 +15,7 @@ All notable changes to reframe are documented here.
 - On a short desktop window the timeline gives way to its tracks before the picture shrinks. The player keeps a useful height, and the phone retains its smaller window minimum (#258).
 - The phone's Export button stays above the safe area while the form scrolls; rarely changed settings live under *More options* (#259).
 - Back leads the phone clip toolbar, followed by Split, Delete and Duplicate; a half-visible edge cell shows that more tools follow (#267).
+
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
 **Area:** `fix(build)`, `fix(neural)`
@@ -88,6 +89,7 @@ All notable changes to reframe are documented here.
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(neural): the model that sees whether eyes are open can be downloaded
 
 **Area:** `feat(neural)`
