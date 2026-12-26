@@ -123,6 +123,7 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Node {
 
 fn group(children: Vec<Node>) -> NodeKind {
     NodeKind::Group {
+        combine: None,
         stack: None,
         clip: false,
         children,

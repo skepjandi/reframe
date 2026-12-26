@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::hand::{Hand, Mark, MarkShape, Particles, Weather};
 use reframe_core::graphic::{Fit, Graphic, Hold, Node, NodeKind, NodeProperty, Outline, Pin};
 use reframe_core::keyframe::{CurveEnd, Interpolation};
@@ -318,6 +319,7 @@ fn add(state: &mut EditorState, clip: Id, drawn: Graphic) -> Result<()> {
     let cuts = drawn.nodes.iter().any(|node| node.matte.is_some());
     let nodes = match cuts {
         true => vec![Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children: drawn.nodes,
@@ -558,6 +560,12 @@ impl Work<'_> {
             self.state.set_path(self.clip, node.id, data)?;
             return Ok(());
         }
+        if change.property == "combine"
+            && matches!(&change.value, Setting::Text(how) if how == "flatten")
+        {
+            self.state.flatten_node(self.clip, node.id)?;
+            return Ok(());
+        }
         let (moving, changes) = changed(node, &change.property, &change.value)?;
         let keyframes = &self.clip()?.keyframes;
         let keyed = |property: &&NodeProperty| {
@@ -781,6 +789,9 @@ pub fn properties() -> Vec<Value> {
         "stack" => "row, column or none: a group lays its parts out one after the other",
         "gap" => "between the parts of a stack",
         "align" => "left, center or right",
+        "combine" => {
+            "of a group: unite, subtract (from the lowest), intersect or exclude makes one shape of what is in it, with its own fill and stroke; none; flatten makes one path"
+        }
         "d" => "the outline of a shape or path as an SVG path, from the corner of its box",
         _ => "",
     };
@@ -896,8 +907,19 @@ fn changed(
             (vec![], json!({ "kind": { "fit": plain } }))
         }
         "fit" => return Err(ToolError::invalid("only pictures have a `fit`")),
-        "clip" | "gap" | "stack" if !matches!(node.kind, NodeKind::Group { .. }) => {
+        "clip" | "gap" | "stack" | "combine" if !matches!(node.kind, NodeKind::Group { .. }) => {
             return Err(ToolError::invalid(format!("`{property}` is for groups")));
+        }
+        "combine" if nothing => (
+            vec![],
+            json!({ "kind": { "combine": null }, "fill": null, "stroke": null }),
+        ),
+        "combine" => {
+            let how = plain.as_str().unwrap_or_default();
+            let all = Combine::ALL.map(|how| how.name().to_owned());
+            let how = Combine::from_name(how)
+                .ok_or_else(|| ToolError::unknown("way to combine", how, all))?;
+            (vec![], json!({ "kind": { "combine": how } }))
         }
         "clip" => (vec![], json!({ "kind": { "clip": plain } })),
         "stack" if nothing => (vec![], json!({ "kind": { "stack": null } })),
@@ -997,7 +1019,7 @@ fn changed(
     }
 }
 
-pub(crate) const PROPERTIES: [&str; 46] = [
+pub(crate) const PROPERTIES: [&str; 47] = [
     "depth",
     "x",
     "y",
@@ -1044,6 +1066,7 @@ pub(crate) const PROPERTIES: [&str; 46] = [
     "stack",
     "gap",
     "d",
+    "combine",
 ];
 
 const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%) or radial-gradient(#rrggbb, #rrggbb)";
@@ -1284,6 +1307,9 @@ impl Tree<'_> {
         if let Some(matte) = node.matte {
             part["cut_by"] = matte.node.0.into();
         }
+        if let Some(how) = node.combined() {
+            part["combine"] = how.name().into();
+        }
         match &node.kind {
             NodeKind::Text { content, .. } => {
                 part["text"] = short(&content.text).into();
@@ -1312,7 +1338,7 @@ fn round(value: f64) -> f64 {
 
 /// The graphic as SVG, to read it as it was written. Pictures stand in it as `media:12`.
 pub fn as_svg(graphic: &Graphic) -> Value {
-    let (text, notes) = svg::write_with_media(graphic);
+    let (text, notes) = svg::write_with_media(graphic, &reframe_render::text_shape);
     if text.len() > MOST_SVG {
         return json!({ "left_out": format!("{} letters of SVG", text.len()) });
     }

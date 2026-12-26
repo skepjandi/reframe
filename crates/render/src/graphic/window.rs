@@ -257,20 +257,34 @@ pub fn text_outline(
     wrap: f64,
     size: [f64; 2],
     vertical: Place,
-) -> Result<Option<String>> {
-    let by = OUTLINED / (content.size * text_scale);
-    let style = styled(content, text_scale * by, wrap * by);
-    let plain = style.stroke.is_none()
-        && style.outlines.is_empty()
+) -> Option<String> {
+    let plain = content.stroke.is_none()
+        && content.outlines.is_empty()
+        && content.shadow.is_none()
+        && content.background.is_none()
         && content.char_animation.is_none()
-        && style.spans.iter().all(|span| span.color.is_none());
-    let found = match plain {
-        true => text_letters(&style, &content.text)?,
-        false => None,
-    };
-    let Some(found) = found else {
-        return Ok(None);
-    };
+        && content.spans.iter().all(|span| span.color.is_none());
+    plain
+        .then(|| letters(content, text_scale, wrap, size, vertical))
+        .flatten()
+}
+
+/// The shape of the letters alone, whatever else the text looks like. `None` when some are pictures.
+pub fn letters(
+    content: &TextContent,
+    text_scale: f64,
+    wrap: f64,
+    size: [f64; 2],
+    vertical: Place,
+) -> Option<String> {
+    let by = OUTLINED / (content.size * text_scale);
+    let mut style = styled(content, text_scale * by, wrap * by);
+    (style.stroke, style.shadow, style.background) = (None, None, None);
+    style.outlines.clear();
+    for span in &mut style.spans {
+        span.highlight = None;
+    }
+    let found = text_letters(&style, &content.text).ok()??;
     let x = (size[0] * by - f64::from(found.width)) * part_along(content.align);
     let y = (size[1] * by - f64::from(found.height)) * part_down(vertical);
     let at = |[px, py]: [f32; 2]| {
@@ -285,5 +299,5 @@ pub fn text_outline(
         Step::Curve(a, b, p) => format!("C{}{}{}", at(a), at(b), at(p)),
         Step::Close => "Z".to_owned(),
     });
-    Ok(Some(steps.collect()))
+    Some(steps.collect())
 }

@@ -621,6 +621,16 @@ impl Points {
         Points { contours }
     }
 
+    /// The points of a path or a shape in its box of this size.
+    pub fn of_node(node: &Node, size: [f64; 2], corner_radius: f64) -> Option<Points> {
+        let NodeKind::Path { data, view, .. } = &node.kind else {
+            return Points::of_shape(node, size, corner_radius);
+        };
+        let by = view.map_or([1.0; 2], |view| [size[0] / view[0], size[1] / view[1]]);
+        let points = Points::of(&Path::parse(data).ok()?);
+        Some(points.mapped(|p| [p[0] * by[0], p[1] * by[1]]))
+    }
+
     /// The points of a shape that has this size. `None` for what has no outline of its own.
     pub fn of_shape(node: &Node, [w, h]: [f64; 2], corner_radius: f64) -> Option<Points> {
         let one = |anchors| {
@@ -777,14 +787,7 @@ impl Points {
         for (line, contour) in self.contours.iter().enumerate() {
             for from in 0..contour.sides() {
                 let bend = contour.piece(from);
-                // No part of a curve is outside the box of its points.
-                let apart = |i: usize| {
-                    let side = bend.map(|p| p[i]);
-                    let low = side.into_iter().fold(f64::MAX, f64::min);
-                    let high = side.into_iter().fold(f64::MIN, f64::max);
-                    (low - to[i]).max(to[i] - high).max(0.0)
-                };
-                if best.is_some_and(|best| apart(0).hypot(apart(1)) > best.distance) {
+                if best.is_some_and(|best| apart(&bend, to) > best.distance) {
                     continue;
                 }
                 let straight =
@@ -944,33 +947,56 @@ impl Points {
     }
 }
 
-/// The place on a curve that is nearest: the best of some, then halved on both sides of it.
+/// The place on a curve that is nearest. It can come near in several narrow places, so it is halved until
+/// its parts are short, without those that are further off than what was found, and each is looked at.
 fn nearest_on(bend: [Point; 4], to: Point) -> f64 {
-    const TRIES: u32 = 24;
-    let off = |t: f64| long(sub(curve_at(bend, t), to));
-    let tries = (0..=TRIES).map(|i| f64::from(i) / f64::from(TRIES));
-    let mut best = tries.fold((0.0, f64::MAX), |best, t| {
-        let distance = off(t);
+    const SHORT: f64 = 1.0 / 512.0;
+    let whole = bend;
+    let off = |t: f64| long(sub(curve_at(whole, t), to));
+    let mut best = (0.0, off(0.0));
+    let mut open = vec![(0.0, 1.0, bend)];
+    while let Some((from, end, bend)) = open.pop() {
+        let distance = long(sub(bend[3], to));
         if distance < best.1 {
-            (t, distance)
-        } else {
-            best
+            best = (end, distance);
         }
-    });
-    let mut step = 0.5 / f64::from(TRIES);
-    while step > 1e-9 {
-        let mut better = false;
-        for t in [best.0 - step, best.0 + step] {
-            let t = t.clamp(0.0, 1.0);
-            let distance = off(t);
-            if distance < best.1 {
-                best = (t, distance);
-                better = true;
+        if apart(&bend, to) >= best.1 {
+            continue;
+        }
+        let middle = (from + end) / 2.0;
+        if end - from > SHORT {
+            let [first, second] = split(bend, 0.5);
+            let mut halves = [(from, middle, first), (middle, end, second)];
+            // The nearer one next.
+            if apart(&halves[0].2, to) < apart(&halves[1].2, to) {
+                halves.reverse();
+            }
+            open.extend(halves);
+            continue;
+        }
+        let (mut low, mut high) = (from, end);
+        for _ in 0..30 {
+            let third = (high - low) / 3.0;
+            match off(low + third) < off(high - third) {
+                true => high -= third,
+                false => low += third,
             }
         }
-        if !better {
-            step /= 2.0;
+        let distance = off((low + high) / 2.0);
+        if distance < best.1 {
+            best = ((low + high) / 2.0, distance);
         }
     }
     best.0
+}
+
+/// No part of a curve is nearer than the box around its points.
+fn apart(bend: &[Point; 4], to: Point) -> f64 {
+    let along = |i: usize| {
+        let side = bend.map(|p| p[i]);
+        let low = side.into_iter().fold(f64::MAX, f64::min);
+        let high = side.into_iter().fold(f64::MIN, f64::max);
+        (low - to[i]).max(to[i] - high).max(0.0)
+    };
+    along(0).hypot(along(1))
 }

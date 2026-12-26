@@ -336,6 +336,59 @@ fn text_becomes_a_path_in_its_place() {
     }
 }
 
+#[test]
+fn shapes_are_combined_changed_flattened_and_back() {
+    let mut state = editor();
+    let square = draw(&mut state, "rectangle", [100.0, 100.0], [300.0, 300.0]);
+    let round = draw(&mut state, "ellipse", [200.0, 200.0], [400.0, 400.0]);
+    let one = json!({ "nodes": [round.0] });
+    must(&mut state, "select_nodes", one);
+    assert!(!call(&mut state, "arrange_nodes", json!({ "how": "unite" })).ok);
+    let before = state.project().clone();
+    let both = json!({ "nodes": [square.0, round.0] });
+    must(&mut state, "select_nodes", both);
+    must(&mut state, "arrange_nodes", json!({ "how": "subtract" }));
+    let group = state.selected_nodes()[0];
+    assert_eq!(shown(&state).layers[0].combine, "subtract");
+    assert!(node(&state, group).fill.is_some());
+    assert!(
+        state.project().min_version.is_none(),
+        "older builds cannot read it"
+    );
+    must(
+        &mut state,
+        "set_node",
+        json!({ "path": "kind.combine", "value": "intersect" }),
+    );
+    must(&mut state, "arrange_nodes", json!({ "how": "subtract" }));
+
+    // It is taken where it is seen, and not where it was cut.
+    let pick = |state: &mut EditorState, x: f64, y: f64| {
+        let args = json!({ "x": x, "y": y, "reach": 3 });
+        must(state, "pick_node", args)["node"].as_u64()
+    };
+    assert_eq!(pick(&mut state, 150.0, 150.0), Some(group.0));
+    assert_eq!(pick(&mut state, 350.0, 350.0), None);
+    // Opened, the parts are taken one by one, the hole too.
+    pick(&mut state, 150.0, 150.0);
+    must(&mut state, "select_nodes", json!({ "nodes": [round.0] }));
+    assert_eq!(pick(&mut state, 350.0, 350.0), Some(round.0));
+    must(&mut state, "select_nodes", json!({ "nodes": [group.0] }));
+    must(&mut state, "arrange_nodes", json!({ "how": "flatten" }));
+    assert!(matches!(node(&state, group).kind, NodeKind::Path { .. }));
+    must(&mut state, "open_points", json!({}));
+    assert!(points(&state).dots.len() < 16);
+    must(&mut state, "undo", json!({}));
+    assert_eq!(node(&state, group).children().len(), 2);
+    for _ in 0..4 {
+        call(&mut state, "undo", json!({}));
+        if state.project() == &before {
+            return;
+        }
+    }
+    panic!("undo did not bring the shapes back");
+}
+
 /// `cargo test --release -p reframe-session --test points -- --ignored --nocapture`
 #[test]
 #[ignore = "measures"]

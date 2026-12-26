@@ -62,6 +62,8 @@ pub struct LayerJson {
     /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `device`, `mark` or
     /// `particles`.
     pub kind: String,
+    /// What a group makes of the shapes in it, or empty.
+    pub combine: String,
     pub depth: usize,
     pub parent: Option<u64>,
     /// Its place in its group, from the bottom.
@@ -186,6 +188,7 @@ impl EditorState {
                 id: node.id.0,
                 name: name_of(node),
                 kind: kind_name(&node.kind).to_owned(),
+                combine: node.combined().map_or("", |how| how.name()).to_owned(),
                 depth,
                 parent: parent.map(|id| id.0),
                 index,

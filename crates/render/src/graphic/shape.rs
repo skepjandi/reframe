@@ -101,11 +101,17 @@ fn polygon(points: u8, inner: Option<f64>, [w, h]: [f64; 2]) -> Option<Path> {
 }
 
 fn path(data: &str, [sx, sy]: [f64; 2]) -> Option<Path> {
-    let data = PathData::parse(data).ok()?;
+    from_segments(
+        PathData::parse(data).ok()?.segments().iter().copied(),
+        [sx, sy],
+    )
+}
+
+pub fn from_segments(segments: impl Iterator<Item = Seg>, [sx, sy]: [f64; 2]) -> Option<Path> {
     let at = |p: [f64; 2]| Point::from_xy((p[0] * sx) as f32, (p[1] * sy) as f32);
     let mut builder = PathBuilder::new();
-    for seg in data.segments() {
-        match *seg {
+    for seg in segments {
+        match seg {
             Seg::MoveTo(p) => {
                 let p = at(p);
                 builder.move_to(p.x, p.y);

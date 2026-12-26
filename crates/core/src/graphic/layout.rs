@@ -687,6 +687,7 @@ mod tests {
             align: Place::End,
         };
         let group = Node::new(NodeKind::Group {
+            combine: None,
             stack: Some(stack),
             clip: false,
             children,

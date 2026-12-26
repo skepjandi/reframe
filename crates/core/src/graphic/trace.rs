@@ -16,6 +16,13 @@ pub struct Line {
 }
 
 impl Line {
+    pub(super) fn closed(points: Vec<Point>) -> Line {
+        Line {
+            points,
+            closed: true,
+        }
+    }
+
     fn corner(&self, index: usize) -> Point {
         self.points[index % self.points.len()]
     }

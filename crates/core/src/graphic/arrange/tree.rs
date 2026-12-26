@@ -204,6 +204,7 @@ impl<'a> Arranger<'a> {
                 y: same(|pin| pin.y),
             },
             ..Node::new(NodeKind::Group {
+                combine: None,
                 stack: None,
                 clip: false,
                 children: Vec::new(),
@@ -393,6 +394,7 @@ impl<'a> Arranger<'a> {
         }
         // Added in a group, so that marks and masks among them find each other, and taken out of it.
         let mut together = vec![Node::new(NodeKind::Group {
+            combine: None,
             stack: None,
             clip: false,
             children: nodes,

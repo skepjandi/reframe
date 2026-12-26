@@ -574,7 +574,18 @@ impl Project {
             return;
         }
         let guided = self.stills.iter().any(|still| !still.guides.is_empty());
-        let needs_v8 = self.kind != ProjectKind::Video || guided;
+        fn newer(timeline: &Timeline) -> bool {
+            timeline.tracks().any(|(track, _)| {
+                track.clips.iter().any(|clip| match &clip.kind {
+                    ClipKind::Graphic(graphic) => graphic.needs_v8(),
+                    ClipKind::Compound { timeline } => newer(timeline),
+                    _ => false,
+                })
+            })
+        }
+        let stills = self.stills.iter().filter_map(|still| still.graphic());
+        let drawn = stills.clone().any(|graphic| graphic.needs_v8());
+        let needs_v8 = self.kind != ProjectKind::Video || guided || drawn || newer(&self.timeline);
         self.min_version = (!needs_v8).then_some(LEAST_VERSION);
     }
 

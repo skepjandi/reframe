@@ -17,6 +17,7 @@ name = "reframe_core"
 schema = ["dep:schemars"]
 
 [dependencies]
+i_overlay = { version = "9.5.0", default-features = false }
 schemars = { version = "1", optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }

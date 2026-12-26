@@ -24,12 +24,62 @@ impl Arranger<'_> {
         [false, true].into_iter().find_map(|loose| {
             let mut above = self.spots.iter().rev();
             above.find_map(|spot| {
-                let whole = matches!(spot.node.kind, NodeKind::Group { .. });
-                let hit =
-                    !whole && !spot.locked && touches(spot, at, reach, loose) && !hidden(spot);
+                if spot.locked || hidden(spot) {
+                    return None;
+                }
+                let hit = match (&spot.node.kind, self.combined_around(spot, group)) {
+                    // It is seen as what it is a part of.
+                    (_, Around::Closed) => false,
+                    (NodeKind::Group { combine, .. }, _) => {
+                        combine.is_some() && self.on_combined(spot, at, reach, loose)
+                    }
+                    // Inside of an opened one nothing else shows where they are.
+                    (_, Around::Open) => touches(spot, at, reach, true),
+                    (_, Around::None) => touches(spot, at, reach, loose),
+                };
                 hit.then(|| self.member(spot, group)).flatten()
             })
         })
+    }
+
+    /// Whether it is in a group that makes one shape of it, and that group is being worked in.
+    fn combined_around(&self, spot: &Spot<'_>, group: Option<Id>) -> Around {
+        let mut around = Around::None;
+        let mut now = spot.parent.and_then(|id| self.spot(id));
+        while let Some(above) = now {
+            if Some(above.node.id) == group {
+                // It and everything around it is open.
+                return match (&around, self.any_combined(above)) {
+                    (Around::None, true) => Around::Open,
+                    _ => around,
+                };
+            }
+            if above.node.combined().is_some() {
+                around = Around::Closed;
+            }
+            now = above.parent.and_then(|id| self.spot(id));
+        }
+        around
+    }
+
+    fn any_combined(&self, spot: &Spot<'_>) -> bool {
+        let above = spot.parent.and_then(|id| self.spot(id));
+        spot.node.combined().is_some() || above.is_some_and(|spot| self.any_combined(spot))
+    }
+
+    fn on_combined(&self, spot: &Spot<'_>, at: [f64; 2], reach: f64, loose: bool) -> bool {
+        let map = spot.to_graphic;
+        let scale = (map.a * map.d - map.b * map.c).abs().sqrt();
+        let line = spot.node.stroke.as_ref().map_or(0.0, |s| s.width / 2.0) * scale;
+        let area = self.area_of(spot.node.id, (reach / 4.0).max(0.1));
+        let lines: Vec<Line> = area
+            .unwrap_or_default()
+            .into_iter()
+            .map(Line::closed)
+            .collect();
+        let filled = spot.node.fill.is_some() || loose;
+        (filled && inside(&lines, at, FillRule::NonZero))
+            || lines.iter().any(|own| distance(own, at) <= reach + line)
     }
 
     /// The node directly in `group` that this one is, or is in.
@@ -55,6 +105,14 @@ impl Arranger<'_> {
             .map(|spot| spot.node.id)
             .collect()
     }
+}
+
+/// How a node is in a combined group.
+enum Around {
+    None,
+    /// The group is being worked in.
+    Open,
+    Closed,
 }
 
 fn touches(spot: &Spot<'_>, at: [f64; 2], reach: f64, loose: bool) -> bool {

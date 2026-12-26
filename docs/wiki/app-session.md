@@ -303,7 +303,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `leave_group` | none | One step out: of a group, of the selection, of the graphic |
 | `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?`, `grid?` (canvas pixels between its lines) | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
 | `nudge_nodes` | `dx`, `dy` | In units of the graphic |
-| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
+| `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `unite`, `subtract`, `intersect`, `exclude`, `flatten`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
 | `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
 | `set_layer` | `node`, `set` (`name`, `hidden`, `locked`) | |
 | `draw_node` | `tool`, `x`, `y`, `x2`, `y2`, `uniform?`, `picture?` | Draws from corner to corner, or in the usual size for a click. Without an open graphic it makes one at the playhead |

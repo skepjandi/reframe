@@ -326,9 +326,11 @@ select a group first
 select a shape or a text first
 select a text in the graphic first
 select a text or sticker placed over the thing it should follow
+select combined shapes first
 select one path or shape first
 select something in the graphic first
 select three or more to spread them
+select two or more shapes first
 sequence too long for the time base
 sign-in failed: %1
 size mismatch: expected %1 bytes, found %2

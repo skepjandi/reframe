@@ -1848,6 +1848,30 @@
       },
       "type": "object"
     },
+    "Combine": {
+      "oneOf": [
+        {
+          "const": "unite",
+          "description": "Everything that is in one of them.",
+          "type": "string"
+        },
+        {
+          "const": "subtract",
+          "description": "The lowest without those above it.",
+          "type": "string"
+        },
+        {
+          "const": "intersect",
+          "description": "Only what is in all of them.",
+          "type": "string"
+        },
+        {
+          "const": "exclude",
+          "description": "What is in one of them and not in the next.",
+          "type": "string"
+        }
+      ]
+    },
     "Control": {
       "additionalProperties": false,
       "properties": {
@@ -3447,6 +3471,17 @@
             "clip": {
               "description": "Hides what lies outside the group's box.",
               "type": "boolean"
+            },
+            "combine": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Combine"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Makes one shape of the shapes, texts and groups in it, with the group's own fill and line."
             },
             "stack": {
               "anyOf": [
