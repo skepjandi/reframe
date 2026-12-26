@@ -13,7 +13,8 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: Theme.phone || scripted ? 480 : 560 // the picture and one track need that much
     color: Theme.ground
-    title: qsTr("%1 - reframe").arg(project.name)
+    // unsaved changes, as other programs of the system mark them
+    title: (!project.dirty ? qsTr("%1 - reframe") : Qt.platform.os === "osx" ? qsTr("%1 - reframe — Edited") : qsTr("*%1 - reframe")).arg(project.name)
 
     Editor {
         id: backend
@@ -203,13 +204,21 @@ ApplicationWindow {
             return
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
-            shell.toasts.show(qsTr("Export finished"), "success")
+            tellExported(exportData.output || "")
         else if (exportData.state === "failed" && stillExport !== null)
             stillProblems.open()
         else if (exportData.state === "failed" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export failed: %1").arg(Format.told(exportData.error) || qsTr("unknown error")), "error")
         else if (exportData.state === "cancelled" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export cancelled"), "info")
+    }
+    // Where each finished export went, by the message that says so.
+    property var exportedFiles: ({})
+    function tellExported(path) {
+        var name = path.replace(/^.*[\\/]/, "")
+        var id = shell.toasts.show(name === "" ? qsTr("Export finished") : qsTr("Exported “%1”").arg(name), "success",
+                                   name === "" || Theme.touch ? [] : [qsTr("Show in folder"), qsTr("Open")], true)
+        exportedFiles[id] = path
     }
     // Pictures of the project that are not in the video. The player shows the open one in its place.
     readonly property var openStill: project.open_still || null
@@ -244,7 +253,7 @@ ApplicationWindow {
             return
         lastUpdatePhase = updateData.phase
         if (updateData.phase === "available" && !updateDialog.opened)
-            updateToast = shell.toasts.show(qsTr("reframe %1 is available").arg(updateData.latest), "info", qsTr("View"))
+            updateToast = shell.toasts.show(qsTr("reframe %1 is available").arg(updateData.latest), "info", [qsTr("View")])
     }
     // smart tools: the outcome of the one that just ended
     property string lastSmartState: "idle"
@@ -374,7 +383,17 @@ ApplicationWindow {
     readonly property string libraryFolder: e2eArg("library") !== "" ? e2eArg("library")
             : Qt.platform.os === "ios" ? StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Projects"
             : Qt.platform.os === "android" ? StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/Projects" : ""
-    function save() { project.folder ? act("save_project", {}) : saveAs() }
+    property int savedToast: 0
+    function tellSaved() {
+        shell.toasts.dismiss(savedToast)
+        savedToast = shell.toasts.show(qsTr("Saved"), "success")
+    }
+    function save() {
+        if (!project.folder)
+            saveAs()
+        else if (act("save_project", {}).ok)
+            tellSaved()
+    }
     function saveAs() {
         if (libraryFolder === "")
             saveProjectDialog.open()
@@ -1357,9 +1376,11 @@ ApplicationWindow {
     }
     Connections {
         target: shell.toasts
-        function onActionTriggered(id) {
+        function onActionTriggered(id, index) {
             if (id === win.updateToast)
                 updateDialog.open()
+            else if (win.exportedFiles[id])
+                Qt.openUrlExternally(win.fileUrl(index === 0 ? win.exportedFiles[id].replace(/[\\/][^\\/]*$/, "") : win.exportedFiles[id]))
         }
     }
     Connections {
@@ -1388,6 +1409,7 @@ ApplicationWindow {
         visible: !(home.visible && home.opacity === 1)
         toastParent: home.visible ? home : shell
         projectName: project.name
+        unsaved: project.dirty
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: win.shownCanvas.width / win.shownCanvas.height
         fpsNum: project.fps_num
@@ -2696,6 +2718,8 @@ ApplicationWindow {
             var saved = act("save_project_as", { folder: selectedFolder.toString() })
             var next = win.afterSave
             win.afterSave = null
+            if (saved.ok)
+                win.tellSaved()
             if (saved.ok && next)
                 next()
             else if (!saved.ok)

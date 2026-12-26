@@ -169,6 +169,17 @@ QtObject {
         s.toasts.show("Saved", "success", "")
         t.settle()
         t.eq(s.toasts.count, 1, "the shell has toasts")
+        var mark = function () { return findByName(s, "unsavedMark") }
+        t.check(mark() === null, "no mark while everything is saved")
+        s.unsaved = true
+        t.settle()
+        var name = findWhere(s, function (it) { return it.text === "Holiday cut" && it.visible && it.activate === undefined })
+        var end = name.mapToItem(null, name.width, 0).x, dot = rectOf(mark())
+        t.check(dot.x >= end && dot.x < end + Theme.space4, "unsaved changes have a mark beside the name: " + dot.x + " after " + end)
+        s.exportStatus = { state: "running", fraction: 0.4 }
+        t.settle()
+        t.check(findByText(s, "Exporting") !== null && findByText(s, "Exporting").width > 0, "the bar says what runs")
+        t.check(findByName(s, "Stop the export") !== null, "and what its button stops")
         t.clear()
     }
     function rebindKeys() {

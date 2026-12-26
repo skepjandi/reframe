@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(ui): see what is saved, and where an export went
+
+**Area:** `feat(ui)`
+
+- A dot beside the project's name shows unsaved changes, the title of the window says so too, and saving answers with "Saved".
+- After an export a message with the file's name stays until it is closed, with *Show in folder* and *Open*. While it runs, the top bar says "Exporting" (#279).
+
 ### fix(ui): typing on a phone, and what a screen reader finds
 
 **Area:** `fix(ui)`, `fix(mobile)`
