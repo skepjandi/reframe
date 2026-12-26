@@ -9,6 +9,9 @@ FFMPEG_PKG_CONFIG_PATH = { value = "vendor/ffmpeg/host/lib/pkgconfig", relative 
 # An optimised Windows build of `aws-lc-sys` (TLS) needs the NASM assembler. Where it is not installed, the
 # objects that come with the crate are used.
 AWS_LC_SYS_PREBUILT_NASM = "1"
+# whisper.cpp is otherwise compiled for the processor of the build machine and crashes on others (#290). Without it
+# a desktop x86_64 build needs AVX2, FMA, F16C and BMI2, which `reframe-neural` checks before it loads a model.
+GGML_NATIVE = "OFF"
 
 # Cross-compilation linkers for the mobile targets. The names resolve through PATH: scripts/android-env.sh
 # puts the NDK's toolchain directory on PATH (API level 28 is Qt 6.9's minimum for Android).
