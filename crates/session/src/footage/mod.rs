@@ -22,7 +22,7 @@ use reframe_frame::Frame;
 use reframe_media::{CancelToken, MediaError};
 use reframe_render::file_stamp;
 
-pub use picture::{Flaw, Picture, SIDE, Shot};
+pub use picture::{Fault, Flaw, Picture, SIDE, Shot};
 pub use sound::{CHANNELS, RATE, Sound, SoundMeter};
 pub(crate) use speech::InstalledModels;
 pub use speech::{Listener, SpeechEngine, Transcript};
