@@ -1,6 +1,6 @@
 //! `reframe mcp`: a project without the app, over standard input and output.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
@@ -22,13 +22,27 @@ pub enum ServeError {
     Connection(String),
 }
 
+/// Folders of the user's own, outside of the project.
+#[derive(Debug, Clone, Default)]
+pub struct Folders {
+    /// The settings folder of the app: on-device models, brand kits, templates, library folders.
+    pub settings: Option<PathBuf>,
+    /// On-device models that are somewhere else.
+    pub models: Option<PathBuf>,
+}
+
 /// Opens the project in `folder` and serves it until the client hangs up. The project is locked
 /// meanwhile, so the app cannot open it for writing.
-pub fn serve_folder(folder: &Path, mode: Mode) -> Result<(), ServeError> {
+pub fn serve_folder(folder: &Path, mode: Mode, own: Folders) -> Result<(), ServeError> {
     let mut state = EditorState::new();
     let summary = state.open_project(folder, false)?;
     if summary.recoverable_ops > 0 {
         return Err(ServeError::Recover(summary.recoverable_ops));
+    }
+    // After the project, so that it does not become a recent one of the app.
+    state.set_config_dir(own.settings);
+    if let Some(models) = own.models {
+        state.set_models_dir(models);
     }
     // Nobody sits here to answer. Exports go into the project, so they need no question.
     let policy = Policy::alone(mode, ["export"]);

@@ -157,6 +157,35 @@ fn old_and_new_clients_edit_and_the_project_is_saved() {
     }
 }
 
+/// A tenth of a second of silence.
+fn write_sound(path: &Path) {
+    let mut file = b"RIFF\xa4\x0c\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend(16_000_u32.to_le_bytes());
+    file.extend(32_000_u32.to_le_bytes());
+    file.extend(b"\x02\0\x10\0data\x80\x0c\0\0");
+    file.resize(44 + 3200, 0);
+    std::fs::write(path, file).unwrap();
+}
+
+#[test]
+fn speech_says_which_model_is_missing_and_not_that_a_folder_is_not_set() {
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().join("p");
+    project(&folder);
+    let sound = place.path().join("a.wav");
+    write_sound(&sound);
+    let imported = Command::new(env!("CARGO_BIN_EXE_reframe"))
+        .args([Path::new("import"), &folder, &sound])
+        .output();
+    assert!(imported.unwrap().status.success());
+    let models = place.path().join("models");
+    let extra = ["--models", models.to_str().unwrap()];
+    let mut client = Client::start(&folder, true, &extra);
+    let (ok, text) = client.call("get_transcript", json!({ "media": 2 }));
+    assert!(!ok && text.contains("whisper"), "{text}");
+    client.end();
+}
+
 #[test]
 fn what_nobody_can_allow_is_refused() {
     let place = tempfile::tempdir().unwrap();

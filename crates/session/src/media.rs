@@ -9,7 +9,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use reframe_core::{Asset, AssetFacts, AssetKind, ColorFacts, Id, Ticks};
+use reframe_core::{Asset, AssetFacts, AssetKind, Clip, ColorFacts, Id, Ticks};
 use reframe_engine::{ResizeFilter, resize};
 use reframe_frame::Frame;
 use reframe_media::{ColourRange, ImageSource, Peak, probe, thumbnail_strip, waveform_peaks};
@@ -76,6 +76,14 @@ impl AssetInfo {
         self.fps = facts.frame_rate.map(|rate| rate.as_f64());
         self.has_video = facts.width > 0;
         self.has_audio = facts.has_audio;
+    }
+
+    /// The part of `clip` after the end of this video, where the last picture stays.
+    pub fn held_in(&self, clip: &Clip) -> Option<(Ticks, Ticks)> {
+        let (_, to) = clip.source_range().ok()?;
+        let over = self.kind == AssetKind::Video && self.duration > Ticks::ZERO;
+        let longer = over && to > self.duration;
+        longer.then(|| clip.place_source(self.duration, to))?
     }
 
     /// How long a new clip of this asset is by default.

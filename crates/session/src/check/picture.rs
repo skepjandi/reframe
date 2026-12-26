@@ -220,12 +220,27 @@ fn remnants(bench: &mut Bench, clip: &Clip, media: Id) {
     }
 }
 
+/// Adds a part of the timeline, joined to those it touches.
+fn join(spans: &mut Vec<(Ticks, Ticks)>, (mut from, mut to): (Ticks, Ticks)) {
+    spans.retain(|(start, end)| {
+        let apart = *end < from || *start > to;
+        if !apart {
+            (from, to) = (from.min(*start), to.max(*end));
+        }
+        apart
+    });
+    spans.push((from, to));
+}
+
 fn flaws(bench: &mut Bench, clip: &Clip, media: Id) {
     let picture = bench
         .known
         .get(&media)
         .and_then(|known| known.picture.clone());
-    let Some(picture) = picture else { return };
+    let faults = picture
+        .as_deref()
+        .map_or(&[][..], |picture| &picture.faults);
+    let held = bench.infos.get(&media).and_then(|info| info.held_in(clip));
     let above = covering(bench.project)
         .into_iter()
         .filter(|other| other.id != clip.id);
@@ -252,24 +267,25 @@ fn flaws(bench: &mut Bench, clip: &Clip, media: Id) {
         ),
     ];
     for (flaw, code, least, what) in kinds {
-        let shots = picture
-            .shots
-            .iter()
-            .filter(|shot| shot.flaws.contains(&flaw));
         let mut spans: Vec<(Ticks, Ticks)> = Vec::new();
-        for (from, to) in shots.filter_map(|shot| clip.place_source(shot.from, shot.to)) {
-            match spans
-                .iter_mut()
-                .find(|(start, end)| *end == from || *start == to)
-            {
-                Some(span) => *span = (span.0.min(from), span.1.max(to)),
-                None => spans.push((from, to)),
+        for fault in faults.iter().filter(|fault| fault.flaw == flaw) {
+            if let Some(span) = clip.place_source(fault.from, fault.to) {
+                join(&mut spans, span);
             }
+        }
+        let held = held.filter(|_| flaw == Flaw::Frozen);
+        if let Some(span) = held {
+            join(&mut spans, span);
         }
         for span in spans.into_iter().flat_map(|span| left_of(span, &above)) {
             if span.1.0 - span.0.0 >= least.0 {
                 let length = seconds(Ticks(span.1.0 - span.0.0));
-                let message = format!("the picture {what} for {length} s");
+                let mut message = format!("the picture {what} for {length} s");
+                if held.is_some_and(|(from, to)| from < span.1 && to > span.0) {
+                    let file = bench.infos.get(&media).map_or(Ticks::ZERO, |i| i.duration);
+                    let whole = seconds(file);
+                    message.push_str(&format!(", because the file is over after {whole} s"));
+                }
                 bench.add(code, span, &[clip.id], message);
             }
         }

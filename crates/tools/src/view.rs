@@ -1,6 +1,6 @@
 //! Tools for talking with the user: showing a moment, asking a question, and the history.
 
-use reframe_core::{Id, Ticks};
+use reframe_core::{Id, TICKS_PER_SECOND, Ticks};
 use reframe_session::selection::SelectMode;
 use reframe_session::state::EditorState;
 use schemars::JsonSchema;
@@ -145,6 +145,9 @@ pub fn with_times(data: &Value) -> Value {
     }
 }
 
+/// A picture that stays for less after the end of its file is not told.
+const HELD: Ticks = Ticks(TICKS_PER_SECOND);
+
 /// What a batch of edits did, for the model.
 pub fn receipt(
     state: &EditorState,
@@ -165,6 +168,17 @@ pub fn receipt(
     }
     if changes.clips.len() > clips.len() {
         out["changed_clips_in_all"] = changes.clips.len().into();
+    }
+    // Nothing stops a clip from being longer than its file, and it is rarely meant.
+    let held = changes.clips.iter().filter_map(|id| {
+        let clip = project.clip(*id)?;
+        let (from, to) = state.asset_info(clip.asset()?)?.held_in(clip)?;
+        (to.0 - from.0 >= HELD.0)
+            .then(|| json!({ "clip": id.0, "from": show(from), "to": show(to) }))
+    });
+    let held: Vec<Value> = held.take(20).collect();
+    if !held.is_empty() {
+        out["file_is_over_and_last_picture_stays"] = held.into();
     }
     if let Some((from, to)) = changes.time_range {
         out["changed_between"] = json!([show(from), show(to)]);

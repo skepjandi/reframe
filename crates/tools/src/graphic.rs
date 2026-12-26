@@ -538,6 +538,7 @@ impl Work<'_> {
             let known = known(slot);
             return Err(ToolError::unknown("animation", preset, known).at("preset"));
         }
+        shape_for(preset, d.as_deref()).map_err(|error| error.at("d"))?;
         let node = self.opt_node(node.as_deref())?;
         let time = |time: &Option<Time>, field: &str, usual: i64| -> Result<Ticks> {
             let time = time.as_ref().map(|time| time.signed(rate)).transpose();
@@ -709,6 +710,27 @@ pub fn properties() -> Vec<Value> {
         about => json!({ "property": name, "is": about }),
     };
     PROPERTIES.iter().map(entry).collect()
+}
+
+/// Whether `d` is there for the presets that need one, and for no other.
+fn shape_for(preset: &str, d: Option<&str>) -> Result<()> {
+    let what = match preset {
+        "path" => "the way to go",
+        "morph" => "the shape to become",
+        _ if d.is_some() => {
+            let only = motion::PATHS.map(|preset| format!("`{preset}`"));
+            let reason = format!("`d` is only for {}", only.join(" and "));
+            return Err(ToolError::invalid(reason));
+        }
+        _ => return Ok(()),
+    };
+    let Some(d) = d else {
+        let reason =
+            format!("`{preset}` needs `d`: {what} as an SVG path, such as \"M0 0 L100 50\"");
+        return Err(ToolError::invalid(reason));
+    };
+    let read = reframe_core::graphic::path::Path::parse(d).map(drop);
+    read.map_err(|error| ToolError::invalid(format!("`d` is no SVG path: {error}")))
 }
 
 /// A change as `UpdateNode` takes it, and the values with keyframes of their own that it is about.

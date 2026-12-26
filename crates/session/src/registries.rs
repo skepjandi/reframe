@@ -9,6 +9,7 @@ use reframe_core::camera::PRESETS as CAMERA_PRESETS;
 use reframe_core::caption_io::CaptionFormat;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{IN_OUT, LOOPS};
+use reframe_core::store::MEDIA_ENDINGS;
 use reframe_core::visual::{AdjustmentParam, BlendMode};
 use reframe_core::{AspectPreset, TICKS_PER_SECOND};
 use reframe_engine::{TransitionKind, scopes};
@@ -281,6 +282,12 @@ pub fn build() -> RegistriesJson {
         },
         voice_presets: voices,
         aspect_presets: aspects,
+        import_endings: MEDIA_ENDINGS
+            .iter()
+            .flat_map(|(_, endings)| endings.iter())
+            .chain(&crate::vector::ENDINGS)
+            .map(|ending| (*ending).to_owned())
+            .collect(),
         export_presets,
         export_resolutions: EXPORT_RESOLUTIONS.to_vec(),
         export_frame_rates: EXPORT_FRAME_RATES.to_vec(),

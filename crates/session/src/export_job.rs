@@ -250,6 +250,13 @@ pub fn available_colors() -> &'static BTreeMap<&'static str, Vec<&'static str>> 
     })
 }
 
+/// Whether this device can write files of the preset at all.
+pub fn can_export(preset: &str) -> bool {
+    available_colors()
+        .get(preset)
+        .is_none_or(|colors| !colors.is_empty())
+}
+
 /// Writes the files of one project. One bar for all: they have the same frames.
 pub(crate) fn write_all(
     root: &Path,

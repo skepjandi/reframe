@@ -3,7 +3,7 @@
 use reframe_core::brand::TypeRole;
 use reframe_core::clip::ClipKind;
 use reframe_core::color::Role;
-use reframe_core::graphic::chart::{Chart, ChartKind, parse_table, write_table};
+use reframe_core::graphic::chart::{Chart, ChartKind, MAX_VALUE, parse_table, write_table};
 use reframe_core::graphic::{Graphic, Hold, Node, NodeKind, Pin};
 use reframe_core::motion::{Animation, AnimationSlot};
 use reframe_core::time::TICKS_PER_SECOND;
@@ -47,6 +47,35 @@ fn settings(from: &Map<String, Value>) -> Result<Map<String, Value>> {
     }
 }
 
+/// The core refuses numbers that no chart of this kind can show, and does not say why.
+fn check_numbers(chart: &Chart) -> Result<()> {
+    let later = chart.states.iter().flat_map(|state| &state.values);
+    let all = chart.series.iter().map(|series| &series.values);
+    let numbers = || {
+        all.clone()
+            .chain(later.clone())
+            .flatten()
+            .flatten()
+            .copied()
+    };
+    let kind = match chart.kind {
+        ChartKind::Donut => Some("donut"),
+        ChartKind::Progress => Some("progress"),
+        _ => None,
+    };
+    if let (Some(kind), Some(number)) = (kind, numbers().find(|number| *number < 0.0)) {
+        return Err(AppError::invalid(format!(
+            "a {kind} chart shows parts of a whole, so {number} cannot be in it; a bar chart takes numbers below zero"
+        )));
+    }
+    match numbers().find(|number| number.abs() > MAX_VALUE) {
+        Some(number) => Err(AppError::invalid(format!(
+            "{number:e} is too large for a chart; the largest number is {MAX_VALUE:e}"
+        ))),
+        None => Ok(()),
+    }
+}
+
 impl EditorState {
     /// Adds a chart of the numbers in `data`, a table as CSV or copied from a spreadsheet. It grows
     /// when it appears.
@@ -75,8 +104,9 @@ impl EditorState {
         if let Value::Object(fields) = &mut fields {
             fields.extend(settings(set)?);
         }
-        let chart = serde_json::from_value(fields)
+        let chart: Chart = serde_json::from_value(fields)
             .map_err(|e| AppError::invalid(format!("not a chart: {e}")))?;
+        check_numbers(&chart)?;
         let node = Node {
             name: "Chart".into(),
             pin: Pin {
@@ -171,6 +201,22 @@ impl EditorState {
             }
             changes.insert("labels".into(), json!(changed.labels));
             changes.insert("series".into(), json!(changed.series));
+        }
+        // What it will be, as far as that can be read; the operation refuses the rest.
+        let mut fields = json!(chart);
+        if let Value::Object(fields) = &mut fields {
+            fields.extend(
+                changes
+                    .clone()
+                    .into_iter()
+                    .filter(|(_, new)| !new.is_null()),
+            );
+            if changes.get("states").is_some_and(Value::is_null) {
+                fields.remove("states");
+            }
+        }
+        if let Ok(chart) = serde_json::from_value(fields) {
+            check_numbers(&chart)?;
         }
         let changes = json!({ "kind": { "chart": changes } });
         let Value::Object(changes) = changes else {

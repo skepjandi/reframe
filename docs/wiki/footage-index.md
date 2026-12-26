@@ -11,7 +11,7 @@ Nothing depends on the index. A project opens without it, and the folder can be 
 | Part | What | Made with |
 |---|---|---|
 | `Sound` | Integrated loudness, range, loudest moment, true peak; where somebody speaks; tempo and beats | `reframe-audio`, `reframe-ai` |
-| `Picture` | Every shot: its times, the moment its picture shows, and what is wrong with it for at least half of its length (`black`, `dark`, `frozen` for a second or longer, `blurred`). A picture of 256 pixels for the first 2,000 shots | `SceneFinder` and `QualityMeter` in `reframe-ai` |
+| `Picture` | Every shot: its times, the moment its picture shows, and what is wrong with it for at least half of its length (`black`, `dark`, `frozen` for a second or longer, `blurred`). A picture of 256 pixels for the first 2,000 shots. Beside the shots, every stretch with one of these flaws, with its own times (`Fault`): frozen for a second or longer, the others for 0.2 s | `SceneFinder` and `QualityMeter` in `reframe-ai` |
 | `Transcript` | The language, and lines with the time of every word | The speech model, through the trait `SpeechEngine` |
 
 The flaws are measured with cautious limits: a picture that is only dim, soft or calm has none. Blur is judged at 256 pixels, so a picture that is slightly out of focus passes.
