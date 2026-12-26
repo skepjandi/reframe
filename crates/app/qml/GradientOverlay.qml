@@ -117,14 +117,14 @@ Item {
             required property int modelData
             readonly property var stop: root.gradient.stops[modelData] || ({ at: 0, color: "", place: [0, 0] })
             // Beside the line, so that the ends stay free.
-            readonly property real long: Math.max(1, Math.hypot(root.wide, root.high))
+            readonly property real reach: Math.max(1, Math.hypot(root.wide, root.high))
             how: "stop"
             index: modelData
             place: stop.place
             size: Theme.space3
             transform: Translate {
-                x: -root.high / long * Theme.space5
-                y: root.wide / long * Theme.space5
+                x: -root.high / reach * Theme.space5
+                y: root.wide / reach * Theme.space5
             }
             look.color: Format.projectColor(stop.color, Theme.text)
             Accessible.name: qsTr("Colour %1 of the gradient, at %2%").arg(modelData + 1).arg(Math.round(stop.at * 100))
