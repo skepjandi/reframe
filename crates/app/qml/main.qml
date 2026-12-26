@@ -1908,6 +1908,10 @@ ApplicationWindow {
                             photoPart: win.photoPart
                             levelling: win.levelling
                             onLevelled: win.levelling = false
+                            brushLook: win.brushLook
+                            takingFrom: win.takingFrom
+                            onBrushLookPicked: look => win.brushLook = look
+                            onTaken: win.takingFrom = false
                             gradient: win.gradientPath !== "" && win.graphic !== null
                                       ? (win.graphic.gradients || []).filter(function (own) { return own.path === win.gradientPath })[0] || null : null
                             onToolDone: win.drawTool = "select"
@@ -2666,6 +2670,8 @@ ApplicationWindow {
     property string gradientPath: "" // whose handles are on the picture
     property int photoPart: -1 // the part of a photo whose handles are on the picture
     property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
+    property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property bool takingFrom: false // the next press says where a repair takes from
     property bool levelling: false // the next drag over a photo draws a line that should be level
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
@@ -2712,7 +2718,17 @@ ApplicationWindow {
                     win.cropRatio = 0
                     win.levelling = false
                 }
+                if (action === "open_brush") {
+                    win.drawTool = "select"
+                    win.takingFrom = false
+                    // hiding is what a layer that is seen needs, and showing what a new part does
+                    win.brushLook = Object.assign({}, win.brushLook, { erase: args["for"] === "layer" })
+                }
             }
+            brushLook: win.brushLook
+            takingFrom: win.takingFrom
+            onBrushLookPicked: look => win.brushLook = look
+            onTakingToggled: on => win.takingFrom = on
             onCropRatioPicked: ratio => {
                 win.cropRatio = ratio
                 if (ratio > 0)

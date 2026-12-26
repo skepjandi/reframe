@@ -139,6 +139,10 @@ fn touches(spot: &Spot<'_>, at: [f64; 2], reach: f64, loose: bool) -> bool {
         // Through it to what it marks, and through the snow to what is behind.
         NodeKind::Mark(_) => false,
         NodeKind::Particles(_) => loose,
+        // Where something is painted.
+        NodeKind::Painting { strokes } => {
+            loose || strokes.iter().any(|own| own.touches(p, spot.size, reach))
+        }
         NodeKind::Rectangle { .. } => {
             let deep = p[0].min(p[1]).min(w - p[0]).min(h - p[1]);
             filled || deep <= reach

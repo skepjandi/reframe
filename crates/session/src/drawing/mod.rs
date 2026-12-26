@@ -2,6 +2,7 @@
 //! dragging, and arranging. The geometry is [`reframe_core::graphic::arrange`]; every edit is an
 //! ordinary operation.
 
+mod brush;
 mod gradient;
 mod make;
 mod motion;
@@ -20,12 +21,14 @@ use reframe_core::graphic::layout::Moment;
 use reframe_core::graphic::{Graphic, Matte, Node, NodeKind};
 use reframe_core::project::Project;
 use reframe_core::{Id, Operation, Ticks};
+use reframe_frame::Frame;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
 use crate::state::EditorState;
 
+pub use brush::{BrushFor, BrushJson, BrushLook};
 pub use gradient::{GradientEdit, GradientJson, StopJson};
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
@@ -50,6 +53,10 @@ pub(crate) struct Drawing {
     points: Option<points::Open>,
     /// The picture that is being cropped.
     crop: Option<photo::Open>,
+    /// What is being painted on.
+    brush: Option<brush::Open>,
+    /// A small copy of a photo that is being repaired, with the project and asset it is of.
+    small: Option<((u64, Id), Arc<Frame>)>,
     /// Pictures are shown without what was done to their colours.
     original: bool,
     drag: Option<Drag>,
@@ -269,6 +276,7 @@ impl EditorState {
 
     pub fn close_graphic(&mut self) {
         self.stop_cropping();
+        self.close_brush();
         self.end_drag();
         self.try_motion(None);
         self.drawing.clip = None;
@@ -284,6 +292,7 @@ impl EditorState {
 
     fn take(&mut self, nodes: Vec<Id>, add: bool) {
         self.stop_cropping();
+        self.close_brush();
         self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;

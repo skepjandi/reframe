@@ -301,6 +301,12 @@ fn of_node(node: &mut Node, brand: &Brand) {
             let own = particles.colors.iter_mut();
             own.for_each(|own| color(own, brand));
         }
+        NodeKind::Painting { strokes } => {
+            let own = strokes
+                .iter_mut()
+                .filter_map(|stroke| stroke.color.as_mut());
+            own.for_each(|own| color(own, brand));
+        }
         _ => {}
     }
     if let Some(shadow) = &mut node.shadow {

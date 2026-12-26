@@ -236,8 +236,14 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
         combine: None,
         children: vec![rectangle.clone()],
     });
+    let picture = Node::new(NodeKind::Image {
+        asset: reframe_core::Id(0),
+        fit: Default::default(),
+        corner_radius: 0.0,
+    });
+    let picture = picture.at(0.0, 0.0, 10.0, 10.0);
     let graphic = Graphic {
-        nodes: vec![rectangle, row],
+        nodes: vec![rectangle, row, picture],
         ..Graphic::new(100.0, 100.0)
     };
     let mut project = Project::untitled();
@@ -245,7 +251,8 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
     apply(&mut project, Operation::AddStill { still }).unwrap();
     let clip = project.stills[0].clip.id;
     let graphic = project.stills[0].graphic().unwrap();
-    let (shape, row) = (graphic.nodes[0].id, graphic.nodes[1].id);
+    let [shape, row, picture] = [0, 1, 2].map(|i| graphic.nodes[i].id);
+    let stroke = json!({ "points": "0.1 0.2,0.3 0.4 0.5", "size": 0.1 });
     let asked = |project: &Project| -> Value {
         let file: Value = serde_json::from_str(&project.to_json().unwrap()).unwrap();
         file.get("min_version").cloned().unwrap_or(json!(8))
@@ -285,6 +292,20 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
             json!({ "kind": { "stack": { "padding": [1, 1, 1, 1] } } }),
         ),
         (row, json!({ "kind": { "stack": { "wrap": true } } })),
+        (shape, json!({ "brush": { "strokes": [stroke] } })),
+        (
+            picture,
+            json!({ "photo": { "adjustments": { "exposure": 9 } } }),
+        ),
+        (
+            picture,
+            json!({ "photo": { "repairs": [{ "stroke": stroke, "from": [0.1, 0], "heal": true }] } }),
+        ),
+        (picture, json!({ "photo": { "cutout_strokes": [stroke] } })),
+        (
+            shape,
+            json!({ "kind": { "type": "painting", "strokes": [stroke] }, "fill": null }),
+        ),
     ] {
         let before = project.clone();
         let done = update(&mut project, node, &changes).unwrap();
@@ -308,6 +329,35 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
         (
             shape,
             json!({ "fill": { "type": "angular", "center": [99, 0], "stops": angular["stops"] } }),
+        ),
+        (picture, json!({ "photo": { "turns": 4 } })),
+        (
+            picture,
+            json!({ "photo": { "crop": { "left": 0.6, "right": 0.6 } } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": vec![stroke.clone(); 2_001] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "", "size": 0.1 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "1e9 0", "size": 0.1 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": [{ "points": "0 0", "size": 0 }] } }),
+        ),
+        (
+            shape,
+            json!({ "brush": { "strokes": vec![json!({ "points": vec!["0 0"; 4_000].join(","), "size": 0.1 }); 16] } }),
+        ),
+        (
+            picture,
+            json!({ "photo": { "repairs": [{ "stroke": stroke, "from": [9, 0] }] } }),
         ),
     ] {
         assert!(update(&mut project, node, &changes).is_err(), "{changes}");

@@ -31,6 +31,10 @@ FocusScope {
     property bool levelling: false
     property int photoPart: -1 // the changed part of a photo whose handles are shown
     signal levelled
+    property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property bool takingFrom: false // the next press says where a repair takes from
+    signal brushLookPicked(var look)
+    signal taken
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
     property var pen: []
@@ -373,7 +377,7 @@ FocusScope {
     }
     Item {
         id: frame
-        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible
+        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible && !brushOverlay.visible
         width: root.box ? root.box.width * root.canvasScale : 0
         height: root.box ? root.box.height * root.canvasScale : 0
         x: root.box ? root.stageX(root.box.x) - width / 2 : 0
@@ -493,7 +497,7 @@ FocusScope {
         id: partOverlay
         readonly property var own: root.graphic && root.graphic.parts ? root.graphic.parts[root.photoPart] || null : null
         readonly property var place: own !== null ? own.place : ({ x: 0, y: 0, width: 1, height: 1, rotation: 0 })
-        visible: own !== null && root.selecting && !cropOverlay.visible
+        visible: own !== null && !own.painted && root.selecting && !cropOverlay.visible && !brushOverlay.visible
         reference: root
         name: qsTr("Part %1 of the photo").arg(root.photoPart + 1)
         shape: own === null ? "circle" : own.shape === "rectangle" ? "rect" : own.shape
@@ -521,6 +525,17 @@ FocusScope {
         ratio: root.cropRatio
         levelling: root.levelling
         onLevelled: root.levelled()
+    }
+    BrushOverlay {
+        id: brushOverlay
+        anchors.fill: parent
+        stage: root
+        visible: brush !== null
+        brush: root.graphic ? root.graphic.brush || null : null
+        look: root.brushLook
+        taking: root.takingFrom
+        onLookPicked: look => root.brushLookPicked(look)
+        onTaken: root.taken()
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

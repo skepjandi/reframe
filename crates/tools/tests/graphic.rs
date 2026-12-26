@@ -682,6 +682,7 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         grow: _,
         hand: _,
         scroll: _,
+        brush: _,
     } = node;
     let set = |property: &str, value: Value| {
         By(
@@ -714,6 +715,7 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
             "photo",
             Not("a drawing has no pictures; `exposure`, `crop` and the others are for those"),
         ),
+        ("brush", set("hide", json!("0.1 0.5: 0.2 0.3, 0.4 0.5"))),
         ("depth", set("depth", json!(0.5))),
         ("rotation", set("rotation", json!(12))),
         ("scale_x", set("scale_x", json!(2))),
@@ -929,6 +931,10 @@ fn an_agent_develops_a_picture() {
                 "circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10; linear invert 0.5 0.5 1 1 60 shadows 30"
             ),
         ),
+        (
+            "repairs",
+            json!("heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5; clone 0.1 0 -0.2: 0.8 0.8"),
+        ),
     ] {
         draws.draw(set("sun", property, value));
     }
@@ -946,6 +952,8 @@ fn an_agent_develops_a_picture() {
     let filter = own.filter.unwrap();
     assert_eq!((filter.id.as_str(), filter.intensity), ("mono", 0.8));
     assert_eq!(own.local.len(), 2);
+    assert_eq!((own.repairs.len(), own.repairs[0].heal), (2, true));
+    assert_eq!(own.repairs[1].from, [0.0, -0.2]);
     assert_eq!(own.local[0].mask.shape, MaskShape::Circle);
     assert_eq!(own.local[0].adjustments.contrast, 10.0);
     assert!(own.local[1].mask.invert);
@@ -953,6 +961,9 @@ fn an_agent_develops_a_picture() {
         ("sun", "exposure", json!(400)),
         ("sun", "filter", json!("grayest")),
         ("sun", "crop", json!("0.6 0 0.6 0")),
+        ("sun", "repairs", json!("heal 0.05: 0.5 0.5")),
+        ("sun", "hide", json!("0.05 0.5: here")),
+        ("bar", "repairs", json!("heal 0.05 0 0: 0.5 0.5")),
         ("sun", "parts", json!("blob 1 1 1 1 1")),
         (
             "sun",

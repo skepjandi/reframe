@@ -56,6 +56,8 @@ pub struct PartJson {
     pub place: BoxJson,
     pub feather: f64,
     pub invert: bool,
+    /// By hand, and so without handles.
+    pub painted: bool,
 }
 
 /// Where a part of a picture goes, on the canvas.
@@ -203,7 +205,7 @@ impl EditorState {
     }
 
     /// The size of the file of a picture, as it is shown.
-    fn file_size(&self, node: &Node) -> Option<[f64; 2]> {
+    pub(super) fn file_size(&self, node: &Node) -> Option<[f64; 2]> {
         let NodeKind::Image { asset, .. } = node.kind else {
             return None;
         };
@@ -256,6 +258,7 @@ impl EditorState {
                     place: boxed(place.after(own), size),
                     feather: mask.feather,
                     invert: mask.invert,
+                    painted: part.brush.is_some(),
                 }
             })
             .collect()
@@ -412,6 +415,7 @@ impl EditorState {
 
     /// Forgets that a picture was being cropped, for a step back that also takes that back.
     pub(crate) fn forget_crop(&mut self) {
+        self.forget_stroke();
         if self.drawing.crop.take().is_some() {
             self.redraw_handles();
         }
@@ -650,7 +654,10 @@ impl EditorState {
 
     /// Whether [`EditorState::photo_view`] does anything.
     pub(crate) fn changes_pictures(&self) -> bool {
-        self.drawing.clip.is_some() && (self.drawing.crop.is_some() || self.drawing.original)
+        self.drawing.clip.is_some()
+            && (self.drawing.crop.is_some()
+                || self.drawing.original
+                || self.part_to_show().is_some())
     }
 
     /// The project as the player shows it while a picture is cropped or compared with what it was.
@@ -674,6 +681,16 @@ impl EditorState {
         {
             *node = whole;
         }
+        if let Some((node, part)) = self.part_to_show()
+            && let Some(node) = node_in(&mut graphic.nodes, node)
+            && let Some(part) = node.photo.as_mut().and_then(|own| own.local.get_mut(part))
+        {
+            part.adjustments = Adjustments {
+                temperature: 80.0,
+                tint: 100.0,
+                ..Adjustments::default()
+            };
+        }
         if self.drawing.original {
             plain(&mut graphic.nodes);
         }
@@ -686,6 +703,7 @@ fn plain(nodes: &mut [Node]) {
             photo.adjustments = Adjustments::default();
             (photo.filter, photo.lut, photo.cutout) = (None, None, false);
             photo.local.clear();
+            photo.repairs.clear();
         }
         if let NodeKind::Group { children, .. } = &mut node.kind {
             plain(children);

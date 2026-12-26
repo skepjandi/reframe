@@ -824,6 +824,23 @@
       ],
       "type": "string"
     },
+    "Brush": {
+      "additionalProperties": false,
+      "description": "A mask that is painted.",
+      "properties": {
+        "full": {
+          "description": "It holds everything before the first stroke, and strokes that erase take from it.",
+          "type": "boolean"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/Stroke2"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "Camera": {
       "additionalProperties": false,
       "description": "Where the camera of a graphic is when no animation moves it.",
@@ -3068,6 +3085,17 @@
         "adjustments": {
           "$ref": "#/$defs/Adjustments"
         },
+        "brush": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brush"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Painted, in place of the shape of `mask`."
+        },
         "hidden": {
           "type": "boolean"
         },
@@ -3395,6 +3423,17 @@
           "description": "Gaussian blur radius.",
           "format": "double",
           "type": "number"
+        },
+        "brush": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brush"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which parts are seen, painted. Places are fractions of its box."
         },
         "corners": {
           "description": "Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left\ncorner, in place of `corner_radius`.",
@@ -3847,6 +3886,26 @@
             "type",
             "look",
             "count"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Painted by hand in its box, over which it may reach.",
+          "properties": {
+            "strokes": {
+              "items": {
+                "$ref": "#/$defs/Stroke2"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "painting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -4384,6 +4443,13 @@
           "description": "Only the subject is shown. Needs the model for that.",
           "type": "boolean"
         },
+        "cutout_strokes": {
+          "description": "Puts right what the model took for the subject or missed: strokes show, those that erase hide.",
+          "items": {
+            "$ref": "#/$defs/Stroke2"
+          },
+          "type": "array"
+        },
         "filter": {
           "anyOf": [
             {
@@ -4427,6 +4493,13 @@
             }
           ],
           "description": "A LUT asset."
+        },
+        "repairs": {
+          "description": "Places covered with others, before anything else, one after the other.",
+          "items": {
+            "$ref": "#/$defs/Repair"
+          },
+          "type": "array"
         },
         "straighten": {
           "description": "Clockwise degrees. The picture gets as much larger as it must to fill its corners.",
@@ -4571,6 +4644,34 @@
       "required": [
         "num",
         "den"
+      ],
+      "type": "object"
+    },
+    "Repair": {
+      "additionalProperties": false,
+      "description": "Covers a part of a picture with another part of it.",
+      "properties": {
+        "from": {
+          "description": "From a covered place to the one that is seen there instead.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "heal": {
+          "description": "Matched to the light and colour around it.",
+          "type": "boolean"
+        },
+        "stroke": {
+          "$ref": "#/$defs/Stroke2"
+        }
+      },
+      "required": [
+        "stroke",
+        "from"
       ],
       "type": "object"
     },
@@ -5141,6 +5242,48 @@
       ],
       "type": "object"
     },
+    "Stroke2": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rgba"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a painting. A mask has none."
+        },
+        "erase": {
+          "description": "Takes away instead of putting on.",
+          "type": "boolean"
+        },
+        "points": {
+          "$ref": "#/$defs/Track2"
+        },
+        "size": {
+          "description": "How broad it is where the pen presses fully.",
+          "format": "double",
+          "type": "number"
+        },
+        "softness": {
+          "description": "0 has a sharp edge, 1 fades from the middle on.",
+          "format": "double",
+          "type": "number"
+        },
+        "strength": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "points",
+        "size"
+      ],
+      "type": "object"
+    },
     "TableColors": {
       "description": "How the numbers in a LUT are meant.",
       "oneOf": [
@@ -5596,6 +5739,11 @@
         "clips"
       ],
       "type": "object"
+    },
+    "Track2": {
+      "description": "Points of a stroke with commas between: across, down and, where it is not 1, how hard it presses.",
+      "pattern": "^[-0-9. ,]+$",
+      "type": "string"
     },
     "Transform": {
       "additionalProperties": false,

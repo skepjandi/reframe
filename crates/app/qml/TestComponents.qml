@@ -1041,6 +1041,45 @@ QtObject {
         t.same(names(), ["level_photo"], "a line that should be level is drawn")
         t.clear()
 
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var painted = '({ nodes: [2], boxes: [], around: null, pivot: null, words: null, sections: [], layers: [], crop: null, parts: [], brush: { node: 2, what: "heal", part: null, strokes: 0, full: false, source: null, away: null } })'
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; graphic: ' + painted
+                       + '; property var log: []; onBrushLookPicked: look => brushLook = look; onTaken: takingFrom = false; run: (action, args) => { log.push([action, args]); return { ok: true, data: null } } }', holder)
+        t.settle()
+        t.drag(t.at(holder, 100, 100), t.at(holder, 200, 100))
+        t.settle()
+        t.check(stage.log.length >= 2 && stage.log.every(function (entry) { return entry[0] === "brush_stroke" }), "a drag paints")
+        t.same([stage.log[0][1].on, stage.log[0][1].points[0].slice(0, 2)], [false, [50, 50]], "a stroke begins under the pointer, on the canvas")
+        t.same(stage.log.slice(1).every(function (entry) { return entry[1].on }), true, "and goes on until it is let go")
+        last = stage.log[stage.log.length - 1][1].points
+        t.near(last[last.length - 1][0], 100, 0.6, "to where it was let go")
+        stage.log = []
+        stage.takingFrom = true
+        t.click(t.at(holder, 40, 60))
+        t.same(stage.log, [["take_from", { x: 20, y: 30 }]], "a repair is told where to take from")
+        t.same(stage.takingFrom, false, "once")
+        stage.log = []
+        t.key(Qt.Key_BracketRight)
+        t.near(stage.brushLook.size, 75, 0.01, "a key makes the brush larger")
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_Space)
+        t.same([names()[0], stage.log[0][1].points.length], ["brush_stroke", 1], "a dot is painted by the keys")
+        t.key(Qt.Key_Escape)
+        t.same(names().slice(-1), ["close_brush"], "Escape puts the brush away")
+        t.clear()
+
+        var tools = t.make('BrushTools { width: 300; isPicture: true; property var log: []; onRan: (action, args) => log.push([action, args]); onLookPicked: value => look = value }')
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Repair a spot"))))
+        t.same(tools.log, [["open_brush", { "for": "heal" }]], "a repair is begun from the panel")
+        tools.brush = { node: 1, what: "layer", part: null, strokes: 1, full: true, source: null, away: null }
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Hide"))))
+        t.same(tools.look.erase, true, "a stroke hides")
+        t.click(t.at(findByAccessibleName(tools, qsTr("Show everything"))))
+        t.same(tools.log[tools.log.length - 1], ["clear_brush", { full: true }], "all of a layer is shown again")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

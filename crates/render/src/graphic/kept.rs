@@ -4,10 +4,12 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use reframe_core::graphic::brush::Repair;
 use reframe_core::graphic::{Graphic, Node};
 use reframe_frame::Frame;
 use tiny_skia::Pixmap;
 
+use super::brush::Painted;
 use super::photo::Colored;
 use crate::pool::BUDGET;
 
@@ -45,6 +47,15 @@ impl<K, V> Recent<K, V> {
         Some(value)
     }
 
+    /// The same, with what it is known by.
+    pub fn get_with(&mut self, is: impl Fn(&K) -> bool) -> Option<(K, Arc<V>)>
+    where
+        K: Clone,
+    {
+        let value = self.get(is)?;
+        self.items.front().map(|(key, _, _)| (key.clone(), value))
+    }
+
     pub fn put(&mut self, key: K, value: Arc<V>, bytes: usize) {
         self.items.push_front((key, value, bytes));
         let mut held = 0usize;
@@ -69,17 +80,22 @@ pub struct Kept {
     /// Pictures with their light and colour changed, and what that is done on.
     pub colored: Recent<Colored, Pixmap>,
     pub grounds: Recent<(Arc<Frame>, u32, bool), Frame>,
+    pub repaired: Recent<(Arc<Frame>, Vec<Repair>), Frame>,
+    /// Strokes that are done, so that only the newest is drawn while a hand moves.
+    pub strokes: Recent<Painted, Vec<u8>>,
 }
 
 impl Kept {
     pub fn new() -> Kept {
-        let each = BUDGET.picture_bytes / 6;
+        let each = BUDGET.picture_bytes / 8;
         Kept {
             frames: Recent::new(each),
             layers: Recent::new(each),
             images: Recent::new(each),
             colored: Recent::new(each),
             grounds: Recent::new(each),
+            repaired: Recent::new(each),
+            strokes: Recent::new(each),
         }
     }
 }

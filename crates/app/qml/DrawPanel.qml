@@ -27,6 +27,11 @@ ScrollArea {
     readonly property var parts: graphic ? graphic.parts || [] : []
     property int photoPart: -1
     signal photoPartPicked(int part)
+    readonly property var brush: graphic ? graphic.brush || null : null
+    property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property bool takingFrom: false
+    signal brushLookPicked(var look)
+    signal takingToggled(bool on)
     signal photoRan(string action, var args)
     signal cropRatioPicked(real ratio)
     signal levellingToggled(bool on)
@@ -62,6 +67,7 @@ ScrollArea {
         { id: "ellipse", icon: "circle", name: qsTr("Ellipse") }, { id: "triangle", icon: "triangle", name: qsTr("Triangle") },
         { id: "star", icon: "star", name: qsTr("Star") }, { id: "line", icon: "minus", name: qsTr("Line") },
         { id: "arrow", icon: "arrow-right", name: qsTr("Arrow") }, { id: "pen", icon: "spline", name: qsTr("Pen") },
+        { id: "painting", icon: "brush", name: qsTr("Brush") },
         { id: "text", icon: "type", name: qsTr("Text") }, { id: "image", icon: "image", name: qsTr("Picture") }
     ]
     readonly property var ways: [
@@ -88,7 +94,7 @@ ScrollArea {
         { how: "delete", icon: "trash", name: qsTr("Delete"), least: 1 }
     ]
     readonly property var icons: ({ group: "folder", rectangle: "square", ellipse: "circle", polygon: "triangle", path: "spline",
-                                    text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles", device: "smartphone" })
+                                    text: "type", image: "image", chart: "chart-spline", mark: "highlighter", particles: "sparkles", painting: "brush", device: "smartphone" })
 
     // Where a layer goes when it is let go above the row `to` of the list (`layers.length`: under all).
     // Onto a group it goes into it, on top. Null when it would be put into itself.
@@ -133,7 +139,7 @@ ScrollArea {
                     icon: modelData.icon
                     name: modelData.name
                     size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
-                    selected: root.tool === modelData.id
+                    selected: root.brush !== null ? modelData.id === "painting" && root.brush.what === "painting" : root.tool === modelData.id
                     enabled: modelData.id !== "image" || root.pictures.length > 0
                     Rectangle {
                         anchors.fill: parent
@@ -141,7 +147,14 @@ ScrollArea {
                         radius: Theme.radiusSmall
                         color: parent.selected ? Theme.selectedFill : Theme.transparent
                     }
-                    onActivated: modelData.id === "image" ? pictureMenu.openAt(this) : root.toolPicked(modelData.id, null)
+                    onActivated: {
+                        if (modelData.id === "image")
+                            pictureMenu.openAt(this)
+                        else if (modelData.id === "painting")
+                            root.photoRan("open_brush", { "for": "painting" })
+                        else
+                            root.toolPicked(modelData.id, null)
+                    }
                 }
             }
         }
@@ -238,6 +251,18 @@ ScrollArea {
             onRatioPicked: ratio => root.cropRatioPicked(ratio)
             onLevellingToggled: on => root.levellingToggled(on)
         }
+        BrushTools {
+            visible: root.crop === null && (root.brush !== null || root.selected === 1)
+            Layout.fillWidth: true
+            brush: root.brush
+            look: root.brushLook
+            kit: root.kit
+            isPicture: root.chosenKinds.length === 1 && root.chosenKinds[0] === "image"
+            taking: root.takingFrom
+            onRan: (action, args) => root.photoRan(action, args)
+            onLookPicked: look => root.brushLookPicked(look)
+            onTakingToggled: on => root.takingToggled(on)
+        }
         RowLayout {
             visible: root.parts.length > 0 && root.crop === null
             Layout.fillWidth: true
@@ -250,7 +275,8 @@ ScrollArea {
                     text: String(index + 1)
                     name: qsTr("Handles of part %1").arg(index + 1)
                     selected: root.photoPart === index
-                    onActivated: root.photoPartPicked(root.photoPart === index ? -1 : index)
+                    onActivated: root.parts[index].painted ? root.photoRan("open_brush", { "for": "part", part: index })
+                                                                   : root.photoPartPicked(root.photoPart === index ? -1 : index)
                 }
             }
         }

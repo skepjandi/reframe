@@ -9,6 +9,7 @@
 //! layer of its own. Blurs are worked out on a smaller layer the wider they are, which looks the
 //! same and takes a fraction of the time.
 
+mod brush;
 pub(crate) mod device;
 mod far;
 mod hand;
@@ -675,6 +676,7 @@ impl Artist<'_> {
         };
         let layered = node.shadow.is_some()
             || node.matte.is_some()
+            || node.brush.is_some()
             || node.blend != CoreBlend::Normal
             || self.blur_of(placed) > 0.0
             || motion.glow > 0.0
@@ -690,6 +692,7 @@ impl Artist<'_> {
                     | NodeKind::Image { .. }
                     | NodeKind::Chart { .. }
                     | NodeKind::Particles(_)
+                    | NodeKind::Painting { .. }
                     | NodeKind::Device(_)
             );
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
@@ -781,6 +784,9 @@ impl Artist<'_> {
         self.content(&mut picture, placed, beside, inside, None)?;
         if worked_over(node) {
             picture = self.by_hand(picture, placed, inside.place);
+        }
+        if let Some(brush) = &node.brush {
+            self.brushed(&mut picture, brush, placed.size, inside.place)?;
         }
         if sigma > 0.0 {
             let frame = blur(&to_frame(picture)?, sigma / by, BlurKind::Gaussian)?;
@@ -937,6 +943,7 @@ impl Artist<'_> {
                 self.particles(canvas, placed, particles, at, mask);
                 Ok(())
             }
+            NodeKind::Painting { strokes } => self.painting(canvas, strokes, size, at, mask),
             NodeKind::Device(device) => self.device(canvas, placed, beside, device, at, mask),
             _ => {
                 self.shape(canvas, placed, at, mask);
@@ -1464,6 +1471,16 @@ impl Artist<'_> {
                 whole.grown(around).placed(place)
             }
             NodeKind::Image { .. } => whole.placed(place),
+            NodeKind::Painting { strokes } => {
+                let spots = strokes.iter().flat_map(|stroke| {
+                    let half = stroke.size * f64::from(w.min(h)) / 2.0;
+                    stroke.points.0.iter().map(move |[x, y, _]| {
+                        let (x, y) = (x * f64::from(w), y * f64::from(h));
+                        Area([x - half, y - half, x + half, y + half].map(|v| v as f32))
+                    })
+                });
+                spots.reduce(Area::union)?.grown(1.0).placed(place)
+            }
             // Labels may reach a little past its box.
             NodeKind::Chart { chart } => {
                 let around = chart.style.size * 2.0 + text::reach(&chart.style, REACH);

@@ -321,6 +321,10 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `crop_photo` | `left?`, `top?`, `right?`, `bottom?` (parts of the picture), `ratio?` (width by height) | Sides that are given move, the others stay, or follow with a `ratio`. Both sides of an axis move the crop |
 | `turn_photo`, `flip_photo`, `level_photo` | `left?`; `down?`; `degrees?` or `x`, `y`, `x2`, `y2` | A line on the canvas becomes level or upright, whichever is nearer |
 | `place_part` | `part`, `x?`, `y?`, `width?`, `height?`, `rotation?` (canvas), `feather?` | A changed part of the selected picture, from `graphic.parts` |
+| `open_brush`, `close_brush` | `for`: `layer`, `part`, `cutout`, `painting`, `clone` or `heal`; `part?` | The brush paints on the selected layer until something else is selected. `part` without a number adds a part; `painting` without a painting selected adds one. `graphic.brush` says what is open. A part in which nothing is changed yet is shown in a colour |
+| `brush_stroke` | `points` ([x, y, pressure] on the canvas), `size?` (canvas pixels), `softness?`, `strength?`, `erase?`, `color?`, `on?` | A stroke, or with `on` the next points of the one that is being drawn. All of a stroke is one undo step |
+| `take_from` | `x`, `y` | Where `clone` and `heal` copy from. The next stroke says how far away that is, and later ones keep it |
+| `clear_brush`, `turn_brush_over` | `full?` | Takes all strokes away; swaps what a mask shows and hides |
 | `show_original` | `on?` (default true) | The player shows pictures without what was done to their colours. The project does not change |
 | `to_path` | | Shapes, and texts in one colour without outline, shadow or box, become paths |
 | `set_node`, `toggle_node_key` | `path`, `value` | A row of the inspector, for all selected nodes that have it. What is animated gets a key at the playhead |
