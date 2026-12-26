@@ -1488,6 +1488,7 @@ fn every_action_errors_typed() {
         ("cancel_transcription", String::new()),
         // inside of a graphic: none is open
         ("open_graphic", String::new()),
+        ("select_under", String::new()),
         ("pick_node", json!({ "x": 1, "y": 1 }).to_string()),
         (
             "pick_nodes",

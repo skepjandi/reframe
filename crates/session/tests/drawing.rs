@@ -556,10 +556,10 @@ fn a_click_on_the_picture_selects_the_topmost_clip_there() {
         );
         hit["clip"].as_u64()
     };
-    let add = json!({ "text": "Below", "start": 0 });
-    let below = must(&mut state, "add_text", add).created[0];
-    let add = json!({ "text": "Above", "start": 0 });
-    let above = must(&mut state, "add_text", add).created[0];
+    let add = json!({ "text": "Below it all", "start": 0 });
+    let below = *must(&mut state, "add_text", add).created.last().unwrap();
+    let add = json!({ "text": "Above it all", "start": 0 });
+    let above = *must(&mut state, "add_text", add).created.last().unwrap();
     assert_eq!(under(&mut state, 500.0, 500.0), Some(above));
     assert_eq!(under(&mut state, 5.0, 5.0), None);
 
@@ -572,7 +572,7 @@ fn a_click_on_the_picture_selects_the_topmost_clip_there() {
     let wide = at(&state).width;
     let turn = json!({ "path": "transform.rotation", "value": 90.0 });
     must(&mut state, "set_property", turn);
-    let end = wide / 2.0 - 2.0;
+    let end = wide / 4.0;
     assert_eq!(under(&mut state, 500.0, 500.0 + end), Some(above));
     assert_eq!(under(&mut state, 500.0 + end, 500.0), Some(below));
 
