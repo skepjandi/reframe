@@ -352,3 +352,55 @@ fn an_agent_points_at_a_thing_and_it_becomes_a_layer() {
         "the user's selection is theirs"
     );
 }
+
+/// Reads one line in the upper part of every picture, and one of which it is not sure.
+struct TwoLines;
+
+impl reframe_session::pick::Reader for TwoLines {
+    fn read(
+        &self,
+        _: &reframe_frame::Frame,
+        _: &dyn Fn() -> bool,
+    ) -> reframe_session::error::Result<Vec<reframe_neural::read::Line>> {
+        let line = |text: &str, sure, y: f64| reframe_neural::read::Line {
+            text: text.to_owned(),
+            sure,
+            corners: [[20.0, y], [380.0, y], [20.0, y + 60.0], [380.0, y + 60.0]],
+        };
+        Ok(vec![line("HI", 0.99, 20.0), line("H?", 0.4, 110.0)])
+    }
+}
+
+#[test]
+fn an_agent_takes_a_flat_picture_apart_and_is_told_what_is_left_in_it() {
+    let mut bench = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("flyer.png");
+    let mut picture = reframe_frame::Frame::filled(400, 200, [20, 40, 90, 255]).unwrap();
+    for y in 35..65 {
+        for x in (100..120).chain(140..160).chain(200..215) {
+            picture.set_pixel(x, y, [250, 250, 250, 255]);
+        }
+    }
+    std::fs::write(&file, reframe_media::encode_png(&picture).unwrap()).unwrap();
+    let media = bench.state.import_media(&[file]).unwrap().imported[0];
+    bench.edit(json!([{ "do": "still", "width": 400, "height": 200, "name": "Flyer" }]));
+    let clip = bench.state.project().stills[0].clip.id.0;
+    let place = json!([{ "do": "place", "media": media.0, "name": "flyer", "x": 0, "y": 0, "width": 400, "height": 200 }]);
+    let revision = bench.state.revision();
+    bench.ok(
+        "edit_graphic",
+        json!({ "label": "Flyer", "base_revision": revision, "clip": clip, "edits": place }),
+    );
+    bench.state.set_reader(std::sync::Arc::new(TwoLines));
+    let ask = json!({ "label": "Take it apart", "edit": { "do": "take_apart", "clip": clip, "node": "flyer" } });
+    let told = bench.ok("smart_edit", ask);
+    assert_eq!(
+        told["result"]["still_in_the_picture"],
+        json!(["H?"]),
+        "{told}"
+    );
+    let graphic = bench.state.project().stills[0].graphic().unwrap();
+    let text = graphic.nodes.iter().find(|node| node.name == "HI").unwrap();
+    assert!(text.by_agent && text.y > 20.0 && text.y < 60.0, "{text:?}");
+}

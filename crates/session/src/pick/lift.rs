@@ -3,7 +3,7 @@
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::brush::{Brush, Stroke, Track, paint};
 use reframe_core::graphic::photo::{LocalChange, MAX_LOCAL, Photo};
-use reframe_core::graphic::{Hold, ImageFit, Node, NodeKind, Pin};
+use reframe_core::graphic::{Graphic, Hold, ImageFit, Node, NodeKind, Pin};
 use reframe_core::property::PropertyPath;
 use reframe_core::visual::{Adjustments, CropRect, Mask, MaskShape};
 use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project};
@@ -106,6 +106,19 @@ fn fixed(hold: Hold) -> Hold {
     match hold {
         Hold::Stretch | Hold::Scale => Hold::Center,
         other => other,
+    }
+}
+
+/// The group of a node and its place in it. Rows and columns have no room for more on the same place.
+pub(super) fn home_of(graphic: &Graphic, node: Id) -> Result<(Option<Id>, usize)> {
+    let found = home(&graphic.nodes, node, None);
+    let (parent, index, stacked) =
+        found.ok_or_else(|| AppError::missing("the layer does not exist"))?;
+    match stacked {
+        true => Err(AppError::state(
+            "take the picture out of its row or column first",
+        )),
+        false => Ok((parent, index)),
     }
 }
 
@@ -271,12 +284,7 @@ impl SmartContext {
                 vec![update(json!({ "photo": { "local": local } }))]
             }
             Then::Layer { fill } => {
-                let (parent, index, stacked) = home(&graphic.nodes, node.id, None)
-                    .ok_or_else(|| AppError::missing("the layer does not exist"))?;
-                if stacked {
-                    let reason = "take the picture out of its row or column first";
-                    return Err(AppError::state(reason));
-                }
+                let (parent, index) = home_of(graphic, node.id)?;
                 if photo.cutout {
                     return Err(AppError::state("the picture is cut out already"));
                 }

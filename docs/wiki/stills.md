@@ -41,6 +41,20 @@ The gap is filled with the colours around it, which run into one another (`photo
 
 Before anything is moved, the picture looks as it did: with a disc on grass the values differ by less than 0.15 of 255 on average, also when the photo is turned, cropped, straightened or coloured (`crates/session/tests/pick.rs`). Measured on an M-series laptop, optimised: reading a photo takes 1.2 s once, each press after that about 0.05 s for the network, and the first press with a new number of places 0.1 s more.
 
+<a id="taking-apart"></a>
+### Taking a flat picture apart
+
+*Take apart* in the same panel turns a flyer or a poster that is only a picture into layers (`pick/flat.rs`). The app shows what it read beside the picture; the user corrects words and unticks lines, and only then something changes. An agent uses `take_apart`: lines read less surely than 85% stay in the picture, and it is told which.
+
+- **Text becomes text:** words, place, size, angle and colour, in the font that looks most like it of the 13 that come with reframe. Installed fonts are not tried, so that the design looks the same everywhere.
+- **Plain shapes** in one colour (rectangles, also with round corners, and ellipses) become shapes. Other shapes stay in the picture.
+- **What is left** is a new picture without them, or a plain ground when nothing is left. The old picture stays in the project, and one step back brings it back.
+- Things in it are lifted out one by one with *Choose a thing*.
+
+Reading needs a download of 31 MB (PP-OCRv6, Apache-2.0), on the device.
+
+**How well it reads.** Twenty posters with known text were drawn with our own fonts, on plain grounds, slopes and dots, in German, English, French and Spanish (`crates/session/tests/flat.rs`, 2026-12-27): 198 of 208 words were exactly right. Eight of the other ten are capitals of a font that has nothing else; two are a longer dash and a missing `¡`. The font was right in 80 of 81 lines, which is the best case, as all of them are ours. A poster takes 1.8 s on an M-series laptop. Photographed posters, letters with outlines or shadows, and text on a busy photo were not measured.
+
 ## Rules
 
 `core/src/still/purpose.rs` lists what a still can be for, with sizes, formats, file size, how many files, and what others cover. Every rule names the page it is from and the day somebody read it, and the interface shows both. **Read the page again before changing a number.** On 2026-12-25 most guides on the web were out of date: YouTube takes 50 MB and recommends 3840 × 2160, and Apple asks for the medium iPhone size first.

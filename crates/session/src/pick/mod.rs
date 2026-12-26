@@ -2,6 +2,7 @@
 //! on this device; it is kept as outlines, never as pixels.
 
 mod finder;
+mod flat;
 mod lift;
 mod shape;
 
@@ -15,6 +16,7 @@ use reframe_neural::choose::{MAX_POINTS, Point};
 use serde::{Deserialize, Serialize};
 
 pub use finder::{CHOICE_MODELS, Finder, Network};
+pub use flat::{FlatLine, FlatRequest, READ_MODELS, ReadNetwork, Reader};
 pub use lift::{Then, ThingRequest};
 pub use shape::Shape;
 
@@ -79,6 +81,35 @@ impl EditorState {
         let finder: Arc<dyn Finder> = Arc::new(Network::open(&self.model_store()?)?);
         self.finder = Some(Arc::clone(&finder));
         Ok(finder)
+    }
+
+    /// Another reader than the network, for tests.
+    pub fn set_reader(&mut self, reader: Arc<dyn Reader>) {
+        self.reader = Some(reader);
+    }
+
+    /// What reads text in pictures, or that its model is missing.
+    pub(crate) fn ready_to_read(&mut self) -> Result<Arc<dyn Reader>> {
+        if let Some(reader) = &self.reader {
+            return Ok(Arc::clone(reader));
+        }
+        for model in READ_MODELS {
+            if !self.model_installed(model)? {
+                return Err(model_missing(READ_MODELS[1], &self.models_dir()?));
+            }
+        }
+        let reader: Arc<dyn Reader> = Arc::new(ReadNetwork::open(&self.model_store()?)?);
+        self.reader = Some(Arc::clone(&reader));
+        Ok(reader)
+    }
+
+    /// The selected picture of the open graphic, to be taken apart by hand.
+    pub(crate) fn flat_here(&self) -> Result<(Id, Id)> {
+        let none = || AppError::state("select one picture first");
+        let [node] = self.selected_nodes() else {
+            return Err(none());
+        };
+        Ok((self.open_clip().map_err(|_| none())?, *node))
     }
 
     /// Begins to choose something in the selected picture.

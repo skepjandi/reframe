@@ -249,7 +249,7 @@ pub enum AgentEdit {
         track: Option<Ref>,
         r#as: Option<String>,
     },
-    /// An icon, shape, sticker, background, music or sound of `list_catalog` library, by its `key`. A background goes to the end of the main track
+    /// Something of `list_catalog` library, by its `key`. A background goes to the end of the main track
     AddFromLibrary {
         key: String,
         at: Time,
@@ -573,7 +573,7 @@ pub enum AgentEdit {
     Script {
         text: String,
     },
-    /// What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets
+    /// What the video is for, as you understood the user. What they set (`by_user`) stays; an empty text or list or 0 clears a part. `aspect` from `list_catalog` aspect_presets
     Brief {
         purpose: Option<String>,
         audience: Option<String>,

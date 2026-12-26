@@ -9,6 +9,7 @@ pub mod choose;
 pub mod denoise;
 pub mod faces;
 pub mod matte;
+pub mod read;
 pub mod resample;
 pub mod transcribe;
 pub mod vad;

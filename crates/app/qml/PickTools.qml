@@ -15,13 +15,20 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Txt { text: qsTr("Choose a thing"); font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
+        Txt { text: root.pick === null ? qsTr("In the picture") : qsTr("Choose a thing"); font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
         Btn {
             visible: root.pick === null
             text: qsTr("Choose")
             name: qsTr("Choose a thing in the picture")
             icon: "lasso-select"
             onActivated: root.ran("open_pick", {})
+        }
+        Btn {
+            visible: root.pick === null
+            text: qsTr("Take apart")
+            name: qsTr("Turn the picture into text, shapes and what is left")
+            icon: "layers"
+            onActivated: root.ran("start_smart", { tool: "take_apart", look: true })
         }
         Btn {
             visible: root.pick !== null

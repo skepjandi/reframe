@@ -83,7 +83,7 @@ Effect: read.
 | `layer` | string, optional | Only this part of the `still` |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
 | `outlines` | boolean, optional | Boxes around the parts of the `still`, with their numbers |
-| `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
+| `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip |
 | `still` | number or text, optional | See a still, or a graphic of the timeline by itself, by its clip |
 | `to` | string, optional |  |
 
@@ -114,7 +114,7 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design instead. Use it before you say that you are done; it does not judge the story or the taste.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace. With `still`, the layers of a design. Use it before you say that you are done.
 
 Effect: read.
 
@@ -129,7 +129,7 @@ Effect: read.
 
 ## `apply_edits`
 
-Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start.
+Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. Where the main track closes gaps, a cut moves what comes after it: give times as they are at that point of the batch, or work from the end.
 
 Effect: edit.
 
@@ -151,7 +151,7 @@ Effect: edit.
 | `add_template` | `as`?, `at`, `duration`?, `template`, `values`? | A finished graphic (`list_catalog` templates). `values` sets its controls; points of a list are an array. For a control marked `fact` use what the user or the project says, or ask |
 | `set_controls` | `clip`, `values` | Changes controls of a graphic (`get_clips` shows them) |
 | `add_sticker` | `as`?, `at`, `duration`?, `media`, `track`? | An image or video as a sticker |
-| `add_from_library` | `as`?, `at`, `colors`?, `key` | An icon, shape, sticker, background, music or sound of `list_catalog` library, by its `key`. A background goes to the end of the main track |
+| `add_from_library` | `as`?, `at`, `colors`?, `key` | Something of `list_catalog` library, by its `key`. A background goes to the end of the main track |
 | `remove_range` | `from`, `to` | Cut away a part of the whole timeline and close the gap |
 | `split` | `as`?, `at`, `clip` | Cut a clip in two; `as` names the later part |
 | `trim` | `alone`?, `clip`, `end`?, `ripple`?, `start`? | Shorten or lengthen a clip: its first and last moment, in timeline time |
@@ -209,7 +209,7 @@ Effect: edit.
 | `background` | `blur`?, `color`?, `media`? | Behind everything: a colour, an image file, or the main track enlarged and blurred (0 to 100) |
 | `magnet` | `on` | Whether the main track closes its gaps by itself |
 | `script` | `text` | What the teleprompter shows |
-| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set themselves (`by_user`) stays; an empty text, list or a length of 0 clears a part. `aspect` from `list_catalog` aspect_presets |
+| `brief` | `aspect`?, `audience`?, `length`?, `must_avoid`?, `must_include`?, `platform`?, `purpose`?, `reference`?, `tone`? | What the video is for, as you understood the user. What they set (`by_user`) stays; an empty text or list or 0 clears a part. `aspect` from `list_catalog` aspect_presets |
 | `still` | `as`?, `at`?, `clip`?, `height`?, `like`?, `name`?, `purpose`?, `set`?, `slices`?, `template`?, `title`?, `width`? | A thumbnail, cover or store screenshot: a graphic that is not in the video. Without `clip` a new one, like another, from a template or with the video `at` a moment; then `edit_graphic` |
 | `translate_still` | `clip`, `language`, `words` | All its texts in another language; none remove it |
 | `remove_still` | `clip` |  |
@@ -217,7 +217,7 @@ Effect: edit.
 
 ## `edit_graphic`
 
-Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Name each part for what it is. Pictures of the project go in as `<image href="media:12" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
+Draw and animate titles, shapes, diagrams and whole designs: write SVG, then change parts by their ids. Name each for what it is. Pictures of the project go in as `<image href="media:12" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
 
 Effect: edit.
 
@@ -229,7 +229,7 @@ Effect: edit.
 | `duration` | string, optional |  |
 | `edits` | list of object, optional |  |
 | `label` | string | A few words for the user |
-| `svg` | string, optional | A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. On top of a graphic it needs the same `viewBox` |
+| `svg` | string, optional | A `viewBox` like the video covers it, another stands in the middle; over a graphic it has to be the same. An `id` is the name of a part |
 
 `edits`, by `do`:
 
@@ -245,8 +245,8 @@ Effect: edit.
 | `group` | `name`?, `nodes` |  |
 | `ungroup` | `node` |  |
 | `duplicate` | `name`?, `node` | Right over the first one |
-| `mask` | `bright`?, `by`?, `invert`?, `node` | Shows `node` only where the part `by` is, or where that is bright. Without `by` all of it again |
-| `align` | `nodes`, `to` | Lines parts up with each other, one with the whole graphic, or makes the gaps between them equal |
+| `mask` | `bright`?, `by`?, `invert`?, `node` | Shows `node` only where `by` is, or where that is bright; without `by` all of it |
+| `align` | `nodes`, `to` | Lines parts up, one with the whole graphic, or makes their gaps equal |
 | `mark` | `color`?, `first_word`?, `last_word`?, `name`?, `on`, `shape`, `width`? | Marks a part, or words of a text, by hand; it goes along |
 | `particles` | `colors`?, `count`?, `look`, `name`?, `size`?, `speed`? |  |
 
@@ -276,6 +276,7 @@ Effect: edit.
 | `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
 | `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart |
 | `pick_thing` | `clip`, `frame`?, `name`?, `node`, `off`?, `on`?, `then` | Point at a thing in a picture of a graphic: it becomes a layer or a mask |
+| `take_apart` | `clip`, `node` | Turn a flat picture of a graphic into text, shapes and the rest |
 | `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
 | `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
 
@@ -351,7 +352,7 @@ Effect: file.
 | `name` | string | Name of the new file, without folder and ending |
 | `preset` | string, optional | From `list_catalog` export_presets; `mp4-h264` without it |
 | `short_side` | integer, optional | The shorter side in pixels, such as 1080 |
-| `stills` | boolean, optional | The stills instead of the video, all under this name. When one breaks a rule, nothing is written |
+| `stills` | boolean, optional | The stills instead of the video. When one breaks a rule, nothing is written |
 | `to` | string, optional |  |
 | `transparent` | boolean, optional | No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp` |
 

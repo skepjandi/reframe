@@ -21,7 +21,7 @@ use serde::Serialize;
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
 use crate::models::{CUTOUT_MODEL, TRANSCRIBE_MODEL, VAD_MODEL};
-use crate::pick::CHOICE_MODELS;
+use crate::pick::{CHOICE_MODELS, READ_MODELS};
 use crate::state::EditorState;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -588,7 +588,7 @@ pub const SPEECH_MODELS: [&str; 2] = [TRANSCRIBE_MODEL, VAD_MODEL];
 
 /// `model` and those that do nothing without each other.
 pub fn together(model: &str) -> Vec<&str> {
-    let sets: [&[&str]; 2] = [&SPEECH_MODELS, &CHOICE_MODELS];
+    let sets: [&[&str]; 3] = [&SPEECH_MODELS, &CHOICE_MODELS, &READ_MODELS];
     let set = sets.into_iter().find(|set| set.contains(&model));
     set.map_or_else(|| vec![model], <[&str]>::to_vec)
 }

@@ -49,7 +49,7 @@ use crate::error::{AppError, Result};
 use crate::media::AssetInfo;
 use crate::models::CUTOUT_MODEL;
 use crate::photo;
-use crate::pick::{Finder, ThingRequest};
+use crate::pick::{Finder, FlatRequest, Reader, ThingRequest};
 use crate::state::EditorState;
 
 /// Analysis runs on a mono mix at this rate.
@@ -125,6 +125,8 @@ pub enum SmartRequest {
     },
     /// Something in a picture of a graphic, chosen by pointing at it.
     Thing(Box<ThingRequest>),
+    /// A flat picture of a graphic as text, shapes and what is left.
+    Flat(Box<FlatRequest>),
 }
 
 /// The edit a tool worked out. `analysed` is the clip as the analysis saw it: the plan is only
@@ -144,10 +146,11 @@ pub struct SmartContext {
     pub(crate) project: Arc<Project>,
     pub(crate) root: PathBuf,
     assets: HashMap<Id, AssetInfo>,
-    cancel: CancelToken,
+    pub(crate) cancel: CancelToken,
     pub(crate) progress: Box<dyn Fn(u64, u64) + Send>,
     cutout: Option<Arc<dyn CutoutResolver>>,
     pub(crate) finder: Option<Arc<dyn Finder>>,
+    pub(crate) reader: Option<Arc<dyn Reader>>,
 }
 
 impl SmartContext {
@@ -166,12 +169,18 @@ impl SmartContext {
             progress,
             cutout: None,
             finder: None,
+            reader: None,
         }
     }
 
     /// What finds things in a picture, for a tool that needs it.
     pub(crate) fn with_finder(self, finder: Option<Arc<dyn Finder>>) -> SmartContext {
         SmartContext { finder, ..self }
+    }
+
+    /// What reads the text in a picture, for a tool that needs it.
+    pub(crate) fn with_reader(self, reader: Option<Arc<dyn Reader>>) -> SmartContext {
+        SmartContext { reader, ..self }
     }
 
     /// What finds the subject of a picture, when it is installed.
@@ -203,6 +212,7 @@ impl SmartContext {
             SmartRequest::FindShorts { asset } => self.find_shorts(*asset),
             SmartRequest::LivingPhoto { clip, preset } => self.living_photo(*clip, preset),
             SmartRequest::Thing(wanted) => self.thing(wanted),
+            SmartRequest::Flat(wanted) => self.flat(wanted),
         }
     }
 
@@ -1132,6 +1142,7 @@ impl EditorState {
         );
         let context = context.with_cutout(self.cutout_of(request)?);
         let context = context.with_finder(self.finder_of(request)?);
+        let context = context.with_reader(self.reader_of(request)?);
         let plan = context.plan(request)?;
         self.apply_smart(plan)
     }
@@ -1475,6 +1486,13 @@ impl EditorState {
     pub(crate) fn finder_of(&mut self, request: &SmartRequest) -> Result<Option<Arc<dyn Finder>>> {
         match request {
             SmartRequest::Thing(wanted) if wanted.shape.is_none() => self.ready_to_find().map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn reader_of(&mut self, request: &SmartRequest) -> Result<Option<Arc<dyn Reader>>> {
+        match request {
+            SmartRequest::Flat(wanted) if wanted.lines.is_none() => self.ready_to_read().map(Some),
             _ => Ok(None),
         }
     }
