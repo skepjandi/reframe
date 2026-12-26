@@ -14,6 +14,18 @@ ApplicationWindow {
     minimumHeight: 480
     color: Theme.ground
     title: qsTr("%1 - reframe").arg(project.name)
+    flags: WindowChrome.flags
+    topPadding: WindowChrome.custom ? 0 : undefined // the top bar reaches under the window's buttons
+    // the native half of the frame looks for these by name (cpp/window_chrome_*)
+    property size nativeButtons: Qt.size(0, 0)
+    property alias maximizeHovered: windowFrame.maximizeHovered
+    property alias maximizeRect: windowFrame.maximizeRect
+    // the phone's layout has a bar of its own, which goes below the one of a narrow desktop window
+    readonly property real titleStrip: Theme.phone ? WindowChrome.height : 0
+    WindowFrame {
+        id: windowFrame
+        nativeButtons: win.nativeButtons
+    }
 
     Editor {
         id: backend
@@ -1280,6 +1292,7 @@ ApplicationWindow {
     EditorShell {
         id: shell
         anchors.fill: parent
+        anchors.topMargin: win.titleStrip
         projectName: project.name
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: win.shownCanvas.width / win.shownCanvas.height
@@ -2433,6 +2446,7 @@ ApplicationWindow {
         canAsk: win.agentStatus.ready === "ready"
         onMakeRequested: text => win.makeFrom(text)
         anchors.fill: parent
+        anchors.topMargin: win.titleStrip
         recent: recentData
         resumeName: project.dirty || project.clip_count > 0 ? project.name : ""
         resumeUnsaved: project.dirty

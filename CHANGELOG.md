@@ -31,6 +31,13 @@ All notable changes to reframe are documented here.
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
 
+### feat(ui): the top bar is the window's title bar
+
+**Area:** `feat(ui)`, `feat(app)`
+
+- On macOS, Windows and Linux the system's title bar above the editor is gone. The window is moved, and maximized with a double click, by the app's own top bar. macOS keeps its three buttons, now in that bar; on Windows and Linux minimize, maximize and close are drawn in the app's style.
+- The window can be moved and closed while a dialog is open. On Windows shadow, snapping and the window layouts of Windows 11 stay.
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`

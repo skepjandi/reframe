@@ -63,7 +63,7 @@ Popup {
 
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durationMed } }
     exit: null
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: Scrim { }
     background: Rectangle {
         color: Theme.overlay
         radius: root.docked ? Theme.radiusSheet : Theme.radius

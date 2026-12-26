@@ -171,6 +171,7 @@ ApplicationWindow {
         runGroup("components", components.run)
         runGroup("timeline", timeline.run)
         runGroup("shell", shell.run)
+        runGroup("window", windowFrame.run)
         runGroup("languages", languages.run)
         var log = driver.log()
         check(log === "", "Qt logged warnings:\n" + log)
@@ -181,6 +182,7 @@ ApplicationWindow {
     TestComponents { id: components; t: t }
     TestTimeline { id: timeline; t: t }
     TestShell { id: shell; t: t }
+    TestWindow { id: windowFrame; t: t }
     TestLanguages { id: languages; t: t }
 
     Component.onCompleted: Qt.callLater(runAll)
