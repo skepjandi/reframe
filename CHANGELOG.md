@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): typing on a phone, and what a screen reader finds
+
+**Area:** `fix(ui)`, `fix(mobile)`
+
+- With the keyboard open the panel moves above it and the picture stays in view; the window as a whole no longer moves up, which on iPhone put the buttons under the clock and lost taps on *Add* (#293).
+- On Android in landscape one types in the app and sees it, in place of an empty full-screen box (#295).
+- The editor behind the start page, and the controls behind an open dialog, sheet or menu, are no longer there for a screen reader (#294). Messages show on the start page too.
+
 ### fix(ui): a click on the picture selects, and other faults of the player
 
 **Area:** `fix(ui)`, `fix(session)`

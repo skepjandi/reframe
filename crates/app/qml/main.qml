@@ -1295,6 +1295,14 @@ ApplicationWindow {
             if (!(teleprompterLive.position_lines > 0))
                 return e2eFail("the teleprompter did not scroll by itself")
             e2eReplaceGuard()
+            page = "home"
+            e2eDriver.wait(300)
+            if (shell.visible)
+                return e2eFail("the editor is still there behind the start page")
+            page = "editor"
+            e2eDriver.wait(300)
+            if (!shell.visible || home.visible)
+                return e2eFail("the editor did not come back from the start page")
             e2eAction("save_project", {})
             e2eTimer.stop()
             var log = e2eDriver.log()
@@ -1376,6 +1384,9 @@ ApplicationWindow {
     EditorShell {
         id: shell
         anchors.fill: parent
+        // behind the start page it would still be there for a screen reader
+        visible: !(home.visible && home.opacity === 1)
+        toastParent: home.visible ? home : shell
         projectName: project.name
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: win.shownCanvas.width / win.shownCanvas.height

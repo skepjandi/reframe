@@ -85,6 +85,7 @@ FocusScope {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Pane
+    Accessible.ignored: Covered.hides(root)
     Accessible.name: name
     Keys.onPressed: event => {
         var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)

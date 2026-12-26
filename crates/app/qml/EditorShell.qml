@@ -341,6 +341,24 @@ FocusScope {
         }
     }
 
+    // Scrolls to the text field in use, when the keyboard has made its panel smaller.
+    function revealFocus() {
+        var item = phoneLayout.typing ? root.Window.activeFocusItem : null
+        var view = item ? item.parent : null
+        while (view && (view.contentY === undefined || view.contentItem === undefined))
+            view = view.parent
+        if (!view)
+            return
+        var top = item.mapToItem(view.contentItem, 0, 0).y
+        if (top < view.contentY || top + item.height > view.contentY + view.height)
+            view.contentY = Format.clamp(top - Theme.space4, 0, Math.max(0, view.contentHeight - view.height))
+    }
+
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { Qt.callLater(root.revealFocus) }
+    }
+
     readonly property Component toolPanelSlot: tool === "chat" ? (chatting ? null : chatSlot) : toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
 
     PlayerFrame {
@@ -725,14 +743,18 @@ FocusScope {
         anchors.fill: parent
         anchors.leftMargin: root.SafeArea.margins.left
         anchors.rightMargin: root.SafeArea.margins.right
-        // the keyboard pushes the chat up; the player gives way but stays
-        readonly property real keyboard: root.chatting && Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+        // The keyboard pushes the chat or the panel up; the player gives way but stays. Without that the
+        // system moves the whole window, and what a finger was on with it.
+        readonly property real keyboard: LayoutClass.keyboardHeight
+        readonly property bool typing: keyboard > 0 && dockedPanel.opened && !root.chatting
         anchors.bottomMargin: keyboard
+        onTypingChanged: Qt.callLater(root.revealFocus)
         columns: root.landscape ? 2 : 1
         rowSpacing: 0
         columnSpacing: 0
 
         PhoneTopBar {
+            visible: !(phoneLayout.typing && root.landscape)
             Layout.fillWidth: true
             Layout.columnSpan: root.landscape ? 2 : 1
             projectName: root.projectName
@@ -758,6 +780,7 @@ FocusScope {
                 Layout.minimumHeight: Theme.rowTall
             }
             PhoneTransport {
+                visible: !phoneLayout.typing
                 Layout.fillWidth: true
                 position: root.playhead
                 duration: root.duration
@@ -776,7 +799,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: root.landscape
             Layout.preferredWidth: root.landscape ? Math.round(phoneLayout.width * 0.54) : -1
-            Layout.preferredHeight: root.landscape ? -1 : root.chatting ? Math.round(phoneLayout.height * 0.55) : phoneTimelineHost.preferredHeight + bottomArea.Layout.preferredHeight
+            Layout.preferredHeight: root.landscape ? -1 : root.chatting ? Math.round(phoneLayout.height * 0.55) : (phoneTimelineHost.visible ? phoneTimelineHost.preferredHeight : 0) + bottomArea.Layout.preferredHeight
             spacing: 0
             Rectangle {
                 visible: root.chatting
@@ -792,7 +815,7 @@ FocusScope {
             }
             Item {
                 id: phoneTimelineHost
-                visible: !root.chatting
+                visible: !root.chatting && !phoneLayout.typing
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
@@ -835,10 +858,11 @@ FocusScope {
                 }
                 DockedPanel {
                     id: dockedPanel
+                    onHeightChanged: Qt.callLater(root.revealFocus)
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    panelHeight: root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
+                    panelHeight: phoneLayout.typing ? Math.round(phoneLayout.height * (root.landscape ? 1 : 0.6)) : root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
                     title: root.toolLabel(root.tool)
                     SlotHost {
                         slot: root.toolPanelSlot
@@ -944,8 +968,11 @@ FocusScope {
             text: root.projectName
         }
     }
+    // Messages are shown over the start page too.
+    property Item toastParent: root
     ToastHost {
         id: toastHost
+        parent: root.toastParent
         anchors.fill: parent
         bottomInset: Theme.phone ? Theme.toolbarHeight + root._safeBottom : 0
     }
