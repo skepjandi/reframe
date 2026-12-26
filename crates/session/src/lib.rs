@@ -19,6 +19,7 @@ pub mod export_job;
 mod files;
 pub mod footage;
 pub mod import_job;
+mod kept_folders;
 pub mod library;
 pub mod licenses;
 pub mod measure;

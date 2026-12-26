@@ -19,6 +19,7 @@ use serde_json::json;
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::kept_folders;
 use crate::state::{Doc, EditorState};
 use crate::stock;
 
@@ -263,6 +264,15 @@ impl EditorState {
         Ok(Outcome::none())
     }
 
+    /// Folders of the user's own may need a key after a restart.
+    pub(crate) fn open_library_folders(&self) {
+        if let Some(settings) = &self.config_dir {
+            for folder in self.shelf().folders {
+                kept_folders::open(settings, &folder);
+            }
+        }
+    }
+
     pub fn set_favourite(&self, key: &str, on: bool) -> Result<Outcome> {
         self.change_shelf(|shelf| {
             shelf.favourites.retain(|known| known != key);
@@ -281,6 +291,9 @@ impl EditorState {
             return Err(AppError::state(format!(
                 "{MAX_FOLDERS} folders are the most"
             )));
+        }
+        if let Some(settings) = self.config_dir.as_deref().filter(|_| on) {
+            kept_folders::keep(settings, folder);
         }
         self.change_shelf(|shelf| {
             shelf.folders.retain(|known| known != folder);

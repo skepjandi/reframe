@@ -35,6 +35,7 @@ pub mod qobject {
         #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
         #[qproperty(QString, smart_status, cxx_name = "smartStatus")]
         #[qproperty(bool, recording)]
+        #[qproperty(bool, sandboxed)]
         #[qproperty(QString, recent)]
         #[qproperty(QString, export_status, cxx_name = "exportStatus")]
         #[qproperty(QString, shortcuts)]
@@ -173,6 +174,8 @@ pub struct EditorRust {
     transcribe_status: QString,
     smart_status: QString,
     recording: bool,
+    /// A save dialog opens one file and nothing beside it.
+    sandboxed: bool,
     recent: QString,
     shortcuts: QString,
     preview_url: QString,
@@ -215,6 +218,7 @@ impl Default for EditorRust {
             transcribe_status: QString::from(&state.transcribe_json()),
             smart_status: QString::from(&state.smart_json()),
             recording: false,
+            sandboxed: reframe_access::is_sandboxed(),
             recent: QString::from(&state.recent_json()),
             shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),

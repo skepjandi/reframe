@@ -181,6 +181,15 @@ ApplicationWindow {
     }
     // The file a save panel starts with, in the last folder used.
     function suggestedFile(extension) { return saveFolder + "/" + encodeURIComponent(fileStem() + "." + extension) }
+    function fileIn(folder, extension) { return String(folder) + "/" + encodeURIComponent(fileStem() + "." + extension) }
+    function exportTimeline(place) {
+        var result = act("export_timeline", Object.assign({ draw: timelineExportOptions.draw }, place))
+        if (result.ok) {
+            timelineReport.drawing = result.data.drawing
+            timelineReport.lost = result.data.lost
+            timelineReport.open()
+        }
+    }
     function rememberFolder(file) { saveFolder = String(file).replace(/\/[^\/]*$/, "") }
     // the parts of the project an export can cover: all of it, or the selected clips' span
     readonly property var exportRanges: {
@@ -2496,6 +2505,10 @@ ApplicationWindow {
         acceptText: qsTr("Choose file")
         onAccepted: {
             win.pendingExport = exportForm.options()
+            if (backend.sandboxed && exportForm.severalFiles) {
+                exportFolderDialog.open()
+                return
+            }
             exportDialog.selectedFile = win.suggestedFile(exportForm.extension)
             exportDialog.open()
         }
@@ -2613,6 +2626,10 @@ ApplicationWindow {
         title: qsTr("Export the cut for another editor")
         acceptText: qsTr("Choose file")
         onAccepted: {
+            if (backend.sandboxed && draw !== "nothing") {
+                timelineFolderDialog.open()
+                return
+            }
             timelineExportDialog.selectedFile = win.suggestedFile("otio")
             timelineExportDialog.open()
         }
@@ -2645,13 +2662,13 @@ ApplicationWindow {
         nameFilters: [qsTr("OpenTimelineIO (*.otio)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
-            var result = act("export_timeline", { path: selectedFile.toString(), draw: timelineExportOptions.draw })
-            if (result.ok) {
-                timelineReport.drawing = result.data.drawing
-                timelineReport.lost = result.data.lost
-                timelineReport.open()
-            }
+            win.exportTimeline({ path: selectedFile.toString() })
         }
+    }
+    FolderDialog {
+        id: timelineFolderDialog
+        title: qsTr("Choose a folder for the files")
+        onAccepted: win.exportTimeline({ path: win.fileIn(selectedFolder, "otio"), keep_existing: true })
     }
     Modal {
         id: timelineReport
@@ -2752,6 +2769,15 @@ ApplicationWindow {
         id: batchFolderDialog
         title: qsTr("Choose a folder for the videos")
         onAccepted: act("start_batch", { table: win.batchTable, output: selectedFolder.toString() })
+    }
+    // where a save dialog opens one file only, the ones beside it need a folder
+    FolderDialog {
+        id: exportFolderDialog
+        title: qsTr("Choose a folder for the files")
+        onAccepted: {
+            act("start_export", Object.assign({}, win.pendingExport, { output: win.fileIn(selectedFolder, exportForm.extension), keep_existing: true }))
+            win.pendingExport = null
+        }
     }
     FileDialog {
         id: exportDialog
