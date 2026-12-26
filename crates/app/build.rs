@@ -21,15 +21,6 @@ const BRAND: &[&str] = &["assets/brand/icon-256.png"];
 
 /// Compiled by `shaders/build.sh`.
 const SHADERS: &[&str] = &["shaders/hdr_view.frag.qsb"];
-/// Picture assets used by the included sticker picker.
-const STICKERS: &[&str] = &[
-    "assets/packs/stickers/arrow.png",
-    "assets/packs/stickers/burst.png",
-    "assets/packs/stickers/frame.png",
-    "assets/packs/stickers/heart.png",
-    "assets/packs/stickers/speech-bubble.png",
-    "assets/packs/stickers/star.png",
-];
 
 /// Qt's headers for what draws a window. They are beside the public ones, in a folder named after
 /// the version. `cpp/hdr_window.cpp` does without when they are missing.
@@ -155,7 +146,7 @@ fn main() {
     }
     let module = QmlModule::new("org.reframe.app").qml_files(qml_files());
     let mut builder = CxxQtBuilder::new_qml_module(module)
-        .qrc_resources(FONTS.iter().chain(BRAND).chain(SHADERS).chain(STICKERS).copied())
+        .qrc_resources(FONTS.iter().chain(BRAND).chain(SHADERS).copied())
         .qrc_resources(catalogues());
     for module in QT_MODULES {
         builder = builder.qt_module(module);

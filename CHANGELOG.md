@@ -8,14 +8,6 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
-### feat(ui): show pictures in option tiles
-
-**Area:** `feat(ui)`, `feat(session)`
-
-- Sticker, mask, canvas-ratio and text-style tiles show their choice; filters, looks and effects render small previews, with phase previews for motion.
-- Preview requests are asynchronous and cached with a 128-picture bound; missing pictures keep the icon fallback.
-
-### fix(ui): keep the media grid available and support ordered multi-select
 ### feat(ui): captions on the timeline, and room to edit them
 
 **Area:** `feat(ui)`, `fix(ui)`

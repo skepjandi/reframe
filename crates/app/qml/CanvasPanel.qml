@@ -79,7 +79,7 @@ ScrollArea {
             Layout.preferredHeight: Theme.rowTall * 4
             name: qsTr("Canvas ratio")
             icon: "ratio"
-            model: root.presets.map(function(preset) { return {id: preset.id, name: preset.label, ratioW: preset.ratio_w, ratioH: preset.ratio_h} })
+            model: root.presets.map(function(preset) { return {id: preset.id, name: preset.label, shape: {w: preset.ratio_w, h: preset.ratio_h}} })
             current: {
                 for (var i = 0; i < root.presets.length; i++)
                     if (root.presets[i].label === root.project.aspect)

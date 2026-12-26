@@ -276,8 +276,9 @@ pub struct InspectorJson {
     pub duration: i64,
     /// The playhead relative to the clip's start, when it is inside the clip (keyframes use it).
     pub playhead_in_clip: Option<i64>,
-    /// Opaque cache key for the current clip picture, recalculated by the session when it changes.
-    pub preview_key: String,
+    /// For the pictures of the option tiles (`thumbs/look/...`): changes when they do. Empty when
+    /// the clip has none.
+    pub look_key: String,
     pub sections: Vec<SectionJson>,
     pub effects: Vec<EffectInstanceJson>,
     pub filter: Option<AppliedJson>,

@@ -93,7 +93,7 @@ ColumnLayout {
         generation: root.generation
     }
     EmptyState {
-        visible: !root.hasClip && root.page !== 0
+        visible: !root.hasClip
         Layout.fillWidth: true
         Layout.fillHeight: true
         icon: "pipette"
@@ -109,18 +109,17 @@ ColumnLayout {
         onPicked: index => root.page = index
     }
     OptionGrid {
-        visible: root.page === 0
+        visible: root.hasClip && root.page === 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         name: qsTr("Colour looks")
         icon: "pipette"
+        lookKind: "lut"
+        lookClip: root.inspector.clip || 0
+        lookKey: root.inspector.look_key || ""
         noneLabel: qsTr("None")
-        model: root.luts.map(function (l) { return { id: String(l.id), name: l.name, previewId: String(l.id) } })
-                .concat(root.included.map(function (l) { return { id: "key:" + l.key, name: l.name, previewId: l.key.split("/").pop() } }))
-        previewKind: "lut"
-        previewClip: root.hasClip ? root.inspector.clip : 0
-        previewKey: root.inspector.preview_key || "base"
-        choicesEnabled: root.hasClip
+        model: root.luts.map(function (l) { return { id: String(l.id), name: l.name } })
+                .concat(root.included.map(function (l) { return { id: "key:" + l.key, name: l.name, look: l.key.split("/").pop() } }))
         current: root.inspector.lut === null || root.inspector.lut === undefined ? "" : String(root.inspector.lut)
         onPicked: id => id.startsWith("key:") ? root.includedPicked(id.slice(4)) : root.lutPicked(id)
         onCleared: root.lutCleared()
