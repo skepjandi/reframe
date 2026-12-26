@@ -15,6 +15,15 @@ ColumnLayout {
                                   { value: "histogram", label: qsTr("Histogram") }]
     readonly property string kindId: kinds[kind].value
     readonly property var activeScale: scales ? (hdr ? scales.hdr : scales.normal) : { unit: "", levels: [], targets: [] }
+    // the picture that was there before the measuring began has no diagram
+    property string _unmeasured: ""
+    property bool _begun: false
+    function _begin() {
+        _unmeasured = generation
+        _begun = visible
+    }
+    onVisibleChanged: _begin()
+    Component.onCompleted: _begin()
     readonly property bool ready: diagram.status === Image.Ready
 
     spacing: Theme.space2
@@ -47,7 +56,7 @@ ColumnLayout {
             Image {
                 id: diagram
                 anchors.fill: parent
-                source: root.generation === "" ? "" : "image://scopes/" + root.kindId + "/" + root.generation
+                source: !root._begun || root.generation === "" || root.generation === root._unmeasured ? "" : "image://scopes/" + root.kindId + "/" + root.generation
                 cache: false
                 fillMode: Image.Stretch
                 Accessible.ignored: true
