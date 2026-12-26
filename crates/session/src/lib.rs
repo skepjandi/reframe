@@ -25,6 +25,7 @@ pub mod licenses;
 pub mod measure;
 pub mod media;
 pub mod models;
+pub mod opened;
 mod photo;
 pub mod pins;
 pub mod preview;

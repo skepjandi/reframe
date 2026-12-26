@@ -55,6 +55,14 @@ All notable changes to reframe are documented here.
 - In the App Sandbox an export failed unless it went into the project folder, because the app may write the chosen file and nothing beside it. The unfinished file now goes where macOS has a place for it. An export with more than one file asks for a folder (#283).
 - Recent projects and library folders open again after a restart; before, macOS had forgotten that they were chosen (#282).
 
+### fix(app): "Open with Reframe" opens the files, and Linux uses the desktop's file dialogs
+
+**Area:** `fix(app)`, `fix(build)`
+
+- Files that the app is started with are imported into a new project, and the folder of a project (or its `project.json`) opens that project. Before, they were ignored (#285).
+- On a Linux desktop with `xdg-desktop-portal` the app shows the desktop's own file dialogs, with new folders, several files at once and the suggested name. The start script of the AppImage no longer stands in the way on GNOME and XFCE (#284).
+- Without a portal, the app suggests a new folder for the project instead of a dialog that cannot make one. All dialogs start in the Videos folder on Linux, and the import dialog lists media files only, with *All files* as a second choice.
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
