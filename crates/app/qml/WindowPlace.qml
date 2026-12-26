@@ -2,15 +2,13 @@ pragma Singleton
 import QtQuick
 
 // Where the desktop window goes. Rectangles are {x, y, width, height}; `screens` are the parts of the
-// screens that a window can use.
+// screens that a window can use. The top bar is the title bar, so the window's size is all of it.
 QtObject {
     readonly property size preferred: Qt.size(1440, 900)
-    // the title bar and the frame, which count towards the screen but not towards the window's size
-    readonly property int frame: 40
 
     // The size of the first start. A window that would not fit fills the screen.
     function first(screen) {
-        var width = Math.min(preferred.width, screen.width), height = Math.min(preferred.height, screen.height - frame)
+        var width = Math.min(preferred.width, screen.width), height = Math.min(preferred.height, screen.height)
         return { width: width, height: height, maximized: width < preferred.width || height < preferred.height }
     }
     function parse(text) {
@@ -30,12 +28,12 @@ QtObject {
         var screen = known ? screens.filter(function (s) {
             // enough of the title bar to take hold of
             var shown = Math.min(place.x + place.width, s.x + s.width) - Math.max(place.x, s.x)
-            return shown >= Math.min(200, place.width) && place.y >= s.y && place.y <= s.y + s.height - 2 * frame
+            return shown >= Math.min(200, place.width) && place.y >= s.y && place.y <= s.y + s.height - 2 * Theme.titleBarHeight
         })[0] : screens[0]
         if (screen === undefined)
             return null
         var out = { width: Math.max(leastWidth, Math.min(place.width, screen.width)),
-                    height: Math.max(leastHeight, Math.min(place.height, screen.height - frame)),
+                    height: Math.max(leastHeight, Math.min(place.height, screen.height)),
                     maximized: place.maximized === true }
         if (known) {
             out.x = place.x

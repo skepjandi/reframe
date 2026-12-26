@@ -15,6 +15,18 @@ ApplicationWindow {
     color: Theme.ground
     // unsaved changes, as other programs of the system mark them
     title: (!project.dirty ? qsTr("%1 - reframe") : Qt.platform.os === "osx" ? qsTr("%1 - reframe — Edited") : qsTr("*%1 - reframe")).arg(project.name)
+    flags: WindowChrome.flags
+    topPadding: WindowChrome.custom ? 0 : undefined // the top bar reaches under the window's buttons
+    // the native half of the frame looks for these by name (cpp/window_chrome_*)
+    property size nativeButtons: Qt.size(0, 0)
+    property alias maximizeHovered: windowFrame.maximizeHovered
+    property alias maximizeRect: windowFrame.maximizeRect
+    // the phone's layout has a bar of its own, which goes below the one of a narrow desktop window
+    readonly property real titleStrip: Theme.phone ? WindowChrome.height : 0
+    WindowFrame {
+        id: windowFrame
+        nativeButtons: win.nativeButtons
+    }
 
     Editor {
         id: backend
@@ -1415,6 +1427,7 @@ ApplicationWindow {
         toastParent: home.visible ? home : shell
         recentProjects: recentData
         currentProjectFolder: win.projectFolder
+        anchors.topMargin: win.titleStrip
         projectName: project.name
         unsaved: project.dirty
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
@@ -2630,6 +2643,7 @@ ApplicationWindow {
         canAsk: win.agentStatus.ready === "ready"
         onMakeRequested: text => win.makeFrom(text)
         anchors.fill: parent
+        anchors.topMargin: win.titleStrip
         recent: recentData
         resumeName: project.dirty || project.clip_count > 0 ? project.name : ""
         resumeUnsaved: project.dirty

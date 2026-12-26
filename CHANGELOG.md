@@ -38,6 +38,13 @@ All notable changes to reframe are documented here.
 - The phone's Export button stays above the safe area while the form scrolls; rarely changed settings live under *More options* (#259).
 - Back leads the phone clip toolbar, followed by Split, Delete and Duplicate; a half-visible edge cell shows that more tools follow (#267).
 
+### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
+
+**Area:** `fix(build)`
+
+- Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
+- The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
 **Area:** `fix(build)`, `fix(neural)`
@@ -84,6 +91,13 @@ All notable changes to reframe are documented here.
 - Recent projects leave the media grid; up to three are shown only in an empty project, with the open project excluded. The project menu can open another recent project.
 - Shift, Ctrl/Cmd and Ctrl/Cmd+A select media in grid order; adding and dragging use the full selection.
 - Clips added one after another by button, double click or menu follow each other: a new one goes behind the clip the player shows, and the player goes to it. A dropped clip lands where it is dropped.
+
+### feat(ui): the top bar is the window's title bar
+
+**Area:** `feat(ui)`, `feat(app)`
+
+- On macOS, Windows and Linux the system's title bar above the editor is gone. The window is moved, and maximized with a double click, by the app's own top bar. macOS keeps its three buttons, now in that bar; on Windows and Linux minimize, maximize and close are drawn in the app's style.
+- The window can be moved and closed while a dialog is open. On Windows shadow, snapping and the window layouts of Windows 11 stay.
 
 ### fix(build): the iOS package builds with CMake 4.5
 

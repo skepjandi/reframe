@@ -623,17 +623,25 @@ FocusScope {
     }
 
     // ---- top bar ----------------------------------------------------------------------------------
+    // On desktop systems it is the window's title bar too, and leaves room for the window's buttons.
+    WindowDragArea {
+        visible: topBar.visible && WindowChrome.shown && WindowChrome.dialogs === 0 // WindowFrame has one over dialogs
+        width: parent.width
+        height: body.y
+        controls: topBar
+    }
     RowLayout {
         id: topBar
         visible: !Theme.phone
-        x: Theme.space2
-        y: Theme.space2
-        width: parent.width - 2 * Theme.space2
+        x: Theme.space2 + WindowChrome.leftInset
+        y: (body.y - height) / 2
+        width: parent.width - x - Theme.space2 - WindowChrome.rightInset
         height: Theme.controlHeight
         spacing: Theme.space2
         BrandMark { size: Theme.iconSize + Theme.space1 }
         Txt { text: "reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
 
+        Item { Layout.fillWidth: true }
         // The project name is an editable, quiet ghost button.
         Btn {
             id: nameButton
@@ -652,8 +660,10 @@ FocusScope {
             }
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
+            Layout.maximumWidth: implicitWidth
             onActivated: root.openRename()
         }
+        Item { Layout.fillWidth: true }
         Segmented {
             name: qsTr("Workspace")
             model: [{ value: "chat", label: qsTr("Chat") }, { value: "edit", label: qsTr("Edit") }]
@@ -691,7 +701,7 @@ FocusScope {
         id: body
         visible: !Theme.phone
         x: Theme.space2
-        y: topBar.y + topBar.height + Theme.space2
+        y: Math.max(Theme.titleBarHeight, WindowChrome.height)
         width: parent.width - 2 * Theme.space2
         height: parent.height - y - Theme.space2
 

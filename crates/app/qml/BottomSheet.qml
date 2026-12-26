@@ -44,7 +44,7 @@ Popup {
         NumberAnimation { property: "y"; to: root.parent ? root.parent.height : 0
                           duration: Theme.durationMed; easing.type: Theme.easing }
     }
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: Scrim { }
     background: Rectangle {
         color: Theme.overlay
         radius: Theme.radiusSheet
