@@ -23,6 +23,7 @@ Column {
     property var ranges: []
     property bool hdrProject: false
     property var available: ({})
+    property bool phoneSheet: false
     readonly property var colorChoices: [
         { value: "normal", label: qsTr("Normal"), hint: qsTr("Plays everywhere.") },
         { value: "deep", label: qsTr("Normal, 10-bit"), hint: qsTr("Smoother skies and gradients. Not every older player shows it.") },
@@ -231,18 +232,66 @@ Column {
         suffix: " Mbps"
         onMoved: value => root.bitrateMbps = value
     }
-    Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
+    Section {
+        visible: root.phoneSheet
+        width: parent.width
+        title: qsTr("More options")
+        expanded: false
+        Column {
+            width: parent.width
+            spacing: Theme.space3
+            Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
+            Dropdown {
+                visible: root.canUpscale
+                width: parent.width
+                name: qsTr("Classical upscale")
+                selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
+                model: root.upscales
+                onPicked: (index, value) => root.upscale = value
+            }
+            Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
+            Dropdown {
+                visible: root.ranges.length > 1
+                width: parent.width
+                name: qsTr("Part to export")
+                selection: root.rangeIndex
+                model: root.ranges.map(function (r) { return r.label })
+                onPicked: index => root.rangeIndex = index
+            }
+            Check {
+                visible: root.sound
+                text: qsTr("Even out loudness (-14 LUFS)")
+                follows: root.normalize
+                onToggled: on => root.normalize = on
+            }
+            Check {
+                visible: root.canCover
+                text: qsTr("Embed a cover frame")
+                follows: root.includeCover
+                onToggled: on => root.includeCover = on
+            }
+            Segmented {
+                visible: root.canCover && root.includeCover
+                width: parent.width
+                name: qsTr("Cover frame time")
+                selection: root.coverAtPlayhead ? 1 : 0
+                model: [{ value: "first", label: qsTr("First frame") }, { value: "playhead", label: qsTr("Playhead") }]
+                onPicked: index => root.coverAtPlayhead = index === 1
+            }
+        }
+    }
+    Caption { visible: root.canUpscale && !root.phoneSheet; text: qsTr("Upscale (Lanczos and sharpening)") }
     Dropdown {
-        visible: root.canUpscale
+        visible: root.canUpscale && !root.phoneSheet
         width: parent.width
         name: qsTr("Classical upscale")
         selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
         model: root.upscales
         onPicked: (index, value) => root.upscale = value
     }
-    Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
+    Caption { visible: root.ranges.length > 1 && !root.phoneSheet; text: qsTr("Part") }
     Dropdown {
-        visible: root.ranges.length > 1
+        visible: root.ranges.length > 1 && !root.phoneSheet
         width: parent.width
         name: qsTr("Part to export")
         selection: root.rangeIndex
@@ -250,19 +299,19 @@ Column {
         onPicked: index => root.rangeIndex = index
     }
     Check {
-        visible: root.sound
+        visible: root.sound && !root.phoneSheet
         text: qsTr("Even out loudness (-14 LUFS)")
         follows: root.normalize
         onToggled: on => root.normalize = on
     }
     Check {
-        visible: root.canCover
+        visible: root.canCover && !root.phoneSheet
         text: qsTr("Embed a cover frame")
         follows: root.includeCover
         onToggled: on => root.includeCover = on
     }
     Segmented {
-        visible: root.canCover && root.includeCover
+        visible: root.canCover && root.includeCover && !root.phoneSheet
         width: parent.width
         name: qsTr("Cover frame time")
         selection: root.coverAtPlayhead ? 1 : 0

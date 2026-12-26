@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): keep the player and common clip actions in reach
+
+**Area:** `fix(ui)`
+
+- On a short desktop window the timeline gives way to its tracks before the picture shrinks. The player keeps a useful height, and the phone retains its smaller window minimum (#258).
+- The phone's Export button stays above the safe area while the form scrolls; rarely changed settings live under *More options* (#259).
+- Split, Delete and Duplicate lead the phone's clip toolbar, with a clipped edge to show that more tools follow (#267).
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`
