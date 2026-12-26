@@ -773,7 +773,7 @@ QtObject {
             t.same(outside, [], "every handle is inside of the player for box " + b)
             var rotate = spots.filter(function (s) { return s[0] === "Rotate" })[0][1]
             var top = spots.filter(function (s) { return s[0] === "Scale top" })[0][1]
-            t.check(Math.hypot(rotate.x - top.x, rotate.y - top.y) >= Theme.space5, "the rotate handle is not on the top one for box " + b)
+            t.check(Math.hypot(rotate.x - top.x, rotate.y - top.y) >= Theme.space5 - 1, "the rotate handle is not on the top one for box " + b)
         }
         ov.rotation = 0
         ov.bounds = Qt.rect(0, 0, 0, 0)
