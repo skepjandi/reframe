@@ -60,6 +60,15 @@ linuxdeploy-x86_64.AppImage --appdir "$APPDIR" \
   --icon-file crates/app/assets/brand/icon-256.png --icon-filename reframe \
   --plugin qt
 
+# On GNOME and XFCE the start script of the plug-in asks for GTK 2's theme, which is not inside, and so keeps the
+# app from the file dialogs of the desktop (crates/app/src/portal.rs).
+HOOK="$APPDIR/apprun-hooks/linuxdeploy-plugin-qt-hook.sh"
+sed -i '/^case "${XDG_CURRENT_DESKTOP}"/,/^esac/d' "$HOOK"
+if grep -v '^ *#' "$HOOK" | grep QT_QPA_PLATFORMTHEME; then
+  echo "package-linux: $HOOK still sets a platform theme" >&2; exit 1
+fi
+[ -f "$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so" ] || { echo "package-linux: the plug-in for the desktop's file dialogs is missing" >&2; exit 1; }
+
 # The plug-in copies plug-ins whether or not anything imports them (see package-macos.sh).
 rm -rf "$APPDIR/usr/plugins/sqldrivers"
 scripts/check-qt-licenses.sh --delete "$APPDIR"

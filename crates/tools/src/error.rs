@@ -2,7 +2,7 @@
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
-use reframe_core::OpError;
+use reframe_core::{OpError, ProjectError};
 use reframe_session::downloads::together;
 use reframe_session::error::AppError;
 use reframe_session::state::EditorState;
@@ -195,6 +195,8 @@ impl From<AppError> for ToolError {
             }
             AppError::Io { source, .. } => source.to_string(),
             AppError::Store(_) => "the project folder could not be read or written".to_owned(),
+            AppError::Op(op) => refused_field(op)
+                .map_or_else(|| op.to_string(), |(owner, field)| told(owner, field)),
             other => other.to_string(),
         };
         let models = match &error {
@@ -206,6 +208,26 @@ impl From<AppError> for ToolError {
             ..ToolError::new(code, message)
         }
     }
+}
+
+/// The field that the core refused without a reason, and the number of what it belongs to.
+pub(crate) fn refused_field(error: &OpError) -> Option<(Option<u64>, &'static str)> {
+    match error {
+        OpError::Invalid(field) => Some((None, field)),
+        OpError::Project(ProjectError::InvalidField { owner, field }) => {
+            Some((Some(*owner), field))
+        }
+        _ => None,
+    }
+}
+
+/// `graphic.stroke_width` as an agent can read it.
+fn told(owner: Option<u64>, field: &str) -> String {
+    let words = field.replace(['.', '_'], " ");
+    // The project itself is number 0.
+    let of = owner.filter(|owner| *owner > 0);
+    let of = of.map_or_else(String::new, |owner| format!(" of number {owner}"));
+    format!("the {words}{of} is out of range or does not fit; nothing was changed")
 }
 
 fn op_code(error: &OpError) -> Code {

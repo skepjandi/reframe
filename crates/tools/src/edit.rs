@@ -9,7 +9,10 @@ use crate::time::Time;
 /// The number of a clip, track, media file, caption, marker or effect, or `"$name"` for something
 /// an earlier edit of the same batch made with `as`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected a number, or a name such as \"$title\" that an earlier edit of this batch gave with `as`"
+)]
 pub enum Ref {
     Id(u64),
     Name(String),
@@ -31,7 +34,7 @@ impl JsonSchema for Ref {
 
 /// A property's value: a number, a switch, or text (also colours, as `#rrggbb`).
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected a number, true or false, or text")]
 #[schemars(inline)]
 pub enum Setting {
     On(bool),
@@ -67,7 +70,10 @@ pub struct ControlValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected a number, true or false, text, or a list of texts"
+)]
 #[schemars(inline)]
 pub enum Given {
     Switch(bool),

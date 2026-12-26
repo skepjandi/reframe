@@ -22,7 +22,10 @@ NSURL *stagingRoot()
                       isDirectory:YES];
 }
 
-UIViewController *topViewController()
+} // namespace
+
+// Also for share.mm.
+UIViewController *reframeTopViewController()
 {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -41,6 +44,8 @@ UIViewController *topViewController()
         top = top.presentedViewController;
     return top;
 }
+
+namespace {
 
 void report(NSArray<NSString *> *paths, int failed)
 {
@@ -125,7 +130,7 @@ static bool presentPhotoPicker()
 {
     if (activePicker)
         return true;
-    UIViewController *top = topViewController();
+    UIViewController *top = reframeTopViewController();
     if (!top)
         return false;
 

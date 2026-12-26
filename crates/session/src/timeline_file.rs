@@ -71,10 +71,7 @@ impl TimelineFile {
     /// Writes the timeline, once its clips are there.
     pub fn write(&self) -> Result<()> {
         // Beside it first, so that a full disk leaves the old file as it was.
-        let part = self.path.with_extension("otio.part");
-        std::fs::write(&part, format!("{:#}\n", self.written.timeline))
-            .and_then(|()| std::fs::rename(&part, &self.path))
-            .inspect_err(|_| drop(std::fs::remove_file(&part)))
+        reframe_access::write(&self.path, format!("{:#}\n", self.written.timeline))
             .map_err(|e| AppError::io(self.path.display().to_string(), e))
     }
 

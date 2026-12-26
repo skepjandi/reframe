@@ -63,3 +63,21 @@ fn an_agent_draws_a_thumbnail_translates_it_and_makes_another_size() {
     let folder = bench.state.folder().unwrap().join("exports/Pictures");
     assert!(folder.join("story.jpg").is_file() && folder.join("de/story.jpg").is_file());
 }
+
+#[test]
+fn a_still_begins_with_a_picture_of_the_video() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    bench.edit(json!([{ "do": "add_media", "media": video }]));
+    let assets = bench.state.project().assets.len();
+    bench.edit(json!([
+        { "do": "still", "purpose": "youtube", "title": "Hey", "at": "1" },
+    ]));
+    let project = bench.state.project();
+    assert_eq!(
+        (project.stills.len(), project.assets.len()),
+        (1, assets + 1)
+    );
+    let picture = &project.assets[assets];
+    assert!(bench.state.folder().unwrap().join(&picture.path).is_file());
+}
