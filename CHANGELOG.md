@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(app): the Mac App Store build exports to any folder and opens recent projects
+
+**Area:** `fix(app)`, `fix(media)`
+
+- In the App Sandbox an export failed unless it went into the project folder, because the app may write the chosen file and nothing beside it. The unfinished file now goes where macOS has a place for it. An export with more than one file asks for a folder (#283).
+- Recent projects and library folders open again after a restart; before, macOS had forgotten that they were chosen (#282).
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`

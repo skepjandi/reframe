@@ -13,6 +13,7 @@ publish.workspace = true
 name = "reframe_media"
 
 [dependencies]
+reframe-access = { path = "../access" }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 thiserror.workspace = true

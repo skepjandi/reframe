@@ -89,12 +89,21 @@ The privacy manifest and the usage-description strings (photo library, microphon
 `scripts/release.sh macos`:
 
 1. `scripts/package-macos.sh` builds `dist/Reframe.app` (release, `macdeployqt`, GPL plug-in removal, licence scan, relocation check, bundle `--selftest`). **PASS** 2026-11-30: 185 MB, selftest exit 0.
-2. Signs the app ad hoc with the App Sandbox entitlements (user-selected read-write files only; no network), wraps it in a minimal `.xcarchive`, and runs `xcodebuild -exportArchive` with `method` = `app-store-connect`. Xcode adds the application and team identifiers from the profile and re-signs everything with the distribution certificate and the installer certificate.
+2. Signs the app ad hoc with the App Sandbox entitlements (files and folders the user picks, bookmarks for them, the microphone, and the network for the AI provider the user sets up), wraps it in a minimal `.xcarchive`, and runs `xcodebuild -exportArchive` with `method` = `app-store-connect`. Xcode adds the application and team identifiers from the profile and re-signs everything with the distribution certificate and the installer certificate.
 3. Copies the `.pkg` to `releases/<version>-<build>/macos/Reframe.pkg`.
 
 **PASS 2026-11-30:** `releases/0.0.1-51/macos/Reframe.pkg` (66 MB) exported with automatic signing and is signed by `3rd Party Mac Developer Installer` for the team. `MAS_PROFILE_NAME` selects a manually installed profile instead. **Transporter rejected build 51 with ITMS-90255, "files only readable by the root user":** all 4,427 entries in the installer were mode 600/700, because the build shell's `umask` was 077. `release.sh` and `package-macos.sh` now set `umask 022`, `chmod -R u+rwX,go+rX` the bundle and clear extended attributes. **Rebuilt as `releases/0.0.1-52/macos/Reframe.pkg`; its Bom now records 644/755 for every entry (checked with `lsbom -p fm`).** Not re-delivered, so whether Apple accepts it is unverified. The package still contains 2,213 AppleDouble `._*` entries, because macOS adds a protected `com.apple.provenance` attribute to every file this build writes and `xattr -cr` cannot remove it; build 51 had them too and only the permission error was reported, so `[INFERENCE]` they are not blocking. **Not verified:** installing the `.pkg`, and the app running inside the App Sandbox (plug-in and FFmpeg dylib loading under sandbox are untested). `package-macos.sh` writes `LSApplicationCategoryType` and takes `CFBundleVersion` from `BUILD_NUMBER`. Usage-description strings are missing, as on iOS.
 
 Upload (not done by any script): Transporter, or `xcrun altool --upload-app -f <file> -t ios|macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"`.
+
+## The sandbox of the Mac App Store
+
+An app in the App Sandbox may use what the user picked in a dialog, until it quits. Two things follow, both handled in `crates/access`:
+
+- **A save dialog opens one file and nothing beside it.** Every export and every small file is written as `<name>.part` beside it and renamed at the end. Where the system refuses that name (EPERM), the unfinished file goes into the folder that `NSFileManager` gives for replacing a file, on the same disk, and is put in place from there. An export with files beside it (the normal version of an HDR video, credits, a folder of pictures, a timeline with finished clips) asks for a folder instead.
+- **A folder is forgotten when the app quits.** Projects and library folders get a security-scoped bookmark in `folders.json` in the settings folder (`crates/session/src/kept_folders.rs`), which opens them again. It needs the entitlement `com.apple.security.files.bookmarks.app-scope`. Outside of the sandbox nothing is written.
+
+`--selftest` passes in a sandboxed build and shows none of this. A test in `crates/access` runs itself under `sandbox-exec` with one file allowed. By hand, before an upload: sign with the entitlements of `scripts/release.sh`, open a project, export to another folder, quit, and open the project from the list.
 
 ## Desktop releases (GitHub)
 
