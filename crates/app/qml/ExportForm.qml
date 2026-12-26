@@ -233,10 +233,11 @@ Column {
         onMoved: value => root.bitrateMbps = value
     }
     Section {
-        visible: root.phoneSheet
+        visible: root.canUpscale || root.ranges.length > 1 || root.sound || root.canCover
         width: parent.width
         title: qsTr("More options")
-        expanded: false
+        showHeader: root.phoneSheet
+        expanded: !root.phoneSheet
         Column {
             width: parent.width
             spacing: Theme.space3
@@ -279,44 +280,6 @@ Column {
                 onPicked: index => root.coverAtPlayhead = index === 1
             }
         }
-    }
-    Caption { visible: root.canUpscale && !root.phoneSheet; text: qsTr("Upscale (Lanczos and sharpening)") }
-    Dropdown {
-        visible: root.canUpscale && !root.phoneSheet
-        width: parent.width
-        name: qsTr("Classical upscale")
-        selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
-        model: root.upscales
-        onPicked: (index, value) => root.upscale = value
-    }
-    Caption { visible: root.ranges.length > 1 && !root.phoneSheet; text: qsTr("Part") }
-    Dropdown {
-        visible: root.ranges.length > 1 && !root.phoneSheet
-        width: parent.width
-        name: qsTr("Part to export")
-        selection: root.rangeIndex
-        model: root.ranges.map(function (r) { return r.label })
-        onPicked: index => root.rangeIndex = index
-    }
-    Check {
-        visible: root.sound && !root.phoneSheet
-        text: qsTr("Even out loudness (-14 LUFS)")
-        follows: root.normalize
-        onToggled: on => root.normalize = on
-    }
-    Check {
-        visible: root.canCover && !root.phoneSheet
-        text: qsTr("Embed a cover frame")
-        follows: root.includeCover
-        onToggled: on => root.includeCover = on
-    }
-    Segmented {
-        visible: root.canCover && root.includeCover && !root.phoneSheet
-        width: parent.width
-        name: qsTr("Cover frame time")
-        selection: root.coverAtPlayhead ? 1 : 0
-        model: [{ value: "first", label: qsTr("First frame") }, { value: "playhead", label: qsTr("Playhead") }]
-        onPicked: index => root.coverAtPlayhead = index === 1
     }
     Check {
         visible: !!root.credits.text

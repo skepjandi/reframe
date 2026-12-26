@@ -212,10 +212,10 @@ FocusScope {
         var audio = kind === "audio"
         var picture = kind !== "audio"
         var media = kind === "video" || kind === "audio" || kind === "image"
-        var list = [{ id: "split", icon: "scissors", label: qsTr("Split") },
+        var list = [{ id: "back", icon: "chevron-left", label: qsTr("Tools") },
+                    { id: "split", icon: "scissors", label: qsTr("Split") },
                     { id: "delete", icon: "trash", label: qsTr("Delete") },
-                    { id: "duplicate", icon: "copy", label: qsTr("Duplicate") },
-                    { id: "back", icon: "chevron-left", label: qsTr("Tools") }]
+                    { id: "duplicate", icon: "copy", label: qsTr("Duplicate") }]
         if (!audio)
             list.push({ id: "adjust", icon: "sliders-horizontal", label: qsTr("Adjust") })
         if (media)

@@ -298,14 +298,14 @@ QtObject {
         s.timeline.select(["A"])
         t.settle()
         t.same(s.clipTools.map(function (e) { return e.id }),
-               ["split", "delete", "duplicate", "back", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "crop", "more"],
-               "cutting actions come first, followed by the tools")
+               ["back", "split", "delete", "duplicate", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "crop", "more"],
+               "the back tile leads, then the cutting actions and tools")
         var clipRail = itemsWith(s, function (it) { return it.horizontal === true && it.model !== undefined })[0]
         var strip = itemsWith(clipRail, function (it) { return it.contentWidth !== undefined })[0]
         t.check(strip.contentWidth > strip.width && strip.clip, "the clipped edge shows that more clip actions and tools follow")
         var actionRects = ["Split", "Delete", "Duplicate"].map(function (name) { return rectOf(findByName(s, name)) })
         t.check(actionRects[0].x < actionRects[1].x && actionRects[1].x < actionRects[2].x
-                && actionRects[2].x + actionRects[2].width <= 420, "the three cutting actions fit in the first toolbar cells")
+                && actionRects[2].x + actionRects[2].width <= 420, "the three cutting actions fit behind the leading Back tile")
         ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
             t.check(findByName(s, name) !== null, "the toolbar shows " + name)
         })
@@ -325,6 +325,31 @@ QtObject {
         t.same(s.timeline.selection, [], "the back tile clears the selection")
         t.check(names(s).indexOf("Split") < 0, "the tools are back")
         t.clear()
+        ;[320, 360, 390, 412, 430].forEach(function (width) {
+            var narrow = shell(width, 820)
+            narrow.timeline.select(["A"])
+            t.settle()
+            var narrowRail = itemsWith(narrow, function (it) { return it.horizontal === true && it.model !== undefined })[0]
+            var narrowStrip = itemsWith(narrowRail, function (it) { return it.contentWidth !== undefined })[0]
+            var cells = itemsWith(narrowRail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+            var edgeFraction = 0
+            var edgeCell = null
+            for (var i = 0; i < cells.count; i++) {
+                var cell = cells.itemAt(i)
+                var position = cell.mapToItem(narrowStrip, 0, 0)
+                if (position.x < narrowStrip.width && position.x + cell.width > narrowStrip.width) {
+                    edgeCell = cell
+                    edgeFraction = (narrowStrip.width - position.x) / cell.width
+                    break
+                }
+            }
+            t.check(edgeCell !== null && edgeFraction >= 0.25 && edgeFraction <= 0.75,
+                    "the phone toolbar exposes half a cell at " + width + " px (" + edgeFraction + ")")
+            t.check(edgeCell !== null && edgeCell.width >= Theme.hitMinTouch
+                    && Math.abs(edgeCell.width - Theme.toolRailWidth) <= Theme.space4,
+                    "toolbar cells stay touch-sized and near nominal at " + width + " px")
+            t.clear()
+        })
         t.setClass("desktop")
     }
 
