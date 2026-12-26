@@ -49,6 +49,10 @@ FocusScope {
     property string tool: "media"
     // over the timeline while there is something to show in it
     property Component barsSlot: null
+    // edits of a crashed session that wait to be recovered or discarded; nothing can be edited before
+    property int waitingEdits: 0
+    signal recoverRequested
+    signal recoveryDiscardRequested
     property bool stageTaken: false // taps on the picture are for what is on it
     property var tools: [
         { id: "media", icon: "folder", label: qsTr("Media") },
@@ -140,6 +144,7 @@ FocusScope {
     signal seekRequested(real ticks)
     signal stepFramesRequested(int frames)
     signal importRequested
+    signal addMediaRequested // from the empty player, once there is media
     signal toolPicked(string id)
     signal renameRequested(string name)
     signal duplicateRequested
@@ -354,11 +359,12 @@ FocusScope {
         hasMedia: root.hasMedia
         keySequences: root.keySequences
         compact: Theme.phone && !fullscreen
-        tapPlays: !root.stageTaken
+        tappable: !root.stageTaken
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
         onImportRequested: root.importRequested()
+        onAddRequested: root.addMediaRequested()
         // the frame and its handles live in the fitted canvas rectangle, not over the transport below it
         Loader {
             x: playerFrame.stageRect.x
@@ -403,6 +409,16 @@ FocusScope {
             anchors.fill: parent
             anchors.margins: Theme.phone ? 0 : Theme.space1
             spacing: 0
+            NoticeBar {
+                id: recoveryBar
+                visible: root.waitingEdits > 0
+                Layout.fillWidth: true
+                Layout.margins: Theme.space1
+                text: root.waitingEdits === 1 ? qsTr("1 edit from a session that closed unexpectedly is waiting")
+                                              : qsTr("%n edits from a session that closed unexpectedly are waiting", "", root.waitingEdits)
+                Btn { text: qsTr("Recover"); name: qsTr("Recover the edits"); onActivated: root.recoverRequested() }
+                Btn { text: qsTr("Discard"); name: qsTr("Discard the edits"); variant: "ghost"; onActivated: root.recoveryDiscardRequested() }
+            }
             RowLayout {
                 id: timelineTools
                 visible: !Theme.phone
@@ -780,6 +796,7 @@ FocusScope {
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
+                        + (recoveryBar.visible ? recoveryBar.implicitHeight + 2 * Theme.space1 : 0)
                 property real preferredHeight: wanted
                 Behavior on preferredHeight { NumberAnimation { duration: Theme.durationMed; easing.type: Theme.easing } }
                 Layout.fillWidth: true

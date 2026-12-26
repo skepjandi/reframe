@@ -8,11 +8,15 @@ import QtQuick.Layouts
 //
 // Properties: aspect (width / height of the project canvas), playing, position and duration
 //   (ticks), fpsNum, fpsDen, showSafeAreas, fullscreen, stageEmpty,
-//   hasMedia (changes what the empty stage says), name.
-//   Read-only: stageRect (the fitted frame inside this item, in this item's coordinates).
+//   hasMedia (changes what the empty stage says and offers), name.
+//   Read-only: stageRect (the fitted frame inside this item, in this item's coordinates), stageBounds
+//   (the frame with the black around it: handles stay inside of it).
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
 //   fullscreenToggled(bool) (the host sets `fullscreen`), safeAreasToggled(bool), loopToggled(bool),
-//   cropToggled(bool), pointPicked(x, y) while `picking`, importRequested().
+//   cropToggled(bool), pointPicked(x, y) while `picking`, importRequested(), addRequested(),
+//   pictureTapped(x, y) and pictureOpened(x, y) (a double click), as shares of the picture.
+// A tap on the picture pauses while it plays and plays in full screen; otherwise it is for what is
+//   under it.
 // `compact` (the phone) drops the scrub bar and the transport: the host shows its own transport, the
 //   timeline is the scrub surface, and the stage runs edge to edge. `keySequences` (id ->
 //   sequences, the session's `shortcuts` snapshot) drives the keys; the defaults are the session's.
@@ -37,12 +41,13 @@ FocusScope {
     property var keySequences: ({ play: ["Space"], prev_frame: ["Left"], next_frame: ["Right"],
                                  start: ["Home"], end: ["End"] })
     readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
+    readonly property rect stageBounds: Qt.rect(stageArea.x, stageArea.y, stageArea.width, stageArea.height)
     signal playToggled(bool playing)
     signal seekRequested(real ticks)
     signal stepRequested(int frames)
     signal fullscreenToggled(bool fullscreen)
     signal safeAreasToggled(bool show)
-    // the host's states behind the loop and crop buttons; `canCrop` shows the latter
+    // the host's states behind the loop and crop buttons; `canCrop` enables the latter
     property bool looping: false
     property bool cropping: false
     property bool canCrop: false
@@ -50,8 +55,10 @@ FocusScope {
     signal cropToggled(bool on)
     // while the host waits for a point of the picture: a tap reports it (0..1) instead of playing
     property bool picking: false
-    // off while a tap on the picture is for what is on it
-    property bool tapPlays: true
+    // off while an open graphic takes the taps on the picture
+    property bool tappable: true
+    signal pictureTapped(real x, real y)
+    signal pictureOpened(real x, real y)
     signal pointPicked(real x, real y)
     // while a note is placed: a tap reports a point, a drag a box (0..1), Enter the whole picture (null)
     property bool pinning: false
@@ -60,6 +67,7 @@ FocusScope {
     signal areaPicked(var area)
     signal pinPicked(var pin)
     signal importRequested
+    signal addRequested
     // How playback keeps up (the session's `load`): "smooth", "reduced" or "behind". `offerCopies` stays
     // on after a video proved too heavy, until the user answers.
     property string load: "smooth"
@@ -224,11 +232,11 @@ FocusScope {
                 hint: !root.hasMedia ? qsTr("Import a video to start editing")
                       : Theme.touch ? qsTr("Tap Media and add what you imported") : qsTr("Drag media to the timeline, or double-click it")
                 Btn {
-                    text: qsTr("Import media")
-                    icon: "download"
-                    variant: "primary"
-                    name: qsTr("Import media")
-                    onActivated: root.importRequested()
+                    text: root.hasMedia ? qsTr("Add to timeline") : qsTr("Import media")
+                    icon: root.hasMedia ? "plus" : "download"
+                    // beside the player the Media panel has the primary one
+                    variant: Theme.phone ? "primary" : "secondary"
+                    onActivated: root.hasMedia ? root.addRequested() : root.importRequested()
                 }
             }
             Badge {
@@ -269,8 +277,24 @@ FocusScope {
                 }
             }
             TapHandler {
-                enabled: !root.stageEmpty && !root.picking && !root.pinning && root.tapPlays
-                onTapped: { root.forceActiveFocus(); root.playToggled(!root.playing) }
+                enabled: !root.stageEmpty && !root.picking && !root.pinning && root.tappable
+                function share(point) {
+                    var at = canvas.mapFromItem(stageArea, point.position.x, point.position.y)
+                    return Qt.point(at.x / canvas.width, at.y / canvas.height)
+                }
+                onSingleTapped: point => {
+                    root.forceActiveFocus()
+                    var at = share(point)
+                    if (root.playing || root.fullscreen)
+                        root.playToggled(!root.playing)
+                    else
+                        root.pictureTapped(at.x, at.y)
+                }
+                onDoubleTapped: point => {
+                    var at = share(point)
+                    if (!root.playing && !root.fullscreen)
+                        root.pictureOpened(at.x, at.y)
+                }
             }
         }
 
@@ -286,48 +310,64 @@ FocusScope {
             onSeekRequested: ticks => root.seekRequested(ticks)
         }
 
-        // A layout never gets narrower than what is in it, and the picture and the scrub bar would be
-        // stretched with it. So in a narrow player the buttons for the view go below, and what the
-        // keyboard and the scrub bar do too is left out.
-        GridLayout {
+        // The buttons to play stand in the middle and stay where they are, whatever is selected. In a
+        // narrow player what the keyboard and the scrub bar do too is left out, then the buttons for
+        // the view go below.
+        Item {
             id: transport
             visible: !root.compact
             Layout.fillWidth: true
-            columnSpacing: Theme.space1
-            rowSpacing: Theme.space1
-            columns: stacked ? 1 : 2
+            implicitHeight: stacked ? playButtons.implicitHeight + Theme.space1 + viewButtons.implicitHeight
+                                    : Math.max(playButtons.implicitHeight, viewButtons.implicitHeight)
             readonly property real stepWidth: stepBack.implicitWidth + Theme.space1
-            readonly property real least: now.implicitWidth + play.implicitWidth + 2 * stepWidth + 3 * Theme.space1
-            readonly property real skips: 2 * stepWidth
-            readonly property real all: least + skips + total.implicitWidth + Theme.space1
-            readonly property bool stacked: root.width < all + viewButtons.implicitWidth + Theme.space1
-            RowLayout {
-                Layout.fillWidth: true
+            readonly property real least: now.implicitWidth + play.implicitWidth + 2 * stepWidth + Theme.space2
+            readonly property real beside: stacked ? 0 : viewButtons.implicitWidth + Theme.space2
+            readonly property bool stacked: root.width < least + viewButtons.implicitWidth + Theme.space2
+            readonly property bool skips: !Theme.phone && root.width >= least + 2 * stepWidth + beside
+            readonly property bool active: root.duration > 0
+            Row {
+                anchors.left: parent.left
+                height: playButtons.height
                 spacing: Theme.space1
                 Timecode {
                     id: now
+                    anchors.verticalCenter: parent.verticalCenter
                     ticks: root.position
                     fpsNum: root.fpsNum
                     fpsDen: root.fpsDen
                     large: true
                 }
                 Txt {
-                    id: total
-                    visible: !Theme.phone && root.width >= transport.all
+                    visible: !Theme.phone && now.implicitWidth + implicitWidth + Theme.space3 <= playButtons.x
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "/ " + Format.timecode(root.duration, root.fpsNum, root.fpsDen)
                     mono: true
                     muted: true
                     elide: Text.ElideNone
                     Accessible.ignored: true
                 }
-                Item { Layout.fillWidth: true }
+            }
+            Row {
+                id: playButtons
+                spacing: Theme.space1
+                x: Math.round(Math.max(now.implicitWidth + Theme.space2,
+                                       Math.min((parent.width - width) / 2, parent.width - transport.beside - width)))
                 IconBtn {
                     icon: "skip-back"
                     name: qsTr("Go to start")
-                    visible: !Theme.phone && root.width >= transport.least + transport.skips
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: transport.skips
+                    enabled: transport.active
                     onActivated: root.seekRequested(0)
                 }
-                IconBtn { id: stepBack; icon: "step-back"; name: qsTr("Previous frame"); onActivated: root.stepRequested(-1) }
+                IconBtn {
+                    id: stepBack
+                    icon: "step-back"
+                    name: qsTr("Previous frame")
+                    anchors.verticalCenter: parent.verticalCenter
+                    enabled: transport.active
+                    onActivated: root.stepRequested(-1)
+                }
                 Btn {
                     id: play
                     icon: root.playing ? "pause" : "play"
@@ -335,22 +375,31 @@ FocusScope {
                     variant: "primary"
                     name: root.playing ? qsTr("Pause") : qsTr("Play")
                     tip: name
+                    enabled: transport.active
                     implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlProminent
                     implicitHeight: implicitWidth
                     onActivated: root.playToggled(!root.playing)
                 }
-                IconBtn { icon: "step-forward"; name: qsTr("Next frame"); onActivated: root.stepRequested(1) }
+                IconBtn {
+                    icon: "step-forward"
+                    name: qsTr("Next frame")
+                    anchors.verticalCenter: parent.verticalCenter
+                    enabled: transport.active
+                    onActivated: root.stepRequested(1)
+                }
                 IconBtn {
                     icon: "skip-forward"
                     name: qsTr("Go to end")
-                    visible: !Theme.phone && root.width >= transport.least + transport.skips
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: transport.skips
+                    enabled: transport.active
                     onActivated: root.seekRequested(root.duration)
                 }
-                Item { visible: !Theme.phone; Layout.fillWidth: true }
             }
-            RowLayout {
+            Row {
                 id: viewButtons
-                Layout.alignment: Qt.AlignRight
+                anchors.right: parent.right
+                y: transport.stacked ? playButtons.height + Theme.space1 : (playButtons.height - height) / 2
                 spacing: Theme.space1
                 IconBtn {
                     icon: "repeat"
@@ -363,7 +412,8 @@ FocusScope {
                 IconBtn {
                     icon: "crop"
                     name: qsTr("Crop the clip")
-                    visible: !Theme.phone && root.canCrop
+                    visible: !Theme.phone
+                    enabled: root.canCrop
                     checkable: true
                     follows: root.cropping
                     onToggled: v => root.cropToggled(v)
@@ -371,7 +421,8 @@ FocusScope {
                 IconBtn {
                     icon: "pencil"
                     name: qsTr("Add a note on the picture")
-                    visible: !Theme.phone && !root.stageEmpty
+                    visible: !Theme.phone
+                    enabled: !root.stageEmpty
                     checkable: true
                     follows: root.pinning
                     onToggled: on => root.pinningToggled(on)

@@ -26,6 +26,7 @@ QtObject {
         phoneControls()
         renameProject()
         stageStates()
+        waitingEdits()
         licences()
         gallery()
         longChat()
@@ -764,6 +765,12 @@ QtObject {
         t.click(t.at(findByAccessibleName(s.Overlay.overlay, "Rename")))
         t.settle()
         t.eq(s.log.length, 2, "the button renames as well as Enter does")
+        t.click(t.at(affordance))
+        t.pause()
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(names(s).indexOf("Project name") < 0, "one Esc closes the rename dialog")
+        t.eq(s.log.length, 2, "and renames nothing")
         t.clear()
     }
 
@@ -785,6 +792,31 @@ QtObject {
         t.click(t.at(importBtn))
         t.same(s.log, ["import"], "the stage Import button triggers the import action")
         t.clear()
+    }
+
+    // Edits of a crashed session wait until they are recovered or discarded: the bar says so on every layout.
+    function waitingEdits() {
+        var classes = [["desktop", 1280, 800], ["tablet", 960, 700], ["phone", 390, 844]]
+        for (var i = 0; i < classes.length; i++) {
+            t.setClass(classes[i][0])
+            var s = shell(classes[i][1], classes[i][2])
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": no bar without waiting edits")
+            s.recoverRequested.connect(function () { s.log.push("recover") })
+            s.recoveryDiscardRequested.connect(function () { s.log.push("discard") })
+            s.waitingEdits = 3
+            t.pause()
+            var recover = findByName(s, "Recover the edits"), discard = findByName(s, "Discard the edits")
+            t.check(recover !== null && discard !== null, classes[i][0] + ": the bar offers both")
+            t.click(t.at(recover))
+            t.click(t.at(discard))
+            t.same(s.log, ["recover", "discard"], classes[i][0] + ": and both reach the host")
+            t.check(s.timeline.height >= Theme.rulerHeight + Theme.trackHeight, classes[i][0] + ": the timeline stays in view")
+            s.waitingEdits = 0
+            t.settle()
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": the bar goes when they are dealt with")
+            t.clear()
+        }
+        t.setClass("desktop")
     }
 
     function findWhere(root, pred) {

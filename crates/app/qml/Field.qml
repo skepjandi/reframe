@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // A single-line text field (IME and right-to-left handled by TextInput). Properties: text,
 // placeholder, icon (leading), clearable, invalid, password, name (accessible name, required).
@@ -33,6 +34,13 @@ FocusScope {
         // what the host made of it: the new value, or the old one when it refused
         if (follows !== undefined)
             input.text = String(follows)
+    }
+
+    function _inPopup() {
+        for (var item = root; item !== null; item = item.parent)
+            if (item === Overlay.overlay)
+                return true
+        return false
     }
 
     activeFocusOnTab: true
@@ -94,10 +102,12 @@ FocusScope {
         onActiveFocusChanged: if (!activeFocus) {
             root._commit()
         }
-        Keys.onEscapePressed: {
+        Keys.onEscapePressed: event => {
             if (root.follows !== undefined)
                 input.text = String(root.follows)
             root.focus = false
+            // in a dialog the same press closes it
+            event.accepted = !root._inPopup()
         }
         Txt {
             visible: input.text === "" && !input.preeditText
