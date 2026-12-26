@@ -19,7 +19,7 @@ All fallible functions return `NeuralError`; nothing panics on hostile input (em
 
 ### Model store
 
-`models.toml` is plain data (id, feature, file, size, SHA-256, SPDX licence, licence URL, source URL, attribution, runtime, plus `[[notice]]` entries for components compiled into the binary). Manifest rules are checked on every parse: ids `[a-z0-9_-]{1,64}`, file names `[A-Za-z0-9._-]` with no leading dot and no `.part` suffix (so no path separators or traversal), size 1 B to 2 GiB, 64-char lower-case SHA-256, https URLs, unique ids and files.
+`models.toml` is plain data (id, feature, file, size, SHA-256, SPDX licence, licence URL, source URL, attribution, runtime, plus `[[notice]]` entries for components compiled into the binary). Manifest rules are checked on every parse: ids `[a-z0-9_-]{1,64}`, file names `[A-Za-z0-9._-]` with no leading dot and no `.part` suffix (so no path separators or traversal), size 1 B to 8 GiB, 64-char lower-case SHA-256, https URLs, unique ids and files.
 
 `install_from_file(id, path)`: the source must be a regular file (symlinks refused), its size must equal the manifest size, and bytes are streamed into a private `<file>.<pid>.part` while hashed (reading at most size + 1 bytes, so a growing file is caught). Only a matching SHA-256 is `fsync`ed and renamed atomically over the final name; every failure removes the part file and leaves an existing installation untouched. `status` is cheap (existence and size; a symlink or directory at the destination is `Corrupt`); `verify` re-hashes. `attributions()` returns the About-screen text for installed models plus the notices.
 
@@ -34,7 +34,13 @@ The crate never downloads. The session collects a download at `part_path` and ha
 | `silero-vad-ggml` | voice-activity | `ggml-silero-v6.2.0.bin` | 885,098 | MIT | whisper.cpp |
 | `u2netp` | matte | `u2netp.onnx` | 4,574,861 | Apache-2.0 | tract-onnx |
 | `face-landmarker` | faces | `face_landmarker.task` | 3,758,596 | Apache-2.0 | tract-tflite |
+| `kokoro-82m`, `kokoro-<voice>` (7) | speak | `kokoro-v1_0.pth`, `kokoro-*.bin` | 327,212,226 and 7 x 522,240 | Apache-2.0 | candle ([Generate Crate](./generate-crate.md)) |
+| `flux-2-klein-4b-q4` | paint | `flux-2-klein-4b-Q4_0.gguf` | 2,460,378,560 | Apache-2.0 | candle |
+| `qwen3-4b-q4` | paint | `Qwen3-4B-Q4_K_M.gguf` | 2,497,281,312 | Apache-2.0 | candle |
+| `flux-2-small-decoder` | paint | `flux-2-small-decoder.safetensors` | 249,519,092 | Apache-2.0 | candle |
 | notice: RNNoise weights | denoise | compiled in | - | BSD-3-Clause | nnnoiseless |
+
+The models for `speak` and `paint` are two `[[set]]` entries, `kokoro` and `flux-2-klein`: files that only work together, with the memory they need (`ModelSet::fits`).
 
 SHA-256 values are in `models.toml`; those for whisper tiny/base and the Silero ggml file come from the research page, and the whisper-tiny, Silero and U2-Net-P files were re-hashed after download on 2026-11-28 (`scripts/fetch-models.sh` fails on any mismatch). U2-Net-P training data (DUTS) licence is UNVERIFIED in the research page; Whisper training data provenance is undisclosed.
 

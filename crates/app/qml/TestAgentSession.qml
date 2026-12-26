@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import org.reframe.app
 
 // A scripted turn in the real window (`--selftest-agent`, crates/app/tests/selftest.rs): set up a
@@ -44,24 +45,28 @@ QtObject {
         }
         return null
     }
-    function press(name) {
-        until(function () { return control(shell, name) !== null }, "a control called " + name)
-        var found = control(shell, name)
+    // `within`: where to look, the editor if not given.
+    function press(name, within) {
+        var place = within || shell
+        until(function () { return control(place, name) !== null }, "a control called " + name)
+        var found = control(place, name)
         found.forceActiveFocus()
         drv.key(0, Qt.Key_Space, 0, " ")
         drv.key(1, Qt.Key_Space, 0, " ")
         drv.settle()
     }
-    function field(item) {
-        if (item.visible && item.Accessible.name === "Message to the agent")
+    // The text field with this accessible name.
+    function named(item, name) {
+        if (item.visible && item.Accessible.name === name && item.text !== undefined)
             return item
         for (var i = 0; i < item.children.length; i++) {
-            var found = field(item.children[i])
+            var found = named(item.children[i], name)
             if (found)
                 return found
         }
         return null
     }
+    function field(item) { return named(item, "Message to the agent") }
     function type(text) {
         field(shell).forceActiveFocus()
         for (var i = 0; i < text.length; i++) {
@@ -104,6 +109,40 @@ QtObject {
         check(shown.indexOf("Download Whisper tiny") >= 0 && shown.indexOf("Licence of Whisper tiny") >= 0, "the models are not listed: " + shown)
         drv.key(0, Qt.Key_Escape, 0, "")
         drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+    }
+
+    // A picture from the user's own server: connect it, say what to make, and it is with the media.
+    function generating() {
+        var dialogs = shell.Overlay.overlay
+        shell.tool = "generate"
+        if (Theme.phone)
+            shell.pickPhoneTool("generate")
+        drv.wait(300)
+        press("Choose how")
+        drv.wait(300)
+        var shown = names()
+        check(shown.indexOf("Download FLUX.2 klein") >= 0 && shown.indexOf("Connect OpenRouter") >= 0, "the ways to generate are not listed: " + shown)
+        press("Connect Your own server", dialogs)
+        drv.settle()
+        named(dialogs, "Address of the server").text = win.e2eArg("agent")
+        press("Save Your own server", dialogs)
+        check(win.making.makers.length === 1, "the server is not connected: " + JSON.stringify(win.making))
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+        check(control(shell, "Make it") === null, "nothing can be made of no words")
+        var words = named(shell, "Description")
+        words.forceActiveFocus()
+        words.text = "A lake"
+        press("Make it")
+        until(function () { return win.making.jobs.length === 1 && win.making.jobs[0].state !== "running" }, "the end of the making")
+        check(win.making.jobs[0].state === "done", "it was not made: " + JSON.stringify(win.making.jobs))
+        until(function () { return win.assetData.assets.length === 2 }, "the picture with the media")
+        press("Take A lake off this list")
+        check(win.making.jobs.length === 0, "the finished one stays in the list")
+        shell.toolPanel.close()
+        shell.tool = "media"
         drv.wait(300)
     }
 
@@ -184,6 +223,7 @@ QtObject {
         var placed = win.e2eAction("add_to_timeline", { asset: win.assetData.assets[0].id }).created[0]
         drv.wait(100)
         onDeviceModels(placed)
+        generating()
         checking()
         notes()
 

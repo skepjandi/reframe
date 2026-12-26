@@ -27,6 +27,7 @@ const CRATES: &[&str] = &[
     "update",
     "agent",
     "assistant",
+    "generate",
     "outside",
     "skills",
 ];

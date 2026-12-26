@@ -29,6 +29,11 @@ pub const BETTER_TRANSCRIBE_MODEL: &str = "whisper-base-q5_1";
 /// The voice-activity model gating the transcriber.
 pub const VAD_MODEL: &str = "silero-vad-ggml";
 
+/// The set that speaks.
+pub const SPEAK_SET: &str = "kokoro";
+/// The set that makes pictures.
+pub const PAINT_SET: &str = "flux-2-klein";
+
 /// Finds faces and how open their eyes are.
 pub const FACE_MODEL: &str = "face-landmarker";
 

@@ -63,6 +63,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `audio` | Mixer, playback clock, resampling, time-stretch, waveforms, loudness ([Audio Crate](./audio-crate.md)) | no |
 | `ai` | Classical analysis: motion, scenes, beats, speech, reframing, colour ([AI Crate](./ai-crate.md)) | no |
 | `neural` | On-device models the user installs: transcription, cutout ([Neural Crate](./neural-crate.md)) | no |
+| `generate` | Makes pictures and speech with models the user downloaded ([Generate Crate](./generate-crate.md)) | no |
 | `render` | Turns a project and a time into a picture or sound, for the preview and for export alike ([Render Crate](./render-crate.md)) | no |
 | `session` | The editor session: the open project, its named actions, snapshots, previews, exports and jobs ([App Session](./app-session.md)) | no |
 | `tools` | What an agent can do in an open project: the typed tools and edits ([Agent Tools](./agent-tools.md)) | no |

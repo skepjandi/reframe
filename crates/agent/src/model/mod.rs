@@ -17,7 +17,7 @@ mod cancel;
 mod compatible;
 mod endpoint;
 mod error;
-mod file;
+pub(crate) mod file;
 mod gemini;
 pub(crate) mod http;
 mod key;
@@ -26,7 +26,7 @@ mod pace;
 mod page;
 mod quirks;
 mod retry;
-mod sse;
+pub(crate) mod sse;
 #[cfg(test)]
 pub(crate) mod testing;
 mod types;

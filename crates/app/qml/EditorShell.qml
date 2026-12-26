@@ -55,6 +55,7 @@ FocusScope {
         { id: "audio", icon: "audio-lines", label: qsTr("Audio") },
         { id: "text", icon: "type", label: qsTr("Text") },
         { id: "library", icon: "package", label: qsTr("Library") },
+        { id: "generate", icon: "brain", label: qsTr("Generate") },
         { id: "stickers", icon: "sticker", label: qsTr("Stickers") },
         { id: "draw", icon: "square-pen", label: qsTr("Draw") },
         { id: "templates", icon: "layout-list", label: qsTr("Templates") },

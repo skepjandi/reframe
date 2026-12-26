@@ -11,15 +11,14 @@ use reframe_agent::agent::{Agent, When};
 use reframe_agent::conversation::{Conversation, Listed, Record};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
 use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff};
-use reframe_agent::model::{
-    Cancel, GEMINI_ENDPOINT, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text,
-};
+use reframe_agent::model::{Cancel, ModelError, ModelInfo, Paced, Provider, Usage, fetch_text};
 use reframe_agent::notes::{NoteError, Notes};
 use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
 use reframe_agent::signin::SignIn;
 use reframe_agent::skills::{Skilled, draft};
 use reframe_core::brief::{BriefChange, Who};
+use reframe_neural::models::ModelStore;
 use reframe_outside::{
     Connection, Credentials, OutsideError, OutsideTool, Place, SignIn as ServerSignIn,
 };
@@ -35,7 +34,7 @@ use zeroize::Zeroizing;
 
 use crate::chat::Chat;
 use crate::context;
-use crate::making::{Maker, Making, Purse};
+use crate::making::{ForAgent, Jobs, Making, OnDevice, Purse, Works};
 #[cfg(feature = "connect")]
 use crate::outside::{self, Heard, Opening, Outside};
 use crate::provider::{Chosen, Gate, Rules};
@@ -79,6 +78,7 @@ pub const ACTIONS: &[&str] = &[
     "choose_version",
     "compare",
     "connect",
+    "connect_studio",
     "delete_conversation",
     "delete_key",
     "delete_note",
@@ -86,6 +86,8 @@ pub const ACTIONS: &[&str] = &[
     "delete_skill",
     "details",
     "discard_draft",
+    "disconnect_studio",
+    "dismiss_making",
     "draft_skill",
     "drop_draft",
     "edit_skill",
@@ -101,9 +103,11 @@ pub const ACTIONS: &[&str] = &[
     "leave_agent",
     "look_at_draft",
     "look_at_server",
+    "make",
     "new_conversation",
     "new_skill",
     "open_conversation",
+    "price_making",
     "remove_server",
     "renew_token",
     "revoke",
@@ -114,7 +118,6 @@ pub const ACTIONS: &[&str] = &[
     "set_agent_option",
     "set_key",
     "set_limit",
-    "set_making_key",
     "set_making_limit",
     "set_mode",
     "set_price",
@@ -196,9 +199,11 @@ pub struct Assistant {
     /// The agent goes by skills or tools that are not the current ones.
     outdated: bool,
     servers: Servers,
-    purse: Arc<Purse>,
-    /// There is a key for the service that generates media.
-    can_make: bool,
+    works: Works,
+    jobs: Jobs,
+    /// Who can make media, as it was published.
+    makers: Vec<&'static str>,
+    making_changed: bool,
     project: Option<PathBuf>,
     caller: Option<Caller>,
     agent: Option<Agent>,
@@ -289,6 +294,15 @@ impl Assistant {
     /// `secrets` keeps the keys; `wake` is called from other threads when [`Assistant::poll`] has
     /// something to do.
     pub fn new(secrets: Arc<dyn SecretStore>, wake: Wake) -> Assistant {
+        let works = Works {
+            purse: Arc::default(),
+            secrets: Arc::clone(&secrets),
+            engine: Arc::new(OnDevice),
+            store: None,
+            folder: None,
+            turn: Arc::default(),
+            elsewhere: None,
+        };
         Assistant {
             folder: None,
             settings: Settings::default(),
@@ -301,15 +315,17 @@ impl Assistant {
             problem: None,
             signing: None,
             done: channel(),
-            desk: Desk::new(wake),
+            desk: Desk::new(Arc::clone(&wake)),
             opened: 0,
             skills: Skills::default(),
             notes: Notes::default(),
             told: Notes::default(),
             outdated: false,
             servers: Servers::default(),
-            purse: Arc::default(),
-            can_make: false,
+            works,
+            jobs: Jobs::new(Arc::clone(&wake)),
+            makers: Vec::new(),
+            making_changed: true,
             project: None,
             caller: None,
             agent: None,
@@ -347,7 +363,9 @@ impl Assistant {
     pub fn set_folder(&mut self, folder: &Path) {
         self.settings = Settings::load(folder);
         self.servers = Servers::load(folder);
-        self.purse = Arc::new(Purse::load(folder));
+        self.works.purse = Arc::new(Purse::load(folder));
+        self.works.folder = Some(folder.to_path_buf());
+        self.making_changed = true;
         self.folder = Some(folder.to_path_buf());
         self.skills.set_settings(folder);
         self.notes = Notes::load(folder);
@@ -464,13 +482,7 @@ impl Assistant {
         let service = self.settings.service;
         let found = service.map(|service| self.secrets.get(service.id()));
         self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
-        self.look_for_making_key();
-    }
-
-    /// Asks the key store only when generating is switched on: some systems ask the user then.
-    fn look_for_making_key(&mut self) {
-        let found = || self.secrets.get(Service::Gemini.id()).ok().flatten();
-        self.can_make = self.purse.is_on() && found().is_some();
+        self.making_changed = true;
     }
 
     /// The user's own agent, if one is chosen and this build and system can start it.
@@ -561,7 +573,6 @@ impl Assistant {
             "skills": self.skills.json(),
             "skill_problem": self.problem,
             "servers": self.servers.json(self.project.as_deref()),
-            "making": self.purse.json(self.project.as_deref(), self.can_make),
             "notes": self.notes.all(),
         })
         .to_string()
@@ -579,26 +590,69 @@ impl Assistant {
 
     // ------------------------------------------------------------ generated media
 
-    fn change_making(&mut self, action: &str, arguments: &Value) -> Outcome {
-        match action {
-            "switch_making" => self.purse.switch(flag(arguments, "on")?)?,
-            "set_making_key" => {
-                let key = Zeroizing::new(text(arguments, "key")?.trim().to_owned());
-                reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
-                let kept = self.secrets.set(Service::Gemini.id(), &key);
-                kept.map_err(|error| error.to_string())?;
+    fn change_making(&mut self, state: &EditorState, action: &str, arguments: &Value) -> Outcome {
+        self.making_changed = true;
+        let result = match action {
+            "price_making" => return Ok(self.works.price(arguments)),
+            "make" => {
+                let works = self.works.clone();
+                let id = self.jobs.begin(works, state, arguments)?;
+                return Ok(json!({ "job": id }));
             }
+            "dismiss_making" => {
+                self.jobs.dismiss(number(arguments, "job")?);
+                return Ok(Value::Null);
+            }
+            "connect_studio" => self.works.connect(arguments),
+            "disconnect_studio" => {
+                let chat = self.settings.service.map(Service::id);
+                self.works.disconnect(arguments, chat)
+            }
+            "switch_making" => self.works.purse.switch(flag(arguments, "on")?),
             "set_making_limit" => {
                 let project = self.project.as_deref().ok_or("save the project first")?;
-                self.purse.set_limit(project, number(arguments, "cents")?)?;
+                let cents = number(arguments, "cents")?;
+                self.works.purse.set_limit(project, cents)
             }
-            _ => self.purse.forget_notes()?,
-        }
-        self.look_for_making_key();
+            _ => self.works.purse.forget_notes(),
+        };
+        result?;
+        // A key can be the one of the chat too.
+        self.look_for_key();
         // The agent gets or loses the tool with the next message.
         self.outdated = true;
         self.settings_changed = true;
         Ok(Value::Null)
+    }
+
+    /// Follows the models on this device and what the panel started.
+    fn poll_making(&mut self, state: &mut EditorState) {
+        let folder = state.models_dir().ok();
+        let known = self.works.store.as_ref().map(ModelStore::dir);
+        if folder.as_deref() != known {
+            self.works.store = state.model_store().ok();
+        }
+        let makers: Vec<_> = self.works.ready().iter().map(|maker| maker.id()).collect();
+        if makers != self.makers {
+            self.makers = makers;
+            self.outdated = true;
+            self.making_changed = true;
+        }
+        self.making_changed |= self.jobs.poll(&self.works, state);
+    }
+
+    pub fn making_changed(&mut self) -> bool {
+        std::mem::take(&mut self.making_changed)
+    }
+
+    /// Who can make media, what it cost here, and what is being made.
+    pub fn making_json(&self) -> String {
+        let chat = self.settings.service.filter(|_| self.key == Ok(true));
+        let mut json = self
+            .works
+            .json(self.project.as_deref(), chat.map(Service::id));
+        json["jobs"] = self.jobs.json(self.opened);
+        json.to_string()
     }
 
     // ------------------------------------------------------------ the user's servers
@@ -1079,20 +1133,12 @@ impl Assistant {
             credentials: Arc::new(Kept(Arc::clone(&self.secrets))),
             caller: caller.clone(),
         };
-        let maker = self
-            .project
-            .clone()
-            .filter(|_| self.can_make && self.purse.is_on());
-        let tools = Making {
-            tools,
-            maker: maker.map(|project| Maker {
-                purse: Arc::clone(&self.purse),
-                secrets: Arc::clone(&self.secrets),
-                project,
-                caller: caller.clone(),
-                address: GEMINI_ENDPOINT.to_owned(),
-            }),
-        };
+        let studio = self.project.clone().map(|project| ForAgent {
+            works: self.works.clone(),
+            project,
+            caller: caller.clone(),
+        });
+        let tools = Making { tools, studio };
         let tools = Skilled::new(tools, library);
         let tools = Delegating::new(tools, helpers.clone());
         self.helpers = Some(helpers);
@@ -1165,6 +1211,7 @@ impl Assistant {
             self.finish(done);
         }
         self.desk.serve(state);
+        self.poll_making(state);
         if let Some(events) = self.events.take() {
             for report in events.try_iter() {
                 match report {
@@ -1213,7 +1260,10 @@ impl Assistant {
 
     /// Whether the interface should look again soon, without being woken.
     pub fn is_working(&self) -> bool {
-        self.turn.is_some() || !self.texts.is_empty() || !self.at_work.is_empty()
+        self.turn.is_some()
+            || !self.texts.is_empty()
+            || !self.at_work.is_empty()
+            || self.jobs.is_working()
     }
 
     pub fn wants_attention(&self) -> bool {
@@ -1247,6 +1297,7 @@ impl Assistant {
     /// The whole chat with the next [`Assistant::chat_json`].
     pub fn start_over(&mut self) {
         self.chat.start_over();
+        self.making_changed = true;
         self.status_changed = true;
         self.settings_changed = true;
     }
@@ -1377,14 +1428,20 @@ impl Assistant {
             }
             "keep_for_session" => {
                 self.secrets = Arc::new(SessionStore::default());
+                self.works.secrets = Arc::clone(&self.secrets);
                 self.look_for_key();
                 self.after_settings();
                 Ok(Value::Null)
             }
             "sign_in" => self.sign_in(),
-            "switch_making" | "set_making_key" | "set_making_limit" | "forget_making_notes" => {
-                self.change_making(action, arguments)
-            }
+            "connect_studio"
+            | "disconnect_studio"
+            | "dismiss_making"
+            | "forget_making_notes"
+            | "make"
+            | "price_making"
+            | "set_making_limit"
+            | "switch_making" => self.change_making(state, action, arguments),
             "add_server" => self.add_server(arguments),
             "look_at_server" => {
                 let id = text(arguments, "server")?.to_owned();

@@ -67,6 +67,165 @@ source_url = "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/r
 attribution = "MediaPipe Face Landmarker (c) The MediaPipe Authors (Google), Apache License 2.0; the unchanged file, hosted by litert-community on Hugging Face."
 runtime = "tract-tflite"
 
+# Models that make something new (`crates/generate`). The files of a `[[set]]` are only of use together.
+
+[[model]]
+id = "kokoro-82m"
+name = "Kokoro 82M"
+feature = "speak"
+file = "kokoro-v1_0.pth"
+size = 327212226
+sha256 = "496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/kokoro-v1_0.pth"
+attribution = "Kokoro-82M (c) hexgrad, Apache License 2.0; the unchanged file."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-heart"
+name = "Kokoro voice Heart"
+feature = "speak"
+file = "kokoro-af_heart.bin"
+size = 522240
+sha256 = "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin"
+attribution = "Kokoro-82M voice af_heart (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-bella"
+name = "Kokoro voice Bella"
+feature = "speak"
+file = "kokoro-af_bella.bin"
+size = 522240
+sha256 = "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_bella.bin"
+attribution = "Kokoro-82M voice af_bella (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-nicole"
+name = "Kokoro voice Nicole"
+feature = "speak"
+file = "kokoro-af_nicole.bin"
+size = 522240
+sha256 = "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_nicole.bin"
+attribution = "Kokoro-82M voice af_nicole (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-sarah"
+name = "Kokoro voice Sarah"
+feature = "speak"
+file = "kokoro-af_sarah.bin"
+size = 522240
+sha256 = "4409fbc125afabacc615d94db5398d847006a737b0247d6892b7a9a0007a2f0a"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_sarah.bin"
+attribution = "Kokoro-82M voice af_sarah (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-michael"
+name = "Kokoro voice Michael"
+feature = "speak"
+file = "kokoro-am_michael.bin"
+size = 522240
+sha256 = "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_michael.bin"
+attribution = "Kokoro-82M voice am_michael (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-fenrir"
+name = "Kokoro voice Fenrir"
+feature = "speak"
+file = "kokoro-am_fenrir.bin"
+size = 522240
+sha256 = "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_fenrir.bin"
+attribution = "Kokoro-82M voice am_fenrir (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "kokoro-puck"
+name = "Kokoro voice Puck"
+feature = "speak"
+file = "kokoro-am_puck.bin"
+size = 522240
+sha256 = "fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/hexgrad/Kokoro-82M"
+source_url = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_puck.bin"
+attribution = "Kokoro-82M voice am_puck (c) hexgrad, Apache License 2.0; as plain numbers, hosted by onnx-community."
+runtime = "candle"
+
+[[model]]
+id = "flux-2-klein-4b-q4"
+name = "FLUX.2 klein 4B"
+feature = "paint"
+file = "flux-2-klein-4b-Q4_0.gguf"
+size = 2460378560
+sha256 = "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
+source_url = "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf"
+attribution = "FLUX.2 klein 4B (c) Black Forest Labs, Apache License 2.0; made smaller (Q4_0) by leejet."
+runtime = "candle"
+
+[[model]]
+id = "qwen3-4b-q4"
+name = "Qwen3 4B"
+feature = "paint"
+file = "Qwen3-4B-Q4_K_M.gguf"
+size = 2497281312
+sha256 = "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/Qwen/Qwen3-4B/blob/main/LICENSE"
+source_url = "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf"
+attribution = "Qwen3 4B (c) Alibaba Cloud, Apache License 2.0; made smaller (Q4_K_M) by Unsloth."
+runtime = "candle"
+
+[[model]]
+id = "flux-2-small-decoder"
+name = "FLUX.2 small decoder"
+feature = "paint"
+file = "flux-2-small-decoder.safetensors"
+size = 249519092
+sha256 = "ea4273f02d1fafbf8e1d1c2cf6018ed8748652eb0bf34f2dd91171f16f15ab62"
+license = "Apache-2.0"
+license_url = "https://huggingface.co/black-forest-labs/FLUX.2-small-decoder"
+source_url = "https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/resolve/a3efc24f613ef42d9428af62fdbd6f5fd8856c4a/full_encoder_small_decoder.safetensors"
+attribution = "FLUX.2 small decoder (c) Black Forest Labs, Apache License 2.0; the unchanged file."
+runtime = "candle"
+
+[[set]]
+id = "kokoro"
+name = "Kokoro"
+feature = "speak"
+memory = 2_000_000_000
+models = ["kokoro-82m", "kokoro-heart", "kokoro-bella", "kokoro-nicole", "kokoro-sarah", "kokoro-michael", "kokoro-fenrir", "kokoro-puck"]
+
+[[set]]
+id = "flux-2-klein"
+name = "FLUX.2 klein"
+feature = "paint"
+memory = 12_000_000_000
+models = ["qwen3-4b-q4", "flux-2-klein-4b-q4", "flux-2-small-decoder"]
+
 # Components compiled into the binary that carry their own notice (shown on the About screen).
 [[notice]]
 name = "RNNoise weights (via nnnoiseless)"

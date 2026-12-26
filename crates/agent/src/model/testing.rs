@@ -38,6 +38,15 @@ impl Script {
         }
     }
 
+    /// A file.
+    pub fn bytes(kind: &str, body: &[u8]) -> Script {
+        Script {
+            headers: vec![format!("content-type: {kind}")],
+            chunks: vec![body.to_vec()],
+            ..Script::json(200, "")
+        }
+    }
+
     /// An event stream; each part is sent, and usually read, on its own.
     pub fn stream(parts: &[&str]) -> Script {
         Script {
@@ -134,8 +143,10 @@ pub struct Server {
 impl Server {
     /// Answers one request per script, in order.
     pub fn start(scripts: Vec<Script>) -> Server {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}/v1", listener.local_addr().unwrap());
+        Server::start_with(|_| scripts)
+    }
+
+    fn serve(listener: TcpListener, address: String, scripts: Vec<Script>) -> Server {
         let received = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&received);
         std::thread::spawn(move || {
@@ -154,6 +165,14 @@ impl Server {
 
     pub fn endpoint(&self) -> Endpoint {
         Endpoint::parse(&self.address).unwrap()
+    }
+
+    /// Answers that name the server's own address, which nobody knows before it runs.
+    pub fn start_with(scripts: impl FnOnce(&str) -> Vec<Script>) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/v1", listener.local_addr().unwrap());
+        let scripts = scripts(&address);
+        Server::serve(listener, address, scripts)
     }
 
     pub fn requests(&self) -> Vec<Received> {

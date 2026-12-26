@@ -358,6 +358,7 @@ the clip changed while it was being analysed; run the tool again
 the clip could not be split
 the clip has no mask; add one with the set_mask action first
 the clip was removed while it was analysed
+the computation failed: %1
 the conversation could not be saved or read: %1
 the conversation is too long for this model
 the crop path has too many keyframes to apply atomically
@@ -390,6 +391,8 @@ the media file could not be read
 the microphone is in use already
 the model declined to answer
 the model did not write a skill: %1
+the model file %1 could not be read: %2
+the model made nothing usable on this device
 the model sent an empty answer
 the node cannot be changed: %1
 the numbers of the ease are out of range

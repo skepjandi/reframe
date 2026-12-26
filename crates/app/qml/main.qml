@@ -38,6 +38,7 @@ ApplicationWindow {
     readonly property var zoomData: JSON.parse(backend.zoom)
     readonly property var agentStatus: JSON.parse(backend.agentStatus)
     readonly property var agentSettings: JSON.parse(backend.agentSettings)
+    readonly property var making: JSON.parse(backend.making)
     ChatStore {
         id: chatStore
         onAnnounced: text => shell.Accessible.announce(text, Accessible.Polite)
@@ -1476,6 +1477,7 @@ ApplicationWindow {
             brand: brandPanel,
             color: colorPanel,
             library: libraryPanel,
+            generate: generatePanel,
             stickers: stickerPanel,
             draw: drawPanel,
             templates: templatePanel,
@@ -1766,6 +1768,15 @@ ApplicationWindow {
         act: win.act
         onLinkRequested: address => win.openLink(address)
     }
+    GenerateSettings {
+        id: generateSettingsDialog
+        making: win.making
+        models: win.onDeviceModels
+        run: win.agent
+        act: win.act
+        hasProject: !!project.folder
+        onLinkRequested: address => win.openLink(address)
+    }
     NotesDialog {
         id: notesDialog
         pins: timelineData.pins
@@ -1831,9 +1842,24 @@ ApplicationWindow {
             close()
             serversDialog.open()
         }
+        onMakingRequested: {
+            close()
+            generateSettingsDialog.open()
+        }
         settings: win.agentSettings
         run: win.agent
         onLinkRequested: address => win.openLink(address)
+    }
+    Component {
+        id: generatePanel
+        GeneratePanel {
+            making: win.making
+            run: win.agent
+            onSetupRequested: generateSettingsDialog.open()
+            // files are copied into the project's folder, so there has to be one
+            onMakeRequested: asked => win.withFolder(function () { win.agent("make", asked) })
+            onAssetAdded: id => act("add_to_timeline", { asset: id })
+        }
     }
     Component {
         id: mediaPanel

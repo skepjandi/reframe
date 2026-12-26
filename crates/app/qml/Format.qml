@@ -63,7 +63,8 @@ QtObject {
     }
     // Sizes of files, in millions of bytes as stores and systems count them.
     function megabytes(bytes) {
-        return bytes < 1e6 ? qsTr("less than 1 MB") : qsTr("%1 MB").arg(Math.round(bytes / 1e6))
+        return bytes < 1e6 ? qsTr("less than 1 MB") : bytes < 1e9 ? qsTr("%1 MB").arg(Math.round(bytes / 1e6))
+                : qsTr("%1 GB").arg(number(Math.round(bytes / 1e8) / 10))
     }
     function pad(n) {
         return n < 10 ? "0" + n : String(n)

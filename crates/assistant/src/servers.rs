@@ -496,6 +496,7 @@ impl<T: Tools> Reaching<T> {
             tool: wanted.tool.clone(),
             arguments: arguments.clone(),
             may_repeat: trust == Some(Trust::Repeat),
+            here: false,
         };
         let allowed = self.caller.may_call_outside(&turn, call, cancel);
         allowed.map_err(|error| error.message)?;

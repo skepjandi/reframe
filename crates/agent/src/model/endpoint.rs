@@ -64,6 +64,12 @@ impl Endpoint {
         self.encrypted
     }
 
+    /// What `address` names at this provider, or `None` when it is somewhere else.
+    pub(crate) fn path_of<'a>(&self, address: &'a str) -> Option<&'a str> {
+        let path = address.strip_prefix(&self.base)?;
+        path.starts_with('/').then_some(path)
+    }
+
     pub(crate) fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }

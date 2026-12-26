@@ -9,14 +9,16 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 use crate::error::{NeuralError, Result};
 
-/// Largest model the store accepts (2 GiB).
-pub const MAX_MODEL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Largest model the store accepts (8 GiB).
+pub const MAX_MODEL_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// Largest manifest text accepted by [`Manifest::parse`].
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 const MAX_ENTRIES: usize = 512;
@@ -30,7 +32,8 @@ pub struct ModelEntry {
     pub id: String,
     /// What a person calls it.
     pub name: String,
-    /// Product feature this model serves (`transcribe`, `voice-activity`, `matte`, `faces`).
+    /// Product feature this model serves (`transcribe`, `voice-activity`, `matte`, `faces`,
+    /// `speak`, `paint`).
     pub feature: String,
     /// File name inside the store directory (no path separators).
     pub file: String,
@@ -43,7 +46,7 @@ pub struct ModelEntry {
     pub source_url: String,
     /// Text for the About screen.
     pub attribution: String,
-    /// Runtime that loads the file (`tract-onnx`, `tract-tflite`, `whisper.cpp`).
+    /// Runtime that loads the file (`tract-onnx`, `tract-tflite`, `whisper.cpp`, `candle`).
     pub runtime: String,
 }
 
@@ -58,12 +61,47 @@ pub struct Notice {
     pub attribution: String,
 }
 
+/// Files that are only of use together, which a person sees as one model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelSet {
+    pub id: String,
+    pub name: String,
+    pub feature: String,
+    /// Bytes of memory a device needs to work with it.
+    pub memory: u64,
+    pub models: Vec<String>,
+}
+
+impl ModelSet {
+    /// Whether this device has the memory for it.
+    pub fn fits(&self) -> bool {
+        self.memory <= memory()
+    }
+}
+
+/// Bytes of memory a model may count on. A phone ends an app long before it has used all there is.
+fn memory() -> u64 {
+    static ALL: OnceLock<u64> = OnceLock::new();
+    let all = *ALL.get_or_init(|| {
+        let known = MemoryRefreshKind::nothing().with_ram();
+        let known = RefreshKind::nothing().with_memory(known);
+        System::new_with_specifics(known).total_memory()
+    });
+    match cfg!(any(target_os = "ios", target_os = "android")) {
+        true => all / 2,
+        false => all,
+    }
+}
+
 /// Validated list of models and notices.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     #[serde(default, rename = "model")]
     pub models: Vec<ModelEntry>,
+    #[serde(default, rename = "set")]
+    pub sets: Vec<ModelSet>,
     #[serde(default, rename = "notice")]
     pub notices: Vec<Notice>,
 }
@@ -186,12 +224,45 @@ impl Manifest {
                 }
             }
         }
+        for (i, set) in self.sets.iter().enumerate() {
+            self.check_set(set, &self.sets[..i])?;
+        }
         self.notices.iter().try_for_each(Notice::validate)
+    }
+
+    fn check_set(&self, set: &ModelSet, before: &[ModelSet]) -> Result<()> {
+        let taken = self.get(&set.id).is_some() || before.iter().any(|other| other.id == set.id);
+        if !valid_id(&set.id) || taken {
+            return Err(bad(format!("invalid or duplicate set id `{}`", set.id)));
+        }
+        check_text("set name", &set.name, 64)?;
+        check_text("set feature", &set.feature, 64)?;
+        let known = set.models.iter().all(|id| self.get(id).is_some());
+        if set.models.is_empty() || !known {
+            return Err(bad(format!("set `{}` names a model that is none", set.id)));
+        }
+        Ok(())
     }
 
     /// Looks an entry up by id.
     pub fn get(&self, id: &str) -> Option<&ModelEntry> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    pub fn set(&self, id: &str) -> Option<&ModelSet> {
+        self.sets.iter().find(|set| set.id == id)
+    }
+
+    /// The file of `set` that stands first in the manifest.
+    pub fn first_of(&self, set: &ModelSet) -> Option<&String> {
+        let mut ids = self.models.iter().map(|entry| &entry.id);
+        ids.find(|id| set.models.contains(id))
+    }
+
+    /// The set a model is part of.
+    pub fn set_of(&self, model: &str) -> Option<&ModelSet> {
+        let has = |set: &&ModelSet| set.models.iter().any(|id| id == model);
+        self.sets.iter().find(has)
     }
 }
 
@@ -511,6 +582,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tmp");
         let manifest = Manifest {
             models: vec![entry("m", "m.bin", bytes)],
+            sets: Vec::new(),
             notices: vec![Notice {
                 name: "Embedded".into(),
                 feature: "denoise".into(),
@@ -545,6 +617,33 @@ mod tests {
         }
         assert_eq!(m.notices.len(), 1);
         assert!(m.get("nope").is_none());
+    }
+
+    #[test]
+    fn a_set_names_models_that_exist_and_shares_no_id() {
+        let model = |id: &str| entry(id, &format!("{id}.bin"), b"x");
+        let with = |id: &str, models: &[&str]| Manifest {
+            models: vec![model("a"), model("b")],
+            sets: vec![ModelSet {
+                id: id.to_owned(),
+                name: "Both".to_owned(),
+                feature: "test".to_owned(),
+                memory: 1,
+                models: models.iter().map(|id| (*id).to_owned()).collect(),
+            }],
+            notices: Vec::new(),
+        };
+        let good = with("both", &["b", "a"]);
+        good.validate().unwrap();
+        assert_eq!(good.first_of(&good.sets[0]).unwrap(), "a");
+        assert_eq!(good.set_of("b").unwrap().id, "both");
+        for bad in [
+            with("both", &["a", "c"]),
+            with("a", &["b"]),
+            with("both", &[]),
+        ] {
+            assert!(bad.validate().is_err());
+        }
     }
 
     #[test]
@@ -614,6 +713,7 @@ mod tests {
         let a = entry("a", "a.bin", b"1");
         let mut dup_id = Manifest {
             models: vec![a.clone(), entry("a", "b.bin", b"2")],
+            sets: Vec::new(),
             notices: vec![],
         };
         assert!(dup_id.validate().is_err());
@@ -630,11 +730,13 @@ mod tests {
         bad.name = String::new();
         let m = Manifest {
             models: vec![a.clone()],
+            sets: Vec::new(),
             notices: vec![bad],
         };
         assert!(m.validate().is_err());
         let many = Manifest {
             models: vec![],
+            sets: Vec::new(),
             notices: vec![notice; MAX_ENTRIES + 1],
         };
         assert!(many.validate().is_err());
@@ -642,6 +744,7 @@ mod tests {
             models: (0..=MAX_ENTRIES)
                 .map(|i| entry(&format!("m{i}"), &format!("f{i}.bin"), b"x"))
                 .collect(),
+            sets: Vec::new(),
             notices: vec![],
         };
         assert!(many_models.validate().is_err());
@@ -654,6 +757,7 @@ mod tests {
         e.file = "../../etc/passwd".into();
         let m = Manifest {
             models: vec![e],
+            sets: Vec::new(),
             notices: vec![],
         };
         assert!(ModelStore::open_with(dir.path(), m).is_err());

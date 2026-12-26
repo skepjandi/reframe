@@ -267,6 +267,7 @@ fn outside(tool: &str, arguments: Value, may_repeat: bool) -> Outside {
         tool: tool.to_owned(),
         arguments,
         may_repeat,
+        here: false,
     }
 }
 
