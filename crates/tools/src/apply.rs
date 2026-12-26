@@ -26,7 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::edit::{
     AgentEdit, Change, ControlValue, Ease, Key, Layer, NewTrack, Point, Ref, Setting, Side, Slot,
 };
-use crate::error::{Code, Result, ToolError};
+use crate::error::{Code, Result, ToolError, refused_field};
 use crate::time::{Time, show};
 
 /// More than any edit needs, few enough that the interface does not wait.
@@ -225,9 +225,25 @@ impl Run<'_> {
                     other => other.into(),
                 })
                 .map_err(|error| error.at(path))?;
-            self.op(op).map_err(|error| error.at(path))?;
+            self.state
+                .apply(op)
+                .map_err(|error| self.out_of_range(&now, path, &change.value, error).at(path))?;
         }
         Ok(())
+    }
+
+    /// The core names the field it refused, by its own name and without a reason.
+    fn out_of_range(&self, clip: &Clip, path: &str, value: &Setting, error: AppError) -> ToolError {
+        let vague = matches!(&error, AppError::Op(op) if refused_field(op).is_some());
+        let range = props::range(self.project(), clip, path).filter(|_| vague);
+        let (Some((low, high)), Setting::Number(value)) = (range, value) else {
+            return error.into();
+        };
+        let within = (low..=high).contains(value);
+        let but = if within { ", but not this one" } else { "" };
+        ToolError::invalid(format!(
+            "{value} is not possible for {path}; it takes numbers from {low} to {high}{but}"
+        ))
     }
 
     #[expect(clippy::too_many_lines, reason = "one arm for each edit")]
