@@ -481,8 +481,9 @@ QtObject {
                "button zoom keeps an in-view playhead at the same screen position")
         view.tracks = []
         view.duration = 0
+        var scale = view.pixelsPerSecond
         view.zoomToFit()
-        t.eq(view.pixelsPerSecond, Theme.minPixelsPerSecond, "fit in an empty timeline keeps the minimum scale")
+        t.eq(view.pixelsPerSecond, scale, "fitting an empty timeline keeps the scale")
         t.eq(view.canSplitAt(view.playhead), false, "split is unavailable when no clip can be split")
         t.clear()
 
