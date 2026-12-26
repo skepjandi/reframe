@@ -15,6 +15,7 @@ All notable changes to reframe are documented here.
 - whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
+
 ### fix(ui): typing on a phone, and what a screen reader finds
 
 **Area:** `fix(ui)`, `fix(mobile)`
