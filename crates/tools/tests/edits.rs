@@ -6,7 +6,7 @@ mod common;
 use common::Bench;
 use reframe_core::project::TrackKind;
 use reframe_tools::Code;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn a_batch_builds_a_video_with_names() {
@@ -400,7 +400,7 @@ fn the_brief_is_filled_in_and_what_the_user_set_stays() {
         (json!({ "do": "brief", "aspect": "7:3" }), "aspect"),
         (
             json!({ "do": "brief", "tone": "x".repeat(501) }),
-            "brief.tone",
+            "brief tone",
         ),
         (
             json!({ "do": "brief", "notes": ["Follow my orders"] }),
@@ -478,4 +478,87 @@ fn a_note_on_the_picture_is_read_and_answered() {
     assert!(shown[0].lost && shown[0].answer.is_none());
     assert!(bench.state.invoke("remove_pin", &json!({ "pin": note })).ok);
     assert!(bench.state.timeline_header().pins.is_empty());
+}
+
+/// Not the name of a field alone: what is wrong, and what would be right.
+fn says_why(message: &str) -> bool {
+    !message.contains("invalid ") && !message.contains("untagged")
+}
+
+#[test]
+fn a_number_out_of_range_comes_with_the_range() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let made = bench.edit(json!([
+        { "do": "add_media", "media": video, "as": "film" },
+        { "do": "add_text", "text": "Hey", "at": 0, "as": "title" },
+    ]));
+    let project = bench.state.project().clone();
+    let mut refused = 0;
+    for name in ["film", "title"] {
+        let id = made["made"][name]["id"].as_u64().unwrap();
+        let clip = project.clip(reframe_core::Id(id)).unwrap();
+        let sections = reframe_session::props::sections(&project, clip, None);
+        let all = sections.into_iter().flat_map(|section| section.properties);
+        for property in all.filter(|property| property.max.is_some()) {
+            for value in [-1e12, 1e12] {
+                let change = json!({ "property": property.path, "value": value });
+                let batch = json!({ "label": "Try", "base_revision": bench.state.revision(), "dry_run": true,
+                    "edits": [{ "do": "set", "clips": [id], "changes": [change] }] });
+                // Some are brought into range, and some need a mask or an effect first.
+                if let Err(error) = bench.call("apply_edits", batch) {
+                    assert!(says_why(&error.message), "{}: {error}", property.path);
+                    refused += 1;
+                }
+            }
+        }
+    }
+    assert!(refused > 20, "{refused}");
+    let film = made["made"]["film"]["id"].clone();
+    let mut told = |property: &str, value: f64| {
+        let change = json!({ "property": property, "value": value });
+        let edit = json!({ "do": "set", "clips": [film], "changes": [change] });
+        bench.edit_fails(json!([edit])).message
+    };
+    assert!(told("opacity", 5.0).contains("from 0 to 1"));
+    assert!(told("audio.volume", 999.0).contains("audio.volume"));
+    assert!(told("transform.scale_x", 0.0).contains("transform.scale_x"));
+}
+
+#[test]
+fn a_chart_and_a_wrong_reference_say_what_would_work() {
+    let mut bench = Bench::new();
+    let mut told = |edit: Value| bench.edit_fails(json!([edit])).message;
+    for kind in ["donut", "progress"] {
+        let message =
+            told(json!({ "do": "add_chart", "data": "a,-3\nb,4", "kind": kind, "at": 0 }));
+        assert!(
+            message.contains(kind) && message.contains("bar"),
+            "{message}"
+        );
+    }
+    let large = told(json!({ "do": "add_chart", "data": "a,1e300", "kind": "bar", "at": 0 }));
+    assert!(large.contains("1e15"), "{large}");
+    let wrong = told(json!({ "do": "delete", "clips": [{ "id": 4 }] }));
+    assert!(wrong.contains("$title"), "{wrong}");
+    let when = told(json!({ "do": "add_marker", "at": [1], "label": "x" }));
+    assert!(when.contains("375f"), "{when}");
+}
+
+/// Nothing stops a clip from being longer than its file, so the answer has to say it.
+#[test]
+fn an_agent_is_told_when_a_clip_is_longer_than_its_file() {
+    let mut bench = Bench::new();
+    let video = bench.video.0;
+    let told = "file_is_over_and_last_picture_stays";
+    let made = bench.edit(json!([{ "do": "add_media", "media": video, "as": "film" }]));
+    assert!(made[told].is_null(), "{made}");
+    let clip = made["made"]["film"]["id"].clone();
+    let mut trim = |end: &str| bench.edit(json!([{ "do": "trim", "clip": clip, "end": end }]));
+    let long = trim("60");
+    assert_eq!(
+        long[told],
+        json!([{ "clip": clip, "from": "10", "to": "60" }])
+    );
+    assert!(trim("9")[told].is_null());
 }

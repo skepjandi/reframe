@@ -2,8 +2,9 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use reframe_access::Unfinished;
 use reframe_core::time::FrameRate;
 use reframe_frame::Frame;
 
@@ -24,9 +25,8 @@ struct Pending {
 
 /// Writes an animated WebP that repeats forever to `<file>.part` and renames it on `finish`.
 pub struct WebpEncoder {
-    file: Option<BufWriter<File>>,
-    path: PathBuf,
-    part: PathBuf,
+    writer: BufWriter<File>,
+    file: Unfinished,
     size: (u32, u32),
     rate: FrameRate,
     pending: Option<Pending>,
@@ -66,15 +66,12 @@ impl WebpEncoder {
                 "WebP size {width}x{height} is outside 1..={MAX_SIDE}"
             )));
         }
-        let path = path.as_ref().to_path_buf();
-        let mut part = path.as_os_str().to_owned();
-        part.push(".part");
-        let part = PathBuf::from(part);
-        let file = File::create(&part).map_err(|e| MediaError::io(&part, e))?;
+        let path = path.as_ref();
+        let file = Unfinished::file(path).map_err(|e| MediaError::io(path, e))?;
+        let opened = File::create(file.part()).map_err(|e| MediaError::io(path, e))?;
         let mut encoder = WebpEncoder {
-            file: Some(BufWriter::new(file)),
-            path,
-            part,
+            writer: BufWriter::new(opened),
+            file,
             size: (width, height),
             rate,
             pending: None,
@@ -103,9 +100,9 @@ impl WebpEncoder {
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        let file = self.file.as_mut().ok_or(MediaError::Finished)?;
-        file.write_all(bytes)
-            .map_err(|e| MediaError::io(&self.part, e))?;
+        self.writer
+            .write_all(bytes)
+            .map_err(|e| MediaError::io(self.file.part(), e))?;
         self.bytes += bytes.len() as u64;
         Ok(())
     }
@@ -144,7 +141,7 @@ impl WebpEncoder {
     }
 
     fn write(&mut self, pending: &Pending, until: i64) -> Result<()> {
-        let failed = |message: String| MediaError::Image(self.path.clone(), message);
+        let failed = |message: String| MediaError::Image(self.file.path().to_path_buf(), message);
         let mut webp = Vec::new();
         let (width, height) = self.size;
         image::ImageEncoder::write_image(
@@ -183,28 +180,24 @@ impl WebpEncoder {
         };
         self.write(&last, index + 1)?;
         let size = u32::try_from(self.bytes - 8).map_err(|_| {
-            MediaError::Image(self.path.clone(), "it would be larger than 4 GB".to_owned())
+            MediaError::Image(
+                self.file.path().to_path_buf(),
+                "it would be larger than 4 GB".to_owned(),
+            )
         })?;
-        let failed = |e| MediaError::io(&self.part, e);
-        let file = self.file.as_mut().ok_or(MediaError::Finished)?;
-        file.seek(SeekFrom::Start(4)).map_err(failed)?;
-        file.write_all(&size.to_le_bytes()).map_err(failed)?;
-        file.flush().map_err(failed)?;
-        std::fs::rename(&self.part, &self.path).map_err(|e| MediaError::io(&self.path, e))?;
-        self.file = None;
+        let failed = |e| MediaError::io(self.file.part(), e);
+        let mut writer = self.writer;
+        writer.seek(SeekFrom::Start(4)).map_err(failed)?;
+        writer.write_all(&size.to_le_bytes()).map_err(failed)?;
+        writer.flush().map_err(failed)?;
+        drop(writer);
+        let path = self.file.path().to_path_buf();
+        self.file.finish().map_err(|e| MediaError::io(&path, e))?;
         Ok(ExportSummary {
-            path: self.path.clone(),
+            path,
             video_frames: self.frames,
             audio_samples: 0,
             size_bytes: self.bytes,
         })
-    }
-}
-
-impl Drop for WebpEncoder {
-    fn drop(&mut self) {
-        if self.file.take().is_some() {
-            let _ = std::fs::remove_file(&self.part);
-        }
     }
 }

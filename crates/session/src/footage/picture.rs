@@ -21,11 +21,14 @@ const OFFERED: usize = 3;
 const HELD: usize = 8;
 /// A picture that stands still for less is a pause and no fault.
 const FROZEN: i64 = TICKS_PER_SECOND;
+/// Anything else that is wrong for less is not kept.
+const BRIEF: i64 = TICKS_PER_SECOND / 5;
 /// What was found is stored this often, so that a long file does not start over.
 const CHECKPOINT: i64 = 5 * 60 * TICKS_PER_SECOND;
 /// Shots beyond this many have no stored picture, and beyond the second no entry.
 const MAX_PICTURES: usize = 2_000;
 const MAX_SHOTS: usize = 50_000;
+const MAX_FAULTS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,16 +54,28 @@ pub struct Shot {
     pub flaws: Vec<Flaw>,
 }
 
+/// A part of the file with something wrong with every picture of it. It never goes beyond its shot.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fault {
+    pub flaw: Flaw,
+    pub from: Ticks,
+    pub to: Ticks,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Picture {
     pub shots: Vec<Shot>,
+    /// Those of one kind follow each other in time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<Fault>,
     /// All of the file was seen. Otherwise it goes on where the last shot ends.
     pub complete: bool,
 }
 
 impl Kept for Picture {
-    const NAME: &'static str = "picture-1";
+    const NAME: &'static str = "picture-2";
 
     fn is_sane(&self) -> bool {
         let mut last = Ticks::ZERO;
@@ -69,6 +84,10 @@ impl Kept for Picture {
                 let fits = shot.from == last && shot.from < shot.to;
                 last = shot.to;
                 fits && (shot.from..shot.to).contains(&shot.at) && shot.flaws.len() <= 4
+            })
+            && self.faults.len() <= MAX_FAULTS
+            && self.faults.iter().all(|fault| {
+                Ticks::ZERO <= fault.from && fault.from < fault.to && fault.to <= self.end()
             })
     }
 }
@@ -94,8 +113,11 @@ struct Open {
     dark: usize,
     blurred: usize,
     still: usize,
-    still_since: Option<Ticks>,
-    longest_still: i64,
+    /// When the picture before this one was new.
+    new_at: Ticks,
+    /// Since when each flaw lasts.
+    lasting: Vec<(Flaw, Ticks)>,
+    faults: Vec<Fault>,
     /// Every `stride`-th picture that was offered, `HELD` at most.
     held: Vec<(Ticks, Frame)>,
     offered: usize,
@@ -111,8 +133,9 @@ impl Open {
             dark: 0,
             blurred: 0,
             still: 0,
-            still_since: None,
-            longest_still: 0,
+            new_at: from,
+            lasting: Vec::new(),
+            faults: Vec::new(),
             held: Vec::new(),
             offered: 0,
             stride: 1,
@@ -127,11 +150,25 @@ impl Open {
         self.dark += usize::from(seen.quality.is_dark());
         self.blurred += usize::from(seen.quality.is_blurred());
         self.still += usize::from(still);
+        let quality = &seen.quality;
+        let black = quality.is_black();
+        self.mark(Flaw::Black, black, seen.time, seen.time);
+        self.mark(
+            Flaw::Dark,
+            !black && quality.is_dark(),
+            seen.time,
+            seen.time,
+        );
+        self.mark(
+            Flaw::Blurred,
+            !black && quality.is_blurred(),
+            seen.time,
+            seen.time,
+        );
+        self.mark(Flaw::Frozen, !black && still, self.new_at, seen.time);
         if !still {
-            self.still_since = Some(seen.time);
+            self.new_at = seen.time;
         }
-        let since = self.still_since.unwrap_or(seen.time);
-        self.longest_still = self.longest_still.max(seen.time.0 - since.0);
         if let Some(picture) = seen.picture {
             if self.offered.is_multiple_of(self.stride) {
                 self.held.push((seen.time, picture));
@@ -148,7 +185,31 @@ impl Open {
         }
     }
 
-    fn close(self, to: Ticks) -> (Shot, Option<Frame>) {
+    /// Whether the picture at `now` has the flaw, which then began at `since` or earlier.
+    fn mark(&mut self, flaw: Flaw, has: bool, since: Ticks, now: Ticks) {
+        let known = self.lasting.iter().position(|(other, _)| *other == flaw);
+        match (known, has) {
+            (None, true) => self.lasting.push((flaw, since)),
+            (Some(index), false) => {
+                let (_, from) = self.lasting.swap_remove(index);
+                self.keep(flaw, from, now);
+            }
+            _ => {}
+        }
+    }
+
+    fn keep(&mut self, flaw: Flaw, from: Ticks, to: Ticks) {
+        let least = if flaw == Flaw::Frozen { FROZEN } else { BRIEF };
+        if to.0 - from.0 >= least {
+            self.faults.push(Fault { flaw, from, to });
+        }
+    }
+
+    fn close(mut self, to: Ticks) -> (Shot, Vec<Fault>, Option<Frame>) {
+        for (flaw, from) in std::mem::take(&mut self.lasting) {
+            self.keep(flaw, from, to);
+        }
+        let frozen = self.faults.iter().any(|fault| fault.flaw == Flaw::Frozen);
         let half = |count: usize| count * 2 >= self.pictures.max(1);
         let mut flaws = Vec::new();
         if half(self.black) {
@@ -156,10 +217,7 @@ impl Open {
         } else {
             let found = [
                 (half(self.dark), Flaw::Dark),
-                (
-                    half(self.still) && self.longest_still >= FROZEN,
-                    Flaw::Frozen,
-                ),
+                (half(self.still) && frozen, Flaw::Frozen),
                 (half(self.blurred), Flaw::Blurred),
             ];
             flaws.extend(
@@ -184,6 +242,7 @@ impl Open {
                 at,
                 flaws,
             },
+            self.faults,
             picture,
         )
     }
@@ -228,12 +287,14 @@ impl Scan<'_> {
     }
 
     fn add(&mut self, open: Open, to: Ticks) {
-        let (shot, picture) = open.close(to);
+        let (shot, faults, picture) = open.close(to);
         let number = self.found.shots.len();
         if let Some(picture) = picture.filter(|_| number < MAX_PICTURES) {
             self.store.save_shot(number, &picture);
         }
         self.found.shots.push(shot);
+        let room = MAX_FAULTS - self.found.faults.len();
+        self.found.faults.extend(faults.into_iter().take(room));
     }
 }
 

@@ -1,0 +1,31 @@
+[package]
+name = "reframe-access"
+description = "Files the user chose: written beside the final name first, and folders that stay open to a sandboxed app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "NSArray", "NSData", "NSError", "NSFileManager", "NSPathUtilities", "NSString", "NSURL"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# Two calls into Foundation are not safe by themselves; both are in `src/macos.rs` with a SAFETY comment.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"

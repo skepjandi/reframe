@@ -12,7 +12,7 @@ use reframe_core::camera;
 use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
 use reframe_core::otio;
 use reframe_core::store::{ProjectStore, StoreError};
-use reframe_core::{Canvas, FrameRate, Id, Operation, Project};
+use reframe_core::{AssetKind, Canvas, FrameRate, Id, Operation, Project};
 
 #[cfg(feature = "agent")]
 mod agent_cmd;
@@ -57,6 +57,10 @@ enum Command {
         /// The agent can look at everything and change nothing.
         #[arg(long)]
         read_only: bool,
+        /// Folder of the on-device models, for speech and cutouts. Without it, `models` in the settings
+        /// folder of the app, when REFRAME_CONFIG_DIR names that.
+        #[arg(long)]
+        models: Option<PathBuf>,
     },
     /// Editing know-how for agents, in the open Agent Skills format.
     Skill {
@@ -374,10 +378,16 @@ fn run(command: Command) -> Result<(), String> {
         #[cfg(feature = "agent")]
         Command::Agent { command } => agent_cmd::run(command),
         #[cfg(feature = "mcp")]
-        Command::Mcp { project, read_only } => {
+        Command::Mcp {
+            project,
+            read_only,
+            models,
+        } => {
             use reframe_tools::policy::Mode;
             let mode = if read_only { Mode::Plan } else { Mode::Edit };
-            reframe_mcp::serve_folder(&project, mode).map_err(|error| error.to_string())
+            let settings = std::env::var_os("REFRAME_CONFIG_DIR").map(PathBuf::from);
+            let own = reframe_mcp::Folders { settings, models };
+            reframe_mcp::serve_folder(&project, mode, own).map_err(|error| error.to_string())
         }
         Command::Skill { command } => skill_cmd::run(command),
         Command::New {
@@ -657,10 +667,30 @@ fn info(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// What the file really holds, so that a damaged one does not get into the project.
+#[cfg(feature = "render")]
+fn inspect(file: &Path) -> Result<Option<AssetKind>, String> {
+    reframe_session::state::inspect_media(file).map(Some)
+}
+
+/// This build has nothing that reads media. An empty file is none for sure.
+#[cfg(not(feature = "render"))]
+fn inspect(file: &Path) -> Result<Option<AssetKind>, String> {
+    if std::fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.len() == 0) {
+        return Err(format!("{} is empty", file.display()));
+    }
+    eprintln!(
+        "reframe: this build cannot look into media; whether {} can be played was not checked",
+        file.display()
+    );
+    Ok(None)
+}
+
 fn import(folder: &Path, file: &Path) -> Result<(), String> {
     let mut store = open(folder)?;
+    let kind = inspect(file)?;
     let id = store
-        .import_media(file)
+        .import_media_as(file, kind)
         .map_err(|e| store_error(folder, e))?;
     store.save().map_err(|e| store_error(folder, e))?;
     println!("imported {} as asset {}", file.display(), id.0);
