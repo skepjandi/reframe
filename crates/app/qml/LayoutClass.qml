@@ -15,6 +15,9 @@ QtObject {
     // True on devices whose primary input is touch. The self-test flips it to test the touch class.
     property bool touchPrimary: Qt.platform.os === "ios" || Qt.platform.os === "android"
 
+    // What the keyboard on the screen covers, from the bottom of the window.
+    property real keyboardHeight: touchPrimary && Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+
     readonly property int breakpointDesktop: 1100
     readonly property int breakpointTablet: 800
 

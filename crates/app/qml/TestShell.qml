@@ -22,10 +22,13 @@ QtObject {
         exportColours()
         panelEdges()
         phoneSheets()
+        phoneKeyboard()
+        covered()
         phoneHome()
         phoneControls()
         renameProject()
         stageStates()
+        waitingEdits()
         licences()
         gallery()
         longChat()
@@ -318,6 +321,68 @@ QtObject {
         t.key(Qt.Key_Back)
         t.same(s.log, ["back"], "Back leaves for the projects")
         t.clear()
+        t.setClass("desktop")
+    }
+
+    // The keyboard takes the bottom of the window: the field in use and the picture stay in view.
+    function phoneKeyboard() {
+        t.setClass("phone")
+        var sizes = [[390, 844, 336], [360, 640, 260], [844, 390, 210]]
+        for (var i = 0; i < sizes.length; i++) {
+            var label = "typing at " + sizes[i][0] + "x" + sizes[i][1]
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.toolSlots = { text: t.component('Component { ScrollArea { Rectangle { width: 10; height: 500; color: "gray" } Field { y: 400; width: 200; name: "Words" } } }', s) }
+            s.pickPhoneTool("text")
+            t.pause()
+            var field = findByName(s, "Words")
+            field.forceActiveFocus()
+            LayoutClass.keyboardHeight = sizes[i][2]
+            t.pause()
+            var line = sizes[i][1] - sizes[i][2]
+            var at = rectOf(field)
+            t.check(at.y >= 0 && at.y + at.height <= line + 1, label + ": the field is above the keyboard: " + at.y + " to " + (at.y + at.height) + " of " + line)
+            t.check(rectOf(s.player).height >= 60, label + ": the picture stays: " + rectOf(s.player).height)
+            var whole = " at 0,0 " + sizes[i][0] + "x" + sizes[i][1] // the shell and its background
+            var bad = overflow(s, sizes[i][0], line).filter(function (b) { return b.indexOf(whole) < 0 })
+            t.same(bad, [], label + ": nothing is under the keyboard: " + bad.join("; "))
+            LayoutClass.keyboardHeight = 0
+            t.pause()
+            t.check(s.timeline.visible && s.timeline.height > Theme.trackHeight, label + ": the timeline comes back")
+            t.clear()
+        }
+        var md = t.make('Modal { title: "Rename"; acceptText: "Save"; Field { width: 200; name: "Words" } }')
+        md.open()
+        LayoutClass.keyboardHeight = 300
+        t.pause()
+        t.near(md.y + md.height, t.height - 300, 1, "a dialog stands on the keyboard")
+        md.close()
+        LayoutClass.keyboardHeight = 0
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // What is behind a dialog, a sheet or a menu is not there for a screen reader.
+    function covered() {
+        var kinds = ['Modal { title: "Ask"; Btn { text: "Inside" } }', 'BottomSheet { title: "Ask"; Btn { text: "Inside" } }',
+                     'PopupMenu { name: "Ask"; model: [{ label: "Inside" }] }']
+        var classes = ["desktop", "phone"]
+        for (var c = 0; c < classes.length; c++) {
+            for (var i = 0; i < kinds.length; i++) {
+                t.setClass(classes[c])
+                var behind = t.make('Btn { text: "Behind" }')
+                var popup = t.make(kinds[i])
+                t.check(!behind.Accessible.ignored, "a control is there at first")
+                popup.popupAt ? popup.popupAt(100, 100) : popup.open()
+                t.pause()
+                t.check(behind.Accessible.ignored, classes[c] + ": it is not behind " + kinds[i].split(" ")[0])
+                var inside = findByName(popup.contentItem, "Inside")
+                t.check(inside === null || !inside.Accessible.ignored, classes[c] + ": what is in it is there")
+                popup.close()
+                t.pause()
+                t.check(!behind.Accessible.ignored, classes[c] + ": and the rest again when it is closed")
+                t.clear()
+            }
+        }
         t.setClass("desktop")
     }
 
@@ -764,6 +829,12 @@ QtObject {
         t.click(t.at(findByAccessibleName(s.Overlay.overlay, "Rename")))
         t.settle()
         t.eq(s.log.length, 2, "the button renames as well as Enter does")
+        t.click(t.at(affordance))
+        t.pause()
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(names(s).indexOf("Project name") < 0, "one Esc closes the rename dialog")
+        t.eq(s.log.length, 2, "and renames nothing")
         t.clear()
     }
 
@@ -785,6 +856,31 @@ QtObject {
         t.click(t.at(importBtn))
         t.same(s.log, ["import"], "the stage Import button triggers the import action")
         t.clear()
+    }
+
+    // Edits of a crashed session wait until they are recovered or discarded: the bar says so on every layout.
+    function waitingEdits() {
+        var classes = [["desktop", 1280, 800], ["tablet", 960, 700], ["phone", 390, 844]]
+        for (var i = 0; i < classes.length; i++) {
+            t.setClass(classes[i][0])
+            var s = shell(classes[i][1], classes[i][2])
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": no bar without waiting edits")
+            s.recoverRequested.connect(function () { s.log.push("recover") })
+            s.recoveryDiscardRequested.connect(function () { s.log.push("discard") })
+            s.waitingEdits = 3
+            t.pause()
+            var recover = findByName(s, "Recover the edits"), discard = findByName(s, "Discard the edits")
+            t.check(recover !== null && discard !== null, classes[i][0] + ": the bar offers both")
+            t.click(t.at(recover))
+            t.click(t.at(discard))
+            t.same(s.log, ["recover", "discard"], classes[i][0] + ": and both reach the host")
+            t.check(s.timeline.height >= Theme.rulerHeight + Theme.trackHeight, classes[i][0] + ": the timeline stays in view")
+            s.waitingEdits = 0
+            t.settle()
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": the bar goes when they are dealt with")
+            t.clear()
+        }
+        t.setClass("desktop")
     }
 
     function findWhere(root, pred) {
