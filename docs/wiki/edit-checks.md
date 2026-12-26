@@ -19,7 +19,7 @@ Each has a stable code, a weight, a place on the timeline, the clips it is about
 | `clipped_audio` | error | The clips together are more than 1 dB above full scale, before the limiter of the mix rounds them off |
 | `text_cut_off` | error | A title runs over the edge of the canvas, also a text inside of a graphic, and also where a camera move takes it |
 | `black_picture` | warning | 0.2 s of black footage or more |
-| `frozen_picture` | warning | Footage that stands still for a second or more. Freeze frames are wanted and do not count |
+| `frozen_picture` | warning | Footage that stands still for a second or more, only that part of the shot. The picture that stays when a clip is longer than its file counts too, and the message says where the file is over. Freeze frames are wanted and do not count |
 | `flash_frame` | warning | A clip shorter than 0.1 s that stands alone, or a clip that begins or ends with less than 0.1 s of another shot |
 | `cut_word` | warning | A cut takes 60 ms or more of a word. Where the next clip goes on with the same recording, nothing is lost |
 | `music_over_speech` | warning | Music without ducking is less than 10 LU quieter than the voice it plays with |
