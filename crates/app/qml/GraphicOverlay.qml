@@ -108,7 +108,11 @@ FocusScope {
             else if (event.key === Qt.Key_G) how = shift ? "ungroup" : "group"
             else return
         } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
-            if (boxes.length === 0) return
+            // with nothing selected it must not reach the timeline, which would delete the whole graphic
+            if (boxes.length === 0) {
+                event.accepted = true
+                return
+            }
             how = "delete"
         } else if (event.key === Qt.Key_BracketRight || event.key === Qt.Key_BraceRight) how = shift ? "front" : "forward"
         else if (event.key === Qt.Key_BracketLeft || event.key === Qt.Key_BraceLeft) how = shift ? "back" : "backward"

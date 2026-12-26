@@ -120,13 +120,28 @@ QtObject {
     // ---- simple controls ------------------------------------------------------------------------------
     function controls() {
         t.setClass("desktop")
-        var btn = t.make('Btn { text: "Go"; x: 20; y: 20; property var log: []; onActivated: log.push("a") }')
+        var buttons = t.make('Item { width: 220; height: 80; Btn { id: before; text: "Before"; x: 20; y: 20 } Btn { id: action; text: "Go"; x: 120; y: 20; property var log: []; onActivated: log.push("a") } }')
+        var before = buttons.children[0], btn = buttons.children[1]
         t.click(t.at(btn))
         t.same(btn.log, ["a"], "Btn click activates")
-        btn.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.eq(btn.log.length, 1, "Space after a pointer click does not press the button again")
+        before.forceActiveFocus()
+        t.key(Qt.Key_Tab)
         t.key(Qt.Key_Space)
         t.key(Qt.Key_Return)
-        t.eq(btn.log.length, 3, "Btn Space and Enter activate")
+        t.eq(btn.log.length, 3, "Tab focuses a button so Space and Enter activate it")
+        var focus = t.make('Item { x: 400; y: 20; width: 320; height: 100; property var log: []; Field { id: f; x: 20; y: 20; width: 120; name: "Name"; follows: "old"; onCommitted: x => parent.log.push("commit:" + x) } Btn { x: 180; y: 20; text: "Apply"; onActivated: parent.log.push("activate") } }')
+        var field = focus.children[0], apply = focus.children[1]
+        field.forceActiveFocus()
+        field.text = "new"
+        var p = t.at(apply)
+        t.drv.touch(0, 1, p.x, p.y)
+        t.settle()
+        t.check(field.activeFocus, "pressing a button does not steal focus from the field")
+        t.drv.touch(2, 1, p.x, p.y)
+        t.settle()
+        t.same(focus.log, ["commit:new", "activate"], "release commits the field before activating the button")
         t.tap(t.at(btn))
         t.eq(btn.log.length, 4, "Btn touch tap activates")
         btn.enabled = false
@@ -154,10 +169,12 @@ QtObject {
         t.clear()
 
         var tg = t.make('Toggle { text: "Snap"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
+
         t.click(t.at(tg))
-        tg.forceActiveFocus()
+        tg.focus = false
+        t.key(Qt.Key_Tab)
         t.key(Qt.Key_Space)
-        t.same(tg.log, [true, false], "Toggle click and Space")
+        t.same(tg.log, [true, false], "Tab-focused toggle activates on Space")
         t.clear()
 
         var ck = t.make('Check { text: "Audio"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')

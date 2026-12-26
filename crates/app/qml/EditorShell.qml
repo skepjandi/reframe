@@ -176,6 +176,7 @@ FocusScope {
     property alias toasts: toastHost
     property alias toolPanel: dockedPanel
     readonly property bool hasSelection: timelineView.selection.length > 0
+    property var _focusAtPointerPress: null
     // the clip picked last, which the inspector shows too (the phone's toolbar adapts to its kind), or null
     readonly property var selectedClip: {
         if (!hasSelection)
@@ -386,7 +387,13 @@ FocusScope {
         else if (event.key === Qt.Key_Back && playerFrame.fullscreen) root.fullscreenToggled(false)
         else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
         else if (event.key === Qt.Key_Back && Theme.phone) root.backRequested()
-        else return
+        else {
+            var focused = root.Window.activeFocusItem
+            if (focused && focused.cursorPosition !== undefined)
+                return
+            if (!timelineView.dispatchKey(event.key, event.modifiers))
+                return
+        }
         event.accepted = true
     }
 
@@ -396,11 +403,13 @@ FocusScope {
     }
 
     TapHandler {  // a click outside a text field ends the typing in it
-        onPressedChanged: {
-            var item = root.Window.activeFocusItem
-            if (!pressed || !item || item.cursorPosition === undefined)
+        onPressedChanged: if (pressed) root._focusAtPointerPress = root.Window.activeFocusItem
+        onTapped: eventPoint => {
+            var item = root._focusAtPointerPress
+            root._focusAtPointerPress = null
+            if (!item || item !== root.Window.activeFocusItem || item.cursorPosition === undefined)
                 return
-            var p = item.mapFromItem(root, point.position.x, point.position.y)
+            var p = item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)
             if (p.x < 0 || p.y < 0 || p.x > item.width || p.y > item.height)
                 root.forceActiveFocus()
         }
@@ -512,7 +521,7 @@ FocusScope {
                 IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: qsTr("Undo"); enabled: root.canUndo; onActivated: root.undoRequested() }
                 IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: qsTr("Redo"); enabled: root.canRedo; onActivated: root.redoRequested() }
                 Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
-                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: qsTr("Split at playhead"); onActivated: timelineView.splitAt(timelineView.playhead) }
+                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: qsTr("Split at playhead"); enabled: timelineView.canSplitAt(timelineView.playhead); onActivated: timelineView.splitAt(timelineView.playhead) }
                 IconBtn {
                     size: timelineTools.toolSize
                     icon: "trash"

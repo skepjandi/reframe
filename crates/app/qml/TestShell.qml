@@ -17,6 +17,7 @@ QtObject {
         resizing()
         slots()
         globalKeys()
+        editingKeys()
         rebindKeys()
         phonePanel()
         phoneToolbar()
@@ -52,7 +53,7 @@ QtObject {
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
-        t.settle()
+        s.playhead = tps
         return s
     }
     function rectOf(item) {
@@ -383,6 +384,41 @@ QtObject {
         t.settle()
         t.check(findByText(s, "Exporting") !== null && findByText(s, "Exporting").width > 0, "the bar says what runs")
         t.check(findByName(s, "Stop the export") !== null, "and what its button stops")
+        t.clear()
+    }
+    // The editing keys work wherever one clicked last, and Space plays.
+    function editingKeys() {
+        t.setClass("desktop")
+        var s = shell(1280, 800)
+        s.keySequences = { play: ["Space"], split: ["Ctrl+B", "S"], marker: ["M"], select_all: ["Ctrl+A"], delete: ["Delete"] }
+        s.timeline.clipsSplit.connect(function (ids, at) { s.log.push("split") })
+        s.timeline.markerRequested.connect(function () { s.log.push("marker") })
+        s.playhead = tps
+        t.settle()
+        var ruler = s.timeline.mapToItem(null, s.timeline.headerWidth + 40, Theme.rulerHeight / 2)
+        var places = [["a button over the timeline", t.at(findByName(s, "Snapping"))], ["the ruler after a button", ruler],
+                      ["a tool", t.at(findByName(s, "Text"))], ["Next frame", t.at(findByName(s, "Next frame"))],
+                      ["the seek bar", t.at(findByName(s, "Player seek"))]]
+        for (var i = 0; i < places.length; i++) {
+            t.click(places[i][1])
+            s.playhead = tps
+            s.log = []
+            t.key(Qt.Key_S, 0, "s")
+            t.key(Qt.Key_M, 0, "m")
+            t.key(Qt.Key_Space, 0, " ")
+            t.same(s.log, ["split", "marker", ["play", true]], "after a click on " + places[i][0])
+            t.key(Qt.Key_A, Qt.ControlModifier, "a")
+            t.eq(s.timeline.selection.length, 2, "Ctrl+A selects the clips after a click on " + places[i][0])
+            s.timeline.select([])
+        }
+        t.click(t.at(findByName(s, "Rename project")))
+        t.pause()
+        s.log = []
+        t.key(Qt.Key_S, 0, "s")
+        t.key(Qt.Key_Delete)
+        t.same(s.log, [], "typing in a dialog edits no clip")
+        t.key(Qt.Key_Escape)
+        t.pause()
         t.clear()
     }
     function rebindKeys() {

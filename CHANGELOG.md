@@ -7,6 +7,14 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+### fix(ui): timeline keys and zoom follow the edit
+
+**Area:** `fix(ui)`
+
+- Editing shortcuts work after clicks elsewhere in the editor; pointer clicks activate controls on release without repeating them on Space, while Tab-focused buttons still work.
+- Zoom controls keep an in-view playhead in place; a draggable horizontal scroll bar and pinned clip names make off-screen edits easier to navigate.
+- Split targets the clip under the playhead when the selected clip is elsewhere and is disabled when no split is possible. Fitting an empty timeline keeps its normal starting scale.
+
 
 ### feat(ui): group tools in the rail
 
