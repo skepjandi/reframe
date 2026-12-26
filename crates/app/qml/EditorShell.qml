@@ -74,6 +74,70 @@ FocusScope {
         { id: "smart", icon: "sparkles", label: qsTr("Smart tools") },
         { id: "chat", icon: "bot", label: qsTr("Chat") }
     ]
+    readonly property var toolGroups: [
+        { id: "media", icon: "folder", label: qsTr("Media"), tools: ["media"] },
+        { id: "audio", icon: "audio-lines", label: qsTr("Audio"), tools: ["audio"] },
+        { id: "text", icon: "type", label: qsTr("Text"), tools: ["text"] },
+        { id: "graphics", icon: "package", label: qsTr("Graphics"), tools: ["library", "stickers", "draw", "templates", "charts"] },
+        { id: "effects-group", icon: "sparkles", label: qsTr("Effects"), tools: ["effects", "transitions", "animations", "filters", "mask", "chroma"] },
+        { id: "colour-group", icon: "palette", label: qsTr("Colour"), tools: ["color", "adjust"] },
+        { id: "captions", icon: "captions", label: qsTr("Captions"), tools: ["captions"] },
+        { id: "canvas-group", icon: "ratio", label: qsTr("Canvas and brand"), tools: ["canvas", "brand"] },
+        { id: "smart-group", icon: "wand-sparkles", label: qsTr("Smart tools"), tools: ["smart", "teleprompter"] }
+    ]
+    readonly property var railTools: toolGroups.map(function (group) {
+        return { id: group.id, icon: group.icon, label: group.label }
+    })
+    property var _lastToolByGroup: ({})
+    readonly property var activeToolGroup: {
+        for (var i = 0; i < toolGroups.length; i++)
+            if (toolGroups[i].tools.indexOf(tool) >= 0)
+                return toolGroups[i]
+        return toolGroups[0]
+    }
+    readonly property var activeGroupTools: {
+        var result = []
+        for (var i = 0; i < activeToolGroup.tools.length; i++) {
+            var id = activeToolGroup.tools[i]
+            if (id !== "adjust" || !LayoutClass.desktop)
+                result.push({ id: id, label: toolLabel(id) })
+        }
+        return result
+    }
+    readonly property int activeGroupIndex: {
+        for (var i = 0; i < activeGroupTools.length; i++)
+            if (activeGroupTools[i].id === tool)
+                return i
+        return 0
+    }
+    function chooseToolGroup(id) {
+        for (var i = 0; i < toolGroups.length; i++) {
+            var group = toolGroups[i]
+            if (group.id !== id)
+                continue
+            var next = _lastToolByGroup[id]
+            if (group.tools.indexOf(next) < 0 || (next === "adjust" && LayoutClass.desktop))
+                next = group.tools[0]
+            tool = next
+            toolPicked(next)
+            return
+        }
+    }
+    function chooseGroupTool(index) {
+        if (index < 0 || index >= activeGroupTools.length)
+            return
+        var id = activeGroupTools[index].id
+        _lastToolByGroup[activeToolGroup.id] = id
+        tool = id
+        toolPicked(id)
+    }
+    onToolChanged: {
+        for (var i = 0; i < toolGroups.length; i++)
+            if (toolGroups[i].tools.indexOf(tool) >= 0) {
+                _lastToolByGroup[toolGroups[i].id] = tool
+                break
+            }
+    }
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
     // `bindings`; the defaults keep the shell working on its own), and the groups the shortcut
@@ -620,11 +684,11 @@ FocusScope {
                     spacing: Theme.space2
                     ToolRail {
                         id: rail
-                        model: root.tools
-                        selection: root.tool
+                        model: root.railTools
+                        selection: root.activeToolGroup.id
                         collapsed: LayoutClass.tablet
                         Layout.fillHeight: true
-                        onPicked: id => { root.tool = id; root.toolPicked(id) }
+                        onPicked: id => root.chooseToolGroup(id)
                     }
                     Item {
                         Layout.fillWidth: true
@@ -643,7 +707,19 @@ FocusScope {
                                 anchors.fill: parent
                                 visible: !LayoutClass.tablet || tabs.current === 0
                                 title: root.toolLabel(root.tool)
+                                TabStrip {
+                                    id: groupTabs
+                                    visible: root.activeGroupTools.length > 1
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    model: root.activeGroupTools
+                                    selection: root.activeGroupIndex
+                                    name: qsTr("%1 tools").arg(root.activeToolGroup.label)
+                                    onPicked: index => root.chooseGroupTool(index)
+                                }
                                 SlotHost {
+                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space1 : 0
                                     slot: root.toolPanelSlot
                                     emptyTitle: root.toolLabel(root.tool)
                                     emptyHint: qsTr("Import media to begin")
@@ -808,15 +884,22 @@ FocusScope {
                     visible: !dockedPanel.opened
                     horizontal: true
                     sticky: false
-                    model: root.hasSelection ? root.clipTools : root.tools
-                    current: ""
+                    model: root.hasSelection ? root.clipTools : root.railTools
+                    current: root.hasSelection ? "" : root.activeToolGroup.id
                     name: qsTr("Tools")
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.topMargin: Theme.borderWidth
                     height: implicitHeight
-                    onPicked: id => root.pickPhoneTool(id)
+                    onPicked: id => {
+                        if (root.hasSelection)
+                            root.pickPhoneTool(id)
+                        else {
+                            root.chooseToolGroup(id)
+                            dockedPanel.open()
+                        }
+                    }
                 }
                 DockedPanel {
                     id: dockedPanel
@@ -825,7 +908,19 @@ FocusScope {
                     anchors.bottom: parent.bottom
                     panelHeight: root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
                     title: root.toolLabel(root.tool)
+                    TabStrip {
+                        id: phoneGroupTabs
+                        visible: root.activeGroupTools.length > 1
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        model: root.activeGroupTools
+                        selection: root.activeGroupIndex
+                        name: qsTr("%1 tools").arg(root.activeToolGroup.label)
+                        onPicked: index => root.chooseGroupTool(index)
+                    }
                     SlotHost {
+                        anchors.topMargin: phoneGroupTabs.visible ? phoneGroupTabs.height + Theme.space1 : 0
                         slot: root.toolPanelSlot
                         emptyTitle: root.toolLabel(root.tool)
                         emptyHint: qsTr("Import media to begin")
