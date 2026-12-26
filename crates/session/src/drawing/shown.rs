@@ -32,6 +32,10 @@ pub struct GraphicJson {
     pub animations: Vec<MotionJson>,
     /// The selected text, to be typed in.
     pub words: Option<WordsJson>,
+    /// While the points of a path are worked on.
+    pub points: Option<super::PointsJson>,
+    /// The selected node has points.
+    pub can_open_points: bool,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
     pub touches: u64,
     pub touched: Vec<BoxJson>,
@@ -246,6 +250,16 @@ impl EditorState {
         });
         let (boxes, around, pivot, scale, words, (touched, awaited)) = shown.ok()?;
         let last = nodes.last().and_then(|id| graphic.node(*id));
+        let can_open_points = nodes.len() == 1
+            && last.is_some_and(|node| {
+                matches!(
+                    node.kind,
+                    NodeKind::Path { .. }
+                        | NodeKind::Rectangle { .. }
+                        | NodeKind::Ellipse {}
+                        | NodeKind::Polygon { .. }
+                )
+            });
         let sections = last.map(|node| {
             let top = self.drawing.group.is_none();
             rows::sections(project, clip, node, top, self.time_in(clip))
@@ -292,6 +306,8 @@ impl EditorState {
             sections: sections.unwrap_or_default(),
             animations: animations.collect(),
             words,
+            points: self.points_shown(),
+            can_open_points,
             touches: self.drawing.touches,
             touched,
             awaited,

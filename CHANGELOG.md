@@ -8,6 +8,16 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): change the points of a path
+
+**Area:** `feat(graphics)`, `feat(core)`, `feat(tools)`
+
+- Double click a path or a shape, or press Enter, and drag its points and handles. Points can be added, deleted, made smooth or a corner, cut, joined and closed, and a line drawn by hand can get fewer of them (#308).
+- Points catch on each other, on guides and on what is around them. The keyboard does all of it: Tab goes from point to point, the arrows move them, and with Alt their handles.
+- The pen goes on from the end of the selected path, and is there on phones.
+- *Turn into a path* makes shapes and plain texts paths.
+- An agent gives a path a new outline with `d`.
+
 ### feat(ui): a canvas for photos and designs
 
 **Area:** `feat(ui)`, `feat(render)`, `feat(session)`

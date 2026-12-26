@@ -5,7 +5,7 @@ import QtQuick.Layouts
 // reorder by dragging.
 // Properties: graphic (the inspector's `graphic`, or null), canOpen (a graphic, text or sticker is
 //   selected), tool, pictures ([{id, name}]), pivotShown. Signals: toolPicked(tool, picture), openRequested(),
-//   closeRequested(), arranged(how), pivotToggled(on), layerPicked(id, add), layerChanged(id, set),
+//   closeRequested(), arranged(how), pointsRequested(on), pointsEdited(how), pathRequested(), pivotToggled(on), layerPicked(id, add), layerChanged(id, set),
 //   layerMoved(id, parent, index).
 ScrollArea {
     id: root
@@ -19,12 +19,19 @@ ScrollArea {
     signal openRequested
     signal closeRequested
     signal arranged(string how)
+    signal pointsRequested(bool on)
+    signal pointsEdited(string how)
+    signal pathRequested
     signal pivotToggled(bool on)
     signal layerPicked(var id, bool add)
     signal layerChanged(var id, var set)
     signal layerMoved(var id, var parent, int index)
 
     readonly property var layers: graphic ? graphic.layers : []
+    readonly property var points: graphic ? graphic.points || null : null
+    readonly property var chosenKinds: layers.filter(function (layer) { return layer.selected }).map(function (layer) { return layer.kind })
+    readonly property bool isText: chosenKinds.indexOf("text") >= 0
+    readonly property bool canBecomePath: chosenKinds.length > 0 && chosenKinds.every(function (kind) { return ["text", "rectangle", "ellipse", "polygon"].indexOf(kind) >= 0 })
     readonly property int selected: graphic ? graphic.nodes.length : 0
     readonly property var tools: [
         { id: "select", icon: "mouse-pointer-2", name: qsTr("Select") }, { id: "rectangle", icon: "square", name: qsTr("Rectangle") },
@@ -32,7 +39,7 @@ ScrollArea {
         { id: "star", icon: "star", name: qsTr("Star") }, { id: "line", icon: "minus", name: qsTr("Line") },
         { id: "arrow", icon: "arrow-right", name: qsTr("Arrow") }, { id: "pen", icon: "spline", name: qsTr("Pen") },
         { id: "text", icon: "type", name: qsTr("Text") }, { id: "image", icon: "image", name: qsTr("Picture") }
-    ].filter(function (tool) { return tool.id !== "pen" || !Theme.phone })
+    ]
     readonly property var ways: [
         { how: "left", icon: "align-start-vertical", name: qsTr("Left edges"), least: 1 },
         { how: "center", icon: "align-center-vertical", name: qsTr("Middle, across"), least: 1 },
@@ -127,6 +134,64 @@ ScrollArea {
             icon: "square-pen"
             variant: "primary"
             onActivated: root.openRequested()
+        }
+
+        RowLayout {
+            visible: root.points !== null || (root.graphic !== null && root.graphic.can_open_points === true)
+            Layout.fillWidth: true
+            Txt { text: qsTr("Points"); font.weight: Font.Medium; Layout.fillWidth: true }
+            Btn {
+                text: root.points !== null ? qsTr("Done") : qsTr("Edit points")
+                name: root.points !== null ? qsTr("Done with the points") : qsTr("Edit points")
+                icon: root.points !== null ? "check" : "spline"
+                onActivated: root.pointsRequested(root.points === null)
+            }
+        }
+        Flow {
+            visible: root.points !== null
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Repeater {
+                model: PointWays.of(root.points)
+                delegate: IconBtn {
+                    required property var modelData
+                    icon: modelData.icon
+                    name: modelData.label
+                    size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+                    enabled: modelData.enabled === true
+                    checked: modelData.checked
+                    onActivated: root.pointsEdited(modelData.how)
+                }
+            }
+        }
+        Txt {
+            visible: root.points !== null && root.points.is_shape
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            muted: true
+            small: true
+            text: qsTr("This shape becomes a path when you change a point.")
+        }
+        Btn {
+            visible: root.points === null && root.canBecomePath
+            text: qsTr("Turn into a path")
+            icon: "spline"
+            onActivated: root.isText ? toPath.open() : root.pathRequested()
+        }
+        Modal {
+            id: toPath
+            title: qsTr("Turn the text into a path?")
+            acceptText: qsTr("Turn into a path")
+            onAccepted: root.pathRequested()
+            Txt {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: Theme.space4
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+                text: qsTr("The letters can be reshaped then, but the words can no longer be typed. You can undo it.")
+            }
         }
 
         Txt { visible: root.selected > 0; text: qsTr("Arrange"); font.weight: Font.Medium }

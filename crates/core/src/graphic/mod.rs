@@ -14,6 +14,7 @@ pub(crate) mod edit;
 pub mod hand;
 pub mod layout;
 pub mod path;
+pub mod points;
 pub mod trace;
 
 use std::collections::{BTreeMap, HashSet};

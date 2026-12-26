@@ -49,7 +49,7 @@ pub(crate) use kept::Kept;
 use kept::Still;
 pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
-pub use window::Window;
+pub use window::{Window, text_outline};
 
 use crate::error::{RenderError, Result};
 use crate::look;

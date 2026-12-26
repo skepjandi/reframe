@@ -970,6 +970,31 @@ QtObject {
         t.drag(t.at(holder, 400, 20), t.at(holder, 500, 120))
         t.same([names(), stage.log[0][1].tool], [["draw_node"], "star"], "a tool draws")
         t.clear()
+
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var line = '({ nodes: [2], boxes: [{ x: 100, y: 100, width: 100, height: 100, rotation: 0 }], around: null, pivot: null, words: null, sections: [], layers: [], can_open_points: true, points: {'
+            + ' node: 2, outline: "M50 50L150 50L150 150", dots: [[50, 50, 0, 1], [150, 50, 1, 0], [150, 150, 0, 0]], arms: [], kind: "corner", chosen: 1, is_shape: false, can_join: false, closed: false } })'
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; graphic: ' + line + '; property string found: "point"; property var log: [];'
+                       + ' run: (action, args) => { log.push([action, args]); return { ok: true, data: action === "pick_point" ? { found: found, side: "after" } : { guides: [], end: null } } } }', holder)
+        t.settle()
+        names = function () { return stage.log.map(function (entry) { return entry[0] }) }
+        t.drag(t.at(holder, 100, 100), t.at(holder, 140, 120))
+        t.same([names()[0], names()[1], stage.log[1][1].grip, names()[names().length - 1]], ["pick_point", "start_drag", "points", "end_drag"], "a point is dragged")
+        stage.log = []
+        stage.found = "handle"
+        t.drag(t.at(holder, 200, 100), t.at(holder, 240, 120))
+        t.same([stage.log[1][1].grip, stage.log[1][1].side], ["handle", "after"], "a handle is pulled")
+        stage.log = []
+        stage.found = ""
+        t.drag(t.at(holder, 300, 200), t.at(holder, 340, 300))
+        t.same(names(), ["pick_point", "pick_points"], "beside the line an area is chosen")
+        stage.log = []
+        stage.forceActiveFocus()
+        t.key(Qt.Key_Left)
+        t.key(Qt.Key_Up, Qt.AltModifier)
+        t.key(Qt.Key_Delete)
+        t.same([names(), stage.log[1][1].side], [["nudge_nodes", "nudge_handle", "arrange_nodes"], "after"], "points and handles go by the keys")
+        t.clear()
     }
 
     // ---- stores and split panes ----------------------------------------------------------------------------

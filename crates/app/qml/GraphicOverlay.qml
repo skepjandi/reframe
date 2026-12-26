@@ -10,7 +10,7 @@ import QtQuick.Shapes
 //   picture (asset id for the image tool), menu (entries of the selection's menu), showPivot.
 // Signals: toolDone() after something was drawn, menuPicked(entry).
 // Keys: arrows move by 1 (Shift 10), Tab and Shift+Tab go to the next one, Enter goes into a group or
-//   a text, Esc comes out, Delete deletes, [ and ] change the order (with Shift all the way), Ctrl with
+//   a text or shows the points of a path, Esc comes out, Delete deletes, [ and ] change the order (with Shift all the way), Ctrl with
 //   A, C, X, V, D, G selects all, copies, cuts, pastes, duplicates and groups (Shift+G ungroups),
 //   Ctrl+Alt with C and V copies a style.
 FocusScope {
@@ -55,6 +55,15 @@ FocusScope {
 
     // ---- dragging: from any handle or the body
     property bool dragging: false
+    function beginPoints(grip, side, x, y) {
+        var p = toCanvas(x, y), args = { grip: grip, x: p.x, y: p.y }
+        if (side !== "")
+            args.side = side
+        dragging = run("start_drag", args).ok === true
+    }
+    function changePoints(how) {
+        return run("edit_points", { how: how, within: 1 / canvasScale })
+    }
     function beginDrag(grip, x, y, sideX, sideY) {
         var p = toCanvas(x, y)
         dragging = run("start_drag", { grip: grip, x: p.x, y: p.y, side_x: sideX || 0, side_y: sideY || 0 }).ok === true
@@ -89,10 +98,12 @@ FocusScope {
         var points = pen
         pen = []
         if (points.length > 1)
-            run("draw_path", { points: points, closed: closed })
+            run("draw_path", { points: points, closed: closed, from: penFrom })
+        penFrom = null
         toolDone()
     }
-    onToolChanged: { pen = []; typing = false }
+    property var penFrom: null // the end of a path that the pen goes on from
+    onToolChanged: { pen = []; penFrom = null; typing = false }
     onVisibleChanged: if (!visible) { typing = false; pen = [] }
 
     Keys.onPressed: event => {
@@ -123,6 +134,17 @@ FocusScope {
             event.accepted = true
             return
         }
+        var points = graphic ? graphic.points || null : null
+        if (alt && points !== null) {
+            // the handles of the chosen points: Alt the one after, with Shift the one before
+            var dx = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
+            var dy = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
+            if (dx !== 0 || dy !== 0) {
+                run("nudge_handle", { side: shift ? "before" : "after", dx: dx, dy: dy })
+                event.accepted = true
+            }
+            return
+        }
         if (alt) return
         if (event.key === Qt.Key_Escape) {
             if (pen.length > 0) endPen(false)
@@ -131,6 +153,8 @@ FocusScope {
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             if (pen.length > 0) endPen(false)
             else if (graphic && graphic.words) edit()
+            else if (points !== null) return
+            else if (graphic && graphic.can_open_points) run("open_points", {})
             else if (box) run("pick_node", { x: box.x, y: box.y, reach: reach, enter: true })
         } else if (event.key === Qt.Key_Tab) run("step_node", {})
         else if (event.key === Qt.Key_Backtab) run("step_node", { back: true })
@@ -162,7 +186,20 @@ FocusScope {
             var p = root.toCanvas(mouse.x, mouse.y)
             if (root.penning) {
                 var first = root.pen[0]
-                if (root.pen.length > 2 && Math.abs(first.at[0] - p.x) + Math.abs(first.at[1] - p.y) < 2 * root.reach) {
+                var end = root.run("pen_end", { x: p.x, y: p.y, reach: root.reach }).data
+                end = end && end.end ? end : null
+                if (!first && end !== null) {
+                    root.penFrom = end.end
+                    root.pen = [{ at: end.at }]
+                    doing = "pen"
+                    return
+                }
+                if (root.penFrom !== null && end !== null && end.end[0] === root.penFrom[0] && end.end[1] !== root.penFrom[1]) {
+                    root.pen = root.pen.concat([{ at: end.at }])
+                    root.endPen(true)
+                    return
+                }
+                if (root.penFrom === null && root.pen.length > 2 && Math.abs(first.at[0] - p.x) + Math.abs(first.at[1] - p.y) < 2 * root.reach) {
                     root.endPen(true)
                     return
                 }
@@ -233,6 +270,8 @@ FocusScope {
             var hit = root.run("pick_node", { x: p.x, y: p.y, reach: root.reach, enter: true })
             if (hit.ok && hit.data.type)
                 Qt.callLater(root.edit)
+            else if (root.graphic && root.graphic.can_open_points)
+                root.run("open_points", {})
         }
         onPressAndHold: mouse => {
             if (Theme.touch && doing === "press" && root.boxes.length > 0) {
@@ -326,7 +365,7 @@ FocusScope {
     }
     Item {
         id: frame
-        visible: root.box !== null && root.selecting && !root.typing
+        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible
         width: root.box ? root.box.width * root.canvasScale : 0
         height: root.box ? root.box.height * root.canvasScale : 0
         x: root.box ? root.stageX(root.box.x) - width / 2 : 0
@@ -425,6 +464,14 @@ FocusScope {
                 if (sections[i].properties[j].path === path)
                     return Number(sections[i].properties[j].value)
         return 0
+    }
+
+    PathOverlay {
+        id: pathOverlay
+        anchors.fill: parent
+        stage: root
+        visible: points !== null && root.selecting
+        points: root.graphic ? root.graphic.points || null : null
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path
