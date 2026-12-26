@@ -44,7 +44,7 @@ QtObject {
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
-        t.settle()
+        s.playhead = tps
         return s
     }
     function rectOf(item) {

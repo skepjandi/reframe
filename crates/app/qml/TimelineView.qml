@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Controls
+
 
 // The timeline: ruler, track headers, tracks of clips, playhead, snap guide, markers, zoom, pan and
 // marquee selection. It draws from the numbers it is given and reports edits as signals with
@@ -164,15 +166,22 @@ FocusScope {
         scrollY = Format.clamp(y, 0, maxScrollY)
     }
     function zoomBy(factor, anchorX) {
-        var z = TimelineMath.zoomAround(pixelsPerSecond, factor, anchorX === undefined ? laneWidth / 2 : anchorX,
+        var anchor = anchorX
+        if (anchor === undefined) {
+            var headX = tickX(playhead) - scrollX
+            anchor = headX >= 0 && headX <= laneWidth ? headX : laneWidth / 2
+        }
+        var z = TimelineMath.zoomAround(pixelsPerSecond, factor, anchor,
                                         scrollX, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
         pixelsPerSecond = z.pps
         scrollX = Math.min(z.scrollX, Math.max(0, TimelineMath.toX(Math.max(duration, TimelineMath.contentEnd(tracks)), z.pps)
                                                   + laneWidth / 2 - laneWidth))
     }
     function zoomToFit() {
-        pixelsPerSecond = TimelineMath.fitPps(Math.max(duration, TimelineMath.contentEnd(tracks)),
-                                              laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+        var end = Math.max(duration, TimelineMath.contentEnd(tracks))
+        pixelsPerSecond = end > 0
+                ? TimelineMath.fitPps(end, laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+                : Theme.minPixelsPerSecond
         scrollX = 0
     }
     function revealPlayhead() {
@@ -366,19 +375,48 @@ FocusScope {
             clipTrimmed(d.lead, edge, d.start, d.duration)
     }
 
-    // Splits the selected clips (all clips when none is selected) that span `at`. Returns the count.
+    function canSplitAt(at) {
+        var selectedUnder = false
+        for (var i = 0; i < selection.length; i++) {
+            var hit = TimelineMath.find(tracks, selection[i])
+            if (hit && !_isLocked(hit.track) && at >= hit.clip.start && at < hit.clip.start + hit.clip.duration) {
+                selectedUnder = true
+                if (TimelineMath.canSplit(hit.clip, at, frameTicks))
+                    return true
+            }
+        }
+        if (selectedUnder)
+            return false
+        for (var t = 0; t < tracks.length; t++)
+            if (!_isLocked(t))
+                for (var c = 0; c < tracks[t].clips.length; c++)
+                    if (TimelineMath.canSplit(tracks[t].clips[c], at, frameTicks))
+                        return true
+        return false
+    }
+    // Splits selected clips that span `at`; if none is under it, split the first clip under the
+    // playhead instead. With no selection all eligible clips are split.
     function splitAt(at) {
-        var ids = []
+        var selectedAt = []
+        var under = []
+        var selectedUnder = false
         for (var t = 0; t < tracks.length; t++) {
             if (_isLocked(t))
                 continue
             for (var c = 0; c < tracks[t].clips.length; c++) {
                 var clip = tracks[t].clips[c]
-                if ((selection.length === 0 || selection.indexOf(clip.id) >= 0)
-                        && TimelineMath.canSplit(clip, at, frameTicks))
-                    ids.push(clip.id)
+                var selected = selection.indexOf(clip.id) >= 0
+                if (selected && at >= clip.start && at < clip.start + clip.duration)
+                    selectedUnder = true
+                if (!TimelineMath.canSplit(clip, at, frameTicks))
+                    continue
+                under.push(clip.id)
+                if (selected)
+                    selectedAt.push(clip.id)
             }
         }
+        var ids = selection.length === 0 ? under
+                : selectedUnder ? selectedAt : (under.length > 0 ? [under[0]] : [])
         if (ids.length > 0)
             clipsSplit(ids, at)
         return ids.length
@@ -431,12 +469,10 @@ FocusScope {
         seekRequested(Math.max(0, TimelineMath.quantize(ticks, frameTicks)))
     }
 
-    // Every command key comes from `keySequences`; Up/Down between tracks and Esc (navigation,
-    // not commands) stay fixed.
-    Keys.onPressed: event => {
-        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
-        var big = (event.modifiers & Qt.ShiftModifier) !== 0
-        event.accepted = true
+    // Every command key comes from `keySequences`; the shell and focused timeline share dispatch.
+    function dispatchKey(key, modifiers) {
+        var id = KeyMatch.action(keySequences, key, modifiers)
+        var big = (modifiers & Qt.ShiftModifier) !== 0
         if (id === "prev_frame")
             _seek(playhead - frameTicks)
         else if (id === "next_frame")
@@ -470,19 +506,21 @@ FocusScope {
             nudge(big ? -10 : -1)
         else if (id === "nudge_forward")
             nudge(big ? 10 : 1)
-        else if (event.key === Qt.Key_Menu && selection.length > 0) {
+        else if (key === Qt.Key_Menu && selection.length > 0) {
             var box = clipRect(selection[0])
             var at = box ? mapToItem(null, box.x, box.y + box.height) : mapToItem(null, headerWidth, 0)
             clipMenuRequested(selection[0], at.x, at.y)
-        } else if (event.key === Qt.Key_Up)
+        } else if (key === Qt.Key_Up)
             _stepTrack(-1)
-        else if (event.key === Qt.Key_Down)
+        else if (key === Qt.Key_Down)
             _stepTrack(1)
-        else if (event.key === Qt.Key_Escape)
+        else if (key === Qt.Key_Escape)
             select([])
         else
-            event.accepted = false
+            return false
+        return true
     }
+    Keys.onPressed: event => event.accepted = root.dispatchKey(event.key, event.modifiers)
 
     // ---- view ------------------------------------------------------------------------------------
     Rectangle {
@@ -578,6 +616,7 @@ FocusScope {
                     waveform: src.waveform || ""
                     viewFrom: (lane.page - 1) * lane.width - x
                     viewTo: (lane.page + 2) * lane.width - x
+                    labelOffset: Math.max(0, root.scrollX - root.tickX(shown.start))
                     thumb: src.thumb || ""
                     x: root.tickX(shown.start)
                     y: Theme.trackGap + shown.track * root.trackPitch
@@ -788,13 +827,17 @@ FocusScope {
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
         markers: root.markers
-        onSeekRequested: ticks => root.seekRequested(ticks)
+        onSeekRequested: ticks => {
+            root.forceActiveFocus()
+            root.seekRequested(ticks)
+        }
         onMarkerMenuRequested: (id, x, y) => root.markerMenuRequested(id, x, y)
         onRangePicked: (from, to, x) => {
             var at = mapToItem(null, x, height)
             root.rangeMenuRequested(from, to, at.x, at.y)
         }
         onMarkerActivated: id => {
+            root.forceActiveFocus()
             for (var i = 0; i < root.markers.length; i++)
                 if (root.markers[i].id === id)
                     root.seekRequested(root.markers[i].at)
@@ -840,6 +883,17 @@ FocusScope {
             }
         }
     }
+    ThemedScrollBar {
+        x: root.headerWidth
+        y: root.height - height
+        width: root.laneWidth
+        orientation: Qt.Horizontal
+        size: root.contentWidth > 0 ? Math.min(1, root.laneWidth / root.contentWidth) : 1
+        position: root.contentWidth > 0 ? root.scrollX / root.contentWidth : 0
+        onPositionChanged: if (pressed) root.scrollTo(position * root.contentWidth, root.scrollY)
+        z: 6
+    }
+
 
     // What a clip looks like right now: its model values, or the live drag preview.
     function _shown(clip, trackIndex) {

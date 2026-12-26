@@ -41,6 +41,7 @@ Item {
     // What the window shows of this clip, in its own pixels.
     property real viewFrom: 0
     property real viewTo: width
+    property real labelOffset: 0
     property url thumb: ""
     property Component thumbnails: null
     property bool trimmingStart: false
@@ -121,9 +122,10 @@ Item {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: Theme.space1 + 2
-            anchors.leftMargin: root.handleHit < Theme.clipHandleWidth ? Theme.space1 : Theme.clipHandleWidth + 2
+            anchors.leftMargin: Math.max(root.handleHit < Theme.clipHandleWidth ? Theme.space1 : Theme.clipHandleWidth + 2,
+                                         root.labelOffset)
             spacing: Theme.space1
-            width: parent.width - anchors.leftMargin - Theme.space1
+            width: Math.max(0, parent.width - anchors.leftMargin - Theme.space1)
             Icon {
                 name: root.locked ? "lock" : root.kindIcon
                 size: Theme.iconSizeSmall - 2
